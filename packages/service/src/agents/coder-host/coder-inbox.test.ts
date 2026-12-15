@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
@@ -27,8 +27,9 @@ import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
+import { m4aBytes, mp4Bytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
@@ -153,6 +154,63 @@ const keptBeside = (
     return kept.id;
   });
 
+const AFTER_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open the form" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 900, text: "Submit", note: "Saved" },
+];
+
+const BEFORE_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open the form" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 1400, text: "Submit" },
+];
+
+const shownPair = (
+  agent: Pick<ThreadPoster, "userId" | "agentId">,
+  after: Uint8Array,
+  before: Uint8Array,
+) =>
+  Effect.gen(function* () {
+    const target = yield* conversationOf(agent);
+    const video = { contentType: CONVERSATION_MEDIA_TYPE.MP4, width: 4, height: 3 };
+
+    const keep = (bytes: Uint8Array, marks: readonly RecordingMark[]) =>
+      Effect.map(keepPictureBytesOne(target, { ...video, bytes, marks }), Option.getOrThrow);
+
+    const keptAfter = yield* keep(after, AFTER_MARKS);
+    const keptBefore = yield* keep(before, BEFORE_MARKS);
+
+    const comparison = {
+      beforeId: keptBefore.id,
+      beforeLabel: "main",
+      afterLabel: "this PR",
+      beforeMarks: BEFORE_MARKS,
+    };
+
+    const db = yield* Database;
+    yield* db.insert(messages).values({
+      ...target,
+      seq: 1,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      // SAFETY: the part is the stored vocabulary's, spelled as the relay writes a tool's call.
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: "call-1",
+          state: "output-available",
+          input: { images: [{ path: "after.mp4", caption: "Flow", before_path: "before.mp4" }] },
+          output: {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            pictures: [{ ...keptAfter, comparison }, { ...keptBefore }],
+          },
+        },
+      ] as never,
+      placedAt: new Date(),
+    });
+
+    return keptAfter.id;
+  });
+
 const input = (value: WireBoundaryInput) => unparsedWire(value);
 
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
@@ -267,6 +325,52 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         }
 
         assert.deepEqual(copies, [shot, plan]);
+      }),
+  );
+
+  it.effect(
+    "a post that draws a recording another agent showed by its id keeps its chapters and steps and its before/after pair",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const place = { id: agent.taskId, workspaceId: agent.workspaceId };
+        const teammate = yield* agentOn(agent.userId, place);
+        const before = mp4Padded(mp4Bytes(4, 3), 4_000);
+        const afterId = yield* shownPair(teammate, mp4Padded(mp4Bytes(4, 3), 5_000), before);
+        const drawing = { ...QUEUE, body: `![The flow](${afterId} "Submitting the form")` };
+
+        expect(yield* post(agent, drawing)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+        const item = yield* onlyItem(agent);
+        const files = item.thread?.[0]?.files ?? [];
+
+        expect(files.map((file) => ({ marks: file.marks, labels: file.comparison }))).toEqual([
+          {
+            marks: AFTER_MARKS,
+            labels: expect.objectContaining({
+              beforeLabel: "main",
+              afterLabel: "this PR",
+              beforeMarks: BEFORE_MARKS,
+            }),
+          },
+        ]);
+
+        const copy = yield* readInboxAttachment(
+          agent.userId,
+          item.id,
+          files[0]?.comparison?.beforeId ?? "",
+        );
+
+        expect(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body))).toEqual(before);
+
+        const own = yield* withAttachmentUploads(
+          readableBodyFiles(teammate, drawing.body, noSandbox),
+        );
+
+        expect(own.map((file) => ({ marks: file.marks, before: file.pair?.before.marks }))).toEqual(
+          [{ marks: AFTER_MARKS, before: BEFORE_MARKS }],
+        );
       }),
   );
 

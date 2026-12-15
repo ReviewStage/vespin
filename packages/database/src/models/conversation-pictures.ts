@@ -17,7 +17,9 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
-import { and, eq, exists, inArray, sql } from "drizzle-orm";
+import { readingUnknownAs } from "@repo/wire";
+import { and, eq, exists, getTableName, inArray, type SQL, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -367,14 +369,32 @@ export interface ShownAgentPicture {
   readonly body: AttachmentBody;
   readonly phone: AttachmentBody | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 const ShownAgentPictureSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
   marks: Schema.NullOr(recordingMarksReadSchema),
+  comparison: readingUnknownAs(Schema.NullOr(recordingComparisonSchema), null),
   ...attachmentBodyFields,
   ...phoneBodyFields,
 });
+
+function comparisonOf(
+  comparison: RecordingComparisonWire | null,
+): { readonly comparison: RecordingComparisonWire } | undefined {
+  return comparison === null ? undefined : { comparison };
+}
+
+function shownPictureOf(row: typeof ShownAgentPictureSchema.Type): ShownAgentPicture {
+  return {
+    contentType: row.contentType,
+    body: attachmentBodyOf(row),
+    phone: phoneBodyOf(row),
+    ...marksOf(row.marks),
+    ...comparisonOf(row.comparison),
+  };
+}
 
 function shownByShowMedia(pictureId: string) {
   const part = [
@@ -394,11 +414,36 @@ function shownByShowMedia(pictureId: string) {
   );
 }
 
+const SHOWN_COMPARISON_PATH =
+  '$[*] ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
+
+const SHOWN_MESSAGE = sql.identifier("shown_message");
+
+function outerAttachment(column: AnyPgColumn): SQL {
+  return sql`${sql.identifier(getTableName(attachment))}.${sql.identifier(column.name)}`;
+}
+
+function shownMessage(column: AnyPgColumn): SQL {
+  return sql`${SHOWN_MESSAGE}.${sql.identifier(column.name)}`;
+}
+
+const SHOWN_PICTURE_VARS = sql`jsonb_build_object('tool', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text, 'picture', ${outerAttachment(attachment.id)}::text)`;
+
+const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, (
+  select jsonb_path_query_first(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  from ${messages} as ${SHOWN_MESSAGE}
+  where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
+    and jsonb_path_exists(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  order by ${shownMessage(messages.seq)} desc
+  limit 1
+))`;
+
 const copiedColumns = {
   contentType: attachment.contentType,
   blobKey: attachment.blobKey,
   phoneBlobKey: attachment.phoneBlobKey,
   marks: attachment.marks,
+  comparison: SHOWN_COMPARISON,
 };
 
 const findShownAgentPicture = SqlSchema.findOneOption({
@@ -429,15 +474,7 @@ export function readShownAgentPicture(
   reader: { readonly userId: string; readonly organizationId: string },
   pictureId: string,
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
-  return Effect.map(
-    findShownAgentPicture({ ...reader, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-      ...marksOf(row.marks),
-    })),
-  );
+  return Effect.map(findShownAgentPicture({ ...reader, pictureId }), Option.map(shownPictureOf));
 }
 
 export interface WorkspaceShownPicture {
@@ -590,12 +627,7 @@ export function readShownConversationPicture(
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
   return Effect.map(
     findShownConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-      ...marksOf(row.marks),
-    })),
+    Option.map(shownPictureOf),
   );
 }
 
@@ -605,11 +637,6 @@ export function readOwnConversationPicture(
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
   return Effect.map(
     findOwnConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-      ...marksOf(row.marks),
-    })),
+    Option.map(shownPictureOf),
   );
 }

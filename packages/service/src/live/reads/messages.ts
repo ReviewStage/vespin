@@ -57,6 +57,7 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   itemWindowMessages,
+  NOT_A_PAIRED_BEFORE,
   readInboxItemHome,
   WAITS_ON,
   WAITS_ON_NAME,
@@ -328,6 +329,7 @@ export function filesStatement(where: SQL, moved?: SQL) {
         width: attachment.width,
         height: attachment.height,
         marks: attachment.marks,
+        comparison: attachment.comparison,
         position: attachment.position,
       },
     },
@@ -341,6 +343,7 @@ export function filesStatement(where: SQL, moved?: SQL) {
               attachment.inboxMessageId,
               queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
             ),
+            NOT_A_PAIRED_BEFORE,
             moved,
           ),
         ),

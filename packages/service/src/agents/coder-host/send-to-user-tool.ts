@@ -9,7 +9,7 @@ import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import { type KeptPicture, MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -28,12 +28,18 @@ import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
+import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
+import {
+  agentInboxItemOfKey,
+  type InboxBodyPicture,
+  type KeptRecordingPair,
+  sampleOf,
+} from "../../inbox/inbox-store.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
@@ -65,6 +71,7 @@ import {
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
+import { chatAttachmentOf } from "./show-media.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
@@ -207,8 +214,10 @@ function phoneBytesOf(file: {
   );
 }
 
+type ChatFile = KeptRecordingPair["before"];
+
 function chatPictureOf(
-  file: InboxBodyPicture,
+  file: ChatFile,
   keptElsewhere: boolean,
 ): Effect.Effect<PictureToKeep | undefined, BlobStoreFailure, AttachmentUploads> {
   const sample = sampleOf(file);
@@ -216,6 +225,7 @@ function chatPictureOf(
   const measured = sniffed === undefined ? undefined : measuredMedia(sample, sniffed);
 
   if (measured === undefined) return Effect.succeed(undefined);
+  const marks = file.marks === undefined || file.marks.length === 0 ? {} : { marks: file.marks };
 
   if ("landed" in file) {
     const stored = keptElsewhere
@@ -226,17 +236,45 @@ function chatPictureOf(
       stored: each,
       sha256: file.landed.sha256,
       ...measured,
+      ...marks,
     }));
   }
 
   return Effect.flatMap(phoneBytesOf(file), (mp4Bytes) =>
-    pictureToKeep({ bytes: file.bytes, mp4Bytes, ...measured }),
+    pictureToKeep({ bytes: file.bytes, mp4Bytes, ...measured, ...marks }),
   );
 }
 
 interface ChatPicture {
   readonly path: string;
   readonly attachment: ManagerChatAttachment;
+}
+
+interface DrawnChatPicture {
+  readonly path: string;
+  readonly picture: PictureToKeep;
+  readonly pair?:
+    | { readonly before: PictureToKeep; readonly labels: Omit<KeptRecordingPair, "before"> }
+    | undefined;
+}
+
+function drawnChatPictureOf(
+  file: InboxBodyPicture,
+  keptElsewhere: boolean,
+): Effect.Effect<DrawnChatPicture | undefined, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const picture = yield* chatPictureOf(file, keptElsewhere);
+
+    if (picture === undefined) return undefined;
+
+    if (file.pair === undefined) return { path: file.path, picture };
+    const { before: beforeFile, ...labels } = file.pair;
+    const before = yield* chatPictureOf(beforeFile, keptElsewhere);
+
+    return before === undefined
+      ? { path: file.path, picture }
+      : { path: file.path, picture, pair: { before, labels } };
+  });
 }
 
 function chatAttachmentsOf(
@@ -246,32 +284,65 @@ function chatAttachmentsOf(
   keptElsewhere: boolean,
 ) {
   return Effect.gen(function* () {
-    const drawn: { readonly path: string; readonly picture: PictureToKeep }[] = [];
+    const drawn: DrawnChatPicture[] = [];
 
     for (const file of files) {
-      const picture = yield* chatPictureOf(file, keptElsewhere);
+      const picture = yield* drawnChatPictureOf(file, keptElsewhere);
 
-      if (picture !== undefined) drawn.push({ path: file.path, picture });
+      if (picture !== undefined) drawn.push(picture);
     }
 
     if (drawn.length === 0) return Option.some([]);
     const alts = altsOf(text);
+    const befores = drawn.flatMap((each) => (each.pair === undefined ? [] : [each.pair.before]));
 
-    const kept = yield* keepStoredPictures(
-      target,
-      drawn.map((each) => each.picture),
-    );
+    const kept = yield* keepStoredPictures(target, [
+      ...drawn.map((each) => each.picture),
+      ...befores,
+    ]);
 
-    return Option.map(kept, (pictures) =>
-      pictures.map(({ id, mediaType, width, height, byteCount }, index): ChatPicture => {
-        const path = drawn[index]?.path ?? "";
+    return Option.map(kept, (pictures) => {
+      const keptBefores = pictures.slice(drawn.length);
+      let beforeAt = 0;
+
+      return pictures.slice(0, drawn.length).map((each, index): ChatPicture => {
+        const one = drawn[index];
+        const path = one?.path ?? "";
         const caption = alts.get(path) ?? "";
-        const picture: ManagerChatAttachment = { id, mediaType, width, height, byteCount };
+        const before = one?.pair === undefined ? undefined : keptBefores[beforeAt++];
+        const marks = one?.picture.marks;
 
-        return { path, attachment: caption === "" ? picture : { ...picture, caption } };
-      }),
-    );
+        const comparison =
+          before === undefined || one?.pair === undefined
+            ? undefined
+            : comparisonOf(before, one.pair.labels, one.pair.before.marks);
+
+        const picture = chatAttachmentOf(
+          {
+            ...each,
+            ...(marks === undefined ? undefined : { marks }),
+            ...(comparison === undefined ? undefined : { comparison }),
+          },
+          caption === "" ? undefined : caption,
+        );
+
+        return { path, attachment: picture };
+      });
+    });
   });
+}
+
+function comparisonOf(
+  before: KeptPicture,
+  labels: Omit<KeptRecordingPair, "before">,
+  beforeMarks: readonly RecordingMark[] | undefined,
+): RecordingComparisonWire {
+  return {
+    beforeId: before.id,
+    ...(labels.beforeLabel === undefined ? undefined : { beforeLabel: labels.beforeLabel }),
+    ...(labels.afterLabel === undefined ? undefined : { afterLabel: labels.afterLabel }),
+    ...(beforeMarks === undefined ? undefined : { beforeMarks }),
+  };
 }
 
 const SLACK_PICTURE_NAME = "picture";

@@ -16,9 +16,10 @@ import {
 } from "@repo/features/inbox-attachment-link";
 import { INBOX_FILE_TYPE } from "@repo/features/inbox-wire";
 import { insideCode } from "@repo/features/mention-link";
+import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
-import type { InboxBodyPicture } from "../../inbox/inbox-store.js";
+import type { InboxBodyPicture, KeptRecordingPair } from "../../inbox/inbox-store.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 
@@ -56,6 +57,58 @@ interface KeptFile {
   readonly contentType: InboxBodyPicture["contentType"];
   readonly body: AttachmentBody;
   readonly phone: AttachmentBody | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
+}
+
+type KeptReader = (
+  id: string,
+) => Effect.Effect<Option.Option<KeptFile>, StoreFailure, DatabaseServices>;
+
+function marksOf(file: KeptFile): { readonly marks: readonly RecordingMark[] } | undefined {
+  return file.marks === undefined || file.marks.length === 0 ? undefined : { marks: file.marks };
+}
+
+function keptPairOf(
+  file: KeptFile,
+  read: KeptReader,
+): Effect.Effect<
+  { readonly pair: KeptRecordingPair } | undefined,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices
+> {
+  const { comparison } = file;
+
+  if (comparison === undefined) return Effect.succeed(undefined);
+
+  return Effect.gen(function* () {
+    const found = yield* read(comparison.beforeId);
+
+    if (Option.isNone(found)) return undefined;
+    const bytes = yield* keptBytesOf(found.value);
+
+    if (Option.isNone(bytes)) return undefined;
+
+    const before = {
+      name: comparison.beforeId,
+      contentType: found.value.contentType,
+      bytes: bytes.value.bytes,
+      mp4Bytes: bytes.value.mp4Bytes,
+      ...marksOf(found.value),
+    };
+
+    return {
+      pair: {
+        before,
+        ...(comparison.beforeLabel === undefined
+          ? undefined
+          : { beforeLabel: comparison.beforeLabel }),
+        ...(comparison.afterLabel === undefined
+          ? undefined
+          : { afterLabel: comparison.afterLabel }),
+      },
+    };
+  });
 }
 
 function keptBytesOf(
@@ -113,12 +166,19 @@ export function readKeptPicture(
 
     if (Option.isNone(read)) return unreached;
 
+    const pair =
+      "shown" in source
+        ? yield* keptPairOf(found.value, (beforeId) => readShownAgentPicture(poster, beforeId))
+        : undefined;
+
     return Result.succeed({
       path: destination,
       name: id,
       contentType,
       bytes: read.value.bytes,
       mp4Bytes: read.value.mp4Bytes,
+      ...marksOf(found.value),
+      ...pair,
     });
   });
 }
@@ -137,12 +197,18 @@ export function readOwnPicture(
 
     if (Option.isNone(read)) return undefined;
 
+    const pair = yield* keptPairOf(found.value, (beforeId) =>
+      readOwnConversationPicture(poster.conversationId, beforeId),
+    );
+
     return {
       path: destination,
       name: destination,
       contentType: found.value.contentType,
       bytes: read.value.bytes,
       mp4Bytes: read.value.mp4Bytes,
+      ...marksOf(found.value),
+      ...pair,
     };
   });
 }

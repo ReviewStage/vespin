@@ -129,6 +129,13 @@ import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
+import {
+  type RecordingComparisonWire,
+  type RecordingMark,
+  recordingComparisonSchema,
+  recordingMarksReadSchema,
+  recordingMarksSchema,
+} from "@repo/features/recording-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import {
@@ -250,11 +257,14 @@ interface MessageFile {
   readonly stored: StoredAttachment;
   readonly width: number | null;
   readonly height: number | null;
+  readonly marks?: readonly RecordingMark[];
+  readonly comparison?: RecordingComparisonWire;
 }
 
 type MessageFileToKeep = {
   readonly name: string;
   readonly contentType: InboxFileType;
+  readonly marks?: readonly RecordingMark[];
 } & FileContent;
 
 export interface InboxFile {
@@ -289,7 +299,15 @@ const MESSAGE = {
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
 
-const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id})`;
+const PAIRED_AFTER = sql.identifier("paired_after");
+
+function pairedAfterColumn(column: AnyPgColumn): SQL {
+  return sql`${PAIRED_AFTER}.${sql.identifier(column.name)}`;
+}
+
+export const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${qualified(attachment, attachment.inboxMessageId)} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${qualified(attachment, attachment.id)}::text)`;
+
+const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}, 'marks', ${attachment.marks}, 'comparison', ${attachment.comparison}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id} and ${NOT_A_PAIRED_BEFORE})`;
 
 function messagesAs(select: SQL): SQL {
   return sql`(${select}) as ${sql.identifier(getTableName(inboxMessage))}`;
@@ -484,6 +502,8 @@ const FileRowSchema = Schema.Struct({
   mediaType: Schema.String,
   width: Schema.NullOr(Schema.Number),
   height: Schema.NullOr(Schema.Number),
+  marks: Schema.optionalKey(Schema.NullOr(recordingMarksReadSchema)),
+  comparison: Schema.optionalKey(Schema.NullOr(recordingComparisonSchema)),
 });
 
 const MessageRowSchema = Schema.Struct({
@@ -735,6 +755,8 @@ const MessageFileWriteSchema = Schema.Struct({
   height: Schema.NullOr(Schema.Int),
   now: Schema.Date,
   messageId: Schema.String,
+  marks: Schema.optionalKey(recordingMarksSchema),
+  comparison: Schema.optionalKey(recordingComparisonSchema),
 });
 
 function pictureSizeOf(bytes: Uint8Array) {
@@ -749,9 +771,11 @@ const insertMessageFiles = SqlSchema.void({
   execute: (files) =>
     Database.use((db) =>
       db.insert(attachment).values(
-        files.map(({ now, itemId, messageId, stored, ...file }) => ({
+        files.map(({ now, itemId, messageId, stored, marks, comparison, ...file }) => ({
           ...file,
           ...storedAttachmentColumns(stored),
+          marks: marks !== undefined && marks.length > 0 ? marks : null,
+          comparison: comparison ?? null,
           inboxItemId: itemId,
           inboxMessageId: messageId,
           kind: INBOX_ATTACHMENT_KIND.MESSAGE,
@@ -789,6 +813,7 @@ function messageFileOf(
     contentType: file.contentType,
     stored,
     ...pictureSizeOf(sampleOf(file)),
+    ...(file.marks === undefined || file.marks.length === 0 ? undefined : { marks: file.marks }),
   }));
 }
 
@@ -1973,6 +1998,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         width: attachment.width,
         height: attachment.height,
         marks: attachment.marks,
+        comparison: attachment.comparison,
         position: attachment.position,
       },
     },
@@ -1981,9 +2007,12 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         .select(selection)
         .from(attachment)
         .where(
-          inArray(
-            attachment.inboxMessageId,
-            queryBuilder.select({ id: MESSAGE.id }).from(inboxMessage).where(latestMessage),
+          and(
+            inArray(
+              attachment.inboxMessageId,
+              queryBuilder.select({ id: MESSAGE.id }).from(inboxMessage).where(latestMessage),
+            ),
+            NOT_A_PAIRED_BEFORE,
           ),
         ),
   );
@@ -3070,7 +3099,16 @@ interface PostView {
 
 export type PostPicture = StoredInboxImage & { readonly name: string };
 
-export type InboxBodyPicture = MessageFileToKeep & { readonly path: string };
+export interface KeptRecordingPair {
+  readonly before: MessageFileToKeep;
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+}
+
+export type InboxBodyPicture = MessageFileToKeep & {
+  readonly path: string;
+  readonly pair?: KeptRecordingPair;
+};
 
 interface PostWrite {
   readonly key: string;
@@ -3116,23 +3154,57 @@ interface PicturesByPath {
   readonly idOf: (path: string) => string | undefined;
 }
 
-function picturesByPath(pictures: readonly PathFile[]): PicturesByPath {
-  const kept = pictures.map(({ path: _path, ...picture }) => picture);
+interface PathFiles {
+  readonly drawn: readonly PathFile[];
+  readonly befores: readonly MessageFile[];
+}
+
+function picturesByPath(pictures: PathFiles): PicturesByPath {
+  const kept = [
+    ...pictures.drawn.map(({ path: _path, ...picture }) => picture),
+    ...pictures.befores,
+  ];
+
   const ids = new Map<string, string>();
 
-  for (const picture of pictures) {
+  for (const picture of pictures.drawn) {
     if (!ids.has(picture.path)) ids.set(picture.path, picture.stored.id);
   }
 
   return { kept, idOf: (path) => ids.get(path) };
 }
 
+function comparisonOf(pair: KeptRecordingPair, before: MessageFile): RecordingComparisonWire {
+  return {
+    beforeId: before.stored.id,
+    ...(pair.beforeLabel === undefined ? undefined : { beforeLabel: pair.beforeLabel }),
+    ...(pair.afterLabel === undefined ? undefined : { afterLabel: pair.afterLabel }),
+    ...(before.marks === undefined ? undefined : { beforeMarks: before.marks }),
+  };
+}
+
 function pathFilesOf(
   pictures: readonly InboxBodyPicture[],
-): Effect.Effect<readonly PathFile[], BlobStoreFailure, AttachmentUploads> {
-  return Effect.forEach(pictures, (picture) =>
-    Effect.map(messageFileOf(picture), (file) => ({ ...file, path: picture.path })),
-  );
+): Effect.Effect<PathFiles, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const drawn: PathFile[] = [];
+    const befores: MessageFile[] = [];
+
+    for (const { pair, ...picture } of pictures) {
+      const file = yield* messageFileOf(picture);
+
+      if (pair === undefined) {
+        drawn.push({ ...file, path: picture.path });
+        continue;
+      }
+
+      const before = yield* messageFileOf(pair.before);
+      befores.push(before);
+      drawn.push({ ...file, comparison: comparisonOf(pair, before), path: picture.path });
+    }
+
+    return { drawn, befores };
+  });
 }
 
 interface ReplacedAsk {
@@ -3349,7 +3421,7 @@ function followUp(
   workspace: LockedWorkspace,
   itemId: string,
   post: InboxThreadPost,
-  pictures: readonly PathFile[],
+  pictures: PathFiles,
 ): InboxStoreEffect<InboxItem> {
   return Effect.suspend(() => {
     const { kept, idOf } = picturesByPath(pictures);
@@ -3399,7 +3471,7 @@ export function postInboxThreadWithReplaced(
 function postThreadWrite(
   agent: InboxAgent,
   post: InboxThreadPost,
-  pictures: readonly PathFile[],
+  pictures: PathFiles,
   optionFiles: readonly MessageFile[],
 ): InboxStoreEffect<Result.Result<InboxThreadPosted, InboxPostRefusal>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>

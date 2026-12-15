@@ -758,13 +758,21 @@ function bodyFile(
   StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
-  return Effect.flatMap(readKeptPicture(poster, path), (kept) =>
-    kept !== undefined
-      ? Effect.succeed(kept)
-      : Effect.map(
-          storeSandboxBodyFile(sandbox, path, PICTURE_REFUSALS),
-          Result.map((file) => ({ ...file, path, name: posix.basename(path) || path })),
-        ),
+  return Effect.flatMap(
+    readKeptPicture(poster, path),
+    (
+      kept,
+    ): Effect.Effect<
+      Result.Result<InboxBodyPicture, string>,
+      BlobStoreFailure,
+      AttachmentUploads
+    > =>
+      kept !== undefined
+        ? Effect.succeed(kept)
+        : Effect.map(
+            storeSandboxBodyFile(sandbox, path, PICTURE_REFUSALS),
+            Result.map((file) => ({ ...file, path, name: posix.basename(path) || path })),
+          ),
   );
 }
 
