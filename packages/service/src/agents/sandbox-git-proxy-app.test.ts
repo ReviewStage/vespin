@@ -15,6 +15,7 @@ import {
   Clock,
   ConfigProvider,
   Effect,
+  ErrorReporter,
   Layer,
   Logger,
   Option,
@@ -193,6 +194,14 @@ function expectedBasic(token: string): string {
   return `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
 }
 
+type ReporterInput = Parameters<Parameters<typeof ErrorReporter.make>[0]>[0];
+
+interface CapturedReport {
+  readonly error: ReporterInput["error"];
+  readonly severity: ReporterInput["severity"];
+  readonly attributes: ReporterInput["attributes"];
+}
+
 interface ProxyHarnessOptions {
   readonly sessionId: string;
   readonly name: string;
@@ -270,6 +279,11 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const forwarded: CapturedUpstream[] = [];
     const logs: string[] = [];
+    const reports: CapturedReport[] = [];
+
+    const captureReporter = ErrorReporter.make(({ error, severity, attributes }) => {
+      reports.push({ error, severity, attributes });
+    });
 
     const captureLogger = Logger.make(({ message }) => {
       logs.push(Arr.isArray(message) ? message.map(String).join(" ") : String(message));
@@ -314,6 +328,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Logger.layer([captureLogger]),
+      ErrorReporter.layer([captureReporter]),
       sandbox.layer,
       github.layer,
       configOf(SESSION_SECRET),
@@ -338,7 +353,17 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
 
     const mints = () => github.sent.filter((sent) => sent.url.endsWith("/access_tokens")).length;
 
-    return { send, forwarded, logs, mints, running: record.running };
+    return {
+      send,
+      forwarded,
+      logs,
+      reports,
+      mints,
+      running: record.running,
+      agentId: agent.id,
+      conversationId: agent.conversationId,
+      userId: owner,
+    };
   });
 
 it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
@@ -672,6 +697,111 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           );
         }),
       ),
+  );
+
+  it.effect.each([
+    {
+      case: "git's probe before an oversized push",
+      body: () => Buffer.from("0000", "latin1"),
+      contentLength: "4",
+      logged: "a sandbox's git push is over the function body limit",
+      reported: true,
+      status: 200,
+    },
+    {
+      case: "a malformed four-byte body",
+      body: () => Buffer.from("zzzz", "latin1"),
+      contentLength: "4",
+      logged: undefined,
+      reported: false,
+      status: 400,
+    },
+    {
+      case: "an oversized push that reached the function",
+      body: () =>
+        receivePackBody([[ZERO_OID, fixtureCommit([], "feature").oid, "refs/heads/feature"]]),
+      contentLength: undefined,
+      logged: "a sandbox's git push over the function body limit reached the proxy",
+      reported: false,
+      status: 200,
+    },
+    {
+      case: "a push within the limit",
+      body: () =>
+        receivePackBody([[ZERO_OID, fixtureCommit([], "feature").oid, "refs/heads/feature"]]),
+      contentLength: "length",
+      logged: undefined,
+      reported: false,
+      status: 200,
+    },
+  ])("answers $case and reports only a valid probe as over the body limit", (row) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* proxyStanding({
+          sessionId: "wrun_proxy_size",
+          name: "agent-sandbox-proxy-size",
+          onUpstream: () => new Response("0000", { status: 200 }),
+        });
+
+        const token = yield* tokenUnder(SESSION_SECRET, {
+          session: "wrun_proxy_size",
+          name: "agent-sandbox-proxy-size",
+          running: box.running,
+        });
+
+        const body = row.body();
+        const headers = pushHeaders(token, false);
+
+        if (row.contentLength !== undefined) {
+          headers.set(
+            "content-length",
+            row.contentLength === "length" ? String(body.length) : row.contentLength,
+          );
+        }
+
+        const answer = yield* box.send(`${GIT_PROXY_PATH}/Acme/Relay.git/git-receive-pack`, {
+          method: "POST",
+          headers,
+          body: new Uint8Array(body),
+        });
+
+        const sizeLogs = box.logs.filter((line) => line.includes("function body limit"));
+        const [report] = box.reports;
+
+        expect({
+          status: answer.status,
+          forwarded: box.forwarded.length,
+          sizeLogs,
+          reports: box.reports.length,
+        }).toEqual({
+          status: row.status,
+          forwarded: row.status === 200 ? 1 : 0,
+          sizeLogs: row.logged === undefined ? [] : [row.logged],
+          reports: row.reported ? 1 : 0,
+        });
+
+        if (row.reported) {
+          expect({
+            message: report?.error.message,
+            severity: report?.severity,
+            attributes: report?.attributes,
+          }).toEqual({
+            message: "a sandbox git push is over the 4500000-byte function body limit",
+            severity: "Warn",
+            attributes: {
+              agentId: box.agentId,
+              conversationId: box.conversationId,
+              userId: box.userId,
+              repository: "Acme/Relay",
+              reason: "SandboxPushOverBodyLimit",
+              limitBytes: 4_500_000,
+            },
+          });
+
+          expect(JSON.stringify(report?.attributes)).not.toContain(token);
+        }
+      }),
+    ),
   );
 
   it.effect.each([

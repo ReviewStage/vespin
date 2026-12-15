@@ -1580,7 +1580,8 @@ export const AGENT_SHOWN_NAME = sql<string>`coalesce(
 )`;
 
 function agentNamed(query: string): SQL | undefined {
-  const words = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const split = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = split.length === 0 ? [query.trim()].filter(Boolean) : split;
 
   if (words.length === 0) return undefined;
 
@@ -1591,6 +1592,7 @@ function agentNamed(query: string): SQL | undefined {
       return or(
         ilike(AGENT_SHOWN_NAME, pattern),
         ilike(agentTable.repository, pattern),
+        and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
         exists(
           queryBuilder
             .select({ one: task.id })

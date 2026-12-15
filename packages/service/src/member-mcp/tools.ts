@@ -263,7 +263,7 @@ import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
 import { productionSummaryModel } from "../agents/coder-host/replay-summary.js";
 import { sessionsRouter } from "../agents/coder-host/runtime-sessions.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
-import { steerMemberWords } from "../agents/coder-host/steer.js";
+import { STEER_OUTCOME, steerMemberWords } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import {
   MEMBER_LIST_MACHINES_DESCRIPTION,
@@ -817,7 +817,7 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
-    "name, or its repository, a repository for one repository's agents, manager true for the " +
+    "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
     "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
     `${WORKSPACE_WORDS} Failed covers a session that ` +
@@ -1844,16 +1844,16 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
-      const before = Option.match(yield* waitCursorBefore(call, agentId), {
+      const cursorRead = waitCursorBefore(call, agentId).pipe(
+        Effect.orElseSucceed(() => Option.none<string>()),
+      );
+
+      const before = Option.match(yield* cursorRead, {
         onNone: () => undefined,
         onSome: (waitCursor) => ({ waitCursor }),
       });
 
-      if (queue) {
-        const queued = yield* memberQueue(call, userId, agent, text);
-
-        return queued.delivery === QUEUE_DELIVERY.HANDED_ON ? { ...queued, ...before } : queued;
-      }
+      if (queue) return yield* memberQueue(call, userId, agent, text);
 
       const sent = yield* Effect.result(
         steerMemberWords(call.writer, userId, agent, { text, clientKey: call.clientKey }),
@@ -1865,7 +1865,7 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
         status: ACTION_RESULT_STATUS.ACCEPTED,
         delivery: sent.success.outcome,
         agent: { id: agent.id, title: agentName(agent), model: agent.model },
-        ...before,
+        ...(sent.success.outcome === STEER_OUTCOME.SENT ? before : undefined),
       };
     }),
   );
@@ -1882,10 +1882,10 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     `the task with ${MEMBER_MCP_TOOL.UPDATE_TASK} first. Each ` +
     "call sends a message of its own, so call it once for each. Answers `accepted` once the " +
     "agent's session has taken it, without waiting for it to act or reply, with a waitCursor " +
-    "taken before it was sent, or `rejected` and " +
+    "taken before it was sent where its delivery is sent, or `rejected` and " +
     "why nothing was sent. With queue true, it waits behind the agent's turn instead, and answers " +
     "`accepted` with `delivery` `queued` and how many messages stand `ahead` of it, or " +
-    `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, with a waitCursor, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
+    `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
     `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
     FOLLOW_WORDS,
   input: MessageAgentInputSchema,

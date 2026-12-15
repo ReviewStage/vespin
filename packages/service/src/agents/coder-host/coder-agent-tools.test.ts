@@ -4298,11 +4298,33 @@ test("a request naming a project finds the Manager that owns it and its tasks, a
     }),
   );
 
-  for (const narrowed of [{ manager: standingId }, { nameContains: "LUMERIZE" }]) {
+  for (const narrowed of [
+    { manager: standingId },
+    { manager: ` ${standingId.toUpperCase()} ` },
+    { nameContains: "LUMERIZE" },
+  ]) {
     const tasks = await call(AGENT_TOOL.LIST_TASKS, narrowed);
 
     expect(tasks.tasks).toEqual([expect.objectContaining({ id: owned.id })]);
   }
+
+  expect(await call(AGENT_TOOL.LIST_TASKS, { manager: "Lumerize Maker" })).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
+  });
+
+  const lead = await managerOn(owner, workspaceId);
+
+  const leadId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, lead.conversationId)),
+  ).id;
+
+  await database.run(fillAgentTitle(owner, leadId, "Platform Lead"));
+  await database.run(updateManagerInstructionsCommitted(owner, leadId, "Owns the Orbit service."));
+
+  const byOwnership = await call(AGENT_TOOL.LIST_AGENTS, { words: "orbit", manager: true });
+
+  expect(byOwnership.agents).toEqual([expect.objectContaining({ id: leadId })]);
 
   const memberMade = await database.run(
     Effect.gen(function* () {

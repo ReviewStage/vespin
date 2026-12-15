@@ -21,12 +21,14 @@ import {
 } from "@repo/database/models/workspace-token-usage";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import {
+  BILLING_PLAN_PAYERS,
   BILLING_RANGE_MAX_DAYS,
   type BillingActivityAnswer,
   type BillingActivityRequest,
   type BillingBreakdownAnswer,
   type BillingDailyUsageAnswer,
   type BillingMemberUsageAnswer,
+  type BillingPlanPayer,
   type BillingRangeRequest,
   type BillingSessionAnswer,
   type BillingStatusAnswer,
@@ -387,6 +389,49 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
     .slice(0, TOP_TOKEN_AGENTS);
 }
 
+type TokenPlan = NonNullable<BillingTokensAnswer["plans"]>[number];
+
+const PLAN_PAYERS: ReadonlySet<string> = new Set(BILLING_PLAN_PAYERS);
+
+function isPlanPayer(payer: string | null): payer is BillingPlanPayer {
+  return payer !== null && PLAN_PAYERS.has(payer);
+}
+
+function tokenPlans(
+  totals: readonly WorkspaceTokenTotal[],
+  offered: readonly OfferedModel[],
+): readonly TokenPlan[] {
+  const byMember = new Map<string, Map<BillingPlanPayer, TokenPlan>>();
+
+  for (const row of totals) {
+    const { payer } = row;
+
+    if (!isPlanPayer(payer)) continue;
+    const priced = pricedTokenRow(row, offered).listPriceMicroUsd;
+    const tokens = tokensOf(row);
+    const ofMember = byMember.get(row.userId) ?? new Map<BillingPlanPayer, TokenPlan>();
+
+    const held = ofMember.get(payer) ?? {
+      userId: row.userId,
+      payer,
+      tokens: 0,
+      unpricedTokens: 0,
+      listPriceMicroUsd: null,
+    };
+
+    ofMember.set(payer, {
+      ...held,
+      tokens: held.tokens + tokens,
+      unpricedTokens: held.unpricedTokens + (priced === null ? tokens : 0),
+      listPriceMicroUsd:
+        priced === null ? held.listPriceMicroUsd : (held.listPriceMicroUsd ?? 0) + priced,
+    });
+    byMember.set(row.userId, ofMember);
+  }
+
+  return [...byMember.values()].flatMap((ofMember) => [...ofMember.values()]);
+}
+
 type BillingWindow = Omit<BillingRangeRequest, "workspaceId">;
 
 type ActivityWindow = Omit<BillingActivityRequest, "workspaceId">;
@@ -468,6 +513,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     sources: tokenSources(filtered),
     agents: topTokenAgents(filtered),
     rows: mergedTokenRows(filtered.map((row) => pricedTokenRow(row, offered))),
+    plans: tokenPlans(filtered, offered),
   };
 });
 

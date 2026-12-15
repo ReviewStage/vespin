@@ -1498,6 +1498,14 @@ const newestJournalsOf = (agents: readonly Agent[]) =>
     CODER_TOOL_SET,
   );
 
+function lastTouchedOf(record: StoredMessageRecord): Date {
+  const times = [record.createdAt, record.placedAt, record.finishedAt].flatMap((time) =>
+    time === undefined ? [] : [time.getTime()],
+  );
+
+  return new Date(Math.max(...times));
+}
+
 const readAgentReading = (
   agent: Agent,
   task: AgentTaskReading,
@@ -1537,7 +1545,7 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
-    lastActivityAt: newest?.createdAt.toISOString() ?? null,
+    lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
     ...(owns === null ? undefined : { owns }),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
@@ -3397,6 +3405,22 @@ export function runUpdateAgent(
   );
 }
 
+function searchWordsOf(asked: string | undefined): readonly string[] | undefined {
+  if (asked === undefined) return undefined;
+  const lowered = asked.toLowerCase();
+  const words = lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+  return words.length === 0 ? [lowered.trim()] : words;
+}
+
+const isUuid = Schema.is(wireUuidSchema);
+
+function managerFilterIdOf(asked: string): string | undefined {
+  const trimmed = asked.trim().toLowerCase();
+
+  return managerIdOf(asked.trim()) ?? (isUuid(trimmed) ? trimmed : undefined);
+}
+
 export function runListTasks(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -3408,10 +3432,7 @@ export function runListTasks(
     return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
   }
 
-  const words = asked.success.nameContains
-    ?.toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
+  const words = searchWordsOf(asked.success.nameContains);
 
   const repository = asked.success.repository?.toLowerCase();
   const managerAsked = asked.success.manager;
@@ -3419,7 +3440,11 @@ export function runListTasks(
   const managerId =
     managerAsked === undefined || managerAsked === null
       ? managerAsked
-      : (managerIdOf(managerAsked) ?? managerAsked);
+      : managerFilterIdOf(managerAsked);
+
+  if (managerId === undefined && managerAsked !== undefined) {
+    return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
+  }
 
   const offset = asked.success.offset ?? 0;
   const assigned = asked.success.assignee;

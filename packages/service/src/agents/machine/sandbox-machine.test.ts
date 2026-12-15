@@ -609,7 +609,7 @@ it.effect(
         git: [`url.${proxy}.pushInsteadOf`, "https://github.com/", `http.${proxy}.extraHeader`],
         readHelper: ["credential.https://github.com.helper", true],
         negotiate: ["push.negotiate", "true"],
-        count: "7",
+        count: "8",
         url: `${BOX_DEPLOYMENT.ORIGIN}/api/agents/git-credential`,
         claims: [box, box, undefined],
         inArgs: false,

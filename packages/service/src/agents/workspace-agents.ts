@@ -47,7 +47,8 @@ export const AGENT_LIST_INPUT = Schema.Struct({
   words: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(AGENT_BOUNDS.MAX_SEARCH_CHARS)),
-      "Only the agents whose title, task's name, or repository holds each of these words, " +
+      "Only the agents whose title, task's name, repository, or (for a Manager) instructions " +
+        "hold each of these words, " +
         "whatever their case and punctuation, so a project's name finds its Manager and tasks; " +
         "leave it out for every agent.",
     ),
