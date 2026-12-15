@@ -103,7 +103,7 @@ import {
   KEPT_PICTURE_REFUSAL,
   keptAddressesIn,
   readKeptPicture,
-  readOwnPicture,
+  readNamedPicture,
 } from "./inbox-kept-picture.js";
 import { withdrawChatOf } from "./manager-chat-line.js";
 
@@ -129,7 +129,7 @@ export function askWords(words: string): string {
     "ask types: " +
     `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label, optional detail, and recommended label; multiple allows multi-pick with recommended as a list; ` +
     `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
-    "as {path, caption} (sandbox), {page, version} (show_page), or {url, label} (https preview); " +
+    "as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page), or {url, label} (https preview); " +
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
     `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
     "for a single-step go-ahead use two options like Approve / Request changes), " +
@@ -146,7 +146,7 @@ export function askWords(words: string): string {
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id, or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id, the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
     `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
     (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
     `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). `
@@ -759,7 +759,7 @@ function bodyFile(
   DatabaseServices | AttachmentUploads
 > {
   return Effect.flatMap(
-    readKeptPicture(poster, path),
+    readNamedPicture(poster, path),
     (
       kept,
     ): Effect.Effect<
@@ -829,8 +829,7 @@ export function readableBodyFiles(
     const read: InboxBodyPicture[] = [];
 
     for (const path of paths) {
-      const own = yield* readOwnPicture(poster, path);
-      const file = own === undefined ? yield* bodyFile(poster, path, sandbox) : Result.succeed(own);
+      const file = yield* bodyFile(poster, path, sandbox);
 
       if (Result.isSuccess(file)) read.push(file.success);
     }
@@ -874,22 +873,52 @@ function keptOptionUrl(
       return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF) ? link : Result.fail(read.failure);
     }
 
-    const picture = read.success;
-    const { contentType } = picture;
+    return (yield* pictureOption(read.success, label)) ?? link;
+  });
+}
 
-    if (!isConversationMediaType(contentType)) return link;
-    const stored = yield* storedOf(picture);
+function pictureOption(
+  picture: InboxBodyPicture,
+  caption: string | undefined,
+): Effect.Effect<KeptOptionPiece | undefined, BlobStoreFailure, AttachmentUploads> {
+  const { contentType } = picture;
+
+  if (!isConversationMediaType(contentType)) return Effect.succeed(undefined);
+
+  return Effect.map(storedOf(picture), (stored) => {
     const file: PostPicture = { ...picture, contentType, stored };
-    const caption = label === undefined ? {} : { caption: label };
 
     const media = {
       type: INBOX_OPTION_MEDIA.FILE,
       attachmentId: stored.id,
       mediaType: contentType,
-      ...caption,
+      ...(caption === undefined ? undefined : { caption }),
     };
 
     return Result.succeed({ media, file });
+  });
+}
+
+function namedOptionPicture(
+  agent: ThreadPoster,
+  path: string,
+  caption: string | undefined,
+): Effect.Effect<
+  KeptOptionPiece | undefined,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  return Effect.gen(function* () {
+    const read = yield* readNamedPicture(agent, path);
+
+    if (read === undefined) return undefined;
+
+    if (Result.isFailure(read)) return Result.fail(read.failure);
+
+    return (
+      (yield* pictureOption(read.success, caption)) ??
+      Result.fail(`${KEPT_PICTURE_REFUSAL.PDF} ${path}`)
+    );
   });
 }
 
@@ -907,7 +936,7 @@ function keptOptionMedia(
   if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version);
   const { path } = posted;
 
-  return Effect.map(
+  const fromSandbox = Effect.map(
     storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
     Result.map((read) => {
       const file = { ...read, name: posix.basename(path) || path };
@@ -922,6 +951,10 @@ function keptOptionMedia(
 
       return { media, file };
     }),
+  );
+
+  return Effect.flatMap(namedOptionPicture(agent, path, posted.caption), (named) =>
+    named === undefined ? fromSandbox : Effect.succeed(named),
   );
 }
 
