@@ -39,7 +39,7 @@ function startingStanding(standing: TaskStanding | undefined) {
 
 export type QuickAddStart = (name: string, into: QuickAddInto) => Promise<Failure | undefined>;
 
-function useTaskStartMutation() {
+export function useTaskStartMutation() {
   return useMutation(
     sendMutation(ACT_KIND.TASKS_START, (start) =>
       start.agent === undefined ? undefined : SENTRY_SEND_SPAN.TASK_START,

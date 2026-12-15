@@ -168,6 +168,7 @@ import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { failedCallRefusal } from "./runtime-sessions.js";
+import { managersAgentNote } from "./starter-note.js";
 import { agentLineSender } from "./steer.js";
 import { summaryOf } from "./stop.js";
 import {
@@ -209,6 +210,7 @@ export type StartAsk = StartPlace & {
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
   readonly startedBy?: Agent | undefined;
+  readonly startedFor?: Agent | undefined;
   readonly cause?: WorkCause | undefined;
   readonly title?: string | undefined;
   readonly kind?: AgentKind | undefined;
@@ -1138,7 +1140,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     automationRunId: ask.automationRunId,
     startedFrom: landing.startedFrom,
     source: sourceOf(ask.carried),
-    startedByAgentId: ask.startedBy?.id,
+    startedByAgentId: (ask.startedBy ?? ask.startedFor)?.id,
     fromMessage: ask.cause === undefined ? undefined : fromMessageOfCause(ask.cause),
     title: rules.title,
     kind: ask.kind,
@@ -1381,8 +1383,10 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   reached?: StartReach,
   landed?: StoredTask,
   suggestedBy?: SuggestedBy,
+  startedFor?: Agent,
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
-  const { note } = request;
+  const asked = request.note === "" ? undefined : request.note;
+  const note = startedFor === undefined ? asked : managersAgentNote(startedFor, asked);
   const choice = yield* requestedChoice(request);
   const files = request.attachments ?? [];
   const uploads = files.some(isUploadedAttachment);
@@ -1404,7 +1408,7 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     keptFiles,
     disabledServers: request.disabledServers,
     from: request.from,
-    note: note === "" ? undefined : note,
+    note,
     blank: request.blank,
     call: request.call,
     runsOn: request.runsOn,
@@ -1415,6 +1419,7 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     reached,
     landed,
     suggestedBy,
+    startedFor,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
   const summary = yield* summaryOf(userId, agent);

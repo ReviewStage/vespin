@@ -21,7 +21,7 @@ function tasksDeleteMutation(run: (taskId: string) => Promise<ActedResult>) {
   });
 }
 
-function useDeleteSend(): (taskId: string) => Promise<ActedResult> {
+export function useTaskDeleteSend(): (taskId: string) => Promise<ActedResult> {
   const fixture = useAppStateSlice(selectFixtureStaged) === true;
 
   return async (taskId) => {
@@ -35,9 +35,9 @@ function useDeleteSend(): (taskId: string) => Promise<ActedResult> {
 }
 
 export function useTaskDelete() {
-  return taskDeleteMutation(useDeleteSend());
+  return taskDeleteMutation(useTaskDeleteSend());
 }
 
 export function useTasksDelete() {
-  return tasksDeleteMutation(useDeleteSend());
+  return tasksDeleteMutation(useTaskDeleteSend());
 }

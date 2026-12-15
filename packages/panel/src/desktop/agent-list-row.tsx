@@ -20,9 +20,11 @@ import {
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
+  IconButton,
   InlineEdit,
   type InlineEditHandle,
   LIST_DENSITY,
+  LIST_ROW_ACTIONS,
   LIST_ROW_CURRENT,
   LIST_ROW_INK,
   ListRow,
@@ -31,6 +33,7 @@ import {
   type ListRowShortcut,
   NotDeliveredMark,
   OneLine,
+  PlusIcon,
   RowHint,
   RowHintOptions,
   TASK_ROW_CELL,
@@ -38,6 +41,7 @@ import {
   type TaskRowCell,
   TaskRowGlyph,
   Time,
+  Tooltip,
   WorkingCount,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -52,6 +56,11 @@ import { RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
+import {
+  MANAGER_AGENT_WORDS,
+  ManagerAgentDialog,
+  type ManagerOfAgent,
+} from "../tasks/manager-agent-dialog.js";
 import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
@@ -218,6 +227,21 @@ export function AgentListRow({
   const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
 
   const { face } = actions;
+  const [startingAgent, setStartingAgent] = useState(false);
+
+  const startsAgents: ManagerOfAgent | undefined =
+    look === AGENT_ROW_LOOK.SIDEBAR &&
+    isManager(agent) &&
+    !isChiefOfStaff(agent) &&
+    agent.workspaceId !== undefined
+      ? {
+          id: agent.id,
+          ...(agent.face === undefined ? undefined : { face: agent.face }),
+          workspaceId: agent.workspaceId,
+          repository: agent.repository ?? null,
+        }
+      : undefined;
+
   const edit = useRef<InlineEditHandle | null>(null);
   const well = useRef<HTMLButtonElement | null>(null);
   const [within] = useState<readonly RefObject<HTMLElement | null>[]>(() => [well]);
@@ -362,6 +386,19 @@ export function AgentListRow({
           hint={hint}
           onPress={editing ? undefined : onPress}
           shortcut={shortcut}
+          actionsAt={LIST_ROW_ACTIONS.HOVER}
+          actions={
+            startsAgents === undefined || editing ? undefined : (
+              <Tooltip label={MANAGER_AGENT_WORDS.NEW(name)}>
+                <IconButton
+                  icon={<PlusIcon />}
+                  label={MANAGER_AGENT_WORDS.NEW(name)}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={() => setStartingAgent(true)}
+                />
+              </Tooltip>
+            )
+          }
           menu={menu}
           more={more}
           place={place}
@@ -370,6 +407,15 @@ export function AgentListRow({
           fold={fold}
         />
         {actions.dialog}
+        {startsAgents === undefined ? null : (
+          <ManagerAgentDialog
+            manager={startsAgents}
+            name={name}
+            agents={agents}
+            open={startingAgent}
+            onClose={() => setStartingAgent(false)}
+          />
+        )}
         {sections.dialog}
       </>
     ) : (

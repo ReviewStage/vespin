@@ -187,6 +187,7 @@ import {
   type StartWhere,
   startAgent,
 } from "./coder-host/start.js";
+import { startedByNote } from "./coder-host/starter-note.js";
 import {
   agentFailureOf,
   startedBlank,
@@ -1763,30 +1764,10 @@ function offeredChoicesWords(offered: readonly OfferedModel[]): string {
   return `The choices are: ${choices}.`;
 }
 
-function agentIntroduction(agent: Agent): string {
-  const working = agent.repository === null ? "" : `, working in ${agent.repository}`;
-
-  return `"${agentName(agent)}" (agent id ${agent.id})${working}`;
-}
-
 function runOfCaller(calling: Agent) {
   return Effect.map(currentAutomationRun(calling.id), (current) =>
     Option.getOrElse(current, () => calling.automationRunId ?? undefined),
   );
-}
-
-function startedByNote(starter: Agent, note: string | undefined): string {
-  const lead =
-    `You were started by another agent of your workspace, ${agentIntroduction(starter)}, ` +
-    `not by the developer. Message it with ${AGENT_TOOL.MESSAGE_AGENT}, its agentId ${starter.id}, ` +
-    "when you finish, with what you did, what you published, and what you need of it, and whenever " +
-    "you need something from it; if your turn fails, it is told." +
-    (starter.kind === AGENT_KIND.MANAGER
-      ? ` It is a Manager, and you post no threads and send no Slack message: send your questions and reports to it with ${AGENT_TOOL.MESSAGE_AGENT}, and it reaches people for you. ` +
-        `To hand it a picture, show the file with ${AGENT_TOOL.SHOW_MEDIA} and put the picture ids it answers in your message, never a sandbox path.`
-      : "");
-
-  return note === undefined ? lead : `${lead}\n\n${note}`;
 }
 
 const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask: string | null) =>
