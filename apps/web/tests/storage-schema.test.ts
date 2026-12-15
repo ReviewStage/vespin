@@ -135,6 +135,7 @@ const DECLARED_TABLES = [
   "description_revision",
   "pull_request_chapters",
   "push_device",
+  "red_pull_request_notice",
   "queued_message",
   "rate_limit",
   "repository_pin",

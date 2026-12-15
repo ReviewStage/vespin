@@ -296,6 +296,10 @@
           "dest": "/api/default.js?route=maintenance/provider-keys-rewrap"
         },
         {
+          "src": "/api/maintenance/red-pull-requests",
+          "dest": "/api/default.js?route=maintenance/red-pull-requests"
+        },
+        {
           "src": "/api/maintenance/vercel-orphans",
           "dest": "/api/default.js?route=maintenance/vercel-orphans"
         },
@@ -656,6 +660,11 @@
     "vercel-orphan-sweep": {
       "schedule": "*/15 * * * *",
       "path": "/api/maintenance/vercel-orphans",
+      "requestMethod": "GET"
+    },
+    "red-pull-request-sweep": {
+      "schedule": "0 14 * * *",
+      "path": "/api/maintenance/red-pull-requests",
       "requestMethod": "GET"
     },
     "workspace-drive-reconcile": {
