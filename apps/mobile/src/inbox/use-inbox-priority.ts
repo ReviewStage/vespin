@@ -21,7 +21,6 @@ import {
   priorityRecent,
   priorityReprioritized,
 } from "@repo/features/inbox-priority-model";
-import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { standingHolds } from "@repo/host/held-read";
 import {
@@ -127,7 +126,7 @@ function rankedSections(
 ): readonly FeedListSection<PhoneFeedEntry>[] {
   return laid.sections.flatMap((section) => {
     const entries = section.cards.flatMap((card) =>
-      placing.take(card.rows.filter(asking), { reason: card.priority?.reason }),
+      placing.take(card.openRows, { reason: card.priority?.reason }),
     );
 
     if (entries.length === 0) return [];
@@ -184,13 +183,9 @@ function handledSection(
   ];
 }
 
-function asking(row: InboxRow): boolean {
-  return row.status === INBOX_STATUS.OPEN;
-}
-
 function laidHandled(laid: PriorityLaid<InboxRow>): readonly InboxRow[] {
   return laid.sections.flatMap((section) =>
-    section.cards.flatMap((card) => card.rows.filter((row) => !asking(row))),
+    section.cards.flatMap((card) => card.rows.filter((row) => !card.openRows.includes(row))),
   );
 }
 

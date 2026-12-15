@@ -6,7 +6,7 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   type FeedEntry,
   feedEntryRead,
-  feedItemMark,
+  feedItemsMark,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -35,7 +35,7 @@ import {
   priorityRecent,
   priorityReprioritized,
 } from "@repo/features/inbox-priority-model";
-import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -113,6 +113,7 @@ import {
   HeldCardStates,
   InboxFeedSkeleton,
   useCardDoors,
+  useHandledFold,
   useHandledFolds,
   type ViewedThread,
 } from "./inbox-feed.js";
@@ -180,6 +181,7 @@ type ShownCard =
       readonly key: string;
       readonly bundle: string;
       readonly rows: readonly InboxRow[];
+      readonly openRows: readonly InboxRow[];
       readonly handled: boolean;
       readonly reason: string | undefined;
       readonly doAll: readonly string[] | undefined;
@@ -221,10 +223,6 @@ function entriesPlacing(
   return { take };
 }
 
-function asking(row: InboxRow): boolean {
-  return row.status === INBOX_STATUS.OPEN;
-}
-
 function entryCard(
   entry: PriorityEntry,
   handled: boolean,
@@ -241,7 +239,7 @@ function shownSections(
 
   const placing = entriesPlacing(
     entryOf,
-    cards.flatMap((card) => card.rows.filter(asking)),
+    cards.flatMap((card) => card.openRows),
   );
 
   const shown = (card: LaidCard): readonly ShownCard[] => {
@@ -259,6 +257,7 @@ function shownSections(
         key: card.key,
         bundle: card.priority?.bundle ?? card.key,
         rows: card.rows,
+        openRows: card.openRows,
         handled: card.handled,
         reason,
         doAll: card.doAll,
@@ -414,20 +413,16 @@ function useRankNow(
 }
 
 function BundleCard({
-  bundle,
-  rows,
-  reason,
-  doAll,
+  card,
   drawing,
 }: {
-  bundle: string;
-  rows: readonly InboxRow[];
-  reason: string | undefined;
-  doAll: readonly string[] | undefined;
+  card: ShownCard & { readonly kind: typeof SHOWN_CARD.BUNDLE };
   drawing: Drawing;
 }): React.JSX.Element {
+  const { bundle, rows, openRows, reason, doAll, handled } = card;
   const answerAll = useDoAll();
   const now = useMinute();
+  const fold = useHandledFold(drawing.handledFolds, card.key);
   const { doors } = drawing;
   const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);
@@ -442,10 +437,12 @@ function BundleCard({
       glyph={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
       unread={rows.some(isUnread)}
       need={reason}
+      standing={handled ? feedItemsMark(rows, readerId, now) : undefined}
+      fold={handled ? fold : undefined}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
         {rows.map((row) => {
-          const mark = feedItemMark(row, readerId, now);
+          const mark = feedItemsMark([row], readerId, now);
 
           return (
             <div key={row.id} className="flex min-w-0 items-center justify-between gap-icon-gap">
@@ -478,7 +475,7 @@ function BundleCard({
               const [choice] = picked;
 
               if (choice === undefined) return;
-              drawing.onSend(bundle, answerAll(rows.filter(asking), choice));
+              drawing.onSend(bundle, answerAll(openRows, choice));
             }}
           />
         )}
@@ -578,15 +575,7 @@ const HandledCard = memo(function HandledCard({
 
 function ShownCardOf({ card, drawing }: { card: ShownCard; drawing: Drawing }): ReactNode {
   if (card.kind === SHOWN_CARD.BUNDLE) {
-    return (
-      <BundleCard
-        bundle={card.bundle}
-        rows={card.rows}
-        reason={card.reason}
-        doAll={card.doAll}
-        drawing={drawing}
-      />
-    );
+    return <BundleCard card={card} drawing={drawing} />;
   }
 
   return card.handled ? (

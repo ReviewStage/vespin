@@ -119,6 +119,7 @@ interface PriorityCard<Row extends PriorityRow> {
   readonly key: string;
   readonly handled: boolean;
   readonly rows: readonly Row[];
+  readonly openRows: readonly Row[];
   readonly priority: InboxPriority | undefined;
   readonly rank: number | undefined;
   readonly doAll: readonly string[] | undefined;
@@ -406,6 +407,7 @@ export function priorityLaid<Row extends PriorityRow>(
           key: card.key,
           handled: card.handled,
           rows: card.rows,
+          openRows: card.openRows,
           priority: card.priority,
           rank: ranked ? rank : undefined,
           doAll: card.rows.length > 1 ? sharedOptions(card.openRows) : undefined,

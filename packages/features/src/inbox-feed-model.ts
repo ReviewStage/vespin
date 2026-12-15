@@ -565,12 +565,12 @@ function entrySettle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
       };
 }
 
-export function feedItemMark(
-  item: InboxRow,
+export function feedItemsMark(
+  items: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
 ): FeedCardMark<never> {
-  const handling = itemsHandling([item], readerId, now);
+  const handling = itemsHandling(items, readerId, now);
   const status = FEED_HANDLING_STATUS[handling.handling];
 
   return "settled" in handling
