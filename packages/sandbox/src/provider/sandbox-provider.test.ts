@@ -1,9 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import { Sandbox as InstaboxSandbox } from "@insforge/instabox-sdk";
 import { SANDBOX_PROVIDER } from "@repo/wire";
+import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Duration, Effect, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
+import { PUT_AWAY, type PutAway } from "../vocabulary.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
 
 const InstaboxCreateAsked = Schema.Struct({
@@ -11,10 +13,58 @@ const InstaboxCreateAsked = Schema.Struct({
   archiveMs: Schema.optional(Schema.Number),
 });
 
+const VercelCreateAsked = Schema.Struct({
+  persistent: Schema.optional(Schema.Boolean),
+  keepLastSnapshots: Schema.optional(
+    Schema.Struct({
+      count: Schema.Number,
+      expiration: Schema.optional(Schema.Number),
+      deleteEvicted: Schema.optional(Schema.Boolean),
+    }),
+  ),
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
+
+const vercelCreateAsked = (putAway?: PutAway) =>
+  Effect.gen(function* () {
+    const asked: unknown[] = [];
+
+    vi.stubEnv("VERCEL_TOKEN", "fixture-vercel-token");
+    vi.stubEnv("VERCEL_TEAM_ID", "team_fixture");
+    vi.stubEnv("VERCEL_PROJECT_ID", "prj_fixture");
+    vi.spyOn(VercelSandbox, "create").mockImplementation(async (params) => {
+      asked.push(params);
+      throw new Error("the fixture creates no machine");
+    });
+
+    const entries = (yield* cloudSandboxEntries).map((entry) =>
+      entry.key === SANDBOX_PROVIDER.VERCEL && putAway !== undefined
+        ? { ...entry, putAway }
+        : entry,
+    );
+
+    const registry = yield* sandboxRegistry(entries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.hours(1),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
+
+    yield* Effect.exit(
+      sandbox.create({
+        label: "agent-sandbox-fixture",
+        from: { blank: true },
+        tags: {},
+        env: {},
+      }),
+    );
+
+    return Schema.decodeUnknownSync(VercelCreateAsked)(asked[0]);
+  });
 
 const instaboxCreateAsked = (unextendedCap: Duration.Duration) =>
   Effect.gen(function* () {
@@ -62,5 +112,32 @@ it.effect("an Instabox box's archive stays within the 60 s to 24 h Instabox acce
     const shortest = yield* instaboxCreateAsked(Duration.seconds(30));
 
     assert.deepStrictEqual([longest.archiveMs, shortest.archiveMs], [86_400_000, 60_000]);
+  }),
+);
+
+it.effect(
+  "a persistent Vercel box keeps only its latest automatic snapshot and deletes evicted ones",
+  () =>
+    Effect.gen(function* () {
+      const asked = yield* vercelCreateAsked();
+
+      assert.deepStrictEqual(asked, {
+        persistent: true,
+        keepLastSnapshots: {
+          count: 1,
+          expiration: Duration.toMillis(Duration.days(8)),
+          deleteEvicted: true,
+        },
+      });
+    }),
+);
+
+it.effect("a non-persistent Vercel box sets no automatic snapshot retention policy", () =>
+  Effect.gen(function* () {
+    const asked = yield* vercelCreateAsked(PUT_AWAY.SNAPSHOT);
+
+    assert.deepStrictEqual(asked, {
+      persistent: false,
+    });
   }),
 );
