@@ -65,9 +65,12 @@ describe("trayBodyMaxHeight", () => {
 });
 
 describe("trayColumnWidth", () => {
-  test("uses full safe width on compact iPhone and caps at READING_WIDTH on iPad", () => {
+  test("uses full safe width on compact iPhone and aligns inner content to READING_WIDTH on iPad", () => {
+    const ipadColumn = trayColumnWidth({ windowWidth: 1194, safeLeft: 0, safeRight: 0 });
+
     expect(trayColumnWidth({ windowWidth: 402, safeLeft: 0, safeRight: 0 })).toBe(402);
-    expect(trayColumnWidth({ windowWidth: 1194, safeLeft: 0, safeRight: 0 })).toBe(READING_WIDTH);
+    expect(ipadColumn).toBe(READING_WIDTH + SPACE.S4 + SPACE.S4);
+    expect(trayBodyContentWidth(ipadColumn)).toBe(READING_WIDTH);
     expect(trayBodyContentWidth(402)).toBe(402 - SPACE.S4 - SPACE.S4);
   });
 });
