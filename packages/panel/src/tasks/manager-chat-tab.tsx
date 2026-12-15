@@ -1563,14 +1563,20 @@ function ManagerChatTabBody({
     undefined,
   );
 
-  const onNearTop =
-    before === undefined || olderAsked?.before === before
-      ? undefined
-      : () => {
-          if (claimed.current?.agentId === agent.id && claimed.current.before === before) return;
-          claimed.current = { agentId: agent.id, before };
-          readOlder({ agentId: agent.id, before });
-        };
+  const agentId = agent.id;
+  const olderHeld = before === undefined || olderAsked?.before === before;
+
+  const onNearTop = useMemo(
+    () =>
+      before === undefined || olderHeld
+        ? undefined
+        : () => {
+            if (claimed.current?.agentId === agentId && claimed.current.before === before) return;
+            claimed.current = { agentId, before };
+            readOlder({ agentId, before });
+          },
+    [agentId, before, olderHeld, readOlder],
+  );
 
   const chief = isOwnChiefOfStaff(agent, control.me);
   const chiefBox = useChiefBox(agent, control.models, control.modelsFailed);

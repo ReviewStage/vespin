@@ -39,7 +39,7 @@ export function Banner({
   const strip = look === BANNER_LOOK.STRIP;
 
   return (
-    <Alert look={look} tone={tone} aria-labelledby={wordsId}>
+    <Alert look={look} tone={tone} glyphed={glyph !== undefined} aria-labelledby={wordsId}>
       <AlertRow look={look}>
         {glyph === undefined ? null : (
           <AlertGlyph look={look} tone={tone} mark={glyphLook === BANNER_GLYPH.MARK}>
