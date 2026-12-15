@@ -24,7 +24,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, inTransaction, queryBuilder } from "../core/query.js";
@@ -47,8 +46,6 @@ export const MANAGER_SAID_EDIT = {
   EDITED: "edited",
   NO_MESSAGE: "no-message",
   NOT_OWN: "not-own",
-  ASKED: "asked",
-  REPLIED: "replied",
   GROWING: "growing",
   SPOKEN: "spoken",
 } as const;
@@ -414,27 +411,6 @@ const findCallOn = SqlSchema.findAll({
     ),
 });
 
-const replyOfSaid = alias(inboxMessage, "reply_of_said");
-
-const saidAskedSql = exists(
-  queryBuilder
-    .select({ one: inboxItem.id })
-    .from(inboxItem)
-    .where(and(eq(inboxItem.agentId, inboxMessage.agentId), eq(inboxItem.key, chatColumns.id))),
-);
-
-const saidRepliedSql = exists(
-  queryBuilder
-    .select({ one: replyOfSaid.id })
-    .from(replyOfSaid)
-    .where(
-      and(
-        eq(replyOfSaid.agentId, inboxMessage.agentId),
-        eq(replyOfSaid.threadRoot, inboxMessage.chatId),
-      ),
-    ),
-);
-
 const saidSpokenSql = exists(
   queryBuilder
     .select({ one: messages.id })
@@ -459,6 +435,7 @@ function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
         .update(inboxMessage)
         .set({
           text,
+          itemText: sql`case when ${inboxMessage.itemText} is null then null else ${text} end`,
           editedAt: now,
           attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
         })
@@ -482,9 +459,6 @@ const editSaidText = SqlSchema.findAll({
       eq(chatColumns.id, id),
       eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
       eq(inboxMessage.growing, false),
-      isNull(inboxMessage.itemId),
-      not(saidAskedSql),
-      not(saidRepliedSql),
       not(saidSpokenSql),
     );
 
@@ -494,8 +468,6 @@ const editSaidText = SqlSchema.findAll({
 
 const SaidStandingSchema = Schema.Struct({
   authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
-  asked: Schema.Boolean,
-  replied: Schema.Boolean,
   growing: Schema.Boolean,
   spoken: Schema.Boolean,
 });
@@ -508,8 +480,6 @@ const findSaidStanding = SqlSchema.findOneOption({
       db
         .select({
           authorKind: chatColumns.authorKind,
-          asked: sql<boolean>`${inboxMessage.itemId} is not null or ${saidAskedSql}`,
-          replied: sql<boolean>`${saidRepliedSql}`,
           growing: inboxMessage.growing,
           spoken: sql<boolean>`${saidSpokenSql}`,
         })
@@ -1027,15 +997,11 @@ export function editManagerChatMessage(
 
 function saidRefusalOf(standing: Option.Option<typeof SaidStandingSchema.Type>): ManagerSaidEdit {
   if (Option.isNone(standing)) return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
-  const { authorKind, asked, replied, growing, spoken } = standing.value;
+  const { authorKind, growing, spoken } = standing.value;
 
   if (authorKind !== MANAGER_CHAT_AUTHOR.AGENT) return { status: MANAGER_SAID_EDIT.NOT_OWN };
 
   if (spoken) return { status: MANAGER_SAID_EDIT.SPOKEN };
-
-  if (asked) return { status: MANAGER_SAID_EDIT.ASKED };
-
-  if (replied) return { status: MANAGER_SAID_EDIT.REPLIED };
 
   if (growing) return { status: MANAGER_SAID_EDIT.GROWING };
 

@@ -107,6 +107,7 @@ const findMirroredChatAsk = SqlSchema.findOneOption({
     key: Schema.String,
     text: Schema.String,
     threadRoot: Schema.NullOr(Schema.String),
+    edited: Schema.Boolean,
   }),
   execute: (itemId) =>
     Database.use((db) =>
@@ -117,6 +118,7 @@ const findMirroredChatAsk = SqlSchema.findOneOption({
           key: inboxItem.key,
           text: inboxMessage.text,
           threadRoot: inboxMessage.threadRoot,
+          edited: sql<boolean>`${inboxMessage.editedAt} is not null`,
         })
         .from(inboxItem)
         .innerJoin(
@@ -670,11 +672,11 @@ export function redrawChatAskInSlack(
     const mirrored = yield* findMirroredChatAsk(itemId);
 
     if (Option.isNone(mirrored)) return;
-    const { userId, agentId, key, text } = mirrored.value;
+    const { userId, agentId, key, text, edited } = mirrored.value;
     const manager = yield* readAgent(userId, agentId);
 
     if (Option.isNone(manager)) return;
-    yield* updateChatReplyInSlack(manager.value, key, text, { edited: false, foreseen }).pipe(
+    yield* updateChatReplyInSlack(manager.value, key, text, { edited, foreseen }).pipe(
       Effect.provideService(SlackBot, slack.value),
     );
   }).pipe(
