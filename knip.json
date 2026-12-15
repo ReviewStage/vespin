@@ -83,8 +83,8 @@
     },
     "packages/service": {
       "ignoreDependencies": ["@orpc/shared"],
-      "entry": ["src/member-mcp/coverage.ts", "src/agents/manager-coverage.ts"],
-      "project": ["src/**"]
+      "entry": ["src/member-mcp/coverage.ts", "src/agents/manager-coverage.ts", "scripts/*.ts"],
+      "project": ["src/**", "scripts/**"]
     },
     "packages/host": {
       "entry": ["src/effect/index.ts"],

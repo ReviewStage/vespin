@@ -169,6 +169,7 @@
     "./testing/workspace-plugin": "./src/testing/workspace-plugin.js"
   },
   "scripts": {
+    "agent-plugin": "tsx scripts/agent-plugin.ts --write",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
