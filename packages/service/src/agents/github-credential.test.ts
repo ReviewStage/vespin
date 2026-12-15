@@ -227,6 +227,7 @@ it.effect(
         fetch: await git(["remote", "get-url", "origin"]),
         push: await git(["remote", "get-url", "--push", "origin"]),
         proxyHeader: await git(["config", "--get", `http.${proxy}.extraheader`]),
+        proxyPostBuffer: await git(["config", "--get", `http.${proxy}.postbuffer`]),
         filled,
         cached: await git(["credential", "fill"], GIT_ASK),
         asked: service.asked,
@@ -234,6 +235,7 @@ it.effect(
         fetch: "https://github.com/Acme/Relay.git",
         push: `${proxy}Acme/Relay.git`,
         proxyHeader: `Authorization: Bearer ${PROXY_TOKEN}`,
+        proxyPostBuffer: "4500000",
         filled: [
           "protocol=https",
           "host=github.com",

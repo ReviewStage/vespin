@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD } from "@repo/wire";
-import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
+import { Cause, Duration, Effect, ErrorReporter, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { GitHubApp } from "../github/github-app.js";
@@ -21,6 +21,12 @@ import type { RepositoryCredential } from "./github-credential.js";
 import { boxAgent } from "./sandbox-git-credential-app.js";
 import { boxGitCredentialKey, boxGitProxyClaims } from "./sandbox-git-credential-token.js";
 import { inspectReceivePack } from "./sandbox-git-push-guard.js";
+import {
+  type OversizedPushIds,
+  PUSH_SIZE,
+  receivePackSize,
+  SandboxPushOverBodyLimit,
+} from "./sandbox-git-push-size.js";
 import { presentedBearer } from "./workspace-mcp/bearer.js";
 
 export const GIT_PROXY_PATH = "/api/sandbox/git-proxy";
@@ -249,6 +255,24 @@ function responseHeadersOf(upstream: Response): Headers {
   return headers;
 }
 
+function noteOversizedPush(headers: Headers, ids: OversizedPushIds) {
+  const size = receivePackSize(headers);
+
+  if (size === PUSH_SIZE.WITHIN_LIMIT) return Effect.void;
+
+  const logged =
+    size === PUSH_SIZE.PROBED_OVER_LIMIT
+      ? Effect.logWarning("a sandbox's git push is over the function body limit")
+      : Effect.logInfo("a sandbox's git push over the function body limit reached the proxy");
+
+  return Effect.andThen(
+    logged.pipe(Effect.annotateLogs({ ...ids, pushSize: size })),
+    size === PUSH_SIZE.PROBED_OVER_LIMIT
+      ? ErrorReporter.report(Cause.fail(new SandboxPushOverBodyLimit({ ids })))
+      : Effect.void,
+  );
+}
+
 const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(function* (
   brake: RateBrake,
   upstream: typeof fetch,
@@ -288,6 +312,15 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+
+  if (target.suffix === GIT_SERVICE.RECEIVE_PACK) {
+    yield* noteOversizedPush(request.headers, {
+      agentId: agent.value.id,
+      conversationId: agent.value.conversationId,
+      userId: agent.value.userId,
+      repository: `${target.owner}/${target.repo}`,
+    });
+  }
 
   const inspection =
     target.suffix === GIT_SERVICE.RECEIVE_PACK
