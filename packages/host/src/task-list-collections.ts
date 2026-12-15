@@ -287,8 +287,17 @@ export function taskListCollections(
       apart.drawn(keys, (key) => (tallies.holds(key) ? undefined : rowOf(key)));
     };
 
+    let stood = false;
+    const redrawnAsStood = { plans: new Set<string>(), agents: new Set<string>() };
+
     const plansRedraw: PoolRead<PlanRow>["redraw"] = (keys) =>
       Effect.suspend(() => {
+        if (!stood) {
+          for (const key of keys) redrawnAsStood.plans.add(key);
+
+          return Effect.void;
+        }
+
         plansDrawn(keys);
 
         return ticks.drawn;
@@ -342,6 +351,12 @@ export function taskListCollections(
 
     const agentsRedraw: PoolRead<AgentRow>["redraw"] = (keys) =>
       Effect.suspend(() => {
+        if (!stood) {
+          for (const key of keys) redrawnAsStood.agents.add(key);
+
+          return Effect.void;
+        }
+
         agentsDrawn(keys);
 
         return ticks.drawn;
@@ -561,6 +576,11 @@ export function taskListCollections(
     });
 
     const ticks = yield* drawnPerTick(drawn);
+    stood = true;
+    plansDrawn([...redrawnAsStood.plans]);
+    agentsDrawn([...redrawnAsStood.agents]);
+
+    if (redrawnAsStood.plans.size + redrawnAsStood.agents.size > 0) yield* ticks.drawn;
 
     const shownAtStand = plans.rows().length + agents.rows().length > 0;
     const keptDrawn = yield* Deferred.make<void>();
