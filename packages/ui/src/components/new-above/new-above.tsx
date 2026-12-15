@@ -189,8 +189,10 @@ export function useNewAbove({
         : part.getBoundingClientRect().top - top - at.part.offset;
 
     if (Math.abs(drift) < DRIFT) return;
+    const stood = box.scrollTop;
     box.scrollTop += drift;
-    wrote.current = box.scrollTop;
+
+    if (box.scrollTop !== stood) wrote.current = box.scrollTop;
   }, [scroller, holding]);
 
   const holds = anchor === SCROLL_ANCHOR.HELD;
@@ -280,9 +282,12 @@ export function useNewAbove({
 
     const at = held.current;
     const listed = new Set(keys);
+    const box = scroller.current;
 
     if (was.narrowing !== narrowing) {
       setCounted((count) => (count.size === 0 ? count : new Set()));
+
+      if (box !== null && box.scrollTop < AT_TOP) held.current = undefined;
     } else if (at !== undefined) {
       const named = was.keys.includes(at.key) || keys.includes(at.key);
       const stood = new Set(named ? keysBefore(was.keys, at.key) : was.keys);
@@ -299,10 +304,11 @@ export function useNewAbove({
 
     followSizes();
 
-    const box = scroller.current;
+    if (box === null) return;
 
-    if (box !== null)
-      for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
+    if (box.scrollTop < AT_TOP) setCounted((count) => (count.size === 0 ? count : new Set()));
+
+    for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
   }, [keys, narrowing, followSizes, scroller]);
 
   useLayoutEffect(() => {
