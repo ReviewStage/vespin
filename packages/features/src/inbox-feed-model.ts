@@ -21,6 +21,7 @@ import {
   inboxItemPutOff,
   inboxSettledStanding,
   isUnread,
+  NEEDS_YOU,
   readersItem,
 } from "./inbox-list-model.js";
 import {
@@ -429,6 +430,15 @@ const FEED_HANDLING_STATUS = {
 
 const FEED_DONE = "Done";
 
+const FEED_OPEN_WORDS = {
+  [FEED_HANDLING.NEEDS_YOU]: NEEDS_YOU.LABEL,
+  [FEED_HANDLING.WAITING]: "Waiting",
+  [FEED_HANDLING.OPEN]: "Open",
+} as const satisfies Record<
+  Exclude<FeedHandling, typeof FEED_HANDLING.HANDLED | typeof FEED_HANDLING.WITHDRAWN>,
+  string
+>;
+
 export type FeedHandlingStanding =
   | {
       readonly handling: typeof FEED_HANDLING.NEEDS_YOU | typeof FEED_HANDLING.WAITING;
@@ -553,6 +563,19 @@ function entrySettle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
         items,
         words: unasked ? INBOX_FEED_WORDS.MARKED_DONE : undefined,
       };
+}
+
+export function feedItemMark(
+  item: InboxRow,
+  readerId: string | undefined,
+  now: number,
+): FeedCardMark<never> {
+  const handling = itemsHandling([item], readerId, now);
+  const status = FEED_HANDLING_STATUS[handling.handling];
+
+  return "settled" in handling
+    ? { status, label: handling.settled, settled: handling.settled }
+    : { status, label: FEED_OPEN_WORDS[handling.handling] };
 }
 
 export function feedEntryMark<Holder, Item extends InboxRow, Agent extends FeedAgent>(

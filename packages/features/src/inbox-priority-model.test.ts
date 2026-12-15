@@ -394,7 +394,7 @@ describe("bundles", () => {
     ]);
   });
 
-  it("keeps a bundle's handled stubs beside its open remainder, where the bundle stood", () => {
+  it("keeps a bundle together where it stood, answered asks in place, until every ask settles", () => {
     const rows = [
       bundled("pr-1", ["Merge", "Wait"]),
       row("solo", { priority: rank({ tier: INBOX_PRIORITY_TIER.NEXT, position: 2 }) }),
@@ -402,24 +402,36 @@ describe("bundles", () => {
       bundled("pr-4", ["Merge", "Wait"]),
     ];
 
-    const settled = rows.map((each) =>
-      each.title === "pr-1" || each.title === "pr-4"
-        ? { ...each, status: INBOX_STATUS.ANSWERED }
-        : each,
-    );
+    const answered = (titles: readonly string[]) =>
+      rows.map((each) =>
+        titles.includes(each.title) ? { ...each, status: INBOX_STATUS.ANSWERED } : each,
+      );
 
-    const [section] = priorityLaid(priorityOpened(rows, NOW), settled, NOW).sections;
+    const cards = (live: readonly InboxRow[]) =>
+      priorityLaid(priorityOpened(rows, NOW), live, NOW).sections.flatMap((section) =>
+        section.cards.map((card) => ({
+          titles: card.rows.map((each) => each.title),
+          handled: card.handled,
+          reason: card.priority?.reason,
+          doAll: card.doAll,
+        })),
+      );
 
-    expect(
-      section?.cards.map((card) => ({
-        titles: card.rows.map((each) => each.title),
-        handled: card.handled,
-      })),
-    ).toEqual([
-      { titles: ["pr-3"], handled: false },
-      { titles: ["pr-1"], handled: true },
-      { titles: ["pr-4"], handled: true },
-      { titles: ["solo"], handled: false },
+    const solo = { titles: ["solo"], handled: false, reason: "Reason 2", doAll: undefined };
+
+    expect(cards(answered(["pr-1", "pr-4"]))).toEqual([
+      {
+        titles: ["pr-1", "pr-3", "pr-4"],
+        handled: false,
+        reason: "Reason 3",
+        doAll: ["Merge", "Wait"],
+      },
+      solo,
+    ]);
+
+    expect(cards(answered(["pr-1", "pr-3", "pr-4"]))).toEqual([
+      { titles: ["pr-1", "pr-3", "pr-4"], handled: true, reason: undefined, doAll: undefined },
+      solo,
     ]);
   });
 

@@ -3,7 +3,12 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { type FeedEntry, feedEntryRead, inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import {
+  type FeedEntry,
+  feedEntryRead,
+  feedItemMark,
+  inboxFeedEntries,
+} from "@repo/features/inbox-feed-model";
 import {
   INBOX_FEED_EMPTY,
   INBOX_NOT_READ,
@@ -30,7 +35,7 @@ import {
   priorityRecent,
   priorityReprioritized,
 } from "@repo/features/inbox-priority-model";
-import { INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -52,9 +57,11 @@ import {
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
+  MetaReason,
   NewAboveFrame,
   QuietWords,
   STATUS_TONE,
+  StandingMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -214,6 +221,10 @@ function entriesPlacing(
   return { take };
 }
 
+function asking(row: InboxRow): boolean {
+  return row.status === INBOX_STATUS.OPEN;
+}
+
 function entryCard(
   entry: PriorityEntry,
   handled: boolean,
@@ -230,7 +241,7 @@ function shownSections(
 
   const placing = entriesPlacing(
     entryOf,
-    cards.flatMap((card) => (card.handled ? [] : card.rows)),
+    cards.flatMap((card) => card.rows.filter(asking)),
   );
 
   const shown = (card: LaidCard): readonly ShownCard[] => {
@@ -416,7 +427,9 @@ function BundleCard({
   drawing: Drawing;
 }): React.JSX.Element {
   const answerAll = useDoAll();
+  const now = useMinute();
   const { doors } = drawing;
+  const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);
 
   const open = (row: InboxRow) =>
@@ -431,20 +444,30 @@ function BundleCard({
       need={reason}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
-        {rows.map((row) => (
-          <div key={row.id} className="flex min-w-0 items-center justify-between gap-icon-gap">
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
-              {row.title}
-            </Text>
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              size={BUTTON_SIZE.COMPACT}
-              onClick={() => open(row)}
-            >
-              {BUNDLE_WORDS.OPEN}
-            </Button>
-          </div>
-        ))}
+        {rows.map((row) => {
+          const mark = feedItemMark(row, readerId, now);
+
+          return (
+            <div key={row.id} className="flex min-w-0 items-center justify-between gap-icon-gap">
+              <span className="flex min-w-0 items-center gap-icon-gap-compact">
+                <StandingMark standing={mark} />
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
+                  {row.title}
+                </Text>
+                {mark.settled === undefined ? null : (
+                  <MetaReason reason={{ words: mark.settled, tone: STATUS_TONE.NEUTRAL }} />
+                )}
+              </span>
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                size={BUTTON_SIZE.COMPACT}
+                onClick={() => open(row)}
+              >
+                {BUNDLE_WORDS.OPEN}
+              </Button>
+            </div>
+          );
+        })}
         {doAll === undefined || sending ? null : (
           <ChoiceList
             legend={PRIORITY_WORDS.DO_ALL}
@@ -455,7 +478,7 @@ function BundleCard({
               const [choice] = picked;
 
               if (choice === undefined) return;
-              drawing.onSend(bundle, answerAll(rows, choice));
+              drawing.onSend(bundle, answerAll(rows.filter(asking), choice));
             }}
           />
         )}
