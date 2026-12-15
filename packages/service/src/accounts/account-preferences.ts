@@ -48,6 +48,7 @@ import {
   offeredToAccount,
   providerModelOf,
   validateModelChoice,
+  withoutPersistent,
 } from "../providers/model-catalog.js";
 import { onboardingSurveyAnswered } from "./onboarding-survey-response.js";
 
@@ -118,7 +119,10 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorModels = cursorPicked ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const listed = withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels);
+  const listed = withoutPersistent(
+    withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
+  );
+
   const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed));
   const validated = validateModelChoice(offered, currentChoiceOf(listed, read.success));
 

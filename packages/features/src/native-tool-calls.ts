@@ -289,6 +289,26 @@ function codexSubagentAnswer(output: WireValue | undefined): WireValue | undefin
   return words.length > 0 ? words.join("\n\n") : (inputString(output, "status") ?? output);
 }
 
+const MS_PER_SECOND = 1000;
+
+function codexSleptSeconds(value: WireValue | undefined): number | undefined {
+  const durationMs = isRecord(value) ? value.durationMs : undefined;
+
+  return isWireNumber(durationMs) ? durationMs / MS_PER_SECOND : undefined;
+}
+
+function codexSleepInput(input: WireValue | undefined): WireValue | undefined {
+  const seconds = codexSleptSeconds(input);
+
+  return seconds === undefined ? input : { seconds };
+}
+
+function codexSleepAnswer(output: WireValue | undefined): WireValue | undefined {
+  const waitedSeconds = codexSleptSeconds(output);
+
+  return waitedSeconds === undefined ? output : { waitedSeconds };
+}
+
 const CODEX_CALLS: Record<(typeof CODEX_TOOL)[keyof typeof CODEX_TOOL], NativeCallReading> = {
   [CODEX_TOOL.COMMAND_EXECUTION]: ({ input, output }) => ({
     tool: AGENT_TOOL.BASH,
@@ -309,6 +329,11 @@ const CODEX_CALLS: Record<(typeof CODEX_TOOL)[keyof typeof CODEX_TOOL], NativeCa
     tool: AGENT_TOOL.READ_FILE,
     input: { filePath: inputString(input, "path") ?? "" },
     output: wordsUnder(output, "content"),
+  }),
+  [CODEX_TOOL.SLEEP]: ({ input, output }) => ({
+    tool: AGENT_TOOL.SLEEP,
+    input: codexSleepInput(input),
+    output: codexSleepAnswer(output),
   }),
   [CODEX_TOOL.TODO_LIST]: ({ input, output }) => ({
     tool: AGENT_TOOL.WRITE_TODOS,

@@ -219,6 +219,7 @@ export const CODEX_EFFORT = {
   HIGH: "high",
   XHIGH: "xhigh",
   MAX: "max",
+  PERSISTENT: "persistent",
 } as const;
 
 export type CodexEffort = (typeof CODEX_EFFORT)[keyof typeof CODEX_EFFORT];

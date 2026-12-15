@@ -26,6 +26,7 @@ import {
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
+import { setWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
@@ -290,12 +291,13 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         const localAgent = (
           payer: (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER],
           effort: string = "xhigh",
+          model = "openai/gpt-6.1-sol",
         ) =>
           Effect.map(
             createAgent(userId, {
               taskId: task.id,
               idempotencyKey: randomUUID(),
-              model: "openai/gpt-6.1-sol",
+              model,
               effort,
               descriptionSnapshot: "# Teammate invitations\n",
               prompt: null,
@@ -419,6 +421,12 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
 
         assert.equal(olderRunner.config.effort, "xhigh");
 
+        const olderPersistent = yield* launched(
+          yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "persistent", "openai/gpt-6.3-astra"),
+        );
+
+        assert.equal(olderPersistent.config.effort, "low");
+
         yield* recordHostVersion(deviceId, "0.26.0");
 
         const maxRunner = yield* launched(
@@ -426,6 +434,29 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
 
         assert.equal(maxRunner.config.effort, "max");
+
+        const onAstra = yield* localAgent(
+          AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+          "persistent",
+          "openai/gpt-6.3-astra",
+        );
+
+        const switchedOff = yield* launched(onAstra);
+
+        assert.equal(switchedOff.config.effort, "low");
+
+        yield* setWorkspacePersistentReasoning({
+          organizationId: onAstra.organizationId,
+          on: true,
+          changedBy: userId,
+          now: new Date("2026-12-15T20:00:00Z"),
+        });
+
+        const persistentRunner = yield* launched(
+          yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "persistent", "openai/gpt-6.3-astra"),
+        );
+
+        assert.equal(persistentRunner.config.effort, "persistent");
         assert.deepEqual(
           [kept.config.transcriptsUrl, kept.secrets.env.CODEX_HOME],
           [`${TRANSCRIPTS_URL}${FIRST_LAUNCH}`, undefined],

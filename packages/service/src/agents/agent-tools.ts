@@ -34,6 +34,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
+import { readWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
@@ -145,6 +146,7 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
+  persistentSettingRefused,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -1689,6 +1691,9 @@ export function startRefusalWords(refusal: HostedRefusal): string {
   );
 }
 
+const PERSISTENT_OFF_WORDS =
+  "the workspace's Persistent reasoning setting is off, so no agent in it may run at effort persistent; any member of the workspace can switch the setting on";
+
 function choiceRefusal(
   choice: ModelChoice | undefined,
   offered: readonly OfferedModel[],
@@ -1697,7 +1702,9 @@ function choiceRefusal(
   const refused =
     choice === undefined
       ? "the model of the agent it starts from is no longer offered, so name model and effort"
-      : `no offered model is ${choice.model} at effort ${choice.effort}`;
+      : persistentSettingRefused(choice)
+        ? PERSISTENT_OFF_WORDS
+        : `no offered model is ${choice.model} at effort ${choice.effort}`;
 
   return `${lead}: ${refused}. ${offeredChoicesWords(offered)}`;
 }
@@ -3315,7 +3322,9 @@ export function runUpdateAgent(
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
       }
 
-      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller)));
+      const persistent = yield* readWorkspacePersistentReasoning(found.value.agent.organizationId);
+
+      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller), persistent));
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
       const { offered } = choices.success;
@@ -3537,9 +3546,9 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
-const modelsListed = (userId: string, route: NativeRoute | undefined) =>
+const modelsListed = (userId: string, route: NativeRoute | undefined, persistent = false) =>
   Effect.gen(function* () {
-    const read = yield* Effect.result(accountModelPayers(userId));
+    const read = yield* Effect.result(accountModelPayers(userId, persistent));
 
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
@@ -3596,15 +3605,19 @@ export function runListModels(
   return orStoreRefusal(
     Effect.gen(function* () {
       let route: NativeRoute | undefined;
+      let workspaceId = callerWorkspaceId(caller);
 
       if (agentId !== undefined) {
         const found = yield* workspaceAgentOf(caller, agentId);
 
         if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
         route = yield* agentRouteOf(found.value.agent);
+        workspaceId = found.value.agent.organizationId;
       }
 
-      return yield* modelsListed(callerUserId(caller), route);
+      const persistent = yield* readWorkspacePersistentReasoning(workspaceId);
+
+      return yield* modelsListed(callerUserId(caller), route, persistent);
     }),
   );
 }

@@ -7,6 +7,7 @@ import {
   type ModelProvider,
   type ModelSpeed,
   modelSpeedOf,
+  PERSISTENT_EFFORT,
   standardModelIdOf,
   successorChoiceOf,
 } from "@repo/features/models-wire";
@@ -137,6 +138,41 @@ export function offeredToAccount(
     ...model,
     ...(notEnabled.has(model.id) ? { fastNotEnabled: true } : undefined),
   }));
+}
+
+export function withoutPersistent<Model extends CatalogModel>(
+  offered: readonly Model[],
+): readonly Model[] {
+  return offered.map((model) =>
+    model.efforts.includes(PERSISTENT_EFFORT.EFFORT)
+      ? { ...model, efforts: model.efforts.filter((effort) => effort !== PERSISTENT_EFFORT.EFFORT) }
+      : model,
+  );
+}
+
+export function offeredForClient<Model extends CatalogModel>(
+  offered: readonly Model[],
+  apiVersion: number | undefined,
+): readonly Model[] {
+  return apiVersion !== undefined && apiVersion >= PERSISTENT_EFFORT.API_VERSION
+    ? offered
+    : withoutPersistent(offered);
+}
+
+export function persistentOffRefusal(offered: readonly OfferedModel[]): ModelChoiceRefused {
+  return new ModelChoiceRefused({
+    reason: MODEL_CHOICE_REFUSAL.UNKNOWN_EFFORT,
+    offered: withoutPersistent(offered),
+  });
+}
+
+export function persistentSettingRefused(choice: ModelChoice | undefined): boolean {
+  return (
+    choice?.effort === PERSISTENT_EFFORT.EFFORT &&
+    SUPPORTED_MODELS.some(
+      (model) => model.id === choice.model && model.efforts.includes(PERSISTENT_EFFORT.EFFORT),
+    )
+  );
 }
 
 export function currentChoiceOf(

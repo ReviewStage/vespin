@@ -7,6 +7,7 @@ export const workspacePreference = pgTable("workspace_preference", {
     .primaryKey()
     .references(() => organization.id, { onDelete: "cascade" }),
   pullRequestFooter: boolean("pull_request_footer").notNull().default(true),
+  persistentReasoning: boolean("persistent_reasoning").notNull().default(false),
   changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });

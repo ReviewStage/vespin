@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Logger, Match, Queue, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -315,6 +315,50 @@ it.effect(
       assert.equal(existsSync(join(home, escaping)), false, "a rollout written outside the home");
       vi.restoreAllMocks();
       rmSync(home, { recursive: true, force: true });
+    }),
+);
+
+const SLEEPING_TURN_ID = "00000000-0000-4000-8000-000000000006";
+
+const SLEEPING: Exchange = {
+  ...exchange(FIRST, 5),
+  reply: [
+    ...exchange(FIRST, 5).reply.slice(0, -1),
+    {
+      method: "item/started",
+      params: {
+        item: { type: "sleep", id: "sleep_1", durationMs: 43_200_000 },
+        threadId: THREAD,
+        turnId: SLEEPING_TURN_ID,
+        startedAtMs: 1_792_520_831_000,
+      },
+    },
+  ],
+};
+
+it.effect(
+  "a Stop ends a persistent turn while Codex sleeps on clock.sleep: the runner interrupts that turn and the launch ends stopped",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService("sleep_1");
+
+      const { spawned, write, run } = yield* launch(
+        [{ exchanges: [...OPEN, SLEEPING, exchange(FIRST, 6)] }],
+        service,
+      );
+
+      yield* write({ ...CONFIG, model: "gpt-6.3-astra", effort: CODEX_EFFORT.PERSISTENT });
+      yield* write(message("Keep improving the probe until I stop you.", LINE.FIRST));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.STOP });
+
+      expect(yield* Fiber.join(run)).toBe(RUNNER_END.STOPPED);
+      expect(received(spawned[0], "turn/start").map((turn) => turn.effort)).toEqual([
+        CODEX_EFFORT.PERSISTENT,
+      ]);
+      expect(received(spawned[0], "turn/interrupt")).toEqual([
+        { threadId: THREAD, turnId: SLEEPING_TURN_ID },
+      ]);
     }),
 );
 

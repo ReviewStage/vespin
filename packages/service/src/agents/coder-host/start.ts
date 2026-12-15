@@ -29,6 +29,7 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
+import { readWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -70,6 +71,7 @@ import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
+import { effortFor } from "@repo/features/model-effort";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
@@ -78,6 +80,7 @@ import {
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelProvider,
+  PERSISTENT_EFFORT,
 } from "@repo/features/models-wire";
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
@@ -126,9 +129,11 @@ import {
   type ModelChoiceRefused,
   type OfferedModel,
   offeredToAccount,
+  persistentOffRefusal,
   providerModelOf,
   signInRefusalOf,
   validateModelChoice,
+  withoutPersistent,
 } from "../../providers/model-catalog.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
@@ -245,11 +250,12 @@ export interface AccountModelChoices {
   readonly defaultChoice: ModelChoice;
 }
 
-export const accountModelChoices = (userId: string) =>
-  Effect.map(modelChoicesRead(userId), (read) => read.choices);
+export const accountModelChoices = (userId: string, persistent = false) =>
+  Effect.map(modelChoicesRead(userId, undefined, persistent), (read) => read.choices);
 
 export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
+  persistent = false,
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
@@ -258,7 +264,7 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | ModelCatalog
 > {
-  const { choices, keys } = yield* modelChoicesRead(userId);
+  const { choices, keys } = yield* modelChoicesRead(userId, undefined, persistent);
   const payers = yield* hostedStoreOrUnavailable(providerPayerKinds(userId, keys));
 
   return { choices, payers };
@@ -267,6 +273,7 @@ export const accountModelPayers = /* @__PURE__ */ Effect.fnUntraced(function* (
 const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   cursorWanted: (stored: ModelChoice | undefined) => boolean = () => true,
+  persistent = false,
 ): Effect.fn.Return<
   {
     readonly choices: AccountModelChoices;
@@ -296,7 +303,8 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorModels = cursorRead ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const listed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
+  const accountListed = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
+  const listed = persistent ? accountListed : withoutPersistent(accountListed);
   const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed, keys));
 
   const stored = preferences?.agent;
@@ -317,15 +325,40 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-export const acceptedAgentChoice = (userId: string, named: ModelChoice | undefined) =>
-  Effect.map(acceptedChoiceRead(userId, named), (accepted) => accepted.choice);
+const workspaceAdmittedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
+  workspaceId: string,
+  choice: ModelChoice,
+  offered: readonly OfferedModel[],
+  inherited: boolean,
+): Effect.fn.Return<ModelChoice, HostedRefusal | ModelChoiceRefused, DatabaseServices> {
+  if (choice.effort !== PERSISTENT_EFFORT.EFFORT) return choice;
+
+  if (yield* hostedStoreOrUnavailable(readWorkspacePersistentReasoning(workspaceId))) return choice;
+  const refusal = persistentOffRefusal(offered);
+  const model = inherited ? refusal.offered.find((each) => each.id === choice.model) : undefined;
+
+  const effort =
+    model === undefined ? undefined : effortFor(model.efforts, choice.effort, model.defaultEffort);
+
+  if (effort === undefined) return yield* Effect.fail(refusal);
+
+  return { ...choice, effort };
+});
+
+export const acceptedAgentChoice = (
+  userId: string,
+  named: ModelChoice | undefined,
+  persistent = false,
+) => Effect.map(acceptedChoiceRead(userId, named, persistent), (accepted) => accepted.choice);
 
 const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   named: ModelChoice | undefined,
+  persistent = false,
 ): Effect.fn.Return<
   {
     readonly choice: ModelChoice;
+    readonly offered: readonly OfferedModel[];
     readonly keys: AccountKeyRows;
     readonly permissionMode: AgentPermissionMode | undefined;
     readonly newAgentServersOff: readonly string[];
@@ -336,7 +369,11 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const runsOnCursor = (choice: ModelChoice | undefined) =>
     choice !== undefined && providerModelOf(choice.model)?.provider === MODEL_PROVIDER.CURSOR;
 
-  const first = yield* modelChoicesRead(userId, (stored) => runsOnCursor(named ?? stored));
+  const first = yield* modelChoicesRead(
+    userId,
+    (stored) => runsOnCursor(named ?? stored),
+    persistent,
+  );
 
   const unpaidDefault =
     named === undefined &&
@@ -345,7 +382,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
       (model) => model.id !== first.choices.defaultChoice.model || model.credentialMissing === true,
     );
 
-  const read = unpaidDefault ? yield* modelChoicesRead(userId) : first;
+  const read = unpaidDefault ? yield* modelChoicesRead(userId, undefined, persistent) : first;
 
   const { choices, keys, permissionMode, newAgentServersOff } = read;
   const { offered, defaultChoice } = choices;
@@ -357,10 +394,10 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const validated = validateModelChoice(offered, choice);
 
   if (Result.isSuccess(validated)) {
-    return { choice: validated.success, keys, permissionMode, newAgentServersOff };
+    return { choice: validated.success, offered, keys, permissionMode, newAgentServersOff };
   }
 
-  const whole = read.complete ? read : yield* modelChoicesRead(userId);
+  const whole = read.complete ? read : yield* modelChoicesRead(userId, undefined, persistent);
 
   return yield* Effect.fail(
     choiceRefusedFor(whole.listed, whole.choices.offered, choice, validated.failure),
@@ -1009,13 +1046,20 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     userId,
     ask,
     inherited,
-    acceptedChoiceRead(userId, rules.choice),
+    acceptedChoiceRead(userId, rules.choice, true),
     modelRuntimeOf,
     (fitter, noteFiles) => landingOf(userId, ask, fitter, noteFiles, ask.landed),
   );
 
   const { keys, permissionMode, newAgentServersOff } = read;
   const member = ask.automationOrigin === undefined ? userId : undefined;
+
+  const admitted = yield* workspaceAdmittedChoice(
+    landing.workspaceId,
+    read.choice,
+    read.offered,
+    rules.choiceInherited,
+  );
 
   const reach: Effect.Effect<
     { readonly access: GitHubAccess } | undefined,
@@ -1057,8 +1101,8 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const choice =
     rules.choice === undefined && where.asked.deviceId !== undefined && !runsInSandbox(where.asked)
-      ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
-      : read.choice;
+      ? yield* macDefaultChoice(userId, where.asked.deviceId, admitted)
+      : admitted;
 
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked);
 

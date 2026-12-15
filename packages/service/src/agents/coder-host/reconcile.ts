@@ -44,6 +44,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
@@ -242,6 +243,8 @@ function endOf(
   if (turn.cancelRequestedAt !== null) return { status: RUN_STATUS.CANCELED };
 
   if (pastCap(turn, at)) {
+    if (turn.reasoningEffort === PERSISTENT_EFFORT.EFFORT) return { status: RUN_STATUS.SUCCEEDED };
+
     return {
       status: RUN_STATUS.FAILED,
       failure: TURN_FAILURE.DEADLINE,

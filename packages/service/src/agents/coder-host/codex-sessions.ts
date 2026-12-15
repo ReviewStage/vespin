@@ -11,6 +11,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import { readWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -24,6 +25,7 @@ import {
 } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
+import { SUPPORTED_MODELS } from "../../providers/supported-models.js";
 import {
   LaunchRefused,
   type MachineLayout,
@@ -74,14 +76,39 @@ const REFUSAL_OF_ACCESS = {
 
 const MAX_EFFORT_HOST_FLOOR = "0.26.0";
 
+const PERSISTENT_EFFORT_HOST_FLOOR = "0.26.0";
+
 function effortOf(effort: string): CodexEffort | undefined {
   return Object.values(CODEX_EFFORT).find((level) => level === effort);
 }
 
+function persistentFallbackOf(agent: Agent): CodexEffort | undefined {
+  const model = SUPPORTED_MODELS.find((each) => each.id === agent.model);
+
+  return model?.defaultEffort === undefined ? undefined : effortOf(model.defaultEffort);
+}
+
+const persistentOn = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    if (!(yield* readWorkspacePersistentReasoning(agent.organizationId))) {
+      return persistentFallbackOf(agent);
+    }
+
+    if (runsInSandbox(agent)) return CODEX_EFFORT.PERSISTENT;
+
+    const meets = yield* hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR);
+
+    return meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent);
+  });
+
 const effortOn = (userId: string, agent: Agent) => {
   const effort = effortOf(agent.effort);
 
-  if (effort !== CODEX_EFFORT.MAX || runsInSandbox(agent)) return Effect.succeed(effort);
+  if (effort === CODEX_EFFORT.PERSISTENT) return persistentOn(userId, agent);
+
+  if (runsInSandbox(agent)) return Effect.succeed(effort);
+
+  if (effort !== CODEX_EFFORT.MAX) return Effect.succeed(effort);
 
   return Effect.map(hostMeets(userId, agent.deviceId, MAX_EFFORT_HOST_FLOOR), (meets) =>
     meets ? CODEX_EFFORT.MAX : CODEX_EFFORT.XHIGH,
