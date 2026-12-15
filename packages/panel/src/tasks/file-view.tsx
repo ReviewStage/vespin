@@ -7,6 +7,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BreadcrumbBar,
+  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -29,7 +30,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { FolderTreeIcon } from "@repo/ui/icons";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   Fragment,
@@ -48,6 +49,7 @@ import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
 import {
+  installedSkillsQuery,
   readHeld,
   repositoryFileQuery,
   repositoryFolderQuery,
@@ -768,7 +770,9 @@ export function SkillFileView({
   history: FileHistory;
 }): React.JSX.Element {
   const { read, retry } = useSkillContent(place.workspaceId, place.skillId);
-  const ready = read.kind === SKILL_CONTENT_READ.READ;
+  const listed = useQuery(installedSkillsQuery(place.workspaceId)).data;
+  const removed = listed !== undefined && !listed.some((each) => each.id === place.skillId);
+  const ready = !removed && read.kind === SKILL_CONTENT_READ.READ;
 
   const fileViewEnd = useFileViewEnd({
     path: file.path,
@@ -789,7 +793,9 @@ export function SkillFileView({
         {...fileViewEnd}
       />
       <Fill as={FILL_ELEMENT.SECTION} className="file-tab bg-card-code" aria-label={file.path}>
-        {read.kind === SKILL_CONTENT_READ.READ ? (
+        {removed ? (
+          <EmptyState alert>This skill was removed.</EmptyState>
+        ) : read.kind === SKILL_CONTENT_READ.READ ? (
           <WholeFile
             name={file.path}
             text={read.content.skillFile}

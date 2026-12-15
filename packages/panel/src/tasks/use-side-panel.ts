@@ -2301,12 +2301,13 @@ export function useSidePanel(
 
         if (standing === undefined) return held;
         const ways = step === FILE_HISTORY_STEP.BACK ? standing.back : standing.forward;
-        const to = ways?.at(-1)?.path;
+        const visit = ways?.at(-1);
+        const to = visit?.path;
 
         if (to === undefined) return held;
         const open = held.files.find((each) => each.path === to);
 
-        if (open !== undefined) return withOpenFileChosen(held, open, drawn, place, standing.reads);
+        if (open !== undefined) return withOpenFileChosen(held, open, drawn, place, visit?.reads);
 
         const stepped = withFileStepped(
           withChosenViewed(held, fileTab(to), drawn),
