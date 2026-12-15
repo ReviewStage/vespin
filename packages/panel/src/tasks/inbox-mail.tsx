@@ -1,5 +1,6 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
+import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { filesMarked } from "@repo/features/file-marker";
 import {
   DECK_START,
@@ -19,6 +20,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
+import type { MessageFileChip } from "@repo/features/message-files";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -49,13 +51,17 @@ import {
   Time,
   UnreadMark,
   useMinute,
+  useNearView,
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { PICTURE_STATE, pictureStateOf } from "@repo/ui/picture-read";
+import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { useQueries } from "@tanstack/react-query";
 import {
   Fragment,
   type ReactNode,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -64,6 +70,7 @@ import {
 } from "react";
 import { useAppCommand } from "../app-commands.js";
 import type { InboxMailThread } from "../inbox-route.js";
+import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
@@ -159,36 +166,67 @@ function SenderFace({ card, name }: { card: MailCard; name: string }): React.JSX
 
 const PREVIEW_CHARS = 160;
 
-function metadataChips(
-  files: readonly Pick<FileChip, "name" | "mediaType">[],
-): readonly FileChip[] {
-  return files.map(({ name, mediaType }) => ({ name, mediaType, url: "" }));
+function isStill(mediaType: string): boolean {
+  return mediaType.startsWith("image/") && !isPlayedType(mediaType);
+}
+
+function previewChips(
+  files: readonly MessageFileChip[],
+  near: boolean,
+): readonly MessageFileChip[] {
+  return files.map(({ name, mediaType, url, pictureId }) =>
+    near && isStill(mediaType)
+      ? { name, mediaType, url, ...(pictureId === undefined ? undefined : { pictureId }) }
+      : { name, mediaType, url: "" },
+  );
 }
 
 function TaskPreview({
   holder,
   item,
   readerId,
+  near,
+  readImage,
 }: {
   holder: InboxAnyHolder;
   item: InboxRow;
   readerId: string | undefined;
+  near: boolean;
+  readImage: PictureReader;
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
   const { words, files } = inboxPreviewMarkdown(item, nameOf);
 
+  const urls = useQueries({
+    queries: files.map((file) => ({
+      ...pictureQuery(item.id, file.attachmentId, readImage),
+      enabled: near && isStill(file.mediaType),
+    })),
+    combine: (results) =>
+      results.map((result) => {
+        const state = pictureStateOf(result.data);
+
+        return state.kind === PICTURE_STATE.READY ? state.url : "";
+      }),
+  });
+
+  const chips = files.map(
+    ({ name, mediaType }, at): FileChip => ({ name, mediaType, url: urls[at] ?? "" }),
+  );
+
   return (
-    <SentMessageWords
-      agentId={item.agentId}
-      files={metadataChips(files)}
-      words={words}
-      clip={PREVIEW_CHARS}
-    />
+    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
   );
 }
 
-function ThreadPreview({ message }: { message: ManagerThreadMessage }): React.JSX.Element {
-  const files = metadataChips(chatFileChips(message));
+function ThreadPreview({
+  message,
+  near,
+}: {
+  message: ManagerThreadMessage;
+  near: boolean;
+}): React.JSX.Element {
+  const files = previewChips(chatFileChips(message), near);
 
   const words = filesMarked(
     message.text.trim(),
@@ -203,18 +241,32 @@ function ThreadPreview({ message }: { message: ManagerThreadMessage }): React.JS
 function Preview({
   card,
   readerId,
+  readImage,
 }: {
   card: MailCard;
   readerId: string | undefined;
+  readImage: PictureReader;
 }): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
   return (
     <OneLine>
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {card.kind === FEED_ENTRY.TASK_THREAD ? (
-          <TaskPreview holder={card.holder} item={card.item} readerId={readerId} />
-        ) : (
-          <ThreadPreview message={card.thread.replies.at(-1) ?? card.thread.root} />
-        )}
+        <ReplayPrivate>
+          <span ref={place}>
+            {card.kind === FEED_ENTRY.TASK_THREAD ? (
+              <TaskPreview
+                holder={card.holder}
+                item={card.item}
+                readerId={readerId}
+                near={near}
+                readImage={readImage}
+              />
+            ) : (
+              <ThreadPreview message={card.thread.replies.at(-1) ?? card.thread.root} near={near} />
+            )}
+          </span>
+        </ReplayPrivate>
       </Text>
     </OneLine>
   );
@@ -225,12 +277,14 @@ function ThreadRow({
   current,
   agents,
   readerId,
+  readImage,
   onPick,
 }: {
   card: MailCard;
   current: boolean;
   agents: readonly AgentSummary[] | undefined;
   readerId: string | undefined;
+  readImage: PictureReader;
   onPick: (key: string) => void;
 }): React.JSX.Element {
   const name = senderName(card, agents);
@@ -259,7 +313,7 @@ function ThreadRow({
           </Text>
         )
       }
-      foot={<Preview card={card} readerId={readerId} />}
+      foot={<Preview card={card} readerId={readerId} readImage={readImage} />}
       meta={<Time at={card.activityAt} />}
       metaAt={LIST_ROW_META.TITLE}
       leadingAt={LIST_ROW_LEADING_AT.SIDE}
@@ -331,6 +385,13 @@ function MailPanes({
     label: MAIL_WORDS.RESIZE,
     onResize: setWidth,
   });
+
+  const readInboxImage = agents.readInboxImage;
+
+  const readImage = useCallback<PictureReader>(
+    (itemId, attachmentId) => readInboxImage({ itemId, attachmentId }),
+    [readInboxImage],
+  );
 
   const doors: CardDoors = useMemo(
     () => ({ tasks, agents, acts, resolve, onViewThread }),
@@ -496,6 +557,7 @@ function MailPanes({
                   current={card.key === currentKey}
                   agents={agents.agents}
                   readerId={readerId}
+                  readImage={readImage}
                   onPick={openKey}
                 />
               ))}

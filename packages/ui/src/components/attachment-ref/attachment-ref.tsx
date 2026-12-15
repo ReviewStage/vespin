@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ImageIcon } from "../../icons/lucide-glyphs.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inline-ref.js";
@@ -12,16 +12,26 @@ const THUMB_WAITING =
 const PREVIEW =
   "ui-attachment-ref-preview block h-auto max-h-attachment-ref-preview w-auto max-w-attachment-ref-preview rounded-ui-6";
 
-function pillGlyph({ image, glyph }: { image: string | undefined; glyph: ReactNode }): ReactNode {
-  if (image !== undefined) return <img className={THUMB} src={image} alt="" />;
-
+function WaitingThumb(): React.JSX.Element {
   return (
-    glyph ?? (
-      <span className={THUMB_WAITING}>
-        <ImageIcon />
-      </span>
-    )
+    <span className={THUMB_WAITING}>
+      <ImageIcon />
+    </span>
   );
+}
+
+function Thumb({ image }: { image: string }): React.JSX.Element {
+  const [broken, setBroken] = useState<string | undefined>(undefined);
+
+  if (broken === image) return <WaitingThumb />;
+
+  return <img className={THUMB} src={image} alt="" onError={() => setBroken(image)} />;
+}
+
+function pillGlyph({ image, glyph }: { image: string | undefined; glyph: ReactNode }): ReactNode {
+  if (image !== undefined) return <Thumb image={image} />;
+
+  return glyph ?? <WaitingThumb />;
 }
 
 export function AttachmentRef({
