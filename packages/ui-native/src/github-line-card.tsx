@@ -11,7 +11,7 @@ import { GLYPH, glyphSymbol, type MarkLook } from "./glyph.js";
 import { CopyWordsMenu, MessageWords } from "./held-menu.js";
 import { Markdown } from "./markdown.js";
 import { NativeText as Text } from "./native-text.js";
-import { HOLD_UNDER_MENU, Press } from "./press.js";
+import { Press } from "./press.js";
 import { CHECK_LOOK, githubLineLook } from "./pull-request-look.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 import { CARD_SIZE, LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
@@ -187,7 +187,6 @@ export function GitHubLineCard({
         <MessageWords inset={CARD_PADDING}>
           <>
             <Press
-              {...HOLD_UNDER_MENU}
               disabled={!fold.folds}
               onPress={onToggle}
               accessibilityRole={fold.folds ? "button" : undefined}

@@ -74,6 +74,7 @@ import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { HeldForMenu } from "./hosted-views.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
@@ -649,7 +650,7 @@ export function LongPressMenu({
         ),
       ]}
     >
-      {children}
+      <HeldForMenu>{children}</HeldForMenu>
     </HStack>
   );
 }
@@ -817,7 +818,9 @@ export function RowFrame({
   }
 
   const menu = asking(
-    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>
+      <HeldForMenu>{shown}</HeldForMenu>
+    </HStack>,
     question,
   );
 

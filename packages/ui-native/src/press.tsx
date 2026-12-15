@@ -13,14 +13,11 @@ const PRESSED_OPACITY = 0.35;
 
 const PRESSED = { opacity: PRESSED_OPACITY } as const;
 
-const MENU_HOLD_MS = 350;
+const ROW_HOLD_MS = 350;
 
 const ROW_PRESS_DELAY_MS = 120;
 
-export const HOLD_UNDER_MENU = {
-  onLongPress: () => undefined,
-  delayLongPress: MENU_HOLD_MS,
-} as const;
+const HOLD_IS_NOT_A_TAP = () => undefined;
 
 const KEEPS_ITS_PRESSES = () => true;
 
@@ -53,7 +50,8 @@ export function RowPress({
     <Pressable
       accessible={false}
       unstable_pressDelay={ROW_PRESS_DELAY_MS}
-      {...HOLD_UNDER_MENU}
+      delayLongPress={ROW_HOLD_MS}
+      onLongPress={HOLD_IS_NOT_A_TAP}
       onPress={onPress}
       style={heldStyle}
     >
