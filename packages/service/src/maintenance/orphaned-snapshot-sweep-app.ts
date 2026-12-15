@@ -167,12 +167,19 @@ function parseDeleteLimit(url: URL): DeleteLimitParse {
   return { valid: true, limit: parsed };
 }
 
+interface SnapshotSweepAsk {
+  readonly deleting: boolean;
+  readonly limit: number | undefined;
+  readonly projectOrphans: boolean;
+}
+
 export const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function* (
   vercelSnapshots: VercelSnapshotsService,
   namespace: string,
-  deleting: boolean,
-  limit: number | undefined,
+  { deleting, limit, projectOrphans }: SnapshotSweepAsk,
 ) {
+  const projectWide = projectOrphans && namespace === "";
+
   const listedSandboxes = yield* vercelSnapshots.listSandboxes(
     namespace === "" ? undefined : namespace,
   );
@@ -181,10 +188,9 @@ export const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(fu
     deploymentNamespaceHolds(namespace, sandbox.name),
   );
 
-  const foreignListed =
-    namespace === ""
-      ? listedSandboxes.filter((sandbox) => !deploymentNamespaceHolds(namespace, sandbox.name))
-      : [];
+  const foreignListed = projectWide
+    ? listedSandboxes.filter((sandbox) => !deploymentNamespaceHolds(namespace, sandbox.name))
+    : [];
 
   const ownSandboxes = yield* Effect.forEach(
     ownListed,
@@ -218,7 +224,7 @@ export const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(fu
     }
   }
 
-  const projectSnapshots = namespace === "" ? yield* vercelSnapshots.listSnapshots() : undefined;
+  const projectSnapshots = projectWide ? yield* vercelSnapshots.listSnapshots() : undefined;
   const protectedIds = new Set(yield* protectedSnapshotIds(SANDBOX_PROVIDER.VERCEL));
   const protectedSources = new Set(yield* protectedSnapshotSources(SANDBOX_PROVIDER.VERCEL));
   const nowMs = yield* Clock.currentTimeMillis;
@@ -326,7 +332,11 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
 
     return jsonResponse(
       HOSTED_HTTP_STATUS.OK,
-      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, deleting, limitParsed.limit),
+      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, {
+        deleting,
+        limit: limitParsed.limit,
+        projectOrphans: true,
+      }),
     );
   },
 );

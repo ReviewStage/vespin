@@ -140,7 +140,7 @@ const unrecordedActiveSession = Effect.gen(function* () {
 
 it.layer(getTestDB())("the scheduled Vercel orphan sweep", (it) => {
   it.effect(
-    "deletes at most one run's batch of superseded snapshots and orphaned drives per call, drains the rest on the next, and never touches a protected snapshot or a standing drive",
+    "deletes at most one run's batch of superseded snapshots and orphaned drives per call, drains the rest on the next, and never touches a protected snapshot, a project-wide snapshot no listed sandbox owns, or a standing drive",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW);
@@ -199,6 +199,10 @@ it.layer(getTestDB())("the scheduled Vercel orphan sweep", (it) => {
           sandboxes.state.volumes.add(drive);
         }
 
+        snapshots.projectSnapshots.push(
+          snap("snap_unattributed_old", { createdAt: NOW - 5 * HOUR_MS }),
+        );
+
         const run = yield* runOver(sandboxes, snapshots, PRODUCTION);
 
         expect(yield* run).toEqual({
@@ -225,6 +229,9 @@ it.layer(getTestDB())("the scheduled Vercel orphan sweep", (it) => {
         });
 
         expect(snapshots.deleted.toSorted()).toEqual(superseded.toSorted());
+        expect(snapshots.projectSnapshots.map((each) => each.id)).toEqual([
+          "snap_unattributed_old",
+        ]);
         expect(
           (snapshots.sandboxSnapshots.get("agent-sandbox-live") ?? []).map((each) => each.id),
         ).toEqual(protectedSnapshots);

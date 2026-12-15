@@ -41,13 +41,14 @@ export const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function
 
   const home = { provider: SANDBOX_PROVIDER.VERCEL, namespace: registry.namespace };
 
+  const unrecorded = yield* unrecordedActiveAgentSessionIds(home);
+  const recorded = yield* activeUnmigratedSandboxNames(home);
+
   const sorted = drivesSorted(listed, {
     namespace: registry.namespace,
     sandboxNames: [
-      ...(yield* activeUnmigratedSandboxNames(home)),
-      ...(yield* unrecordedActiveAgentSessionIds(home)).map(
-        (sessionId) => `${registry.namespace}${nameBeforeRecorded(sessionId)}`,
-      ),
+      ...recorded,
+      ...unrecorded.map((sessionId) => `${registry.namespace}${nameBeforeRecorded(sessionId)}`),
     ],
   });
 

@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
-import { Cause, Effect } from "effect";
+import { Cause, type Duration, Effect } from "effect";
 import type { HostedEnvironment } from "../environment.js";
 import type { WebRoutes } from "../route.js";
 import { MAINTENANCE_VERCEL_ORPHANS_PATH, VERCEL_ORPHAN_SWEEP } from "./maintenance-bounds.js";
@@ -26,10 +26,11 @@ interface StepSwept {
 
 const stepRan = <R>(
   step: VercelOrphanStep,
+  budget: Duration.Duration,
   swept: Effect.Effect<StepSwept, unknown, R>,
 ): Effect.Effect<StepSwept | typeof STEP_FAILED, unknown, R> =>
   swept.pipe(
-    Effect.timeout(VERCEL_ORPHAN_SWEEP.STEP_BUDGET),
+    Effect.timeout(budget),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
         ? Effect.failCause(cause)
@@ -57,15 +58,15 @@ const vercelOrphansSwept = /* @__PURE__ */ Effect.fn("web/vercelOrphansSwept")(f
 
   const snapshots = yield* stepRan(
     VERCEL_ORPHAN_STEP.SNAPSHOTS,
+    VERCEL_ORPHAN_SWEEP.SNAPSHOT_BUDGET,
     Effect.map(
-      orphanedSnapshotsSwept(
-        vercelSnapshots,
-        namespace,
-        true,
-        VERCEL_ORPHAN_SWEEP.SNAPSHOTS_PER_RUN,
-      ),
+      orphanedSnapshotsSwept(vercelSnapshots, namespace, {
+        deleting: true,
+        limit: VERCEL_ORPHAN_SWEEP.SNAPSHOTS_PER_RUN,
+        projectOrphans: false,
+      }),
       (sweep) => ({
-        reclaimable: sweep.superseded.length + sweep.orphaned.length,
+        reclaimable: sweep.superseded.length,
         deleted: sweep.deleted,
       }),
     ),
@@ -73,6 +74,7 @@ const vercelOrphansSwept = /* @__PURE__ */ Effect.fn("web/vercelOrphansSwept")(f
 
   const drives = yield* stepRan(
     VERCEL_ORPHAN_STEP.DRIVES,
+    VERCEL_ORPHAN_SWEEP.DRIVE_BUDGET,
     Effect.map(
       orphanedDrivesSwept(registry, true, VERCEL_ORPHAN_SWEEP.DRIVES_PER_RUN),
       (sweep) => ({ reclaimable: sweep.orphaned.length, deleted: sweep.deleted }),

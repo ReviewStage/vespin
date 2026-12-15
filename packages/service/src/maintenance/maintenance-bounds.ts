@@ -31,7 +31,8 @@ export const ORPHANED_SNAPSHOT_SWEEP = {
 export const VERCEL_ORPHAN_SWEEP = {
   SNAPSHOTS_PER_RUN: 50,
   DRIVES_PER_RUN: 50,
-  STEP_BUDGET: Duration.minutes(3),
+  SNAPSHOT_BUDGET: Duration.minutes(8),
+  DRIVE_BUDGET: Duration.minutes(3),
 } as const;
 
 export const CRON_ENVIRONMENT = {
