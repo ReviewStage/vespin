@@ -113,6 +113,16 @@ private let titlePillMinHeight: CGFloat = 36
 
 private let titlePillCompactMinHeight: CGFloat = 32
 
+private let topBarButtonSize: CGFloat = 44
+
+private let topBarHorizontalInset: CGFloat = 16
+
+private let topBarTopInset: CGFloat = 8
+
+private let topBarCompactTopInset: CGFloat = 10
+
+private let topBarItemGap: CGFloat = 12
+
 private let decodedCacheBytes = 64 * 1024 * 1024
 
 private let decodedCacheCount = 8
@@ -681,16 +691,25 @@ private final class PictureTitlePill: UIVisualEffectView {
   }
 }
 
+private final class PassThroughView: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
 final class PictureViewerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
   private var barsHidden = false
+  private let topBar = PassThroughView()
+  private var topBarTopConstraint: NSLayoutConstraint?
   private let titlePill = PictureTitlePill()
+  private var shareButton: UIButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private var scrubber: PictureScrubber?
   private var scrubberHeightConstraint: NSLayoutConstraint?
-  private var shareItem: UIBarButtonItem?
   private let decoded = NSCache<NSNumber, UIImage>()
   var zoom: PictureZoom?
 
@@ -730,7 +749,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let left = max(0, 1 - progress * 2)
     view.backgroundColor = ground.withAlphaComponent(left)
     if !barsHidden {
-      navigationController?.navigationBar.alpha = left
+      topBar.alpha = left
       captionBox.alpha = left
       scrubber?.alpha = left
     }
@@ -738,35 +757,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    extendedLayoutIncludesOpaqueBars = true
     view.backgroundColor = .systemBackground
-
-    let appearance = UINavigationBarAppearance()
-    appearance.configureWithTransparentBackground()
-    navigationItem.standardAppearance = appearance
-    navigationItem.scrollEdgeAppearance = appearance
-    navigationItem.compactAppearance = appearance
-    navigationItem.compactScrollEdgeAppearance = appearance
-    navigationItem.titleView = titlePill
 
     drag.addTarget(self, action: #selector(dragged(_:)))
     drag.delegate = self
     view.addGestureRecognizer(drag)
 
-    let close = UIBarButtonItem(
-      systemItem: .close,
-      primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
-    )
-    close.accessibilityIdentifier = "picture-viewer-close"
-    navigationItem.leftBarButtonItem = close
-    let share = UIBarButtonItem(
-      systemItem: .action,
-      primaryAction: UIAction { [weak self] _ in self?.share() }
-    )
-    share.accessibilityIdentifier = "picture-viewer-share"
-    shareItem = share
-    navigationItem.rightBarButtonItem = share
-
+    placeTopBar()
     placeScrubber()
     placeCaption()
     registerForTraitChanges([UITraitVerticalSizeClass.self]) { (self: Self, _: UITraitCollection) in
@@ -780,15 +777,86 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     updateChromeLayout()
   }
 
+  private func placeTopBar() {
+    topBar.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(topBar)
+
+    var closeConfig = UIButton.Configuration.glass()
+    closeConfig.image = UIImage(
+      systemName: "xmark",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+    )
+    closeConfig.cornerStyle = .capsule
+    closeConfig.baseForegroundColor = .label
+    let close = UIButton(
+      configuration: closeConfig,
+      primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
+    )
+    close.translatesAutoresizingMaskIntoConstraints = false
+    close.accessibilityIdentifier = "picture-viewer-close"
+    close.accessibilityLabel = "Close"
+    topBar.addSubview(close)
+
+    var shareConfig = UIButton.Configuration.glass()
+    shareConfig.image = UIImage(
+      systemName: "square.and.arrow.up",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+    )
+    shareConfig.cornerStyle = .capsule
+    shareConfig.baseForegroundColor = .label
+    let share = UIButton(
+      configuration: shareConfig,
+      primaryAction: UIAction { [weak self] _ in self?.share() }
+    )
+    share.translatesAutoresizingMaskIntoConstraints = false
+    share.accessibilityIdentifier = "picture-viewer-share"
+    share.accessibilityLabel = "Share"
+    shareButton = share
+    topBar.addSubview(share)
+
+    topBar.addSubview(titlePill)
+
+    let top = topBar.topAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.topAnchor,
+      constant: isCompactVertical ? topBarCompactTopInset : topBarTopInset
+    )
+    topBarTopConstraint = top
+
+    NSLayoutConstraint.activate([
+      top,
+      topBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+      topBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+
+      close.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: topBarHorizontalInset),
+      close.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      close.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      close.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      close.widthAnchor.constraint(equalToConstant: topBarButtonSize),
+      close.heightAnchor.constraint(equalToConstant: topBarButtonSize),
+
+      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
+      share.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      share.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      share.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      share.widthAnchor.constraint(equalToConstant: topBarButtonSize),
+      share.heightAnchor.constraint(equalToConstant: topBarButtonSize),
+
+      titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor),
+      titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      titlePill.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: topBarItemGap),
+      titlePill.trailingAnchor.constraint(lessThanOrEqualTo: share.leadingAnchor, constant: -topBarItemGap),
+    ])
+  }
+
   private func updateChromeLayout() {
     let compact = isCompactVertical
     titlePill.setCompact(compact)
+    topBarTopConstraint?.constant = compact ? topBarCompactTopInset : topBarTopInset
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
-    if let stack = navigationController {
-      stack.setToolbarHidden(true, animated: false)
-      stack.setNavigationBarHidden(barsHidden, animated: false)
-      stack.navigationBar.alpha = barsHidden ? 0 : 1
-    }
+    topBar.isHidden = barsHidden
+    topBar.alpha = barsHidden ? 0 : 1
   }
 
   private func placeScrubber() {
@@ -879,22 +947,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func name(_ index: Int) {
     let entry = entries[index]
-    navigationItem.title = entry.title
     let place = entries.count > 1 ? "\(index + 1) of \(entries.count)" : nil
     let under = [entry.subtitle, place].compactMap { $0 }
-    navigationItem.subtitle = under.isEmpty ? nil : under.joined(separator: " · ")
-    syncTitlePill()
+    let subtitle = under.isEmpty ? nil : under.joined(separator: " · ")
+    titlePill.configure(title: entry.title, attributedTitle: nil, subtitle: subtitle)
+    titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
-  }
-
-  private func syncTitlePill() {
-    titlePill.configure(
-      title: navigationItem.title,
-      attributedTitle: navigationItem.attributedTitle,
-      subtitle: navigationItem.subtitle
-    )
-    titlePill.isHidden = (navigationItem.title?.isEmpty ?? true) && (navigationItem.subtitle?.isEmpty ?? true)
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
@@ -923,7 +982,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func toggleBars() {
     barsHidden.toggle()
-    guard let stack = navigationController else { return }
     let hiding = barsHidden
     let captioned = shown?.entry.caption != nil
     for case let page as PicturePage in children {
@@ -931,9 +989,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     }
     shown?.setChromeHidden(hiding)
     if !hiding {
-      stack.navigationBar.alpha = 0
-      stack.setNavigationBarHidden(false, animated: false)
-      stack.setToolbarHidden(true, animated: false)
+      topBar.alpha = 0
+      topBar.isHidden = false
       captionBox.alpha = 0
       captionBox.isHidden = !captioned
       scrubber?.alpha = 0
@@ -941,26 +998,29 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       view.layoutIfNeeded()
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
-      stack.navigationBar.alpha = hiding ? 0 : 1
+      self.topBar.alpha = hiding ? 0 : 1
       self.captionBox.alpha = hiding ? 0 : 1
       self.scrubber?.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
       self.setNeedsStatusBarAppearanceUpdate()
-      stack.setNeedsStatusBarAppearanceUpdate()
       self.setNeedsUpdateOfHomeIndicatorAutoHidden()
-      stack.setNeedsUpdateOfHomeIndicatorAutoHidden()
     }, completion: { _ in
       guard hiding, self.barsHidden else { return }
-      stack.setNavigationBarHidden(true, animated: false)
-      stack.setToolbarHidden(true, animated: false)
+      self.topBar.isHidden = true
       self.captionBox.isHidden = true
       self.scrubber?.isHidden = true
     })
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard gesture === drag, let scrubber, !scrubber.isHidden else { return true }
-    return !(touch.view?.isDescendant(of: scrubber) ?? false)
+    guard gesture === drag else { return true }
+    if !topBar.isHidden, let touched = touch.view, touched.isDescendant(of: topBar) {
+      return false
+    }
+    if let scrubber, !scrubber.isHidden, let touched = touch.view, touched.isDescendant(of: scrubber) {
+      return false
+    }
+    return true
   }
 
   func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
@@ -995,7 +1055,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     guard let page = shown else { return }
     let item: Any = page.entry.source.isFileURL ? page.entry.source : (page.image as Any)
     let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-    sheet.popoverPresentationController?.barButtonItem = shareItem
+    sheet.popoverPresentationController?.sourceItem = shareButton
     present(sheet, animated: true)
   }
 }
@@ -1074,10 +1134,6 @@ final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIView
   }
 }
 
-private final class PictureViewerNavigationController: UINavigationController {
-  override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
-}
-
 public final class PictureViewerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PictureViewer")
@@ -1104,20 +1160,17 @@ public final class PictureViewerModule: Module {
       guard entries.count == pictures.count else { return false }
 
       let viewer = PictureViewerController(entries: entries, index: index)
-      let stack = PictureViewerNavigationController(rootViewController: viewer)
-      stack.setToolbarHidden(true, animated: false)
-      stack.modalPresentationStyle = .overFullScreen
-      stack.modalPresentationCapturesStatusBarAppearance = true
-      stack.view.backgroundColor = .clear
+      viewer.modalPresentationStyle = .overFullScreen
+      viewer.modalPresentationCapturesStatusBarAppearance = true
 
       let zoom = PictureZoom(viewer: viewer) { [weak viewer, weak window] in
         guard let window else { return nil }
         return thumbnail(at: entries[viewer?.shown?.index ?? index].place, in: window)
       }
       viewer.zoom = zoom
-      stack.transitioningDelegate = zoom
+      viewer.transitioningDelegate = zoom
 
-      presenter.present(stack, animated: true)
+      presenter.present(viewer, animated: true)
       return true
     }.runOnQueue(.main)
   }
