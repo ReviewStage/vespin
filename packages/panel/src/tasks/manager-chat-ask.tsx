@@ -1,7 +1,9 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
+import { INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
+import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
+import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -22,7 +24,14 @@ import {
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
-import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  type MetaReasonValue,
+  STATUS_TONE,
+  useMinute,
+} from "@repo/ui";
 import { createContext, type ReactNode, type RefObject, useContext, useRef } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
@@ -196,14 +205,17 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): ReactNode 
 
   if (ask.kind === CHAT_ASK.OTHER) {
     return (
-      <div className="flex min-w-0 pt-tight-gap" data-chat-ask="">
-        <WaitingMarker on={ask.waitsOn} />
-      </div>
+      <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
+        <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
+          <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
+          <WaitingMarker on={ask.waitsOn} />
+        </div>
+      </InboxPictures>
     );
   }
 
   return ask.ask.type === INBOX_ASK.SETUP ? null : (
-    <AskBox asks={asks} item={ask.item} ask={ask.ask} />
+    <InlineAsk asks={asks} item={ask.item} ask={ask.ask} />
   );
 }
 
@@ -308,9 +320,11 @@ export function ItemReplyBox({
   );
 }
 
-const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
+function pressAnswers(ask: ReaderAsk): boolean {
+  return ask.type === INBOX_ASK.DECIDE && ask.multiple !== true;
+}
 
-function AskBox({
+function InlineAsk({
   asks,
   item,
   ask,
@@ -318,29 +332,77 @@ function AskBox({
   asks: ManagerAsks;
   item: InboxItem;
   ask: ReaderAsk;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const { inbox, agents, readerId } = asks;
   const { agents: listed } = useTaskListCollections();
   const agent = useTaskListRow(listed, item.agentId);
+  const draft = inbox.draftOf(item);
+  const sending = inbox.sending.has(item.id);
+
+  const sendable =
+    inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId), true)?.answers !==
+    undefined;
+
+  const onDraft = (next: InboxDraft) => {
+    inbox.onPicks(item, next);
+
+    if (pressAnswers(ask) && next.choices.length > 0) inbox.onMessage(item, next);
+  };
+
+  if (ask.type === INBOX_ASK.ANSWER) return null;
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
         <HeldReplies inbox={inbox} item={item} readerId={readerId} />
-        <ItemReplyBox
-          inbox={inbox}
-          agents={agents}
-          readerId={readerId}
-          item={item}
+        <AskControls
           ask={ask}
-          agent={agent}
-          skills={agents.readSkills}
-          keywords={agents.keywords}
-          replyScope={NO_SCOPE}
+          title={item.title}
+          doors={{
+            draft,
+            disabled: sending,
+            text: {
+              self: item.agentId,
+              agent,
+              skills: agents.readSkills,
+              keywords: agents.keywords,
+              onEnter: () => undefined,
+            },
+            onDraft,
+          }}
+          numbered={false}
         />
+        {pressAnswers(ask) ? null : (
+          <div>
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              size={BUTTON_SIZE.COMPACT}
+              disabled={!sendable || sending}
+              onClick={() => inbox.onMessage(item, draft)}
+            >
+              {INBOX_BOX_WORDS.SEND}
+            </Button>
+          </div>
+        )}
       </div>
     </InboxPictures>
   );
+}
+
+export function useRevealedAskRead(messageId: string | undefined, onScreen: boolean): void {
+  const asks = useContext(ManagerAsksContext);
+
+  const shown =
+    asks === undefined || messageId === undefined || !onScreen
+      ? undefined
+      : asks.byMessage.get(messageId);
+
+  const marks = useInboxReadMarks({
+    workspaceId: asks?.workspaceId,
+    readerId: asks?.readerId,
+  });
+
+  useReadOnOpen({ shown, chosen: undefined, active: false, marks });
 }
 
 export function ChatThreadBox({

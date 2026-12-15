@@ -187,6 +187,7 @@ import {
   ManagerAsksProvider,
   useChatAsks,
   useMessageResolve,
+  useRevealedAskRead,
   withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
@@ -1600,6 +1601,7 @@ function ManagerChatTabBody({
   const asked = useMessageAsked(agent.id);
 
   const sought = asked?.messageId;
+  useRevealedAskRead(sought, shown);
 
   const unplaced =
     sought !== undefined &&

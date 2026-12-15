@@ -514,7 +514,7 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
 });
 
-test("an ask drawn from the device's rows stands at its newest standing, its controls inline for the reader and only whom it waits on for a teammate's", async () => {
+test("an ask drawn from the device's rows stands at its newest standing, its options inline for the reader and held for a teammate's, with whom it waits on", async () => {
   const standing = {
     id: ASKED_ITEM_ID,
     key: "a1b2c3d4",
@@ -543,8 +543,8 @@ test("an ask drawn from the device's rows stands at its newest standing, its con
   await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
   const teammates = await threadWithAsks(rows({ userId: "user-sam", name: "Sam" }));
 
+  assert.ok(teammates.includes("Ship tomorrow"), teammates);
   assert.ok(teammates.includes("Waiting on"), teammates);
-  assert.ok(!teammates.includes("Ship tomorrow"), teammates);
 
   const readers = await threadWithAsks(rows({ userId: "user-dana", name: "Dana" }));
 
