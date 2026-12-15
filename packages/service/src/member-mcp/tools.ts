@@ -1643,8 +1643,8 @@ const MEMBER_START_AGENT_WORDS =
   "be on GitHub, and every start on a task with a repository but one from another agent " +
   `names it; ${MEMBER_MCP_TOOL.LIST_REPOSITORIES} answers each one's defaultBranch. ` +
   "It runs on the model and effort " +
-  "named, as the member is offered them, which every start names but one with from; " +
-  `${MEMBER_MCP_TOOL.LIST_MODELS} lists them. With from, it starts from another agent ` +
+  "named, as the member is offered them, or with neither named on the member's default, " +
+  `the same the app starts on; ${MEMBER_MCP_TOOL.LIST_MODELS} lists them. With from, it starts from another agent ` +
   "instead: continue an agent that failed, ended, or ran out of context with mode continue, " +
   "which hands it over and stops it, or fork one with mode fork at a messageId to try " +
   "another direction while it goes on. " +
