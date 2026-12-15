@@ -9,6 +9,7 @@ import {
   lte,
   ne,
   notExists,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -19,7 +20,9 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
+import { baseSnapshotTable } from "../schemas/base-snapshot.js";
 import { conversations } from "../schemas/storage.js";
+import { workspaceSeedTable } from "../schemas/workspace-seed.js";
 import {
   type SessionClaimBusy,
   type SessionClaimLost,
@@ -636,6 +639,66 @@ const startSnapshot = sql<string | null>`(${agentTable.startedFrom}->>'snapshot'
 
 const startProvider = sql<string | null>`(${agentTable.startedFrom}->>'snapshotProvider')`;
 
+const findProtectedSnapshotIds = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ snapshotId: Schema.String }),
+  execute: (provider) =>
+    Database.use((db) =>
+      union(
+        db
+          .select({
+            snapshotId: sql<string>`${baseSnapshotTable.snapshotId}`.as("snapshot_id"),
+          })
+          .from(baseSnapshotTable)
+          .where(
+            and(eq(baseSnapshotTable.provider, provider), isNotNull(baseSnapshotTable.snapshotId)),
+          ),
+        db
+          .select({
+            snapshotId: sql<string>`${workspaceSeedTable.snapshotId}`.as("snapshot_id"),
+          })
+          .from(workspaceSeedTable)
+          .where(eq(workspaceSeedTable.provider, provider)),
+        db
+          .select({
+            snapshotId: sql<string>`${workspaceSeedTable.baseSnapshotId}`.as("snapshot_id"),
+          })
+          .from(workspaceSeedTable)
+          .where(eq(workspaceSeedTable.provider, provider)),
+        db
+          .select({
+            snapshotId: sql<string>`${agentSessionSandboxTable.snapshotId}`.as("snapshot_id"),
+          })
+          .from(agentSessionSandboxTable)
+          .where(
+            and(
+              eq(agentSessionSandboxTable.provider, provider),
+              isNotNull(agentSessionSandboxTable.snapshotId),
+            ),
+          ),
+        db
+          .select({
+            snapshotId: sql<string>`${agentSessionSandboxTable.takingSnapshotId}`.as("snapshot_id"),
+          })
+          .from(agentSessionSandboxTable)
+          .where(
+            and(
+              eq(agentSessionSandboxTable.provider, provider),
+              isNotNull(agentSessionSandboxTable.takingSnapshotId),
+            ),
+          ),
+        db
+          .select({
+            snapshotId: sql<string>`${startSnapshot}`.as("snapshot_id"),
+          })
+          .from(agentTable)
+          .where(
+            and(isNotNull(startSnapshot), or(eq(startProvider, provider), isNull(startProvider))),
+          ),
+      ),
+    ),
+});
+
 const HeldSnapshotSchema = Schema.Struct({ provider: Schema.String, snapshotId: Schema.String });
 
 const findSessionHolding = SqlSchema.findAll({
@@ -748,6 +811,12 @@ export function knownSandboxNames(): SessionSandboxEffect<readonly string[]> {
 
 export function agentSessionIds(): SessionSandboxEffect<readonly string[]> {
   return Effect.map(findAgentSessionIds(undefined), (rows) => rows.map((row) => row.sessionId));
+}
+
+export function protectedSnapshotIds(provider: string): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findProtectedSnapshotIds(provider), (rows) =>
+    rows.map((row) => row.snapshotId),
+  );
 }
 
 const isHome = (stored: SandboxHome, home: SandboxHome) =>

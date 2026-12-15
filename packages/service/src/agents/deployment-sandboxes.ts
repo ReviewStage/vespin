@@ -78,6 +78,10 @@ const PREVIEW_ID = new RegExp(
   `^${PREVIEW_NAMESPACE.MARK}[0-9a-f]{${PREVIEW_NAMESPACE.DIGEST_LENGTH}}${PREVIEW_NAMESPACE.SEPARATOR}`,
 );
 
+export function deploymentNamespaceHolds(namespace: string, id: string): boolean {
+  return namespace === "" ? !PREVIEW_ID.test(id) : id.startsWith(namespace);
+}
+
 function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxRecords {
   const stored = <A>(effect: Effect.Effect<A, StoreFailure, DatabaseServices>) =>
     effect.pipe(

@@ -10,9 +10,20 @@ export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-
 
 export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";
 
+export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-snapshots";
+
 export const ORPHANED_DRIVE_SWEEP = {
   DELETE_PARAMETER: "delete",
   DELETE_VALUE: "true",
+} as const;
+
+export const ORPHANED_SNAPSHOT_SWEEP = {
+  DELETE_PARAMETER: "delete",
+  DELETE_VALUE: "true",
+  LIMIT_PARAMETER: "limit",
+  LIST_CONCURRENCY: 10,
+  DELETE_CONCURRENCY: 10,
+  ORPHAN_GRACE: Duration.hours(1),
 } as const;
 
 export const CRON_ENVIRONMENT = {
