@@ -34,16 +34,17 @@ export type ConnectionReadServices =
   | GitHubApp
   | HttpClient.HttpClient;
 
-export type ConnectionToolRead<R> = (
+export type ConnectionToolRead<R> = <A>(
   userId: string,
   provider: ConnectionPreviewProvider,
   tool: string,
   input: WireRecord,
-) => Effect.Effect<readonly WireValue[], never, R>;
+  accept: (result: WireValue) => A | undefined,
+) => Effect.Effect<A | undefined, never, R>;
 
 const CONNECTION_READ = {
   TOOL_DEADLINE: Duration.seconds(4),
-  MAX_CONNECTIONS: 3,
+  ATTEMPT_DEADLINE: Duration.seconds(5),
 } as const;
 
 const PREVIEW_TOOL = {
@@ -51,7 +52,7 @@ const PREVIEW_TOOL = {
     NAME: "get_issue",
     INPUT: (ref: string): WireRecord => ({
       id: ref,
-      fields: ["id", "title", "description", "status", "assignee", "updatedAt"],
+      fields: ["id", "title", "description", "status", "assignee", "updatedAt", "url"],
     }),
   },
   [CONNECTION_PREVIEW_PROVIDER.NOTION]: {
@@ -71,6 +72,7 @@ const decodeLinearIssue = Schema.decodeUnknownOption(
     status: Schema.optionalKey(Schema.NullOr(Schema.String)),
     assignee: Schema.optionalKey(Schema.NullOr(Schema.String)),
     updatedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    url: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
 
@@ -135,24 +137,37 @@ function said(words: string | undefined, key: "title" | "description") {
 }
 
 function firstRead<A>(
-  results: readonly WireValue[],
+  result: WireValue,
   decode: (value: WireValue) => Option.Option<A>,
 ): A | undefined {
-  for (const result of results) {
-    for (const json of toolResultJson(result)) {
-      const read = Option.getOrUndefined(decode(json));
+  for (const json of toolResultJson(result)) {
+    const read = Option.getOrUndefined(decode(json));
 
-      if (read !== undefined) return read;
-    }
+    if (read !== undefined) return read;
   }
 
   return undefined;
 }
 
-function linearIssuePreview(href: string, results: readonly WireValue[]): LinkPreview | undefined {
-  const issue = firstRead(results, decodeLinearIssue);
+function homeOf(address: string | null | undefined): string | undefined {
+  if (address === undefined || address === null || !URL.canParse(address)) return undefined;
 
-  if (issue === undefined) return undefined;
+  return new URL(address).pathname
+    .split("/")
+    .find((step) => step !== "")
+    ?.toLowerCase();
+}
+
+function linearIssuePreview(
+  href: string,
+  route: ConnectionRoute,
+  result: WireValue,
+): LinkPreview | undefined {
+  const issue = firstRead(result, decodeLinearIssue);
+
+  if (issue === undefined || issue.id.toUpperCase() !== route.ref) return undefined;
+
+  if (route.home !== undefined && homeOf(issue.url) !== route.home) return undefined;
 
   return {
     url: href,
@@ -164,8 +179,12 @@ function linearIssuePreview(href: string, results: readonly WireValue[]): LinkPr
   };
 }
 
-function notionPagePreview(href: string, results: readonly WireValue[]): LinkPreview | undefined {
-  const page = firstRead(results, decodeNotionPage);
+function notionPagePreview(
+  href: string,
+  _route: ConnectionRoute,
+  result: WireValue,
+): LinkPreview | undefined {
+  const page = firstRead(result, decodeNotionPage);
 
   if (page === undefined) return undefined;
 
@@ -184,7 +203,7 @@ const PREVIEW_OF = {
   [CONNECTION_PREVIEW_PROVIDER.NOTION]: notionPagePreview,
 } as const satisfies Record<
   ConnectionPreviewProvider,
-  (href: string, results: readonly WireValue[]) => LinkPreview | undefined
+  (href: string, route: ConnectionRoute, result: WireValue) => LinkPreview | undefined
 >;
 
 const toolThroughConnection = Effect.fnUntraced(function* (
@@ -211,35 +230,35 @@ const toolThroughConnection = Effect.fnUntraced(function* (
   );
 });
 
-export const readThroughOwnConnections: ConnectionToolRead<ConnectionReadServices> = (
-  userId,
-  provider,
-  tool,
-  input,
-) =>
-  Effect.gen(function* () {
+export function readThroughOwnConnections<A>(
+  userId: string,
+  provider: ConnectionPreviewProvider,
+  tool: string,
+  input: WireRecord,
+  accept: (result: WireValue) => A | undefined,
+): Effect.Effect<A | undefined, never, ConnectionReadServices> {
+  return Effect.gen(function* () {
     const rows = yield* readIntegrationConnections(userId);
 
-    const own = rows
-      .filter((row) => row.provider === provider && row.status === INTEGRATION_ROW_STATUS.CONNECTED)
-      .slice(0, CONNECTION_READ.MAX_CONNECTIONS);
-
-    const results: WireValue[] = [];
+    const own = rows.filter(
+      (row) => row.provider === provider && row.status === INTEGRATION_ROW_STATUS.CONNECTED,
+    );
 
     for (const row of own) {
-      const result = yield* Effect.catchCause(
-        toolThroughConnection(userId, provider, row, tool, input),
-        () => Effect.succeed(undefined),
+      const result = yield* toolThroughConnection(userId, provider, row, tool, input).pipe(
+        Effect.timeoutOption(CONNECTION_READ.ATTEMPT_DEADLINE),
+        Effect.map(Option.getOrUndefined),
+        Effect.catchCause(() => Effect.succeed(undefined)),
       );
 
-      if (result === undefined) continue;
-      results.push(result);
+      const read = result === undefined ? undefined : accept(result);
 
-      if (toolResultJson(result).length > 0) break;
+      if (read !== undefined) return read;
     }
 
-    return results;
-  }).pipe(Effect.catchCause(() => Effect.succeed<readonly WireValue[]>([])));
+    return undefined;
+  }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
+}
 
 export const readConnectionPreview = /* @__PURE__ */ Effect.fn("web/connectionPreview")(function* <
   R,
@@ -250,8 +269,10 @@ export const readConnectionPreview = /* @__PURE__ */ Effect.fn("web/connectionPr
   read: ConnectionToolRead<R>,
 ): Effect.fn.Return<LinkPreviewAnswer, never, R> {
   const tool = PREVIEW_TOOL[route.provider];
-  const results = yield* read(userId, route.provider, tool.NAME, tool.INPUT(route.ref));
-  const preview = PREVIEW_OF[route.provider](href, results);
+
+  const preview = yield* read(userId, route.provider, tool.NAME, tool.INPUT(route.ref), (result) =>
+    PREVIEW_OF[route.provider](href, route, result),
+  );
 
   return preview === undefined ? { refused: LINK_PREVIEW_REFUSAL.UNREAD } : { preview };
 });

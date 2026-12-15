@@ -167,16 +167,24 @@ export function LinkChipCard({
   name: string;
   fallback: ReactNode;
 }): ReactNode {
-  const previewed = linkPreviewRouteOf(href) !== undefined;
-  const { data, isPending } = useQuery({ ...linkPreviewQuery(href), enabled: previewed });
+  const route = linkPreviewRouteOf(href);
 
-  if (!previewed) return fallback;
+  const { data, isPending } = useQuery({
+    ...linkPreviewQuery(href),
+    enabled: route !== undefined,
+  });
+
+  if (route === undefined) return fallback;
 
   if (isPending) {
     return <HoverCardSkeleton glyph={glyph} name={name} notes={2} data-link-preview="" />;
   }
 
   if (data === undefined || !("preview" in data)) return fallback;
+
+  if (route.source === LINK_PREVIEW_SOURCE.CONNECTION && data.preview.connected !== true) {
+    return fallback;
+  }
 
   return <ReadPreviewCard preview={data.preview} href={href} glyph={glyph} name={name} />;
 }

@@ -18,8 +18,21 @@ const PREVIEWS_KEPT = {
   ANSWERED: Duration.minutes(10),
   UNANSWERED: Duration.minutes(1),
   CONCURRENT_READS: 8,
+  CONCURRENT_CONNECTION_READS: 8,
   ASK_DEADLINE: Duration.seconds(9),
 } as const;
+
+const UNREAD_ANSWER: LinkPreviewAnswer = { refused: LINK_PREVIEW_REFUSAL.UNREAD };
+
+function withinDeadline<R>(
+  read: Effect.Effect<LinkPreviewAnswer, never, R>,
+  permits: Semaphore.Semaphore,
+): Effect.Effect<LinkPreviewAnswer, never, R> {
+  return Effect.map(
+    Effect.timeoutOption(permits.withPermits(1)(read), PREVIEWS_KEPT.ASK_DEADLINE),
+    Option.getOrElse(() => UNREAD_ANSWER),
+  );
+}
 
 const ASK_BRAKE = {
   windowMs: Duration.toMillis(Duration.minutes(1)),
@@ -38,9 +51,11 @@ function previewKept(exit: Exit.Exit<LinkPreviewAnswer>): Duration.Duration {
 function publicPreview(address: string, connect: HopTransport): Effect.Effect<LinkPreviewAnswer> {
   const route = linkPreviewRouteOf(address);
 
-  return route?.source === LINK_PREVIEW_SOURCE.EMBED
-    ? readEmbedPreview(address, route.site, connect)
-    : readLinkPreview(address, connect);
+  if (route?.source !== LINK_PREVIEW_SOURCE.EMBED) return readLinkPreview(address, connect);
+
+  return Effect.flatMap(readEmbedPreview(address, route.site, connect), (answer) =>
+    "preview" in answer ? Effect.succeed(answer) : readLinkPreview(address, connect),
+  );
 }
 
 function instanceLinkPreviewCache(connect: HopTransport): Effect.Effect<LinkPreviewCache> {
@@ -48,13 +63,7 @@ function instanceLinkPreviewCache(connect: HopTransport): Effect.Effect<LinkPrev
 
   const made = Cache.makeWith(
     (address: string): Effect.Effect<LinkPreviewAnswer> =>
-      Effect.map(
-        Effect.timeoutOption(
-          reads.withPermits(1)(publicPreview(address, connect)),
-          PREVIEWS_KEPT.ASK_DEADLINE,
-        ),
-        Option.getOrElse((): LinkPreviewAnswer => ({ refused: LINK_PREVIEW_REFUSAL.UNREAD })),
-      ),
+      withinDeadline(publicPreview(address, connect), reads),
     {
       capacity: PREVIEWS_KEPT.CAPACITY,
       timeToLive: previewKept,
@@ -70,6 +79,7 @@ function instanceLinkPreviewCache(connect: HopTransport): Effect.Effect<LinkPrev
 
 export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
   const previews = instanceLinkPreviewCache(seams.linkReach);
+  const connectionReads = Semaphore.makeUnsafe(PREVIEWS_KEPT.CONCURRENT_CONNECTION_READS);
   const brake = createRateBrake(ASK_BRAKE);
   const signedIn = hosted.linkPreviews.use(accountMiddleware(seams.resolveUserId));
 
@@ -86,12 +96,12 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
       const route = linkPreviewRouteOf(url.href);
 
       if (route?.source === LINK_PREVIEW_SOURCE.CONNECTION) {
-        return yield* readConnectionPreview(
-          context.userId,
-          input.url,
-          route,
-          readThroughOwnConnections,
+        const own = yield* withinDeadline(
+          readConnectionPreview(context.userId, input.url, route, readThroughOwnConnections),
+          connectionReads,
         );
+
+        if ("preview" in own) return own;
       }
 
       const cache = yield* previews;

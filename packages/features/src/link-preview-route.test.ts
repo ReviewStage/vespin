@@ -31,6 +31,7 @@ describe("linkPreviewRouteOf", () => {
       source: LINK_PREVIEW_SOURCE.CONNECTION,
       provider: CONNECTION_PREVIEW_PROVIDER.LINEAR,
       ref: "REL-42",
+      home: "ada",
     });
 
     expect(

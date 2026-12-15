@@ -27,6 +27,7 @@ export type LinkPreviewRoute =
       readonly source: typeof LINK_PREVIEW_SOURCE.CONNECTION;
       readonly provider: ConnectionPreviewProvider;
       readonly ref: string;
+      readonly home?: string;
     };
 
 const X_POST = /^\/\w{1,15}\/status\/\d{1,25}\/?$/u;
@@ -84,11 +85,14 @@ function embedRoute(url: URL): LinkPreviewRoute | undefined {
   }
 }
 
-function linearIssueOf(url: URL): string | undefined {
-  const [, step, key] = steps(url);
+function linearIssueOf(url: URL): { readonly ref: string; readonly home: string } | undefined {
+  const [home, step, key] = steps(url);
 
-  return step === LINEAR_ISSUE_STEP && key !== undefined && LINEAR_ISSUE_KEY.test(key)
-    ? key.toUpperCase()
+  return home !== undefined &&
+    step === LINEAR_ISSUE_STEP &&
+    key !== undefined &&
+    LINEAR_ISSUE_KEY.test(key)
+    ? { ref: key.toUpperCase(), home: home.toLowerCase() }
     : undefined;
 }
 
@@ -108,11 +112,15 @@ function notionPageOf(url: URL): string | undefined {
 function connectionRoute(url: URL): LinkPreviewRoute | undefined {
   switch (integrationOfHost(url.hostname)) {
     case INTEGRATION_PROVIDER.LINEAR: {
-      const ref = linearIssueOf(url);
+      const issue = linearIssueOf(url);
 
-      return ref === undefined
+      return issue === undefined
         ? undefined
-        : { source: LINK_PREVIEW_SOURCE.CONNECTION, provider: INTEGRATION_PROVIDER.LINEAR, ref };
+        : {
+            source: LINK_PREVIEW_SOURCE.CONNECTION,
+            provider: INTEGRATION_PROVIDER.LINEAR,
+            ...issue,
+          };
     }
 
     case INTEGRATION_PROVIDER.NOTION: {
