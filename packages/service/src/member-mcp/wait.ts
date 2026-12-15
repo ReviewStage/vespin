@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentAtWork } from "@repo/features/agent-status";
-import { INBOX_STATUS, inboxWaitsOn, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS, inboxWaitsOn, openAskOf } from "@repo/features/inbox-wire";
 import { Clock, Duration, Effect, Option } from "effect";
 import {
   AGENT_TOOL_REFUSAL,
@@ -20,6 +20,7 @@ export const AGENT_WAIT = {
   HOLD_SECONDS: 240,
   POLL: Duration.seconds(2),
   PART_CHARS: 16,
+  ASK_CHARS: 8,
 } as const;
 
 export const AGENT_WAIT_OUTCOME = {
@@ -32,6 +33,8 @@ type AgentWaitOutcome = (typeof AGENT_WAIT_OUTCOME)[keyof typeof AGENT_WAIT_OUTC
 
 const CURSOR_SEPARATOR = ".";
 
+const ASK_SEPARATOR = "-";
+
 interface WaitAsk {
   readonly askId: string;
   readonly line: WireRecord;
@@ -40,14 +43,16 @@ interface WaitAsk {
 const digest = (parts: readonly unknown[]) =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, AGENT_WAIT.PART_CHARS);
 
+const askMark = (askId: string) => digest([askId]).slice(0, AGENT_WAIT.ASK_CHARS);
+
 const snapshotOf = (call: AgentReadCall, agentId: string) =>
   Effect.gen(function* () {
     const found = yield* agentWaitStandingOf(call.caller, agentId);
 
     if (Option.isNone(found)) return Option.none();
     const userId = callerUserId(call.caller);
-    const { reading, newestMessageId, conversationId } = found.value;
-    const items = yield* memberAgentInboxItems(userId, agentId);
+    const { reading, turnId, newestMessageId, conversationId, edge } = found.value;
+    const items = yield* memberAgentInboxItems(userId, agentId, INBOX_STATUS.OPEN);
 
     const asks = items.flatMap((item): WaitAsk[] => {
       if (item.status !== INBOX_STATUS.OPEN) return [];
@@ -65,21 +70,23 @@ const snapshotOf = (call: AgentReadCall, agentId: string) =>
             title: item.title,
             waitsOn: waitsOn?.name ?? null,
             waitsOnMember: waitsOn?.userId === userId,
+            ...(asking.ask.type === INBOX_ASK.SETUP ? { answerInApp: true } : undefined),
             ...threadLineOf(asking.message, "agent"),
           },
         },
       ];
     });
 
-    const turn = digest([reading.status, reading.failureReason ?? null, newestMessageId]);
-    const asked = digest(asks.map((ask) => ask.askId).toSorted());
+    const turn = digest([reading.status, reading.failureReason ?? null, turnId, newestMessageId]);
+    const marks = asks.map((ask) => askMark(ask.askId)).toSorted();
 
     return Option.some({
       reading,
       conversationId,
       asks,
       turn,
-      asked,
+      marks,
+      edge,
       atWork: agentAtWork(reading.status),
     });
   });
@@ -88,29 +95,29 @@ type Snapshot = Option.Option.Value<Effect.Success<ReturnType<typeof snapshotOf>
 
 interface Since {
   readonly turn?: string;
-  readonly asked?: string;
+  readonly marks: ReadonlySet<string>;
 }
 
 function sinceOf(cursor: string | undefined): Since {
-  if (cursor === undefined) return {};
+  if (cursor === undefined) return { marks: new Set() };
   const [turn, asked] = cursor.split(CURSOR_SEPARATOR);
 
-  return { turn: turn ?? "", asked: asked ?? "" };
+  return { turn: turn ?? "", marks: new Set((asked ?? "").split(ASK_SEPARATOR)) };
 }
 
 function outcomeOf(snapshot: Snapshot, since: Since): AgentWaitOutcome | undefined {
-  if (snapshot.asks.length > 0 && snapshot.asked !== since.asked) return AGENT_WAIT_OUTCOME.ASKED;
+  if (snapshot.marks.some((mark) => !since.marks.has(mark))) return AGENT_WAIT_OUTCOME.ASKED;
 
   if (!snapshot.atWork && snapshot.turn !== since.turn) return AGENT_WAIT_OUTCOME.ENDED;
 
   return undefined;
 }
 
-function cursorOf(snapshot: Pick<Snapshot, "turn" | "asked">): string {
-  return `${snapshot.turn}${CURSOR_SEPARATOR}${snapshot.asked}`;
+function cursorOf(snapshot: Pick<Snapshot, "turn" | "marks">): string {
+  return `${snapshot.turn}${CURSOR_SEPARATOR}${snapshot.marks.join(ASK_SEPARATOR)}`;
 }
 
-export const FRESH_AGENT_CURSOR = cursorOf({ turn: "", asked: digest([]) });
+export const FRESH_AGENT_CURSOR = cursorOf({ turn: "", marks: [] });
 
 export const waitCursorBefore = (call: AgentReadCall, agentId: string) =>
   Effect.map(snapshotOf(call, agentId), Option.map(cursorOf));
@@ -164,6 +171,7 @@ export function runWaitForAgent(
         ],
         AGENT_WAIT.POLL,
         Duration.seconds(AGENT_WAIT.HOLD_SECONDS),
+        (read) => (Option.isSome(read) ? read.value.edge : undefined),
       );
 
       const last = Option.isSome(held) ? held.value.read : yield* look;

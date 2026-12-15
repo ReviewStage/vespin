@@ -183,7 +183,12 @@ import {
   type StartWhere,
   startAgent,
 } from "./coder-host/start.js";
-import { agentFailureOf, statusOfStanding } from "./coder-host/status.js";
+import {
+  agentFailureOf,
+  startedBlank,
+  statusClockEdge,
+  statusOfStanding,
+} from "./coder-host/status.js";
 import {
   standingsReached,
   stoppedAgent,
@@ -2154,13 +2159,40 @@ export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
 
     if (Option.isNone(found)) return Option.none();
     const { agent, task } = found.value;
-    const standing = yield* standingsOf([agent]);
+
+    const standingOf = yield* standingsReached(
+      [agent.conversationId],
+      [{ id: agent.id, conversationId: agent.conversationId }],
+    );
+
+    const now = yield* Clock.currentTimeMillis;
+    const standing = standingOf(agent.conversationId);
+    const status = statusOfStanding(agent, standing, now);
     const newest = (yield* newestJournalsOf([agent])).get(agent.conversationId);
+
+    const edge = statusClockEdge(standing.turn, {
+      createdAt: agent.createdAt,
+      now,
+      blank: startedBlank(agent),
+      boot: standing.boot,
+    });
 
     return Option.some({
       conversationId: agent.conversationId,
+      turnId: standing.turn?.id ?? null,
       newestMessageId: newest?.id ?? null,
-      reading: readAgentReading(agent, task, standing(agent), newest, yield* offeredModels),
+      edge,
+      reading: readAgentReading(
+        agent,
+        task,
+        {
+          status,
+          failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
+          waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
+        },
+        newest,
+        yield* offeredModels,
+      ),
     });
   });
 

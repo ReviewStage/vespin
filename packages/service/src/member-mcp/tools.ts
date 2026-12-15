@@ -914,7 +914,8 @@ const WAIT_FOR_AGENT_TOOL = memberMcpTool({
     `${AGENT_WAIT_OUTCOME.STILL_WORKING}. Without a cursor it answers at once where the agent is ` +
     "not at work or holds an open ask. Each answer says the agent's status and why where it " +
     "failed, latest (one line of what it last said or did), its open asks (each with its threadId " +
-    `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers), and a cursor: call again with it ` +
+    `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers, but for a setup card, marked ` +
+    "answerInApp, which the member settles in the app), and a cursor: call again with it " +
     `to go on waiting. ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said. ` +
     "It only reads: the agent is not told.",
   input: WaitForAgentInputSchema,

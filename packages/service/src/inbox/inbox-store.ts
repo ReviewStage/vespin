@@ -3695,11 +3695,13 @@ export function taskInboxItems(
 export function memberAgentInboxItems(
   userId: string,
   agentId: string,
+  standing?: InboxStatus,
 ): InboxStoreEffect<readonly InboxItem[]> {
   return scopeItems(
     { userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId },
     INBOX_BOUNDS.MAX_ITEMS_READ,
     userId,
+    standing,
   );
 }
 
