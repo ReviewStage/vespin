@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { HostedUnanswered } from "./hosted-link.js";
 import {
   FAILURE_KIND,
   refusedAnswer,
@@ -66,4 +67,33 @@ it("reports a write iOS showed as failed with the shared words: an unanswered on
     },
   ]);
   expect(issues.map((issue) => issue.name)).toEqual(["TypeError"]);
+});
+
+it("reports a failure the service refused as needing an update as a warning line, never an issue, even once the app no longer reads that it needs one", () => {
+  const lines: string[] = [];
+  const issues: Error[] = [];
+
+  const sentry: ShownFailureSentry = {
+    captureException: (error) => {
+      issues.push(error);
+
+      return "";
+    },
+    logger: {
+      warn: () => lines.push("warn"),
+      error: () => lines.push("error"),
+    },
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({ getPropagationContext: () => ({ traceId: "0".repeat(32) }) }),
+  };
+
+  const refused = new HostedUnanswered({ code: "host-upgrade-needed", status: 426 });
+
+  sendShownFailure(
+    sentry,
+    writeFailureReport({ cause: refused, kind: FAILURE_KIND.UNEXPECTED }, SIGNED_IN),
+  );
+
+  expect(lines).toEqual(["warn"]);
+  expect(issues).toEqual([]);
 });
