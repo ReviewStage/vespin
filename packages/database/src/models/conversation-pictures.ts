@@ -19,17 +19,7 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { readingUnknownAs } from "@repo/wire";
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  getTableName,
-  inArray,
-  isNotNull,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, getTableName, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -659,12 +649,13 @@ export interface ShownPictureLine {
   readonly body: AttachmentBody;
 }
 
+const ShownCallSchema = Schema.Struct({ messageId: Schema.String, callId: Schema.String });
+
 const ShownPicturesAskedSchema = Schema.Struct({
   userId: Schema.String,
   organizationId: Schema.String,
   agentId: Schema.String,
-  messageIds: Schema.optionalKey(Schema.Array(Schema.String)),
-  callId: Schema.optionalKey(Schema.String),
+  calls: Schema.optionalKey(Schema.Array(ShownCallSchema)),
   limit: Schema.Int,
 });
 
@@ -677,29 +668,32 @@ const ShownPictureLineSchema = Schema.Struct({
   ...attachmentBodyFields,
 });
 
-function shownInMessages(asked: ShownPicturesAsked): SQL {
-  const called = asked.callId === undefined ? sql`` : sql`, 'toolCallId', ${asked.callId}::text`;
-  const part = sql`jsonb_build_array(jsonb_build_object('type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text${called}, 'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))))`;
+function showingPart(callId: string | undefined): SQL {
+  const called = callId === undefined ? sql`` : sql`, 'toolCallId', ${callId}::text`;
 
-  return exists(
-    queryBuilder
-      .select({ one: messages.id })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.conversationId, attachment.conversationId),
-          asked.messageIds === undefined ? undefined : inArray(messages.id, [...asked.messageIds]),
-          sql`${messages.parts} @> ${part}`,
-        ),
-      ),
-  );
+  return sql`${messages.parts} @> jsonb_build_array(jsonb_build_object('type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text${called}, 'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))))`;
+}
+
+function lastShownSeq(asked: ShownPicturesAsked): SQL {
+  const showing =
+    asked.calls === undefined
+      ? showingPart(undefined)
+      : (or(
+          ...asked.calls.map((call) =>
+            and(eq(messages.id, call.messageId), showingPart(call.callId)),
+          ),
+        ) ?? sql`false`);
+
+  return sql`(select max(${messages.seq}) from ${messages} where ${messages.conversationId} = ${attachment.conversationId} and ${showing})`;
 }
 
 const findShownPictureLines = SqlSchema.findAll({
   Request: ShownPicturesAskedSchema,
   Result: ShownPictureLineSchema,
-  execute: (asked) =>
-    Database.use((db) =>
+  execute: (asked) => {
+    const shownSeq = lastShownSeq(asked);
+
+    return Database.use((db) =>
       db
         .select({
           id: attachment.id,
@@ -716,18 +710,19 @@ const findShownPictureLines = SqlSchema.findAll({
             agentVisibleTo(asked.userId),
             inArray(attachment.contentType, Object.values(PICTURE_TYPE)),
             isNotNull(attachment.blobKey),
-            shownInMessages(asked),
+            sql`${shownSeq} is not null`,
           ),
         )
-        .orderBy(desc(attachment.createdAt), attachment.id)
+        .orderBy(sql`${shownSeq} desc`, attachment.id)
         .limit(asked.limit),
-    ),
+    );
+  },
 });
 
 export function listShownAgentPictures(
   asked: ShownPicturesAsked,
 ): TaskStoreEffect<readonly ShownPictureLine[]> {
-  if (asked.messageIds?.length === 0 || asked.limit < 1) return Effect.succeed([]);
+  if (asked.calls?.length === 0 || asked.limit < 1) return Effect.succeed([]);
 
   return Effect.map(findShownPictureLines(asked), (rows) =>
     rows.map(({ id, contentType, byteCount, ...row }) => ({

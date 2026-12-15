@@ -5,6 +5,7 @@ import {
   type ShownPictureLine,
 } from "@repo/database/models/conversation-pictures";
 import { listPages } from "@repo/database/models/task-pages";
+import { agentName } from "@repo/features/model-label";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import { Effect, Option, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -16,6 +17,7 @@ import type { BlobStoreFailure } from "../storage/blob-store.js";
 
 export const SHOWN_PICTURE_BOUNDS = {
   MAX_PICTURES: 4,
+  MAX_CANDIDATES: 16,
   MAX_TOTAL_BYTES: 2_000_000,
 } as const;
 
@@ -40,9 +42,13 @@ export class PicturedAnswer {
   ) {}
 }
 
+interface ShownCall {
+  readonly messageId: string;
+  readonly callId: string;
+}
+
 export interface ShownWithin {
-  readonly messageIds?: readonly string[] | undefined;
-  readonly callId?: string | undefined;
+  readonly calls?: readonly ShownCall[] | undefined;
 }
 
 const isAccepted = Schema.is(
@@ -58,7 +64,12 @@ const isTaskAnswer = Schema.is(
 
 const isTranscriptPage = Schema.is(
   Schema.Struct({
-    transcript: Schema.Array(Schema.Struct({ messageId: Schema.optionalKey(Schema.String) })),
+    transcript: Schema.Array(
+      Schema.Struct({
+        messageId: Schema.optionalKey(Schema.String),
+        callId: Schema.optionalKey(Schema.String),
+      }),
+    ),
   }),
 );
 
@@ -84,7 +95,7 @@ export const withTaskPages = (
       const pages = yield* listPages(userId, { kind: PAGE_OWNER.TASK, taskId: answer.task.id });
       const agentIds = [...new Set(pages.flatMap((page) => page.shownBy?.agentId ?? []))];
       const agents = yield* listPublishedAgentsById(userId, agentIds);
-      const titles = new Map(agents.map(({ agent }) => [agent.id, agent.title]));
+      const names = new Map(agents.map(({ agent }) => [agent.id, agentName(agent)]));
 
       return {
         ...answer,
@@ -95,7 +106,7 @@ export const withTaskPages = (
           shownBy:
             page.shownBy === undefined
               ? null
-              : { agentId: page.shownBy.agentId, name: titles.get(page.shownBy.agentId) ?? null },
+              : { agentId: page.shownBy.agentId, name: names.get(page.shownBy.agentId) ?? null },
         })),
       };
     }),
@@ -105,15 +116,21 @@ export const withTaskPages = (
 
 export function transcriptWithin(
   answer: WireRecord,
-  asked: { readonly worker?: string | undefined; readonly call?: ShownWithin | undefined },
+  asked: { readonly worker?: string | undefined; readonly call?: ShownCall | undefined },
 ): ShownWithin | undefined {
   if (asked.worker !== undefined) return undefined;
 
-  if (asked.call !== undefined) return asked.call;
+  if (asked.call !== undefined) {
+    return { calls: [{ messageId: asked.call.messageId, callId: asked.call.callId }] };
+  }
 
   if (!isTranscriptPage(answer)) return undefined;
 
-  return { messageIds: [...new Set(answer.transcript.flatMap((entry) => entry.messageId ?? []))] };
+  return {
+    calls: answer.transcript.flatMap(({ messageId, callId }) =>
+      messageId === undefined || callId === undefined ? [] : [{ messageId, callId }],
+    ),
+  };
 }
 
 function boundedLines(lines: readonly ShownPictureLine[]): readonly ShownPictureLine[] {
@@ -121,6 +138,8 @@ function boundedLines(lines: readonly ShownPictureLine[]): readonly ShownPicture
   let total = 0;
 
   for (const line of lines) {
+    if (kept.length === SHOWN_PICTURE_BOUNDS.MAX_PICTURES) break;
+
     if (total + line.byteCount > SHOWN_PICTURE_BOUNDS.MAX_TOTAL_BYTES) continue;
     total += line.byteCount;
     kept.push(line);
@@ -143,15 +162,17 @@ export const withShownPictures = (
         userId: callerUserId(call.caller),
         organizationId: callerWorkspaceId(call.caller),
         agentId,
-        ...(within.messageIds === undefined ? undefined : { messageIds: within.messageIds }),
-        ...(within.callId === undefined ? undefined : { callId: within.callId }),
-        limit: SHOWN_PICTURE_BOUNDS.MAX_PICTURES,
+        ...(within.calls === undefined ? undefined : { calls: within.calls }),
+        limit: SHOWN_PICTURE_BOUNDS.MAX_CANDIDATES,
       });
 
       const read = yield* Effect.forEach(boundedLines(lines), (line) =>
-        Effect.map(
-          attachmentBytes(line.body),
-          Option.map((bytes) => ({ line, bytes })),
+        quietly(
+          Effect.map(
+            attachmentBytes(line.body),
+            Option.map((bytes) => ({ line, bytes })),
+          ),
+          Option.none(),
         ),
       );
 

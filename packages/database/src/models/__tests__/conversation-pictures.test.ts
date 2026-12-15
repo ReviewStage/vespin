@@ -198,7 +198,7 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
   );
 
   it.effect(
-    "lists the pictures an agent showed, newest first, within the messages or call named, to members of its workspace only",
+    "lists the pictures an agent showed, by when it last showed them, within the calls named, to members of its workspace only",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -215,70 +215,81 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
 
         const conversationId = row!.conversationId;
         const target: ConversationTarget = { userId: owner, conversationId };
+        let seq = 0;
 
-        const shown = yield* Effect.forEach([0, 1, 2], (index) =>
+        const keep = (mark: number) =>
           Effect.gen(function* () {
             yield* TestClock.adjust("1 second");
 
-            const kept = Option.getOrThrow(
-              yield* keepConversationPicture(target, picture(50_000 + index, 100)),
-            );
+            return Option.getOrThrow(yield* keepConversationPicture(target, picture(mark, 100))).id;
+          });
 
+        const showPart = (callId: string, pictureId: string) => ({
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}` as const,
+          toolCallId: callId,
+          state: "output-available" as const,
+          input: { images: [{ path: "shot.png", caption: "Shot" }] },
+          output: { pictures: [{ id: pictureId }] },
+        });
+
+        const say = (parts: (typeof messages.$inferInsert)["parts"]) =>
+          Effect.gen(function* () {
             const messageId = randomUUID();
+            seq += 1;
 
             yield* db.insert(messages).values({
               id: messageId,
               userId: owner,
               conversationId,
-              seq: index + 1,
+              seq,
               clientId: randomUUID(),
               placedAt: yield* DateTime.nowAsDate,
               role: "assistant",
-              parts: [
-                {
-                  type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
-                  toolCallId: `call-${index}`,
-                  state: "output-available",
-                  input: { images: [{ path: `shot-${index}.png`, caption: "Shot" }] },
-                  output: { pictures: [{ id: kept.id }] },
-                },
-              ],
+              parts,
             });
 
-            return { id: kept.id, messageId };
-          }),
-        );
+            return messageId;
+          });
 
-        const unshown = yield* keepConversationPicture(target, picture(50_100, 100));
-        expect(Option.isSome(unshown)).toBe(true);
+        const first = yield* keep(50_000);
+        const second = yield* keep(50_001);
+        const beside = yield* keep(50_002);
+        const third = yield* keep(50_003);
+        const firstMessage = yield* say([showPart("call", first)]);
+        const secondMessage = yield* say([showPart("call", second), showPart("other", beside)]);
+        yield* say([showPart("call", third)]);
+        yield* keep(50_100);
         const reader = { userId: owner, organizationId: ownerOrg, agentId };
         const ids = (lines: readonly { readonly id: string }[]) => lines.map(({ id }) => id);
+        const newest = Effect.map(listShownAgentPictures({ ...reader, limit: 1 }), ids);
 
-        expect(ids(yield* listShownAgentPictures({ ...reader, limit: 2 }))).toEqual([
-          shown[2]!.id,
-          shown[1]!.id,
-        ]);
+        expect(ids(yield* listShownAgentPictures({ ...reader, limit: 10 }))).toHaveLength(4);
+        expect(yield* newest).toEqual([third]);
 
         expect(
           ids(
             yield* listShownAgentPictures({
               ...reader,
-              messageIds: [shown[0]!.messageId],
-              limit: 5,
+              calls: [{ messageId: secondMessage, callId: "call" }],
+              limit: 10,
             }),
           ),
-        ).toEqual([shown[0]!.id]);
+        ).toEqual([second]);
 
         expect(
           ids(
             yield* listShownAgentPictures({
               ...reader,
-              messageIds: [shown[1]!.messageId],
-              callId: "call-0",
-              limit: 5,
+              calls: [{ messageId: firstMessage, callId: "other" }],
+              limit: 10,
             }),
           ),
         ).toEqual([]);
+
+        yield* keep(50_000);
+        expect(yield* newest).toEqual([third]);
+        yield* say([showPart("again", first)]);
+        expect(yield* newest).toEqual([first]);
 
         expect(
           yield* listShownAgentPictures({
