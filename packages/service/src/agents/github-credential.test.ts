@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
@@ -249,5 +250,72 @@ it.effect(
           },
         ],
       });
+    }),
+);
+
+const PLATFORM_BODY_CAP_BYTES = 64 * 1024;
+
+it.effect(
+  "a sandbox whose main fell behind the remote pushes a new branch without resending history past the platform's body cap",
+  (t) =>
+    Effect.promise(async () => {
+      const root = await temporaryDirectory(t, "stale-push-");
+      const remote = join(root, "remote.git");
+      const box = join(root, "box");
+
+      const env = {
+        PATH: process.env.PATH ?? "",
+        HOME: root,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_AUTHOR_NAME: "Agent",
+        GIT_AUTHOR_EMAIL: "agent@example.invalid",
+        GIT_COMMITTER_NAME: "Agent",
+        GIT_COMMITTER_EMAIL: "agent@example.invalid",
+      };
+
+      const boxEnv = {
+        ...env,
+        ...boxRunnerEnv(
+          { url: SERVICE_URL, token: Redacted.make(BOX_TOKEN) },
+          Redacted.make("proxy-token-fixture"),
+        ),
+      };
+
+      const git = (cwd: string, args: readonly string[], over = env) =>
+        run("git", [...args], { cwd, env: over });
+
+      await git(root, ["init", "--quiet", "--bare", "--initial-branch=main", remote]);
+
+      const seed = join(root, "seed");
+      await git(root, ["init", "--quiet", "--initial-branch=main", seed]);
+      await writeFile(join(seed, "history.bin"), randomBytes(PLATFORM_BODY_CAP_BYTES * 4));
+      await git(seed, ["add", "."]);
+      await git(seed, ["commit", "--quiet", "--message", "history"]);
+      await git(seed, ["push", "--quiet", remote, "main"]);
+      await git(root, ["clone", "--quiet", "--single-branch", `file://${remote}`, box]);
+      await git(root, [
+        "--git-dir",
+        remote,
+        "config",
+        "receive.maxInputSize",
+        `${PLATFORM_BODY_CAP_BYTES}`,
+      ]);
+      await writeFile(join(seed, "ahead.txt"), "main moved on\n");
+      await git(seed, ["add", "."]);
+      await git(seed, ["commit", "--quiet", "--message", "ahead"]);
+      await git(seed, ["push", "--quiet", remote, "main"]);
+
+      await git(box, ["switch", "--quiet", "--create", "agent/stale-main"]);
+      await writeFile(join(box, "work.txt"), "the agent's change\n");
+      await git(box, ["add", "."]);
+      await git(box, ["commit", "--quiet", "--message", "work"]);
+      await git(box, ["push", "--quiet", "origin", "agent/stale-main"], boxEnv);
+
+      const landed = await git(remote, ["rev-parse", "refs/heads/agent/stale-main"]);
+      const made = await git(box, ["rev-parse", "HEAD"]);
+
+      expect(landed.stdout).toBe(made.stdout);
     }),
 );
