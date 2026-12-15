@@ -465,6 +465,39 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
+    "loads a thread holding a member's open ask past the first page to a client that reads ask claims, and leaves it to an older client's scrolling",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const asked = yield* say(reader, manager, "Plan the proposal cards", 0);
+        yield* say(owner, manager, "Drafting the plan", 0, asked);
+        const ask = yield* say(owner, manager, "Plan for setup cards: sign off?", 0, asked);
+        yield* askKeyedBy(owner, workspace, manager, ask, reader);
+
+        for (const minutes of Array.from({ length: 30 }, (_, index) => index + 1)) {
+          const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, root);
+        }
+
+        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
+        const loaded = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
+        const claiming = current.threads.find((thread) => thread.rootId === asked);
+
+        assert.equal(current.threads.length, 26);
+        assert.equal(current.threads.at(-1)?.root.id, asked);
+        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+        assert.ok(claiming?.asksReader);
+        assert.ok(claiming?.replies.some((reply) => reply.id === ask));
+        assert.equal(loaded.threads.length, 25);
+        assert.ok(!loaded.threads.some((thread) => thread.rootId === asked));
+      }),
+  );
+
+  it.effect(
     "sends every reply from an open ask among a thread's replies onward, and folds them again once it is answered, while a root ask or a notice keeps the fold",
     () =>
       Effect.gen(function* () {

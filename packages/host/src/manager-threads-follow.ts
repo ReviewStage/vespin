@@ -200,7 +200,9 @@ function byActivity(threads: readonly ThreadView[]): readonly ThreadView[] {
 }
 
 function unclaimed(thread: ThreadView): ThreadView {
-  return threadClaimsReader(thread) ? { ...thread, mentionsUnread: false, remindAt: null } : thread;
+  return threadClaimsReader(thread)
+    ? { ...thread, mentionsUnread: false, asksReader: false, remindAt: null }
+    : thread;
 }
 
 function threadsJoined(
