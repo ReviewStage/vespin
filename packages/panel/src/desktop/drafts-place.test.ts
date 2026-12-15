@@ -419,7 +419,7 @@ test("DraftsPage renders the signed-in member's profile photo from MemberDirecto
   expect(avatar).not.toBeNull();
 });
 
-test("Edit on a Manager reply draft opens that Manager's page with the thread pane open", async () => {
+test("Edit on a Manager reply draft opens that Manager's page at its ask's message", async () => {
   const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts([
     {
       place: {
@@ -438,7 +438,6 @@ test("Edit on a Manager reply draft opens that Manager's page with the thread pa
   expect(revealedMessages).toEqual([
     {
       place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
-      thread: true,
     },
   ]);
   expect(openedLinks).toEqual([]);
@@ -610,7 +609,6 @@ test("Send on an incomplete required ask form falls back to opening the draft", 
   expect(revealedMessages).toEqual([
     {
       place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: FORM_MESSAGE_ID },
-      thread: true,
     },
   ]);
 });
@@ -888,7 +886,7 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
   });
 });
 
-test("clicking an unloaded Manager inbox draft opens the Manager page and thread instead of the inbox feed", async () => {
+test("clicking an unloaded Manager inbox draft opens the Manager page at its message instead of the inbox feed", async () => {
   const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts(
     [
       {
@@ -921,7 +919,6 @@ test("clicking an unloaded Manager inbox draft opens the Manager page and thread
   expect(revealedMessages).toEqual([
     {
       place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
-      thread: true,
     },
   ]);
   expect(openedLinks).toEqual([]);

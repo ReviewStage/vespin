@@ -217,10 +217,7 @@ function useDraftEditor(
           .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
           .then((answer) => {
             if ("failure" in answer || answer.messageId === undefined) return;
-            tasks.onRevealMessage(
-              messagePlace(place.agentId, place.taskId, answer.messageId),
-              true,
-            );
+            tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
           })
           .catch(() => undefined);
 
@@ -232,7 +229,7 @@ function useDraftEditor(
 
         if (chatMessage !== undefined) {
           tasks.agentView.onOpen(place.agentId);
-          tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, chatMessage), true);
+          tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, chatMessage));
 
           return;
         }
@@ -242,10 +239,7 @@ function useDraftEditor(
           .then((answer) => {
             if (!("failure" in answer) && answer.messageId !== undefined) {
               tasks.agentView.onOpen(place.agentId);
-              tasks.onRevealMessage(
-                messagePlace(place.agentId, place.taskId, answer.messageId),
-                true,
-              );
+              tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, answer.messageId));
 
               return;
             }

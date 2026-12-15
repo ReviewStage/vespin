@@ -65,7 +65,6 @@
   "packages/panel/src/tasks/file-tree-pane.tsx": 1,
   "packages/panel/src/tasks/file-view.tsx": 1,
   "packages/panel/src/tasks/inbox-feed.tsx": 1,
-  "packages/panel/src/tasks/manager-chat-ask.tsx": 1,
   "packages/panel/src/tasks/mention-picker.tsx": 1,
   "packages/panel/src/tasks/page-outline.tsx": 1,
   "packages/panel/src/tasks/pull-request-description.tsx": 1,

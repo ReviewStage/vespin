@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentInboxMessageParams } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
   AGENT_FAILURE,
@@ -39,6 +39,7 @@ import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
+import { installEditorLayout, pressInComposer, typeInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
@@ -514,33 +515,42 @@ test("a thread opened under sync-messages draws a resolve of an ask from the dev
   assert.ok(text.includes(INBOX_EVENT_WORDS.RESOLVED), text);
 });
 
-test("an ask drawn from the device's rows stands at its newest standing and waits on its teammate rather than the reader", async () => {
+test("an ask drawn from the device's rows stands at its newest standing, its options inline for the reader and held for a teammate's, with whom it waits on", async () => {
   const standing = {
     id: ASKED_ITEM_ID,
     key: "a1b2c3d4",
     title: "Cut the release tonight?",
     status: INBOX_STATUS.OPEN,
-    waitsOn: { userId: "user-sam", name: "Sam" },
     closedReason: null,
     closedBy: null,
     settledAt: null,
   };
 
-  const text = await threadWithAsks([
+  const rows = (waitsOn: { readonly userId: string; readonly name: string }) => [
     askedRow("7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", 3, "Cut the release tonight?", "Cut it", {
       ...standing,
+      waitsOn,
       revision: 2,
       updatedAt: 1_800_000_000_003,
     }),
     askedRow("9b2e3d4c-5f6a-4b7c-9d8e-0f1a2b3c4d5e", 4, "Or cut it tomorrow?", "Ship tomorrow", {
       ...standing,
+      waitsOn,
       revision: 3,
       updatedAt: 1_800_000_000_004,
     }),
-  ]);
+  ];
 
-  assert.ok(text.includes("Ship tomorrow"), text);
-  assert.ok(text.includes("Waiting on"), text);
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const teammates = await threadWithAsks(rows({ userId: "user-sam", name: "Sam" }));
+
+  assert.ok(teammates.includes("Ship tomorrow"), teammates);
+  assert.ok(teammates.includes("Waiting on"), teammates);
+
+  const readers = await threadWithAsks(rows({ userId: "user-dana", name: "Dana" }));
+
+  assert.ok(readers.includes("Ship tomorrow"), readers);
+  assert.ok(!readers.includes("Waiting on"), readers);
 });
 
 test("a thread whose device read failed says so with a retry that asks the device to read it again", async () => {
@@ -836,8 +846,9 @@ test("a connection's call a member answered stands while its turn works, a follo
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 });
 
-test("a thread's box the reader is typing in keeps focus as an ask arrives, is replaced, and settles, and one they left takes none", async () => {
+test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask", async () => {
   installScrollIntoView();
+  installEditorLayout();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
@@ -888,7 +899,17 @@ test("a thread's box the reader is typing in keeps focus as an ask arrives, is r
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
   roots.push(rendered);
-  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const sent: AgentInboxMessageParams[] = [];
+
+  const control = agentsControl({
+    agents: [manager],
+    me: "user-dana",
+    messageInbox: (params) => {
+      sent.push(params);
+
+      return new Promise(() => undefined);
+    },
+  });
 
   function WithAsks({
     byMessage,
@@ -954,26 +975,35 @@ test("a thread's box the reader is typing in keeps focus as an ask arrives, is r
   assert.ok(document.activeElement === typing);
 
   await draw(new Map([[root.id, asked]]));
-
-  assert.ok((container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
-  const answering = field();
-  assert.ok(answering !== null && answering !== typing, container.innerHTML);
-  assert.ok(document.activeElement === answering, String(document.activeElement?.outerHTML));
-
-  const replacing: InboxItem = { ...asked, id: "4d0f8b21-3c5e-4a7f-9b2d-6e8a0c1f3b5d" };
-  await draw(new Map([[root.id, replacing]]));
-  const replaced = field();
-  assert.ok(replaced !== null && replaced !== answering, container.innerHTML);
-  assert.ok(document.activeElement === replaced, String(document.activeElement?.outerHTML));
+  assert.ok(!(container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
+  assert.ok(field() === typing, container.innerHTML);
+  assert.ok(document.activeElement === typing, String(document.activeElement?.outerHTML));
 
   await draw(new Map());
-  const settled = field();
-  assert.ok(settled !== null && settled !== replaced, container.innerHTML);
-  assert.ok(document.activeElement === settled, String(document.activeElement?.outerHTML));
+  assert.ok(field() === typing, container.innerHTML);
+  assert.ok(document.activeElement === typing, String(document.activeElement?.outerHTML));
 
-  await act(async () => settled.blur());
-  await draw(new Map([[root.id, asked]]));
-  assert.ok(document.activeElement !== field(), String(document.activeElement?.outerHTML));
+  const answering: InboxItem = {
+    ...asked,
+    thread: [
+      {
+        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "When should the release go out?",
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+        createdAt: 2_000,
+      },
+    ],
+  };
+
+  await draw(new Map([[root.id, answering]]));
+  typeInComposer(container, "Hold it until Friday");
+  pressInComposer(container, "Enter");
+  await settleWindow();
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "Hold it until Friday" });
+  expect(sent[0]?.answers).toBeDefined();
 });
 
 test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {
