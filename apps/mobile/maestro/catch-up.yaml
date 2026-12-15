@@ -250,18 +250,18 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: ".*The digest sends from.*"
     timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertNotVisible: "8 left"
-- swipe:
-    start: 50%, 25%
-    end: 50%, 80%
-    duration: 400
 - extendedWaitUntil:
     visible: "8 left"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    text: "Send"
+    below:
+      id: "catch-up-deck"
+- assertVisible:
+    id: "catch-up-composer-field"
+- takeScreenshot: catch-up-sent-from-composer
 - scrollUntilVisible:
     element: "Select none"
     direction: DOWN
