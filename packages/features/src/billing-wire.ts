@@ -1,5 +1,6 @@
-import { literalsReadingUnknown } from "@repo/wire";
+import { arrayReadingKnown, itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { AGENT_PAYER } from "./agent-wire.js";
 import { modelProviderSchema } from "./models-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
@@ -132,6 +133,14 @@ const billingTokenSourceSchema = literalsReadingUnknown(
   BILLING_TOKEN_SOURCE.INTERACTIVE,
 );
 
+export const BILLING_PLAN_PAYERS = [
+  AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+  AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+  AGENT_PAYER.GEMINI_SUBSCRIPTION,
+] as const;
+
+export type BillingPlanPayer = (typeof BILLING_PLAN_PAYERS)[number];
+
 const tokenCountsFields = {
   inputTokens: EffectSchema.Number,
   outputTokens: EffectSchema.Number,
@@ -199,6 +208,17 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       reasoningTokens: EffectSchema.Number,
       listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),
     }),
+  ),
+  plans: EffectSchema.optionalKey(
+    arrayReadingKnown(
+      EffectSchema.Struct({
+        userId: EffectSchema.String,
+        payer: itemKind(EffectSchema.Literals(BILLING_PLAN_PAYERS)),
+        tokens: EffectSchema.Number,
+        unpricedTokens: EffectSchema.Number,
+        listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),
+      }),
+    ),
   ),
 });
 
