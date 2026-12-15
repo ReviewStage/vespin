@@ -134,11 +134,11 @@ const PROFILE_FEATURE = {
   },
   [RUN_PROFILE.SETTINGS_HOSTS]: {
     surface: "Settings: Machines",
-    entry: "packages/panel/src/settings/workspace-machines-page.tsx",
+    entry: "packages/panel/src/settings/hosts-section.tsx",
   },
   [RUN_PROFILE.SETTINGS_THIS_MAC]: {
     surface: "Settings: This Mac",
-    entry: "packages/panel/src/settings/hosts-section.tsx",
+    entry: "packages/panel/src/settings/machine-commands-section.tsx",
   },
   [RUN_PROFILE.SETTINGS_INTEGRATIONS]: {
     surface: "Settings: Integrations",

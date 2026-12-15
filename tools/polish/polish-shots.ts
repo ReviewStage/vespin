@@ -685,7 +685,7 @@ async function main(): Promise<void> {
     throw new Error("The desktop is driven through --electron <path to the Electron binary>");
   }
 
-  const playwright = loadPlaywright();
+  const playwright = loadPlaywright(WEB_ROOT);
   const catalogBuild = mkdtempSync(path.join(tmpdir(), "polish-catalog-"));
   const served: Served[] = [];
   let browser: PlaywrightBrowser | undefined;

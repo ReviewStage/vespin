@@ -6,7 +6,9 @@ import { parseArgs } from "node:util";
 import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
 import {
   FIXTURE_STAGE,
+  FIXTURE_STAGES,
   type FixtureStage,
+  fixtureStageApplies,
   fixtureStageNamed,
 } from "../../packages/host/src/fixture-stage.ts";
 import {
@@ -116,13 +118,21 @@ function profileNamed(name: string): RunProfile {
   return matched;
 }
 
-function stageNamed(name: string | undefined): FixtureStage | undefined {
+function stageNamed(name: string | undefined, profile: RunProfile): FixtureStage | undefined {
   if (name === undefined) return undefined;
   const matched = fixtureStageNamed(name);
 
   if (matched === undefined) {
     throw new Error(
       `Unknown stage "${name}" (expected one of ${Object.values(FIXTURE_STAGE).join(", ")})`,
+    );
+  }
+
+  if (!fixtureStageApplies(matched, profile)) {
+    const supported = FIXTURE_STAGES[matched].profiles.join(", ");
+
+    throw new Error(
+      `Stage "${matched}" does not apply to profile "${profile}" (supported: ${supported})`,
     );
   }
 
@@ -224,18 +234,21 @@ async function captureShot(
 }
 
 async function runCapture(plan: CapturePlan): Promise<void> {
-  const playwright = loadPlaywright();
+  const playwright = loadPlaywright(WEB_ROOT);
   const videoDir = plan.video ? mkdtempSync(path.join(tmpdir(), "see-video-")) : undefined;
+  const consoleEntries: ConsoleEntry[] = [];
   let browser: PlaywrightBrowser | undefined;
   let stopWeb: (() => Promise<void>) | undefined;
+  let outDirReady = false;
 
   try {
     const web = await serveWeb(WEB_ROOT);
     stopWeb = web.stop;
     browser = await playwright.chromium.launch();
+    rmSync(plan.outDir, { recursive: true, force: true });
     mkdirSync(plan.outDir, { recursive: true });
+    outDirReady = true;
 
-    const consoleEntries: ConsoleEntry[] = [];
     const problems: string[] = [];
     const written: string[] = [];
     let primary = true;
@@ -259,10 +272,8 @@ async function runCapture(plan: CapturePlan): Promise<void> {
       }
     }
 
-    const consolePath = path.join(plan.outDir, "console.json");
-    writeFileSync(consolePath, `${JSON.stringify(consoleEntries, null, 2)}\n`);
-
     const relativeDir = path.relative(REPOSITORY_ROOT, plan.outDir) || plan.outDir;
+
     say(
       `wrote ${written.length} shot(s), a11y.yaml, console.json${plan.video ? ", run.webm" : ""} in ${relativeDir}`,
     );
@@ -275,6 +286,13 @@ async function runCapture(plan: CapturePlan): Promise<void> {
 
     for (const problem of problems) say(`note: ${problem}`);
   } finally {
+    if (outDirReady) {
+      writeFileSync(
+        path.join(plan.outDir, "console.json"),
+        `${JSON.stringify(consoleEntries, null, 2)}\n`,
+      );
+    }
+
     await browser?.close();
     await stopWeb?.();
 
@@ -320,7 +338,7 @@ async function main(): Promise<void> {
   }
 
   const profile = profileNamed(profileArg);
-  const stage = stageNamed(values.stage);
+  const stage = stageNamed(values.stage, profile);
   const steps = (values.step ?? []).map(parseStep);
   const viewports = wantedValues(values.viewport, VIEWPORTS, "viewport");
   const themes = wantedValues(values.theme, THEMES, "theme");

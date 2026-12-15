@@ -182,10 +182,14 @@ export function fixtureStageNamed(name: string | null | undefined): FixtureStage
   return Object.values(FIXTURE_STAGE).find((stage) => stage === name);
 }
 
+export function fixtureStageApplies(stage: FixtureStage, profile: string): boolean {
+  return FIXTURE_STAGES[stage].profiles.some((supported) => supported === profile);
+}
+
 export function applyFixtureStage(state: AppStateSnapshot): AppStateSnapshot {
   const stage = fixtureStageNamed(state.run.fixtureStage);
 
-  if (stage === undefined) return state;
+  if (stage === undefined || !fixtureStageApplies(stage, state.run.profile)) return state;
 
   return FIXTURE_STAGES[stage].apply(state);
 }

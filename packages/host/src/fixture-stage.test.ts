@@ -9,14 +9,18 @@ import {
   applyFixtureStage,
   FIXTURE_IDS,
   FIXTURE_STAGE,
+  fixtureStageApplies,
   fixtureStageNamed,
 } from "./fixture-stage.js";
 
-function inboxSnapshot(fixtureStage?: string): AppStateSnapshot {
+function inboxSnapshot(
+  fixtureStage?: string,
+  profile: string = RUN_PROFILE.INBOX,
+): AppStateSnapshot {
   const base = initialAppState(
     {
       launch: {
-        profile: RUN_PROFILE.INBOX,
+        profile,
         ...(fixtureStage === undefined ? undefined : { fixtureStage }),
         captureMode: false,
         fixtureMode: true,
@@ -54,13 +58,24 @@ describe("applyFixtureStage", () => {
   test("stages an inbox reply draft on the top inbox item for thread-draft", () => {
     const state = inboxSnapshot(FIXTURE_STAGE.THREAD_DRAFT);
     const staged = applyFixtureStage(state);
+
     const userId =
       state.account.status === ACCOUNT_STATUS.SIGNED_IN ? (state.account.id ?? "") : "";
+
     const drafts = staged[LIVE_READ.COMPOSER_DRAFTS][userId]?.rows ?? [];
     const inboxDraft = drafts.find((row) => row.place.kind === COMPOSER_DRAFT_PLACE.INBOX);
 
     expect(userId).not.toBe("");
     expect(inboxDraft).toBeDefined();
     expect(inboxDraft?.text).toContain("expired-invite copy");
+  });
+
+  test("ignores a stage when applied to an unsupported profile", () => {
+    expect(fixtureStageApplies(FIXTURE_STAGE.THREAD_DRAFT, RUN_PROFILE.INBOX)).toBe(true);
+    expect(fixtureStageApplies(FIXTURE_STAGE.THREAD_DRAFT, RUN_PROFILE.TASKS)).toBe(false);
+
+    const state = inboxSnapshot(FIXTURE_STAGE.THREAD_DRAFT, RUN_PROFILE.TASKS);
+
+    expect(applyFixtureStage(state)).toBe(state);
   });
 });

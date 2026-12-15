@@ -1,4 +1,5 @@
 import { type ChildProcess, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { READY_SCRIPT } from "./ready.ts";
@@ -179,24 +180,48 @@ export interface Served {
   readonly stop: () => Promise<void>;
 }
 
-export function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
+function resolvePlaywrightPath(webRoot?: string): string {
+  const candidates: Array<() => string> = [
+    () => createRequire(import.meta.url).resolve("playwright"),
+  ];
 
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
+  if (webRoot !== undefined) {
+    candidates.push(() => createRequire(path.join(webRoot, "package.json")).resolve("playwright"));
+  }
+
+  candidates.push(() => {
     const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
 
+    return createRequire(import.meta.url).resolve(path.join(root, "playwright"));
+  });
+
+  for (const resolve of candidates) {
     try {
-      // SAFETY: the global playwright package's main export is the module `Playwright` names.
-      return require(path.join(root, "playwright")) as Playwright;
-    } catch {
-      throw new Error(
-        "Playwright is not installed: run `npm install -g playwright && playwright install chromium`",
-      );
-    }
+      return resolve();
+    } catch {}
   }
+
+  throw new Error(
+    "Playwright is not installed: run `./scripts/bootstrap.sh` or `npm install -g playwright && playwright install chromium`",
+  );
+}
+
+export function loadPlaywright(webRoot?: string): Playwright {
+  const resolved = resolvePlaywrightPath(webRoot);
+
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH === undefined) {
+    const localBrowsers = path.join(
+      path.dirname(resolved),
+      "node_modules",
+      "playwright-core",
+      ".local-browsers",
+    );
+
+    if (existsSync(localBrowsers)) process.env.PLAYWRIGHT_BROWSERS_PATH = "0";
+  }
+
+  // SAFETY: the resolved playwright package's main export is the module `Playwright` names.
+  return createRequire(import.meta.url)(resolved) as Playwright;
 }
 
 export async function viteOf(appRoot: string): Promise<typeof import("vite")> {
