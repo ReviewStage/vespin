@@ -52,7 +52,7 @@ interface UnsentSendBase {
   readonly failed?: UndeliveredFailure | undefined;
 }
 
-export interface UnsentInboxSend extends UnsentSendBase {
+interface UnsentInboxSend extends UnsentSendBase {
   readonly kind: typeof UNSENT_SEND_KIND.INBOX_MESSAGE;
   readonly itemId: string;
   readonly taskId: string | null;
@@ -63,7 +63,7 @@ export interface UnsentInboxSend extends UnsentSendBase {
   readonly startsThread?: true | undefined;
 }
 
-export interface UnsentChatSend extends UnsentSendBase {
+interface UnsentChatSend extends UnsentSendBase {
   readonly kind: typeof UNSENT_SEND_KIND.CHAT_SEND;
   readonly agentId: string;
   readonly threadRoot?: string | undefined;
