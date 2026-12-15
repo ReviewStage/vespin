@@ -229,6 +229,13 @@ export function integrationGrant(
   return orUnreachable(provider, accountGrant(account, admitted.caller));
 }
 
+export function memberIntegrationGrant(
+  account: IntegrationAccountRef,
+  userId: string,
+): Effect.Effect<IntegrationGrantAnswer, never, IntegrationTokenServices> {
+  return orUnreachable(account.provider, accountGrant(account, userId));
+}
+
 export function grantAccessToken(
   grant: IntegrationGrantRef,
   ask: GrantTokenAsk,

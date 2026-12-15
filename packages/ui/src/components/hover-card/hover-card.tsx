@@ -28,8 +28,12 @@ const SUB =
 const CORNER =
   "ui-hover-card-corner flex-none whitespace-nowrap text-caption leading-[inherit] text-muted-foreground tabular-nums data-tone:text-tone-ink";
 
-const NOTE =
-  "ui-hover-card-note m-0 overflow-hidden text-muted-foreground wrap-anywhere [&_code]:font-mono [&_code]:text-hover-card-code pointer-coarse:[&_code]:text-caption";
+const NOTE_BASE =
+  "ui-hover-card-note m-0 overflow-hidden wrap-anywhere [&_code]:font-mono [&_code]:text-hover-card-code pointer-coarse:[&_code]:text-caption";
+
+const NOTE = `${NOTE_BASE} text-muted-foreground`;
+
+const EXCERPT = `${NOTE_BASE} text-foreground whitespace-pre-line line-clamp-6`;
 
 const RULE = "ui-hover-card-rule m-0 h-px w-full flex-none border-0 bg-border";
 
@@ -181,12 +185,16 @@ export function HoverCardSkeleton({
 export function HoverCardNote({
   oneLine = false,
   blocks = false,
+  excerpt = false,
   children,
 }: {
   oneLine?: boolean;
   blocks?: boolean;
+  excerpt?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
+  if (excerpt) return <p className={EXCERPT}>{children}</p>;
+
   if (oneLine) {
     return (
       <ClippedLine className={`${NOTE} block`} as={ONE_LINE_ELEMENT.P} end={ONE_LINE_END.FADE}>

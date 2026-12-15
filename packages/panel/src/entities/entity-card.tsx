@@ -22,6 +22,7 @@ import {
 } from "../tasks/chip-cards.js";
 import { FileCard } from "../tasks/file-ref.js";
 import { InboxItemChipCard } from "../tasks/inbox-item-chip.js";
+import { LinkChipCard } from "../tasks/link-preview-card.js";
 import { MacAppMentionCard } from "../tasks/mac-app-card.js";
 import {
   AgentPullRequestChipCard,
@@ -130,7 +131,9 @@ const ENTITY_CARD: EntityCards = {
   ),
   [ENTITY_KIND.PULL_REQUEST_THREAD]: OWN_CARD,
   [ENTITY_KIND.ISSUE]: OWN_CARD,
-  [ENTITY_KIND.LINK]: OWN_CARD,
+  [ENTITY_KIND.LINK]: (link, at) => (
+    <LinkChipCard href={link.url} glyph={at.glyph} name={at.name} fallback={at.own} />
+  ),
   [ENTITY_KIND.MESSAGE]: (message, at) => (
     <MessageChipCard
       agentId={message.agentId}

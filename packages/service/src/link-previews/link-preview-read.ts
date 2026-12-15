@@ -1,5 +1,6 @@
 import { mediaTypeOf } from "@repo/features/conversation-picture-wire";
 import { sniffPictureType } from "@repo/features/image-signature";
+import { EMBED_SITE, type EmbedSite } from "@repo/features/link-preview-route";
 import {
   LINK_PREVIEW_BOUNDS,
   LINK_PREVIEW_REFUSAL,
@@ -8,9 +9,15 @@ import {
   type LinkPreviewPicture,
 } from "@repo/features/link-preview-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option, Schema } from "effect";
 import { webPageAddressOf } from "./link-address.js";
-import { charsetOf, HEAD_MAX_BYTES, pageHeadOf } from "./link-preview-html.js";
+import {
+  charsetOf,
+  embeddedPostOf,
+  HEAD_MAX_BYTES,
+  pageHeadOf,
+  plainWords,
+} from "./link-preview-html.js";
 
 interface HopRequest {
   readonly url: URL;
@@ -42,6 +49,7 @@ const LINK_PREVIEW_READ = {
 } as const;
 
 const ACCEPT = {
+  EMBED: "application/json",
   PAGE: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
   PICTURE:
     "image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,image/*;q=0.5",
@@ -233,4 +241,130 @@ export const readLinkPreview = /* @__PURE__ */ Effect.fn("web/linkPreview")(func
   };
 
   return { preview };
+});
+
+const EMBED_MAX_BYTES = 64_000;
+
+const EMBED_ENDPOINT = {
+  [EMBED_SITE.X]: {
+    ADDRESS: "https://publish.twitter.com/oembed",
+    QUERY: { omit_script: "1", dnt: "true" },
+  },
+  [EMBED_SITE.YOUTUBE]: {
+    ADDRESS: "https://www.youtube.com/oembed",
+    QUERY: { format: "json" },
+  },
+} as const satisfies Record<
+  EmbedSite,
+  { readonly ADDRESS: string; readonly QUERY: Readonly<Record<string, string>> }
+>;
+
+const X_HANDLE = /\/(\w{1,15})\/?$/u;
+
+const decodeXEmbed = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ author_name: Schema.String, author_url: Schema.String, html: Schema.String }),
+  ),
+);
+
+const decodeYoutubeEmbed = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      title: Schema.String,
+      author_name: Schema.String,
+      thumbnail_url: Schema.optionalKey(Schema.String),
+    }),
+  ),
+);
+
+function embedAddress(site: EmbedSite, href: string): URL {
+  const endpoint = EMBED_ENDPOINT[site];
+  const url = new URL(endpoint.ADDRESS);
+  url.searchParams.set("url", href);
+
+  for (const [name, value] of Object.entries(endpoint.QUERY)) url.searchParams.set(name, value);
+
+  return url;
+}
+
+function factsOf(...facts: readonly (string | undefined)[]): { facts?: readonly string[] } {
+  const said = facts.flatMap((fact) => {
+    const words = plainWords(fact, LINK_PREVIEW_BOUNDS.MAX_FACT_CHARS);
+
+    return words === undefined ? [] : [words];
+  });
+
+  return said.length === 0 ? {} : { facts: said.slice(0, LINK_PREVIEW_BOUNDS.MAX_FACTS) };
+}
+
+function titled(words: string | undefined): { title?: string } {
+  const title = plainWords(words, LINK_PREVIEW_BOUNDS.MAX_TITLE_CHARS);
+
+  return title === undefined ? {} : { title };
+}
+
+function xPreview(href: string, json: string): LinkPreview | undefined {
+  const read = Option.getOrUndefined(decodeXEmbed(json));
+
+  if (read === undefined) return undefined;
+  const post = embeddedPostOf(read.html);
+  const handle = X_HANDLE.exec(read.author_url)?.[1];
+
+  if (post.text === undefined) return undefined;
+
+  return {
+    url: href,
+    ...titled(read.author_name),
+    description: post.text,
+    ...factsOf(handle === undefined ? undefined : `@${handle}`),
+    ...(post.at === undefined ? undefined : { at: post.at }),
+  };
+}
+
+const youtubePreview = Effect.fnUntraced(function* (
+  href: string,
+  json: string,
+  connect: HopTransport,
+): Effect.fn.Return<LinkPreview | undefined> {
+  const read = Option.getOrUndefined(decodeYoutubeEmbed(json));
+
+  if (read === undefined) return undefined;
+
+  const image = yield* pictureAt(
+    read.thumbnail_url === undefined ? [] : [read.thumbnail_url],
+    LINK_PREVIEW_BOUNDS.MAX_IMAGE_BYTES,
+    connect,
+  );
+
+  return {
+    url: href,
+    ...titled(read.title),
+    ...factsOf(read.author_name),
+    ...(image === undefined ? undefined : { image }),
+  };
+});
+
+export const readEmbedPreview = /* @__PURE__ */ Effect.fn("web/embedPreview")(function* (
+  href: string,
+  site: EmbedSite,
+  connect: HopTransport,
+): Effect.fn.Return<LinkPreviewAnswer> {
+  const page = yield* Effect.timeoutOption(
+    reached(embedAddress(site, href), ACCEPT.EMBED, EMBED_MAX_BYTES, connect),
+    LINK_PREVIEW_READ.PAGE_DEADLINE,
+  );
+
+  if (Option.isNone(page) || page.value.outcome !== READ_OUTCOME.ANSWERED) {
+    return { refused: LINK_PREVIEW_REFUSAL.UNREAD };
+  }
+
+  const { status, headers, bytes, cut } = page.value.answer;
+
+  if (status < 200 || status >= 300 || cut) return { refused: LINK_PREVIEW_REFUSAL.UNREAD };
+  const json = decoded(bytes, headers["content-type"]);
+
+  const preview =
+    site === EMBED_SITE.X ? xPreview(href, json) : yield* youtubePreview(href, json, connect);
+
+  return preview === undefined ? { refused: LINK_PREVIEW_REFUSAL.UNREAD } : { preview };
 });
