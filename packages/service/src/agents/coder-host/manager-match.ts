@@ -14,9 +14,10 @@ export function firstLineOf(text: string | null, bound: number): string | null {
 export const FIND_FIRST_WORDS =
   "Before you make a Manager, a task, or an agent for a request, find what already stands for " +
   `it: ${AGENT_TOOL.LIST_AGENTS} with a word of the project's or repository's name, manager ` +
-  `true for the Managers, and ${AGENT_TOOL.LIST_TASKS} with the same word; reuse a match, by ` +
-  "messaging its Manager or starting on its task, and make a new one only where none fits or " +
-  "the member asked for a new one.";
+  `true and archived false for the Managers, and ${AGENT_TOOL.LIST_TASKS} with the same word, ` +
+  "whose tasks name the Manager they are under. Reuse a match that can take work, never one " +
+  "failed for good: message its Manager or start on its task. Make a new one only where none " +
+  "fits or the member asked for a new one.";
 
 export const REUSE_FIRST_WORDS =
   `Look first with ${AGENT_TOOL.LIST_AGENTS} and ${AGENT_TOOL.LIST_TASKS} by a word of the ` +

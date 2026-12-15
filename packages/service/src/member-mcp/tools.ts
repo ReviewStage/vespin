@@ -817,7 +817,7 @@ const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
     "first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
     "reads the next page by. Pass words to search by words of an agent's title, its task's " +
-    "name, or its repository, a repository for one repository's agents, manager true for the " +
+    "name, its repository, or a Manager's instructions, a repository for one repository's agents, manager true for the " +
     "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
     `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
     `${WORKSPACE_WORDS} Failed covers a session that ` +
