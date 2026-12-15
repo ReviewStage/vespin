@@ -1017,14 +1017,18 @@ export function mentionLinksIn(text: string): readonly MentionLink[] {
 
 const PLACEHOLDER_MARKS = /%(?:7B|7D|3C|3E)/iu;
 
-export function placeholderLinksIn(text: string): readonly string[] {
-  return linksIn(text)
-    .map((link) => link.target)
-    .filter((target) => {
-      const url = parsedUrl(target);
+export function homeLinksIn(text: string): readonly MentionLink[] {
+  return linksIn(text).filter((link) => {
+    const url = parsedUrl(link.target);
 
-      return url !== undefined && isLinkHome(url) && PLACEHOLDER_MARKS.test(url.pathname);
-    });
+    return url !== undefined && isLinkHome(url);
+  });
+}
+
+export function placeholderLinksIn(text: string): readonly string[] {
+  return homeLinksIn(text)
+    .map((link) => link.target)
+    .filter((target) => PLACEHOLDER_MARKS.test(parsedUrl(target)?.pathname ?? ""));
 }
 
 export function mentionsIn(
