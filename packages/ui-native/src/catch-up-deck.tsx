@@ -21,6 +21,8 @@ export interface CatchUpFootAct {
 
 const END_FADE_MS = 300;
 
+let footSeen: number = PRESS_SIZE;
+
 const styles = StyleSheet.create({
   page: { flex: 1 },
   face: {
@@ -74,7 +76,7 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export function CatchUpEnd({
+export const CatchUpEnd = memo(function CatchUpEnd({
   title,
   description,
   symbol,
@@ -115,7 +117,7 @@ export function CatchUpEnd({
       </Host>
     </Animated.View>
   );
-}
+});
 
 const CatchUpFoot = memo(function CatchUpFoot({
   acts,
@@ -166,7 +168,7 @@ export function CatchUpDeck({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [footHeight, setFootHeight] = useState(PRESS_SIZE);
+  const [footHeight, setFootHeight] = useState(footSeen);
   const [overlap, setOverlap] = useState(0);
   const [progress, setProgress] = useState(0);
 
@@ -180,7 +182,10 @@ export function CatchUpDeck({
   const onFootLayout = (event: LayoutChangeEvent) => {
     const { height } = event.nativeEvent.layout;
 
-    if (height > 0 && height !== footHeight) setFootHeight(height);
+    if (height <= 0) return;
+    footSeen = height;
+
+    if (height !== footHeight) setFootHeight(height);
   };
 
   return (
