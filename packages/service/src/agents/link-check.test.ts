@@ -95,6 +95,17 @@ it.layer(getTestDB())("a link an agent sends", (it) => {
     }),
   );
 
+  it.effect("keeps a label that spells the old address", () =>
+    Effect.gen(function* () {
+      const { sender, home, task } = yield* openTeam;
+      const written = `${home}/task/STAG-${task.number}`;
+
+      const checked = yield* checkedLinks(sender, `See [${written}](${written}).`);
+
+      expect(checked).toEqual(Result.succeed(`See [${written}](${home}/task/${task.id}).`));
+    }),
+  );
+
   it.effect("to no task the sender can open is refused, naming the link", () =>
     Effect.gen(function* () {
       const { sender, home } = yield* openTeam;

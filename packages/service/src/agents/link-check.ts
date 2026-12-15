@@ -47,6 +47,10 @@ type PagePlace = Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATI
 
 const isUuid = Schema.is(wireUuidSchema);
 
+const SLUG = /^[A-Za-z0-9_-]+$/u;
+
+const LABEL_END = /(?<!\\)\]\(/u;
+
 interface LinkSender {
   readonly userId: string;
   readonly workspaceId: string;
@@ -96,11 +100,11 @@ const taskIdRead = (
     return Option.isSome(workspace) ? Result.succeed(taskId) : Result.fail(LINK_MISS.TASK);
   });
 
-const agentOf = ({ userId, workspaceId }: LinkSender, agentId: string) =>
+const agentOf = ({ userId, workspaceId }: LinkSender, agentId: string, tasked: boolean) =>
   isUuid(agentId)
     ? Effect.map(
         readVisibleAgent(userId, agentId),
-        Option.filter((agent) => agent.organizationId === workspaceId),
+        Option.filter((agent) => tasked || agent.organizationId === workspaceId),
       )
     : Effect.succeed(Option.none<Agent>());
 
@@ -123,7 +127,11 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
 
     if (Result.isFailure(taskId)) return Result.fail(taskId.failure);
     const tasked = taskId.success === undefined ? place : withTaskId(place, taskId.success);
-    const agent = "agentId" in tasked ? yield* agentOf(sender, tasked.agentId) : undefined;
+
+    const agent =
+      "agentId" in tasked
+        ? yield* agentOf(sender, tasked.agentId, taskId.success !== undefined)
+        : undefined;
 
     if (agent !== undefined && Option.isNone(agent)) return Result.fail(LINK_MISS.AGENT);
     const agentTaskId = agent?.value.taskId;
@@ -151,12 +159,12 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
   });
 
 const ownStep = ({ userId, workspaceId }: LinkSender, step: string) =>
-  step === workspaceId
-    ? Effect.succeed(true)
+  step === workspaceId || !SLUG.test(step)
+    ? Effect.succeed(step === workspaceId)
     : Effect.map(workspaceIdOfSlug(userId, step), Option.contains(workspaceId));
 
 function destinationAt(written: string, target: string): number {
-  const label = written.startsWith("[") ? written.lastIndexOf("](") : -1;
+  const label = written.startsWith("[") ? written.search(LABEL_END) : -1;
 
   return written.indexOf(target, label === -1 ? 0 : label);
 }
@@ -178,7 +186,7 @@ export const checkedLinks = (
 
       if (moved.has(target) || missed.has(target) || written === undefined) continue;
 
-      const step = written.workspace.toLowerCase();
+      const step = written.workspace;
       const own = ownSteps.get(step) ?? (yield* ownStep(sender, written.workspace));
       ownSteps.set(step, own);
 
