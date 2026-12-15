@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vespin",
+  "version": "1.0.0",
+  "description": "Vespin's MCP server, and a skill that teaches its tools: work through Vespin tasks with Managers and coding agents from your own coding agent.",
+  "author": {
+    "name": "Vespin",
+    "url": "https://vespin.dev"
+  },
+  "homepage": "https://vespin.dev",
+  "repository": "https://github.com/ReviewStage/vespin",
+  "license": "Apache-2.0"
+}

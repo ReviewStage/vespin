@@ -121,6 +121,7 @@ pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --che
 
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
+pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/agent-plugin.ts --check
 
 node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
 
