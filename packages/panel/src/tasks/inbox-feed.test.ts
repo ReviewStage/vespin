@@ -430,7 +430,7 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
 });
 
-test("a reply the reader sends on a Focus card leaves the replies it drew standing", async () => {
+test("a reply the reader sends, or the agent answers, on a Focus card leaves the replies it drew standing", async () => {
   const read = note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]);
 
   const asking: InboxItem = {
@@ -468,30 +468,53 @@ test("a reply the reader sends on a Focus card leaves the replies it drew standi
 
   expect(saidOnCard(drawn), "the card draws its latest reply").toBe(true);
 
-  await layAppState(() => ({
-    [LIVE_READ.INBOX_ITEMS]: itemsRead([
-      {
-        ...asking,
-        revision: asking.revision + 1,
-        thread: [
-          ...(asking.thread ?? []),
-          {
-            id: "a1b2c3d4-0000-4000-8000-000000007000",
-            author: INBOX_MESSAGE_AUTHOR.MEMBER,
-            member: { userId: READER, name: "Dana Reyes" },
-            text: said,
-            createdAt: 7_000,
-          },
-        ],
-        updatedAt: 7_000,
-      },
-    ]),
-  }));
+  const sent: InboxMessage = {
+    id: "a1b2c3d4-0000-4000-8000-000000007000",
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: { userId: READER, name: "Dana Reyes" },
+    text: said,
+    createdAt: 7_000,
+  };
 
+  const lands = (later: readonly InboxMessage[], unread: boolean) =>
+    layAppState(() => ({
+      [LIVE_READ.INBOX_ITEMS]: itemsRead([
+        {
+          ...asking,
+          revision: asking.revision + later.length,
+          unread,
+          thread: [...(asking.thread ?? []), ...later],
+          updatedAt: later.at(-1)?.createdAt ?? asking.updatedAt,
+        },
+      ]),
+    }));
+
+  await lands([sent], false);
   await settleWindow();
 
   expect(saidOnCard(said), "the card draws the reader's reply").toBe(true);
   expect(saidOnCard(drawn), "the reply it drew before stays drawn").toBe(true);
+
+  const answer = `${SUBJECT.title} at 8000.`;
+
+  await lands(
+    [
+      sent,
+      {
+        id: "a1b2c3d4-0000-4000-8000-000000008000",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: answer,
+        createdAt: 8_000,
+      },
+    ],
+    true,
+  );
+
+  await settleWindow();
+
+  expect(saidOnCard(answer), "the card draws the agent's answer").toBe(true);
+  expect(saidOnCard(said), "the reader's reply stays drawn").toBe(true);
+  expect(saidOnCard(drawn), "the reply it drew first stays drawn").toBe(true);
 });
 
 test("a reply withdrawn after it lands on a Focus card leaves every reply it drew standing", async () => {
