@@ -1,4 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
 import { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
 import { Cause, type Duration, Effect } from "effect";
@@ -19,6 +20,17 @@ type VercelOrphanStep = (typeof VERCEL_ORPHAN_STEP)[keyof typeof VERCEL_ORPHAN_S
 
 const STEP_FAILED = { failed: true } as const;
 
+const FAILURE_SAID_CHARS = 500;
+
+function failureSaid(cause: Cause.Cause<unknown>): string {
+  const squashed = Cause.squash(cause);
+  const said = squashed instanceof Error ? redactCredentials(squashed.message).trim() : "";
+
+  return said === ""
+    ? causeKind(cause)
+    : `${causeKind(cause)}: ${said.slice(0, FAILURE_SAID_CHARS)}`;
+}
+
 interface StepSwept {
   readonly reclaimable: number;
   readonly deleted: number;
@@ -35,7 +47,7 @@ const stepRan = <R>(
       Cause.hasInterruptsOnly(cause)
         ? Effect.failCause(cause)
         : Effect.as(
-            Effect.logError(`a scheduled Vercel orphan sweep failed: ${causeKind(cause)}`),
+            Effect.logError(`a scheduled Vercel orphan sweep failed: ${failureSaid(cause)}`),
             STEP_FAILED,
           ),
     ),
