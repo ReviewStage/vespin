@@ -67,6 +67,7 @@ import {
   newLineAt,
   newLineHolds,
   paneNewLineOf,
+  wroteThroughOf,
 } from "@repo/features/new-line-model";
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -1957,6 +1958,7 @@ function useThreadNewLine({
     root,
     shown && rootLine !== undefined && mark !== undefined,
     mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
+    wroteThroughOf([...lines, ...delivered]),
   );
 
   const at = newLineAt(lines, line);
