@@ -18,7 +18,9 @@ import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxAskStatus,
@@ -46,7 +48,7 @@ import { installEditorLayout, pressInComposer, typeInComposer } from "../testing
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
-import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
+import { ChatMessageAsk, type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider, ThreadSummary } from "./manager-chat-threads.js";
 import { useTaskInbox } from "./use-task-inbox.js";
@@ -1432,4 +1434,198 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
 
   expect(document.body.textContent).toContain(CHIEF_START.SETUP_TITLE);
   expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
+});
+
+test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, while leaving a free-text answer ask without inline controls", async () => {
+  handState({}, {});
+
+  const manager: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.COMPLETED,
+    startedBy: { userId: READER, name: "Ada" },
+  };
+
+  const fieldsMessageId = "a1b2c3d4";
+  const freeTextMessageId = "e5f6a7b8";
+  const fieldsAskId = "33333333-3333-4333-8333-333333333333";
+
+  const fieldsItem: InboxItem = {
+    id: "11111111-1111-4111-8111-111111111111",
+    agentId: MANAGER,
+    key: fieldsMessageId,
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Invite flow details",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    thread: [
+      {
+        id: fieldsAskId,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Three quick calls:",
+        ask: {
+          type: INBOX_ASK.ANSWER,
+          fields: [
+            {
+              type: INBOX_FIELD.SELECT,
+              label: "Scope",
+              options: ["Admins", "Every member"],
+              required: true,
+            },
+            {
+              type: INBOX_FIELD.SELECT,
+              label: "Expiry",
+              options: ["24 hours", "7 days"],
+              required: true,
+            },
+            {
+              type: INBOX_FIELD.SELECT,
+              label: "Delivery",
+              options: ["Email only", "Email and link"],
+              required: true,
+            },
+          ],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+        createdAt: 2_000,
+      },
+    ],
+    postedAt: 2_000,
+    updatedAt: 2_000,
+  };
+
+  const freeTextItem: InboxItem = {
+    id: "22222222-2222-4222-8222-222222222222",
+    agentId: MANAGER,
+    key: freeTextMessageId,
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "When should this ship?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    thread: [
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "When should this ship?",
+        ask: {
+          type: INBOX_ASK.ANSWER,
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+        createdAt: 3_000,
+      },
+    ],
+    postedAt: 3_000,
+    updatedAt: 3_000,
+  };
+
+  const sent: AgentInboxMessageParams[] = [];
+
+  const control = agentsControl({
+    agents: [manager],
+    me: READER,
+    messageInbox: (params) => {
+      sent.push(params);
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  function Harness(): ReactNode {
+    useDraftsOwner(undefined);
+
+    const inbox = useTaskInbox({
+      taskId: undefined,
+      agentId: MANAGER,
+      shown: true,
+      waiting: false,
+      readerId: READER,
+      agents: control,
+    });
+
+    const asks: ManagerAsks = {
+      byMessage: new Map([
+        [fieldsMessageId, fieldsItem],
+        [freeTextMessageId, freeTextItem],
+      ]),
+      inbox,
+      agents: control,
+      readerId: READER,
+      workspaceId: "workspace-1",
+      onResolve: () => undefined,
+    };
+
+    return createElement(
+      ManagerAsksProvider,
+      { value: asks },
+      createElement(
+        "div",
+        { "data-case": "with-fields" },
+        createElement(ChatMessageAsk, { messageId: fieldsMessageId }),
+      ),
+      createElement(
+        "div",
+        { "data-case": "free-text" },
+        createElement(ChatMessageAsk, { messageId: freeTextMessageId }),
+      ),
+    );
+  }
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () => root.render(withQueryClient(createElement(Harness))));
+  await settle();
+
+  const freeTextBox = container.querySelector<HTMLElement>('[data-case="free-text"]');
+  expect(freeTextBox?.textContent).toBe("");
+
+  const fieldsBox = container.querySelector<HTMLElement>('[data-case="with-fields"]');
+  expect(fieldsBox?.textContent).toContain("Scope");
+  expect(fieldsBox?.textContent).toContain("Expiry");
+  expect(fieldsBox?.textContent).toContain("Delivery");
+
+  const radioNamed = (label: string) =>
+    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((button) =>
+      (button.textContent ?? "").includes(label),
+    );
+
+  const sendButton = () =>
+    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => (button.textContent ?? "").trim() === "Send",
+    );
+
+  expect(sendButton()?.disabled).toBe(true);
+
+  await act(async () => {
+    radioNamed("Every member")?.click();
+  });
+  await act(async () => {
+    radioNamed("7 days")?.click();
+  });
+  await act(async () => {
+    radioNamed("Email and link")?.click();
+  });
+
+  expect(sendButton()?.disabled).toBe(false);
+
+  await act(async () => {
+    sendButton()?.click();
+  });
+  await settle();
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    itemId: fieldsItem.id,
+    answers: {
+      ask: fieldsAskId,
+      reply: INBOX_REPLY.SUBMITTED,
+      values: [
+        { label: "Scope", value: "Every member" },
+        { label: "Expiry", value: "7 days" },
+        { label: "Delivery", value: "Email and link" },
+      ],
+    },
+  });
 });
