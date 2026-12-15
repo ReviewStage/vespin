@@ -41,6 +41,7 @@ import {
   runningTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
@@ -64,6 +65,7 @@ import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
+import { bootFailureReported } from "./boot.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
 import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
@@ -488,13 +490,16 @@ function runnerSaid(stderr: string | undefined): string {
   );
 }
 
-const bootRunnerFacts = (agentId: string) =>
+const agentOfBoot = (agentId: string) =>
   Effect.gen(function* () {
     const starter = yield* readAgentStarter(agentId);
 
-    const agent = Option.isNone(starter)
-      ? Option.none<Agent>()
-      : yield* readAgent(starter.value, agentId);
+    return Option.isNone(starter) ? Option.none<Agent>() : yield* readAgent(starter.value, agentId);
+  });
+
+const bootRunnerFacts = (agentId: string) =>
+  Effect.gen(function* () {
+    const agent = yield* agentOfBoot(agentId);
 
     if (Option.isNone(agent)) return { runner: RUNNER.NONE, sandbox: "no agent" };
     const runner = yield* runnerStanding(yield* deploymentLifecycle, agent.value);
@@ -527,6 +532,14 @@ const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
     yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
       Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase, ...runner }),
     );
+    const agent = yield* agentOfBoot(boot.agentId);
+
+    if (Option.isSome(agent)) {
+      yield* bootFailureReported(agent.value, {
+        attempt: boot.attempt,
+        failure: BOOT_FAILURE.NO_RESPONSE,
+      });
+    }
 
     return true;
   });

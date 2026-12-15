@@ -349,7 +349,7 @@ function failedInLock(
   failure: BootFailure,
   at: Date,
   attempt: number | undefined,
-): AgentBootEffect<{ readonly failed: boolean; readonly paused: boolean }> {
+): AgentBootEffect<{ readonly failed: Option.Option<AgentBootRow>; readonly paused: boolean }> {
   return Effect.gen(function* () {
     const failed = yield* moved(agentId, {
       attempt,
@@ -359,9 +359,9 @@ function failedInLock(
       failure,
     });
 
-    if (Option.isNone(failed)) return { failed: false, paused: false };
+    if (Option.isNone(failed)) return { failed, paused: false };
 
-    return { failed: true, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
+    return { failed, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
   });
 }
 
@@ -370,7 +370,7 @@ export function failAgentBoot(
   failure: BootFailure,
   at: Date,
   attempt?: number,
-): AgentBootEffect<boolean> {
+): AgentBootEffect<Option.Option<AgentBootRow>> {
   return Effect.map(
     underAgentQueueLock(
       agentId,
@@ -393,14 +393,14 @@ export function failLapsedAgentBoot(
         const lapsed = yield* findLapsedOf({ agentId, now: at });
 
         if (Option.isNone(lapsed) || lapsed.value.attempt !== attempt) {
-          return { failed: false, paused: false };
+          return { failed: Option.none<AgentBootRow>(), paused: false };
         }
 
         return yield* failedInLock(agentId, BOOT_FAILURE.NO_RESPONSE, at, attempt);
       }),
       (ended) => ended.paused,
     ),
-    (ended) => ended.failed,
+    (ended) => Option.isSome(ended.failed),
   );
 }
 

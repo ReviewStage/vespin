@@ -9,17 +9,21 @@ import { createTask } from "@repo/database/models/task-store";
 import { SettledTurnListener } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
+import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
+import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { startBoot } from "./boot.js";
 import { reportToStarter } from "./starter-report.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -173,6 +177,39 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
       );
 
       assert.deepEqual(agentSessions.sent, []);
+    }),
+  );
+});
+
+it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
+  it.effect("a first launch that fails to boot tells its starter why", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { member, agent } = yield* openStarted();
+
+      const failing = {
+        ...agentSessions.sessions,
+        boot: () =>
+          Effect.succeed({
+            outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+            sessionId: `wrun_${randomUUID()}`,
+            up: Effect.succeed(BOOT_FAILURE.CHECKOUT_FAILED),
+          } as const),
+      };
+
+      yield* startBoot(failing, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Record the starter.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+      }).pipe(Effect.provide(githubReaching([]).layer));
+
+      const notice = said(agentSessions);
+      expect(agentSessions.sent).toHaveLength(1);
+      expect(notice).toContain("failed to boot");
+      expect(notice).toContain("the repository couldn't be checked out");
+      expect(notice).toContain(agent.id);
     }),
   );
 });

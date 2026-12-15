@@ -9,7 +9,9 @@ import type { Agent } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { DateTime, Effect, Option } from "effect";
+import type { HttpClient } from "effect/http";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
@@ -23,6 +25,8 @@ import {
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
+import { outsideTransaction } from "./settled-turns.js";
+import { type FailedBoot, reportBootFailureToStarter } from "./starter-report.js";
 
 const FIRST_ATTEMPT = 1;
 
@@ -71,10 +75,31 @@ export const bootBecameReady = Effect.fn("web/bootBecameReady")(function* (
   yield* queueAtTouch(sessionsFor, agent);
 });
 
-const bootFailed = (agent: Agent, failure: BootFailure, attempt: number) =>
+export const bootFailureReported = (
+  agent: Agent,
+  boot: FailedBoot,
+  sessionsFor: QueueSessions = routedSessions,
+) =>
+  Effect.flatMap(Effect.context<HttpClient.HttpClient | SandboxRegistry>(), (reach) =>
+    afterResponse(
+      "a started agent's boot failure",
+      outsideTransaction(
+        reportBootFailureToStarter(sessionsFor, agent, boot).pipe(Effect.provideContext(reach)),
+      ),
+    ),
+  );
+
+const bootFailed = (
+  agent: Agent,
+  failure: BootFailure,
+  attempt: number,
+  sessionsFor: QueueSessions,
+) =>
   Effect.gen(function* () {
-    yield* failAgentBoot(agent.id, failure, yield* DateTime.nowAsDate, attempt);
+    const failed = yield* failAgentBoot(agent.id, failure, yield* DateTime.nowAsDate, attempt);
     yield* Effect.logWarning(`an agent's first launch failed to boot: ${failure}`);
+
+    if (Option.isSome(failed)) yield* bootFailureReported(agent, { attempt, failure }, sessionsFor);
   });
 
 const machineCameUp = (
@@ -90,7 +115,7 @@ const machineCameUp = (
 
       if (came === MACHINE_UP.AWAITS_HOST) return;
 
-      if (came !== MACHINE_UP.READY) return yield* bootFailed(agent, came, attempt);
+      if (came !== MACHINE_UP.READY) return yield* bootFailed(agent, came, attempt, sessionsFor);
       yield* bootBecameReady(agent, attempt, sessionsFor);
     }).pipe(Effect.annotateLogs(agentLogIds(agent))),
   );
@@ -100,7 +125,9 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
     const boot = yield* booted(yield* sessionsFor(agent.userId), agent);
 
     if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
-      yield* hostedStoreOrUnavailable(bootFailed(agent, BOOT_FAILURE.MACHINE_UNAVAILABLE, attempt));
+      yield* hostedStoreOrUnavailable(
+        bootFailed(agent, BOOT_FAILURE.MACHINE_UNAVAILABLE, attempt, sessionsFor),
+      );
 
       return;
     }

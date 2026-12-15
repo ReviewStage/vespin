@@ -6,6 +6,8 @@ import {
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
+import type { BootFailure } from "@repo/features/agent-boot";
+import { bootFailedWords } from "@repo/features/agent-boot-words";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
@@ -200,6 +202,52 @@ export function reportToStarter(
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("a started agent's final message was not handed to its starter", {
+        failure: causeKind(cause),
+      }),
+    ),
+  );
+}
+
+export interface FailedBoot {
+  readonly attempt: number;
+  readonly failure: BootFailure;
+}
+
+export function reportBootFailureToStarter(
+  sessionsFor: SessionsForAccount,
+  agent: Agent,
+  boot: FailedBoot,
+): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | SandboxRegistry> {
+  return Effect.gen(function* () {
+    const starter = yield* starterOf(agent);
+
+    if (Option.isNone(starter)) return;
+    const step = yield* workspaceStepOf(agent.userId, agent.organizationId);
+
+    const mention = writtenMention(
+      { kind: MENTION_KIND.AGENT, agentId: agent.id },
+      agentName(agent),
+      step,
+    );
+
+    const text = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, failed to boot. ${bootFailedWords(boot.failure)}`;
+    const agentSessions = yield* sessionsFor(agent.userId);
+    yield* steerAgent(
+      agentSessions,
+      storeWriter({ tools: CODER_TOOL_SET }),
+      agent.userId,
+      starter.value,
+      {
+        text,
+        mentionWords: withoutMemberLinks(text),
+        clientKey: `boot-failed:${agent.id}:${boot.attempt}`,
+        sender: agentLineSender(agent),
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+      },
+    );
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("a started agent's boot failure was not handed to its starter", {
         failure: causeKind(cause),
       }),
     ),
