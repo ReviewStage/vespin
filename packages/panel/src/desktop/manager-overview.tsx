@@ -209,6 +209,7 @@ function ManagerAgentRow({
       pullRequest={pullRequests.get(agent.id)}
       chosen={undefined}
       more={more}
+      edges={TASK_ROW_EDGES.UNCHOSEN}
       onPress={() => tasks.onShowAgent(task.id, agent.id)}
       onOpenPullRequest={() => openPullRequest(tasks, task.id, pullRequests.get(agent.id)?.url)}
     />
@@ -243,7 +244,12 @@ function ManagerAgents({
       noun={TERM.AGENT}
     >
       <ReplayMask>
-        <TaskRows label={OVERVIEW_WORDS.AGENTS} cells={AGENT_ROW_CELLS} more={more}>
+        <TaskRows
+          label={OVERVIEW_WORDS.AGENTS}
+          cells={AGENT_ROW_CELLS}
+          more={more}
+          edges={TASK_ROW_EDGES.UNCHOSEN}
+        >
           {shown.map((each) => (
             <ManagerAgentRow
               key={each.agent.id}
