@@ -67,15 +67,10 @@ env:
 - assertVisible:
     text: "A done card, Recommended.*"
     selected: false
-- repeat:
-    times: 4
-    while:
-      notVisible: "None of these"
-    commands:
-      - swipe:
-          from:
-            text: "A done card|Two states of the dock|Leave it as it is"
-          direction: UP
+- scrollUntilVisible:
+    element: "None of these"
+    direction: DOWN
+    centerElement: true
 - tapOn: "None of these"
 - assertVisible:
     text: "None of these"
