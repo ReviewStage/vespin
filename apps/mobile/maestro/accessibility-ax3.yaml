@@ -37,14 +37,14 @@ env:
             - swipe:
                 from:
                   text: "Open the task.*|.*registrar.*|.*spread.*"
-                direction: UP
+                direction: DOWN
       - runFlow:
           when:
             true: ${FLOATING_TABS != 'true'}
           commands:
             - swipe:
-                start: "50%, 80%"
-                end: "50%, 62%"
+                start: "50%, 40%"
+                end: "50%, 58%"
                 duration: 1000
 - assertVisible: "Select all"
 - waitForAnimationToEnd:
