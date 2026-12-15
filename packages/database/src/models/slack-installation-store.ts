@@ -526,6 +526,24 @@ const claimThreadTurn = SqlSchema.findOneOption({
     ),
 });
 
+const releaseThreadTurn = SqlSchema.void({
+  Request: Schema.Struct({ ...SlackThreadSchema.fields, turnId: Schema.String }),
+  execute: ({ organizationId, channelId, threadTs, turnId }) =>
+    Database.use((db) =>
+      db
+        .update(slackAgentThread)
+        .set({ postedTurnId: null })
+        .where(
+          and(
+            eq(slackAgentThread.organizationId, organizationId),
+            eq(slackAgentThread.channelId, channelId),
+            eq(slackAgentThread.threadTs, threadTs),
+            eq(slackAgentThread.postedTurnId, turnId),
+          ),
+        ),
+    ),
+});
+
 const findCurrentThread = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String }),
   Result: SlackThreadSchema,
@@ -1371,6 +1389,12 @@ export function claimSlackThreadTurn(
   turnId: string,
 ): TaskStoreEffect<Option.Option<SlackThread>> {
   return claimThreadTurn({ agentId, turnId });
+}
+
+export function releaseSlackThreadTurn(
+  claimed: SlackThread & { readonly turnId: string },
+): TaskStoreEffect<void> {
+  return releaseThreadTurn(claimed);
 }
 
 export function currentSlackThread(agentId: string): TaskStoreEffect<Option.Option<SlackThread>> {
