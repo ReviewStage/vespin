@@ -9,6 +9,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { liveDeviceAgents } from "@repo/database/models/device-agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
+import { turnsBefore } from "@repo/database/models/message-reads";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
@@ -26,7 +27,7 @@ import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { hostLostOf, hostVmLapsedOf } from "./status.js";
+import { hostLostOf, hostVmLapsedOf, launchStoppedBareOf } from "./status.js";
 import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -41,10 +42,15 @@ const CARRY_ON = {
   LIMIT: 3,
 } as const;
 
+const REDELIVERY = {
+  LIMIT: 2,
+} as const;
+
 export const CARRY_ON_OUTCOME = {
   RESUME: "resume",
   QUEUE_NEXT: "queue_next",
   AWAIT_HOST: "await_host",
+  REDELIVER: "redeliver",
   NONE: "none",
 } as const;
 
@@ -52,6 +58,7 @@ export type CarryOnDecision =
   | { readonly outcome: typeof CARRY_ON_OUTCOME.RESUME; readonly reason: CarryOnReason }
   | { readonly outcome: typeof CARRY_ON_OUTCOME.QUEUE_NEXT }
   | { readonly outcome: typeof CARRY_ON_OUTCOME.AWAIT_HOST }
+  | { readonly outcome: typeof CARRY_ON_OUTCOME.REDELIVER }
   | { readonly outcome: typeof CARRY_ON_OUTCOME.NONE };
 
 type CarryOnTurn = Pick<
@@ -123,6 +130,37 @@ function cutOffReasonOf(
     : CARRY_ON_REASON.HOST_RESTART;
 }
 
+function stoppedBeforeStart(turn: CarryOnTurn | undefined): boolean {
+  return (
+    turn?.status === TURN_STATUS.FAILED && turn.startedAt === null && launchStoppedBareOf(turn)
+  );
+}
+
+function hostDroppedOf(turn: CarryOnTurn | undefined): boolean {
+  return hostLostOf(turn) !== undefined || hostVmLapsedOf(turn);
+}
+
+function withinWindow(turn: CarryOnTurn, now: number): boolean {
+  const settledAt = turn.settledAt?.getTime() ?? now;
+
+  return now - settledAt <= Duration.toMillis(CARRY_ON.WINDOW);
+}
+
+function redeliveryDecision(input: {
+  readonly agent: Pick<Agent, "archivedAt">;
+  readonly turn: CarryOnTurn;
+  readonly unstartedInARow: number;
+  readonly now: number;
+}): CarryOnDecision {
+  if (input.agent.archivedAt !== null) return { outcome: CARRY_ON_OUTCOME.NONE };
+
+  if (input.unstartedInARow > REDELIVERY.LIMIT) return { outcome: CARRY_ON_OUTCOME.NONE };
+
+  if (!withinWindow(input.turn, input.now)) return { outcome: CARRY_ON_OUTCOME.NONE };
+
+  return { outcome: CARRY_ON_OUTCOME.REDELIVER };
+}
+
 function carryOnDecision(input: CarryOnInput): CarryOnDecision {
   const { agent, turn } = input;
   const reason = cutOffReasonOf(agent, turn);
@@ -134,11 +172,8 @@ function carryOnDecision(input: CarryOnInput): CarryOnDecision {
   if (turn.startedAt === null) return { outcome: CARRY_ON_OUTCOME.NONE };
 
   if (input.unanswered >= CARRY_ON.LIMIT) return { outcome: CARRY_ON_OUTCOME.NONE };
-  const settledAt = turn.settledAt?.getTime() ?? input.now;
 
-  if (input.now - settledAt > Duration.toMillis(CARRY_ON.WINDOW)) {
-    return { outcome: CARRY_ON_OUTCOME.NONE };
-  }
+  if (!withinWindow(turn, input.now)) return { outcome: CARRY_ON_OUTCOME.NONE };
 
   if (input.hostAway === true) return { outcome: CARRY_ON_OUTCOME.AWAIT_HOST };
 
@@ -153,6 +188,26 @@ export const decidedCarryOn = /* @__PURE__ */ Effect.fn("web/decidedCarryOn")(fu
 ) {
   const now = yield* Clock.currentTimeMillis;
 
+  if (turn !== undefined && stoppedBeforeStart(turn)) {
+    const recent = yield* turnsBefore(
+      agent.userId,
+      agent.conversationId,
+      REDELIVERY.LIMIT + 1,
+      undefined,
+    );
+
+    const unstartedInARow = [...recent.turns]
+      .reverse()
+      .findIndex((each) => each.status !== TURN_STATUS.FAILED || each.startedAt !== null);
+
+    return redeliveryDecision({
+      agent,
+      turn,
+      unstartedInARow: unstartedInARow === -1 ? recent.turns.length : unstartedInARow,
+      now,
+    });
+  }
+
   if (cutOffReasonOf(agent, turn) === undefined || turn === undefined) {
     return carryOnDecision({ agent, turn, unanswered: 0, queued: false, now });
   }
@@ -163,7 +218,11 @@ export const decidedCarryOn = /* @__PURE__ */ Effect.fn("web/decidedCarryOn")(fu
 
   const hostAway =
     agent.machine === AGENT_MACHINE.DEVICE && agent.deviceId != null
-      ? yield* deviceAway(agent.userId, agent.deviceId)
+      ? yield* deviceAway(
+          agent.userId,
+          agent.deviceId,
+          hostDroppedOf(turn) ? (turn.settledAt ?? undefined) : undefined,
+        )
       : false;
 
   return carryOnDecision({
@@ -237,6 +296,42 @@ export const carriedOn = /* @__PURE__ */ Effect.fn("web/carriedOn")(function* (
   );
 });
 
+export const redelivered = /* @__PURE__ */ Effect.fn("web/redelivered")(function* (
+  sessionsFor: QueueSessions,
+  agent: Agent,
+  turnId: string,
+) {
+  return yield* Effect.gen(function* () {
+    const agentSessions = yield* sessionsFor(agent.userId);
+    const writer = storeWriter({ tools: CODER_TOOL_SET });
+    const taken = yield* resendLostLines(agentSessions, writer, agent.userId, agent, turnId);
+
+    yield* Effect.logInfo("an unstarted launch was delivered again").pipe(
+      Effect.annotateLogs({ turnId, handedOn: taken.length }),
+    );
+
+    return taken.length > 0;
+  }).pipe(
+    Effect.catch((refusal) =>
+      Effect.as(
+        Effect.logWarning(`an unstarted launch was not delivered again: ${refusal.error}`).pipe(
+          Effect.annotateLogs({ turnId }),
+        ),
+        false,
+      ),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.logWarning(`an unstarted launch was not delivered again: ${causeKind(cause)}`).pipe(
+          Effect.annotateLogs({ turnId }),
+        ),
+        false,
+      ),
+    ),
+    Effect.annotateLogs(agentLogIds(agent)),
+  );
+});
+
 export type QueueHandOn = (agent: Agent) => Effect.Effect<void, never, CarryOnServices>;
 
 const agentCarriedOnReturn = (
@@ -300,12 +395,14 @@ const carryOnHostReturned = /* @__PURE__ */ Effect.fn("web/carryOnHostReturned")
   return went;
 });
 
-const deviceAway = (userId: string, deviceId: string) =>
+const deviceAway = (userId: string, deviceId: string, droppedAt?: Date) =>
   Effect.gen(function* () {
     const device = (yield* devicesNamed([deviceId])).get(deviceId);
 
     if (device === undefined || device.userId !== userId) return false;
     const now = yield* Clock.currentTimeMillis;
+
+    if (droppedAt !== undefined && device.lastSeenAt <= droppedAt) return true;
 
     return device.lastSeenAt.getTime() < now - DEVICE_LEASE.MS;
   });

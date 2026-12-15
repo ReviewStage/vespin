@@ -26,7 +26,7 @@ import { Clock, DateTime, Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { handedForOf } from "../agent-reach.js";
-import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
+import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn, redelivered } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { statusOfStanding } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
@@ -215,6 +215,10 @@ export const queueAtTurnEnd = Effect.fn("web/queueAtTurnEnd")(function* (
 
     if (decided?.outcome === CARRY_ON_OUTCOME.RESUME && turn !== undefined) {
       if (yield* carriedOn(sessionsFor, agent, turn.id, decided.reason)) return;
+    }
+
+    if (decided?.outcome === CARRY_ON_OUTCOME.REDELIVER && turn !== undefined) {
+      if (yield* redelivered(sessionsFor, agent, turn.id)) return;
     }
 
     if (decided?.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT) {
