@@ -28,6 +28,7 @@ import {
   sentStamp,
 } from "@repo/features/inbox-list-model";
 import {
+  digestAskedBefore,
   type InboxShownAnswer,
   inboxAnsweredAsks,
   inboxAnsweredInWords,
@@ -473,17 +474,13 @@ export function rowMessageParts(
   const { answeredAsk } = item.digest;
   const tail = read;
   const latest = tail.at(-1);
-  const askedId = latest?.answers?.ask;
 
   const latestStamp =
     latest?.answers === undefined || answeredAsk === undefined
       ? undefined
       : messageStamp(latest.answers, answeredAsk);
 
-  const askedBefore =
-    askedId === undefined || answeredAsk === undefined
-      ? undefined
-      : new Map([[askedId, answeredAsk]]);
+  const askedBefore = digestAskedBefore(item.digest);
 
   const answered = inboxAnsweredAsks(tail, askedBefore);
   const inWords = inboxAnsweredInWords(tail, askedBefore);

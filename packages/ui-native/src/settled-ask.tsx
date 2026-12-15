@@ -40,7 +40,7 @@ import {
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
 import { storedTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
 import {
   ANSWER_FIELD,
@@ -57,6 +57,7 @@ import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import { Text } from "./text.js";
 import type { ThreadMessage } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
@@ -198,7 +199,7 @@ function FoldedAskCard({
   readonly ask: InboxKnownAsk;
   readonly children: ReactNode;
 }): ReactNode {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecycledRowState(false);
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
   const label = unpickedAskWords(ask);
