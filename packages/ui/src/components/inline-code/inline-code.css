@@ -1,0 +1,12 @@
+@layer components {
+  .ui-inline-code {
+    padding: 0.1em 0.4em;
+    border-radius: var(--ui-radius-6);
+    background: var(--ui-prose-tint, var(--ui-color-fill-hover));
+    font-family: var(--ui-font-mono);
+    font-size: inherit;
+    line-height: 1;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+}

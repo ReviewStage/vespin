@@ -1,7 +1,7 @@
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import { matchRanges } from "@repo/features/search-tokens";
 import { keySpansIn } from "@repo/features/workspace-key";
-import { SEARCH_MATCH_CLASS } from "@repo/ui";
+import { InlineCode, SEARCH_MATCH_CLASS } from "@repo/ui";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -293,9 +293,7 @@ const COMPONENTS: MarkdownComponents = {
   pre: NoteFence,
 };
 
-const LINE_CODE: MarkdownComponents["code"] = ({ children }) => (
-  <code className="transcript-inline-code">{children}</code>
-);
+const LINE_CODE: MarkdownComponents["code"] = ({ children }) => <InlineCode>{children}</InlineCode>;
 
 function plainLink(
   href: string | undefined,

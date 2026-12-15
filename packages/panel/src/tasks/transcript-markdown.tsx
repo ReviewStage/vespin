@@ -3,7 +3,7 @@ import { draftKindOf } from "@repo/features/draft-text";
 import { fenceCloses, fenceOpened } from "@repo/features/markdown-fence";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import type { CodeLines } from "@repo/features/tasks-view";
-import { CodeCard, DraftCard } from "@repo/ui";
+import { CodeCard, DraftCard, InlineCode } from "@repo/ui";
 import type { MarkdownComponents, MarkdownNodeProps } from "@repo/ui/markdown";
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, createContext, type ReactNode, useContext, useMemo } from "react";
@@ -135,7 +135,7 @@ function TranscriptFence(props: ComponentProps<"code"> & MarkdownNodeProps): Rea
 
 export const TRANSCRIPT_CODE_AND_TABLE_COMPONENTS: MarkdownComponents = {
   code: TranscriptFence,
-  inlineCode: ({ children }) => <code className="transcript-inline-code">{children}</code>,
+  inlineCode: ({ children }) => <InlineCode>{children}</InlineCode>,
   table: ({ children }) => <table>{children}</table>,
   thead: ({ children }) => <thead>{children}</thead>,
   tbody: ({ children }) => <tbody>{children}</tbody>,
