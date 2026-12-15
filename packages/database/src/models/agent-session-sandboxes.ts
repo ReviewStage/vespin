@@ -226,28 +226,78 @@ const findReadied = SqlSchema.findOneOption({
     ),
 });
 
-const findKnownSandboxNames = SqlSchema.findAll({
-  Request: Schema.Void,
+const SandboxHomeSchema = Schema.Struct({
+  provider: Schema.String,
+  namespace: Schema.String,
+});
+
+const findActiveUnmigratedSandboxNames = SqlSchema.findAll({
+  Request: SandboxHomeSchema,
   Result: Schema.Struct({ name: Schema.String }),
-  execute: () =>
+  execute: ({ provider, namespace }) =>
     Database.use((db) =>
       union(
-        db.select({ name: agentSessionSandboxTable.instanceId }).from(agentSessionSandboxTable),
-        db.select({ name: agentSandboxTable.sandboxName }).from(agentSandboxTable),
+        db
+          .select({ name: agentSessionSandboxTable.instanceId })
+          .from(agentSessionSandboxTable)
+          .innerJoin(agentTable, eq(agentTable.id, agentSessionSandboxTable.agentId))
+          .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+          .leftJoin(
+            agentSandboxTable,
+            eq(agentSandboxTable.sandboxName, agentSessionSandboxTable.instanceId),
+          )
+          .where(
+            and(
+              eq(agentSessionSandboxTable.provider, provider),
+              eq(agentSessionSandboxTable.namespace, namespace),
+              isNull(agentSessionSandboxTable.snapshotId),
+              eq(agentSessionSandboxTable.sessionId, conversations.runtimeSessionId),
+              isNull(agentTable.archivedAt),
+              isNull(agentSandboxTable.deletePendingSince),
+            ),
+          ),
+        db
+          .select({ name: agentSandboxTable.sandboxName })
+          .from(agentSandboxTable)
+          .innerJoin(agentTable, eq(agentTable.id, agentSandboxTable.agentId))
+          .where(
+            and(
+              isNotNull(agentSandboxTable.bootingSince),
+              isNull(agentSandboxTable.deletePendingSince),
+              isNull(agentTable.archivedAt),
+            ),
+          ),
       ),
     ),
 });
 
-const findAgentSessionIds = SqlSchema.findAll({
-  Request: Schema.Void,
+const findUnrecordedActiveAgentSessionIds = SqlSchema.findAll({
+  Request: SandboxHomeSchema,
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: () =>
+  execute: ({ provider, namespace }) =>
     Database.use((db) =>
       db
         .select({ sessionId: sql<string>`${conversations.runtimeSessionId}` })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
-        .where(isNotNull(conversations.runtimeSessionId)),
+        .where(
+          and(
+            isNotNull(conversations.runtimeSessionId),
+            isNull(agentTable.archivedAt),
+            notExists(
+              db
+                .select({ sessionId: agentSessionSandboxTable.sessionId })
+                .from(agentSessionSandboxTable)
+                .where(
+                  and(
+                    eq(agentSessionSandboxTable.sessionId, conversations.runtimeSessionId),
+                    eq(agentSessionSandboxTable.provider, provider),
+                    eq(agentSessionSandboxTable.namespace, namespace),
+                  ),
+                ),
+            ),
+          ),
+        ),
     ),
 });
 
@@ -742,12 +792,18 @@ export function sessionSandboxesOf(
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
 }
 
-export function knownSandboxNames(): SessionSandboxEffect<readonly string[]> {
-  return Effect.map(findKnownSandboxNames(undefined), (rows) => rows.map((row) => row.name));
+export function activeUnmigratedSandboxNames(
+  home: SandboxHome,
+): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findActiveUnmigratedSandboxNames(home), (rows) => rows.map((row) => row.name));
 }
 
-export function agentSessionIds(): SessionSandboxEffect<readonly string[]> {
-  return Effect.map(findAgentSessionIds(undefined), (rows) => rows.map((row) => row.sessionId));
+export function unrecordedActiveAgentSessionIds(
+  home: SandboxHome,
+): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findUnrecordedActiveAgentSessionIds(home), (rows) =>
+    rows.map((row) => row.sessionId),
+  );
 }
 
 const isHome = (stored: SandboxHome, home: SandboxHome) =>

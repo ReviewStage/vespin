@@ -1,6 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { agentSessionIds, knownSandboxNames } from "@repo/database/models/agent-session-sandboxes";
-import { everyWorkspaceId } from "@repo/database/models/workspace-store";
+import {
+  activeUnmigratedSandboxNames,
+  unrecordedActiveAgentSessionIds,
+} from "@repo/database/models/agent-session-sandboxes";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Config, Effect, Layer, Option } from "effect";
@@ -51,12 +53,13 @@ const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
   const api = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
   const listed = api.capabilities.volumes ? yield* api.volumeNames : [];
 
+  const home = { provider: SANDBOX_PROVIDER.VERCEL, namespace: registry.namespace };
+
   const sorted = drivesSorted(listed, {
     namespace: registry.namespace,
-    workspaceIds: yield* everyWorkspaceId(),
     sandboxNames: [
-      ...(yield* knownSandboxNames()),
-      ...(yield* agentSessionIds()).map(
+      ...(yield* activeUnmigratedSandboxNames(home)),
+      ...(yield* unrecordedActiveAgentSessionIds(home)).map(
         (sessionId) => `${registry.namespace}${nameBeforeRecorded(sessionId)}`,
       ),
     ],
