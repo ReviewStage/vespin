@@ -1,7 +1,7 @@
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
+import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { askSeededChat } from "@repo/features/manager-chat-ask";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
@@ -101,11 +101,13 @@ import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
+import { OPENED_ITEM } from "../inbox/thread-route.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useStartsAsNew } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
@@ -820,12 +822,16 @@ export function ManagerThreadScreen() {
     root = "",
     message,
     ask,
+    [OPENED_ITEM.PARAM]: opened,
   } = useLocalSearchParams<{
     id: string;
     root: string;
     message?: string;
     ask?: string;
+    [OPENED_ITEM.PARAM]?: string;
   }>();
+
+  useSurfaceOpen(opened === undefined ? undefined : PRODUCT_SURFACE.THREAD, opened);
 
   const colors = useColors();
 

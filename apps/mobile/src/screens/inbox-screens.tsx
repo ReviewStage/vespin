@@ -197,6 +197,7 @@ import {
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
+import { CHAT_ASK_FOCUS, type ChatAskPlace, managerThreadHref } from "../inbox/thread-route.js";
 import {
   type InboxThreadHeld,
   useInboxActs,
@@ -254,8 +255,6 @@ import { InboxFeedList } from "./inbox-feed.js";
 import { InboxPriorityList } from "./inbox-priority.js";
 import { useRemind } from "./inbox-remind.js";
 import { LaterList } from "./later-screens.js";
-
-const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const OPENED_FROM = { PARAM: "from", LIST: "list" } as const;
 
@@ -1787,14 +1786,7 @@ export function InboxHeldProvider({ children }: { readonly children: ReactNode }
   );
 }
 
-type ChatAskPlace = {
-  readonly agentId: string;
-  readonly message: string;
-  readonly root: string | undefined;
-  readonly placed: boolean;
-};
-
-function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
+export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
@@ -1863,14 +1855,12 @@ export function InboxThreadScreen() {
         return;
       steppedAside.current = true;
 
-      const root = chatRoot ?? chatMessage;
+      const { pathname, params } = managerThreadHref(
+        { agentId: chatAgent, message: chatMessage, root: chatRoot, placed: true },
+        fromList ? CHAT_ASK_FOCUS.ASK : CHAT_ASK_FOCUS.MESSAGE,
+      );
 
-      router.replace({
-        pathname: onOwnTab(MANAGER_THREAD_ROUTE),
-        params: fromList
-          ? { id: chatAgent, root, ask: chatMessage }
-          : { id: chatAgent, root, message: chatMessage },
-      });
+      router.replace({ pathname: onOwnTab(pathname), params });
     }, [chatAgent, chatMessage, chatRoot, chatPlaced, fromList, onOwnTab, router]),
   );
 
