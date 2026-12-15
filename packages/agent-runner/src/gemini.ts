@@ -496,8 +496,14 @@ function writeBashEnv(): string {
 function writePrivately(to: string, contents: string | Buffer): void {
   const copying = `${to}.${randomUUID()}`;
   mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-  writeFileSync(copying, contents, { flag: "wx", mode: 0o600 });
-  renameSync(copying, to);
+
+  try {
+    writeFileSync(copying, contents, { flag: "wx", mode: 0o600 });
+    renameSync(copying, to);
+  } catch (cause) {
+    rmSync(copying, { force: true });
+    throw cause;
+  }
 }
 
 function copyMachineSignIn(machineHome: string, home: string): void {

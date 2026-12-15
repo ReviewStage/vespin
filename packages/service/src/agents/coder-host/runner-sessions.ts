@@ -126,7 +126,6 @@ import {
   Duration,
   Effect,
   Exit,
-  Fiber,
   Option,
   Predicate,
   Redacted,
@@ -1098,7 +1097,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
 
-        const githubMinting = yield* Effect.forkScoped(
+        const githubMinting = yield* Effect.cached(
           Effect.exit(
             !runsInSandbox(agent)
               ? Effect.succeed(undefined)
@@ -1112,7 +1111,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           ),
         );
 
-        const github = Effect.flatMap(Fiber.join(githubMinting), (minted) => minted);
+        const github = Effect.flatMap(githubMinting, (minted) => minted);
 
         const [launch, environment, integrations] = yield* Effect.all(
           [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],

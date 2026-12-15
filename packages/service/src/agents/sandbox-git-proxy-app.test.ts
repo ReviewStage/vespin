@@ -560,39 +560,42 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       ),
   );
 
-  it.effect("scopes a member's own token to its agent's repository only", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const box = yield* proxyStanding({
-          sessionId: "wrun_proxy_member",
-          name: "agent-sandbox-proxy-member",
-          memberToken: true,
-        });
+  it.effect(
+    "scopes a member's own token to its agent's repository only, sending any other repository to GitHub with no credential",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const box = yield* proxyStanding({
+            sessionId: "wrun_proxy_member",
+            name: "agent-sandbox-proxy-member",
+            memberToken: true,
+          });
 
-        const token = yield* tokenUnder(SESSION_SECRET, {
-          session: "wrun_proxy_member",
-          name: "agent-sandbox-proxy-member",
-          running: box.running,
-        });
+          const token = yield* tokenUnder(SESSION_SECRET, {
+            session: "wrun_proxy_member",
+            name: "agent-sandbox-proxy-member",
+            running: box.running,
+          });
 
-        const allowed = yield* box.send(
-          `${GIT_PROXY_PATH}/acme/relay.git/info/refs?service=git-upload-pack`,
-          { headers: { authorization: `Bearer ${token}` } },
-        );
+          const allowed = yield* box.send(
+            `${GIT_PROXY_PATH}/acme/relay.git/info/refs?service=git-upload-pack`,
+            { headers: { authorization: `Bearer ${token}` } },
+          );
 
-        const refused = yield* box.send(
-          `${GIT_PROXY_PATH}/Acme/Other.git/info/refs?service=git-upload-pack`,
-          { headers: { authorization: `Bearer ${token}` } },
-        );
+          const other = yield* box.send(
+            `${GIT_PROXY_PATH}/Acme/Other.git/info/refs?service=git-upload-pack`,
+            { headers: { authorization: `Bearer ${token}` } },
+          );
 
-        expect(allowed.status).toBe(200);
-        expect(refused.status).toBe(403);
-        expect(box.forwarded).toHaveLength(1);
-        expect(box.forwarded[0]?.headers.get("authorization")).toBe(
-          expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN),
-        );
-      }),
-    ),
+          expect({
+            statuses: [allowed.status, other.status],
+            authorizations: box.forwarded.map((each) => each.headers.get("authorization")),
+          }).toEqual({
+            statuses: [200, 200],
+            authorizations: [expectedBasic(GITHUB_FIXTURE_MEMBER.TOKEN), null],
+          });
+        }),
+      ),
   );
 
   it.effect("leaks neither the GitHub token nor the box token in errors or logs", () =>

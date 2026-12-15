@@ -1024,6 +1024,21 @@ function valuesOf(
   });
 }
 
+const GIT_BEARER = "Authorization: Bearer ";
+
+function gitProxySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
+  const count = Number(env.GIT_CONFIG_COUNT ?? 0);
+
+  return Array.from(
+    { length: Number.isInteger(count) ? count : 0 },
+    (_, at) => env[`GIT_CONFIG_VALUE_${at}`],
+  ).flatMap((value) =>
+    value?.startsWith(GIT_BEARER) === true && value.length > GIT_BEARER.length
+      ? [Redacted.make(value.slice(GIT_BEARER.length))]
+      : [],
+  );
+}
+
 function gatewaySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
   const headers = (env[GATEWAY_ENV.ANTHROPIC_CUSTOM_HEADERS] ?? "").split(HEADER_LINE);
 
@@ -1074,9 +1089,10 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
     ...PROVIDER_CREDENTIALS,
     RUNNER_ENV.GIT_CREDENTIAL_TOKEN,
     RUNNER_ENV.AGY_TOKEN,
+    RUNNER_ENV.AGY_AUTH_STATE,
   ]);
 
-  const secrets = [bearer, ...tokens];
+  const secrets = [bearer, ...tokens, ...gitProxySecretsOf(input.env)];
 
   const incoming = yield* Queue.unbounded<string, Cause.Done>();
   const refused = yield* Deferred.make<string>();

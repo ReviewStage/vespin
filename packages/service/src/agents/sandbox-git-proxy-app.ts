@@ -205,7 +205,7 @@ function basicAuthHeader(token: Redacted.Redacted<string>): string {
 
 function upstreamInit(
   request: Request,
-  token: Redacted.Redacted<string>,
+  token: Redacted.Redacted<string> | undefined,
   hasBody: boolean,
 ): RequestInit & { readonly duplex?: "half" } {
   const headers = new Headers();
@@ -216,7 +216,7 @@ function upstreamInit(
     if (value !== null) headers.set(name, value);
   }
 
-  headers.set("authorization", basicAuthHeader(token));
+  if (token !== undefined) headers.set("authorization", basicAuthHeader(token));
 
   return {
     method: request.method,
@@ -301,18 +301,19 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
 
   if (minted instanceof CheckoutRefused) {
     yield* Effect.logWarning(`a sandbox's git proxy credential was not minted: ${minted.reason}`);
-
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
-  if (minted === undefined || !credentialPermitsRepo(minted, target.owner, target.repo)) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
+  const held =
+    minted === undefined ||
+    minted instanceof CheckoutRefused ||
+    !credentialPermitsRepo(minted, target.owner, target.repo)
+      ? undefined
+      : minted.token;
 
   const answered = yield* Effect.tryPromise({
     try: (signal) =>
       upstream(target.upstreamUrl, {
-        ...upstreamInit(request, minted.token, target.hasBody),
+        ...upstreamInit(request, held, target.hasBody),
         signal,
       }),
     catch: () => HOSTED_REFUSAL.GITHUB_UNANSWERED,

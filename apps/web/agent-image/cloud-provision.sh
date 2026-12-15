@@ -324,7 +324,7 @@ provision_gh() {
 #!/usr/bin/env bash
 if [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ] && [ -n "${VESPIN_GIT_CREDENTIAL_URL:-}" ] && [ -n "${VESPIN_GIT_CREDENTIAL_TOKEN:-}" ]; then
   ask=$'protocol=https\nhost=github.com\n'
-  if remote="$(git remote get-url origin 2>/dev/null)"; then
+  if remote="$(git config --get remote.origin.url 2>/dev/null)"; then
     case "$remote" in
       https://github.com/*)
         repo_path="${remote#https://github.com/}"
