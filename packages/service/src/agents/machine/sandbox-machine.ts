@@ -19,7 +19,13 @@ import {
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
-import { recordSessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
+import {
+  forgetSessionSandboxReadied,
+  recordSessionSandboxReadied,
+  recordSessionSourceMissed,
+  type SessionSandboxRunning,
+  sessionSandboxReadiedRunner,
+} from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
 import { tombstoneUnwrittenUploads } from "@repo/database/models/attachment-blob-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
@@ -83,7 +89,7 @@ import {
   startSnapshotReleased,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
-import { agentUserCommand } from "../agent-user-command.js";
+import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
@@ -299,6 +305,47 @@ function runnerStanding(files: readonly ImageFile[], listed: CommandRun): boolea
   );
 }
 
+function runnerDigestOf(files: readonly ImageFile[]): string {
+  const digest = createHash("sha256");
+
+  for (const file of files) {
+    digest.update(file.name).update("\0").update(file.contents).update("\0");
+  }
+
+  return digest.digest("hex");
+}
+
+function readiedPlaceOf(place: MachinePlace): SessionSandboxRunning {
+  return { sessionId: place.session, instanceId: place.name, running: place.running };
+}
+
+const readiedRunnerIn = (place: MachinePlace) =>
+  sessionSandboxReadiedRunner(readiedPlaceOf(place)).pipe(
+    Effect.map(Option.getOrUndefined),
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`A sandbox's readied runner was not read: ${failure._tag}`),
+        undefined,
+      ),
+    ),
+  );
+
+const readiedRecorded = (place: MachinePlace, runner: string) =>
+  recordSessionSandboxReadied(readiedPlaceOf(place), runner).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`A sandbox's readied runner was not recorded: ${failure._tag}`),
+    ),
+  );
+
+const READIED_UNFORGOTTEN = "the sandbox's readied runner could not be forgotten";
+
+const readiedForgotten = (session: string, name: string) =>
+  forgetSessionSandboxReadied(session, name).pipe(
+    Effect.mapError(() => new SandboxUnavailable({ detail: READIED_UNFORGOTTEN })),
+  );
+
+const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;
+
 function readyScript(uploaded: boolean): string {
   return [
     "set -euo pipefail",
@@ -311,6 +358,7 @@ function readyScript(uploaded: boolean): string {
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     SAFE_DIRECTORY_DECLARED,
     sharedCheckout(CODER.CHECKOUT_PATH),
+    WORKING_FOLDER_MADE,
     ...STATE_FOLDERS_MADE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
@@ -1577,11 +1625,14 @@ function machineOver(
 
           const finishCheckout = checkedOut.pipe(
             Effect.andThen(copyStarted),
+            Effect.andThen(
+              created
+                ? Effect.void
+                : readiedForgotten(ask.session, name).pipe(Effect.provideContext(copyContext)),
+            ),
             Effect.andThen(plan),
             Effect.flatMap((read) =>
-              read === undefined
-                ? openWorkingFolder(repositorySandbox)
-                : finishCheckoutWith(repositorySandbox, read),
+              read === undefined ? Effect.void : finishCheckoutWith(repositorySandbox, read),
             ),
           );
 
@@ -1641,8 +1692,13 @@ function machineOver(
         if (Result.isFailure(opened)) return yield* opened.failure;
         const { name, running, created, from } = opened.success;
 
+        const readied =
+          !created &&
+          (yield* readiedRunnerIn(sandboxPlace(found.session, name, running))) !== undefined;
+
         const remade =
           !created &&
+          !readied &&
           (yield* api.run({ name, running }, READIED_PROBE).pipe(Effect.tap(hostNameWarned)))
             .exitCode !== 0;
 
@@ -1672,8 +1728,10 @@ function machineOver(
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent)) yield* openWorkingFolder(checkoutIn(place));
+        if (!hasRepository(agent) && setUpDue) yield* openWorkingFolder(checkoutIn(place));
         const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
+
+        if (restored) yield* readiedForgotten(place.session, place.name);
 
         if (restored || setUpDue) {
           yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
@@ -1682,21 +1740,35 @@ function machineOver(
 
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
-        const uploaded = Effect.gen(function* () {
-          const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner);
+        const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner);
+        const digest = runnerDigestOf(runner);
+        const readied = yield* readiedRunnerIn(place);
 
-          const standing = yield* api
-            .run(place, {
-              command: "sudo",
-              args: ["-n", "-u", AGENT_USER, "sha256sum", "--", ...runner.map((file) => file.name)],
-              cwd: RUNNER_DIRECTORY,
-            })
-            .pipe(
-              Effect.map((listed) => runnerStanding(runner, listed)),
-              Effect.orElseSucceed(() => false),
-            );
+        const uploaded = Effect.gen(function* () {
+          if (readied === digest) return false;
+
+          const standing =
+            readied === undefined &&
+            (yield* api
+              .run(place, {
+                command: "sudo",
+                args: [
+                  "-n",
+                  "-u",
+                  AGENT_USER,
+                  "sha256sum",
+                  "--",
+                  ...runner.map((file) => file.name),
+                ],
+                cwd: RUNNER_DIRECTORY,
+              })
+              .pipe(
+                Effect.map((listed) => runnerStanding(runner, listed)),
+                Effect.orElseSucceed(() => false),
+              ));
 
           if (standing) return false;
+          yield* readiedForgotten(place.session, place.name);
           yield* api.writeFiles(
             place,
             runner.map((file) => ({
@@ -1714,6 +1786,7 @@ function machineOver(
             concurrency: "unbounded",
           });
 
+          if (!wrote && readied === digest && (yield* readiedRunnerIn(place)) === digest) return;
           yield* api
             .run(place, {
               command: "sudo",
@@ -1728,6 +1801,7 @@ function machineOver(
               launchStepTimed(LAUNCH_STEP.READY_SCRIPT),
               Effect.withSpan("web/readyRunnerSandbox"),
             );
+          yield* readiedRecorded(place, digest);
         });
 
         const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started], {
