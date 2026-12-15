@@ -49,12 +49,17 @@ const MANAGER_SKELETON = {
   NAME: "144px",
 } as const;
 
+const MANAGER_VIEW_ORDER_ALL: readonly ManagerView[] = Object.values(MANAGER_VIEW);
+
 function holdView(): void {}
 
-export function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
+export function managerViews(
+  open: number,
+  shown: readonly ManagerView[] = MANAGER_VIEW_ORDER_ALL,
+): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
 
-  return [
+  const items: readonly ChoiceItem<ManagerView>[] = [
     {
       value: MANAGER_VIEW.MESSAGES,
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
@@ -77,6 +82,8 @@ export function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
       icon: <GLYPH.STATUS />,
     },
   ];
+
+  return items.filter((item) => shown.includes(item.value));
 }
 
 function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): React.JSX.Element {

@@ -97,3 +97,15 @@ export function portRows(
 
   return [...rows, { port: shared.port, label: undefined, url: shared.url, acts: SHARED_ACTS }];
 }
+
+export function portsChipShown({
+  manager,
+  open,
+  view,
+}: {
+  manager: boolean;
+  open: boolean;
+  view: Pick<HostedPorts, "ports" | "shared">;
+}): boolean {
+  return !manager || open || view.ports.length > 0 || view.shared !== undefined;
+}

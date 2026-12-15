@@ -72,6 +72,32 @@ export const MANAGER_VIEW_ORDER: readonly ManagerView[] = [
   MANAGER_VIEW.OVERVIEW,
 ];
 
+export function managerViewsShown({
+  view,
+  pinned,
+  overview,
+}: {
+  view: ManagerView;
+  pinned: boolean;
+  overview: boolean;
+}): readonly ManagerView[] {
+  return [
+    MANAGER_VIEW.MESSAGES,
+    MANAGER_VIEW.INBOX,
+    ...(pinned || view === MANAGER_VIEW.CHAT_PINS ? [MANAGER_VIEW.CHAT_PINS] : []),
+    ...(overview || view === MANAGER_VIEW.OVERVIEW ? [MANAGER_VIEW.OVERVIEW] : []),
+  ];
+}
+
+export function managerOverviewHolds(overview: ManagerOverview, waiting: number): boolean {
+  return (
+    waiting > 0 ||
+    [overview.agents, overview.pullRequests, overview.openTasks, overview.doneThisWeek].some(
+      (rows) => rows.length > 0,
+    )
+  );
+}
+
 export const MANAGER_OVERVIEW_SECTION = {
   WAITING: "waiting",
   AGENTS: "agents",
