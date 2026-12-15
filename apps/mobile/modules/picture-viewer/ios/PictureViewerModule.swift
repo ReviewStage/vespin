@@ -83,7 +83,13 @@ private let captionMostWidth: CGFloat = 560
 
 private let scrubberHeight: CGFloat = 48
 
+private let scrubberCompactHeight: CGFloat = 44
+
+private let scrubberCompactBottomInset: CGFloat = 6
+
 private let scrubberThumbHeight: CGFloat = 36
+
+private let scrubberVerticalPadding: CGFloat = 6
 
 private let scrubberInactiveWidth: CGFloat = 26
 
@@ -98,6 +104,26 @@ private let scrubberCornerRadius: CGFloat = 4
 private let scrubberBorderWidth: CGFloat = 1.5
 
 private let scrubberSnapSeconds: TimeInterval = 0.2
+
+private let titlePillHorizontalPadding: CGFloat = 16
+
+private let titlePillVerticalPadding: CGFloat = 5
+
+private let titlePillCompactVerticalPadding: CGFloat = 3
+
+private let titlePillMinHeight: CGFloat = 36
+
+private let titlePillCompactMinHeight: CGFloat = 32
+
+private let topBarButtonSize: CGFloat = 44
+
+private let topBarHorizontalInset: CGFloat = 16
+
+private let topBarTopInset: CGFloat = 8
+
+private let topBarCompactTopInset: CGFloat = 10
+
+private let topBarItemGap: CGFloat = 12
 
 private let decodedCacheBytes = 64 * 1024 * 1024
 
@@ -121,13 +147,15 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   private let tap = UITapGestureRecognizer()
   private let doubleTap = UITapGestureRecognizer()
   private var selectedAtTouch = false
+  private var chromeHidden: Bool
   private let onTap: () -> Void
   private let onDecoded: ((UIImage) -> Void)?
   private let hasFullImage: Bool
 
-  init(entry: PictureEntry, index: Int, initial: UIImage? = nil, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
+  init(entry: PictureEntry, index: Int, initial: UIImage? = nil, chromeHidden: Bool = false, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
     self.entry = entry
     self.index = index
+    self.chromeHidden = chromeHidden
     self.onTap = onTap
     self.onDecoded = onDecoded
     self.hasFullImage = initial != nil
@@ -148,6 +176,11 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   }
 
   func hidePicture(_ hidden: Bool) { imageView.isHidden = hidden }
+
+  func setChromeHidden(_ hidden: Bool) {
+    chromeHidden = hidden
+    liveText.isSupplementaryInterfaceHidden = hidden
+  }
 
   func carry(_ transform: CGAffineTransform) { scroll.transform = transform }
 
@@ -246,6 +279,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
       guard analysis.hasResults(for: .text) else { return }
       liveText.analysis = analysis
       liveText.preferredInteractionTypes = .automatic
+      liveText.isSupplementaryInterfaceHidden = chromeHidden
       imageView.isUserInteractionEnabled = true
       imageView.addInteraction(liveText)
     } catch {
@@ -266,6 +300,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if touch.view is UIControl { return false }
     if gesture === tap { selectedAtTouch = liveText.hasActiveTextSelection }
     return true
   }
@@ -309,7 +344,8 @@ private final class ScrubberCell: UICollectionViewCell {
   override func layoutSubviews() {
     super.layoutSubviews()
     let horizontal = active ? scrubberActiveInset : scrubberInactiveInset
-    let vertical = max(0, (contentView.bounds.height - scrubberThumbHeight) / 2)
+    let thumbHeight = min(scrubberThumbHeight, max(0, contentView.bounds.height - scrubberVerticalPadding * 2))
+    let vertical = max(0, (contentView.bounds.height - thumbHeight) / 2)
     thumbView.frame = contentView.bounds.insetBy(dx: horizontal, dy: vertical)
   }
 
@@ -346,7 +382,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   private var generations: [Int: Int] = [:]
   private var selectedIndex: Int
   private var suppressScrollSelection = false
-  private var lastInsetWidth: CGFloat = 0
+  private var lastLayoutSize: CGSize = .zero
 
   init(entries: [PictureEntry], index: Int, onSelect: @escaping (Int) -> Void) {
     self.entries = entries
@@ -394,14 +430,25 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let width = bounds.width
-    guard width > 0, width != lastInsetWidth else { return }
-    lastInsetWidth = width
-    let inset = max(0, (width - scrubberActiveWidth) / 2)
-    suppressScrollSelection = true
-    collection.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
-    collection.contentOffset = CGPoint(x: targetOffsetX(for: selectedIndex), y: 0)
-    suppressScrollSelection = false
+    let size = bounds.size
+    guard size.width > 0, size.height > 0, size != lastLayoutSize else { return }
+    let widthChanged = size.width != lastLayoutSize.width
+    let heightChanged = size.height != lastLayoutSize.height
+    lastLayoutSize = size
+    if heightChanged {
+      layout.invalidateLayout()
+      collection.layoutIfNeeded()
+      for cell in collection.visibleCells {
+        cell.setNeedsLayout()
+      }
+    }
+    if widthChanged {
+      let inset = max(0, (size.width - scrubberActiveWidth) / 2)
+      suppressScrollSelection = true
+      collection.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+      collection.contentOffset = CGPoint(x: targetOffsetX(for: selectedIndex), y: 0)
+      suppressScrollSelection = false
+    }
   }
 
   func select(_ index: Int, animated: Bool, notify: Bool) {
@@ -524,7 +571,8 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
 
   func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
     let width = indexPath.item == selectedIndex ? scrubberActiveWidth : scrubberInactiveWidth
-    return CGSize(width: width, height: scrubberHeight)
+    let height = bounds.height > 0 ? bounds.height : scrubberHeight
+    return CGSize(width: width, height: height)
   }
 
   func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -560,13 +608,115 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   }
 }
 
+private final class PictureTitlePill: UIVisualEffectView {
+  private let titleLabel = UILabel()
+  private let subtitleLabel = UILabel()
+  private let stack = UIStackView()
+  private var topConstraint: NSLayoutConstraint?
+  private var bottomConstraint: NSLayoutConstraint?
+  private var minHeightConstraint: NSLayoutConstraint?
+
+  init() {
+    super.init(effect: UIGlassEffect(style: .regular))
+    translatesAutoresizingMaskIntoConstraints = false
+    cornerConfiguration = .capsule()
+    isUserInteractionEnabled = false
+    accessibilityIdentifier = "picture-viewer-title-pill"
+    setContentHuggingPriority(.required, for: .horizontal)
+    setContentHuggingPriority(.required, for: .vertical)
+
+    titleLabel.font = .preferredFont(forTextStyle: .headline)
+    titleLabel.adjustsFontForContentSizeCategory = true
+    titleLabel.textColor = .label
+    titleLabel.textAlignment = .center
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.numberOfLines = 1
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    subtitleLabel.font = .preferredFont(forTextStyle: .caption1)
+    subtitleLabel.adjustsFontForContentSizeCategory = true
+    subtitleLabel.textColor = .secondaryLabel
+    subtitleLabel.textAlignment = .center
+    subtitleLabel.lineBreakMode = .byTruncatingTail
+    subtitleLabel.numberOfLines = 1
+    subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    stack.axis = .vertical
+    stack.alignment = .center
+    stack.spacing = 1
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    stack.setContentHuggingPriority(.required, for: .horizontal)
+    stack.setContentHuggingPriority(.required, for: .vertical)
+    stack.addArrangedSubview(titleLabel)
+    stack.addArrangedSubview(subtitleLabel)
+    contentView.addSubview(stack)
+
+    let top = stack.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: titlePillVerticalPadding)
+    let bottom = stack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -titlePillVerticalPadding)
+    let minHeight = heightAnchor.constraint(greaterThanOrEqualToConstant: titlePillMinHeight)
+    topConstraint = top
+    bottomConstraint = bottom
+    minHeightConstraint = minHeight
+
+    NSLayoutConstraint.activate([
+      top,
+      bottom,
+      stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: titlePillHorizontalPadding),
+      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -titlePillHorizontalPadding),
+      minHeight,
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  func configure(title: String?, attributedTitle: AttributedString?, subtitle: String?) {
+    if let attributedTitle {
+      titleLabel.attributedText = NSAttributedString(attributedTitle)
+      titleLabel.isHidden = attributedTitle.characters.isEmpty
+    } else {
+      titleLabel.attributedText = nil
+      titleLabel.text = title
+      titleLabel.isHidden = title?.isEmpty ?? true
+    }
+    subtitleLabel.text = subtitle
+    subtitleLabel.isHidden = subtitle?.isEmpty ?? true
+    invalidateIntrinsicContentSize()
+    superview?.setNeedsLayout()
+  }
+
+  func setCompact(_ compact: Bool) {
+    let vertical = compact ? titlePillCompactVerticalPadding : titlePillVerticalPadding
+    topConstraint?.constant = vertical
+    bottomConstraint?.constant = -vertical
+    minHeightConstraint?.constant = compact ? titlePillCompactMinHeight : titlePillMinHeight
+    stack.spacing = compact ? 0 : 1
+    invalidateIntrinsicContentSize()
+    superview?.setNeedsLayout()
+  }
+}
+
+private final class PassThroughView: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
 final class PictureViewerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
   private var barsHidden = false
+  private let topBar = PassThroughView()
+  private var topBarTopConstraint: NSLayoutConstraint?
+  private let titlePill = PictureTitlePill()
+  private var shareButton: UIButton?
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private var scrubber: PictureScrubber?
+  private var scrubberHeightConstraint: NSLayoutConstraint?
+  private var scrubberBottomConstraint: NSLayoutConstraint?
   private let decoded = NSCache<NSNumber, UIImage>()
   var zoom: PictureZoom?
 
@@ -588,6 +738,12 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   override var prefersStatusBarHidden: Bool { barsHidden }
 
+  override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+
+  override var prefersHomeIndicatorAutoHidden: Bool { barsHidden }
+
+  private var isCompactVertical: Bool { traitCollection.verticalSizeClass == .compact }
+
   var image: UIImage? { shown?.image }
 
   func pictureFrame(in space: UIView) -> CGRect? { shown?.pictureFrame(in: space) }
@@ -599,9 +755,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private func showDrag(_ progress: CGFloat) {
     let left = max(0, 1 - progress * 2)
     view.backgroundColor = ground.withAlphaComponent(left)
-    navigationController?.navigationBar.alpha = left
-    navigationController?.toolbar.alpha = left
     if !barsHidden {
+      topBar.alpha = left
       captionBox.alpha = left
       scrubber?.alpha = left
     }
@@ -615,21 +770,101 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     drag.delegate = self
     view.addGestureRecognizer(drag)
 
-    let close = UIBarButtonItem(
-      systemItem: .close,
-      primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
-    )
-    close.accessibilityIdentifier = "picture-viewer-close"
-    navigationItem.leftBarButtonItem = close
-    let share = UIBarButtonItem(
-      systemItem: .action,
-      primaryAction: UIAction { [weak self] _ in self?.share() }
-    )
-    share.accessibilityIdentifier = "picture-viewer-share"
-    toolbarItems = [share, UIBarButtonItem(systemItem: .flexibleSpace)]
-
+    placeTopBar()
     placeScrubber()
     placeCaption()
+    registerForTraitChanges([UITraitVerticalSizeClass.self]) { (self: Self, _: UITraitCollection) in
+      self.updateChromeLayout()
+    }
+    updateChromeLayout()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    updateChromeLayout()
+  }
+
+  private func placeTopBar() {
+    topBar.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(topBar)
+
+    var closeConfig = UIButton.Configuration.glass()
+    closeConfig.image = UIImage(
+      systemName: "xmark",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+    )
+    closeConfig.cornerStyle = .capsule
+    closeConfig.baseForegroundColor = .label
+    let close = UIButton(
+      configuration: closeConfig,
+      primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
+    )
+    close.translatesAutoresizingMaskIntoConstraints = false
+    close.accessibilityIdentifier = "picture-viewer-close"
+    close.accessibilityLabel = "Close"
+    topBar.addSubview(close)
+
+    var shareConfig = UIButton.Configuration.glass()
+    shareConfig.image = UIImage(
+      systemName: "square.and.arrow.up",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+    )
+    shareConfig.cornerStyle = .capsule
+    shareConfig.baseForegroundColor = .label
+    let share = UIButton(
+      configuration: shareConfig,
+      primaryAction: UIAction { [weak self] _ in self?.share() }
+    )
+    share.translatesAutoresizingMaskIntoConstraints = false
+    share.accessibilityIdentifier = "picture-viewer-share"
+    share.accessibilityLabel = "Share"
+    shareButton = share
+    topBar.addSubview(share)
+
+    topBar.addSubview(titlePill)
+
+    let top = topBar.topAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.topAnchor,
+      constant: isCompactVertical ? topBarCompactTopInset : topBarTopInset
+    )
+    topBarTopConstraint = top
+
+    NSLayoutConstraint.activate([
+      top,
+      topBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+      topBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+
+      close.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: topBarHorizontalInset),
+      close.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      close.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      close.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      close.widthAnchor.constraint(equalToConstant: topBarButtonSize),
+      close.heightAnchor.constraint(equalToConstant: topBarButtonSize),
+
+      share.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -topBarHorizontalInset),
+      share.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      share.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      share.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      share.widthAnchor.constraint(equalToConstant: topBarButtonSize),
+      share.heightAnchor.constraint(equalToConstant: topBarButtonSize),
+
+      titlePill.centerXAnchor.constraint(equalTo: topBar.centerXAnchor),
+      titlePill.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      titlePill.topAnchor.constraint(greaterThanOrEqualTo: topBar.topAnchor),
+      titlePill.bottomAnchor.constraint(lessThanOrEqualTo: topBar.bottomAnchor),
+      titlePill.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: topBarItemGap),
+      titlePill.trailingAnchor.constraint(lessThanOrEqualTo: share.leadingAnchor, constant: -topBarItemGap),
+    ])
+  }
+
+  private func updateChromeLayout() {
+    let compact = isCompactVertical
+    titlePill.setCompact(compact)
+    topBarTopConstraint?.constant = compact ? topBarCompactTopInset : topBarTopInset
+    scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
+    scrubberBottomConstraint?.constant = compact ? -scrubberCompactBottomInset : 0
+    topBar.isHidden = barsHidden
+    topBar.alpha = barsHidden ? 0 : 1
   }
 
   private func placeScrubber() {
@@ -639,11 +874,18 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     }
     bar.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(bar)
+    let height = bar.heightAnchor.constraint(equalToConstant: isCompactVertical ? scrubberCompactHeight : scrubberHeight)
+    let bottom = bar.bottomAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.bottomAnchor,
+      constant: isCompactVertical ? -scrubberCompactBottomInset : 0
+    )
+    scrubberHeightConstraint = height
+    scrubberBottomConstraint = bottom
     NSLayoutConstraint.activate([
       bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-      bar.heightAnchor.constraint(equalToConstant: scrubberHeight),
+      bottom,
+      height,
     ])
     scrubber = bar
   }
@@ -694,6 +936,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       entry: entries[index],
       index: index,
       initial: decoded.object(forKey: NSNumber(value: index)),
+      chromeHidden: barsHidden,
       onTap: { [weak self] in self?.toggleBars() },
       onDecoded: { [weak self] image in self?.rememberDecoded(image, at: index) }
     )
@@ -717,10 +960,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func name(_ index: Int) {
     let entry = entries[index]
-    navigationItem.title = entry.title
-    let place = entries.count > 1 ? "\(index + 1) of \(entries.count)" : nil
-    let under = [entry.subtitle, place].compactMap { $0 }
-    navigationItem.subtitle = under.isEmpty ? nil : under.joined(separator: " · ")
+    let subtitle = entry.subtitle.flatMap { $0.isEmpty ? nil : $0 }
+    titlePill.configure(title: entry.title, attributedTitle: nil, subtitle: subtitle)
+    titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
   }
@@ -735,7 +977,14 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     return page(at + 1)
   }
 
+  func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+    for case let pending as PicturePage in pendingViewControllers {
+      pending.setChromeHidden(barsHidden)
+    }
+  }
+
   func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+    shown?.setChromeHidden(barsHidden)
     if completed, let at = shown?.index {
       name(at)
       scrubber?.select(at, animated: true, notify: false)
@@ -744,14 +993,15 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func toggleBars() {
     barsHidden.toggle()
-    guard let stack = navigationController else { return }
     let hiding = barsHidden
     let captioned = shown?.entry.caption != nil
+    for case let page as PicturePage in children {
+      page.setChromeHidden(hiding)
+    }
+    shown?.setChromeHidden(hiding)
     if !hiding {
-      stack.navigationBar.alpha = 0
-      stack.toolbar.alpha = 0
-      stack.setNavigationBarHidden(false, animated: false)
-      stack.setToolbarHidden(false, animated: false)
+      topBar.alpha = 0
+      topBar.isHidden = false
       captionBox.alpha = 0
       captionBox.isHidden = !captioned
       scrubber?.alpha = 0
@@ -759,24 +1009,29 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       view.layoutIfNeeded()
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
-      stack.navigationBar.alpha = hiding ? 0 : 1
-      stack.toolbar.alpha = hiding ? 0 : 1
+      self.topBar.alpha = hiding ? 0 : 1
       self.captionBox.alpha = hiding ? 0 : 1
       self.scrubber?.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
       self.setNeedsStatusBarAppearanceUpdate()
+      self.setNeedsUpdateOfHomeIndicatorAutoHidden()
     }, completion: { _ in
       guard hiding, self.barsHidden else { return }
-      stack.setNavigationBarHidden(true, animated: false)
-      stack.setToolbarHidden(true, animated: false)
+      self.topBar.isHidden = true
       self.captionBox.isHidden = true
       self.scrubber?.isHidden = true
     })
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard gesture === drag, let scrubber, !scrubber.isHidden else { return true }
-    return !(touch.view?.isDescendant(of: scrubber) ?? false)
+    guard gesture === drag else { return true }
+    if !topBar.isHidden, let touched = touch.view, touched.isDescendant(of: topBar) {
+      return false
+    }
+    if let scrubber, !scrubber.isHidden, let touched = touch.view, touched.isDescendant(of: scrubber) {
+      return false
+    }
+    return true
   }
 
   func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
@@ -811,7 +1066,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     guard let page = shown else { return }
     let item: Any = page.entry.source.isFileURL ? page.entry.source : (page.image as Any)
     let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-    sheet.popoverPresentationController?.barButtonItem = toolbarItems?.first
+    sheet.popoverPresentationController?.sourceItem = shareButton
     present(sheet, animated: true)
   }
 }
@@ -916,20 +1171,17 @@ public final class PictureViewerModule: Module {
       guard entries.count == pictures.count else { return false }
 
       let viewer = PictureViewerController(entries: entries, index: index)
-      let stack = UINavigationController(rootViewController: viewer)
-      stack.setToolbarHidden(false, animated: false)
-      stack.modalPresentationStyle = .overFullScreen
-      stack.modalPresentationCapturesStatusBarAppearance = true
-      stack.view.backgroundColor = .clear
+      viewer.modalPresentationStyle = .overFullScreen
+      viewer.modalPresentationCapturesStatusBarAppearance = true
 
       let zoom = PictureZoom(viewer: viewer) { [weak viewer, weak window] in
         guard let window else { return nil }
         return thumbnail(at: entries[viewer?.shown?.index ?? index].place, in: window)
       }
       viewer.zoom = zoom
-      stack.transitioningDelegate = zoom
+      viewer.transitioningDelegate = zoom
 
-      presenter.present(stack, animated: true)
+      presenter.present(viewer, animated: true)
       return true
     }.runOnQueue(.main)
   }

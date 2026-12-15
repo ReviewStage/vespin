@@ -49,11 +49,13 @@ env:
 - assertVisible:
     id: "picture-viewer-close"
 - assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
     id: "picture-viewer-scrubber"
 - assertVisible:
     id: "picture-viewer-scrubber-item-0"
     selected: true
-- assertVisible: ".*· 1 of 2"
+- assertNotVisible: ".*· 1 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture
 - tapOn:
@@ -61,9 +63,28 @@ env:
 - assertVisible:
     id: "picture-viewer-scrubber-item-1"
     selected: true
-- assertVisible: ".*· 2 of 2"
+- assertNotVisible: ".*· 2 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture-scrubbed
+- tapOn:
+    id: "picture-viewer-image"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-share"
+- assertNotVisible:
+    id: "picture-viewer-scrubber"
+- takeScreenshot: inbox-picture-chrome-hidden
+- tapOn:
+    id: "picture-viewer-image"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
+    id: "picture-viewer-scrubber"
 - tapOn:
     id: "picture-viewer-close"
 - scrollUntilVisible:
