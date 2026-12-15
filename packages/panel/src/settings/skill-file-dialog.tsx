@@ -40,7 +40,7 @@ export const SKILL_CONTENT_READ = {
 
 const READING = { kind: SKILL_CONTENT_READ.READING } as const;
 
-export type ContentRead =
+type ContentRead =
   | { readonly kind: typeof SKILL_CONTENT_READ.READING }
   | { readonly kind: typeof SKILL_CONTENT_READ.FAILED; readonly line: string }
   | { readonly kind: typeof SKILL_CONTENT_READ.READ; readonly content: InstalledSkillContent };
