@@ -144,17 +144,9 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   const { subject, models, onOpen, face } = writer;
 
   if (subject === undefined) {
-    const actor: Actor = {
-      kind: ACTOR_KIND.AGENT,
-      name: writer.name,
-      provider: undefined,
-      state: ACTOR_STATE.REST,
-      face,
-    };
-
     return {
-      avatar: <ActorRef actor={actor} onOpen={onOpen} size={ACTOR_SIZE.CARD} faceOnly />,
-      name: <ActorRef actor={actor} onOpen={onOpen} nameOnly />,
+      avatar: <AgentFace face={face} subject={subject} name={writer.name} />,
+      name: writer.name,
     };
   }
 
