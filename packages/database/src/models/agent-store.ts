@@ -2285,6 +2285,25 @@ const findAgentStarter = SqlSchema.findOneOption({
     ),
 });
 
+const findStandingStarter = SqlSchema.findOneOption({
+  Request: Schema.Struct({ starterId: Schema.String, organizationId: Schema.String }),
+  Result: AgentRowSchema,
+  execute: ({ starterId, organizationId }) =>
+    Database.use((db) =>
+      db
+        .select(AGENT_COLUMNS)
+        .from(agentTable)
+        .where(
+          and(
+            eq(agentTable.id, starterId),
+            eq(agentTable.organizationId, organizationId),
+            isNull(agentTable.archivedAt),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const findMessageableAgent = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: AgentRowSchema,
@@ -2987,6 +3006,17 @@ export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Optio
     findAgentStarter(agentId),
     Option.map((row) => row.userId),
   );
+}
+
+export function readStandingStarter(
+  started: Pick<Agent, "startedByAgentId" | "organizationId">,
+): AgentStoreEffect<Option.Option<Agent>> {
+  if (started.startedByAgentId === null) return Effect.succeed(Option.none());
+
+  return findStandingStarter({
+    starterId: started.startedByAgentId,
+    organizationId: started.organizationId,
+  });
 }
 
 export function readMessageableAgent(
