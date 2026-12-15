@@ -14,6 +14,7 @@ import {
   hasRepository,
   listAgentLines,
   listWorkspaceAgentLines,
+  managerInstructionsOf,
   nativeRouteOfReached,
   readVisibleAgentWorkspace,
   updateAgentTargetDevice,
@@ -96,6 +97,7 @@ import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./aske
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
+import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode, permissionModeFor } from "./coder-host/permission-mode.js";
 import {
@@ -477,7 +479,21 @@ export function agentsProcedures(
       const { page, nextOffset } = listedPage(listed, offset, AGENT_BOUNDS.MAX_WORKSPACE_AGENTS);
       const summaries = yield* listedSummaries(context.userId, page);
 
-      return nextOffset === null ? summaries : { ...summaries, nextOffset };
+      const instructions = yield* hostedStoreOrUnavailable(
+        managerInstructionsOf(
+          context.userId,
+          page.flatMap((agent) => (agent.kind === AGENT_KIND.MANAGER ? [agent.id] : [])),
+        ),
+      );
+
+      const agents = summaries.agents.map((agent) => {
+        const read = instructions.get(agent.id);
+        const owns = read === undefined ? null : ownsOf({ kind: AGENT_KIND.MANAGER, ...read });
+
+        return owns === null ? agent : { ...agent, owns };
+      });
+
+      return nextOffset === null ? { agents } : { agents, nextOffset };
     }),
     listOfTask: signedIn.listOfTask.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);

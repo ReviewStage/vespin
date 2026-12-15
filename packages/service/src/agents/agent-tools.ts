@@ -172,7 +172,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
-import { firstLineOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
+import { ownsOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
 import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
@@ -1524,10 +1524,7 @@ const readAgentReading = (
           .map((entry) => cut(entry, AGENT_TOOL_BOUNDS.ACTIVITY_CHARS))
           .at(-1);
 
-  const owns =
-    agent.kind === AGENT_KIND.MANAGER
-      ? firstLineOf(resolvedManagerInstructions(agent), AGENT_TOOL_BOUNDS.ACTIVITY_CHARS)
-      : null;
+  const owns = agent.kind === AGENT_KIND.MANAGER ? ownsOf(agent) : null;
 
   return {
     id: agent.id,

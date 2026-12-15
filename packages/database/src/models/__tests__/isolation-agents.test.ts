@@ -42,6 +42,7 @@ import {
   leaveWorkspace,
   openAccount,
   openChiefOfStaff,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -81,6 +82,7 @@ import {
   listPublishedAgentsById,
   listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
+  managerInstructionsOf,
   type NewAgent,
   type NewAgentRepository,
   pinAgent,
@@ -99,6 +101,7 @@ import {
   recordNativeHanded,
   taskNamesOf,
   updateAgentTargetDevice,
+  updateManagerInstructionsCommitted,
 } from "../agent-store.js";
 import { createAutomation, recordAutomationRun } from "../automation-store.js";
 import { registerDevice } from "../device-store.js";
@@ -203,6 +206,36 @@ it.layer(getTestDB())(
 
           return { agentId: id, conversationId, taskId };
         });
+
+      describe("a Manager's instructions read by id", () => {
+        it.effect(
+          "a teammate reads a Manager's instructions, never a coding agent's, and an account outside the workspace reads none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              yield* updateManagerInstructionsCommitted(starter, manager.id, "You own billing.");
+              const coder = yield* workspaceAgent(starter, workspace);
+              const asked = [manager.id, coder.agentId];
+
+              assert.deepEqual(
+                [...(yield* managerInstructionsOf(teammate, asked))],
+                [
+                  [
+                    manager.id,
+                    { instructions: "You own billing.", managerRole: null, managerTemplate: null },
+                  ],
+                ],
+              );
+              assert.equal((yield* managerInstructionsOf(outsider, asked)).size, 0);
+            }),
+        );
+      });
 
       describe("the coding-agent store's agents read by id", () => {
         it.effect(

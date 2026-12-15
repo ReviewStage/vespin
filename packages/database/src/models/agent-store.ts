@@ -2745,6 +2745,54 @@ export function listWorkspaceAgentLines(
   return findAgentLinesOfWorkspace(workspaceRequest(userId, organizationId, options));
 }
 
+const findManagerInstructions = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    instructions: Schema.NullOr(Schema.String),
+    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+    managerTemplate: Schema.NullOr(Schema.Literals(MANAGER_TEMPLATES)),
+  }),
+  execute: ({ userId, agentIds }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: agentTable.id,
+          instructions: agentTable.instructions,
+          managerRole: agentTable.managerRole,
+          managerTemplate: agentTable.managerTemplate,
+        })
+        .from(agentTable)
+        .where(
+          and(
+            inArray(agentTable.id, [...agentIds]),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentVisibleTo(userId),
+          ),
+        ),
+    ),
+});
+
+export interface ManagerInstructionsRead {
+  readonly instructions: string | null;
+  readonly managerRole: ManagerRole | null;
+  readonly managerTemplate: ManagerTemplate | null;
+}
+
+export function managerInstructionsOf(
+  userId: string,
+  agentIds: readonly string[],
+): AgentStoreEffect<ReadonlyMap<string, ManagerInstructionsRead>> {
+  const ids = [...new Set(agentIds)];
+
+  if (ids.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findManagerInstructions({ userId, agentIds: ids }),
+    (rows) => new Map(rows.map(({ id, ...read }) => [id, read])),
+  );
+}
+
 export interface AgentTaskName {
   readonly name: string;
 }

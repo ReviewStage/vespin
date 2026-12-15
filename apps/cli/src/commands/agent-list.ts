@@ -95,13 +95,14 @@ function present<A>(key: string, value: Option.Option<A>) {
   return Option.match(value, { onNone: () => ({}), onSome: (found) => ({ [key]: found }) });
 }
 
-function listedLines(agents: readonly AgentSummary[]): string[] {
+function listedLines(agents: readonly (AgentSummary & { readonly owns?: string })[]): string[] {
   return columns(
     agents.map((agent) => [
       agent.id,
       agent.status,
       agent.kind === AGENT_KIND.MANAGER ? MANAGER_WORD : "",
       agent.title ?? agent.model,
+      agent.owns ?? "",
     ]),
   );
 }

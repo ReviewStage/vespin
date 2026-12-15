@@ -1,4 +1,10 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import {
+  type ResolvableManagerInstructions,
+  resolvedManagerInstructions,
+} from "@repo/features/manager-templates";
+
+const OWNS_CHARS = 160;
 
 export function firstLineOf(text: string | null, bound: number): string | null {
   const line = text
@@ -9,6 +15,10 @@ export function firstLineOf(text: string | null, bound: number): string | null {
   if (line === undefined) return null;
 
   return line.length <= bound ? line : `${line.slice(0, bound - 1)}…`;
+}
+
+export function ownsOf(manager: ResolvableManagerInstructions): string | null {
+  return firstLineOf(resolvedManagerInstructions(manager), OWNS_CHARS);
 }
 
 export const FIND_FIRST_WORDS =

@@ -1179,8 +1179,15 @@ export const agentListAnswerSchema = EffectSchema.Struct({
   agents: EffectSchema.Array(agentSummarySchema),
 });
 
+export const agentListedSchema = EffectSchema.Struct({
+  ...agentSummarySchema.fields,
+  owns: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type AgentListed = typeof agentListedSchema.Type;
+
 export const agentWorkspaceListAnswerSchema = EffectSchema.Struct({
-  ...agentListAnswerSchema.fields,
+  agents: EffectSchema.Array(agentListedSchema),
   nextOffset: EffectSchema.optionalKey(EffectSchema.Int),
 });
 

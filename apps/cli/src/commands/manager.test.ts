@@ -36,6 +36,32 @@ const MANAGER = {
   turnId: null,
 };
 
+const TASK = {
+  workspaceId: WORKSPACE.id,
+  createdAt: 1,
+  updatedAt: 1,
+  repository: "acme/app",
+};
+
+const UNDER_BILLING = {
+  ...TASK,
+  id: "1e2d3c4b-5a69-4788-9a0b-1c2d3e4f5a6b",
+  name: "Prorate plan changes",
+  manager: { agentId: MANAGER.id, name: "Billing", face: MANAGER_TEMPLATE_DRAFT.backend.face },
+};
+
+const UNDER_NONE = {
+  ...TASK,
+  id: "2f3e4d5c-6b7a-4899-8a1b-2c3d4e5f6a7b",
+  name: "Billing page copy",
+};
+
+const ELSEWHERE = {
+  ...TASK,
+  id: "3a4f5e6d-7c8b-49aa-8b2c-3d4e5f6a7b8c",
+  name: "Fix the login redirect",
+};
+
 interface Sent {
   readonly method: string;
   readonly path: string;
@@ -56,6 +82,8 @@ function answerOf(path: string): Response {
       });
     case "/api/agents":
       return Response.json({ agents: [MANAGER] });
+    case "/api/tasks":
+      return Response.json({ tasks: [UNDER_BILLING, UNDER_NONE, ELSEWHERE] });
     case "/api/managers":
       return Response.json({ agent: MANAGER }, { status: 201 });
     default:
@@ -197,6 +225,39 @@ it.effect("manager create refuses a model named without its effort", () =>
     const refused = yield* Effect.flip(
       runVespin(["manager", "create", "Billing", "--model", "openai/gpt-5.5"]),
     );
+
+    expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+  }),
+);
+
+const listedTasks = (args: readonly string[]) =>
+  Effect.map(runVespin(["task", "list", ...args]), ({ printed }) =>
+    JSON.parse(printed).map((task: { readonly name: string; readonly manager: unknown }) => [
+      task.name,
+      task.manager,
+    ]),
+  );
+
+const BILLING = { agentId: MANAGER.id, name: "Billing" };
+
+it.effect.each([
+  { flags: ["--words", "billing"], found: [["Billing page copy", null]] },
+  { flags: ["--manager", MANAGER.id], found: [["Prorate plan changes", BILLING]] },
+  {
+    flags: ["--manager", "none", "--words", "login, redirect"],
+    found: [["Fix the login redirect", null]],
+  },
+])(
+  "task list $flags narrows by words of a task's name or the Manager it is under, answering each task's Manager",
+  ({ flags, found }) =>
+    Effect.gen(function* () {
+      expect(yield* listedTasks(flags)).toEqual(found);
+    }),
+);
+
+it.effect("task list refuses a --manager that names no Manager by id", () =>
+  Effect.gen(function* () {
+    const refused = yield* Effect.flip(runVespin(["task", "list", "--manager", "Billing"]));
 
     expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
   }),

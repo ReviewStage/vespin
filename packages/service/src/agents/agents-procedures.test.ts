@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, updateManagerInstructionsCommitted } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -315,13 +315,18 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
 
 it.layer(SUITE)("the workspace agents list", (it) => {
   it.effect(
-    "a member narrows the list to the workspace's Managers or its coding agents, and a stranger reads the workspace as none",
+    "a member narrows the list to the workspace's Managers, each with the first line of its instructions as what it owns, or to its coding agents, and a stranger reads the workspace as none",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
         const stranger = yield* openGithubUser();
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
+        yield* updateManagerInstructionsCommitted(
+          owner,
+          manager.id,
+          "## You own billing: invoices and Stripe.\nShip weekly.",
+        );
         const coder = yield* openAgentOnOwnTask(owner, workspaceId);
         const sandbox = scriptedSandbox(SANDBOX_STATE.RUNNING);
 
@@ -338,11 +343,16 @@ it.layer(SUITE)("the workspace agents list", (it) => {
             status: read.status,
             ids:
               read.status === 200
-                ? read.body.agents.map((agent: { readonly id: string }) => agent.id)
+                ? read.body.agents.map((agent: { readonly id: string; readonly owns?: string }) =>
+                    agent.owns === undefined ? agent.id : [agent.id, agent.owns],
+                  )
                 : read.body,
           }));
 
-        expect(yield* listed("kind=manager")).toEqual({ status: 200, ids: [manager.id] });
+        expect(yield* listed("kind=manager")).toEqual({
+          status: 200,
+          ids: [[manager.id, "You own billing: invoices and Stripe."]],
+        });
         expect(yield* listed("kind=coder")).toEqual({ status: 200, ids: [coder] });
         expect(yield* listed(`kind=manager&startedBy=${stranger}`)).toEqual({
           status: 200,

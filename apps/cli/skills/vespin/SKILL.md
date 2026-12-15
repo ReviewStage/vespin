@@ -35,8 +35,8 @@ vespin agent checkout <agent-id>              # fetch its branch and check it ou
 A Manager owns an area of work, named by the first line of its instructions, and plans the work it is handed and starts its agents; the person's Chief of Staff is their point person.
 
 ```sh
-vespin manager list billing                    # Managers whose name or instructions say billing
-vespin task list | jq '.[] | select(.name | test("billing"; "i"))'
+vespin manager list billing                    # Managers whose name or instructions say billing, each with what it owns
+vespin task list --words billing               # tasks named for it, each with its Manager
 echo "Prorate plan changes" | vespin agent send <manager-id> -F -
 vespin agent wait <manager-id>                 # until its turn ends
 vespin agent chat <manager-id>                 # its answer, newest first
@@ -50,7 +50,7 @@ Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `task list [--mine] [--status s]` · `task view <task>` · `task update <task> [--status] [--priority] [--assignee] [--name]` | Find, read, and change tasks; `--status done` marks one done |
+| `task list [--mine] [--status s] [--words w] [--manager <id\|none>]` · `task view <task>` · `task update <task> [--status] [--priority] [--assignee] [--name]` | Find, read, and change tasks; `--status done` marks one done |
 | `task relate <task> --blocked-by\|--blocks\|--sub-task\|--parent <other> [--from kind]` | Move a relation between two tasks to another kind in one step, such as a blocker made a sub-task; `--from` defaults to the other side, turning the relation around |
 | `task update <task> [--parent <task\|none>] [--blocked-by <task>] [--blocks <task>] [--remove-blocked-by <task>] [--remove-blocks <task>] [--section <section\|none>]` | Put a task under a parent or back at the top; add or take away the tasks it waits on and that wait on it (each flag again for each task); keep it in one of your sidebar sections |
 | `workspace list` · `workspace use <workspace>` · `workspace create <name>` | Your workspaces, the default marked; make one the default; create one with you as its owner (the default stays until you `use` it) |

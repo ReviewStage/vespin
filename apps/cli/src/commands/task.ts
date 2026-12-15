@@ -1,3 +1,4 @@
+import { isWireUuid } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { TASK_FILE_QUERY_FLAG } from "@repo/features/contract";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
@@ -39,7 +40,7 @@ const ASSIGNEE_WORD = { NONE: "none", ME: "me" } as const;
 const NONE_WORD = "none";
 
 function taskJson(task: Omit<TaskSummary, "agents">, workspaceName: string | undefined) {
-  const { id, number, name, status, priority, repository, assignee, workspaceId } = task;
+  const { id, number, name, status, priority, repository, assignee, manager, workspaceId } = task;
 
   return {
     id,
@@ -51,6 +52,7 @@ function taskJson(task: Omit<TaskSummary, "agents">, workspaceName: string | und
     priority: priority ?? null,
     repository,
     assignee: assignee ?? null,
+    manager: manager === undefined ? null : { agentId: manager.agentId, name: manager.name },
     workspaceId,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
@@ -83,6 +85,38 @@ function workspaceNamed(workspaces: readonly Workspace[], id: string): string | 
   return workspaces.find((workspace) => workspace.id === id)?.name;
 }
 
+function searchWordsOf(asked: string): readonly string[] {
+  const lowered = asked.toLowerCase();
+  const words = lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+  return words.length === 0 ? [lowered.trim()] : words;
+}
+
+function holdsEachWord(
+  task: { readonly name: string; readonly repository: string | null },
+  words: readonly string[],
+): boolean {
+  return words.every(
+    (word) =>
+      task.name.toLowerCase().includes(word) ||
+      (task.repository?.toLowerCase().includes(word) ?? false),
+  );
+}
+
+const managerFilterOf = Effect.fnUntraced(function* (named: Option.Option<string>) {
+  if (Option.isNone(named)) return undefined;
+  const asked = named.value.trim().toLowerCase();
+
+  if (asked === NONE_WORD) return null;
+
+  if (isWireUuid(asked)) return asked;
+
+  return yield* new CommandFailed({
+    exit: CLI_EXIT.USAGE,
+    message: `--manager ${named.value} names no Manager; name one by its id, as vespin manager list prints it, or none.`,
+  });
+});
+
 const listCommand = Command.make(
   "list",
   {
@@ -94,9 +128,23 @@ const listCommand = Command.make(
       Flag.optional,
       Flag.withDescription("Only the tasks that stand here"),
     ),
+    manager: Flag.String("manager").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Only the tasks under this Manager, by its id, or none for those under none",
+      ),
+    ),
+    words: Flag.String("words").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Only the tasks whose name or repository holds each of these words, such as a project's name",
+      ),
+    ),
   },
-  ({ mine, status }) =>
+  ({ mine, status, manager, words }) =>
     Effect.gen(function* () {
+      const managerId = yield* managerFilterOf(manager);
+      const searched = Option.map(words, searchWordsOf);
       const { workspace } = yield* resolveWorkspace;
       const { hosted } = yield* session;
       const me = mine ? yield* signedInMemberId : undefined;
@@ -106,7 +154,9 @@ const listCommand = Command.make(
         (task) =>
           task.workspaceId === workspace.id &&
           (Option.isNone(status) || task.status === status.value) &&
-          (me === undefined || task.assignee?.userId === me),
+          (me === undefined || task.assignee?.userId === me) &&
+          (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
+          (Option.isNone(searched) || holdsEachWord(task, searched.value)),
       );
 
       const found = listed.map((task) => ({
@@ -127,6 +177,7 @@ const listCommand = Command.make(
                   task.status ?? "",
                   task.priority ?? "",
                   task.working > 0 ? `${task.working} working` : "",
+                  task.manager?.name ?? "",
                   task.name,
                 ]),
               ),
@@ -140,6 +191,14 @@ const listCommand = Command.make(
     {
       command: "vespin task list --mine --status in-progress",
       description: "Your tasks under way",
+    },
+    {
+      command: "vespin task list --words billing",
+      description: "The tasks whose name or repository says billing, each with its Manager",
+    },
+    {
+      command: "vespin task list --manager <manager-id>",
+      description: "The tasks under one Manager",
     },
   ]),
 );
