@@ -1,3 +1,4 @@
+import { PLAYWRIGHT_PIN } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   COMPUTER_MOUSE_BUTTON,
@@ -42,6 +43,8 @@ export const SANDBOX_DESKTOP = {
   LOCK_WAIT_SECONDS: 60,
   DISPLAY_WAIT_TENTHS: 50,
   WINDOW_MANAGER_WAIT_TENTHS: 100,
+  TASKBAR_WAIT_TENTHS: 50,
+  BACKGROUND: "#2b2d31",
   ACTIVATE_WAIT_SECONDS: 5,
   TYPE_DELAY_MS: 8,
   CLICK_DELAY_MS: 80,
@@ -59,6 +62,39 @@ export const DESKTOP_ELECTRON_FLAGS = [
   "--no-sandbox",
   "--disable-gpu",
   "--disable-dev-shm-usage",
+] as const;
+
+export const DESKTOP_TASKBAR_CLASS = "tint2.Tint2";
+
+const TASKBAR_CONFIG = [
+  "rounded = 0",
+  "border_width = 0",
+  "background_color = #1f2024 100",
+  "border_color = #000000 0",
+  "panel_items = LT",
+  "panel_size = 100% 36",
+  "panel_position = bottom center horizontal",
+  "panel_padding = 6 0 6",
+  "panel_background_id = 1",
+  "wm_menu = 0",
+  "launcher_icon_size = 24",
+  "launcher_padding = 6 6 6",
+  "launcher_tooltip = 1",
+  "taskbar_name = 1",
+  "taskbar_name_font_color = #e3e3e3 100",
+  "task_text = 1",
+  "task_icon = 1",
+  "task_maximum_size = 200 32",
+].join("\n");
+
+const TERMINAL_COMMAND = "xterm -fa Monospace -fs 11 -bg rgb:1f/20/24 -fg rgb:e3/e3/e3";
+
+const TERMINAL_ICON = "/usr/share/pixmaps/xterm-color_48x48.xpm";
+
+const DESKTOP_BROWSER_FLAGS = [
+  "--no-first-run",
+  "--no-default-browser-check",
+  ...DESKTOP_ELECTRON_FLAGS,
 ] as const;
 
 const DESKTOP_EXIT = {
@@ -181,12 +217,36 @@ const DESKTOP_SCRIPT = [
   '  rm -f "$state/openbox.pid" "$state/dbus-address"',
   `  setsid dbus-run-session -- sh -c 'printf "%s" "$DBUS_SESSION_BUS_ADDRESS" >"$1/dbus-address"; echo "$$" >"$1/openbox.pid"; exec openbox' desktop-session "$state" >"$state/openbox.log" 2>&1 </dev/null 9>&- &`,
   `  word=${DESKTOP_START_OUTPUT.STARTED}`,
+  "  repainted=yes",
   "fi",
   "tries=0",
   'until [ -s "$state/dbus-address" ] && wmctrl -m >/dev/null 2>&1; do',
   `  tries=$((tries + 1)); [ "$tries" -le ${SANDBOX_DESKTOP.WINDOW_MANAGER_WAIT_TENTHS} ] || { echo 'openbox did not start' >&2; tail -n 20 "$state/openbox.log" >&2; exit ${DESKTOP_EXIT.NO_WINDOW_MANAGER}; }`,
   "  sleep 0.1",
   "done",
+  "taskbar_wait=0",
+  'if command -v tint2 >/dev/null && ! alive "$(cat "$state/tint2.pid" 2>/dev/null)" tint2; then',
+  `  printf '[Desktop Entry]\\nType=Application\\nName=Terminal\\nExec=%s\\nIcon=%s\\n' '${TERMINAL_COMMAND}' '${TERMINAL_ICON}' >"$state/terminal.desktop"`,
+  `  chrome=$(ls -d ${PLAYWRIGHT_PIN.BROWSERS}/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -n 1)`,
+  "  {",
+  `    printf '%s\\n' '${TASKBAR_CONFIG}' "launcher_item_app = $state/terminal.desktop"`,
+  '    if [ -x "$chrome" ]; then',
+  `      printf '[Desktop Entry]\\nType=Application\\nName=Browser\\nExec=%s --user-data-dir=%s ${DESKTOP_BROWSER_FLAGS.join(" ")}\\nIcon=%s\\n' "$chrome" "$state/browser-profile" "\${chrome%/*}/product_logo_48.png" >"$state/browser.desktop"`,
+  `      printf '%s\\n' "launcher_item_app = $state/browser.desktop"`,
+  "    fi",
+  '  } >"$state/tint2rc"',
+  `  setsid sh -c 'echo "$$" >"$1/tint2.pid"; exec tint2 -c "$1/tint2rc"' desktop-taskbar "$state" >"$state/tint2.log" 2>&1 </dev/null 9>&- &`,
+  `  repainted=yes taskbar_wait=${SANDBOX_DESKTOP.TASKBAR_WAIT_TENTHS}`,
+  "fi",
+  `[ -z "\${repainted:-}" ] || ! command -v xsetroot >/dev/null || xsetroot -solid '${SANDBOX_DESKTOP.BACKGROUND}'`,
+  `if { [ "$verb" = ${DESKTOP_VERB.ENSURE} ] || [ "$verb" = ${DESKTOP_VERB.WINDOWS} ]; } && alive "$(cat "$state/tint2.pid" 2>/dev/null)" tint2; then`,
+  "  tries=0",
+  "  until taskbar=$(xdotool search --classname '^tint2$' 2>/dev/null | head -n 1) && [ -n \"$taskbar\" ]; do",
+  '    [ "$tries" -lt "$taskbar_wait" ] || break',
+  "    sleep 0.1; tries=$((tries + 1))",
+  "  done",
+  '  [ -z "$taskbar" ] || xprop -id "$taskbar" -f WM_CLIENT_MACHINE 8s -set WM_CLIENT_MACHINE "$(uname -n)"',
+  "fi",
   "exec 9>&-",
   `known() { xwininfo -id "$1" >/dev/null 2>&1 || { echo "no window $1" >&2; exit ${DESKTOP_EXIT.NO_WINDOW}; }; }`,
   "geometry() { printf '%s\\n' \"$info\" | awk -v name=\"$1\" 'index($0, name) == 1 { print $NF; exit }'; }",
@@ -424,7 +484,7 @@ function windowsOf(stdout: string): readonly DesktopWindow[] {
     if (read === null) return [];
     const [, id = "", pid = "0", wmClass = "", title = ""] = read;
 
-    return [{ id, pid: Number(pid), wmClass, title }];
+    return wmClass === DESKTOP_TASKBAR_CLASS ? [] : [{ id, pid: Number(pid), wmClass, title }];
   });
 }
 

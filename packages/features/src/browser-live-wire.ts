@@ -40,6 +40,7 @@ export const BROWSER_LIVE_SERVER = {
   CLOSED: "closed",
   INSPECTED: "inspected",
   PICKED: "picked",
+  DESKTOP: "desktop",
 } as const;
 
 export const BROWSER_LIVE_CLIENT = {
@@ -213,6 +214,11 @@ const browserLivePickedSchema = EffectSchema.Struct({
   element: EffectSchema.NullOr(browserLivePickedElementSchema),
 });
 
+const browserLiveDesktopSchema = EffectSchema.Struct({
+  type: EffectSchema.Literal(BROWSER_LIVE_SERVER.DESKTOP),
+  empty: EffectSchema.Boolean,
+});
+
 /** @public */
 export const browserLiveServerMessageSchema = EffectSchema.Union([
   browserLiveFrameSchema,
@@ -222,6 +228,7 @@ export const browserLiveServerMessageSchema = EffectSchema.Union([
   browserLiveClosedSchema,
   browserLiveInspectedSchema,
   browserLivePickedSchema,
+  browserLiveDesktopSchema,
 ]);
 
 export type BrowserLiveServerMessage = typeof browserLiveServerMessageSchema.Type;

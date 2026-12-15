@@ -46,6 +46,7 @@ import type {
   CdpFailure,
   CdpSession,
 } from "../agents/browser/browser-cdp.js";
+import { DESKTOP_LIVE } from "../agents/desktop/desktop-live-bridge.js";
 import { EXCESS_KEYS, type UnparsedWireValue } from "../core.js";
 import type { ServerAgentTool } from "../events/server-events.js";
 import { SERVER_AGENT_TOOL } from "../events/server-events.js";
@@ -165,6 +166,7 @@ const readTargetInfo = read(
 const readTargetId = read(Schema.Struct({ targetId: Schema.String }));
 const readFrameId = read(Schema.Struct({ frameId: Schema.String }));
 const readSessionId = read(Schema.Struct({ sessionId: Schema.String }));
+const readDesktopWindows = read(Schema.Struct({ empty: Schema.Boolean }));
 
 const readHistory = read(
   Schema.Struct({
@@ -950,6 +952,17 @@ function onEvent(view: LiveView, event: CdpEvent): Effect.Effect<void> {
         return yield* publishPage(view, {
           ...last,
           loading: event.method === CDP_METHOD.STARTED_LOADING,
+        });
+      }
+
+      case DESKTOP_LIVE.WINDOWS_CHANGED: {
+        const windows = readDesktopWindows(event.params);
+
+        if (Result.isFailure(windows) || event.sessionId !== target?.sessionId) return;
+
+        return yield* send(view, {
+          type: BROWSER_LIVE_SERVER.DESKTOP,
+          empty: windows.success.empty,
         });
       }
 

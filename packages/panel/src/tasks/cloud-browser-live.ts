@@ -74,6 +74,7 @@ export interface CloudBrowserView {
   readonly driver: Omit<ServerOf<typeof BROWSER_LIVE_SERVER.DRIVER>, "type"> | undefined;
   readonly takeoverRefused: boolean;
   readonly stepRefused: boolean;
+  readonly desktopEmpty: boolean | undefined;
 }
 
 export const OPENING_VIEW: CloudBrowserView = {
@@ -84,6 +85,7 @@ export const OPENING_VIEW: CloudBrowserView = {
   driver: undefined,
   takeoverRefused: false,
   stepRefused: false,
+  desktopEmpty: undefined,
 };
 
 export interface CloudBrowserViewport {
@@ -237,6 +239,8 @@ export function cloudBrowserLive(input: {
             );
           case BROWSER_LIVE_SERVER.PICKED:
             return Effect.sync(() => onPicked(message.element ?? undefined));
+          case BROWSER_LIVE_SERVER.DESKTOP:
+            return set((view) => ({ ...view, desktopEmpty: message.empty }));
           case BROWSER_LIVE_SERVER.CLOSED:
             return Effect.void;
         }
@@ -301,7 +305,11 @@ export function cloudBrowserLive(input: {
           const ended = reason ?? (code === undefined ? undefined : REASON_BY_CODE.get(code));
 
           if (ended === BROWSER_LIVE_CLOSE_REASON.NOT_OPENED) {
-            yield* set((view) => ({ ...view, phase: CLOUD_BROWSER_PHASE.CONNECTING }));
+            yield* set((view) => ({
+              ...view,
+              phase: CLOUD_BROWSER_PHASE.CONNECTING,
+              desktopEmpty: undefined,
+            }));
 
             return yield* Effect.fail(new Dropped());
           }
@@ -315,6 +323,7 @@ export function cloudBrowserLive(input: {
               phase: CLOUD_BROWSER_PHASE.ENDED,
               ended,
               driver: undefined,
+              desktopEmpty: undefined,
             }));
 
             return SOCKET_ENDING.ENDED;
@@ -324,6 +333,7 @@ export function cloudBrowserLive(input: {
             ...view,
             phase: CLOUD_BROWSER_PHASE.RECONNECTING,
             driver: undefined,
+            desktopEmpty: undefined,
           }));
 
           if (!live) return yield* Effect.fail(new Dropped());

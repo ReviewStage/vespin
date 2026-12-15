@@ -49,7 +49,7 @@ import type { MemoryBlobStore } from "./blob-store-fake.js";
 const CHROME_ERROR = { NO_METHOD: -32601, INVALID_PARAMS: -32602 } as const;
 
 export type FakeCdpAnswer =
-  | { readonly result: unknown }
+  | { readonly result: unknown; readonly events?: readonly unknown[] }
   | { readonly error: { readonly code: number; readonly message: string } }
   | { readonly silent: true };
 
@@ -169,7 +169,15 @@ export function fakeCdpDialer(peer: FakeCdpPeer): CdpDialerService {
 
               if ("silent" in answer) return;
               const session = sessionId === undefined ? {} : { sessionId };
-              yield* Queue.offer(output, JSON.stringify({ id, ...answer, ...session }));
+
+              const { events = [], ...reply } =
+                "result" in answer ? answer : { ...answer, events: [] };
+
+              yield* Queue.offer(output, JSON.stringify({ id, ...reply, ...session }));
+              yield* Queue.offerAll(
+                output,
+                events.map((event) => JSON.stringify(event)),
+              );
             }),
         };
       }),

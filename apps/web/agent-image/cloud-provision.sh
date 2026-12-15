@@ -18,6 +18,7 @@ readonly REQUIRED_PACKAGES=(
   curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg
   poppler-utils libheif-examples
   xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
+  tint2 x11-xserver-utils xterm
 )
 readonly OPTIONAL_PACKAGES=(libheif-plugin-libde265)
 readonly GTK_PACKAGES=(libgtk-3-0t64 libgtk-3-0)

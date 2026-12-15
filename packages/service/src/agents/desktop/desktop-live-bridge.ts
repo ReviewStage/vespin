@@ -23,6 +23,7 @@ import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
+  DESKTOP_TASKBAR_CLASS,
   DESKTOP_UNREACHABLE,
   SANDBOX_DESKTOP,
   type SandboxDesktopService,
@@ -35,6 +36,8 @@ export const DESKTOP_LIVE = {
   WHEEL_NOTCH: 50,
   MAX_WHEEL_CLICKS: 20,
   LET_GO: "Input.letGo",
+  WINDOWS_CHANGED: "Desktop.windowsChanged",
+  WINDOWS_EVERY_MS: 1000,
   TYPE_CHUNK: 16,
 } as const;
 
@@ -167,9 +170,28 @@ const offer = (jpeg) => {
   if (waiting) next = data;
   else send(data);
 };
+let windowsTimer;
+let looking = false;
+let empty;
+const lookAtWindows = () => {
+  if (looking) return;
+  looking = true;
+  execFile("wmctrl", ["-lx"], { env, timeout: ${DESKTOP_LIVE.WINDOWS_EVERY_MS} }, (error, stdout) => {
+    looking = false;
+    if (error || windowsTimer === undefined) return;
+    const classes = String(stdout).split("\\n").flatMap((line) => line.trim().split(/\\s+/).slice(2, 3));
+    const now = classes.includes("${DESKTOP_TASKBAR_CLASS}") && classes.every((wmClass) => wmClass === "${DESKTOP_TASKBAR_CLASS}");
+    if (now === empty) return;
+    empty = now;
+    say({ method: "${DESKTOP_LIVE.WINDOWS_CHANGED}", sessionId: target, params: { empty } });
+  });
+};
 const start = () => {
   if (grab !== undefined) return;
   last = undefined;
+  empty = undefined;
+  windowsTimer = setInterval(lookAtWindows, ${DESKTOP_LIVE.WINDOWS_EVERY_MS});
+  lookAtWindows();
   const args = ["-nostdin", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "1", "-framerate", fps,
     "-video_size", width + "x" + height, "-i", display, "-f", "mjpeg", "-q:v", quality, "pipe:1"];
   const own = spawn("ffmpeg", args, { env, stdio: ["ignore", "pipe", "ignore"] });
@@ -190,6 +212,8 @@ const start = () => {
   own.on("exit", lost);
 };
 const stop = () => {
+  clearInterval(windowsTimer);
+  windowsTimer = undefined;
   grab?.kill("SIGTERM");
   grab = undefined;
   waiting = false;
