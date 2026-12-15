@@ -314,6 +314,19 @@ export function blocksWork(
   return blocker !== undefined && !isTaskSettled(blocker.status);
 }
 
+function managersAgentUnderManager(request: {
+  asManager?: boolean;
+  agent?: TaskAgentStart;
+  managerAgentId?: string | null;
+}): boolean {
+  return (
+    request.asManager !== true ||
+    (request.agent !== undefined &&
+      request.managerAgentId !== undefined &&
+      request.managerAgentId !== null)
+  );
+}
+
 function relationsThroughOneDoor(request: {
   relation?: TaskCreateRelation;
   relations?: readonly TaskCreateRelation[];
@@ -363,6 +376,7 @@ export const taskCreateRequestSchema = EffectSchema.Struct({
   priority: EffectSchema.optionalKey(taskPrioritySchema),
   assigneeId: EffectSchema.optionalKey(taskAssigneeIdSchema),
   managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
+  asManager: EffectSchema.optionalKey(EffectSchema.Boolean),
   parentTaskId: EffectSchema.optionalKey(wireUuidSchema),
   relation: EffectSchema.optionalKey(taskCreateRelationSchema),
   relations: EffectSchema.optionalKey(
@@ -373,6 +387,7 @@ export const taskCreateRequestSchema = EffectSchema.Struct({
   mode: EffectSchema.optionalKey(taskModeSchema),
 }).check(
   EffectSchema.makeFilter(agentStartsUnplanned),
+  EffectSchema.makeFilter(managersAgentUnderManager),
   EffectSchema.makeFilter(relationsThroughOneDoor),
   EffectSchema.makeFilter(relationNamedOnce),
   EffectSchema.makeFilter(relationsEachOnce),

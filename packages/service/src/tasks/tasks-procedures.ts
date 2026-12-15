@@ -1,5 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { agentTaskId, readAgentByKey } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  agentTaskId,
+  readAgentByKey,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
 import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
@@ -27,7 +32,12 @@ import {
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace, isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
-import { AGENT_ARCHIVER, AGENT_MACHINE, LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
+import {
+  AGENT_ARCHIVER,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  LOCAL_AGENT_REFUSAL,
+} from "@repo/features/agent-wire";
 import { TASK_START_STATUS } from "@repo/features/contract";
 import { DESCRIPTION_EDIT_REFUSAL } from "@repo/features/description-edit";
 import {
@@ -129,6 +139,29 @@ const startedBefore = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Option.some({ task: task.value, agent: yield* summaryOf(userId, made.value) });
 });
 
+const managerOfStart = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  managerAgentId: string | null | undefined,
+  organizationId: string,
+): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
+  if (managerAgentId === undefined || managerAgentId === null) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  const manager = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, managerAgentId));
+
+  if (
+    Option.isNone(manager) ||
+    manager.value.kind !== AGENT_KIND.MANAGER ||
+    manager.value.organizationId !== organizationId ||
+    manager.value.archivedAt !== null
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  return manager.value;
+});
+
 const agentMadeOn = (userId: string, taskId: string, idempotencyKey: string) =>
   Effect.gen(function* () {
     const made = yield* readAgentByKey(userId, idempotencyKey);
@@ -152,6 +185,7 @@ const startedAgentOn = (
   stored: StoredTask,
   agent: TaskAgentStart,
   reached: StartReach | undefined,
+  manager: Agent | undefined,
 ) => {
   const { task } = stored;
 
@@ -163,6 +197,8 @@ const startedAgentOn = (
     undefined,
     reached,
     stored,
+    undefined,
+    manager,
   ).pipe(
     Effect.flatMap((started) =>
       Effect.map(
@@ -330,6 +366,12 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
           : yield* startedBefore(userId, agent.idempotencyKey, organizationId);
 
       if (Option.isSome(before)) return { status: TASK_START_STATUS.RETRIED, body: before.value };
+
+      const manager =
+        input.asManager === true
+          ? yield* managerOfStart(userId, input.managerAgentId, organizationId)
+          : undefined;
+
       const planning = agent === undefined ? input.planning : false;
 
       const {
@@ -371,6 +413,7 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
               reached.repository === null
                 ? undefined
                 : { repository: reached.repository, access: reached.githubAccess },
+              manager,
             );
 
       const committed = answer.txid ?? txid;

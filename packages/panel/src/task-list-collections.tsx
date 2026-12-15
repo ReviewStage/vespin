@@ -797,3 +797,45 @@ export function useTaskListCollections(): TaskListCollections {
 
   return collections;
 }
+
+export function useManagerRepository(
+  managerId: string,
+  workspaceId: string,
+  own: string | null,
+): string | null {
+  const collections = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ task: collections.tasks })
+      .where(({ task }) => eq(task.workspaceId, workspaceId))
+      .where(({ task }) => eq(task.manager?.agentId, managerId))
+      .select(({ task }) => ({ ...task, agents: undefined })),
+  );
+
+  return useMemo(() => mostUsedRepository(data, own), [data, own]);
+}
+
+export function mostUsedRepository(
+  tasks: readonly { readonly repository: string | null | undefined }[],
+  own: string | null,
+): string | null {
+  const counts = new Map<string, number>();
+
+  for (const { repository } of tasks) {
+    if (repository === null || repository === undefined) continue;
+    counts.set(repository, (counts.get(repository) ?? 0) + 1);
+  }
+
+  let most: string | null = own;
+  let mostCount = own === null ? 0 : (counts.get(own) ?? 0);
+
+  for (const [repository, count] of counts) {
+    if (count > mostCount) {
+      most = repository;
+      mostCount = count;
+    }
+  }
+
+  return most;
+}

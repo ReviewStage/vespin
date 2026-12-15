@@ -25,6 +25,7 @@ import {
   AGENT_MACHINE,
   AGENT_PAYER,
   LOCAL_AGENT_REFUSAL,
+  MESSAGE_SENDER,
 } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
@@ -74,7 +75,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { startManager } from "./manager-start.js";
-import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
+import { acceptedAgentChoice, type StartAsk, startAgent, startRequestedAgent } from "./start.js";
 
 const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
 
@@ -1035,6 +1036,61 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           [started.agent.model, started.agent.deviceId],
           [AGENT_DEFAULT_CHOICE.model, studio],
         );
+      }),
+  );
+
+  it.effect(
+    "an agent a member starts from a Manager's row is that Manager's own, its first line the member's words and a note to report to the Manager, and the Manager is not woken by the start",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        const made = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Marketing",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+        }).pipe(Effect.provide(services));
+
+        const manager = Option.getOrThrow(yield* readAgent(owner, made.agent.id));
+
+        const task = yield* createTask(owner, {
+          organizationId: workspaceId,
+          repository: RELAY_REPOSITORY,
+          managerAgentId: manager.id,
+        });
+
+        const before = opened.length;
+
+        const started = yield* startRequestedAgent(
+          agentSessions,
+          owner,
+          { taskId: task.id },
+          { idempotencyKey: randomUUID(), prompt: TASK },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          manager,
+        ).pipe(Effect.provide(services));
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
+        const handed = opened.slice(before);
+        const db = yield* Database;
+
+        const lines = yield* db
+          .select({ sender: messages.sender, senderUserId: messages.senderUserId })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId));
+
+        expect(agent.startedByAgentId).toBe(manager.id);
+        expect(handed.map((message) => message.conversationId)).toEqual([agent.conversationId]);
+        expect(JSON.stringify(handed[0]?.message)).toContain(TASK);
+        expect(JSON.stringify(handed[0]?.message)).toContain(`its agentId ${manager.id}`);
+        expect(lines[0]).toEqual({ sender: MESSAGE_SENDER.MEMBER, senderUserId: owner });
       }),
   );
 });
