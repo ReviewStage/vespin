@@ -357,6 +357,7 @@ fi
 if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && [ "${GIT_CONFIG_COUNT:-0}" -gt 0 ] 2>/dev/null; then
   shopt -s nocasematch
   kept=0
+  dropped=""
   for ((at = 0; at < GIT_CONFIG_COUNT; at++)); do
     key_name="GIT_CONFIG_KEY_$at"
     value_name="GIT_CONFIG_VALUE_$at"
@@ -364,12 +365,21 @@ if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && [ "${GIT_CONFIG_COUNT:-0}" -gt 0 ]
     value="${!value_name-}"
     unset "$key_name" "$value_name"
     if [[ "$key" == url.*.insteadof ]] && [[ "$value" == https://github.com || "$value" == https://github.com/ ]]; then
+      dropped=1
       continue
     fi
     export "GIT_CONFIG_KEY_$kept=$key" "GIT_CONFIG_VALUE_$kept=$value"
     kept=$((kept + 1))
   done
   shopt -u nocasematch
+  if [ -n "${dropped:-}" ] && [ -n "${repo_path:-}" ]; then
+    for scope in "https://github.com/${repo_path}" "https://github.com/${repo_path%.git}"; do
+      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept="
+      kept=$((kept + 1))
+      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept=!gh auth git-credential"
+      kept=$((kept + 1))
+    done
+  fi
   export GIT_CONFIG_COUNT="$kept"
 fi
 exec /usr/bin/gh "$@"

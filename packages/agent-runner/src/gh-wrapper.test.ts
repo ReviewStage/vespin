@@ -219,8 +219,11 @@ describe("lazy gh wrapper", () => {
       join(harness.fakeBin, "gh"),
       [
         "#!/usr/bin/env bash",
+        'if [ "$1 $2" = "auth git-credential" ]; then printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"; exit 0; fi',
         'printf "GH_TOKEN=%s\\n" "${GH_TOKEN:-}"',
         'printf "REMOTE=%s\\n" "$(git remote get-url origin)"',
+        'printf "OWN_%s\\n" "$(printf "url=https://github.com/Acme/Relay.git\\n" | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep ^password=)"',
+        'printf "OTHER_%s\\n" "$(printf "url=https://github.com/Other/Repo.git\\n" | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep ^password=)"',
         'printf "HEADER=%s\\n" "$(git config --get http.https://app.test/api/sandbox/git-proxy/.extraHeader)"',
         "",
       ].join("\n"),
@@ -256,6 +259,8 @@ describe("lazy gh wrapper", () => {
       [
         `GH_TOKEN=${MINTED_GH_TOKEN}`,
         "REMOTE=https://github.com/Acme/Relay.git",
+        `OWN_password=${MINTED_GH_TOKEN}`,
+        "OTHER_",
         "HEADER=Authorization: Bearer proxy",
         "",
       ].join("\n"),
@@ -459,6 +464,13 @@ describe("ensureGhWrapperPath", () => {
       script: LAZY_GH_WRAPPER_SCRIPT.replace(
         "git config --get remote.origin.url",
         "git remote get-url origin",
+      ),
+    },
+    {
+      case: "leaves git under gh without a credential for the checkout",
+      script: LAZY_GH_WRAPPER_SCRIPT.replace(
+        'for scope in "https://github.com/${repo_path}" "https://github.com/${repo_path%.git}"',
+        'for scope in "https://github.com"',
       ),
     },
     {
