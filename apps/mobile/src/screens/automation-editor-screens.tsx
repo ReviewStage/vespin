@@ -42,6 +42,7 @@ import {
   GITHUB_SWITCH_WORDS,
   HOURLY_MINUTES,
   hourlyLabel,
+  LINEAR_EVENTS,
   NEW_SECRET_REFUSAL_WORDS,
   nextRunWords,
   PULL_REQUEST_EVENTS,
@@ -1035,16 +1036,18 @@ function EditorForm({
 
   const choice = draftTriggerChoice(draft);
 
-  const triggers = AUTOMATION_TRIGGERS.filter(
-    (trigger) =>
-      trigger.value !== TRIGGER_CHOICE.SENTRY ||
-      sentry?.configured !== false ||
-      (saved !== undefined && trigger.value === draftTriggerChoice(saved)),
-  );
+  const triggers = AUTOMATION_TRIGGERS.filter((trigger) => {
+    const kept = saved !== undefined && trigger.value === draftTriggerChoice(saved);
+
+    if (trigger.value === TRIGGER_CHOICE.LINEAR) return kept;
+
+    return trigger.value !== TRIGGER_CHOICE.SENTRY || sentry?.configured !== false || kept;
+  });
 
   const integration = draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION;
   const slack = choice === TRIGGER_CHOICE.SLACK;
-  const events = slack ? SLACK_EVENTS : SENTRY_EVENTS;
+  const linear = choice === TRIGGER_CHOICE.LINEAR;
+  const events = slack ? SLACK_EVENTS : linear ? LINEAR_EVENTS : SENTRY_EVENTS;
 
   const webhook = draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK;
   const github = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
@@ -1209,7 +1212,7 @@ function EditorForm({
               problems={shown}
               onDraft={edit}
             />
-          ) : integration ? (
+          ) : integration && !linear ? (
             <SentrySections
               draft={draft}
               sentry={sentry}

@@ -37,6 +37,7 @@ import {
 } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
@@ -943,14 +944,26 @@ function useWorkspaceSlackBot(workspaceId: string): boolean | undefined {
   return slack === undefined ? undefined : slack.team !== undefined;
 }
 
+function useWorkspaceLinear(workspaceId: string): WorkspaceLinear | undefined {
+  return useQuery(workspaceIntegrationsQuery(workspaceId)).data?.linear;
+}
+
 function WorkspaceEditor({
   workspaceId,
   editor,
 }: {
   workspaceId: string;
-  editor: (sentry: SentryOffer, slackBot: boolean | undefined) => React.JSX.Element;
+  editor: (
+    sentry: SentryOffer,
+    slackBot: boolean | undefined,
+    linear: WorkspaceLinear | undefined,
+  ) => React.JSX.Element;
 }): React.JSX.Element {
-  return editor(useWorkspaceSentry(workspaceId), useWorkspaceSlackBot(workspaceId));
+  return editor(
+    useWorkspaceSentry(workspaceId),
+    useWorkspaceSlackBot(workspaceId),
+    useWorkspaceLinear(workspaceId),
+  );
 }
 
 function AutomationsPages({
@@ -1042,7 +1055,11 @@ function AutomationsPages({
   if (asked !== newTarget) setNewTarget(asked);
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
 
-  const editor = (sentry: SentryOffer, slackBot: boolean | undefined) => (
+  const editor = (
+    sentry: SentryOffer,
+    slackBot: boolean | undefined,
+    linear: WorkspaceLinear | undefined,
+  ) => (
     <Fragment key={target}>
       <AutomationEditor
         key={editing}
@@ -1062,6 +1079,7 @@ function AutomationsPages({
         onRuns={tasks.onAutomationRuns}
         sentry={sentry}
         slackBot={slackBot}
+        linear={linear}
         onDeleted={(automationId) =>
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
@@ -1076,7 +1094,7 @@ function AutomationsPages({
   return (
     <Fragment key={workspace?.id}>
       {workspace === undefined ? (
-        editor(SENTRY_UNREAD, undefined)
+        editor(SENTRY_UNREAD, undefined, undefined)
       ) : (
         <WorkspaceEditor workspaceId={workspace.id} editor={editor} />
       )}

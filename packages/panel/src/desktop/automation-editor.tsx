@@ -43,6 +43,8 @@ import {
   GITHUB_SWITCH_WORDS,
   HOURLY_MINUTES,
   hourlyLabel,
+  LINEAR_EVENTS,
+  LINEAR_WORDS,
   NEW_SECRET_REFUSAL_WORDS,
   PULL_REQUEST_EVENTS,
   PULL_REQUEST_MOMENTS,
@@ -85,6 +87,7 @@ import {
 } from "@repo/features/automation-words";
 import { clockOfWords, readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
+import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
@@ -102,6 +105,7 @@ import {
   MCP_SERVER_LABEL,
   readFailedWords,
 } from "@repo/features/words";
+import { linearReachable } from "@repo/features/workspace-integrations-live";
 import { isChiefOfStaff, isManager, managersFirst } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -255,6 +259,21 @@ function sentryWithheld(
     sentry.read?.configured === false &&
     draftTriggerChoice(draft) === TRIGGER_CHOICE.SENTRY &&
     !(saved?.kind === AUTOMATION_TRIGGER.INTEGRATION && saved.provider === TRIGGER_PROVIDER.SENTRY)
+  );
+}
+
+function linearWithheld(
+  linear: WorkspaceLinear | undefined,
+  automation: AutomationSummary | undefined,
+  draft: AutomationDraft,
+): boolean {
+  const saved = automation?.trigger;
+
+  return (
+    linear !== undefined &&
+    !linearReachable(linear) &&
+    draftTriggerChoice(draft) === TRIGGER_CHOICE.LINEAR &&
+    !(saved?.kind === AUTOMATION_TRIGGER.INTEGRATION && saved.provider === TRIGGER_PROVIDER.LINEAR)
   );
 }
 
@@ -1440,6 +1459,155 @@ function SlackRows({
   );
 }
 
+const linearEventOf = optionValue(LINEAR_EVENTS);
+
+const LINEAR_UNREAD = readFailedWords("the workspace's Linear");
+
+function LinearRows({
+  draft,
+  linear,
+  workspaceId,
+  canConnect,
+  withheld,
+  unread,
+  problems,
+  onDraft,
+}: {
+  draft: AutomationDraft;
+  linear: WorkspaceLinear | undefined;
+  workspaceId: string | undefined;
+  canConnect: boolean;
+  withheld: boolean;
+  unread: (() => void) | undefined;
+  problems: DraftProblems;
+  onDraft: (patch: Partial<AutomationDraft>) => void;
+}): React.JSX.Element {
+  const install = useMutation(actMutation(ACT_KIND.WORKSPACE_LINEAR_INSTALL));
+  const refusal = install.error?.message;
+  const opening = useRef(false);
+
+  if (withheld) {
+    return (
+      <SettingsRow
+        label={<ReplayUnmask>Linear isn't available</ReplayUnmask>}
+        description={<ReplayUnmask>{LINEAR_WORDS.WITHHELD}</ReplayUnmask>}
+      >
+        {() => null}
+      </SettingsRow>
+    );
+  }
+
+  const connect = () => {
+    if (opening.current || workspaceId === undefined) return;
+    opening.current = true;
+    install.mutate(
+      { workspaceId },
+      {
+        onSettled: () => {
+          opening.current = false;
+        },
+      },
+    );
+  };
+
+  const trigger = draft.integrationTrigger;
+  const filters = integrationFiltersOf(trigger);
+  const shown = triggerEventFilters(trigger.provider, trigger.event);
+
+  const filter = (next: IntegrationTriggerFilters) => onDraft(withIntegrationFilters(draft, next));
+
+  return (
+    <>
+      {unread === undefined ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>Linear</ReplayUnmask>}
+          below={() => (
+            <ReplayUnmask>
+              <ErrorState
+                onRetry={unread}
+                failure={unreadShown(FAILURE_SURFACE.WORKSPACE_LINEAR_READ)}
+              >
+                {LINEAR_UNREAD}
+              </ErrorState>
+            </ReplayUnmask>
+          )}
+        />
+      )}
+      {linear === undefined || linear.organizations.length > 0 ? null : (
+        <SettingsRow
+          label={<ReplayUnmask>{LINEAR_WORDS.NOT_CONNECTED}</ReplayUnmask>}
+          description={<ReplayUnmask>{LINEAR_WORDS.NOT_CONNECTED_DETAIL}</ReplayUnmask>}
+          error={
+            refusal === undefined
+              ? undefined
+              : {
+                  words: refusal,
+                  failure: failureShown({
+                    surface: FAILURE_SURFACE.WORKSPACE_LINEAR,
+                    cause: FAILURE_CONDITION.REFUSED,
+                    refused: true,
+                  }),
+                }
+          }
+        >
+          {() =>
+            canConnect && linear.configured ? (
+              <ReplayUnmask>
+                <Button
+                  variant={BUTTON_VARIANT.PRIMARY}
+                  busy={install.isPending}
+                  busyLabel="Opening Linear"
+                  disabled={workspaceId === undefined}
+                  onClick={connect}
+                >
+                  {LINEAR_WORDS.CONNECT}
+                </Button>
+              </ReplayUnmask>
+            ) : null
+          }
+        </SettingsRow>
+      )}
+      <SelectRow
+        width={CHIP_WIDTH.MIN_FIELD}
+        label="Event"
+        labelReplayUnmasked
+        detail={LINEAR_EVENTS.find((each) => each.value === trigger.event)?.detail}
+        value={trigger.event}
+        options={LINEAR_EVENTS}
+        parse={linearEventOf}
+        onChange={(event) => onDraft(withIntegrationEvent(draft, event))}
+      />
+      {shown.includes(INTEGRATION_TRIGGER_FILTER.TEAM) ? (
+        <FilterRow
+          label={LINEAR_WORDS.TEAMS}
+          detail={LINEAR_WORDS.TEAMS_DETAIL}
+          values={filters.team ?? []}
+          problem={filterAdmitted(filters.team) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+          onValues={(team) => filter({ team })}
+        />
+      ) : null}
+      {shown.includes(INTEGRATION_TRIGGER_FILTER.LABEL) ? (
+        <FilterRow
+          label={LINEAR_WORDS.LABELS}
+          detail={LINEAR_WORDS.LABELS_DETAIL}
+          values={filters.label ?? []}
+          problem={filterAdmitted(filters.label) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+          onValues={(label) => filter({ label })}
+        />
+      ) : null}
+      {shown.includes(INTEGRATION_TRIGGER_FILTER.STATUS) ? (
+        <FilterRow
+          label={LINEAR_WORDS.STATUSES}
+          detail={LINEAR_WORDS.STATUSES_DETAIL}
+          values={filters.status ?? []}
+          problem={filterAdmitted(filters.status) ? undefined : problems[DRAFT_FIELD.FILTERS]}
+          onValues={(status) => filter({ status })}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function ShownSecretRow({
   secret,
   onDone,
@@ -2185,6 +2353,7 @@ function EditorForm({
   savedAgentId,
   sentry,
   slackBot,
+  linear,
   followRunnerDefault,
   onTarget,
   onPickAgent,
@@ -2207,6 +2376,7 @@ function EditorForm({
   savedAgentId: string | null;
   sentry: SentryOffer;
   slackBot: boolean | undefined;
+  linear: WorkspaceLinear | undefined;
   followRunnerDefault: boolean;
   onTarget: (target: AutomationTargetKind) => void;
   onPickAgent: (agentId: string | null) => void;
@@ -2245,7 +2415,7 @@ function EditorForm({
     icon: <FiringGlyph mark={triggerChoiceMark(trigger.value)} />,
   }));
 
-  const triggers =
+  const sentryOffered =
     sentry.read?.configured === false &&
     choice !== TRIGGER_CHOICE.SENTRY &&
     !(
@@ -2258,6 +2428,21 @@ function EditorForm({
             : trigger,
         )
       : typeChoices;
+
+  const triggers =
+    linear !== undefined &&
+    !linearReachable(linear) &&
+    choice !== TRIGGER_CHOICE.LINEAR &&
+    !(
+      automation?.trigger.kind === AUTOMATION_TRIGGER.INTEGRATION &&
+      automation.trigger.provider === TRIGGER_PROVIDER.LINEAR
+    )
+      ? sentryOffered.map((trigger) =>
+          trigger.value === TRIGGER_CHOICE.LINEAR
+            ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
+            : trigger,
+        )
+      : sentryOffered;
 
   const workspaceName = workspace?.name ?? "Workspace";
   const mine = automation === undefined || automation.mine === true;
@@ -2324,6 +2509,17 @@ function EditorForm({
                 slackBot={slackBot}
                 workspaceId={workspace?.id}
                 canConnect={workspace !== undefined && managesWorkspace(workspace)}
+                unread={sentry.failed ? sentry.onRetry : undefined}
+                problems={problems}
+                onDraft={onDraft}
+              />
+            ) : kind === TRIGGER_CHOICE.LINEAR ? (
+              <LinearRows
+                draft={draft}
+                linear={linear}
+                workspaceId={workspace?.id}
+                canConnect={workspace !== undefined && managesWorkspace(workspace)}
+                withheld={linearWithheld(linear, automation, draft)}
                 unread={sentry.failed ? sentry.onRetry : undefined}
                 problems={problems}
                 onDraft={onDraft}
@@ -2617,6 +2813,7 @@ export function AutomationEditor({
   onRuns,
   sentry,
   slackBot,
+  linear,
 }: {
   automation: AutomationSummary | undefined;
   preset?: AutomationPresetName | undefined;
@@ -2636,6 +2833,7 @@ export function AutomationEditor({
   onRuns: (shown: boolean) => void;
   sentry: SentryOffer;
   slackBot: boolean | undefined;
+  linear: WorkspaceLinear | undefined;
 }): React.JSX.Element {
   const runs = useAutomationRuns(automation?.id, workspace?.id);
   const toast = useToast();
@@ -2742,6 +2940,12 @@ export function AutomationEditor({
 
     if (sentryWithheld(sentry, automation, draft)) {
       saving.refuse(SENTRY_WITHHELD);
+
+      return;
+    }
+
+    if (linearWithheld(linear, automation, draft)) {
+      saving.refuse(LINEAR_WORDS.WITHHELD);
 
       return;
     }
@@ -2936,6 +3140,7 @@ export function AutomationEditor({
             savedAgentId={savedAgentId}
             sentry={sentry}
             slackBot={slackBot}
+            linear={linear}
             followRunnerDefault={followRunnerDefault}
             onTarget={chooseTarget}
             onPickAgent={pickAgent}
