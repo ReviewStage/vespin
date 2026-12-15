@@ -621,6 +621,22 @@ vespin setup edit --repo acme/app -F /dev/null
 
 List each repository's run actions, the commands a member runs in its cloud agents' sandboxes from the Run menu, and add, edit, or remove one
 
+```sh
+vespin setup actions [flags]
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `--repo string` | The repository, as owner/name, in any casing |
+
+```sh
+# Every repository's run actions
+vespin setup actions
+
+# One repository's action ids
+vespin setup actions --repo acme/app -q
+```
+
 ## vespin setup actions add
 
 Add a run action to a repository's list, last unless --position says

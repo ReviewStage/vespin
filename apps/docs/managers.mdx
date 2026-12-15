@@ -7,15 +7,14 @@ A Manager is an agent that owns an area of work, such as releases or the backend
 
 ## Create a Manager
 
-Click **New Manager** beside **Managers** in the sidebar. Start from a template, such as **Backend Engineer** or **QA / Test Engineer**, or click **Create your own**. Then give it:
+Click **New Manager** beside **Managers** in the sidebar. Start from a template, such as **Backend Engineer** or **QA / Test Engineer**, or **Start from scratch**. Then give it:
 
 - **Name**: how it's shown in Vespin and in Slack.
 - **Face**: a character and a color, with an emoji or an icon in the character's place. If you don't choose one, it gets one no other Manager in the workspace wears.
-- **Machine**: **Cloud**, or one of your [machines](/machines).
-- **Model**
-- **Instructions**: what it owns, how it works, and who to ask. It follows them on every turn.
+- **Machine**, under **Advanced**: **Cloud**, or one of your [machines](/machines).
+- **Model**, under **Advanced**
 
-You can change each of these later in the Manager's **Settings**. A Manager can also create another Manager when a member asks it to, in the cloud and owned by that member.
+You can change each of these later in the Manager's **Settings**, beside its **Instructions**: what it owns, how it works, and who to ask. It follows them on every turn. A Manager can also create another Manager when a member asks it to, in the cloud and owned by that member.
 
 ## Chief of Staff
 
@@ -39,7 +38,7 @@ To change your answer to its ask, choose **Edit** on your answer in its chat. Th
 
 ## Automations
 
-An automation set to **Same agent** with a Manager as its agent sends each run's prompt to that Manager as a message. Under **Automations** in the Manager's settings, **Sent to this Manager** lists them, and **Add automation** makes a new one. If the Manager is archived, a run starts a new agent instead. See [Automations](/automations).
+An automation whose **Runner** is a Manager sends each run's prompt to that Manager as a message. Under **Automations** in the Manager's settings, **Sent to this Manager** lists them, and **Add automation** makes a new one. If the Manager is archived, a run starts a new agent instead. See [Automations](/automations).
 
 A Manager acts only when a message, an automation, or a wakeup starts its turn. When it takes on something to watch, such as a pull request or a routine check, it makes the automation that wakes it.
 

@@ -170,6 +170,22 @@ vespin agent send <id> --queue -F next.md
 
 List the messages queued behind an agent's turn, and resume, hold, release, edit, delete, reorder, or steer them
 
+```sh
+vespin agent queue [flags] <agent>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `agent string` | The agent's id |
+
+```sh
+# Each message's id, state, and words
+vespin agent queue <id>
+
+# The message ids alone, in order
+vespin agent queue <id> -q
+```
+
 ## vespin agent queue resume
 
 Resume an agent's paused queue, which a Stop, a failed turn, or a refused hand-off pauses
@@ -198,7 +214,7 @@ vespin agent queue hold [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 
 ```sh
 # Stop the queue at it
@@ -216,7 +232,7 @@ vespin agent queue release [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 
 ```sh
 # Let it go
@@ -234,7 +250,7 @@ vespin agent queue edit [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 | `--file, -F string` | The new words, from a file or - for stdin |
 
 ```sh
@@ -253,7 +269,7 @@ vespin agent queue delete [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 
 ```sh
 # Drop the message
@@ -289,7 +305,7 @@ vespin agent queue steer [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 | `--file, -F string` | The new words, from a file or - for stdin |
 
 ```sh
@@ -573,6 +589,22 @@ vespin agent share <id> --stop
 
 List the tabs open in an agent's cloud browser, and open, take over, or hand one back
 
+```sh
+vespin agent tabs [flags] <agent>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `agent string` | The agent's id |
+
+```sh
+# Each tab's id, driver, title, and address
+vespin agent tabs <id>
+
+# The tab ids alone
+vespin agent tabs <id> -q
+```
+
 ## vespin agent tabs open
 
 Open a tab in an agent's cloud browser, taken over for you until you hand it back
@@ -602,7 +634,7 @@ vespin agent tabs take [flags] <agent> <tab>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `tab string` | The tab's id, as `vespin agent tabs &lt;id&gt;` lists it |
+| `tab string` | The tab's id, as `vespin agent tabs <id>` lists it |
 
 ```sh
 # Take the tab over
@@ -620,7 +652,7 @@ vespin agent tabs hand-back [flags] <agent> <tab>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `tab string` | The tab's id, as `vespin agent tabs &lt;id&gt;` lists it |
+| `tab string` | The tab's id, as `vespin agent tabs <id>` lists it |
 
 ```sh
 # Give the tab back
