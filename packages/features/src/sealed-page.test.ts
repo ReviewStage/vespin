@@ -82,4 +82,21 @@ describe("sealedPageDocument", () => {
       ":where(*:hover,*:focus-within){scrollbar-color:var(--app-scrollbar) transparent}",
     );
   });
+
+  it("wraps long words in body containers and contains overflowing grids and wide boxes without clipping", () => {
+    const sealed = sealedPageDocument(
+      "<!doctype html><div class='cards'><div class='card' style='grid-column:span 2'>Wide</div></div>",
+      THEME,
+    );
+
+    expect(PAGE_DEFAULT_STYLES).toContain("overflow-wrap:break-word");
+    expect(PAGE_THEME_SCRIPT).toContain("data-vespin-fit-grid");
+    expect(PAGE_THEME_SCRIPT).toContain("grid-column:auto!important;min-width:0");
+    expect(PAGE_THEME_SCRIPT).toContain("data-vespin-scroll-x");
+    expect(PAGE_THEME_SCRIPT).toContain(
+      "overflow-x:auto!important;overscroll-behavior-x:contain!important;max-width:100%!important",
+    );
+    expect(PAGE_THEME_SCRIPT).toContain('table[" + SCROLL_X + "]{display:block!important}');
+    expect(sealed).toContain("data-vespin-fit-grid");
+  });
 });

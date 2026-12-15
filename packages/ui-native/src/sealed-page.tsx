@@ -331,6 +331,7 @@ function SealedPageAt({
         allowFileAccess={false}
         allowsInlineMediaPlayback
         setSupportMultipleWindows={false}
+        directionalLockEnabled
         decelerationRate="normal"
         contentInsetAdjustmentBehavior="automatic"
         style={[styles.page, { backgroundColor: colors.GROUND }]}
