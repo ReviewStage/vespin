@@ -129,47 +129,88 @@ function keptBytesOf(
   });
 }
 
-function keptFileOf(
-  poster: { readonly userId: string; readonly organizationId: string },
-  source: KeptSource,
-): Effect.Effect<Option.Option<KeptFile>, StoreFailure, DatabaseServices> {
-  if ("shown" in source) return readShownAgentPicture(poster, source.shown);
+type Reader = { readonly userId: string; readonly organizationId: string };
 
-  return readWorkspaceDescriptionAttachment(poster, source.description);
+interface NamedFile {
+  readonly id: string;
+  readonly file: KeptFile;
+  readonly readPair: KeptReader | undefined;
 }
 
-export function readKeptPicture(
-  poster: { readonly userId: string; readonly organizationId: string },
+function keptFileOf(
+  poster: Reader,
+  source: KeptSource,
+): Effect.Effect<Option.Option<NamedFile>, StoreFailure, DatabaseServices> {
+  if ("description" in source) {
+    return Effect.map(
+      readWorkspaceDescriptionAttachment(poster, source.description),
+      Option.map((file) => ({ id: source.description.attachmentId, file, readPair: undefined })),
+    );
+  }
+
+  const readPair: KeptReader = (beforeId) => readShownAgentPicture(poster, beforeId);
+
+  return Effect.map(
+    readShownAgentPicture(poster, source.shown),
+    Option.map((file) => ({ id: source.shown, file, readPair })),
+  );
+}
+
+function ownFileOf(
+  poster: { readonly conversationId: string | undefined },
+  source: KeptSource,
+): Effect.Effect<Option.Option<NamedFile>, StoreFailure, DatabaseServices> {
+  const { conversationId } = poster;
+
+  if (conversationId === undefined || !("shown" in source)) return Effect.succeed(Option.none());
+  const readPair: KeptReader = (beforeId) => readOwnConversationPicture(conversationId, beforeId);
+
+  return Effect.map(
+    readPair(source.shown),
+    Option.map((file) => ({ id: source.shown, file, readPair })),
+  );
+}
+
+export function readNamedFile(
+  poster: Reader & { readonly conversationId: string | undefined },
+  destination: string,
+): Effect.Effect<Option.Option<NamedFile> | undefined, StoreFailure, DatabaseServices> {
+  const source = keptSourceOf(destination);
+
+  if (source === undefined) return Effect.succeed(undefined);
+
+  return Effect.flatMap(ownFileOf(poster, source), (own) =>
+    Option.isSome(own) ? Effect.succeed(own) : keptFileOf(poster, source),
+  );
+}
+
+export function readNamedPicture(
+  poster: Reader & { readonly conversationId: string | undefined },
   destination: string,
 ): Effect.Effect<
   Result.Result<InboxBodyPicture, string> | undefined,
   StoreFailure | BlobStoreFailure,
   DatabaseServices
 > {
-  const source = keptSourceOf(destination);
-
-  if (source === undefined) return Effect.succeed(undefined);
-  const id = "shown" in source ? source.shown : source.description.attachmentId;
   const unreached = Result.fail(`${KEPT_PICTURE_REFUSAL.UNREACHED} ${destination}`);
 
   return Effect.gen(function* () {
-    const found = yield* keptFileOf(poster, source);
+    const named = yield* readNamedFile(poster, destination);
 
-    if (Option.isNone(found)) return unreached;
-    const { contentType } = found.value;
+    if (named === undefined) return undefined;
+
+    if (Option.isNone(named)) return unreached;
+    const { id, file, readPair } = named.value;
+    const { contentType } = file;
 
     if (contentType === INBOX_FILE_TYPE.PDF) {
       return Result.fail(`${KEPT_PICTURE_REFUSAL.PDF} ${destination}`);
     }
 
-    const read = yield* keptBytesOf(found.value);
+    const read = yield* keptBytesOf(file);
 
     if (Option.isNone(read)) return unreached;
-
-    const pair =
-      "shown" in source
-        ? yield* keptPairOf(found.value, (beforeId) => readShownAgentPicture(poster, beforeId))
-        : undefined;
+    const pair = readPair === undefined ? undefined : yield* keptPairOf(file, readPair);
 
     return Result.succeed({
       path: destination,
@@ -177,55 +218,8 @@ export function readKeptPicture(
       contentType,
       bytes: read.value.bytes,
       mp4Bytes: read.value.mp4Bytes,
-      ...marksOf(found.value),
+      ...marksOf(file),
       ...pair,
     });
   });
-}
-
-function readOwnPicture(
-  poster: { readonly conversationId: string },
-  destination: string,
-): Effect.Effect<InboxBodyPicture | undefined, StoreFailure | BlobStoreFailure, DatabaseServices> {
-  if (!isLowercaseUuid(destination)) return Effect.succeed(undefined);
-
-  return Effect.gen(function* () {
-    const found = yield* readOwnConversationPicture(poster.conversationId, destination);
-
-    if (Option.isNone(found)) return undefined;
-    const read = yield* keptBytesOf(found.value);
-
-    if (Option.isNone(read)) return undefined;
-
-    const pair = yield* keptPairOf(found.value, (beforeId) =>
-      readOwnConversationPicture(poster.conversationId, beforeId),
-    );
-
-    return {
-      path: destination,
-      name: destination,
-      contentType: found.value.contentType,
-      bytes: read.value.bytes,
-      mp4Bytes: read.value.mp4Bytes,
-      ...marksOf(found.value),
-      ...pair,
-    };
-  });
-}
-
-export function readNamedPicture(
-  poster: {
-    readonly userId: string;
-    readonly organizationId: string;
-    readonly conversationId: string;
-  },
-  destination: string,
-): Effect.Effect<
-  Result.Result<InboxBodyPicture, string> | undefined,
-  StoreFailure | BlobStoreFailure,
-  DatabaseServices
-> {
-  return Effect.flatMap(readOwnPicture(poster, destination), (own) =>
-    own === undefined ? readKeptPicture(poster, destination) : Effect.succeed(Result.succeed(own)),
-  );
 }

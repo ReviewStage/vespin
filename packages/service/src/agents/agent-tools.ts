@@ -2359,6 +2359,7 @@ function startFromRefusalWords(refusal: HostedRefusal, from: AgentStartFrom | un
 function forwarderOf(caller: AgentCaller): ImageForwarder {
   return {
     userId: callerUserId(caller),
+    organizationId: callerWorkspaceId(caller),
     conversationId: callerAgent(caller)?.conversationId,
   };
 }

@@ -1,13 +1,17 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, type AgentAttachment } from "@repo/features/agent-wire";
-import { isPlayedType, MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import {
+  conversationMediaTypeSchema,
+  isPlayedType,
+  MEDIA_EXTENSION,
+} from "@repo/features/conversation-picture-wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { wireUuidSchema } from "../../core.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { readNamedFile } from "./inbox-kept-picture.js";
 
 const FORWARDED_IMAGE_REFUSAL = {
   UNREACHED: "unreached",
@@ -28,8 +32,11 @@ export type ForwardedImageRefusal =
 
 export interface ImageForwarder {
   readonly userId: string;
+  readonly organizationId: string;
   readonly conversationId: string | undefined;
 }
+
+const isConversationMediaType = Schema.is(conversationMediaTypeSchema);
 
 function megabytes(bytes: number): string {
   return `${Math.ceil(bytes / 100_000) / 10} MB`;
@@ -39,16 +46,11 @@ export function forwardedImagesInput(handedWith: string) {
   return describeWire(
     Schema.Array(wireUuidSchema).check(Schema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS)),
     `Pictures handed to the agent ${handedWith}: at most ` +
-      `${AGENT_BOUNDS.MAX_ATTACHMENTS} attachment ids of pictures in your own ` +
-      `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, each at most ${megabytes(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
+      `${AGENT_BOUNDS.MAX_ATTACHMENTS} ids of pictures in your own conversation, such as one ` +
+      `${AGENT_TOOL.SHOW_MEDIA} kept, or that another agent of your workspace showed with ` +
+      `${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, each at most ${megabytes(AGENT_BOUNDS.MAX_IMAGE_BYTES)} and all of them ` +
       `${megabytes(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)} together; a larger one is refused.`,
   );
-}
-
-function pictureOf(forwarder: ImageForwarder, id: string) {
-  return forwarder.conversationId === undefined
-    ? Effect.succeed(Option.none())
-    : readConversationPicture(forwarder.conversationId, id);
 }
 
 export function forwardedImages(
@@ -67,13 +69,17 @@ export function forwardedImages(
     let total = 0;
 
     for (const id of named) {
-      const picture = yield* pictureOf(forwarder, id);
+      const picture = yield* readNamedFile(forwarder, id);
 
-      if (Option.isNone(picture)) {
+      if (picture === undefined || Option.isNone(picture)) {
         return Result.fail({ kind: FORWARDED_IMAGE_REFUSAL.UNREACHED, id });
       }
 
-      const { contentType, body } = picture.value;
+      const { contentType, body } = picture.value.file;
+
+      if (!isConversationMediaType(contentType)) {
+        return Result.fail({ kind: FORWARDED_IMAGE_REFUSAL.UNREACHED, id });
+      }
 
       if (isPlayedType(contentType))
         return Result.fail({ kind: FORWARDED_IMAGE_REFUSAL.PLAYED, id });
@@ -111,7 +117,8 @@ export function forwardedImageRefusalWords(refusal: ForwardedImageRefusal): stri
     case FORWARDED_IMAGE_REFUSAL.UNREACHED:
       return (
         `attachment ${refusal.id} is no picture you can hand on. Name a picture of your own ` +
-        `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept.`
+        `conversation, such as one ${AGENT_TOOL.SHOW_MEDIA} kept, or one another agent of your ` +
+        `workspace showed with ${AGENT_TOOL.SHOW_MEDIA} that you may read, by the id it answered.`
       );
     case FORWARDED_IMAGE_REFUSAL.PLAYED:
       return (
