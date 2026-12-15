@@ -338,6 +338,7 @@ import {
 } from "../github/workspace-repositories.js";
 import { agentWorkspace } from "../github/workspace-repository.js";
 import type { HostedRefusal } from "../http/http-effect.js";
+import { logStoreFailureAmong } from "../http/store-failure.js";
 import {
   installSkills,
   listSkills,
@@ -1284,7 +1285,9 @@ const FOLLOW_WORDS =
   "Nothing reports back to you, since an agent the member reaches from here has no starting " +
   `agent: wait on it with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, which answers once its turn ends ` +
   "or it asks something, passing the waitCursor this answered where it answered one, so the " +
-  "wait never answers a turn that ended before this call; and read what it said with " +
+  "wait never answers a turn that ended before this call; without one, it answers where the " +
+  "agent stands now, so an `ended` at once may be the turn before: wait again with the cursor " +
+  "it answered; and read what it said with " +
   `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
@@ -1844,7 +1847,10 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
+      if (queue) return yield* memberQueue(call, userId, agent, text);
+
       const cursorRead = waitCursorBefore(call, agentId).pipe(
+        Effect.tapError(logStoreFailureAmong),
         Effect.orElseSucceed(() => Option.none<string>()),
       );
 
@@ -1852,8 +1858,6 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
         onNone: () => undefined,
         onSome: (waitCursor) => ({ waitCursor }),
       });
-
-      if (queue) return yield* memberQueue(call, userId, agent, text);
 
       const sent = yield* Effect.result(
         steerMemberWords(call.writer, userId, agent, { text, clientKey: call.clientKey }),
