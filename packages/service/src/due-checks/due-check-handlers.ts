@@ -3,6 +3,7 @@ import { chiefOfStaffRoundDueCheck } from "../agents/chief-of-staff-rounds.js";
 import { bootFailureReported } from "../agents/coder-host/boot.js";
 import { agentBootChecks, turnDeadlineChecks } from "../agents/coder-host/reconcile.js";
 import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
+import { WORKFLOW_START_DUE_CHECK } from "../agents/durable-agent/due-check-outbox.js";
 import { HOST_VM_IDLE_CHECK } from "../agents/machine/host-sandbox.js";
 import { unqueuedPullRequestDueCheck } from "../github/unqueued-pull-requests.js";
 import { inboxRankDueCheck } from "../inbox/inbox-rerank.js";
@@ -28,4 +29,5 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.INBOX_RANK]: inboxRankDueCheck,
   [DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST]: unqueuedPullRequestDueCheck,
   [DUE_CHECK_KIND.CHIEF_OF_STAFF_ROUND]: chiefOfStaffRoundDueCheck,
+  [DUE_CHECK_KIND.WORKFLOW_START]: WORKFLOW_START_DUE_CHECK,
 };

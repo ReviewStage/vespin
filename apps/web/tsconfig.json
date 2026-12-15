@@ -27,6 +27,9 @@
       "path": "../../packages/database"
     },
     {
+      "path": "../../packages/durable-agent"
+    },
+    {
       "path": "../../packages/features"
     },
     {

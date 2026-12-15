@@ -24,6 +24,7 @@ import { type Context, Effect, Layer, ManagedRuntime } from "effect";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
+import { turnSettledStartsLayer } from "./workflows/turn-settled-starts.js";
 
 const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
@@ -62,7 +63,12 @@ let standing: ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> | undefi
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty
-    : Layer.mergeAll(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer, hostSeedBuildsLayer);
+    : Layer.mergeAll(
+        workspaceDriveBuildsLayer,
+        agentRepositoryCopiesLayer,
+        hostSeedBuildsLayer,
+        turnSettledStartsLayer,
+      );
 
 function webLayer(): Layer.Layer<WebServices, WebLayerError> {
   return Layer.provideMerge(
