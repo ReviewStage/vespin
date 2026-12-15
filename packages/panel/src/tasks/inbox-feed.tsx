@@ -3937,6 +3937,35 @@ function OpenedFeed({
   );
 }
 
+export interface ManagerListing {
+  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
+  readonly whole: ReadonlyMap<string, InboxItem>;
+  readonly marks: InboxReadMarks;
+}
+
+export function useManagerListing({
+  board,
+  holder,
+  workspaceId,
+  readerId,
+}: {
+  board: HeldTaskInboxControl["board"];
+  holder: InboxAnyHolder;
+  workspaceId: string;
+  readerId: string | undefined;
+}): ManagerListing {
+  const { open, settled } = board;
+  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const groups = useManagerFeedGroups(holder, open, settled);
+
+  const whole = useMemo(
+    () => new Map([...open, ...settled].map((item) => [item.id, item])),
+    [open, settled],
+  );
+
+  return { groups, whole, marks };
+}
+
 export function ManagerInboxFeed({
   tasks,
   agents,
@@ -3962,15 +3991,12 @@ export function ManagerInboxFeed({
   workspaceId: string;
   shown: boolean;
 }): React.JSX.Element {
-  const { open, settled } = inbox.board;
-  const marks = useInboxReadMarks({ workspaceId, readerId: tasks.me });
-
-  const groups = useManagerFeedGroups(holder, open, settled);
-
-  const whole = useMemo(
-    () => new Map([...open, ...settled].map((item) => [item.id, item])),
-    [open, settled],
-  );
+  const { groups, whole, marks } = useManagerListing({
+    board: inbox.board,
+    holder,
+    workspaceId,
+    readerId: tasks.me,
+  });
 
   return (
     <InboxFeed

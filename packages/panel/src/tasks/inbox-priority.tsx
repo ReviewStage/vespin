@@ -842,6 +842,7 @@ export function InboxPriority({
   shown,
   head,
   onViewThread,
+  managerId,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -853,15 +854,16 @@ export function InboxPriority({
   onRetry: (() => void) | undefined;
   shown: boolean;
   head: ReactNode;
-  onViewThread: (viewed: ViewedThread) => void;
+  onViewThread?: ((viewed: ViewedThread) => void) | undefined;
+  managerId?: string | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
   const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
 
   const entries = useMemo(
-    () => inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now }),
-    [groups, threads, readerId, now],
+    () => inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
+    [groups, threads, readerId, now, managerId],
   );
 
   const { rows, entryOf } = useMemo(() => listedRows(entries, readerId), [entries, readerId]);

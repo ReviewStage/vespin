@@ -36,6 +36,7 @@ import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { prefetchAgentPlaces } from "../desktop/pages-on-demand.js";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
@@ -479,6 +480,65 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
   await open(SENDER.title);
   expect(listed(), "a read thread holding an open ask stays").toEqual([SENDER.title]);
   expect(read).toEqual([BUTTON.id, SUBJECT.id, SENDER.id]);
+});
+
+test("a Manager's Inbox tab offers the Inbox views over its own items, and the view chosen there is the Inbox's", async () => {
+  const manager = {
+    ...MANAGER,
+    taskId: null,
+    startedBy: { userId: READER, name: "Dana Reyes" },
+    saidAt: 5_000,
+    readThrough: 5_000,
+  };
+  const other = {
+    ...manager,
+    id: "0e3c8c61-5f4a-4fad-8d88-8b6e9c4f5d43",
+    title: "Support manager",
+  };
+  const asked = "Ship the release notes tonight?";
+  const elsewhere = "Close the stale support tickets?";
+  const otherThread = managerThread(2, elsewhere, APART);
+
+  handInbox(
+    [SUBJECT],
+    [
+      managerThread(1, asked, APART),
+      {
+        ...otherThread,
+        agentId: other.id,
+        lastActivityAt: 8_000,
+        root: { ...otherThread.root, agentId: other.id },
+      },
+    ],
+    true,
+    { ...TASKS, taskAgents: [AGENT, manager, other] },
+  );
+
+  await prefetchAgentPlaces();
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+
+  const inboxTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (tab) => tab.textContent?.startsWith("Inbox") === true,
+  );
+
+  expect(inboxTab, "the Manager's page offers its Inbox tab").toBeDefined();
+  act(() => inboxTab?.click());
+  await settleWindow();
+
+  const chosenView = () =>
+    document.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.textContent;
+
+  expect(chosenView()).toBe("Focus");
+
+  const focus = document.querySelector<HTMLElement>('section[aria-label="Focus"]');
+  expect(focus?.textContent).toContain(asked);
+  expect(focus?.textContent).not.toContain(elsewhere);
+
+  await openFeed();
+  await visit(`/${ACME.slug}/inbox`);
+
+  expect(chosenView()).toBe("Feed");
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {

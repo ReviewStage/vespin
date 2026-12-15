@@ -1,30 +1,10 @@
-import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionLines } from "@repo/features/mention-link";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
-import { INBOX_VIEW, type InboxView } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import {
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChevronDownIcon,
-  ChoiceBar,
-  FILL_ELEMENT,
-  Fill,
-  MailIcon,
-  Menu,
-  SideSplit,
-  TOOLBAR_CORNERS,
-  Toolbar,
-  useMenu,
-  useSideSplit,
-} from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { FILL_ELEMENT, Fill, SideSplit, TOOLBAR_CORNERS, Toolbar, useSideSplit } from "@repo/ui";
 import {
   type InboxThreadStripTab,
   pageTab,
@@ -33,12 +13,11 @@ import {
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
-import { Predicate, Schema } from "effect";
+import { Predicate } from "effect";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
-import { useInboxMailThread } from "../inbox-route.js";
 import { MemberDirectory } from "../member-directory.js";
 import { HERE } from "../places/pressed-address.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -48,15 +27,11 @@ import {
   FeedManagerThreadTab,
   FeedThreadStanding,
   FeedThreadsProvider,
-  InboxFeed,
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
-import { InboxFocus } from "../tasks/inbox-focus.js";
-import { InboxMail } from "../tasks/inbox-mail.js";
-import { InboxPriority } from "../tasks/inbox-priority.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
-import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
+import { LaterList, laterOpener } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import {
   type OpenedThread,
@@ -71,8 +46,13 @@ import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
-import { keptKey, useKept as useKeptChoice } from "../use-kept.js";
+import {
+  INBOX_HEAD_VIEW,
+  INBOX_VIEW_WORDS,
+  InboxViewPanes,
+  InboxViews,
+  useInboxView,
+} from "./inbox-views.js";
 import { PhoneHead } from "./phone-head.js";
 import {
   SIDE_PANEL_HOLDER,
@@ -86,15 +66,6 @@ import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const THREAD_PANE_FEED_MIN = 400;
 
-const EVERYONE_VIEWS: readonly InboxView[] = [INBOX_VIEW.FOCUS, INBOX_VIEW.FEED];
-
-const SEGMENTS_MOST = EVERYONE_VIEWS.length;
-
-const KEPT_VIEW = keptKey(
-  "app.inboxView",
-  Schema.fromJsonString(Schema.Literals(Object.values(INBOX_VIEW))),
-);
-
 const NO_UNREAD: readonly StripTab[] = [];
 
 const NO_OPEN_AGENTS: readonly string[] = [];
@@ -103,135 +74,6 @@ type InboxPaneTab = ThreadStripTab | InboxThreadStripTab;
 
 function paneKey(tab: InboxPaneTab): string {
   return tab.kind === STRIP_TAB_KIND.THREAD ? tab.thread : tab.inboxThread;
-}
-
-const INBOX_HEAD_VIEW = {
-  ...INBOX_VIEW,
-  LATER: "later",
-} as const;
-
-type InboxHeadView = (typeof INBOX_HEAD_VIEW)[keyof typeof INBOX_HEAD_VIEW];
-
-const INBOX_VIEW_WORDS = {
-  LABEL: "Inbox views",
-  INBOX: "Inbox",
-  [INBOX_HEAD_VIEW.FEED]: "Feed",
-  [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
-  [INBOX_HEAD_VIEW.FOCUS]: "Focus",
-  [INBOX_HEAD_VIEW.MAIL]: "Mail",
-  [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
-} as const satisfies Record<InboxHeadView, string> & {
-  readonly LABEL: string;
-  readonly INBOX: string;
-};
-
-const INBOX_VIEW_GLYPH = {
-  [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
-  [INBOX_HEAD_VIEW.PRIORITY]: <GLYPH.GOAL />,
-  [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
-  [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
-} as const satisfies Record<InboxView, React.ReactNode>;
-
-function ViewMenu({
-  shown,
-  view,
-  open,
-  onView,
-}: {
-  shown: readonly InboxView[];
-  view: InboxView;
-  open: boolean;
-  onView: (view: InboxView) => void;
-}): React.JSX.Element {
-  const menu = useMenu(open);
-
-  return (
-    <>
-      <Button
-        variant={BUTTON_VARIANT.OUTLINE}
-        size={BUTTON_SIZE.COMPACT}
-        icon={INBOX_VIEW_GLYPH[view]}
-        trailing={<ChevronDownIcon />}
-        {...menu.trigger()}
-      >
-        {INBOX_VIEW_WORDS[view]}
-      </Button>
-      {menu.drawn === undefined ? null : (
-        <Menu
-          label={INBOX_VIEW_WORDS.LABEL}
-          menu={menu.drawn}
-          replayUnmasked
-          groups={[
-            shown.map((each) => ({
-              label: INBOX_VIEW_WORDS[each],
-              icon: INBOX_VIEW_GLYPH[each],
-              checked: each === view,
-              onSelect: () => onView(each),
-            })),
-          ]}
-          onClose={menu.close}
-        />
-      )}
-    </>
-  );
-}
-
-function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): React.JSX.Element {
-  const overdue = useLaterOverdue();
-
-  return (
-    <Button
-      variant={on ? BUTTON_VARIANT.SUBTLE : BUTTON_VARIANT.QUIET}
-      size={BUTTON_SIZE.COMPACT}
-      pressed={on}
-      icon={<GLYPH.TIME />}
-      trailing={overdue === 0 ? undefined : String(overdue)}
-      onClick={onPress}
-    >
-      {INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
-    </Button>
-  );
-}
-
-function InboxViews({
-  shown,
-  view,
-  last,
-  open,
-  onView,
-  onLater,
-}: {
-  shown: readonly InboxView[];
-  view: InboxHeadView;
-  last: InboxView;
-  open: boolean;
-  onView: (view: InboxView) => void;
-  onLater: (view: InboxHeadView) => void;
-}): React.JSX.Element {
-  const later = view === INBOX_HEAD_VIEW.LATER;
-  const current = later ? last : view;
-
-  return (
-    <>
-      {shown.length > SEGMENTS_MOST ? (
-        <ViewMenu shown={shown} view={current} open={open} onView={onView} />
-      ) : (
-        <ChoiceBar<InboxView>
-          label={INBOX_VIEW_WORDS.LABEL}
-          items={shown.map((each) => ({
-            value: each,
-            label: INBOX_VIEW_WORDS[each],
-            icon: INBOX_VIEW_GLYPH[each],
-          }))}
-          value={later ? undefined : current}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          size={CHOICE_BAR_SIZE.COMPACT}
-          onChange={onView}
-        />
-      )}
-      <LaterButton on={later} onPress={() => onLater(later ? last : INBOX_HEAD_VIEW.LATER)} />
-    </>
-  );
 }
 
 interface DesktopInboxProps {
@@ -348,47 +190,9 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const shownViews = useAppStateSlice(selectShownInboxViews) ?? EVERYONE_VIEWS;
-  const chosenId = chosen?.item.id;
-  const mailThread = useInboxMailThread().thread;
-  const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
-  const opensOn = chosenId === undefined ? mailOn : INBOX_HEAD_VIEW.FEED;
-  const [picked, setView] = useState<InboxHeadView | undefined>(opensOn);
-  const [viewChose, setViewChose] = useState(chosenId);
-  const [mailChose, setMailChose] = useState(mailThread);
-  const [keptView, keepView] = useKeptChoice(KEPT_VIEW, INBOX_VIEW.FOCUS);
+  const viewChoice = useInboxView(chosen?.item.id);
+  const { view, onTurn: setView } = viewChoice;
   const openPlace = useOpenPlace();
-
-  if (chosenId !== viewChose) {
-    setViewChose(chosenId);
-
-    if (chosenId !== undefined) setView(INBOX_HEAD_VIEW.FEED);
-  }
-
-  if (mailThread !== mailChose) {
-    setMailChose(mailThread);
-
-    if (mailOn !== undefined) setView(mailOn);
-  }
-
-  const restingView = shownViews.includes(keptView) ? keptView : INBOX_VIEW.FOCUS;
-
-  const view =
-    picked === INBOX_HEAD_VIEW.LATER || (picked !== undefined && shownViews.includes(picked))
-      ? picked
-      : restingView;
-
-  const [lastView, setLastView] = useState<InboxView>(restingView);
-
-  if (view !== INBOX_HEAD_VIEW.LATER && view !== lastView) setLastView(view);
-
-  const chooseView = useCallback(
-    (next: InboxView) => {
-      setView(next);
-      keepView(next);
-    },
-    [keepView],
-  );
 
   const onPressTab = (pressed: TabPressed) =>
     pressTab({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus }, pressed);
@@ -512,16 +316,7 @@ const DrawnInbox = memo(function DrawnInbox({
     return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
   };
 
-  const viewChoice = (
-    <InboxViews
-      shown={shownViews}
-      view={view}
-      last={lastView}
-      open={tasks.shown}
-      onView={chooseView}
-      onLater={setView}
-    />
-  );
+  const viewSwitch = <InboxViews choice={viewChoice} open={tasks.shown} later />;
 
   const title =
     view === INBOX_HEAD_VIEW.LATER
@@ -534,11 +329,11 @@ const DrawnInbox = memo(function DrawnInbox({
       start={phoneStart}
       title={title}
       titleReplayUnmasked
-      end={viewChoice}
+      end={viewSwitch}
       corners={TOOLBAR_CORNERS.FIT}
     />
   ) : (
-    <Toolbar title={title} titleReplayUnmasked actions={viewChoice} />
+    <Toolbar title={title} titleReplayUnmasked actions={viewSwitch} />
   );
 
   const openLater = laterOpener({
@@ -629,114 +424,30 @@ const DrawnInbox = memo(function DrawnInbox({
                   side={threadPane}
                   main={
                     <>
-                      <Fill
-                        as={FILL_ELEMENT.SECTION}
-                        className="[&[hidden]]:hidden"
-                        aria-label={INBOX_TITLE}
-                        hidden={view !== INBOX_HEAD_VIEW.FEED}
-                      >
-                        <ThreadDoorsProvider value={threadDoors}>
-                          <InboxFeed
-                            tasks={tasks}
-                            agents={named}
-                            groups={shownGroups}
-                            whole={shownWhole}
-                            marks={marks}
-                            reading={reading}
-                            failed={failed}
-                            onRetry={onRetry}
-                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                            workspaceId={workspaceId}
-                            focus={chosen?.item.id}
-                            head={head}
-                            onViewThread={viewThread}
-                            keysAside={sideFocused || split.sideHeld}
-                            onFeedKeys={feedKeys}
-                            findable={view === INBOX_HEAD_VIEW.FEED}
-                            pagesOlder={view === INBOX_HEAD_VIEW.FEED && tasks.listRead}
-                          />
-                        </ThreadDoorsProvider>
-                      </Fill>
-                      {view === INBOX_HEAD_VIEW.PRIORITY ? (
-                        <Fill
-                          as={FILL_ELEMENT.SECTION}
-                          aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.PRIORITY]}
-                        >
-                          <ThreadDoorsProvider value={threadDoors}>
-                            <InboxPriority
-                              tasks={tasks}
-                              agents={named}
-                              groups={shownGroups}
-                              whole={shownWhole}
-                              marks={marks}
-                              reading={reading}
-                              failed={failed}
-                              onRetry={onRetry}
-                              shown={tasks.shown}
-                              head={head}
-                              onViewThread={viewThread}
-                            />
-                          </ThreadDoorsProvider>
-                        </Fill>
-                      ) : null}
-                      {view === INBOX_HEAD_VIEW.FOCUS ? (
-                        <Fill
-                          as={FILL_ELEMENT.SECTION}
-                          aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.FOCUS]}
-                        >
-                          <ThreadDoorsProvider value={threadDoors}>
-                            <InboxFocus
-                              groups={shownGroups}
-                              whole={shownWhole}
-                              tasks={tasks}
-                              agents={named}
-                              marks={marks}
-                              reading={reading}
-                              failed={failed}
-                              onRetry={onRetry}
-                              shown={
-                                tasks.shown &&
-                                !sidePanel.fullScreen &&
-                                !split.alone &&
-                                !sideFocused &&
-                                !split.sideHeld
-                              }
-                              head={head}
-                              onViewThread={viewThread}
-                              onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
-                            />
-                          </ThreadDoorsProvider>
-                        </Fill>
-                      ) : null}
-                      {view === INBOX_HEAD_VIEW.MAIL ? (
-                        <Fill
-                          as={FILL_ELEMENT.SECTION}
-                          aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.MAIL]}
-                        >
-                          <ThreadDoorsProvider value={threadDoors}>
-                            <InboxMail
-                              groups={shownGroups}
-                              whole={shownWhole}
-                              tasks={tasks}
-                              agents={named}
-                              marks={marks}
-                              reading={reading}
-                              failed={failed}
-                              onRetry={onRetry}
-                              shown={
-                                tasks.shown &&
-                                !sidePanel.fullScreen &&
-                                !split.alone &&
-                                !sideFocused &&
-                                !split.sideHeld
-                              }
-                              head={head}
-                              onViewThread={viewThread}
-                              onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
-                            />
-                          </ThreadDoorsProvider>
-                        </Fill>
-                      ) : null}
+                      <ThreadDoorsProvider value={threadDoors}>
+                        <InboxViewPanes
+                          view={view}
+                          tasks={tasks}
+                          agents={named}
+                          groups={shownGroups}
+                          whole={shownWhole}
+                          marks={marks}
+                          reading={reading}
+                          failed={failed}
+                          onRetry={onRetry}
+                          shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                          keysAside={sideFocused || split.sideHeld}
+                          head={head}
+                          onViewThread={viewThread}
+                          onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                          feed={{
+                            workspaceId,
+                            focus: chosen?.item.id,
+                            onFeedKeys: feedKeys,
+                            pagesOlder: tasks.listRead,
+                          }}
+                        />
+                      </ThreadDoorsProvider>
                       {view === INBOX_HEAD_VIEW.LATER ? (
                         <Fill
                           as={FILL_ELEMENT.SECTION}

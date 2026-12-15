@@ -87,7 +87,7 @@ import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
-import { ManagerInboxFeed, ThreadStanding } from "../tasks/inbox-feed.js";
+import { ThreadStanding } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -123,6 +123,7 @@ import {
   PHONE_PLACE,
   SETTINGS,
 } from "./agent-page-frame.js";
+import { InboxViews, ManagerInboxViews, useInboxView } from "./inbox-views.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js";
@@ -522,6 +523,7 @@ function OwnAgentPage({
   const messageAsked = useMessageAsked(agent.id);
 
   const chosenThread = useSelector(held.inboxThread);
+  const inboxView = useInboxView(chosenThread);
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 
   const landOnChatAsk = (item: Pick<InboxItem, "key">): boolean => {
@@ -843,6 +845,11 @@ function OwnAgentPage({
 
   const viewTabs = tabbed ? (
     <PaneBar
+      actions={
+        manager && view === MANAGER_VIEW.INBOX ? (
+          <InboxViews choice={inboxView} open={tasks.shown} />
+        ) : undefined
+      }
       middle={
         <ManagerViewBar
           tasks={tasks}
@@ -925,7 +932,8 @@ function OwnAgentPage({
                             />
                           ) : manager && view === MANAGER_VIEW.INBOX ? (
                             <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
-                              <ManagerInboxFeed
+                              <ManagerInboxViews
+                                choice={inboxView}
                                 tasks={tasks}
                                 agents={agents}
                                 inbox={inbox}
