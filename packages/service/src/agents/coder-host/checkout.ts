@@ -65,6 +65,7 @@ import { CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
 export class CheckoutRefused extends Data.TaggedError("CheckoutRefused")<{
   readonly reason: CoderRefusal | string;
   readonly detail?: string | undefined;
+  readonly transient?: boolean | undefined;
 }> {}
 
 export type CheckoutServices = DatabaseServices | HttpClient.HttpClient | GitHubApp;
@@ -515,7 +516,11 @@ export const identityOn = (
   );
 
 function refusedWith(failure: RepositoryRefusal): CheckoutRefused {
-  return new CheckoutRefused({ reason: failure.reason, detail: failure.detail });
+  return new CheckoutRefused({
+    reason: failure.reason,
+    detail: failure.detail,
+    ...(failure.transient === true ? { transient: true } : undefined),
+  });
 }
 
 export interface AgentRepositoryRead {

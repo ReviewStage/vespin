@@ -232,6 +232,7 @@ export class RepositoryRefusal extends Data.TaggedError("RepositoryRefusal")<{
   readonly reason: string;
   readonly detail?: string | undefined;
   readonly branchMissing?: boolean | undefined;
+  readonly transient?: boolean | undefined;
 }> {}
 
 export interface CheckoutRepository {
@@ -251,6 +252,16 @@ export function stderrSaid(failed: CommandRun): string {
     .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
 }
 
+const GIT_REFUSED_FOR_GOOD =
+  /(returned error:|HTTP) 4(?!08|29)\d\d|authentication failed|repository .*not found|could not read (username|password)/i;
+
+const GIT_UNREACHED =
+  /(returned error:|HTTP) (5\d\d|408|429)|could not resolve host|temporary failure in name resolution|connection (reset|refused|timed out)|operation timed out|failed to connect|early eof|rpc failed|remote end hung up unexpectedly|gnutls|ssl_read|ssl_connect|tls connection|http\/2 stream \d+ was not closed cleanly/i;
+
+function unreachedFor(stderr: string): boolean {
+  return !GIT_REFUSED_FOR_GOOD.test(stderr) && GIT_UNREACHED.test(stderr);
+}
+
 export function gitRefusal(failed: CommandRun): RepositoryRefusal {
   const detail = stderrSaid(failed);
 
@@ -260,6 +271,7 @@ export function gitRefusal(failed: CommandRun): RepositoryRefusal {
         ? REPOSITORY_REFUSAL.CHECKOUT_FAILED
         : `${REPOSITORY_REFUSAL.CHECKOUT_FAILED} git said: ${detail}`,
     ...(failed.exitCode === CHECKOUT_BRANCH_EXIT.MISSING ? { branchMissing: true } : undefined),
+    ...(unreachedFor(scrubbedOutput(failed.stderr)) ? { transient: true } : undefined),
   });
 }
 
