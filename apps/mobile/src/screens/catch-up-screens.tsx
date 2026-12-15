@@ -81,7 +81,7 @@ import {
   useState,
 } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { inboxThreadHref } from "../inbox/thread-route.js";
+import { type ChatAskPlace, inboxThreadHref } from "../inbox/thread-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
@@ -157,6 +157,22 @@ function DeckComposer({
   return <ThreadComposer {...composer} testIds={front ? COMPOSER_TEST_IDS : undefined} />;
 }
 
+function DeckChatPlace({
+  item,
+  place,
+}: {
+  readonly item: InboxItem;
+  readonly place: RefObject<ChatAskPlace | undefined>;
+}) {
+  const chat = useChatAskPlace(useContext(DeckFront) === item.id ? item : undefined);
+
+  useEffect(() => {
+    place.current = chat;
+  }, [chat, place]);
+
+  return null;
+}
+
 function DeckSwipeCard({ swipeEnabled, ...card }: ComponentProps<typeof SwipeCard>) {
   const flying = useContext(DeckFlying);
 
@@ -194,10 +210,10 @@ function DeckThreadCard({
 
   useReplyDrawnCount(listed.item.thread);
 
-  const chat = useChatAskPlace(front ? listed.item : undefined);
+  const chatPlace = useRef<ChatAskPlace | undefined>(undefined);
 
   const openThread = () => {
-    const { pathname, params } = inboxThreadHref(listed.item.id, chat);
+    const { pathname, params } = inboxThreadHref(listed.item.id, chatPlace.current);
 
     router.push({ pathname: onOwnTab(pathname), params });
   };
@@ -459,6 +475,7 @@ function DeckThreadCard({
 
   return thread.withPictures(
     <>
+      <DeckChatPlace item={listed.item} place={chatPlace} />
       <DeckSwipeCard
         ref={card}
         label={thread.title}
