@@ -21,6 +21,7 @@ import {
   type GitHubPullRequestWakeRow,
   listGitHubPullRequestWakes,
 } from "@repo/database/models/message-reads";
+import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
 import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task-store";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -1355,6 +1356,24 @@ const notifyManagerOfRedPullRequest = (
         serverWords: "",
         mentionWords: "",
       },
+    );
+
+    const at = new Date(yield* Clock.currentTimeMillis);
+    yield* claimedRedPullRequestNotice({
+      organizationId: owned.agent.organizationId,
+      repository: wake.repository,
+      number: pr.value.number,
+      managerAgentId: manager.id,
+      at,
+    }).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning("github webhook: a red pull request notice could not be claimed", {
+            failure: failure._tag,
+          }),
+          false,
+        ),
+      ),
     );
 
     return 1;

@@ -12,6 +12,7 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
 import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -1062,6 +1063,16 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const words = JSON.stringify(told[0]?.parts);
         expect(words).toContain(`#${prNumber}`);
         expect(words).toContain("- build");
+
+        expect(
+          yield* claimedRedPullRequestNotice({
+            organizationId: agent.organizationId,
+            repository: RELAY_FULL_NAME.toLowerCase(),
+            number: prNumber,
+            managerAgentId: manager.id,
+            at: new Date(yield* Clock.currentTimeMillis),
+          }),
+        ).toBe(false);
       }),
   );
 
