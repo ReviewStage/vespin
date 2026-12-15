@@ -1086,6 +1086,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           conclusion: "success",
           checksForbidden: true,
         };
+
         const prNumber = 41_078;
         const { github, ref, owner, agent, task } = yield* openAgent(pull, prNumber);
         yield* answer(
