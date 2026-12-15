@@ -5,7 +5,7 @@ description: "Every tool Vespin MCP offers, with its inputs"
 
 Vespin MCP offers these tools to any agent you connect. Each acts as you, with your permissions, so it allows and refuses exactly what the app does. To connect an agent, see [MCP](/vespin-mcp).
 
-Each tool answers JSON text. A refusal comes back marked as an error, with `status: "rejected"` and why. A tool that lists, makes, or changes something of a workspace takes its slug as `workspace`, from `list_workspaces`, even where you belong to only one. A call that names a task, agent, or automation by its id may leave it out, since the id settles the workspace; a task named by its key, such as ACME-42, takes it.
+Each tool answers JSON text. A read of an agent also returns the pictures it showed, as images after that text. A refusal comes back marked as an error, with `status: "rejected"` and why. A tool that lists, makes, or changes something of a workspace takes its slug as `workspace`, from `list_workspaces`, even where you belong to only one. A call that names a task, agent, or automation by its id may leave it out, since the id settles the workspace; a task named by its key, such as ACME-42, takes it.
 
 ## Workspaces and members
 
@@ -120,7 +120,7 @@ The workspace's tasks, newest first, 50 a page, and your sidebar sections.
 
 ### read_task
 
-One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, and description.
+One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, description, and its pages, each with the agent that showed it.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -294,7 +294,7 @@ Agents, newest first, 50 a page, with each one's status, model, branch, and task
 
 ### read_agent
 
-One agent: what list_agents says of it, and the messages waiting in its queue. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
+One agent: what list_agents says of it, the messages waiting in its queue, and the newest pictures it showed. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ One agent: what list_agents says of it, and the messages waiting in its queue. I
 
 ### read_agent_transcript
 
-An agent's whole transcript, a page at a time, one worker's transcript, or one call in full.
+An agent's whole transcript, a page at a time, one worker's transcript, or one call in full, with the pictures the agent showed on the page or in the call.
 
 | Input | Type | Description |
 | --- | --- | --- |
