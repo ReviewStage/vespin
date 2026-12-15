@@ -363,6 +363,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         );
 
         expect(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body))).toEqual(before);
+
+        const own = yield* withAttachmentUploads(
+          readableBodyFiles(teammate, drawing.body, noSandbox),
+        );
+
+        expect(own.map((file) => ({ marks: file.marks, before: file.pair?.before.marks }))).toEqual(
+          [{ marks: AFTER_MARKS, before: BEFORE_MARKS }],
+        );
       }),
   );
 

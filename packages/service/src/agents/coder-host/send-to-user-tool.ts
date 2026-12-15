@@ -310,7 +310,7 @@ function chatAttachmentsOf(
         const path = one?.path ?? "";
         const caption = alts.get(path) ?? "";
         const before = one?.pair === undefined ? undefined : keptBefores[beforeAt++];
-        const marks = each.marks ?? one?.picture.marks;
+        const marks = one?.picture.marks;
 
         const comparison =
           before === undefined || one?.pair === undefined
@@ -335,10 +335,8 @@ function chatAttachmentsOf(
 function comparisonOf(
   before: KeptPicture,
   labels: Omit<KeptRecordingPair, "before">,
-  marks: readonly RecordingMark[] | undefined,
+  beforeMarks: readonly RecordingMark[] | undefined,
 ): RecordingComparisonWire {
-  const beforeMarks = before.marks ?? marks;
-
   return {
     beforeId: before.id,
     ...(labels.beforeLabel === undefined ? undefined : { beforeLabel: labels.beforeLabel }),

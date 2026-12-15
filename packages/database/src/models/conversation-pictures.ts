@@ -18,7 +18,8 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { readingUnknownAs } from "@repo/wire";
-import { and, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, getTableName, inArray, type SQL, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -416,18 +417,24 @@ function shownByShowMedia(pictureId: string) {
 const SHOWN_COMPARISON_PATH =
   '$[*] ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
 
-const SHOWN_COMPARISON = sql<unknown>`coalesce(${attachment.comparison}, (
-  select jsonb_path_query_first(
-    ${messages.parts},
-    ${SHOWN_COMPARISON_PATH}::jsonpath,
-    jsonb_build_object('tool', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text, 'picture', ${attachment.id}::text)
-  )
-  from ${messages}
-  where ${messages.conversationId} = ${attachment.conversationId}
-    and ${messages.parts} @> jsonb_build_array(jsonb_build_object(
-      'type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text,
-      'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))
-    ))
+const SHOWN_MESSAGE = sql.identifier("shown_message");
+
+function outerAttachment(column: AnyPgColumn): SQL {
+  return sql`${sql.identifier(getTableName(attachment))}.${sql.identifier(column.name)}`;
+}
+
+function shownMessage(column: AnyPgColumn): SQL {
+  return sql`${SHOWN_MESSAGE}.${sql.identifier(column.name)}`;
+}
+
+const SHOWN_PICTURE_VARS = sql`jsonb_build_object('tool', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text, 'picture', ${outerAttachment(attachment.id)}::text)`;
+
+const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, (
+  select jsonb_path_query_first(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  from ${messages} as ${SHOWN_MESSAGE}
+  where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
+    and jsonb_path_exists(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  order by ${shownMessage(messages.seq)} desc
   limit 1
 ))`;
 

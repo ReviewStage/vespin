@@ -305,7 +305,7 @@ function pairedAfterColumn(column: AnyPgColumn): SQL {
   return sql`${PAIRED_AFTER}.${sql.identifier(column.name)}`;
 }
 
-export const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${attachment.inboxMessageId} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${attachment.id}::text)`;
+export const NOT_A_PAIRED_BEFORE = sql`not exists (select 1 from ${attachment} as ${PAIRED_AFTER} where ${pairedAfterColumn(attachment.inboxMessageId)} = ${qualified(attachment, attachment.inboxMessageId)} and ${pairedAfterColumn(attachment.comparison)} ->> 'beforeId' = ${qualified(attachment, attachment.id)}::text)`;
 
 const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}, 'marks', ${attachment.marks}, 'comparison', ${attachment.comparison}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id} and ${NOT_A_PAIRED_BEFORE})`;
 
