@@ -105,6 +105,7 @@ import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
+import { useAfterPushTransition } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -922,16 +923,17 @@ function SearchStackScreen(words: SearchWords) {
   const router = useRouter();
   const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
+  const ready = useAfterPushTransition();
   const opened = useRef(false);
   const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   useEffect(() => {
-    if (APP_SIDEBAR || !focused || opened.current) return;
+    if (APP_SIDEBAR || !focused || !ready || opened.current) return;
     opened.current = true;
     field.focusOnce();
-  }, [field, focused]);
+  }, [field, focused, ready]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
