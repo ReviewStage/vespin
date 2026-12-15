@@ -188,6 +188,11 @@ const AGY_HOST_HOME = "agy";
 
 const AGY_SIGN_IN_FILES = [AGY_PIN.LOGIN_FILES.TOKEN, AGY_PIN.LOGIN_FILES.AUTH_STATE] as const;
 
+const PLAN_SIGN_IN = {
+  [RUNNER_ENV.AGY_TOKEN]: AGY_PIN.LOGIN_FILES.TOKEN,
+  [RUNNER_ENV.AGY_AUTH_STATE]: AGY_PIN.LOGIN_FILES.AUTH_STATE,
+} as const;
+
 const OUTSIDE_LOGINS = [
   RUNNER_ENV.GEMINI_API_KEY,
   "GOOGLE_API_KEY",
@@ -462,6 +467,8 @@ function agyEnvironment(
   return {
     ...env,
     [RUNNER_ENV.BEARER]: undefined,
+    [RUNNER_ENV.AGY_TOKEN]: undefined,
+    [RUNNER_ENV.AGY_AUTH_STATE]: undefined,
     ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
     ...toolEnvOf(env),
     ...Object.fromEntries(OUTSIDE_LOGINS.map((name) => [name, undefined])),
@@ -486,6 +493,13 @@ function writeBashEnv(): string {
   return path;
 }
 
+function writePrivately(to: string, contents: string | Buffer): void {
+  const copying = `${to}.${randomUUID()}`;
+  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+  writeFileSync(copying, contents, { flag: "wx", mode: 0o600 });
+  renameSync(copying, to);
+}
+
 function copyMachineSignIn(machineHome: string, home: string): void {
   for (const file of AGY_SIGN_IN_FILES) {
     const from = join(machineHome, AGY_FOLDER.IN_HOME, file);
@@ -496,10 +510,20 @@ function copyMachineSignIn(machineHome: string, home: string): void {
       continue;
     }
 
-    const copying = `${to}.${randomUUID()}`;
-    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-    writeFileSync(copying, readFileSync(from), { flag: "wx", mode: 0o600 });
-    renameSync(copying, to);
+    writePrivately(to, readFileSync(from));
+  }
+}
+
+export function writePlanSignIn(
+  env: Readonly<Record<string, string | undefined>>,
+  home: string,
+): void {
+  for (const [variable, file] of Object.entries(PLAN_SIGN_IN)) {
+    const contents = env[variable];
+    const to = join(home, AGY_FOLDER.IN_HOME, file);
+
+    if (contents === undefined || contents === "") rmSync(to, { force: true });
+    else writePrivately(to, contents);
   }
 }
 
@@ -1295,6 +1319,16 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           catch: (cause) =>
             new GeminiFailed({
               detail: `this machine's agy sign-in could not be copied: ${detailOf(cause)}`,
+            }),
+        });
+      }
+
+      if (login.kind === GEMINI_LOGIN.PLAN) {
+        yield* Effect.try({
+          try: () => writePlanSignIn(env, home),
+          catch: (cause) =>
+            new GeminiFailed({
+              detail: `agy's plan sign-in could not be written: ${detailOf(cause)}`,
             }),
         });
       }

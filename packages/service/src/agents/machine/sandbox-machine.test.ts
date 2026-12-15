@@ -15,6 +15,7 @@ import {
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
+import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import {
   recordSessionSnapshot,
@@ -26,7 +27,6 @@ import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-s
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { SandboxRegistry } from "@repo/sandbox";
 import {
@@ -37,7 +37,7 @@ import {
 } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -48,6 +48,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
+import { boxGitCredentialClaims, boxGitCredentialKey } from "../sandbox-git-credential-token.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
@@ -73,7 +74,6 @@ const SUDO_SHIM = [
   '  case "$1" in -n) shift ;; -u) shift 2 ;; *) break ;; esac',
   "done",
   '[ "$1" = chown ] && exit 0',
-  'for arg in "$@"; do [ "$arg" = github-setup ] && exit "$(cat "$SYNC/setup-exit" 2>/dev/null || echo 0)"; done',
   'exec "$@"',
 ].join("\n");
 
@@ -195,13 +195,6 @@ function homeSandbox(root: string, bin: string, home: string) {
   return { api: sandbox.service, standing: sandbox.stand({ name: "home-sandbox" }) };
 }
 
-const credentialOf = (token: string) =>
-  Effect.succeed({
-    token: Redacted.make(token),
-    fullName: "acme/relay",
-    access: { kind: GITHUB_ACCESS.APP },
-  });
-
 const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
   Effect.gen(function* () {
     const root = yield* Effect.promise(async () => realpath(await temporaryDirectory(t, "home-")));
@@ -241,7 +234,11 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
       root,
       folder: join(home, CREDENTIAL_FOLDER),
       write: (token: string) =>
-        Effect.result(lifecycle.writeGitHubCredential(place, credentialOf(token))),
+        Effect.result(
+          lifecycle.writeHomeFiles(place, [
+            { path: `${CREDENTIAL_FOLDER}/${TOKEN_NAME}`, contents: Redacted.make(token) },
+          ]),
+        ),
       attach: (name: string, contents: Uint8Array) =>
         Effect.result(lifecycle.writeFile(session, { name, contents })),
     };
@@ -348,25 +345,6 @@ it.effect("a home file write clears the staging an earlier killed write left beh
     expect(Result.isSuccess(written)).toBe(true);
     expect(left).toEqual([]);
   }).pipe(Effect.provide(getTestDB())),
-);
-
-it.effect.each([
-  { setupExit: "0", written: true },
-  { setupExit: "3", written: true },
-  { setupExit: "1", written: false },
-])(
-  "a GitHub credential whose gh setup exits $setupExit lands its files and is written: $written",
-  ({ setupExit, written }, t) =>
-    Effect.gen(function* () {
-      const { root, folder, write } = yield* homeWriting(t);
-      yield* Effect.promise(() => writeFile(join(root, "sync", "setup-exit"), setupExit));
-
-      const [token = ""] = TOKENS;
-      const result = yield* write(token);
-      const landed = yield* Effect.promise(() => readFile(join(folder, TOKEN_NAME), "utf8"));
-
-      expect({ written: Result.isSuccess(result), landed }).toEqual({ written, landed: token });
-    }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(
@@ -554,6 +532,79 @@ it.effect("starts no runner for a launch whose readying failed", () =>
       Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
     ),
   ),
+);
+
+const BOX_DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "box-secret-fixture" } as const;
+
+it.effect(
+  "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git sent through the service's proxy under a token naming its box",
+  () =>
+    Effect.gen(function* () {
+      vi.stubEnv("APP_DEPLOYMENT_ORIGIN", BOX_DEPLOYMENT.ORIGIN);
+      vi.stubEnv("BETTER_AUTH_SECRET", BOX_DEPLOYMENT.SECRET);
+      const { sandboxes, userId, agentId, session, standing, context } =
+        yield* forkStanding(undefined);
+
+      const place = {
+        machine: AGENT_MACHINE.VERCEL,
+        session,
+        name: nameOf(standing.name),
+        running: runningOf(standing.running),
+      };
+
+      const before = [sandboxes.state.commands.length, sandboxes.state.files.length];
+
+      yield* sandboxLifecycle(context).writeGitHubCredential(
+        place,
+        Effect.die(new Error("a ComputeSDK launch never waits on a GitHub token")),
+      );
+
+      const after = [sandboxes.state.commands.length, sandboxes.state.files.length];
+
+      yield* sandboxMachine((effect) => Effect.runPromise(effect), context).launchRunner(place, {
+        env: {},
+        userId,
+        agentId,
+        name: nameOf(standing.name),
+        ready: Effect.succeed("ready"),
+        mark: { firstSequence: 0 },
+        firstLines: () => Effect.succeed(undefined),
+        abandon: () => Effect.void,
+      });
+
+      const runner = sandboxes.state.commands.find((each) => each.ask.command === "node");
+      assert.ok(runner !== undefined);
+      const env = runner.ask.env ?? {};
+      const token = env[RUNNER_ENV.GIT_CREDENTIAL_TOKEN] ?? "";
+      const key = Option.getOrThrow(yield* boxGitCredentialKey);
+      const proxy = `${BOX_DEPLOYMENT.ORIGIN}/api/sandbox/git-proxy/`;
+
+      expect({
+        after,
+        git: [0, 1].map((at) => [env[`GIT_CONFIG_KEY_${at}`], env[`GIT_CONFIG_VALUE_${at}`]]),
+        count: env.GIT_CONFIG_COUNT,
+        url: env[RUNNER_ENV.GIT_CREDENTIAL_URL],
+        claims: boxGitCredentialClaims(key, token),
+        inArgs: JSON.stringify(sandboxes.state.commands.map((each) => each.ask.args)).includes(
+          token,
+        ),
+      }).toEqual({
+        after: before,
+        git: [
+          [`url.${proxy}.insteadOf`, "https://github.com/"],
+          [`http.${proxy}.extraHeader`, `Authorization: Bearer ${token}`],
+        ],
+        count: "2",
+        url: `${BOX_DEPLOYMENT.ORIGIN}/api/agents/git-credential`,
+        claims: { session, name: standing.name, running: standing.running },
+        inArgs: false,
+      });
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
 );
 
 it.effect("a runner whose first lines die is killed rather than left running", () =>

@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -485,6 +486,48 @@ it.effect(
       assert.match(beforeModel(), /Deep folder rules/u);
       afterRead(join(checkout, "linked", "notes.md"));
       assert.equal(beforeModel(), "{}");
+    }),
+);
+
+it.effect.each([
+  { authState: '{"authType":"oauth-personal"}', kept: '{"authType":"oauth-personal"}' },
+  { authState: undefined, kept: undefined },
+])(
+  "writes the plan's sign-in its service handed it under its own home, private to the agent, and hands agy neither variable (auth state $kept)",
+  ({ authState, kept }) =>
+    Effect.gen(function* () {
+      const planEnv = {
+        ...sandboxEnv(),
+        [RUNNER_ENV.AGY_TOKEN]: "plan-token-fixture",
+        ...(authState === undefined ? undefined : { [RUNNER_ENV.AGY_AUTH_STATE]: authState }),
+      };
+
+      const folder = join(planEnv.HOME, ".gemini/antigravity-cli");
+      const stateFile = join(folder, AGY_PIN.LOGIN_FILES.AUTH_STATE);
+      mkdirSync(dirname(stateFile), { recursive: true });
+      writeFileSync(stateFile, "an-earlier-auth-state");
+
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      yield* ran.write({ ...CONFIG, plan: true });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+
+      const tokenFile = join(folder, AGY_PIN.LOGIN_FILES.TOKEN);
+      const spawned = ran.agy.spawned[0]?.env ?? {};
+
+      expect({
+        token: readFileSync(tokenFile, "utf8"),
+        mode: statSync(tokenFile).mode & 0o777,
+        state: existsSync(stateFile) ? readFileSync(stateFile, "utf8") : undefined,
+        stateMode: existsSync(stateFile) ? statSync(stateFile).mode & 0o777 : undefined,
+        handed: [spawned[RUNNER_ENV.AGY_TOKEN], spawned[RUNNER_ENV.AGY_AUTH_STATE]],
+      }).toEqual({
+        token: "plan-token-fixture",
+        mode: 0o600,
+        state: kept,
+        stateMode: kept === undefined ? undefined : 0o600,
+        handed: [undefined, undefined],
+      });
     }),
 );
 

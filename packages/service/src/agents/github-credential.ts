@@ -1,9 +1,12 @@
+import { RUNNER_ENV } from "@repo/agent-runner/protocol";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Redacted } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
 import { CREDENTIAL_BARRIER, SEAL_LIFTED, sealHonored } from "./credential-barrier.js";
 
 const GITHUB_ORIGIN = "https://github.com/";
+
+const GIT_PROXY_PATH = "/api/sandbox/git-proxy/";
 
 const APP_USERNAME = "x-access-token";
 
@@ -187,6 +190,21 @@ export function githubCommandEnv(credential: RepositoryCredential) {
 
 export function githubSecrets(credential: RepositoryCredential): readonly string[] {
   return [Redacted.value(credential.token), gitHeader(credential)];
+}
+
+export function boxRunnerEnv(helper: BoxHelper) {
+  const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
+  const token = Redacted.value(helper.token);
+
+  return {
+    [GIT_CONFIG_ENV.COUNT]: "2",
+    [`${GIT_CONFIG_ENV.KEY}0`]: `url.${proxy}.insteadOf`,
+    [`${GIT_CONFIG_ENV.VALUE}0`]: GITHUB_ORIGIN,
+    [`${GIT_CONFIG_ENV.KEY}1`]: `http.${proxy}.extraHeader`,
+    [`${GIT_CONFIG_ENV.VALUE}1`]: `Authorization: Bearer ${token}`,
+    [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
+    [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: token,
+  };
 }
 
 function helperScript(url: string): string {

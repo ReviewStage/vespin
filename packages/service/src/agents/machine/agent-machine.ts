@@ -227,8 +227,7 @@ export interface AgentMachineService {
   readonly writeGitHubCredential: <E, R>(
     place: MachinePlace,
     credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
-    homeFiles?: readonly HomeFile[],
-  ) => Effect.Effect<void, E | SandboxError | LaunchRefused, R>;
+  ) => Effect.Effect<void, E | SandboxError, R>;
   readonly resume: (
     found: FoundPlace,
     agent: Agent,
