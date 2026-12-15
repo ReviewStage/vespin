@@ -12,6 +12,11 @@ const TOOLS_NAME = "packages/service/src/member-mcp/tools.ts";
 const TOOL_HEADING = /^### (\S+)\s*$/u;
 const SECTION_END = /^#{1,3} /u;
 const INPUT_NAME = /^`([^`]+)`$/u;
+const FENCE = /^\s*(```|~~~)/u;
+const TABLE_HEADER = ["Input", "Type", "Description"] as const;
+const TABLE_DELIMITER = /^:?-{3,}:?$/u;
+const LIMIT_NOTE = /^\([^()]*\)$/u;
+const STATED_MAXIMUM = /(?:–|up to )(\d+)/u;
 const REQUIRED = /, required$/u;
 const UNESCAPED_PIPE = /(?<!\\)\|/u;
 
@@ -46,6 +51,11 @@ interface DocumentedTool {
   readonly inputs: readonly DocumentedInput[];
 }
 
+interface DocumentedPage {
+  readonly tools: readonly DocumentedTool[];
+  readonly malformed: readonly string[];
+}
+
 type ObjectNode = Extract<JsonSchemaNode, { readonly properties: unknown }>;
 
 function plainText(cell: string): string {
@@ -67,12 +77,43 @@ function tableCells(line: string): readonly string[] {
     .map((cell) => cell.trim());
 }
 
-function documentedTools(page: string): readonly DocumentedTool[] {
+function isTableHeader(cells: readonly string[]): boolean {
+  return (
+    cells.length === TABLE_HEADER.length && TABLE_HEADER.every((name, at) => cells[at] === name)
+  );
+}
+
+function documentedPage(page: string): DocumentedPage {
   const tools: { name: string; line: number; inputs: DocumentedInput[] }[] = [];
+  const malformed: string[] = [];
   let current: (typeof tools)[number] | undefined;
+  let fenced = false;
+  let headerAt: number | undefined;
+  let inTable = false;
 
   page.split("\n").forEach((text, index) => {
     const line = index + 1;
+    const at = `${PAGE_NAME}:${line}`;
+
+    if (FENCE.test(text)) {
+      fenced = !fenced;
+
+      return;
+    }
+
+    if (fenced) return;
+
+    if (!text.startsWith("|")) {
+      if (headerAt !== undefined) {
+        malformed.push(
+          `${PAGE_NAME}:${headerAt}: the table header has no \`| --- | --- | --- |\` row under it`,
+        );
+      }
+
+      headerAt = undefined;
+      inTable = false;
+    }
+
     const heading = TOOL_HEADING.exec(text);
 
     if (heading?.[1] !== undefined) {
@@ -89,14 +130,53 @@ function documentedTools(page: string): readonly DocumentedTool[] {
     }
 
     if (current === undefined || !text.startsWith("|")) return;
-    const [nameCell, type, description] = tableCells(text);
+
+    const cells = tableCells(text);
+
+    if (headerAt !== undefined) {
+      if (cells.every((cell) => TABLE_DELIMITER.test(cell))) {
+        inTable = true;
+      } else {
+        malformed.push(
+          `${PAGE_NAME}:${headerAt}: the table header has no \`| --- | --- | --- |\` row under it`,
+        );
+      }
+
+      headerAt = undefined;
+
+      return;
+    }
+
+    if (!inTable) {
+      if (isTableHeader(cells)) {
+        headerAt = line;
+      } else {
+        malformed.push(`${at}: a row outside a \`| Input | Type | Description |\` table`);
+      }
+
+      return;
+    }
+
+    const [nameCell, type, description] = cells;
     const name = nameCell === undefined ? undefined : INPUT_NAME.exec(nameCell)?.[1];
 
-    if (name === undefined || type === undefined || description === undefined) return;
+    if (
+      cells.length !== TABLE_HEADER.length ||
+      name === undefined ||
+      type === undefined ||
+      description === undefined
+    ) {
+      malformed.push(
+        `${at}: an input row names its input in backticks, in three cells: | \`input\` | type | description |`,
+      );
+
+      return;
+    }
+
     current.inputs.push({ name, type, description: plainText(description), line });
   });
 
-  return tools;
+  return { tools, malformed };
 }
 
 function objectNode(node: JsonSchemaNode): ObjectNode | undefined {
@@ -115,7 +195,19 @@ function enumValues(node: JsonSchemaNode): readonly string[] {
   return node.enum ?? [];
 }
 
-function upperBound(node: JsonSchemaNode): number | undefined {
+function boundedNode(node: JsonSchemaNode): JsonSchemaNode {
+  if (!("anyOf" in node)) return node;
+
+  const [only, ...others] = node.anyOf.filter(
+    (branch) => !("type" in branch && branch.type === "null"),
+  );
+
+  return only !== undefined && others.length === 0 ? boundedNode(only) : node;
+}
+
+function upperBound(described: JsonSchemaNode): number | undefined {
+  const node = boundedNode(described);
+
   if ("anyOf" in node) return undefined;
 
   if (node.type === "string") return node.maxLength;
@@ -139,7 +231,9 @@ function typeLabel(node: JsonSchemaNode): string {
   return node.type;
 }
 
-function boundsLabel(node: JsonSchemaNode): string {
+function boundsLabel(described: JsonSchemaNode): string {
+  const node = boundedNode(described);
+
   if ("anyOf" in node) return "";
 
   const [low, high, unit] =
@@ -170,13 +264,18 @@ function suggestedRow(name: string, node: JsonSchemaNode, required: boolean): st
 function describesAs(documented: string, described: string): boolean {
   if (documented === described) return true;
 
-  const suffix = described === "" ? documented : documented.slice(described.length);
+  if (described === "") return LIMIT_NOTE.test(documented);
 
   return (
-    (described === "" || documented.startsWith(`${described} `)) &&
-    suffix.trim().startsWith("(") &&
-    suffix.endsWith(")")
+    documented.startsWith(`${described} `) &&
+    LIMIT_NOTE.test(documented.slice(described.length + 1))
   );
+}
+
+function statedMaximum(note: string): number | undefined {
+  const stated = STATED_MAXIMUM.exec(note)?.[1];
+
+  return stated === undefined ? undefined : Number(stated);
 }
 
 function holdsWord(text: string, word: string): boolean {
@@ -238,12 +337,10 @@ function inputProblems(tool: MemberMcpTool, documented: DocumentedTool): readonl
     }
 
     const bound = upperBound(node);
+    const stated = statedMaximum(input.description.slice(described.length));
+    const limitOptional = "anyOf" in node && stated === undefined;
 
-    if (
-      describedAlike &&
-      bound !== undefined &&
-      !holdsWord(input.description.slice(described.length), String(bound))
-    ) {
+    if (describedAlike && bound !== undefined && stated !== bound && !limitOptional) {
       problems.push(
         `${at}'s \`${input.name}\` row should give its limit, ${bound}, as the tool does:${boundsLabel(node)}`,
       );
@@ -277,10 +374,10 @@ function missingSection(tool: MemberMcpTool): string {
 }
 
 function pageProblems(page: string): readonly string[] {
-  const documented = documentedTools(page);
+  const { tools: documented, malformed } = documentedPage(page);
   const byName = new Map<string, MemberMcpTool>(MEMBER_MCP_TOOLS.map((tool) => [tool.name, tool]));
   const sections = new Map<string, DocumentedTool>();
-  const problems: string[] = [];
+  const problems: string[] = [...malformed];
 
   for (const section of documented) {
     const tool = byName.get(section.name);
