@@ -101,6 +101,10 @@ const CUT_OFF_WORDS = {
     "the connection to the model's provider was lost, and is back now",
 } as const satisfies Record<CarryOnReason, string>;
 
+const SANDBOX_REPLACED_WORDS =
+  "If your sandbox expired meanwhile, you are on a fresh one: files you had not pushed to your branch were lost with the old one, " +
+  "so rebuild what your branch lacks before you go on. ";
+
 export function carryOnKey(turnId: string, occurrence?: number): string {
   return JSON.stringify(
     occurrence === undefined
@@ -119,6 +123,7 @@ function carryOnPrompt(reason: CarryOnReason, sentMeanwhile: boolean): string {
     (sentMeanwhile
       ? "Messages sent to you during it never reached you, and follow this one: read and answer each. "
       : "Nothing was sent to you meanwhile. ") +
+    (reason === CARRY_ON_REASON.RUNNER_LOST ? SANDBOX_REPLACED_WORDS : "") +
     PICK_UP_WORDS
   );
 }
