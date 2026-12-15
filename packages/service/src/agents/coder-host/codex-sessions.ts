@@ -24,6 +24,7 @@ import {
 } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
+import { SUPPORTED_MODELS } from "../../providers/supported-models.js";
 import {
   LaunchRefused,
   type MachineLayout,
@@ -74,14 +75,30 @@ const REFUSAL_OF_ACCESS = {
 
 const MAX_EFFORT_HOST_FLOOR = "0.26.0";
 
+const PERSISTENT_EFFORT_HOST_FLOOR = "0.26.0";
+
 function effortOf(effort: string): CodexEffort | undefined {
   return Object.values(CODEX_EFFORT).find((level) => level === effort);
+}
+
+function persistentFallbackOf(agent: Agent): CodexEffort | undefined {
+  const model = SUPPORTED_MODELS.find((each) => each.id === agent.model);
+
+  return model?.defaultEffort === undefined ? undefined : effortOf(model.defaultEffort);
 }
 
 const effortOn = (userId: string, agent: Agent) => {
   const effort = effortOf(agent.effort);
 
-  if (effort !== CODEX_EFFORT.MAX || runsInSandbox(agent)) return Effect.succeed(effort);
+  if (runsInSandbox(agent)) return Effect.succeed(effort);
+
+  if (effort === CODEX_EFFORT.PERSISTENT) {
+    return Effect.map(hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR), (meets) =>
+      meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent),
+    );
+  }
+
+  if (effort !== CODEX_EFFORT.MAX) return Effect.succeed(effort);
 
   return Effect.map(hostMeets(userId, agent.deviceId, MAX_EFFORT_HOST_FLOOR), (meets) =>
     meets ? CODEX_EFFORT.MAX : CODEX_EFFORT.XHIGH,

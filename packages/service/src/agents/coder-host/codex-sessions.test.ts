@@ -290,12 +290,13 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         const localAgent = (
           payer: (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER],
           effort: string = "xhigh",
+          model = "openai/gpt-6.1-sol",
         ) =>
           Effect.map(
             createAgent(userId, {
               taskId: task.id,
               idempotencyKey: randomUUID(),
-              model: "openai/gpt-6.1-sol",
+              model,
               effort,
               descriptionSnapshot: "# Teammate invitations\n",
               prompt: null,
@@ -419,6 +420,12 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
 
         assert.equal(olderRunner.config.effort, "xhigh");
 
+        const olderPersistent = yield* launched(
+          yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "persistent", "openai/gpt-6.3-astra"),
+        );
+
+        assert.equal(olderPersistent.config.effort, "low");
+
         yield* recordHostVersion(deviceId, "0.26.0");
 
         const maxRunner = yield* launched(
@@ -426,6 +433,12 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
 
         assert.equal(maxRunner.config.effort, "max");
+
+        const persistentRunner = yield* launched(
+          yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "persistent", "openai/gpt-6.3-astra"),
+        );
+
+        assert.equal(persistentRunner.config.effort, "persistent");
         assert.deepEqual(
           [kept.config.transcriptsUrl, kept.secrets.env.CODEX_HOME],
           [`${TRANSCRIPTS_URL}${FIRST_LAUNCH}`, undefined],

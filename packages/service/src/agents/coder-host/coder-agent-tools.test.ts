@@ -3183,6 +3183,7 @@ test("update_agent moves an agent onto persistent effort only where its own work
     agentSessions.services,
     modelCatalogOf(offered),
   );
+
   const asked = { agentId: teammates.id, model: ASTRA, effort: PERSISTENT_EFFORT.EFFORT };
 
   const switchedOn = (organizationId: string) =>
