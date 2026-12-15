@@ -104,6 +104,10 @@ export interface WorkspaceIntegrations {
   readonly slack: WorkspaceSlack;
 }
 
+export function linearReachable(linear: WorkspaceLinear): boolean {
+  return linear.configured || linear.organizations.length > 0;
+}
+
 export interface IntegrationsConfigured {
   readonly linearConfigured: boolean;
   readonly sentryConfigured: boolean;

@@ -13,9 +13,10 @@ import type {
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
-import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
+import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
+  LINEAR_STARTS,
   slackChannelsFailedWords,
   unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
@@ -716,8 +717,6 @@ function useLinearConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-const LINEAR_STARTS = "issues and comments start automations";
-
 function linearLine(linear: WorkspaceLinear): ReactNode {
   const names = linear.organizations.flatMap((one) => (one.name === undefined ? [] : [one.name]));
 
@@ -993,7 +992,7 @@ export function WorkspaceConnectionRows({
         failedSurface={FAILURE_SURFACE.WORKSPACE_LINEAR_READ}
       >
         {({ linear }) =>
-          linear.configured ? (
+          linearReachable(linear) ? (
             <LinearLinkRow
               workspace={workspace}
               linear={linear}
@@ -1056,7 +1055,7 @@ export function WorkspaceIntegrationPage({
           failedSurface={FAILURE_SURFACE.WORKSPACE_LINEAR_READ}
         >
           {({ linear }) =>
-            linear.configured ? (
+            linearReachable(linear) ? (
               <LinearPage workspace={workspace} linear={linear} />
             ) : (
               <UnavailableRow service={INTEGRATION_PROVIDER.LINEAR} />
