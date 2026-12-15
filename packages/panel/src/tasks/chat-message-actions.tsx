@@ -41,6 +41,7 @@ import {
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import type { MessageLater } from "./message-later.js";
 import { keyedIn, keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
+import { type RawOffer, useRawText } from "./raw-text-dialog.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -97,6 +98,7 @@ export interface MessageOffers {
   readonly deleteThread?: ThreadDeleteOffer | undefined;
   readonly discard?: MenuAction | undefined;
   readonly send?: MenuAction | undefined;
+  readonly raw?: RawOffer | undefined;
 }
 
 export interface ChatMessageActions {
@@ -122,6 +124,7 @@ export function useMessageActions({
   deleteThread,
   discard,
   send,
+  raw,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -131,6 +134,7 @@ export function useMessageActions({
   const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : keyedLinks(linkItemsOf(link));
+  const rawText = useRawText(raw ?? (words === "" ? undefined : { text: words }));
 
   const threadItem: MenuAction | undefined =
     onThread === undefined
@@ -224,7 +228,7 @@ export function useMessageActions({
   ): MenuEntry[][] =>
     [
       [...leading],
-      [...present(pinItem, copyItem), ...linkItems],
+      [...present(pinItem, copyItem), ...linkItems, ...present(rawText.item)],
       present(send, editItem),
       present(readItem),
       present(resolveItem),
@@ -278,6 +282,7 @@ export function useMessageActions({
     menu: (
       <>
         {picker.popover}
+        {rawText.dialog}
         {deleteThread === undefined ? null : (
           <ConfirmDialog open confirm={deleting} question={threadDeleteQuestion(deleteThread)} />
         )}

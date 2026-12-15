@@ -40,6 +40,7 @@ export const SETTING_SECTION = {
   MANAGERS: "managers",
   NEW_AGENTS: "new-agents",
   NOTIFICATIONS: "notifications",
+  DEVELOPER: "developer",
 } as const;
 
 export type SettingSection = (typeof SETTING_SECTION)[keyof typeof SETTING_SECTION];

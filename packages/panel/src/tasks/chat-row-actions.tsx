@@ -1,3 +1,4 @@
+import { inboxAskingThread } from "@repo/features/inbox-digest";
 import { answerEditOf } from "@repo/features/inbox-settled-asks";
 import type { ChatLineAnswer } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -8,12 +9,14 @@ import {
   useChatMarkOffers,
   useMessageActions,
 } from "./chat-message-actions.js";
+import { useChatAsks } from "./manager-chat-ask.js";
 import { AnswerEditField, type ChatEdit, ChatEditField } from "./manager-chat-edit.js";
 import type { ChatPin } from "./manager-chat-pins.js";
 import type { ChatReact } from "./manager-chat-reactions.js";
 
 export interface ChatRowOffers
-  extends Omit<MessageOffers, "words" | "files" | "reactions" | "pin" | "onEdit"> {
+  extends Omit<MessageOffers, "words" | "files" | "reactions" | "pin" | "onEdit" | "raw"> {
+  readonly agentId: string;
   readonly message: ManagerChatLiveMessage;
   readonly answer: ChatLineAnswer;
   readonly readerId: string | undefined;
@@ -60,6 +63,7 @@ function ChatRowEditor({
 }
 
 export function useChatRowActions({
+  agentId,
   message,
   answer,
   readerId,
@@ -70,12 +74,18 @@ export function useChatRowActions({
 }: ChatRowOffers): ChatRowActions {
   const marks = useChatMarkOffers(message, react, pin);
   const own = message.authorUserId !== null && message.authorUserId === readerId;
+  const asked = useChatAsks()?.byMessage.get(message.id);
 
   const actions = useMessageActions({
     ...offers,
     words: message.text,
     ...marks,
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
+    raw: {
+      text: message.text,
+      asks: asked === undefined ? undefined : inboxAskingThread(asked),
+      edited: { agentId, message },
+    },
   });
 
   if (!own || edit.editing !== message.id) return { ...actions, editor: undefined };

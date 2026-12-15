@@ -1731,6 +1731,7 @@ function ThreadMessageLine({
   const removeThread = useChatThreadDelete(thread.agentId);
 
   const actions = useChatRowActions({
+    agentId: thread.agentId,
     message,
     answer,
     readerId,

@@ -39,6 +39,7 @@ export {
   selectAppSettingsView,
   selectAudio,
   selectCapability,
+  selectDeveloperMode,
   selectExperiment,
   selectFailedRuns,
   selectInbox,

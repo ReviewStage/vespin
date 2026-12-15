@@ -395,6 +395,7 @@ function ManagerMessage({
   );
 
   const actions = useChatRowActions({
+    agentId: doors.agentId,
     message,
     answer: line,
     readerId: doors.readerId,
@@ -533,6 +534,7 @@ function PersonMessageRow({
   );
 
   const actions = useChatRowActions({
+    agentId: doors.agentId,
     message,
     answer: line,
     readerId: doors.readerId,

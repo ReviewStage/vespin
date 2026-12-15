@@ -266,6 +266,7 @@ export function AskAnswerMessage({
   const actions = useMessageActions({
     words: copiedWords(item, message),
     files: filesByName(chips),
+    raw: { text: message.text, asks: [message] },
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     later,
@@ -547,6 +548,7 @@ export function HeldItemMessage({
   const actions = useMessageActions({
     words: copiedWords(item, message),
     files: filesByName(chips),
+    raw: { text: message.text, asks: [message] },
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     onMarkUnread,

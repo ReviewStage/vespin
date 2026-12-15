@@ -780,4 +780,16 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
+  developerMode: toggleSetting({
+    field: "developerMode",
+    id: APP_SETTING_ID.DEVELOPER_MODE,
+    label: "Developer mode",
+    detail: "Adds View raw text to a message's menu, to see its Markdown as stored.",
+    default: false,
+    page: SETTINGS_PAGE.ABOUT,
+    section: SETTING_SECTION.DEVELOPER,
+    order: 900,
+    sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
+  }),
 } as const;
