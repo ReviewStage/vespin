@@ -380,7 +380,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
-    "an agent on its starter's Google AI plan, ahead of the key, launches on agy's sign-in written under the agent's own home, with no key and its config on the plan",
+    "an agent on its starter's Google AI plan, ahead of the key, launches with agy's sign-in handed to its runner to write, with no key, no sandbox write of it, and its config on the plan",
     () =>
       Effect.gen(function* () {
         const { userId, agent } = yield* openAgent({ plan: "standing", key: true });
@@ -396,26 +396,33 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const [first] = api.commands;
         assert.ok(first !== undefined);
-        assert.equal(first.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
-        assert.equal((yield* launchRead(first, readGeminiConfig)).config.plan, true);
+        const read = yield* launchRead(first, readGeminiConfig);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
-        assert.equal(routing.payer, AGENT_PAYER.GEMINI_SUBSCRIPTION);
-
         const staged = api.uploads.flatMap((upload) => [...upload.values()]);
-        assert.deepEqual(
-          [staged.includes(PLAN_TOKEN), staged.includes(PLAN_AUTH_STATE)],
-          [true, true],
-        );
 
-        const copy = api.runs.find((run) =>
-          run.args.includes(".gemini/antigravity-cli/antigravity-oauth-token"),
-        );
-
-        assert.ok(copy?.args.includes(".gemini/antigravity-cli/cache/acp-auth-state.json"));
-        assert.equal(
-          JSON.stringify([api.commands, api.runs, api.sandboxes]).includes("fixture-plan"),
-          false,
-        );
+        expect({
+          key: first.env[RUNNER_ENV.GEMINI_API_KEY],
+          token: first.env[RUNNER_ENV.AGY_TOKEN],
+          authState: first.env[RUNNER_ENV.AGY_AUTH_STATE],
+          plan: read.config.plan,
+          payer: routing.payer,
+          staged: staged.some((each) => each.includes("fixture-plan")),
+          config: JSON.stringify(read.config).includes("fixture-plan"),
+          elsewhere: JSON.stringify([
+            api.commands.map(({ args }) => args),
+            api.runs,
+            api.sandboxes,
+          ]).includes("fixture-plan"),
+        }).toEqual({
+          key: undefined,
+          token: PLAN_TOKEN,
+          authState: PLAN_AUTH_STATE,
+          plan: true,
+          payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+          staged: false,
+          config: false,
+          elsewhere: false,
+        });
       }),
   );
 

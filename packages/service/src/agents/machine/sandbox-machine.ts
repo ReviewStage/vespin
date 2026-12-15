@@ -102,10 +102,8 @@ import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
 import {
-  GITHUB_SETUP_SCRIPT,
-  type GitHubCredentialSetup,
+  boxRunnerEnv,
   githubCommandEnv,
-  githubCredentialSetup,
   githubHeaderFiles,
   githubSecrets,
   type RepositoryCredential,
@@ -119,8 +117,11 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
-import { boxGitCredential } from "../sandbox-git-credential-token.js";
-import { githubSetupSettled } from "../sandbox-github-setup.js";
+import {
+  boxGitCredential,
+  boxGitCredentialKey,
+  boxGitProxyToken,
+} from "../sandbox-git-credential-token.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
 import {
   HOST_NAME_RESOLVED_FIRST,
@@ -647,12 +648,8 @@ const HOME_COPY_SCRIPT = [
   "done",
 ].join("\n");
 
-const GITHUB_SETUP_EXIT_MARK = "vespin-github-setup-exit";
-
-const HOME_WRITE_WITH_SETUP_BOUND = Duration.seconds(120);
-
 const HOME_WRITE_SCRIPT = [
-  'staging="$1"; root="$2"; mode="$3"; setup="$4"; setup_script="$5"; shift 5',
+  'staging="$1"; root="$2"; mode="$3"; shift 3',
   'mkdir -p -- "$staging"',
   `sudo -n find "$(dirname -- "$staging")" -mindepth 1 -maxdepth 1 -name "${HOME_STAGING_PREFIX}*" -mmin +${HOME_STAGING_STALE_MINUTES} ! -path "$staging" -exec rm -rf -- {} + || true`,
   `sudo -n chown -R ${AGENT_USER}:${AGENT_USER} -- "$staging"`,
@@ -660,19 +657,8 @@ const HOME_WRITE_SCRIPT = [
   `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy "$root" "$staging" "$mode" "$@"`,
   "copied=$?",
   'sudo -n rm -rf -- "$staging"',
-  '[ "$copied" -eq 0 ] || exit "$copied"',
-  '[ -n "$setup" ] || exit 0',
-  "gone=()",
-  `while [ "$#" -gt 0 ]; do [ "$1" = ${HOME_FILE_ACTION.REMOVE} ] && gone+=("$2"); shift 2; done`,
-  `sudo -n -u ${AGENT_USER} -H bash -c "$setup_script" github-setup "$setup" "\${gone[@]}"`,
-  "status=$?",
-  `echo "${GITHUB_SETUP_EXIT_MARK} $status"`,
-  'exit "$status"',
+  'exit "$copied"',
 ].join("\n");
-
-function setupSettled(ran: CommandRun): boolean {
-  return ran.stdout.split("\n").some((line) => line.startsWith(`${GITHUB_SETUP_EXIT_MARK} `));
-}
 
 const HOME_COPY_STDERR_CHARS = 500;
 
@@ -687,10 +673,9 @@ const agentFilesWritten = (
   root: string,
   mode: number,
   files: readonly AgentFile[],
-  setup?: GitHubCredentialSetup["mode"],
 ) =>
   Effect.gen(function* () {
-    if (files.length === 0 && setup === undefined) return;
+    if (files.length === 0) return;
     const staging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${randomUUID()}`;
 
     const staged = files.flatMap((file, index) =>
@@ -711,17 +696,12 @@ const agentFilesWritten = (
           staging,
           root,
           mode.toString(8),
-          setup ?? "",
-          setup === undefined ? "" : GITHUB_SETUP_SCRIPT,
           ...files.flatMap((file) => [
             file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
             file.path,
           ]),
         ],
-        ...(setup === undefined ? undefined : { within: HOME_WRITE_WITH_SETUP_BOUND }),
       });
-
-      if (setupSettled(ran)) return yield* githubSetupSettled(ran);
 
       if (ran.exitCode === 0) return;
       yield* Effect.logWarning(
@@ -740,12 +720,7 @@ const agentFilesWritten = (
     );
   });
 
-const homeFilesWritten = (
-  api: SandboxService,
-  place: SandboxRunning,
-  files: readonly HomeFile[],
-  setup?: GitHubCredentialSetup["mode"],
-) =>
+const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: readonly HomeFile[]) =>
   agentFilesWritten(
     api,
     place,
@@ -758,31 +733,27 @@ const homeFilesWritten = (
           ? undefined
           : new TextEncoder().encode(Redacted.value(file.contents)),
     })),
-    setup,
   );
 
-const githubCredentialWritten = (
+const githubCredentialWritten = <E, R>(
   api: SandboxService,
   place: MachinePlace,
-  credential: RepositoryCredential | undefined,
-  homeFiles: readonly HomeFile[],
+  credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
 ) =>
+  api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE
+    ? Effect.flatMap(credential, (held) => homeFilesWritten(api, place, githubHeaderFiles(held)))
+    : Effect.void;
+
+const boxEnv = (api: SandboxService, place: MachinePlace) =>
   Effect.gen(function* () {
-    if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
-      return yield* homeFilesWritten(api, place, [...homeFiles, ...githubHeaderFiles(credential)]);
-    }
+    if (api.gitCredential !== SANDBOX_GIT_CREDENTIAL.HELPER) return undefined;
+    const claims = { session: place.session, name: place.name, running: place.running };
+    const helper = yield* boxGitCredential(claims);
+    const key = yield* boxGitCredentialKey;
 
-    const helper =
-      credential === undefined
-        ? undefined
-        : yield* boxGitCredential({
-            session: place.session,
-            name: place.name,
-            running: place.running,
-          });
+    if (helper === undefined || Option.isNone(key)) return undefined;
 
-    const setup = githubCredentialSetup(credential, helper);
-    yield* homeFilesWritten(api, place, [...homeFiles, ...setup.files], setup.mode);
+    return boxRunnerEnv(helper, boxGitProxyToken(key.value, claims));
   });
 
 function lifecycleOver(
@@ -867,8 +838,7 @@ function lifecycleOver(
 
     recordRunner: recordedIn,
 
-    writeGitHubCredential: (place, credential, homeFiles = []) =>
-      Effect.flatMap(credential, (held) => githubCredentialWritten(api, place, held, homeFiles)),
+    writeGitHubCredential: (place, credential) => githubCredentialWritten(api, place, credential),
 
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
@@ -1747,6 +1717,7 @@ function machineOver(
         });
 
         if (Exit.isFailure(readyExit)) return yield* Effect.failCause(readyExit.cause);
+        const box = yield* boxEnv(api, place);
 
         const commandId = yield* Effect.acquireRelease(
           api
@@ -1760,6 +1731,7 @@ function machineOver(
                 USER: AGENT_USER,
                 LOGNAME: AGENT_USER,
                 ...launch.env,
+                ...box,
               },
             })
             .pipe(launchStepTimed(LAUNCH_STEP.RUNNER_START), Effect.withSpan("web/startRunner")),
@@ -1820,8 +1792,8 @@ export function sandboxLifecycle(
 
     recordRunner: recordedIn,
 
-    writeGitHubCredential: (place, credential, homeFiles) =>
-      at(place.session, (on) => on.writeGitHubCredential(place, credential, homeFiles)),
+    writeGitHubCredential: (place, credential) =>
+      at(place.session, (on) => on.writeGitHubCredential(place, credential)),
 
     stop: (place) => at(place.session, (on) => on.stop(place)),
 

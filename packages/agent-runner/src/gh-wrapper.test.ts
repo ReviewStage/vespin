@@ -211,7 +211,7 @@ describe("lazy gh wrapper", () => {
     expect(existsSync(traceFile)).toBe(false);
   });
 
-  it("includes the origin repository path when invoked inside a GitHub git checkout", async (t) => {
+  it("includes the origin repository path when invoked inside a GitHub git checkout whose remote git rewrites onto the proxy", async (t) => {
     const root = await temporaryDirectory(t, "vespin-gh-repo-");
     const harness = setupHarness(root);
     const repo = join(root, "repo");
@@ -233,6 +233,9 @@ describe("lazy gh wrapper", () => {
         PATH: harness.pathEnv,
         [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
         [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "url.https://app.test/api/sandbox/git-proxy/.insteadOf",
+        GIT_CONFIG_VALUE_0: "https://github.com/",
       },
     });
 
@@ -426,12 +429,24 @@ describe("ensureGhWrapperPath", () => {
     expect(existsSync(join(home, ".config", "vespin", "bin", "gh"))).toBe(false);
   });
 
-  it("replaces an older baked wrapper that lacks VESPIN_GIT_CREDENTIAL_URL", async (t) => {
+  it.for([
+    {
+      case: "lacks VESPIN_GIT_CREDENTIAL_URL",
+      script: '#!/usr/bin/env bash\nexec /usr/bin/gh "$@"\n',
+    },
+    {
+      case: "reads the origin git rewrites onto the proxy",
+      script: LAZY_GH_WRAPPER_SCRIPT.replace(
+        "git config --get remote.origin.url",
+        "git remote get-url origin",
+      ),
+    },
+  ])("replaces an older baked wrapper that $case", async ({ script }, t) => {
     const root = await temporaryDirectory(t, "vespin-gh-old-baked-");
     const home = join(root, "home");
     const oldBaked = join(root, "old-baked-gh");
     mkdirSync(home, { recursive: true });
-    writeExecutable(oldBaked, '#!/usr/bin/env bash\nexec /usr/bin/gh "$@"\n');
+    writeExecutable(oldBaked, script);
 
     const updatedPath = ensureGhWrapperPath(
       {

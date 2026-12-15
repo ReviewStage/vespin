@@ -11,11 +11,13 @@ const WRAPPER_NAME = "gh";
 
 const WRAPPER_MODE = 0o755;
 
+const UNREWRITTEN_ORIGIN = "git config --get remote.origin.url";
+
 export const LAZY_GH_WRAPPER_SCRIPT = [
   "#!/usr/bin/env bash",
   `if [ -z "\${GH_TOKEN:-}" ] && [ -z "\${GITHUB_TOKEN:-}" ] && [ -n "\${${RUNNER_ENV.GIT_CREDENTIAL_URL}:-}" ] && [ -n "\${${RUNNER_ENV.GIT_CREDENTIAL_TOKEN}:-}" ]; then`,
   "  ask=$'protocol=https\\nhost=github.com\\n'",
-  '  if remote="$(git remote get-url origin 2>/dev/null)"; then',
+  `  if remote="$(${UNREWRITTEN_ORIGIN} 2>/dev/null)"; then`,
   '    case "$remote" in',
   "      https://github.com/*)",
   '        repo_path="${remote#https://github.com/}"',
@@ -62,7 +64,9 @@ export const LAZY_GH_WRAPPER_SCRIPT = [
 
 function hasBakedWrapper(bakedPath: string): boolean {
   try {
-    return readFileSync(bakedPath, "utf8").includes(RUNNER_ENV.GIT_CREDENTIAL_URL);
+    const baked = readFileSync(bakedPath, "utf8");
+
+    return baked.includes(RUNNER_ENV.GIT_CREDENTIAL_URL) && baked.includes(UNREWRITTEN_ORIGIN);
   } catch {
     return false;
   }

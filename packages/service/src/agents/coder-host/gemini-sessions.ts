@@ -63,7 +63,7 @@ function effortOf(model: string | undefined, effort: string): GeminiEffort {
 export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
-  const planLaunch = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+  const planSignIn = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
     const ring = yield* deploymentKeyRing;
     const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId);
     const files = openGeminiPlan(ring, userId, row);
@@ -75,24 +75,30 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       });
     }
 
-    const { token, authState } = files.value;
-
-    const homeFiles: readonly HomeFile[] = [
-      { path: AGY_SIGN_IN.TOKEN, contents: token },
-      { path: AGY_SIGN_IN.AUTH_STATE, contents: authState },
-    ];
-
-    const launched: HarnessLaunch = { env: {}, homeFiles };
-
-    return launched;
+    return files.value;
   });
+
+  const planCredentials = (subscriptionId: string | undefined) =>
+    Effect.map(planSignIn(subscriptionId), ({ token, authState }) => {
+      const launched: HarnessLaunch = {
+        env: {},
+        credentials: [
+          { variable: RUNNER_ENV.AGY_TOKEN, value: token },
+          ...(authState === undefined
+            ? []
+            : [{ variable: RUNNER_ENV.AGY_AUTH_STATE, value: authState }]),
+        ],
+      };
+
+      return launched;
+    });
 
   const launch = (agent: Agent, _layout: MachineLayout) =>
     Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) => {
       if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return Effect.succeed(ON_MACHINE_LOGIN);
 
       return turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
-        ? planLaunch(turn.subscriptionId)
+        ? planCredentials(turn.subscriptionId)
         : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
     });
 
@@ -162,7 +168,13 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const signInFiles = (agent: Agent) =>
     Effect.flatMap(recordedPayer(userId, agent.id), (recorded) =>
       recorded.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
-        ? Effect.map(planLaunch(recorded.subscriptionId), (launched) => launched.homeFiles ?? [])
+        ? Effect.map(
+            planSignIn(recorded.subscriptionId),
+            ({ token, authState }): readonly HomeFile[] => [
+              { path: AGY_SIGN_IN.TOKEN, contents: token },
+              { path: AGY_SIGN_IN.AUTH_STATE, contents: authState },
+            ],
+          )
         : Effect.succeed<readonly HomeFile[]>([]),
     );
 

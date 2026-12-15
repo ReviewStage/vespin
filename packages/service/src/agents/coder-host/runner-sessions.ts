@@ -126,7 +126,6 @@ import {
   Duration,
   Effect,
   Exit,
-  Fiber,
   Option,
   Predicate,
   Redacted,
@@ -166,7 +165,6 @@ import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
   type FoundPlace,
-  type HomeFile,
   LaunchRefused,
   type MachineLayout,
   type MachineLifecycle,
@@ -295,7 +293,6 @@ export interface RunnerSessionsOptions {
 export interface HarnessLaunch {
   readonly env: Readonly<Record<string, string>>;
   readonly credentials?: readonly RunnerCredential[];
-  readonly homeFiles?: readonly HomeFile[];
 }
 
 export interface HarnessAhead {
@@ -600,18 +597,8 @@ function launchFingerprint(
   const stamps = variables.length === 0 ? undefined : variables;
   const told = instructions === null || instructions === "" ? undefined : instructions;
 
-  const homeFiles = credential.homeFiles ?? [];
-
-  const signIn =
-    homeFiles.length === 0
-      ? undefined
-      : homeFiles.map((file) => [
-          file.path,
-          file.contents === undefined ? null : Redacted.value(file.contents),
-        ]);
-
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told, signIn }))
+    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -1110,7 +1097,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
 
-        const githubMinting = yield* Effect.forkScoped(
+        const githubMinting = yield* Effect.cached(
           Effect.exit(
             !runsInSandbox(agent)
               ? Effect.succeed(undefined)
@@ -1124,7 +1111,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           ),
         );
 
-        const github = Effect.flatMap(Fiber.join(githubMinting), (minted) => minted);
+        const github = Effect.flatMap(githubMinting, (minted) => minted);
 
         const [launch, environment, integrations] = yield* Effect.all(
           [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],
@@ -1134,7 +1121,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return {
           ...launch,
           github,
-          homeFiles: credential.homeFiles ?? [],
           env: {
             ...besideHandedGateway(environment, credential.env),
             ...credential.env,
@@ -1210,7 +1196,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               : Effect.void,
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
             machine
-              .writeGitHubCredential(place.running, made.github, made.homeFiles)
+              .writeGitHubCredential(place.running, made.github)
               .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
           ],
           { concurrency: "unbounded", discard: true },
