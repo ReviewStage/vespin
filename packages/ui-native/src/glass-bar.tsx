@@ -212,6 +212,7 @@ export function GlassBar({
   foot,
   above,
   modifiers = [],
+  motion = [],
   heads = false,
 }: {
   readonly children: ReactNode;
@@ -219,6 +220,7 @@ export function GlassBar({
   readonly above?: ReactNode;
   readonly head?: ReactNode;
   readonly modifiers?: readonly ModifierConfig[];
+  readonly motion?: readonly ModifierConfig[];
   readonly heads?: boolean;
 }) {
   const glass = [
@@ -248,21 +250,23 @@ export function GlassBar({
       ignoreSafeArea="all"
       style={[styles.content, styles.bar]}
     >
-      {alone ? (
-        row
-      ) : (
-        <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
-          {head === undefined ? null : <BarHead>{head}</BarHead>}
-          {foot === undefined ? (
-            row
-          ) : (
-            <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
-              {row}
-              {foot}
-            </VStack>
-          )}
-        </VStack>
-      )}
+      <VStack alignment="leading" spacing={0} modifiers={[...motion]}>
+        {alone ? (
+          row
+        ) : (
+          <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
+            {head === undefined ? null : <BarHead>{head}</BarHead>}
+            {foot === undefined ? (
+              row
+            ) : (
+              <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
+                {row}
+                {foot}
+              </VStack>
+            )}
+          </VStack>
+        )}
+      </VStack>
     </Host>
   );
 
