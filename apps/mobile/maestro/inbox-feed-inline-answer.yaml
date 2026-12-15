@@ -58,13 +58,18 @@ appId: dev.vespin.ios
     below: "Wait for rounding"
     index: 0
 - extendedWaitUntil:
-    notVisible: "Pick one"
+    notVisible:
+      text: "Pick one"
+      above: "Wait for rounding"
     timeout: 10000
 - extendedWaitUntil:
     visible:
       text: "Reply"
       below: "Wait for rounding"
     timeout: 10000
+- assertVisible:
+    text: "Answered"
+    above: "Wait for rounding"
 - assertVisible:
     text: "Cut it now"
     selected: true
