@@ -427,8 +427,7 @@ function BundleCard({
   const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);
 
-  const open = (row: InboxRow) =>
-    doors.onViewThread?.({ tab: inboxThreadTab(row.id, row.agentId), unread: isUnread(row) });
+  const { onViewThread } = doors;
 
   return (
     <FeedCard
@@ -455,13 +454,20 @@ function BundleCard({
                   <MetaReason reason={{ words: mark.settled, tone: STATUS_TONE.NEUTRAL }} />
                 )}
               </span>
-              <Button
-                variant={BUTTON_VARIANT.OUTLINE}
-                size={BUTTON_SIZE.COMPACT}
-                onClick={() => open(row)}
-              >
-                {BUNDLE_WORDS.OPEN}
-              </Button>
+              {onViewThread === undefined ? null : (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={() =>
+                    onViewThread({
+                      tab: inboxThreadTab(row.id, row.agentId),
+                      unread: isUnread(row),
+                    })
+                  }
+                >
+                  {BUNDLE_WORDS.OPEN}
+                </Button>
+              )}
             </div>
           );
         })}
