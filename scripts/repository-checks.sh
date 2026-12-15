@@ -67,6 +67,13 @@ node --input-type=module -e '
       follows: ["@repo/credentials", "@repo/sync", "@repo/wire"],
     },
     {
+      name: "@repo/durable-agent, which imports nothing outside itself,",
+      root: "packages/durable-agent/src",
+      entries: ["index.ts", "in-process/index.ts", "testing/index.ts"],
+      forbidden: /^[^.]/,
+      globals: /\b(Buffer|process)\.\w+/,
+    },
+    {
       name: "@repo/features relay doors the host composes",
       root: "packages/features/src",
       entries: ["relay-socket.ts", "relay-credential.ts", "port-forward-tunnel.ts"],
@@ -252,6 +259,15 @@ sandbox_repository_reaches=$(grep -rnoE --include='*.ts' '(from|import) "@repo/[
 if [[ -n "$sandbox_sdk_escapes" || -n "$sandbox_repository_reaches" ]]; then
     printf 'error: only packages/sandbox/src/provider/ names a ComputeSDK provider, only packages/sandbox/src/ names computesdk, only its provider/ and vercel-usage/ name @vercel/oidc, only its provider/ and vercel-usage/ and tools/claude-code-probe/ name @vercel/sandbox, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
         "${sandbox_sdk_escapes:+$sandbox_sdk_escapes$'\n'}" "$sandbox_repository_reaches" >&2
+    exit 1
+fi
+
+durable_testing_imports=$(grep -rnE 'from "@repo/durable-agent/testing"' --include='*.ts' --include='*.tsx' \
+    --exclude-dir=node_modules "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" |
+    grep -vE '\.test\.tsx?:' || true)
+if [[ -n "$durable_testing_imports" ]]; then
+    printf 'error: @repo/durable-agent/testing is for tests alone; production code never imports it:\n%s\n' \
+        "$durable_testing_imports" >&2
     exit 1
 fi
 
