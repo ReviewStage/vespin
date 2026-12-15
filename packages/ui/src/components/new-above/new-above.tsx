@@ -156,6 +156,7 @@ export function useNewAbove({
   const stood = useRef<KeptPlace | undefined>(undefined);
   const seeking = useRef(false);
   const seekEnd = useRef<number | undefined>(undefined);
+  const wrote = useRef<number | undefined>(undefined);
   const onKeep = useRef(keeping?.onKeep);
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
   const from = keeping?.from;
@@ -168,11 +169,12 @@ export function useNewAbove({
     const box = scroller.current;
     const at = held.current;
 
-    if (box === null || at === undefined || holding?.current === true) return;
+    if (box === null || holding?.current === true) return;
 
-    const place = placesIn(box).find((each) => placeKeyOf(each) === at.key);
+    const place =
+      at === undefined ? undefined : placesIn(box).find((each) => placeKeyOf(each) === at.key);
 
-    if (place === undefined) {
+    if (at === undefined || place === undefined) {
       held.current = heldAt(box);
 
       return;
@@ -186,7 +188,11 @@ export function useNewAbove({
         ? place.getBoundingClientRect().top - top - at.offset
         : part.getBoundingClientRect().top - top - at.part.offset;
 
-    if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
+    if (Math.abs(drift) < DRIFT) return;
+    const stood = box.scrollTop;
+    box.scrollTop += drift;
+
+    if (box.scrollTop !== stood) wrote.current = box.scrollTop;
   }, [scroller, holding]);
 
   const holds = anchor === SCROLL_ANCHOR.HELD;
@@ -229,12 +235,11 @@ export function useNewAbove({
         return;
       }
 
-      if (box.scrollTop < AT_TOP) {
-        held.current = undefined;
-        setCounted((was) => (was.size === 0 ? was : new Set()));
-      } else {
-        held.current = heldAt(box);
-      }
+      if (box.scrollTop < AT_TOP) setCounted((was) => (was.size === 0 ? was : new Set()));
+      const ours = wrote.current === box.scrollTop;
+      wrote.current = undefined;
+
+      if (!ours) held.current = heldAt(box);
 
       if (box.getClientRects().length > 0) {
         onKeep.current?.({ held: held.current, top: box.scrollTop });
@@ -273,13 +278,16 @@ export function useNewAbove({
     const was = before.current;
     before.current = { keys, narrowing };
 
-    if (was.keys === keys && was.narrowing === narrowing) return;
+    if (sameKeys(was.keys, keys) && was.narrowing === narrowing) return;
 
     const at = held.current;
     const listed = new Set(keys);
+    const box = scroller.current;
 
     if (was.narrowing !== narrowing) {
       setCounted((count) => (count.size === 0 ? count : new Set()));
+
+      if (box !== null && box.scrollTop < AT_TOP) held.current = undefined;
     } else if (at !== undefined) {
       const named = was.keys.includes(at.key) || keys.includes(at.key);
       const stood = new Set(named ? keysBefore(was.keys, at.key) : was.keys);
@@ -296,10 +304,11 @@ export function useNewAbove({
 
     followSizes();
 
-    const box = scroller.current;
+    if (box === null) return;
 
-    if (box !== null)
-      for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
+    if (box.scrollTop < AT_TOP) setCounted((count) => (count.size === 0 ? count : new Set()));
+
+    for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
   }, [keys, narrowing, followSizes, scroller]);
 
   useLayoutEffect(() => {

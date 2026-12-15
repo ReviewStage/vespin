@@ -52,6 +52,7 @@ import {
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
+  NewAboveFrame,
   QuietWords,
   STATUS_TONE,
   TEXT_ELEMENT,
@@ -119,6 +120,8 @@ import { useChiefOfStaff } from "./workspace-managers.js";
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
 
 const NO_FIND_ROWS: readonly FindRow[] = [];
+
+const NO_SHOWN_CARDS: readonly ShownCard[] = [];
 
 const NOTHING_SENDING: ReadonlySet<string> = new Set();
 
@@ -887,17 +890,25 @@ export function InboxPriority({
 
   const finding = useFindOpen();
 
-  const findRows = useMemo(() => {
-    if (!finding || sections === undefined || recent === undefined) return NO_FIND_ROWS;
+  const shownCards = useMemo(() => {
+    if (sections === undefined || recent === undefined) return NO_SHOWN_CARDS;
 
-    const cards = {
+    return {
       [PRIORITY_LIST.PRIORITY]: sections.flatMap((section) => section.cards),
       [PRIORITY_LIST.RECENT]: recent,
       [PRIORITY_LIST.HANDLED]: handled,
     }[order];
+  }, [sections, recent, handled, order]);
 
-    return shownFindRows(cards, whole, agents.models);
-  }, [finding, sections, recent, handled, order, whole, agents.models]);
+  const newAbove = useMemo(
+    () => ({ keys: shownCards.map(cardKey), narrowing: order }),
+    [shownCards, order],
+  );
+
+  const findRows = useMemo(
+    () => (finding ? shownFindRows(shownCards, whole, agents.models) : NO_FIND_ROWS),
+    [finding, shownCards, whole, agents.models],
+  );
 
   const rankNow = useRankNow(tasks.workspace?.id, setState);
   const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
@@ -972,25 +983,27 @@ export function InboxPriority({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-priority="">
       <PriorityFind key={order} rows={findRows} scroller={scroller} runs={runs} findable={shown} />
       {head}
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div
-          ref={shiftedBy}
-          className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset"
-        >
-          {failed ? (
-            <ReplayUnmask>
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                onRetry={onRetry}
-                placement={ERROR_STATE_PLACEMENT.ROWS}
-              >
-                {INBOX_NOT_READ}
-              </ErrorState>
-            </ReplayUnmask>
-          ) : null}
-          <HeldCardStates>{body}</HeldCardStates>
+      <NewAboveFrame scroller={scroller} newAbove={newAbove}>
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref={shiftedBy}
+            className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset"
+          >
+            {failed ? (
+              <ReplayUnmask>
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                  onRetry={onRetry}
+                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                >
+                  {INBOX_NOT_READ}
+                </ErrorState>
+              </ReplayUnmask>
+            ) : null}
+            <HeldCardStates>{body}</HeldCardStates>
+          </div>
         </div>
-      </div>
+      </NewAboveFrame>
     </div>
   );
 }
