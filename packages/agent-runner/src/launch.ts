@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Cause, Effect, Queue, Redacted } from "effect";
 import { Data, Option, Schema } from "effect";
 import type { EventSink } from "./events.js";
+import { ensureGhWrapperPath } from "./gh-wrapper.js";
 import { SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
@@ -97,8 +98,11 @@ export function toolEnvOf(env: Readonly<Record<string, string | undefined>>) {
   if (runsOnHost(env)) return {};
 
   const nodePath = [env.NODE_PATH, SANDBOX_TOOL_ENV.NODE_PATH].filter(Boolean).join(":");
+  const ghPath = ensureGhWrapperPath(env);
 
-  return { ...SANDBOX_TOOL_ENV, NODE_PATH: nodePath };
+  return ghPath === undefined
+    ? { ...SANDBOX_TOOL_ENV, NODE_PATH: nodePath }
+    : { ...SANDBOX_TOOL_ENV, NODE_PATH: nodePath, PATH: ghPath };
 }
 
 export class RunnerFailed extends Data.TaggedError("RunnerFailed")<{ readonly detail: string }> {}
