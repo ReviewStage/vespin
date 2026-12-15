@@ -681,15 +681,22 @@ it.effect.each([
     spawned: 0,
   },
   {
-    name: "fails the turn as it starts, saying why and prompting nothing, where agy has not listed our server's tools within the wait",
+    name: "fails the turn as it starts, saying why and prompting nothing, where agy has not listed our server's tools within the wait twice",
     tools: LISTED_TOOLS,
     lists: false,
-    spawned: 1,
+    spawned: 2,
   },
 ])("$name", ({ tools, lists, spawned }) =>
   Effect.gen(function* () {
     const service = fakeService(undefined, tools);
-    const { agy, write, run } = yield* launch([{ lists, prompts: [] }], service);
+
+    const { agy, write, run } = yield* launch(
+      [
+        { lists, prompts: [] },
+        { lists, prompts: [] },
+      ],
+      service,
+    );
 
     yield* write({
       ...CONFIG,
@@ -697,7 +704,7 @@ it.effect.each([
     });
     yield* write(message("Still there?", LINE.FIRST));
 
-    for (let second = 0; second < 30 && run.pollUnsafe() === undefined; second += 1) {
+    for (let second = 0; second < 60 && run.pollUnsafe() === undefined; second += 1) {
       yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
       yield* TestClock.adjust("1 second");
     }
@@ -713,6 +720,39 @@ it.effect.each([
         spawned,
       ],
     );
+  }),
+);
+
+it.effect("relaunches agy once and answers where its first launch never listed our tools", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const reply = {
+      sessionUpdate: GEMINI_UPDATE.AGENT_MESSAGE_CHUNK,
+      content: { type: "text", text: "I have the workspace tools." },
+    };
+
+    const { agy, write, run } = yield* launch(
+      [{ lists: false, prompts: [] }, { prompts: [{ updates: [reply] }] }],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Still there?", LINE.FIRST));
+
+    for (let second = 0; second < 60 && run.pollUnsafe() === undefined; second += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+      yield* TestClock.adjust("1 second");
+    }
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.TURN_ENDED);
+    expect(agy.spawned.map((process) => process.ended)).toEqual([true, true]);
+    expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual([]);
+    expect(messagesOf(service.applied)).toContainEqual({
+      jsonrpc: "2.0",
+      method: GEMINI_SESSION_UPDATE,
+      params: { sessionId: FAKE_SESSION, update: reply },
+    });
   }),
 );
 
