@@ -1252,12 +1252,12 @@ function openPullRequestOn(
     const repo = wake.repository.toLowerCase();
 
     const row = rows.find(
-      ({ repository, pullRequest }) =>
+      ({ repository, headBranch, pullRequest }) =>
         repository.toLowerCase() === repo &&
+        wake.branches.includes(headBranch) &&
         pullRequest.headSha === wake.sha &&
         (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
-          pullRequest.state === PULL_REQUEST_STATE.DRAFT) &&
-        (wake.pullRequest === undefined || pullRequest.number === wake.pullRequest),
+          pullRequest.state === PULL_REQUEST_STATE.DRAFT),
     );
 
     return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
@@ -1317,7 +1317,10 @@ const notifyManagerOfRedPullRequest = (
 
     if (Option.isNone(found)) return 0;
     const { manager, task } = found.value;
-    const checks = yield* checksOfWake(wake, owned);
+    const read = yield* Effect.timeoutOption(headChecksFor(owned, wake.sha), FAILED_CHECKS_GRACE);
+    const checks = Option.flatten(read);
+
+    if (Option.exists(checks, (current) => !current.checks.some(headCheckFailed))) return 0;
     const managerSessions = yield* sessionsFor(manager.userId);
     yield* steerAgent(
       managerSessions,
