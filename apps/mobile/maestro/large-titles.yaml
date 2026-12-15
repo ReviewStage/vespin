@@ -15,16 +15,6 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Inbox
-      - runFlow:
-          file: subflows/inline-title.yaml
-          env:
-            TITLE: Inbox
-            FIRST: "Needs you.*[1-9][0-9]*"
-            SHOT: large-title-activity-list
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
             TAB: Agents
       - extendedWaitUntil:
           visible: "Chief of Staff"
@@ -46,17 +36,3 @@ env:
             true: ${SIDE_RAIL == 'true'}
           commands:
             - assertVisible: "Ada Lovelace"
-      - launchApp:
-          clearState: true
-          arguments:
-            fixture: inbox
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Inbox
-      - runFlow:
-          file: subflows/inline-title.yaml
-          env:
-            TITLE: Inbox
-            FIRST: "Needs you.*[1-9][0-9]*"
-            SHOT: large-title-activity-feed

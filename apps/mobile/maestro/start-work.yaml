@@ -54,20 +54,14 @@ env:
       - repeat:
           times: 6
           while:
-            notVisible:
-              text: "Describe what to automate"
-              above:
-                id: "search-tab"
+            notVisible: "Describe what to automate"
           commands:
             - swipe:
                 start: "50%, 65%"
                 end: "50%, 45%"
                 duration: 1000
             - waitForAnimationToEnd
-      - assertVisible:
-          text: "Describe what to automate"
-          above:
-            id: "search-tab"
+      - assertVisible: "Describe what to automate"
 - tapOn: "Create with an agent"
 - extendedWaitUntil:
     visible:

@@ -24,8 +24,6 @@ env:
           text: "${TITLE}"
           above:
             text: "Workspace: .*"
-          leftOf:
-            id: "agents-tab"
 - takeScreenshot: ${SHOT}-rest
 - scroll
 - scroll
@@ -49,6 +47,4 @@ env:
           text: "${TITLE}"
           above:
             text: "Workspace: .*"
-          leftOf:
-            id: "agents-tab"
 - assertVisible: "${TITLE}"

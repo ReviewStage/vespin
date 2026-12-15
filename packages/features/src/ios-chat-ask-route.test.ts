@@ -104,8 +104,8 @@ describe("inboxItemOfRoute", () => {
 describe("heldRouteOnTab", () => {
   it("keeps a resolved Manager thread on the tab the Inbox route was placed on", () => {
     expect(
-      heldRouteOnTab("/(inbox)/inbox/item-1", "/agents/manager-1/thread/root-1?message=ask-1"),
-    ).toBe("/(inbox)/agents/manager-1/thread/root-1?message=ask-1");
+      heldRouteOnTab("/(tasks)/inbox/item-1", "/agents/manager-1/thread/root-1?message=ask-1"),
+    ).toBe("/(tasks)/agents/manager-1/thread/root-1?message=ask-1");
   });
 
   it("places a resolved Manager thread on its own tab when the Inbox route named none", () => {
@@ -117,10 +117,10 @@ describe("heldRouteOnTab", () => {
   it("keeps a resolved message thread on the tab the agent message route was placed on", () => {
     expect(
       heldRouteOnTab(
-        "/(inbox)/agents/manager-1?message=reply-1",
+        "/(tasks)/agents/manager-1?message=reply-1",
         "/agents/manager-1/thread/root-1?message=reply-1",
       ),
-    ).toBe("/(inbox)/agents/manager-1/thread/root-1?message=reply-1");
+    ).toBe("/(tasks)/agents/manager-1/thread/root-1?message=reply-1");
   });
 });
 

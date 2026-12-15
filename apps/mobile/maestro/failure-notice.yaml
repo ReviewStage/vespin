@@ -78,12 +78,8 @@ env:
     arguments:
       fixture: inbox
       refuseWrites: "true"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml

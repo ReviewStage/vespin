@@ -1,17 +1,3 @@
 appId: dev.vespin.ios
 ---
-- runFlow:
-    when:
-      notVisible: "Tab Bar"
-    commands:
-      - tapOn:
-          text: "Search"
-          above:
-            id: "search-tab"
-- runFlow:
-    when:
-      visible: "Tab Bar"
-    commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+- tapOn: "Search"

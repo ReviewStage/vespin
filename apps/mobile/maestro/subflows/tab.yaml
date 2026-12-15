@@ -5,107 +5,53 @@ env:
 ---
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true' && TAB != 'Automations' && TAB != 'Tasks'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - extendedWaitUntil:
           visible:
-            id: "BackButton|(agents|inbox|search)-tab"
+            id: "BackButton|workspace-switcher"
           timeout: 30000
           optional: true
       - waitForAnimationToEnd
       - repeat:
           times: 10
           while:
-            notVisible:
-              id: "${TAB.toLowerCase()}-tab"
-          commands:
-            - runFlow:
-                when:
-                  visible: "Collapsed"
-                commands:
-                  - tapOn: "Collapsed"
-            - runFlow:
-                when:
-                  visible:
-                    id: "BackButton"
-                  notVisible:
-                    id: "${TAB.toLowerCase()}-tab"
-                commands:
-                  - tapOn:
-                      id: "BackButton"
-            - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible:
-            id: "${TAB.toLowerCase()}-tab"
-          timeout: 30000
-      - tapOn:
-          id: "${TAB.toLowerCase()}-tab"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true' && (TAB == 'Tasks' || TAB == 'Automations')}
-    commands:
-      - extendedWaitUntil:
-          visible:
-            id: "BackButton|(agents|inbox|search)-tab"
-          timeout: 30000
-          optional: true
-      - waitForAnimationToEnd
-      - repeat:
-          times: 10
-          while:
-            notVisible:
-              id: "agents-tab"
-          commands:
-            - runFlow:
-                when:
-                  visible: "Collapsed"
-                commands:
-                  - tapOn: "Collapsed"
-            - runFlow:
-                when:
-                  visible:
-                    id: "BackButton"
-                  notVisible:
-                    id: "agents-tab"
-                commands:
-                  - tapOn:
-                      id: "BackButton"
-            - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible:
-            id: "agents-tab"
-          timeout: 30000
-      - tapOn:
-          id: "agents-tab"
-      - waitForAnimationToEnd
-      - repeat:
-          times: 5
-          while:
-            notVisible:
-              id: "home-tile-${TAB.toLowerCase()}"
             visible:
               id: "BackButton"
           commands:
             - tapOn:
                 id: "BackButton"
             - waitForAnimationToEnd
-      - repeat:
-          times: 3
-          while:
-            notVisible:
-              id: "home-tile-${TAB.toLowerCase()}"
+      - runFlow:
+          when:
+            true: ${TAB == 'Search'}
           commands:
-            - swipe:
-                start: "85%, 18%"
-                end: "15%, 18%"
-                duration: 400
+            - extendedWaitUntil:
+                visible: "Search"
+                timeout: 30000
+            - tapOn: "Search"
             - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible:
-            id: "home-tile-${TAB.toLowerCase()}"
-          timeout: 30000
-      - tapOn:
-          id: "home-tile-${TAB.toLowerCase()}"
+      - runFlow:
+          when:
+            true: ${TAB == 'Tasks' || TAB == 'Automations'}
+          commands:
+            - repeat:
+                times: 3
+                while:
+                  notVisible:
+                    id: "home-tile-${TAB.toLowerCase()}"
+                commands:
+                  - swipe:
+                      start: "85%, 18%"
+                      end: "15%, 18%"
+                      duration: 400
+                  - waitForAnimationToEnd
+            - extendedWaitUntil:
+                visible:
+                  id: "home-tile-${TAB.toLowerCase()}"
+                timeout: 30000
+            - tapOn:
+                id: "home-tile-${TAB.toLowerCase()}"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -131,7 +77,7 @@ env:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
       notVisible:
-        id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+        id: "${TAB == 'Home' ? 'Tasks' : TAB}"
     commands:
       - runFlow:
           file: show-sidebar.yaml
@@ -140,7 +86,7 @@ env:
           while:
             notVisible:
               id: "place-row"
-              text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+              text: "${TAB == 'Home' ? 'Tasks' : TAB}"
           commands:
             - swipe:
                 start: "15%, 35%"
@@ -150,38 +96,38 @@ env:
       - extendedWaitUntil:
           visible:
             id: "place-row"
-            text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+            text: "${TAB == 'Home' ? 'Tasks' : TAB}"
           timeout: 30000
       - tapOn:
           id: "place-row"
-          text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+          text: "${TAB == 'Home' ? 'Tasks' : TAB}"
 - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
       notVisible:
-        id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+        id: "${TAB == 'Home' ? 'Tasks' : TAB}"
       visible:
         id: "place-row"
-        text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+        text: "${TAB == 'Home' ? 'Tasks' : TAB}"
     commands:
       - extendedWaitUntil:
           visible:
-            id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+            id: "${TAB == 'Home' ? 'Tasks' : TAB}"
           timeout: 5000
           optional: true
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' && TAB != 'Agents'}
       notVisible:
-        id: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+        id: "${TAB == 'Home' ? 'Tasks' : TAB}"
       visible:
         id: "place-row"
-        text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+        text: "${TAB == 'Home' ? 'Tasks' : TAB}"
     commands:
       - tapOn:
           id: "place-row"
-          text: "${TAB == 'Home' ? 'Tasks' : TAB == 'Inbox' ? 'Activity' : TAB}"
+          text: "${TAB == 'Home' ? 'Tasks' : TAB}"
           optional: true
 - runFlow:
     when:
@@ -196,26 +142,8 @@ env:
 - waitForAnimationToEnd
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true' && TAB == 'Inbox'}
-      visible: "Hide Sidebar"
-      notVisible: "Needs you.*[1-9][0-9]*"
-    commands:
-      - tapOn:
-          point: "85%, 50%"
-      - waitForAnimationToEnd
-- runFlow:
-    when:
       true: ${FLOATING_TABS != 'true' && TAB == 'Automations'}
     commands:
       - extendedWaitUntil:
           visible: "Runs.*"
           timeout: 30000
-- runFlow:
-    when:
-      true: ${TAB == 'Inbox' && SCOPE != 'Needs you'}
-    commands:
-      - extendedWaitUntil:
-          visible: "${SCOPE}"
-          timeout: 30000
-      - tapOn: "${SCOPE}"
-      - waitForAnimationToEnd

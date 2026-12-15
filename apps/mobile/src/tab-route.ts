@@ -13,7 +13,6 @@ import {
   useLayoutEffect,
   useSyncExternalStore,
 } from "react";
-import { standingWithoutInbox, useInboxShown } from "./inbox/inbox-shown.js";
 
 export const OwnTabContext = createContext<IosTab | undefined>(undefined);
 
@@ -66,20 +65,15 @@ export function useKeepStandingTab(): void {
 
 export function useOnTab(): (route: string) => string {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
-  const shown = useInboxShown();
 
   return useCallback(
-    (route) =>
-      iosRouteOnTab(
-        route,
-        standingWithoutInbox(iosRouteStanding(route, iosTabOfGroup(standingGroup), compact), shown),
-      ),
-    [compact, shown],
+    (route) => iosRouteOnTab(route, iosRouteStanding(route, iosTabOfGroup(standingGroup), compact)),
+    [compact],
   );
 }
 
 export function useOnOwnTab(): (route: string) => string {
-  const own = standingWithoutInbox(useOwnTab(), useInboxShown());
+  const own = useOwnTab();
 
   return useCallback((route) => iosRouteOnTab(route, own), [own]);
 }

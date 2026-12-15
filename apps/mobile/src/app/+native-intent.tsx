@@ -1,4 +1,5 @@
 import {
+  IOS_TAB,
   iosAppRouteOf,
   iosHostConnectCode,
   iosRouteOnTab,
@@ -13,8 +14,8 @@ import { latestAppState } from "../host/app-state-query.js";
 import { askLandTasksRead, landsTasksRead } from "../host/land-tasks-read-link.js";
 import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { handHostConnect } from "../host-connect-link.js";
-import { inboxShownKept, standingWithoutInbox } from "../inbox/inbox-shown.js";
 import { heldMessageRoute } from "../inbox/use-held-route.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 
 const HOME = "/";
 
@@ -28,7 +29,9 @@ function onOwnTab(path: string): string {
 
   if (iosRouteTab(route) === undefined) return route === written ? path : route;
 
-  return iosRouteOnTab(route, standingWithoutInbox(undefined, inboxShownKept()));
+  if (!APP_SIDEBAR) return `/(${IOS_TAB.AGENTS})${route}`;
+
+  return iosRouteOnTab(route, undefined);
 }
 
 export function redirectSystemPath({

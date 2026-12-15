@@ -25,18 +25,6 @@ env:
             text: "Add task"
             below: "ledger"
           direction: DOWN
-      - runFlow:
-          when:
-            notVisible:
-              text: "Add task"
-              below: "ledger"
-              above:
-                id: "search-tab"
-          commands:
-            - swipe:
-                start: "50%, 60%"
-                end: "50%, 35%"
-                duration: 800
       - waitForAnimationToEnd
       - takeScreenshot: tasks-headers-repository-add
       - tapOn:

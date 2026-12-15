@@ -20,7 +20,6 @@ import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
 export const SPLIT_TAB = {
-  INBOX: "/inbox",
   TASKS: "/tasks",
   AGENTS: IOS_AGENTS_ROUTE,
 } as const;

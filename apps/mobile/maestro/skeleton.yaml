@@ -6,26 +6,18 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox|Activity"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - assertNotVisible:
     id: "new-task-floating"
-- takeScreenshot: inbox
+- takeScreenshot: home
 - runFlow:
     file: subflows/open-item.yaml
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - assertVisible: ".*withdrawing one deletes it.*"
 - takeScreenshot: inbox-ask
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - runFlow:
     file: subflows/open-item.yaml
     env:

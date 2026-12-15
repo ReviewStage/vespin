@@ -27,11 +27,11 @@ onFlowComplete:
           id: "home-tile-automations"
       - assertNotVisible:
           id: "BackButton"
-      - assertVisible:
+      - assertNotVisible:
           id: "agents-tab"
-      - assertVisible:
+      - assertNotVisible:
           id: "inbox-tab"
-      - assertVisible:
+      - assertNotVisible:
           id: "search-tab"
       - assertNotVisible:
           id: "more-tab"
@@ -39,20 +39,9 @@ onFlowComplete:
           id: "tasks-tab"
       - assertNotVisible:
           id: "automations-tab"
+      - assertVisible: "Search"
       - waitForAnimationToEnd
       - takeScreenshot: opening-home
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
-    commands:
-      - assertVisible:
-          id: "inbox-tab"
-          rightOf:
-            id: "agents-tab"
-      - assertVisible:
-          id: "search-tab"
-          rightOf:
-            id: "inbox-tab"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -62,25 +51,12 @@ onFlowComplete:
           timeout: 30000
       - waitForAnimationToEnd
       - takeScreenshot: opening-home
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
-- extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
-    timeout: 30000
-- waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
-      - takeScreenshot: ipad-tabs-inbox
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -122,7 +98,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Inbox
+            TAB: Tasks
       - runFlow:
           file: subflows/switcher.yaml
       - assertVisible: "Settings"
@@ -151,19 +127,18 @@ onFlowComplete:
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd
-      - assertVisible: "Ada Lovelace"
+      - assertVisible: ".*Signed in with GitHub.*"
       - runFlow:
           file: subflows/close-sheet.yaml
       - extendedWaitUntil:
-          notVisible: "Ada Lovelace"
+          notVisible: ".*Signed in with GitHub.*"
           timeout: 5000
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Agents
-      - assertVisible: "Chief of Staff"
-      - waitForAnimationToEnd
-      - takeScreenshot: tab-bar
-      - scroll
-      - waitForAnimationToEnd
-      - takeScreenshot: tab-bar-minimized
+      - tapOn: "Search"
+      - extendedWaitUntil:
+          visible: "Search Vespin"
+          timeout: 15000
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 15000

@@ -7,12 +7,8 @@ env:
     arguments:
       fixture: inbox
       inboxFeed: "true"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml
@@ -46,14 +42,9 @@ env:
     timeout: 5000
 - takeScreenshot: archived-manager-chat
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/open-item.yaml
     env:
-      TAB: Inbox
-- runFlow:
-    file: subflows/slow-search.yaml
-    env:
-      ELEMENT: "Ship invites without the audit log line\\?"
-- tapOn: "Ship invites without the audit log line\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000003d"
 - extendedWaitUntil:
     visible:
       id: "archived-chip"

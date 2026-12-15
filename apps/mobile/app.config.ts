@@ -1260,7 +1260,12 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
               icon: "symbol:magnifyingglass",
               params: { href: "/search" },
             },
-            { id: "inbox", title: "Inbox", icon: "symbol:tray", params: { href: "/inbox" } },
+            {
+              id: "catch-up",
+              title: "Catch Up",
+              icon: "symbol:tray",
+              params: { href: "/inbox/catch-up" },
+            },
           ],
         },
       ],

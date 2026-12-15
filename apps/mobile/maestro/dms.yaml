@@ -18,9 +18,6 @@ env:
           visible: "Chief of Staff"
           timeout: 30000
       - assertVisible:
-          id: "agents-tab"
-          text: "Home.*"
-      - assertVisible:
           id: "home-tile-catch-up"
       - assertNotVisible:
           id: "home-tile-later"

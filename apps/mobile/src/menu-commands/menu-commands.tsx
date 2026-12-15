@@ -3,7 +3,7 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import { IOS_NEW_AGENT_ROUTE } from "@repo/features/ios-app-links";
+import { IOS_NEW_AGENT_ROUTE, IOS_TAB } from "@repo/features/ios-app-links";
 import {
   MENU_COMMAND,
   MENU_OWN_PAGE,
@@ -58,7 +58,6 @@ import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
@@ -90,7 +89,6 @@ const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
   MENU_COMMAND.SETTINGS,
   MENU_COMMAND.SIGN_OUT,
   MENU_COMMAND.MESSAGE_CHIEF,
-  MENU_COMMAND.INBOX,
   MENU_COMMAND.TASKS,
   MENU_COMMAND.SEARCH,
 ];
@@ -191,14 +189,7 @@ function useSubject(signedIn: boolean): Subject {
   const linked = (place: LinkDestination) =>
     workspaceStep === undefined ? undefined : linkOf(place, workspaceStep);
 
-  const inboxShown = useInboxShown();
-
-  const enabled: MenuCommand[] = signedIn
-    ? [
-        ...SIGNED_IN_COMMANDS.filter((command) => inboxShown || command !== MENU_COMMAND.INBOX),
-        ...ALWAYS,
-      ]
-    : [...ALWAYS];
+  const enabled: MenuCommand[] = signedIn ? [...SIGNED_IN_COMMANDS, ...ALWAYS] : [...ALWAYS];
 
   const toggled: MenuCommand[] = [];
   let address: string | undefined;
@@ -413,14 +404,17 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
           router.push({ pathname: onTab(IOS_NEW_AGENT_ROUTE), params: { task: task.id } });
 
         return;
-      case MENU_COMMAND.INBOX:
-        return router.navigate("/inbox");
       case MENU_COMMAND.TASKS:
-        return router.navigate("/tasks");
+        return APP_SIDEBAR ? router.navigate("/tasks") : router.push(`/(${IOS_TAB.AGENTS})/tasks`);
       case MENU_COMMAND.SEARCH:
         showPlaceList();
 
-        return router.navigate({ pathname: "/search", params: { [SEARCH_FOCUS_PARAM]: "1" } });
+        return APP_SIDEBAR
+          ? router.navigate({ pathname: "/search", params: { [SEARCH_FOCUS_PARAM]: "1" } })
+          : router.push({
+              pathname: `/(${IOS_TAB.AGENTS})/search`,
+              params: { [SEARCH_FOCUS_PARAM]: "1" },
+            });
       case MENU_COMMAND.SIDEBAR:
         return sidebar.toggle();
       case MENU_COMMAND.BACK: {

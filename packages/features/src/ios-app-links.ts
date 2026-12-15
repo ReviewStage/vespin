@@ -146,7 +146,7 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
 export function iosAppRouteOf(place: LinkDestination, workspace?: string): string | undefined {
   switch (place.kind) {
     case LINK_DESTINATION.INBOX:
-      return IOS_ROUTE.INBOX;
+      return IOS_ROUTE.CATCH_UP;
     case LINK_DESTINATION.INBOX_ITEM:
       return `${IOS_ROUTE.INBOX}/${encodeURIComponent(place.itemId)}`;
     case LINK_DESTINATION.BOARD:
@@ -372,7 +372,6 @@ export function iosPullRequestLineCommentRoute(
 
 export const IOS_TAB = {
   AGENTS: "agents",
-  INBOX: "inbox",
   TASKS: "tasks",
   AUTOMATIONS: "automations",
   SEARCH: "search",
@@ -380,8 +379,14 @@ export const IOS_TAB = {
 
 export type IosTab = (typeof IOS_TAB)[keyof typeof IOS_TAB];
 
+const INBOX_SEGMENT = "inbox";
+
 function tabNamed(name: string | undefined): IosTab | undefined {
   return Object.values(IOS_TAB).find((tab) => tab === name);
+}
+
+function routeOwnTab(segment: string | undefined): IosTab | undefined {
+  return segment === INBOX_SEGMENT ? IOS_TAB.AGENTS : tabNamed(segment);
 }
 
 export function iosTabOfGroup(segment: string | undefined): IosTab | undefined {
@@ -391,7 +396,7 @@ export function iosTabOfGroup(segment: string | undefined): IosTab | undefined {
 }
 
 export function iosRouteTab(route: string): IosTab | undefined {
-  return tabNamed(route.split(/[/?#]/u).find((segment) => segment !== ""));
+  return routeOwnTab(route.split(/[/?#]/u).find((segment) => segment !== ""));
 }
 
 const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON, IOS_ROUTE.NEW_AGENT];
@@ -412,7 +417,7 @@ export function iosRouteStanding(
 
 export function iosRouteOnTab(route: string, standing: IosTab | undefined): string {
   const [first, second] = route.split(/[/?#]/u).filter((segment) => segment !== "");
-  const own = tabNamed(first);
+  const own = routeOwnTab(first);
 
   if (own === undefined) return route;
   const tab = second !== undefined && standing !== undefined ? standing : own;
@@ -453,6 +458,8 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^(\/\([^()/]+\))?\/tasks\/agent(?=[/?#]|$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
   { was: /^\/\(dms\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
+  { was: /^\/\(inbox\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
+  { was: /^(\/\([^()/]+\))?\/inbox\/?(?=[?#]|$)/u, now: `$1${IOS_ROUTE.CATCH_UP}` },
   {
     was: /^(\/\([^()/]+\))?\/settings\/integrations(?=\/?(?:[?#]|$))/u,
     now: "$1/settings/connected-accounts",

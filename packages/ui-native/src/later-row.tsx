@@ -41,7 +41,7 @@ export type LaterKnownSubject = Extract<LaterRowValue["subject"], { kind: LaterS
 
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
 
-export type LaterRowProps = RowActs & {
+type LaterRowProps = RowActs & {
   readonly id: string;
   readonly subject: LaterKnownSubject;
   readonly savedAt: number;

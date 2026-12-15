@@ -46,27 +46,9 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox-asks
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- runFlow:
-    when:
-      visible: "How a refund's cents round|Where the invoice's tax rounds|Handled.*"
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Sandbox size"
-      DIRECTION: UP
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Sandbox size"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: setup-feed
 - runFlow:
     file: subflows/open-item.yaml
     env:

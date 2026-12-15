@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
@@ -56,9 +56,9 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
-    visible: "Inbox|Activity"
+    visible: "Home|Tasks"
     timeout: 30000
 - assertNotVisible: "Release manager"
 - runFlow:
@@ -81,5 +81,5 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - assertVisible: "Needs you.*[1-9][0-9]*"

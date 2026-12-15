@@ -1,11 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { isDue, type LaterThread, laterItemMessage } from "@repo/features/later-model";
-import { LATER_SUBJECT, type LaterSubject, type LaterSubjectKind } from "@repo/features/later-wire";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { LATER_WORDS, laterRowOn } from "@repo/features/later-words";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -41,28 +39,7 @@ const KNOWN_KINDS: ReadonlySet<string> = new Set(Object.values(LATER_SUBJECT));
 
 const NO_ROWS: readonly LaterShownRow[] = [];
 
-export type LaterShownRow = LaterLiveRow & { readonly subject: LaterKnownSubject };
-
-type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kind: Kind }>;
-
-const LATER_OPENS = {
-  [LATER_SUBJECT.MESSAGE]: (subject) => {
-    if (subject.agentId !== null && subject.chatId !== null)
-      return subject.threadRoot !== null && subject.threadRoot !== subject.chatId
-        ? iosChatThreadRoute(subject.agentId, subject.threadRoot, subject.chatId)
-        : iosAppRouteOf({
-            kind: LINK_DESTINATION.MESSAGE,
-            agentId: subject.agentId,
-            messageId: subject.chatId,
-          });
-
-    if (subject.itemId === null) return undefined;
-
-    return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: subject.itemId });
-  },
-} as const satisfies {
-  readonly [Kind in LaterSubjectKind]: (subject: SubjectOf<Kind>) => string | undefined;
-};
+type LaterShownRow = LaterLiveRow & { readonly subject: LaterKnownSubject };
 
 function knownRow(row: LaterLiveRow): row is LaterShownRow {
   return KNOWN_KINDS.has(row.subject.kind) && row.completedAt === null;
@@ -88,10 +65,6 @@ export function laterThreadSubject(
   return message === undefined
     ? undefined
     : { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: message };
-}
-
-export function laterOpens(subject: LaterKnownSubject): string | undefined {
-  return LATER_OPENS[subject.kind](subject);
 }
 
 export interface Later {
