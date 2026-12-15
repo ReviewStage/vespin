@@ -235,7 +235,6 @@ env:
 - extendedWaitUntil:
     visible: "Done"
     timeout: 5000
-- assertVisible: "3 of 3 done"
 - assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"

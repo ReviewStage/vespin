@@ -31,7 +31,6 @@ import {
   textFieldStyle,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
-import { stepsDoneWords } from "@repo/features/inbox-ask-words";
 import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import {
@@ -466,19 +465,16 @@ function tickOf(ticked: boolean): AllSteps {
 
 function SelectAllRow({
   all,
-  done,
-  total,
   onPress,
 }: {
   readonly all: AllSteps;
-  readonly done: number;
-  readonly total: number;
   readonly onPress: (() => void) | undefined;
 }) {
   const rowPadding = useAskRowPadding();
   const colors = useColors();
+  const stepped = useSteppedBack();
   const heard = ALL_STEPS_HEARD[all];
-  const count = stepsDoneWords(done, total);
+  const words = all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL;
 
   const row = (
     <HStack
@@ -492,29 +488,24 @@ function SelectAllRow({
       <TickMark all={all} />
       <Text
         modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE }),
-          foregroundStyle(colors.TEXT_MUTED),
-          accessibilityHidden(true),
+          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+          foregroundStyle(stepped ? colors.TEXT_MUTED : colors.TEXT_BODY),
         ]}
       >
-        {count}
+        {words}
       </Text>
     </HStack>
   );
 
-  const pressed = [
-    accessibilityLabel(
-      all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL,
-    ),
-    accessibilityValue(heard === undefined ? count : `${heard}, ${count}`),
+  const heardAs = [
+    accessibilityLabel(words),
+    ...(heard === undefined ? [] : [accessibilityValue(heard)]),
   ];
 
   return onPress === undefined ? (
-    <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), accessibilityLabel(count)]}>
-      {row}
-    </HStack>
+    <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), ...heardAs]}>{row}</HStack>
   ) : (
-    <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...pressed]}>
+    <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...heardAs]}>
       {row}
     </SwiftUIButton>
   );
@@ -626,8 +617,6 @@ export function StepList({
                   <SelectAllRow
                     key="all"
                     all={all}
-                    done={steps.filter((_, at) => ticked.includes(at)).length}
-                    total={steps.length}
                     onPress={pressed(onToggle === undefined ? undefined : onAll)}
                   />,
                 ]
