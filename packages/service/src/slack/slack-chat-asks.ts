@@ -5,8 +5,6 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { STEP_WORDS } from "@repo/features/inbox-ask-words";
-import { ALL_STEPS, allStepsTicked, EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { answerPicksNothing, type InboxDoAsk } from "@repo/features/inbox-list-model";
 import {
   answeredAsk,
@@ -78,8 +76,6 @@ const CHOOSE_LABEL = "Choose";
 
 export const SLACK_PICKS_ACTION = "picks";
 
-export const SLACK_ALL_STEPS_ACTION = "all-steps";
-
 const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE, INBOX_REPLY.ANSWERED] as const;
 
 const SEND_LABEL = "Send";
@@ -101,10 +97,6 @@ export const SlackChoiceSchema = Schema.fromJsonString(
 
 export type SlackChoice = typeof SlackChoiceSchema.Type;
 
-export const SlackStepsBlockSchema = Schema.fromJsonString(
-  Schema.Struct({ item: Schema.String, ask: Schema.String, block: Schema.String }),
-);
-
 export interface SlackPresser {
   readonly linked: Option.Option<string>;
   readonly teammate: { readonly slackUserId: string; readonly card: SlackTeammate } | undefined;
@@ -117,7 +109,6 @@ export interface SlackAnswerer {
 
 export interface ChatAsk {
   readonly item: InboxItem;
-  readonly ticked?: readonly number[] | undefined;
 }
 
 export interface ChatAskPlace {
@@ -164,49 +155,17 @@ function setupControls(ask: InboxSetupAsk, workspace: string | undefined): AskCo
   return { blocks: [], buttons: [button] };
 }
 
-interface TickPlace {
-  readonly item: string;
-  readonly ask: string;
-}
-
-function checkboxes(
-  actionId: string,
-  options: readonly TickOption[],
-  ticked: ReadonlySet<string>,
-  place: TickPlace | undefined,
-): SlackBlock {
-  const initial = options.filter(({ value }) => ticked.has(value));
-
-  return {
-    type: "actions",
-    ...(place === undefined
-      ? undefined
-      : {
-          block_id: Schema.encodeSync(SlackStepsBlockSchema)({ ...place, block: randomUUID() }),
-        }),
-    elements: [
-      {
-        type: "checkboxes",
-        action_id: actionId,
-        options,
-        ...(initial.length === 0 ? undefined : { initial_options: initial }),
-      },
-    ],
-  };
-}
-
-function tickBlocks(
-  options: readonly TickOption[],
-  ticked: ReadonlySet<string> = new Set(),
-  place?: TickPlace,
-): readonly SlackBlock[] {
+function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   const groups = Array.from(
     { length: Math.ceil(options.length / SLACK_CHECKBOXES_PER_GROUP) },
     (_, at) =>
       options.slice(at * SLACK_CHECKBOXES_PER_GROUP, (at + 1) * SLACK_CHECKBOXES_PER_GROUP),
   );
 
-  return groups.map((group) => checkboxes(SLACK_PICKS_ACTION, group, ticked, place));
+  return groups.map((group) => ({
+    type: "actions",
+    elements: [{ type: "checkboxes", action_id: SLACK_PICKS_ACTION, options: group }],
+  }));
 }
 
 function stepTick(text: string, at: number): TickOption {
@@ -217,61 +176,28 @@ export function slackStepsOf(ask: Pick<InboxDoAsk, "steps">, title: string): rea
   return ask.steps.length > 0 ? ask.steps : [title];
 }
 
-function stepBlocks(
-  steps: readonly string[],
-  ticked: ReadonlySet<string>,
-  place: TickPlace,
-): readonly SlackBlock[] {
+function stepBlocks(steps: readonly string[]): readonly SlackBlock[] {
   if (steps.every((step) => step.length <= SLACK_TEXT_BOUND.OPTION)) {
-    return tickBlocks(steps.map(stepTick), ticked, place);
+    return tickBlocks(steps.map(stepTick));
   }
 
   return [
     ...boundedSections(steps.map((step, at) => `${at + 1}. ${slackMrkdwnLiteral(step)}`)),
-    ...tickBlocks(
-      steps.map((_, at) => stepTick(`Step ${at + 1}`, at)),
-      ticked,
-      place,
-    ),
+    ...tickBlocks(steps.map((_, at) => stepTick(`Step ${at + 1}`, at))),
   ];
 }
 
-function doControls(
-  place: TickPlace,
-  ask: Pick<InboxDoAsk, "steps">,
-  title: string,
-  drawnTicks: readonly number[],
-): AskControls {
-  const steps = slackStepsOf(ask, title);
-  const draft = { ...EMPTY_INBOX_DRAFT, steps: drawnTicks };
-  const ticked = new Set(drawnTicks.map(String));
-
-  const all: TickOption = {
-    text: { type: "plain_text", text: STEP_WORDS.SELECT_ALL },
-    value: ALL_STEPS.ALL,
-  };
-
-  const selectAll =
-    steps.length > 1
-      ? [
-          checkboxes(
-            SLACK_ALL_STEPS_ACTION,
-            [all],
-            new Set(allStepsTicked(ask, draft) === ALL_STEPS.ALL ? [all.value] : []),
-            place,
-          ),
-        ]
-      : [];
-
+function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
   return {
-    blocks: [...selectAll, ...stepBlocks(steps, ticked, place)],
+    blocks: stepBlocks(steps),
     buttons: [
       {
         type: "button",
         text: { type: "plain_text", text: SEND_LABEL },
         action_id: randomUUID(),
         value: Schema.encodeSync(SlackChoiceSchema)({
-          ...place,
+          item: itemId,
+          ask: askId,
           reply: INBOX_REPLY.ANSWERED,
         }),
         style: "primary",
@@ -281,11 +207,11 @@ function doControls(
 }
 
 function askControls(
-  chatAsk: ChatAsk,
+  item: InboxItem,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
   workspace: string | undefined,
 ): AskControls {
-  const itemId = chatAsk.item.id;
+  const itemId = item.id;
 
   if (message.ask === undefined || message.ask.status !== INBOX_ASK_STATUS.OPEN) {
     return NO_CONTROLS;
@@ -296,9 +222,7 @@ function askControls(
   if (ask?.type === INBOX_ASK.SETUP) return setupControls(ask, workspace);
 
   if (ask?.type === INBOX_ASK.DO) {
-    const place = { item: itemId, ask: message.id };
-
-    return doControls(place, ask, chatAsk.item.title, chatAsk.ticked ?? []);
+    return doControls(itemId, message.id, slackStepsOf(ask, item.title));
   }
 
   if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
@@ -740,7 +664,7 @@ export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly S
     return [...details, ...contextBlock(settledLine(status), link)];
   }
 
-  const controls = askControls(chatAsk, asked, workspace);
+  const controls = askControls(item, asked, workspace);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
