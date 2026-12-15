@@ -25,6 +25,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { fileRefused } from "../file-refusal.js";
 import { taskArgument } from "../flags.js";
 import { originRepository } from "../git.js";
+import { memberNamed } from "../members.js";
 import { answer, CommandFailed, columns, confirmOrYes, note, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId, signedInMemberId } from "../tasks.js";
@@ -666,35 +667,6 @@ function memberIdOf(taskId: string, named: string) {
     const { members } = yield* taskMembersOf(taskId);
 
     return yield* memberNamed(members, named);
-  });
-}
-
-function memberNamed(members: readonly WorkspaceMember[], named: string) {
-  return Effect.gen(function* () {
-    const lowered = named.toLowerCase();
-
-    const matches = members.filter(
-      (member) =>
-        member.userId === named ||
-        member.email.toLowerCase() === lowered ||
-        member.name.toLowerCase() === lowered,
-    );
-
-    const [only, ...others] = matches;
-
-    if (only !== undefined && others.length === 0) return only.userId;
-    const listed = members.map((member) => `  ${member.email}  ${member.name}`);
-
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: [
-        only === undefined
-          ? `${named} is not a member of the task's workspace.`
-          : `${named} names several members; name one by email.`,
-        "Its members:",
-        ...listed,
-      ].join("\n"),
-    });
   });
 }
 

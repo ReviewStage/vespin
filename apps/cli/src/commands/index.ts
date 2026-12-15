@@ -11,6 +11,7 @@ import { inboxCommand } from "./inbox.js";
 import { integrationsCommand } from "./integrations.js";
 import { keysCommand } from "./keys.js";
 import { laterCommand } from "./later.js";
+import { managerCommand } from "./manager.js";
 import { mcpCommand } from "./mcp.js";
 import { memoryCommand } from "./memory.js";
 import { modelsCommand } from "./models.js";
@@ -36,6 +37,7 @@ export const COMMANDS = [
   commentCommand,
   pageCommand,
   agentCommand,
+  managerCommand,
   prCommand,
   workspaceCommand,
   envCommand,

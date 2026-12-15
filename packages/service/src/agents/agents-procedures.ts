@@ -41,6 +41,7 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_LIST_ARCHIVED,
+  AGENT_LIST_KIND,
   AGENT_MACHINE,
   type AgentPullRequest,
   type AgentReadRequest,
@@ -160,6 +161,19 @@ const choiceOrInvalid = <A, E, R>(
 
 function listsArchived(archived: string | undefined): boolean {
   return archived === AGENT_LIST_ARCHIVED.INCLUDE;
+}
+
+function pullRequestAsked(input: {
+  readonly pullRequestRepository?: string;
+  readonly pullRequestNumber?: number;
+}): Option.Option<{ readonly repository: string; readonly number: number } | undefined> {
+  const { pullRequestRepository: repository, pullRequestNumber: number } = input;
+
+  if (repository === undefined && number === undefined) return Option.some(undefined);
+
+  if (repository === undefined || repository === "" || number === undefined) return Option.none();
+
+  return Option.some({ repository, number });
 }
 
 const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -424,14 +438,17 @@ export function agentsProcedures(
   return {
     listOfWorkspace: signedIn.listOfWorkspace.effect(function* ({ input, context }) {
       const workspaceId = input.workspaceId ?? "";
-      const { repository } = input;
+      const { repository, kind, startedBy, taskStatus } = input;
       const words = input.words?.trim();
+      const pullRequest = pullRequestAsked(input);
 
       if (
         workspaceId === "" ||
         repository === "" ||
+        startedBy === "" ||
         words === "" ||
-        (words?.length ?? 0) > AGENT_BOUNDS.MAX_SEARCH_CHARS
+        (words?.length ?? 0) > AGENT_BOUNDS.MAX_SEARCH_CHARS ||
+        Option.isNone(pullRequest)
       ) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
@@ -447,6 +464,10 @@ export function agentsProcedures(
         listWorkspaceAgentLines(context.userId, workspaceId, {
           ...(repository === undefined ? undefined : { repository }),
           ...(words === undefined ? undefined : { words }),
+          ...(kind === undefined ? undefined : { manager: kind === AGENT_LIST_KIND.MANAGER }),
+          ...(startedBy === undefined ? undefined : { startedBy }),
+          ...(taskStatus === undefined ? undefined : { taskStatus }),
+          ...(pullRequest.value === undefined ? undefined : { pullRequest: pullRequest.value }),
           includeArchived: listsArchived(input.archived),
           offset,
           limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,

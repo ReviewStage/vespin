@@ -1,6 +1,6 @@
 ---
 name: vespin
-description: "Drive Vespin from a shell with the `vespin` command: create tasks, read, write, and restore their descriptions, comment on them, read the pages agents show, start coding agents and wait on them, check out an agent's branch, share a cloud agent's port by preview link, answer, start, mark read, and set reminders on inbox threads, manage the workspace's members and invitations, read and keep the workspace's shared memory, make and run automations, and list the workspace's GitHub repositories, read their files, and check the GitHub connection. Load it when asked to work with Vespin tasks, their descriptions, agents, inbox, memory, automations, or the workspace's GitHub repositories from a terminal, to script or pipe Vespin, or to wait on an agent and bring its branch local. Prefer Vespin's MCP server only when you have no shell."
+description: "Drive Vespin from a shell with the `vespin` command: create tasks, read, write, and restore their descriptions, comment on them, read the pages agents show, start coding agents and wait on them, find, make, message, and read the chat of Managers, check out an agent's branch, share a cloud agent's port by preview link, answer, start, mark read, and set reminders on inbox threads, manage the workspace's members and invitations, read and keep the workspace's shared memory, make and run automations, and list the workspace's GitHub repositories, read their files, and check the GitHub connection. Load it when asked to work with Vespin tasks, their descriptions, agents, Managers, inbox, memory, automations, or the workspace's GitHub repositories from a terminal, to script or pipe Vespin, or to wait on an agent and bring its branch local. Prefer Vespin's MCP server only when you have no shell."
 ---
 
 # vespin
@@ -30,6 +30,22 @@ vespin agent checkout <agent-id>              # fetch its branch and check it ou
 - `agent checkout` must run inside a clone of the task's repository. `agent view <id>` prints the branch, pull request, and checks.
 - Tasks are named by id, number, or key (`ACME-42`). Agents, threads, comment threads, and pages are named by id.
 
+## Managers
+
+A Manager owns an area of work, named by the first line of its instructions, and plans the work it is handed and starts its agents; the person's Chief of Staff is their point person.
+
+```sh
+vespin manager list billing                    # Managers whose name or instructions say billing
+vespin task list | jq '.[] | select(.name | test("billing"; "i"))'
+echo "Prorate plan changes" | vespin agent send <manager-id> -F -
+vespin agent wait <manager-id>                 # until its turn ends
+vespin agent chat <manager-id>                 # its answer, newest first
+```
+
+- Find first, with a word of the project's or repository's name. Reuse a Manager that can take work (`agent view` says whether one is archived or failed for good) and hand it the request with `agent send` rather than starting a coding agent yourself; where none owns the area, the person's Chief of Staff can take it. Start a coding agent only where the person asked for one or the work is one change on a task you found.
+- `manager create` only where nothing fits or the person asked for a new one: each call makes another.
+- A chat message that asks you names its Inbox thread, which `inbox answer` answers.
+
 Other commands:
 
 | Command | What it does |
@@ -54,8 +70,10 @@ Other commands:
 | `page list --task <task>` · `page show <page> --task <task> [--version n]` | Pages agents showed on a task; one version's HTML (the newest by default) |
 | `agent start <task> [-F prompt] [--model m --effort e] [--branch b] [--cloud\|--on <device>] [--follow\|--wait]` | Start an agent; `vespin models` lists `--model` and `--effort` values |
 | `agent continue <id> [-F note] [--at <message-id>] [--model m --effort e] [--cloud\|--on <device>] [--follow\|--wait]` | Continue an agent as the app's Continue does: it is stopped, and a new agent on its task is handed its brief and transcript, then the note. The new agent runs as you, on your own Claude or ChatGPT plan, so a teammate's agent is handed over to you. `--at` forks at one of its assistant messages instead (ids from `agent logs --json`), and it goes on. It runs on the agent's model and where it runs unless you name them |
-| `agent list [<task>] [--offset n]` · `agent view <id>` | Agents, newest first, the workspace's 50 a page (`--offset` the `nextOffset` it printed); one agent's status |
-| `agent send <id> [--queue [--message-id <uuid>]] -F <msg\|->` · `agent stop <id>` | Message an agent, or with `--queue` queue it behind the turn under way and any messages queued before it, to go once they are over (a paused queue sends nothing until `agent queue resume`); `--message-id` names the queued message with a UUID you mint, so a script can address it even where the send's answer was lost (a retry under it queues nothing more only while that message still waits); stop its turn (what it pushed stays) |
+| `agent list [<task>] [--kind manager\|coder] [--words w] [-R owner/name] [--started-by <me\|member>] [--task-status s] [--pr owner/name#n] [--archived] [--offset n]` · `agent view <id>` | Agents and Managers, newest first, the workspace's 50 a page narrowed by the flags, archived ones only with `--archived` (`--offset` the `nextOffset` it printed); one agent's status |
+| `manager list [words] [-R owner/name] [--started-by <me\|member>] [--archived]` · `manager create [<name>] [--template t] [-F <instructions\|->] [--model m --effort e] [--cloud\|--on <device>]` | The workspace's Managers, as `agent list --kind manager`; make one owned by you, from a name and its instructions or a starter template, on your default model and in the cloud unless named |
+| `agent chat <id> [--thread <message>] [--cursor c] [--limit n]` | A Manager's chat, newest first, or one thread by any of its messages (`--cursor` the `nextCursor` it printed) |
+| `agent send <id> [--queue [--message-id <uuid>]] -F <msg\|->` · `agent stop <id>` | Message an agent or a Manager, or with `--queue` queue it behind the turn under way and any messages queued before it, to go once they are over (a paused queue sends nothing until `agent queue resume`); `--message-id` names the queued message with a UUID you mint, so a script can address it even where the send's answer was lost (a retry under it queues nothing more only while that message still waits); stop its turn (what it pushed stays) |
 | `agent queue <id>` · `agent queue resume <id>` · `agent queue hold\|release\|delete <id> <message>` · `agent queue edit <id> <message> -F <msg\|->` · `agent queue steer <id> <message> [-F <msg\|->]` · `agent queue reorder <id> <message…>` | List what waits in an agent's queue (`-q` the message ids, in order), and change it as the app's queue controls do: resume a paused queue; hold a message so the queue stops at it, or release it; delete it; write it again (its files dropped); send it now into the turn under way, optionally in new words (its files dropped); or name every message in a new order |
 | `agent update <id> --title t` · `--model m --effort e` · `--pin`/`--unpin` · `--archive [--reason r]`/`--unarchive` · `--disabled-servers a,b` | Change an agent, one change a call: rename it (empty clears), move it to another model from its next step, pin it in your sidebar, archive it (stopping a turn still running) or bring it back, or replace the MCP servers switched off for it (`""` switches all on) |
 | `agent rewind <id> <message-id>` | Take an agent back to just before one of the lines sent to it (ids from `agent logs --json`), stopping it first; that line and everything after it are dropped, and its checkout stays as it is |
