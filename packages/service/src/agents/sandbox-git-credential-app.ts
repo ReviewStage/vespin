@@ -68,7 +68,7 @@ function credentialText(body: string): HttpServerResponse.HttpServerResponse {
   });
 }
 
-const boxAgent = (claims: BoxClaims) =>
+export const boxAgent = (claims: BoxClaims) =>
   Effect.gen(function* () {
     const recorded = yield* recordedSandbox(claims.session);
 

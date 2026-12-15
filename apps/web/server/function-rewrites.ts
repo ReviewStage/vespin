@@ -91,6 +91,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     route: "agents/mcp",
     query: `${DISPATCH_QUERY.PATH}=agents/mcp/integrations/$1`,
   },
+  {
+    src: "/api/sandbox/git-proxy/(.*)",
+    route: "sandbox/git-proxy",
+    query: `${DISPATCH_QUERY.PATH}=sandbox/git-proxy/$1`,
+  },
 ];
 
 const LITERAL_ROUTE_KEY = /^[a-z0-9/-]+$/;
