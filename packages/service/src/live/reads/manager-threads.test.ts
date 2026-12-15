@@ -476,7 +476,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const asked = yield* say(reader, manager, "Plan the proposal cards", 0);
         yield* say(owner, manager, "Drafting the plan", 0, asked);
         const ask = yield* say(owner, manager, "Plan for setup cards: sign off?", 0, asked);
-        yield* askKeyedBy(owner, workspace, manager, ask, reader);
+        const item = yield* askKeyedBy(owner, workspace, manager, ask, reader);
 
         for (const minutes of Array.from({ length: 30 }, (_, index) => index + 1)) {
           const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
@@ -494,6 +494,13 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         assert.ok(claiming?.replies.some((reply) => reply.id === ask));
         assert.equal(loaded.threads.length, 25);
         assert.ok(!loaded.threads.some((thread) => thread.rootId === asked));
+
+        const db = yield* Database;
+        yield* db.update(inboxItem).set({ memberWroteLast: true }).where(eq(inboxItem.id, item));
+        const handedBack = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
+
+        assert.equal(handedBack.threads.length, 25);
+        assert.ok(!handedBack.threads.some((thread) => thread.rootId === asked));
       }),
   );
 

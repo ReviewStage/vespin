@@ -35,7 +35,7 @@ import {
   askedOrAnsweredBy,
   type InboxStoreEffect,
   markInboxRead,
-  WAITS_ON,
+  waitingOnReader,
 } from "./inbox-store.js";
 
 const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
@@ -94,14 +94,7 @@ function askOf(userId: string, messageId: SQLWrapper): SQL {
 }
 
 function openAskOn(userId: string, messageId: SQLWrapper): SQL {
-  return askKeyedBy(
-    messageId,
-    and(
-      eq(inboxItem.status, INBOX_STATUS.OPEN),
-      isNotNull(inboxItem.openAskMessageId),
-      sql`${WAITS_ON} = ${userId}`,
-    ),
-  );
+  return askKeyedBy(messageId, waitingOnReader(userId));
 }
 
 const CLOSED_BY_AGENT = and(

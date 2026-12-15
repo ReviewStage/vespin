@@ -3688,7 +3688,7 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
   );
 }
 
-function waitingOnReader(userId: string): SQL<boolean> {
+export function waitingOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${ASKING} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 
