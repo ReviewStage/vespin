@@ -12,7 +12,7 @@ export type SandboxProviderKey = (typeof SANDBOX_PROVIDER)[keyof typeof SANDBOX_
 
 export const SANDBOX_PROVIDER_KEYS: readonly SandboxProviderKey[] = Object.values(SANDBOX_PROVIDER);
 
-export const DEFAULT_SANDBOX_PROVIDER: SandboxProviderKey = SANDBOX_PROVIDER.VERCEL;
+export const DEFAULT_SANDBOX_PROVIDER: SandboxProviderKey = SANDBOX_PROVIDER.SAIL;
 
 export const StoredSandboxProviderSchema = readingUnknownAs(
   Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
