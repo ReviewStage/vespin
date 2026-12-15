@@ -18,6 +18,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "r
 import { useAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
+import { useInboxMailThread } from "../inbox-route.js";
 import { MemberDirectory } from "../member-directory.js";
 import { HERE } from "../places/pressed-address.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -190,7 +191,8 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const viewChoice = useInboxView(chosen?.item.id);
+  const mailThread = useInboxMailThread();
+  const viewChoice = useInboxView(chosen?.item.id, mailThread.thread);
   const { view, onTurn: setView } = viewChoice;
   const openPlace = useOpenPlace();
 
@@ -440,6 +442,7 @@ const DrawnInbox = memo(function DrawnInbox({
                           head={head}
                           onViewThread={viewThread}
                           onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                          mailThread={mailThread}
                           feed={{
                             workspaceId,
                             focus: chosen?.item.id,

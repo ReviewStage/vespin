@@ -19,7 +19,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { Schema } from "effect";
 import { type ReactNode, useCallback, useState } from "react";
-import { useInboxMailThread } from "../inbox-route.js";
+import type { InboxMailThread } from "../inbox-route.js";
 import {
   InboxFeed,
   type InboxFeedProps,
@@ -81,11 +81,13 @@ export interface InboxViewChoice {
   readonly onTurn: (view: InboxHeadView) => void;
 }
 
-export function useInboxView(chosenId: string | undefined): InboxViewChoice {
+export function useInboxView(
+  chosenId: string | undefined,
+  mailThread: string | undefined,
+): InboxViewChoice {
   const shown = useAppStateSlice(selectShownInboxViews) ?? EVERYONE_VIEWS;
   const [keptView, keepView] = useKept(KEPT_VIEW, INBOX_VIEW.FOCUS);
 
-  const mailThread = useInboxMailThread().thread;
   const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
 
   const [turned, setTurned] = useState<InboxHeadView | undefined>(
@@ -256,6 +258,7 @@ export interface InboxViewPanesProps {
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
   readonly feed: FeedOnly;
+  readonly mailThread: InboxMailThread;
 }
 
 export function InboxViewPanes({
@@ -274,6 +277,7 @@ export function InboxViewPanes({
   onViewThread,
   onLeave,
   feed,
+  mailThread,
 }: InboxViewPanesProps): React.JSX.Element {
   const listing = { tasks, agents, groups, whole, marks, reading, failed, onRetry, head };
   const managerId = feed.managerId;
@@ -326,6 +330,7 @@ export function InboxViewPanes({
             shown={decksShown}
             onViewThread={onViewThread}
             onLeave={onLeave}
+            thread={mailThread}
           />
         </Fill>
       ) : null}
@@ -345,6 +350,7 @@ export function ManagerInboxViews({
   focus,
   keysAside,
   onFeedKeys,
+  mailThread,
 }: {
   choice: InboxViewChoice;
   tasks: TasksControl;
@@ -357,6 +363,7 @@ export function ManagerInboxViews({
   focus: string | undefined;
   keysAside: boolean;
   onFeedKeys: () => void;
+  mailThread: InboxMailThread;
 }): React.JSX.Element {
   const { groups, whole, marks } = useManagerListing({
     board: inbox.board,
@@ -381,6 +388,7 @@ export function ManagerInboxViews({
       head={null}
       onLeave={() => choice.onTurn(INBOX_HEAD_VIEW.FEED)}
       feed={{ managerId, focus, onFeedKeys }}
+      mailThread={mailThread}
     />
   );
 }

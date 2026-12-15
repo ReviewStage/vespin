@@ -543,6 +543,62 @@ test("a Manager's Inbox tab offers the Inbox views over its own items, and the v
   expect(chosenView()).toBe("Feed");
 });
 
+test("Mail on a Manager's Inbox tab opens one of its threads and steps to the next, on the Manager's page", async () => {
+  const manager = {
+    ...MANAGER,
+    taskId: null,
+    startedBy: { userId: READER, name: "Dana Reyes" },
+    saidAt: 5_000,
+    readThrough: 5_000,
+  };
+
+  const first = "Ship the release notes tonight?";
+  const second = "Tag the release candidate now?";
+
+  handInbox(
+    [SUBJECT],
+    [managerThread(1, first, APART), { ...managerThread(2, second, APART), lastActivityAt: 8_000 }],
+    true,
+    { ...TASKS, taskAgents: [AGENT, manager] },
+    [],
+    { [EXPERIMENT.INBOX_VIEWS]: true },
+  );
+
+  await prefetchAgentPlaces();
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+  pressNamed("tab", "Inbox");
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+  ];
+
+  const open = async (words: string) => {
+    act(() =>
+      rows()
+        .find((row) => row.textContent?.includes(words))
+        ?.querySelector("button")
+        ?.click(),
+    );
+    await settleWindow();
+  };
+
+  const mail = () => document.querySelector<HTMLElement>('section[aria-label="Mail"]');
+
+  expect(mail()?.textContent).toContain("Choose a thread");
+
+  await open(second);
+  expect(mail()?.textContent).not.toContain("Choose a thread");
+  expect(mail()?.textContent).toContain("1 of 2");
+
+  await open(first);
+  expect(mail()?.textContent).toContain("2 of 2");
+});
+
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
   handInbox([SENDER]);
 

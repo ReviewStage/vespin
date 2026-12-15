@@ -523,7 +523,17 @@ function OwnAgentPage({
   const messageAsked = useMessageAsked(agent.id);
 
   const chosenThread = useSelector(held.inboxThread);
-  const inboxView = useInboxView(chosenThread);
+  const inboxView = useInboxView(chosenThread, undefined);
+  const mailShown = useSelector(held.mailThread);
+
+  const mailThread = useMemo(
+    () => ({
+      thread: mailShown,
+      onThread: (key: string | undefined) => held.mailThread.setState(() => key),
+    }),
+    [mailShown, held],
+  );
+
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 
   const landOnChatAsk = (item: Pick<InboxItem, "key">): boolean => {
@@ -944,6 +954,7 @@ function OwnAgentPage({
                                 focus={chosenThread}
                                 keysAside={sideFocused || split.sideHeld}
                                 onFeedKeys={() => setFocus(COLUMN.MAIN)}
+                                mailThread={mailThread}
                               />
                             </FindScope>
                           ) : (

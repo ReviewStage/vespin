@@ -63,7 +63,7 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { useInboxMailThread } from "../inbox-route.js";
+import type { InboxMailThread } from "../inbox-route.js";
 import { revealWithin } from "../scroll-within.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
@@ -285,6 +285,7 @@ interface MailProps {
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
   readonly managerId?: string | undefined;
+  readonly thread: InboxMailThread;
 }
 
 export function InboxMail(props: MailProps): React.JSX.Element {
@@ -309,6 +310,7 @@ function MailPanes({
   onViewThread,
   onLeave,
   managerId,
+  thread: routed,
 }: MailProps): React.JSX.Element {
   const frame = useRef<HTMLDivElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
@@ -318,7 +320,6 @@ function MailPanes({
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
   const [width, setWidth] = useState<number | undefined>(undefined);
-  const routed = useInboxMailThread();
   const [opened, setOpened] = useState(routed.thread !== undefined);
 
   const split = useSideSplit({
