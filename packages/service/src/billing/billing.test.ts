@@ -531,7 +531,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [member],
         );
 
-        yield* ranTurn(owner, "gpt-6-astra");
+        yield* ranTurn(owner, "gpt-6-astra", AGENT_PAYER.API_KEY);
 
         const openai = yield* billingTokens(owner, acme, {
           provider: MODEL_PROVIDER.OPENAI,
