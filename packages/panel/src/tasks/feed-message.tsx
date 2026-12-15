@@ -67,6 +67,7 @@ import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
+import type { RawOffer } from "./raw-text-dialog.js";
 import { ReplacementAsk } from "./replacement-ask.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
@@ -216,6 +217,14 @@ export function FeedMessage({
   );
 }
 
+function inboxRaw(agentId: string, message: InboxMessage): RawOffer {
+  return {
+    text: message.text,
+    ask: message,
+    versions: { agentId, message: { id: message.id, editedAt: null } },
+  };
+}
+
 function copiedWords(item: InboxItem, message: InboxMessage): string {
   const { answers } = message;
 
@@ -266,7 +275,7 @@ export function AskAnswerMessage({
   const actions = useMessageActions({
     words: copiedWords(item, message),
     files: filesByName(chips),
-    raw: { text: message.text, asks: [message] },
+    raw: inboxRaw(item.agentId, message),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     later,
@@ -548,7 +557,7 @@ export function HeldItemMessage({
   const actions = useMessageActions({
     words: copiedWords(item, message),
     files: filesByName(chips),
-    raw: { text: message.text, asks: [message] },
+    raw: inboxRaw(item.agentId, message),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     onMarkUnread,

@@ -1,3 +1,4 @@
+import type { InboxItem } from "@repo/features/inbox-wire";
 import {
   CodeCard,
   DIALOG_SIZE,
@@ -18,15 +19,18 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
 import { chatVersionsQuery, type EditedMessage } from "./chat-edit-history.js";
 import {
+  itemAsk,
   RAW_TEXT_WORDS,
   type RawBlock,
   type RawSource,
   rawTextBlocks,
   rawVersionBlocks,
 } from "./raw-text.js";
+import { useKeptThread } from "./use-inbox-items.js";
 
 export interface RawOffer extends RawSource {
-  readonly edited?: EditedMessage | undefined;
+  readonly askItem?: InboxItem | undefined;
+  readonly versions?: EditedMessage | undefined;
 }
 
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
@@ -64,7 +68,8 @@ function RawTextDialog({
   offer: RawOffer;
   onDismiss: () => void;
 }): React.JSX.Element {
-  const { edited } = offer;
+  const kept = useKeptThread(offer.askItem);
+  const ask = offer.ask ?? (kept === undefined ? undefined : itemAsk(kept));
 
   return (
     <Dialog
@@ -77,10 +82,8 @@ function RawTextDialog({
     >
       <ReplayPrivate>
         <Stack gap={GAP.FIELD}>
-          <RawBlocks blocks={rawTextBlocks(offer)} />
-          {edited === undefined || edited.message.editedAt === null ? null : (
-            <EarlierVersions edited={edited} />
-          )}
+          <RawBlocks blocks={rawTextBlocks({ text: offer.text, ask })} />
+          {offer.versions === undefined ? null : <EarlierVersions edited={offer.versions} />}
         </Stack>
       </ReplayPrivate>
     </Dialog>

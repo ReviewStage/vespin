@@ -317,7 +317,13 @@ function ContextLine({
   message: ManagerChatLiveMessage;
   writer: FeedWriter;
 }): React.JSX.Element {
-  const actions = useMessageActions({ words: message.text });
+  const actions = useMessageActions({
+    words: message.text,
+    raw: {
+      text: message.text,
+      versions: message.editedAt === null ? undefined : { agentId, message },
+    },
+  });
 
   return (
     <ChatThreadMessage
@@ -550,6 +556,7 @@ export function SentCard({
 
   const actions = useMessageActions({
     words: sentCopiedWords(sent),
+    raw: { text: sent.text },
     onThread: threaded ? onOpen : undefined,
     link,
   });

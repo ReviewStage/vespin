@@ -1,4 +1,3 @@
-import { inboxAskingThread } from "@repo/features/inbox-digest";
 import { answerEditOf } from "@repo/features/inbox-settled-asks";
 import type { ChatLineAnswer } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -74,7 +73,7 @@ export function useChatRowActions({
 }: ChatRowOffers): ChatRowActions {
   const marks = useChatMarkOffers(message, react, pin);
   const own = message.authorUserId !== null && message.authorUserId === readerId;
-  const asked = useChatAsks()?.byMessage.get(message.id);
+  const askItem = useChatAsks()?.byMessage.get(message.id);
 
   const actions = useMessageActions({
     ...offers,
@@ -83,8 +82,8 @@ export function useChatRowActions({
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     raw: {
       text: message.text,
-      asks: asked === undefined ? undefined : inboxAskingThread(asked),
-      edited: { agentId, message },
+      askItem,
+      versions: message.editedAt === null ? undefined : { agentId, message },
     },
   });
 

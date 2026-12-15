@@ -1,4 +1,5 @@
-import type { InboxMessage } from "@repo/features/inbox-wire";
+import { inboxAskingThread } from "@repo/features/inbox-digest";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import type { EditVersion } from "@repo/features/manager-chat-view";
 
 export const RAW_TEXT_WORDS = {
@@ -14,11 +15,15 @@ export interface RawBlock {
   readonly text: string;
 }
 
-type RawAsk = Pick<InboxMessage, "ask" | "addressedTo">;
+export type RawAsk = Pick<InboxMessage, "ask" | "addressedTo">;
 
 export interface RawSource {
   readonly text: string;
-  readonly asks?: readonly RawAsk[] | undefined;
+  readonly ask?: RawAsk | undefined;
+}
+
+export function itemAsk(item: InboxItem): RawAsk | undefined {
+  return inboxAskingThread(item).findLast((message) => message.ask !== undefined);
 }
 
 function versionTitle(number: number): string {
@@ -32,14 +37,17 @@ export function rawVersionBlocks(earlier: readonly EditVersion[]): readonly RawB
 }
 
 export function rawTextBlocks(source: RawSource): readonly RawBlock[] {
-  const asked = (source.asks ?? []).filter((each) => each.ask !== undefined);
+  const text: RawBlock = { title: RAW_TEXT_WORDS.TEXT, text: source.text };
+  const ask = source.ask?.ask;
 
-  const asks = asked.map(
-    ({ ask, addressedTo }, at): RawBlock => ({
-      title: asked.length === 1 ? RAW_TEXT_WORDS.ASK : `${RAW_TEXT_WORDS.ASK} ${at + 1}`,
+  if (ask === undefined) return [text];
+  const { addressedTo } = source.ask ?? {};
+
+  return [
+    text,
+    {
+      title: RAW_TEXT_WORDS.ASK,
       text: JSON.stringify(addressedTo === undefined ? { ask } : { addressedTo, ask }, null, 2),
-    }),
-  );
-
-  return [{ title: RAW_TEXT_WORDS.TEXT, text: source.text }, ...asks];
+    },
+  ];
 }

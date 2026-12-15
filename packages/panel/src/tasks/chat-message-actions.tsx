@@ -134,7 +134,7 @@ export function useMessageActions({
   const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : keyedLinks(linkItemsOf(link));
-  const rawText = useRawText(raw ?? (words === "" ? undefined : { text: words }));
+  const rawText = useRawText(raw);
 
   const threadItem: MenuAction | undefined =
     onThread === undefined
