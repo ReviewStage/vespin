@@ -198,6 +198,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.COMPOSER_DRAFTS]: () => askAct(ACT_KIND.COMPOSER_DRAFTS_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.AGENT_SUGGESTION]: ([agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_SUGGESTION_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.AGENT_TURN_CHANGES]: ([agentId = "", messageId = ""]) =>
     askAct(ACT_KIND.AGENTS_TURN_CHANGES_FOLLOW, {
       agentId: String(agentId),
@@ -415,6 +417,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.COMPOSER_DRAFTS,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
+  LIVE_READ.AGENT_SUGGESTION,
   LIVE_READ.AGENT_TURN_CHANGES,
   LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.PERSON_MACHINES,
@@ -829,6 +832,9 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
+
+export const agentSuggestionQuery = (agentId: string | undefined) =>
+  liveReadQuery(LIVE_READ.AGENT_SUGGESTION, agentId === undefined ? undefined : [agentId]);
 
 export const agentTurnChangesQuery = (agentId: string | undefined, messageId: string | undefined) =>
   liveReadQuery(

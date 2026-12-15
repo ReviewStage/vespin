@@ -3437,6 +3437,7 @@ function AgentTabView({
             queue={dockQueue}
             place={dockPlace}
             takesDrops
+            suggests
           />
         )}
       </AgentTabFoot>
