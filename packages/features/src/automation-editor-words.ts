@@ -281,7 +281,7 @@ export const SENTRY_WORDS = {
 export const LINEAR_WORDS = {
   NOT_CONNECTED: "Linear isn't connected",
   CONNECT: "Connect Linear",
-  NOT_CONNECTED_DETAIL: `Its issues and comments reach ${PRODUCT_NAME} through the workspace's Linear app, which a Linear admin installs from Settings › Workspace under Workspace connections.`,
+  NOT_CONNECTED_DETAIL: "A Linear admin installs it from Settings › Workspace.",
   WITHHELD: `${PRODUCT_NAME} cannot receive Linear events here. Choose another trigger.`,
   TEAMS: "Teams",
   TEAMS_DETAIL: "Team keys or names, such as ENG, comma-separated. Leave empty for every team.",
