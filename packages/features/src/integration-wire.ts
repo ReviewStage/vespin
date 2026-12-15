@@ -70,6 +70,19 @@ export const INTEGRATION_PURPOSE = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Bookface companies, founders, and investors",
 } as const satisfies Record<IntegrationProvider, string>;
 
+const INTEGRATION_CONNECT_HINT: Partial<Record<IntegrationProvider, string>> = {
+  [INTEGRATION_PROVIDER.EXECUTOR]:
+    "Choose Automatic under Approvals when you connect, so agents don't stop and wait",
+};
+
+export function integrationConnectLine(provider: IntegrationProvider): string {
+  const hint = INTEGRATION_CONNECT_HINT[provider];
+
+  return hint === undefined
+    ? INTEGRATION_PURPOSE[provider]
+    : `${INTEGRATION_PURPOSE[provider]}. ${hint}`;
+}
+
 export const INTEGRATION_GRANT = {
   CONNECT: "connect",
   GITHUB_SIGN_IN: "github-sign-in",

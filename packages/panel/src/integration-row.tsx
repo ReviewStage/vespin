@@ -23,6 +23,7 @@ import {
   type IntegrationProvider,
   type IntegrationStatus,
   integrationAccountLabel,
+  integrationConnectLine,
 } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { andList, readFailedWords } from "@repo/features/words";
@@ -525,7 +526,7 @@ export function IntegrationRow({
     line !== undefined ? (
       <RowLineText line={line} />
     ) : byProvider && !connected ? (
-      INTEGRATION_PURPOSE[provider]
+      integrationConnectLine(provider)
     ) : undefined;
 
   return (

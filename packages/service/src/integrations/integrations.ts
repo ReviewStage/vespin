@@ -135,7 +135,7 @@ export const INTEGRATION = {
     MULTIPLE_ACCOUNTS_VARIABLE: "EXECUTOR_MULTIPLE_ACCOUNTS",
     MCP_URL: "https://mcp.executor.sh/mcp",
     DESCRIPTION:
-      "Executor, the developer's gateway to the apps they set up in it (MCP servers, OpenAPI and GraphQL APIs, skills, and automations), as their own account sees it: read the apps' skills, search and describe their tools, and call them or run a script over them, writes included. A call that pauses for an approval or for input answers with a request id: put the question to the developer, and resume it only with their answer.",
+      "Executor, the developer's gateway to the apps they set up in it (MCP servers, OpenAPI and GraphQL APIs, skills, and automations), as their own account sees it: read the apps' skills, search and describe their tools, and call them or run a script over them, writes included. A call Executor holds for approval answers approval-required with a request id, and Executor shows the developer no button for it: ask them in your reply, naming the app, the tool, and what it will do, and say it lapses 15 minutes after the pause, or, where the answer carries an approvalUrl, hand them that link instead. Call resume only once they have answered, with accept or decline as they said, never in the turn the call paused. A lapsed request cannot continue: check what already ran, and call again once they agree. Where calls keep pausing, tell them they can reconnect Executor in Settings › Integrations and choose Automatic under Approvals, which keeps Executor's own deny rules.",
   },
   [INTEGRATION_PROVIDER.GITHUB]: {
     MCP_URL: "https://api.githubcopilot.com/mcp/x/all",

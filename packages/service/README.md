@@ -812,13 +812,18 @@ Vercel (`https://mcp.vercel.com`), and Y Combinator's Bookface (`https://api.yco
 grant can do is still the provider's to bound: the scopes its connector asks
 for, and the boxes the developer leaves ticked on the provider's own consent
 page. Executor bounds it further by its own policy on each app's tools: a
-call an app holds for approval, or that needs input, answers the agent with
-the question and a request id, at the plain `/mcp`, its default `model`
-elicitation mode, and the agent asks the developer and calls Executor's
-`resume` with their answer. Its `native` mode would ask over an MCP
-elicitation instead, which eve's client, which every agent ran on when the
-grant was set, never answered, so Executor's connection stays on the plain URL, and the mode is fixed in the grant
-whatever URL a client later opens it at (https://executor.sh/docs/mcp). A connection belongs to the account, so it reaches every task and
+call an app holds for approval answers what the grant's approval mode, chosen
+on Executor's consent page and fixed in the grant whatever URL a client later
+opens it at, makes of it (https://executor.sh/docs/mcp/approval-modes).
+Executor preselects Automatic for the plain `/mcp`, which runs the call and
+still honors an app's denials; Through your agent answers the agent
+`approval-required` with a request id, which Executor gives the developer no
+button for, so the agent asks them in its reply and calls Executor's `resume`
+with their answer within the request's 15 minutes; In your browser adds an
+`approvalUrl` the developer opens. In your client asks over an MCP
+elicitation, which Vespin's session to Executor does not answer, so the
+connection stays on the plain URL, and the Executor row in Settings › Integrations tells
+the developer to choose Automatic. A connection belongs to the account, so it reaches every task and
 project the account has. `src/integrations/integrations.ts` is the one table of
 providers: the variable each connector's UID is read from, the one naming
 the accounts it is offered to, its MCP server
