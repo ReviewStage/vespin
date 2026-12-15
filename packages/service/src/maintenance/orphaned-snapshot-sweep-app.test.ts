@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { baseSnapshotBuilt, claimBaseSnapshotBuild } from "@repo/database/models/base-snapshots";
+import { deferSnapshotRelease } from "@repo/database/models/sandbox-release-tombstones";
 import { recordWorkspaceSeed } from "@repo/database/models/workspace-seeds";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
@@ -172,9 +173,17 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
             instanceId: "agent-sandbox-live",
             snapshotId: "snap_session_ref",
             takingSnapshotId: "snap_taking_ref",
+            takingSource: "sess_taking_unresolved",
             recordedAt: AT,
           }),
         );
+
+        yield* deferSnapshotRelease({
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: "",
+          snapshotId: "snap_tombstone_ref",
+          dueAt: new Date(NOW + HOUR_MS),
+        });
 
         yield* Database.use((db) =>
           db
@@ -197,6 +206,11 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
             name: "agent-sandbox-live",
             persistent: true,
             currentSnapshotId: "snap_live_current",
+          },
+          {
+            name: "agent-sandbox-missing-list",
+            persistent: true,
+            currentSnapshotId: "snap_current_only_in_project",
           },
           {
             name: `${PREVIEW_NAMESPACE}agent-sandbox-preview`,
@@ -227,6 +241,11 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
           }),
           snap("snap_session_ref", { createdAt: NOW - 80_000, sizeBytes: 500 }),
           snap("snap_taking_ref", { createdAt: NOW - 90_000, sizeBytes: 500 }),
+          snap("snap_taking_source_ref", {
+            createdAt: NOW - 95_000,
+            sourceSessionId: "sess_taking_unresolved",
+            sizeBytes: 500,
+          }),
           snap("snap_fork_ref", { createdAt: NOW - 100_000, sizeBytes: 500 }),
         ]);
 
@@ -239,6 +258,8 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
           snap("snap_base_ref", { createdAt: NOW - 5 * HOUR_MS, sizeBytes: 500 }),
           snap("snap_seed_ref", { createdAt: NOW - 5 * HOUR_MS, sizeBytes: 500 }),
           snap("snap_seed_base_ref", { createdAt: NOW - 5 * HOUR_MS, sizeBytes: 500 }),
+          snap("snap_tombstone_ref", { createdAt: NOW - 5 * HOUR_MS, sizeBytes: 500 }),
+          snap("snap_current_only_in_project", { createdAt: NOW - 5 * HOUR_MS, sizeBytes: 500 }),
           snap("snap_orphan_manual", {
             createdAt: NOW - 5 * HOUR_MS,
             creationMethod: undefined,
@@ -266,9 +287,9 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
 
         expect(dry).toEqual({
           deleting: false,
-          sandboxes: 1,
-          listed: 16,
-          kept: 11,
+          sandboxes: 2,
+          listed: 19,
+          kept: 14,
           foreign: 2,
           superseded: ["snap_live_superseded_1", "snap_live_superseded_2"],
           orphaned: ["snap_orphan_old_auto"],
@@ -368,17 +389,25 @@ it.layer(getTestDB())("the orphaned and superseded Vercel snapshot sweep", (it) 
     }).pipe(Effect.scoped),
   );
 
-  it.effect("rejects non-POST requests and invalid bearer tokens", () =>
+  it.effect("rejects non-POST requests, invalid bearer tokens, and malformed limits", () =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox();
       const snapshots = memoryVercelSnapshots();
+      snapshots.projectSnapshots.push(snap("snap_orphan_old", { createdAt: NOW - 3 * HOUR_MS }));
       const sweep = yield* sweepOver(sandboxes, snapshots, PRODUCTION);
 
       const wrongMethod = yield* sweep("", { method: "GET" });
       const wrongToken = yield* sweep("", { token: "wrong-secret" });
+      const badLimitText = yield* sweep("?delete=true&limit=25x");
+      const badLimitZero = yield* sweep("?delete=true&limit=0");
+      const badLimitEmpty = yield* sweep("?delete=true&limit=");
 
       expect(wrongMethod.status).toBe(405);
       expect(wrongToken.status).toBe(401);
+      expect(badLimitText.status).toBe(400);
+      expect(badLimitZero.status).toBe(400);
+      expect(badLimitEmpty.status).toBe(400);
+      expect(snapshots.deleted).toEqual([]);
     }).pipe(Effect.scoped),
   );
 });

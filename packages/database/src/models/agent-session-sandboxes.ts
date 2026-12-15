@@ -21,6 +21,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { baseSnapshotTable } from "../schemas/base-snapshot.js";
+import { sandboxReleaseTombstoneTable } from "../schemas/sandbox-release-tombstone.js";
 import { conversations } from "../schemas/storage.js";
 import { workspaceSeedTable } from "../schemas/workspace-seed.js";
 import {
@@ -695,7 +696,37 @@ const findProtectedSnapshotIds = SqlSchema.findAll({
           .where(
             and(isNotNull(startSnapshot), or(eq(startProvider, provider), isNull(startProvider))),
           ),
+        db
+          .select({
+            snapshotId: sql<string>`${sandboxReleaseTombstoneTable.snapshotId}`.as("snapshot_id"),
+          })
+          .from(sandboxReleaseTombstoneTable)
+          .where(
+            and(
+              eq(sandboxReleaseTombstoneTable.provider, provider),
+              isNotNull(sandboxReleaseTombstoneTable.snapshotId),
+            ),
+          ),
       ),
+    ),
+});
+
+const findProtectedSnapshotSources = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ source: Schema.String }),
+  execute: (provider) =>
+    Database.use((db) =>
+      db
+        .select({
+          source: sql<string>`${agentSessionSandboxTable.takingSource}`,
+        })
+        .from(agentSessionSandboxTable)
+        .where(
+          and(
+            eq(agentSessionSandboxTable.provider, provider),
+            isNotNull(agentSessionSandboxTable.takingSource),
+          ),
+        ),
     ),
 });
 
@@ -816,6 +847,14 @@ export function agentSessionIds(): SessionSandboxEffect<readonly string[]> {
 export function protectedSnapshotIds(provider: string): SessionSandboxEffect<readonly string[]> {
   return Effect.map(findProtectedSnapshotIds(provider), (rows) =>
     rows.map((row) => row.snapshotId),
+  );
+}
+
+export function protectedSnapshotSources(
+  provider: string,
+): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findProtectedSnapshotSources(provider), (rows) =>
+    rows.map((row) => row.source),
   );
 }
 

@@ -1,5 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { protectedSnapshotIds } from "@repo/database/models/agent-session-sandboxes";
+import {
+  protectedSnapshotIds,
+  protectedSnapshotSources,
+} from "@repo/database/models/agent-session-sandboxes";
 import {
   SandboxRegistry,
   VERCEL_SNAPSHOT_CREATION_METHOD,
@@ -43,6 +46,7 @@ interface SnapshotSweepInput {
   readonly foreignSnapshotIds: ReadonlySet<string>;
   readonly projectSnapshots: readonly VercelListedSnapshot[] | undefined;
   readonly protectedSnapshotIds: ReadonlySet<string>;
+  readonly protectedSourceSessionIds: ReadonlySet<string>;
   readonly nowMs: number;
   readonly orphanGraceMs: number;
 }
@@ -104,8 +108,13 @@ function snapshotsSorted(input: SnapshotSweepInput): SnapshotSweepSorted {
   const orphaned: VercelListedSnapshot[] = [];
   const foreign: VercelListedSnapshot[] = [];
   const seen = new Set<string>();
+  const ownCurrentSnapshotIds = new Set<string>();
 
   for (const { sandbox, snapshots } of input.ownSandboxes) {
+    if (sandbox.currentSnapshotId !== undefined) {
+      ownCurrentSnapshotIds.add(sandbox.currentSnapshotId);
+    }
+
     const created = snapshots.filter((snap) => snap.status === VERCEL_SNAPSHOT_STATUS.CREATED);
     const automatic = created.filter(isAutomatic).toSorted(newestFirst);
     const newestAutoId = automatic[0]?.id;
@@ -117,6 +126,7 @@ function snapshotsSorted(input: SnapshotSweepInput): SnapshotSweepSorted {
       const mustKeep =
         !isAutomatic(snap) ||
         input.protectedSnapshotIds.has(snap.id) ||
+        input.protectedSourceSessionIds.has(snap.sourceSessionId) ||
         (sandbox.currentSnapshotId !== undefined && snap.id === sandbox.currentSnapshotId) ||
         snap.id === newestAutoId;
 
@@ -137,7 +147,9 @@ function snapshotsSorted(input: SnapshotSweepInput): SnapshotSweepSorted {
         foreign.push(snap);
       } else if (
         !isAutomatic(snap) ||
+        ownCurrentSnapshotIds.has(snap.id) ||
         input.protectedSnapshotIds.has(snap.id) ||
+        input.protectedSourceSessionIds.has(snap.sourceSessionId) ||
         input.nowMs - snap.createdAt < input.orphanGraceMs
       ) {
         kept.push(snap);
@@ -150,16 +162,26 @@ function snapshotsSorted(input: SnapshotSweepInput): SnapshotSweepSorted {
   return { kept, superseded, orphaned, foreign };
 }
 
-function parseDeleteLimit(url: URL): number | undefined {
+type DeleteLimitParse =
+  | { readonly valid: true; readonly limit: number | undefined }
+  | { readonly valid: false };
+
+const POSITIVE_INTEGER = /^[1-9]\d*$/u;
+
+function parseDeleteLimit(url: URL): DeleteLimitParse {
   const raw = url.searchParams.get(ORPHANED_SNAPSHOT_SWEEP.LIMIT_PARAMETER);
 
-  if (raw === null || raw.trim() === "") return undefined;
+  if (raw === null) return { valid: true, limit: undefined };
 
-  const parsed = Number(raw);
+  const trimmed = raw.trim();
 
-  if (!Number.isInteger(parsed) || parsed <= 0) return undefined;
+  if (!POSITIVE_INTEGER.test(trimmed)) return { valid: false };
 
-  return parsed;
+  const parsed = Number(trimmed);
+
+  if (!Number.isSafeInteger(parsed)) return { valid: false };
+
+  return { valid: true, limit: parsed };
 }
 
 const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function* (
@@ -215,6 +237,7 @@ const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function*
 
   const projectSnapshots = namespace === "" ? yield* vercelSnapshots.listSnapshots() : undefined;
   const protectedIds = new Set(yield* protectedSnapshotIds(SANDBOX_PROVIDER.VERCEL));
+  const protectedSources = new Set(yield* protectedSnapshotSources(SANDBOX_PROVIDER.VERCEL));
   const nowMs = yield* Clock.currentTimeMillis;
 
   const sorted = snapshotsSorted({
@@ -222,6 +245,7 @@ const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function*
     foreignSnapshotIds,
     projectSnapshots,
     protectedSnapshotIds: protectedIds,
+    protectedSourceSessionIds: protectedSources,
     nowMs,
     orphanGraceMs: Duration.toMillis(ORPHANED_SNAPSHOT_SWEEP.ORPHAN_GRACE),
   });
@@ -310,12 +334,17 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
       url.searchParams.get(ORPHANED_SNAPSHOT_SWEEP.DELETE_PARAMETER) ===
       ORPHANED_SNAPSHOT_SWEEP.DELETE_VALUE;
 
-    const limit = parseDeleteLimit(url);
+    const limitParsed = parseDeleteLimit(url);
+
+    if (!limitParsed.valid) {
+      return errorResponse(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+    }
+
     const vercelSnapshots = yield* VercelSnapshots;
 
     return jsonResponse(
       HOSTED_HTTP_STATUS.OK,
-      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, deleting, limit),
+      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, deleting, limitParsed.limit),
     );
   },
 );
