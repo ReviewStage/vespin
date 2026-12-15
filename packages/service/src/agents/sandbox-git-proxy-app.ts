@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD } from "@repo/wire";
-import { Duration, Effect, Layer, Option, Redacted } from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { GitHubApp } from "../github/github-app.js";
@@ -19,7 +19,7 @@ import { CODER_REFUSAL } from "./coder-host/bounds.js";
 import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js";
 import type { RepositoryCredential } from "./github-credential.js";
 import { boxAgent } from "./sandbox-git-credential-app.js";
-import { boxGitCredentialClaims, boxGitCredentialKey } from "./sandbox-git-credential-token.js";
+import { boxGitCredentialKey, boxGitProxyClaims } from "./sandbox-git-credential-token.js";
 import { presentedBearer } from "./workspace-mcp/bearer.js";
 
 export const GIT_PROXY_PATH = "/api/sandbox/git-proxy";
@@ -73,6 +73,7 @@ const DROPPED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
 interface GitProxyTarget {
   readonly owner: string;
   readonly repo: string;
+  readonly suffix: string;
   readonly upstreamUrl: string;
   readonly hasBody: boolean;
 }
@@ -96,15 +97,12 @@ function validRepoSegment(raw: string, stripped: string): boolean {
   );
 }
 
-function parseGitProxyTarget(
+function parseGitSegments(
   method: string,
-  url: URL,
+  segments: readonly string[],
+  searchParams: URLSearchParams,
 ): { readonly target: GitProxyTarget } | { readonly refusal: HostedRefusal } {
-  const prefix = `${GIT_PROXY_PATH}/`;
-
-  if (!url.pathname.startsWith(prefix)) return { refusal: HOSTED_REFUSAL.NOT_FOUND };
-  const parts = url.pathname.slice(prefix.length).split("/");
-  const [owner, rawRepo, ...tail] = parts;
+  const [owner, rawRepo, ...tail] = segments;
 
   if (owner === undefined || rawRepo === undefined || tail.length === 0) {
     return { refusal: HOSTED_REFUSAL.NOT_FOUND };
@@ -120,18 +118,21 @@ function parseGitProxyTarget(
 
   if (joined === "info/refs") {
     if (method !== HTTP_METHOD.GET) return { refusal: HOSTED_REFUSAL.METHOD_NOT_ALLOWED };
-    const services = url.searchParams.getAll("service");
+    const services = searchParams.getAll("service");
     const [service] = services;
 
     if (services.length !== 1 || service === undefined || !ALLOWED_SERVICES.has(service)) {
       return { refusal: HOSTED_REFUSAL.INVALID_REQUEST };
     }
 
+    const suffix = `info/refs?service=${service}`;
+
     return {
       target: {
         owner,
         repo,
-        upstreamUrl: `${GITHUB_ORIGIN}/${owner}/${repo}.git/info/refs?service=${service}`,
+        suffix,
+        upstreamUrl: `${GITHUB_ORIGIN}/${owner}/${repo}.git/${suffix}`,
         hasBody: false,
       },
     };
@@ -144,6 +145,7 @@ function parseGitProxyTarget(
       target: {
         owner,
         repo,
+        suffix: joined,
         upstreamUrl: `${GITHUB_ORIGIN}/${owner}/${repo}.git/${joined}`,
         hasBody: true,
       },
@@ -151,6 +153,38 @@ function parseGitProxyTarget(
   }
 
   return { refusal: HOSTED_REFUSAL.NOT_FOUND };
+}
+
+function parseGitProxyTarget(
+  method: string,
+  url: URL,
+): { readonly target: GitProxyTarget } | { readonly refusal: HostedRefusal } {
+  const prefix = `${GIT_PROXY_PATH}/`;
+
+  if (!url.pathname.startsWith(prefix)) return { refusal: HOSTED_REFUSAL.NOT_FOUND };
+
+  return parseGitSegments(method, url.pathname.slice(prefix.length).split("/"), url.searchParams);
+}
+
+function rewrittenLocation(
+  location: string,
+  method: string,
+  upstreamUrl: string,
+  proxyOrigin: string,
+): string | undefined {
+  const resolved = Result.try(() => new URL(location, upstreamUrl));
+
+  if (Result.isFailure(resolved) || resolved.success.origin !== GITHUB_ORIGIN) return undefined;
+
+  const parsed = parseGitSegments(
+    method,
+    resolved.success.pathname.slice(1).split("/"),
+    resolved.success.searchParams,
+  );
+
+  if ("refusal" in parsed) return undefined;
+
+  return `${proxyOrigin}${GIT_PROXY_PATH}/${parsed.target.owner}/${parsed.target.repo}.git/${parsed.target.suffix}`;
 }
 
 function credentialPermitsRepo(
@@ -232,7 +266,7 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   if (Option.isNone(key)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
   const bearer = presentedBearer(request);
-  const claims = bearer === undefined ? undefined : boxGitCredentialClaims(key.value, bearer);
+  const claims = bearer === undefined ? undefined : boxGitProxyClaims(key.value, bearer);
 
   if (claims === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
@@ -286,10 +320,30 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
     Effect.tapError(() => Effect.logWarning("a sandbox's git proxy upstream request failed")),
   );
 
+  const headers = responseHeadersOf(answered);
+  const location = answered.headers.get("location");
+
+  if (location !== null) {
+    const rewritten = rewrittenLocation(
+      location,
+      request.method,
+      target.upstreamUrl,
+      new URL(request.url).origin,
+    );
+
+    if (rewritten === undefined) {
+      void answered.body?.cancel();
+
+      return yield* Effect.fail(HOSTED_REFUSAL.GITHUB_UNANSWERED);
+    }
+
+    headers.set("location", rewritten);
+  }
+
   return HttpServerResponse.fromWeb(
     new Response(answered.body, {
       status: answered.status,
-      headers: responseHeadersOf(answered),
+      headers,
     }),
   );
 });

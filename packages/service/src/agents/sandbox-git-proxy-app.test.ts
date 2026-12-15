@@ -33,8 +33,10 @@ import {
 } from "../testing/github-app-fake.js";
 import {
   type BoxClaims,
+  boxGitCredentialClaims,
   boxGitCredentialKey,
   boxGitCredentialToken,
+  boxGitProxyToken,
 } from "./sandbox-git-credential-token.js";
 import { GIT_PROXY_PATH, gitProxyApp } from "./sandbox-git-proxy-app.js";
 
@@ -56,6 +58,17 @@ const configOf = (secret: string) =>
   ConfigProvider.layer(ConfigProvider.fromUnknown({ BETTER_AUTH_SECRET: secret }));
 
 const tokenUnder = (secret: string, claims: BoxClaims) =>
+  Effect.provide(
+    Effect.flatMap(boxGitCredentialKey, (key) =>
+      Option.match(key, {
+        onNone: () => Effect.die("no box key"),
+        onSome: (held) => Effect.succeed(Redacted.value(boxGitProxyToken(held, claims))),
+      }),
+    ),
+    configOf(secret),
+  );
+
+const credentialTokenUnder = (secret: string, claims: BoxClaims) =>
   Effect.provide(
     Effect.flatMap(boxGitCredentialKey, (key) =>
       Option.match(key, {
@@ -617,5 +630,92 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
         }
       }),
     ),
+  );
+
+  it.effect("separates proxy bearers from legacy git-credential bearers", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* proxyStanding({
+          sessionId: "wrun_proxy_scope",
+          name: "agent-sandbox-proxy-scope",
+        });
+
+        const claims = {
+          session: "wrun_proxy_scope",
+          name: "agent-sandbox-proxy-scope",
+          running: box.running,
+        };
+
+        const legacyToken = yield* credentialTokenUnder(SESSION_SECRET, claims);
+        const proxyToken = yield* tokenUnder(SESSION_SECRET, claims);
+
+        const refusedByProxy = yield* box.send(
+          `${GIT_PROXY_PATH}/Acme/Relay.git/info/refs?service=git-upload-pack`,
+          { headers: { authorization: `Bearer ${legacyToken}` } },
+        );
+
+        const acceptedByCredential = yield* Effect.provide(
+          Effect.map(boxGitCredentialKey, (key) =>
+            Option.match(key, {
+              onNone: () => undefined,
+              onSome: (held) => boxGitCredentialClaims(held, proxyToken),
+            }),
+          ),
+          configOf(SESSION_SECRET),
+        );
+
+        expect(refusedByProxy.status).toBe(401);
+        expect(acceptedByCredential).toBeUndefined();
+        expect(box.forwarded).toHaveLength(0);
+        expect(box.mints()).toBe(0);
+      }),
+    ),
+  );
+
+  it.effect(
+    "rewrites GitHub renamed-repo redirects onto the proxy and rejects foreign redirects",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          let nextLocation =
+            "https://github.com/Acme/RelayRenamed.git/info/refs?service=git-upload-pack";
+
+          const box = yield* proxyStanding({
+            sessionId: "wrun_proxy_redirect",
+            name: "agent-sandbox-proxy-redirect",
+            onUpstream: () =>
+              new Response(null, {
+                status: 301,
+                headers: { location: nextLocation },
+              }),
+          });
+
+          const token = yield* tokenUnder(SESSION_SECRET, {
+            session: "wrun_proxy_redirect",
+            name: "agent-sandbox-proxy-redirect",
+            running: box.running,
+          });
+
+          const renamed = yield* box.send(
+            `${GIT_PROXY_PATH}/Acme/Relay.git/info/refs?service=git-upload-pack`,
+            { headers: { authorization: `Bearer ${token}` } },
+          );
+
+          expect(renamed.status).toBe(301);
+          expect(renamed.headers.get("location")).toBe(
+            `${ORIGIN}${GIT_PROXY_PATH}/Acme/RelayRenamed.git/info/refs?service=git-upload-pack`,
+          );
+
+          nextLocation = "https://evil.test/Acme/Relay.git/info/refs?service=git-upload-pack";
+
+          const foreign = yield* box.send(
+            `${GIT_PROXY_PATH}/Acme/Relay.git/info/refs?service=git-upload-pack`,
+            { headers: { authorization: `Bearer ${token}` } },
+          );
+
+          expect(foreign.status).toBe(502);
+          expect(foreign.headers.get("location")).toBeNull();
+        }),
+      ),
   );
 });
