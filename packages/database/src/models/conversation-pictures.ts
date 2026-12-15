@@ -396,10 +396,14 @@ function shownPictureOf(row: typeof ShownAgentPictureSchema.Type): ShownAgentPic
   };
 }
 
-function shownByShowMedia(pictureId: string) {
-  const part = [
+function showMediaPart(pictureId: string): string {
+  return JSON.stringify([
     { type: `tool-${AGENT_TOOL.SHOW_MEDIA}`, output: { pictures: [{ id: pictureId }] } },
-  ];
+  ]);
+}
+
+function shownByShowMedia(pictureId: string) {
+  const part = showMediaPart(pictureId);
 
   return exists(
     queryBuilder
@@ -408,7 +412,7 @@ function shownByShowMedia(pictureId: string) {
       .where(
         and(
           eq(messages.conversationId, attachment.conversationId),
-          sql`${messages.parts} @> ${JSON.stringify(part)}::jsonb`,
+          sql`${messages.parts} @> ${part}::jsonb`,
         ),
       ),
   );
@@ -591,13 +595,32 @@ export function readWorkspaceShownPicture(
   );
 }
 
+export interface ShownConversationPicture extends ShownAgentPicture {
+  readonly messageId: string | undefined;
+}
+
+function showingMessageId(pictureId: string) {
+  const part = showMediaPart(pictureId);
+
+  return sql<string | null>`(
+    select ${messages.id}::text from ${messages}
+    where ${messages.conversationId} = ${attachment.conversationId}
+      and ${messages.parts} @> ${part}::jsonb
+    order by ${messages.seq} desc
+    limit 1
+  )`.as("message_id");
+}
+
 const findShownConversationPicture = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, pictureId: Schema.String }),
-  Result: ShownAgentPictureSchema,
+  Result: Schema.Struct({
+    ...ShownAgentPictureSchema.fields,
+    messageId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ conversationId, pictureId }) =>
     Database.use((db) =>
       db
-        .select(copiedColumns)
+        .select({ ...copiedColumns, messageId: showingMessageId(pictureId) })
         .from(attachment)
         .where(
           and(
@@ -624,10 +647,10 @@ const findOwnConversationPicture = SqlSchema.findOneOption({
 export function readShownConversationPicture(
   conversationId: string,
   pictureId: string,
-): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
+): TaskStoreEffect<Option.Option<ShownConversationPicture>> {
   return Effect.map(
     findShownConversationPicture({ conversationId, pictureId }),
-    Option.map(shownPictureOf),
+    Option.map((row) => ({ ...shownPictureOf(row), messageId: row.messageId ?? undefined })),
   );
 }
 

@@ -48,7 +48,7 @@ import {
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
-import { slackMp4Filename } from "../agents/recording-burn.js";
+import { recordingPlaceOf, slackMp4Filename } from "../agents/recording-burn.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -244,7 +244,7 @@ function openedIn(agent: Agent, clientKey: string) {
 
   return agent.kind === AGENT_KIND.MANAGER && messageId !== undefined
     ? { kind: LINK_DESTINATION.MESSAGE, agentId: agent.id, messageId }
-    : { kind: LINK_DESTINATION.AGENT, agentId: agent.id };
+    : recordingPlaceOf(agent, undefined);
 }
 
 const postedMessage = Effect.fn("web/slackAgentPost")(function* (

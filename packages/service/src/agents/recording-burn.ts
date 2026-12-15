@@ -1,3 +1,5 @@
+import type { Agent } from "@repo/database/models/agent-store";
+import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   pairRecordingMarks,
@@ -1312,4 +1314,19 @@ export function formatComparisonEvidenceBlock(options: {
       : `**${escapeMarkdownText(caption)}**\n\n<a href="${escapeHtml(videoUrl)}"><img src="${escapeHtml(previewUrl)}" alt="${escapeHtml(caption)}"></a>`;
 
   return details === undefined ? shown : `${shown}\n\n${details}`;
+}
+
+export function recordingPlaceOf(
+  agent: Pick<Agent, "id" | "taskId">,
+  messageId: string | undefined,
+): LinkDestination {
+  const task = agent.taskId === null ? undefined : { taskId: agent.taskId };
+
+  if (messageId !== undefined) {
+    return { kind: LINK_DESTINATION.MESSAGE, ...task, agentId: agent.id, messageId };
+  }
+
+  return task === undefined
+    ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
+    : { kind: LINK_DESTINATION.TASK, ...task };
 }
