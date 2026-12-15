@@ -622,12 +622,19 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   const foldersWords =
     keptMac === undefined ? deleteFoldersWords(agentFolders) : keptDeviceFoldersWords(agentFolders);
 
+  const stillListedSaid = () =>
+    showToast({
+      words: THIS_MAC_WORDS.STILL_LISTED,
+      replayUnmasked: true,
+      tone: STATUS_TONE.ATTENTION,
+    });
+
   const keptRemoved = (kept: HostLine | undefined, answer: ThisMacHostSetAnswerView) =>
     kept === undefined || "failure" in answer
-      ? Promise.resolve(answer)
+      ? Promise.resolve()
       : sendHostsRemove({ id: kept.id }).then(
-          (removed): ThisMacHostSetAnswerView =>
-            "failure" in removed ? { ...answer, stillListed: true } : answer,
+          (removed) => ("failure" in removed ? stillListedSaid() : undefined),
+          stillListedSaid,
         );
 
   const turningOffAct = useConfirmAct(offWriting, {
@@ -644,13 +651,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         return answer.anotherAccount === true ? ANOTHER_ACCOUNTS : TURN_OFF_REFUSED;
       }
 
-      if (answer.stillListed === true) {
-        showToast({
-          words: THIS_MAC_WORDS.STILL_LISTED,
-          replayUnmasked: true,
-          tone: STATUS_TONE.ATTENTION,
-        });
-      }
+      if (answer.stillListed === true) stillListedSaid();
 
       if (answer.folderLeft !== undefined) {
         showToast({
@@ -914,7 +915,9 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         confirm={turningOff}
         question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
       >
-        {keptMac !== undefined && agentFolders === 0 ? null : (
+        {keptMac !== undefined && agentFolders === 0 ? (
+          <Text tone={TEXT_TONE.MUTED}>{KEPT_DEVICE_VMS_WORDS}</Text>
+        ) : (
           <Checkbox
             checked={deleteFolders}
             onChange={setDeleteFolders}
