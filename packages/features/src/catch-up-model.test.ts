@@ -447,19 +447,47 @@ describe("catchUpSend", () => {
 describe("catchUpSlots", () => {
   const order = ["first", "second", "third", "fourth", "fifth"];
 
+  const settled = {
+    behind: undefined,
+    leaving: undefined,
+    flying: undefined,
+    behindReady: true,
+  } as const;
+
   it("renders only the front slot while behind is deferred", () => {
-    expect(catchUpSlots(order, "first", undefined, undefined)).toEqual(["first"]);
+    expect(
+      catchUpSlots(order, { ...settled, front: "first", behind: "second", behindReady: false }),
+    ).toEqual(["first"]);
   });
 
   it("orders behind under front and leaving on top in reverse run order", () => {
-    expect(catchUpSlots(order, "first", "second", undefined)).toEqual(["second", "first"]);
-    expect(catchUpSlots(order, "second", "third", "first")).toEqual(["third", "second", "first"]);
+    expect(catchUpSlots(order, { ...settled, front: "first", behind: "second" })).toEqual([
+      "second",
+      "first",
+    ]);
+
+    expect(
+      catchUpSlots(order, { ...settled, front: "second", behind: "third", leaving: "first" }),
+    ).toEqual(["third", "second", "first"]);
+  });
+
+  it("holds the next card back until the one that left has flown off", () => {
+    const flying = { ...settled, front: "second", behind: "third", leaving: "first" };
+
+    expect(catchUpSlots(order, { ...flying, flying: "first" })).toEqual(["second", "first"]);
+    expect(catchUpSlots(order, flying)).toEqual(["third", "second", "first"]);
   });
 
   it("keeps the last leaving card mounted on all caught up and drops unmounted ids", () => {
-    expect(catchUpSlots(order, undefined, undefined, "fifth")).toEqual(["fifth"]);
-    expect(catchUpSlots(order, undefined, undefined, undefined)).toEqual([]);
-    expect(catchUpSlots(order, "first", "first", "missing")).toEqual(["first"]);
+    expect(catchUpSlots(order, { ...settled, front: undefined, leaving: "fifth" })).toEqual([
+      "fifth",
+    ]);
+
+    expect(catchUpSlots(order, { ...settled, front: undefined })).toEqual([]);
+
+    expect(
+      catchUpSlots(order, { ...settled, front: "first", behind: "first", leaving: "missing" }),
+    ).toEqual(["first"]);
   });
 });
 

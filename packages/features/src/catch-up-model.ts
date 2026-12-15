@@ -327,13 +327,21 @@ export function catchUpDeck(
   };
 }
 
+export interface CatchUpMounting {
+  readonly front: string | undefined;
+  readonly behind: string | undefined;
+  readonly leaving: string | undefined;
+  readonly flying: string | undefined;
+  readonly behindReady: boolean;
+}
+
 export function catchUpSlots(
   order: readonly string[],
-  front: string | undefined,
-  behind: string | undefined,
-  leaving: string | undefined,
+  { front, behind, leaving, flying, behindReady }: CatchUpMounting,
 ): readonly string[] {
-  const mounted = new Set([front, behind, leaving].filter((id) => id !== undefined));
+  const under = (behindReady || leaving !== undefined) && flying === undefined ? behind : undefined;
+
+  const mounted = new Set([front, under, leaving].filter((id) => id !== undefined));
 
   if (mounted.size === 0) return [];
 

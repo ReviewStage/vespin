@@ -69,9 +69,11 @@ import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
+  createContext,
   memo,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -127,6 +129,10 @@ const COMPOSER_TEST_IDS = {
 
 const RIGHT_FACE_GLYPH = GLYPH.CHECK;
 
+const DeckFront = createContext<string | undefined>(undefined);
+
+const DeckFlying = createContext(false);
+
 const LEFT_FACE = {
   title: CATCH_UP_WORDS.SKIP,
   detail: CATCH_UP_WORDS.SKIP_DETAIL,
@@ -141,16 +147,29 @@ function shownOf(seen: AskSeen | undefined, item: InboxItem, draft: InboxDraft):
     : seen(asking.ask, draft);
 }
 
+function DeckComposer({
+  id,
+  ...composer
+}: Omit<ComponentProps<typeof ThreadComposer>, "testIds"> & { readonly id: string }) {
+  const front = useContext(DeckFront) === id;
+
+  return <ThreadComposer {...composer} testIds={front ? COMPOSER_TEST_IDS : undefined} />;
+}
+
+function DeckSwipeCard({ swipeEnabled, ...card }: ComponentProps<typeof SwipeCard>) {
+  const flying = useContext(DeckFlying);
+
+  return <SwipeCard {...card} swipeEnabled={swipeEnabled !== false && !flying} />;
+}
+
 function DeckThreadCard({
   listed,
   readerId,
-  front,
   keyboardUp,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
-  readonly front: boolean;
   readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
@@ -437,7 +456,7 @@ function DeckThreadCard({
 
   return thread.withPictures(
     <>
-      <SwipeCard
+      <DeckSwipeCard
         ref={card}
         label={thread.title}
         right={{
@@ -469,7 +488,8 @@ function DeckThreadCard({
             newFrom={newFrom}
             older={olderLine(thread.older, thread.carried)}
             foot={
-              <ThreadComposer
+              <DeckComposer
+                id={id}
                 item={item}
                 answer={answer}
                 agentName={thread.agentName}
@@ -490,7 +510,6 @@ function DeckThreadCard({
                   doors.focusChange(id, focused);
                 }}
                 onDictatingChange={setDictating}
-                testIds={front ? COMPOSER_TEST_IDS : undefined}
               />
             }
             asking={
@@ -509,7 +528,7 @@ function DeckThreadCard({
             {...thread.drawing}
           />
         </CatchUpFace>
-      </SwipeCard>
+      </DeckSwipeCard>
       {thread.later.sheet}
       {thread.reacting.sheet}
     </>,
@@ -518,12 +537,10 @@ function DeckThreadCard({
 
 const DeckCard = memo(function DeckCard({
   id,
-  front,
   keyboardUp,
   doors,
 }: {
   readonly id: string;
-  readonly front: boolean;
   readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
@@ -532,13 +549,7 @@ const DeckCard = memo(function DeckCard({
   if (listed === undefined) return null;
 
   return (
-    <DeckThreadCard
-      listed={listed}
-      readerId={readerId}
-      front={front}
-      keyboardUp={keyboardUp}
-      doors={doors}
-    />
+    <DeckThreadCard listed={listed} readerId={readerId} keyboardUp={keyboardUp} doors={doors} />
   );
 });
 
@@ -752,17 +763,55 @@ export function CatchUpScreen() {
     steppedRef.current = undefined;
   }, [nextBackId]);
 
+  const caughtUp = front === undefined;
+  const remaining = deck?.remaining ?? 0;
+  const closes = run !== undefined && run.left.size > 0;
+
+  const options = useMemo(
+    () => ({
+      title: remaining > 0 ? catchUpLeftWords(remaining) : CATCH_UP_WORDS.TITLE,
+      headerBackVisible: !closes,
+      headerLargeTitleEnabled: false,
+      gestureEnabled: caughtUp,
+    }),
+    [remaining, closes, caughtUp],
+  );
+
+  const acts = useMemo(
+    () =>
+      caughtUp
+        ? [
+            {
+              label: CATCH_UP_WORDS.DONE,
+              onPress: () => {
+                if (router.canGoBack()) router.back();
+                router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
+              },
+              primary: true,
+            },
+          ]
+        : [
+            { label: CATCH_UP_WORDS.SKIP, onPress: () => void press(SWIPE_SIDE.LEFT) },
+            {
+              label: CATCH_UP_WORDS.SEND,
+              onPress: () => void press(SWIPE_SIDE.RIGHT),
+              primary: true,
+            },
+          ],
+    [caughtUp, press, router],
+  );
+
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
   const backShown = nextBack !== undefined && flying === undefined;
-  const closes = run.left.size > 0;
 
-  const slots = catchUpSlots(
-    run.order,
-    deck.front,
-    behindReady || leaving !== undefined ? deck.behind : undefined,
+  const slots = catchUpSlots(run.order, {
+    front: deck.front,
+    behind: deck.behind,
     leaving,
-  );
+    flying,
+    behindReady,
+  });
 
   const stepBack = () => {
     if (nextBack === undefined || flying !== undefined || steppedRef.current === nextBack.id) {
@@ -814,33 +863,9 @@ export function CatchUpScreen() {
     );
   };
 
-  const done = () => {
-    if (router.canGoBack()) router.back();
-    router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
-  };
-
-  const acts =
-    deck.front === undefined
-      ? [{ label: CATCH_UP_WORDS.DONE, onPress: done, primary: true }]
-      : [
-          { label: CATCH_UP_WORDS.SKIP, onPress: () => void press(SWIPE_SIDE.LEFT) },
-          {
-            label: CATCH_UP_WORDS.SEND,
-            onPress: () => void press(SWIPE_SIDE.RIGHT),
-            primary: true,
-          },
-        ];
-
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: deck.remaining > 0 ? catchUpLeftWords(deck.remaining) : CATCH_UP_WORDS.TITLE,
-          headerBackVisible: !closes,
-          headerLargeTitleEnabled: false,
-          gestureEnabled: deck.front === undefined,
-        }}
-      />
+      <Stack.Screen options={options} />
       {closes ? (
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button
@@ -867,17 +892,21 @@ export function CatchUpScreen() {
             title={CATCH_UP_WORDS.CAUGHT_UP}
             description={catchUpTally(deck)}
             symbol={GLYPH.CHECK}
-            shown={deck.front === undefined}
+            shown={caughtUp}
           />
         }
         acts={acts}
         testID="catch-up-deck"
       >
-        {slots.map((id) => (
-          <CatchUpSlot key={id} front={id === deck.front}>
-            <DeckCard id={id} front={id === deck.front} keyboardUp={keyboardUp} doors={doors} />
-          </CatchUpSlot>
-        ))}
+        <DeckFront value={deck.front}>
+          <DeckFlying value={flying !== undefined}>
+            {slots.map((id) => (
+              <CatchUpSlot key={id} front={id === deck.front}>
+                <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+              </CatchUpSlot>
+            ))}
+          </DeckFlying>
+        </DeckFront>
       </FocusedCatchUpDeck>
     </>
   );
