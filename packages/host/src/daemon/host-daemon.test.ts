@@ -398,4 +398,56 @@ describe("a host's connect with a code", () => {
         expect(http.requests).toHaveLength(4);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
+
+  it.effect(
+    "pairs nothing and names the service it is kept for when asked to connect to another",
+    () =>
+      Effect.gen(function* () {
+        const { stateRoot } = yield* box;
+        const elsewhere = { ...DEVICE, serviceOrigin: "https://elsewhere.test" };
+        yield* writeHostDevice(stateRoot, elsewhere);
+        const http = pairingService([]);
+
+        expect(yield* connectOn(stateRoot, http, [])).toEqual({
+          outcome: HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE,
+          serviceOrigin: "https://elsewhere.test",
+        });
+        expect(http.requests).toHaveLength(0);
+        expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))).toEqual(elsewhere);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("counts a record kept for the same service, spelled otherwise, as connected", () =>
+    Effect.gen(function* () {
+      const { stateRoot } = yield* box;
+      yield* writeHostDevice(stateRoot, { ...DEVICE, serviceOrigin: "https://APP.test:443/" });
+      const http = pairingService([]);
+
+      expect((yield* connectOn(stateRoot, http, [])).outcome).toBe(
+        HOST_CONNECT_OUTCOME.ALREADY_CONNECTED,
+      );
+      expect(http.requests).toHaveLength(0);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("pairs afresh over a record it cannot read", () =>
+    Effect.gen(function* () {
+      const { stateRoot } = yield* box;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* fileSystem.makeDirectory(stateRoot, { recursive: true });
+      yield* fileSystem.writeFileString(`${stateRoot}/device.json`, "{not json");
+      const http = pairingService([HOST_PAIRING_POLL_STATUS.APPROVED]);
+      const shown: HostPairingCode[] = [];
+
+      const connecting = yield* Effect.forkScoped(connectOn(stateRoot, http, shown));
+      yield* settled(() => shown.length === 1);
+      yield* TestClock.adjust(Duration.seconds(5));
+
+      expect(yield* Fiber.join(connecting)).toEqual({
+        outcome: HOST_CONNECT_OUTCOME.CONNECTED,
+        deviceId: DEVICE_ID,
+      });
+      expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.deviceId).toBe(DEVICE_ID);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
 });

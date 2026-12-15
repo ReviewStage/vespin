@@ -24,6 +24,7 @@ const COLLECT_GRACE = Duration.minutes(1);
 export const HOST_CONNECT_OUTCOME = {
   CONNECTED: "connected",
   ALREADY_CONNECTED: "already-connected",
+  CONNECTED_ELSEWHERE: "connected-elsewhere",
   DENIED: "denied",
   EXPIRED: "expired",
   BRAKED: "braked",
@@ -35,7 +36,9 @@ export const HOST_CONNECT_OUTCOME = {
 type HostConnectOutcome =
   | { readonly outcome: typeof HOST_CONNECT_OUTCOME.CONNECTED; readonly deviceId: string }
   | {
-      readonly outcome: typeof HOST_CONNECT_OUTCOME.ALREADY_CONNECTED;
+      readonly outcome:
+        | typeof HOST_CONNECT_OUTCOME.ALREADY_CONNECTED
+        | typeof HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE;
       readonly serviceOrigin: string;
     }
   | {
@@ -111,12 +114,22 @@ const settledPoll = (serviceOrigin: string, started: HostPairingStartAnswer) =>
     );
   });
 
+function serviceOf(origin: string): string {
+  return URL.canParse(origin) ? new URL(origin).href.replace(/\/+$/u, "") : origin;
+}
+
+function sameService(kept: string, asked: string): boolean {
+  return serviceOf(kept) === serviceOf(asked);
+}
+
 const connected = Effect.fnUntraced(function* (input: HostConnectInput) {
   const kept = yield* readHostDevice(input.stateRoot);
 
   if (Option.isSome(kept) && kept.value.refused !== true) {
     return {
-      outcome: HOST_CONNECT_OUTCOME.ALREADY_CONNECTED,
+      outcome: sameService(kept.value.serviceOrigin, input.serviceOrigin)
+        ? HOST_CONNECT_OUTCOME.ALREADY_CONNECTED
+        : HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE,
       serviceOrigin: kept.value.serviceOrigin,
     } satisfies HostConnectOutcome;
   }

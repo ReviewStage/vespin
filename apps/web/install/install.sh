@@ -25,6 +25,7 @@ MAC_MIN_VERSION="13.5"
 SYSTEMD_RUN_DIR="${APP_HOST_SYSTEMD_RUN_DIR:-/run/systemd/system}"
 MAC_STOP_WAIT_SECONDS="${APP_HOST_MAC_STOP_WAIT_SECONDS:-30}"
 ON_WSL=false
+CONNECTED_ELSEWHERE_EXIT=6
 TYPED_LINK='~/.local/bin/vespin-host'
 
 if [ -t 1 ]; then
@@ -287,6 +288,7 @@ connect_box() {
   code=0
   "$LINK" connect --origin "$ORIGIN" || code=$?
   [ "$code" -eq 0 ] && return 0
+  [ "$code" -eq "$CONNECTED_ELSEWHERE_EXIT" ] && exit "$code"
   printf '%s This box is not connected yet. Vespin host is installed and follows it once it is. For a new code, run: %s connect --origin %s\n' "$CROSS" "$TYPED_LINK" "$ORIGIN" >&2
   exit "$code"
 }
