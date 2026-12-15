@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, readStandingStarter } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
@@ -31,7 +31,6 @@ import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
-import { starterOf } from "./starter-of.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -141,7 +140,7 @@ export function reportToStarter(
     if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;
 
     if (Option.isNone(agent)) return;
-    const starter = yield* starterOf(agent.value);
+    const starter = yield* readStandingStarter(agent.value);
 
     if (Option.isNone(starter)) return;
 
@@ -173,11 +172,11 @@ export function reportToStarter(
       step,
     );
 
-    const agentSessions = yield* sessionsFor(turn.userId);
+    const agentSessions = yield* sessionsFor(starter.value.userId);
     yield* steerAgent(
       agentSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
-      turn.userId,
+      starter.value.userId,
       starter.value,
       {
         text: reportLine(mention, turn, why, words),

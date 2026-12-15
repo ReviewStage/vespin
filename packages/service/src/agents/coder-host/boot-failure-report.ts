@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, readStandingStarter } from "@repo/database/models/agent-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { BootFailure } from "@repo/features/agent-boot";
 import { bootFailedWords } from "@repo/features/agent-boot-words";
@@ -13,7 +13,6 @@ import type { HttpClient } from "effect/http";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { starterOf } from "./starter-of.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -28,7 +27,7 @@ export function reportBootFailureToStarter(
   boot: FailedBoot,
 ): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | SandboxRegistry> {
   return Effect.gen(function* () {
-    const starter = yield* starterOf(agent);
+    const starter = yield* readStandingStarter(agent);
 
     if (Option.isNone(starter)) return;
     const step = yield* workspaceStepOf(agent.userId, agent.organizationId);
@@ -40,11 +39,11 @@ export function reportBootFailureToStarter(
     );
 
     const text = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, failed to boot. ${bootFailedWords(boot.failure)}`;
-    const agentSessions = yield* sessionsFor(agent.userId);
+    const agentSessions = yield* sessionsFor(starter.value.userId);
     yield* steerAgent(
       agentSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
-      agent.userId,
+      starter.value.userId,
       starter.value,
       {
         text,
