@@ -24,6 +24,7 @@ import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
 import { trimmedText } from "./text-schema.js";
+import { writeViaRowFields } from "./write-via.js";
 
 export const MANAGER_CHAT_AUTHOR = {
   PERSON: "person",
@@ -242,6 +243,7 @@ export const managerChatMessageRowFields = {
   ),
   authorUserId: EffectSchema.NullOr(EffectSchema.String),
   authorName: EffectSchema.String,
+  ...writeViaRowFields,
   text: EffectSchema.String,
   attachments: EffectSchema.Array(managerChatAttachmentSchema),
   threadRoot: EffectSchema.NullOr(EffectSchema.String),

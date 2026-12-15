@@ -37,6 +37,7 @@ import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { writeViaSchema } from "./write-via.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -868,6 +869,7 @@ export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
   member: EffectSchema.optionalKey(memberRefSchema),
+  via: EffectSchema.optionalKey(writeViaSchema),
   slackAuthor: EffectSchema.optionalKey(inboxSlackAuthorSchema),
   text: EffectSchema.String,
   files: EffectSchema.optionalKey(EffectSchema.Array(inboxAnswerFileSchema)),

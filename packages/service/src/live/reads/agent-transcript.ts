@@ -9,7 +9,7 @@ import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { agentMessageReaction } from "@repo/database/schemas/agent-message-reaction";
 import { agentQueue } from "@repo/database/schemas/agent-queue";
-import { user } from "@repo/database/schemas/auth";
+import { oauthClient, user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { conversations, messages, standingLine, turns } from "@repo/database/schemas/storage";
 import { voiceCallTable } from "@repo/database/schemas/voice-call";
@@ -198,6 +198,8 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
         senderModel: messages.senderModel,
         memberId: outerJoined(user.id),
         memberName: outerJoined(user.name),
+        viaClientId: messages.viaClientId,
+        viaName: outerJoined(oauthClient.name),
         agentId: outerJoined(sendingAgent.id),
         agentTaskId: outerJoined(sendingAgent.taskId),
         automationId: messages.senderAutomationId,
@@ -232,6 +234,7 @@ function windowOf(target: ConversationTarget, reached: SQL, past: MessageCursor 
           .from(messages)
           .innerJoin(conversations, eq(conversations.id, messages.conversationId))
           .leftJoin(user, eq(user.id, messages.senderUserId))
+          .leftJoin(oauthClient, eq(oauthClient.clientId, messages.viaClientId))
           .leftJoin(sendingAgent, eq(sendingAgent.id, messages.senderAgentId))
           .leftJoin(
             takingJournal,

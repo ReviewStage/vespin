@@ -21,6 +21,7 @@ import {
   descriptionRevisionSeqSchema,
   UNKNOWN_AGENT_LABEL,
 } from "./task-wire.js";
+import { withVia, writeViaRowFields } from "./write-via.js";
 
 export const TASK_HISTORY_READ = liveRead({
   name: "taskHistory",
@@ -44,6 +45,7 @@ export const TASK_HISTORY_READ = liveRead({
         at: countedNumber,
         startedAt: countedNumber,
         restoredAt: EffectSchema.NullOr(countedNumber),
+        ...writeViaRowFields,
       }),
       key: "seq",
       order: [["seq", ORDER.DESC]],
@@ -61,7 +63,7 @@ function revisionLineOf(row: TaskHistoryLiveRow): DescriptionRevisionLine {
       actor: row.actor,
       ...(row.editorId === null || row.editorName === null
         ? undefined
-        : { by: { userId: row.editorId, name: row.editorName } }),
+        : withVia({ by: { userId: row.editorId, name: row.editorName } }, row)),
       ...(row.actor === DESCRIPTION_ACTOR.AGENT
         ? { label: row.agentTitle ?? row.agentModel ?? UNKNOWN_AGENT_LABEL }
         : undefined),

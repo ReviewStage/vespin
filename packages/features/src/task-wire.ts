@@ -30,6 +30,7 @@ import { pinPositionSchema } from "./pin-order.js";
 import { type ReadMark, readMarkSchema } from "./read-mark.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
+import { writeViaSchema } from "./write-via.js";
 
 export const TASK_BOUNDS = {
   MAX_NAME_CHARS: 200,
@@ -685,6 +686,7 @@ export type DescriptionEditor = typeof descriptionEditorSchema.Type;
 export const descriptionLastEditSchema = EffectSchema.Struct({
   actor: literalsReadingUnknown(Object.values(DESCRIPTION_ACTOR), DESCRIPTION_ACTOR.EARLIER),
   by: EffectSchema.optionalKey(descriptionEditorSchema),
+  via: EffectSchema.optionalKey(writeViaSchema),
   label: EffectSchema.optionalKey(trimmedText(TASK_BOUNDS.MAX_NAME_CHARS)),
   agentId: EffectSchema.optionalKey(wireUuidSchema),
   at: countedNumber,

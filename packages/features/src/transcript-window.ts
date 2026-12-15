@@ -12,6 +12,7 @@ import {
 import { PRODUCT_NAME } from "./product-name.js";
 import { countedNumber } from "./service-wire.js";
 import { turnRecordOf } from "./turn-record.js";
+import { withVia, writeViaRowFields } from "./write-via.js";
 
 export const TRANSCRIPT_WINDOW = 100;
 
@@ -56,6 +57,7 @@ export const transcriptWindowRowSchema = Schema.Struct({
   turnFastRefused: Schema.NullOr(Schema.Boolean),
   turnSnapshotCommit: Schema.optionalKey(NullableString),
   turnFiles: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
+  ...writeViaRowFields,
 });
 
 export type TranscriptWindowRow = typeof transcriptWindowRowSchema.Type;
@@ -77,7 +79,7 @@ function senderOf(row: TranscriptWindowRow): AgentSender | undefined {
     case MESSAGE_SENDER.MEMBER:
       return row.memberId === null || row.memberName === null
         ? { name: SENDER_NAME.FORMER_MEMBER, kind: AGENT_SENDER.FORMER }
-        : { userId: row.memberId, name: row.memberName, kind: AGENT_SENDER.MEMBER };
+        : withVia({ userId: row.memberId, name: row.memberName, kind: AGENT_SENDER.MEMBER }, row);
     case MESSAGE_SENDER.APP:
     case LEGACY_APP_WORD:
       return { name: SENDER_NAME.APP, kind: AGENT_SENDER.APP };

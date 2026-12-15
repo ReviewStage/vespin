@@ -43,7 +43,7 @@ import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabular
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment, servedColumns } from "@repo/database/schemas/attachment";
-import { member, organization, user } from "@repo/database/schemas/auth";
+import { member, oauthClient, organization, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
@@ -144,6 +144,7 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
+import { withVia, writeViaRowFields } from "@repo/features/write-via";
 import { isUuid } from "@repo/wire";
 import {
   and,
@@ -297,8 +298,13 @@ const MESSAGE = {
   addresseeId: qualified(inboxMessage, inboxMessage.addresseeId),
   clientKey: qualified(inboxMessage, inboxMessage.clientKey),
   slackAuthor: qualified(inboxMessage, inboxMessage.slackAuthor),
+  viaClientId: qualified(inboxMessage, inboxMessage.viaClientId),
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
+
+const VIA_NAME = sql<
+  string | null
+>`(select "name" from ${oauthClient} where ${oauthClient.clientId} = ${MESSAGE.viaClientId})`;
 
 const PAIRED_AFTER = sql.identifier("paired_after");
 
@@ -365,7 +371,7 @@ function ownClientKey(readerId: string): SQL<string | null> {
 }
 
 function messagesOf(source: SQL, readerId: string): SQL<unknown> {
-  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'slackAuthor', ${MESSAGE.slackAuthor}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
+  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'slackAuthor', ${MESSAGE.slackAuthor}, 'viaClientId', ${MESSAGE.viaClientId}, 'viaName', ${VIA_NAME}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
 }
 
 const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
@@ -520,6 +526,7 @@ const MessageRowSchema = Schema.Struct({
   addresseeName: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
   slackAuthor: Schema.optionalKey(Schema.NullOr(inboxSlackAuthorSchema)),
+  ...writeViaRowFields,
   createdAt: Schema.Number,
 });
 
@@ -535,7 +542,7 @@ function storedMessage(
     author: row.author,
     ...(row.userId === null || row.name === null
       ? undefined
-      : { member: { userId: row.userId, name: row.name } }),
+      : withVia({ member: { userId: row.userId, name: row.name } }, row)),
     ...(row.slackAuthor === undefined || row.slackAuthor === null
       ? undefined
       : { slackAuthor: row.slackAuthor }),
@@ -2013,6 +2020,8 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         addresseeName: ADDRESSEE_NAME,
         clientKey: ownClientKey(readerId),
         slackAuthor: sql<LiveMessageRow["slackAuthor"]>`${MESSAGE.slackAuthor}`,
+        viaClientId: sql<string | null>`${MESSAGE.viaClientId}`,
+        viaName: VIA_NAME,
       },
       instants: { createdAt: sql<Date>`${MESSAGE.createdAt}` },
     },

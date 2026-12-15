@@ -27,7 +27,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
-import { user } from "./auth.js";
+import { oauthClient, user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
 import { turns } from "./storage.js";
 
@@ -119,6 +119,10 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
     authorKind: sql<ManagerChatAuthor>`case ${table.author} when ${literal(INBOX_MESSAGE_AUTHOR.MEMBER)} then ${literal(MANAGER_CHAT_AUTHOR.PERSON)} else ${literal(MANAGER_CHAT_AUTHOR.AGENT)} end`,
     authorUserId: sql<string | null>`${table.userId}`,
     authorName: sql<string>`${table.authorName}`,
+    viaClientId: sql<string | null>`${table.viaClientId}`,
+    viaName: sql<
+      string | null
+    >`(select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${table.viaClientId})`,
     text: sql<string>`${table.text}`,
     attachments: sql<readonly ManagerChatAttachment[]>`${table.attachments}`,
     threadRoot: sql<string | null>`${table.threadRoot}`,

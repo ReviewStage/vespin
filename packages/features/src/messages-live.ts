@@ -26,6 +26,7 @@ import {
 } from "./manager-threads-live.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR, memberRefSchema } from "./service-wire.js";
+import { writeViaRowFields } from "./write-via.js";
 
 export const THREAD_KEY = {
   ITEM: "item",
@@ -78,6 +79,7 @@ const messageRowSchema = EffectSchema.Struct({
   author: inboxMessageSchema.fields.author,
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
+  ...writeViaRowFields,
   text: EffectSchema.String,
   itemText: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
@@ -204,6 +206,8 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     authorKind: member ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
     authorUserId: row.userId,
     authorName: row.name ?? "",
+    viaClientId: row.viaClientId ?? null,
+    viaName: row.viaName ?? null,
     text: row.text,
     attachments: row.attachments,
     threadRoot: row.threadRoot,
