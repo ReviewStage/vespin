@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -24,11 +25,14 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { ReadFailed } from "./marks.js";
 import { Picker } from "./picker-row.js";
+import { SAVINGS_SCOPE, type SavingsScope } from "./plan-savings-model.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
 import { UsageOverview } from "./usage-overview.js";
+import { UsagePlanSavings } from "./usage-plan-savings.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
 import { UsageTokenBreakdown } from "./usage-token-breakdown.js";
 
@@ -180,6 +184,15 @@ function TokenSections({
   const activeMember = selected?.userId;
   const providerName = provider === undefined ? undefined : PROVIDER_LABEL[provider];
   const tokens = useQuery(billingTokensQuery(workspaceId, range, manages, activeMember, provider));
+  const readerId = signedInAccountId(useAppStateSlice(selectAccount));
+
+  const savingsScope: SavingsScope = !manages
+    ? { kind: SAVINGS_SCOPE.OWN }
+    : selected === undefined
+      ? { kind: SAVINGS_SCOPE.WORKSPACE }
+      : selected.userId === readerId
+        ? { kind: SAVINGS_SCOPE.OWN }
+        : { kind: SAVINGS_SCOPE.MEMBER, name: selected.name };
 
   const resetFilters = () => {
     setMember(undefined);
@@ -240,6 +253,7 @@ function TokenSections({
         onRange={setRange}
         onResetFilters={resetFilters}
       />
+      <UsagePlanSavings answer={tokens.data} member={activeMember} scope={savingsScope} />
       <UsageTokenBreakdown
         workspaceId={workspaceId}
         workspaceStep={workspaceStep}

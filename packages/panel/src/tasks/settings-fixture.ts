@@ -3,13 +3,14 @@ import type {
   AllowedCommandsWriteAnswerView,
   AllowedCommandWriteParams,
 } from "@repo/features/agent-view";
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_PAYER, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import {
   BILLING_TOKEN_SOURCE,
   type BillingActivityAnswer,
   type BillingDailyUsageAnswer,
+  type BillingPlanPayer,
   type BillingStatusAnswer,
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
@@ -963,6 +964,42 @@ const STAGED_TOKEN_ROWS = [
   ),
 ];
 
+const STAGED_PLAN_PAYERS: ReadonlyMap<string, ReadonlyMap<string, BillingPlanPayer>> = new Map([
+  [
+    FIXTURE_PERSON.MAYA.userId,
+    new Map<string, BillingPlanPayer>([
+      ["anthropic/claude-opus-5.5", AGENT_PAYER.CLAUDE_SUBSCRIPTION],
+      ["openai/gpt-6-astra", AGENT_PAYER.CHATGPT_SUBSCRIPTION],
+    ]),
+  ],
+  [
+    FIXTURE_PERSON.ADA.userId,
+    new Map<string, BillingPlanPayer>([
+      ["anthropic/claude-sonnet-5.5", AGENT_PAYER.CLAUDE_SUBSCRIPTION],
+    ]),
+  ],
+]);
+
+function stagedPlans(rows: readonly BillingTokensAnswer["rows"][number][]) {
+  return rows.flatMap((row) => {
+    const payer =
+      row.model === null ? undefined : STAGED_PLAN_PAYERS.get(row.userId)?.get(row.model);
+
+    if (payer === undefined) return [];
+    const tokens = row.inputTokens + row.outputTokens;
+
+    return [
+      {
+        userId: row.userId,
+        payer,
+        tokens,
+        unpricedTokens: row.listPriceMicroUsd === null ? tokens : 0,
+        listPriceMicroUsd: row.listPriceMicroUsd,
+      },
+    ];
+  });
+}
+
 const STAGED_TOKEN_REPOSITORY_SHARES = [
   { repository: "acme/relay", share: 0.53 },
   { repository: "acme/web", share: 0.3 },
@@ -1163,6 +1200,7 @@ function stagedTokensAnswer(
               ],
         ),
     rows,
+    plans: stagedPlans(rows),
   };
 }
 
