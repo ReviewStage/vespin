@@ -662,10 +662,9 @@ function useShownReplies<Reply extends ShownReply>(
   partial: boolean,
 ): readonly Reply[] {
   const feed = useContext(ShownRepliesContext);
+  const [own] = useState(shownHolds);
 
-  return feed === undefined
-    ? replies
-    : feed.shown(key, ready, replies, { count: replies.length, partial });
+  return (feed ?? own).shown(key, ready, replies, { count: replies.length, partial });
 }
 
 function useNewLine(key: string, ready: boolean, fresh: NewLine) {
