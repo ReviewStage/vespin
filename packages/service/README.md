@@ -824,8 +824,7 @@ with their answer within the request's 15 minutes; In your browser adds an
 needs input answers `input-required` in every mode, and the agent resumes it
 with the value the developer gives. In your client asks over an MCP
 elicitation, which Vespin's session to Executor does not answer, so the
-connection stays on the plain URL, and the Executor row in Settings › Integrations tells
-the developer to choose Automatic. A connection belongs to the account, so it reaches every task and
+connection stays on the plain URL. A connection belongs to the account, so it reaches every task and
 project the account has. `src/integrations/integrations.ts` is the one table of
 providers: the variable each connector's UID is read from, the one naming
 the accounts it is offered to, its MCP server
