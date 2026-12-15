@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -303,6 +309,53 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
 
         assert.deepEqual(opened, { status: 403, body: { error: "not-permitted" } });
         assert.deepEqual(sandbox.asked, []);
+      }),
+  );
+});
+
+it.layer(SUITE)("the workspace agents list", (it) => {
+  it.effect(
+    "a member narrows the list to the workspace's Managers or its coding agents, and a stranger reads the workspace as none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+        const sandbox = scriptedSandbox(SANDBOX_STATE.RUNNING);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer stranger", stranger],
+          ]),
+          sandbox.layer,
+        );
+
+        const listed = (query: string, bearer = "Bearer owner") =>
+          Effect.map(call(`/api/agents?workspaceId=${workspaceId}&${query}`, bearer), (read) => ({
+            status: read.status,
+            ids:
+              read.status === 200
+                ? read.body.agents.map((agent: { readonly id: string }) => agent.id)
+                : read.body,
+          }));
+
+        expect(yield* listed("kind=manager")).toEqual({ status: 200, ids: [manager.id] });
+        expect(yield* listed("kind=coder")).toEqual({ status: 200, ids: [coder] });
+        expect(yield* listed(`kind=manager&startedBy=${stranger}`)).toEqual({
+          status: 200,
+          ids: [],
+        });
+        expect(yield* listed("pullRequestNumber=7")).toEqual({
+          status: 400,
+          ids: { error: "invalid-request" },
+        });
+        expect(yield* listed("kind=manager", "Bearer stranger")).toEqual({
+          status: 404,
+          ids: { error: "not-found" },
+        });
       }),
   );
 });

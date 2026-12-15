@@ -35,10 +35,10 @@ import { checkoutFromOrigin, originHasBranch, originRepository, treeIsClean } fr
 import { answer, CommandFailed, columns, note, readInput, streamLines } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
-import { resolveWorkspace } from "../workspace.js";
 import { chatCommand } from "./agent-chat.js";
 import { forwardCommand } from "./agent-forward.js";
 import { deleteCommand, rewindCommand, wakeCommand } from "./agent-lifecycle.js";
+import { listCommand } from "./agent-list.js";
 import { diffCommand, prCommand } from "./agent-pull-request.js";
 import { runCommand } from "./agent-run-action.js";
 import { shellCommand, shellsCommand } from "./agent-shell.js";
@@ -121,7 +121,7 @@ function continueAgent(choice: AgentContinueChoice) {
   });
 }
 
-function runsOnOf(cloud: boolean, on: Option.Option<string>) {
+export function runsOnOf(cloud: boolean, on: Option.Option<string>) {
   return Effect.gen(function* () {
     if (cloud && Option.isSome(on)) {
       return yield* new CommandFailed({
@@ -376,12 +376,12 @@ const effortFlag = Flag.String("effort").pipe(
   Flag.withDescription("The reasoning effort, with --model"),
 );
 
-const cloudFlag = Flag.Boolean("cloud").pipe(
+export const cloudFlag = Flag.Boolean("cloud").pipe(
   Flag.withDefault(false),
   Flag.withDescription("Run in the cloud"),
 );
 
-const onFlag = Flag.String("on").pipe(
+export const onFlag = Flag.String("on").pipe(
   Flag.optional,
   Flag.withDescription("Run on one of your devices, by its name or id"),
 );
@@ -565,73 +565,6 @@ const continueCommand = Command.make(
     {
       command: "vespin agent continue <id> --at <message-id> --follow",
       description: "Fork at one of its messages, and stream the new agent's turn",
-    },
-  ]),
-);
-
-const listCommand = Command.make(
-  "list",
-  {
-    task: taskArgument.pipe(Argument.optional),
-    offset: Flag.Int("offset").pipe(
-      Flag.filter(
-        (offset) => offset >= 0,
-        () => "--offset is a whole number from 0",
-      ),
-      Flag.optional,
-      Flag.withDescription(
-        "How many of the workspace's agents to pass over: the nextOffset an earlier list printed",
-      ),
-    ),
-  },
-  ({ task, offset }) =>
-    Effect.gen(function* () {
-      if (Option.isSome(task) && Option.isSome(offset)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "A task's agents come on one page; --offset pages the workspace's.",
-        });
-      }
-
-      const { hosted } = yield* session;
-      const workspace = Option.isSome(task) ? undefined : (yield* resolveWorkspace).workspace;
-
-      const listed: { agents: readonly AgentSummary[]; nextOffset?: number } =
-        workspace === undefined
-          ? yield* askService(hosted.agents.listOfTask, {
-              id: yield* resolveTaskId(Option.getOrThrow(task)),
-            })
-          : yield* askService(hosted.agents.listOfWorkspace, {
-              workspaceId: workspace.id,
-              ...(Option.isSome(offset) ? { offset: String(offset.value) } : undefined),
-            });
-
-      const { agents } = listed;
-      const nextOffset = listed.nextOffset ?? null;
-      yield* answer({
-        json: { agents, nextOffset },
-        lines: [
-          ...(agents.length === 0 ? ["No agents."] : agentLines(agents)),
-          ...(nextOffset === null
-            ? []
-            : [
-                "",
-                `More results: vespin agent list -w ${workspace?.slug ?? workspace?.id} --offset ${nextOffset}`,
-              ]),
-        ],
-        ids: agents.map((agent) => agent.id),
-      });
-    }),
-).pipe(
-  Command.withDescription(
-    "List a task's agents, or the workspace's a page at a time, newest first",
-  ),
-  Command.withExamples([
-    { command: "vespin agent list ACME-42", description: "One task's agents" },
-    { command: "vespin agent list -q", description: "The workspace's agents' ids" },
-    {
-      command: "vespin agent list --offset 50",
-      description: "The workspace's next page, from the nextOffset a list printed",
     },
   ]),
 );
@@ -857,7 +790,9 @@ const sendCommand = Command.make(
       yield* answer({ json: agent, lines: [`Sent to agent ${agent.id}.`], ids: [agent.id] });
     }),
 ).pipe(
-  Command.withDescription("Message an agent; it reads it at its next step, or starts a turn on it"),
+  Command.withDescription(
+    "Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads",
+  ),
   Command.withExamples([
     {
       command: 'echo "Also update the README" | vespin agent send <id> -F -',
@@ -1571,7 +1506,7 @@ const updateCommand = Command.make(
 
 export const agentCommand = Command.make("agent").pipe(
   Command.withDescription(
-    `Start, continue, follow, message, change, stop, rewind, delete, and wake ${PRODUCT_NAME}'s coding agents`,
+    `Start, continue, follow, message, change, stop, rewind, delete, and wake ${PRODUCT_NAME}'s coding agents; find, message, and read the chat of its Managers`,
   ),
   Command.withSubcommands([
     startCommand,

@@ -8,6 +8,7 @@ import {
 } from "../agent-approval-wire.js";
 import {
   AGENT_BOUNDS,
+  AGENT_LIST_KIND,
   AGENT_LIST_QUERY,
   AGENT_WORKSPACE_QUERY,
   agentAnswerSchema,
@@ -40,6 +41,7 @@ import { modelChoiceSchema } from "../models-wire.js";
 import { replyButtonSentSchema, replyButtonViewSchema } from "../reply-button-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
+import { taskStatusSchema } from "../task-wire.js";
 import {
   runActionOutputAnswerSchema,
   sandboxResumedAnswerSchema,
@@ -175,6 +177,10 @@ const offsetQuery = EffectSchema.NumberFromString.pipe(
 
 const archivedQuery = EffectSchema.optionalKey(EffectSchema.String);
 
+const pullRequestNumberQuery = EffectSchema.NumberFromString.pipe(
+  EffectSchema.decodeTo(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(1))),
+);
+
 const agentChangeRequestSchema = EffectSchema.Union([
   agentRenameRequestSchema,
   agentArchiveRequestSchema,
@@ -202,6 +208,16 @@ export const agentsContract = {
         [AGENT_WORKSPACE_QUERY.REPOSITORY]: EffectSchema.optionalKey(EffectSchema.String),
         [AGENT_WORKSPACE_QUERY.WORDS]: EffectSchema.optionalKey(EffectSchema.String),
         [AGENT_WORKSPACE_QUERY.ARCHIVED]: archivedQuery,
+        [AGENT_WORKSPACE_QUERY.KIND]: EffectSchema.optionalKey(
+          EffectSchema.Literals(Object.values(AGENT_LIST_KIND)),
+        ),
+        [AGENT_WORKSPACE_QUERY.STARTED_BY]: EffectSchema.optionalKey(EffectSchema.String),
+        [AGENT_WORKSPACE_QUERY.TASK_STATUS]: EffectSchema.optionalKey(taskStatusSchema),
+        [AGENT_WORKSPACE_QUERY.PULL_REQUEST_REPOSITORY]: EffectSchema.optionalKey(
+          EffectSchema.String,
+        ),
+        [AGENT_WORKSPACE_QUERY.PULL_REQUEST_NUMBER]:
+          EffectSchema.optionalKey(pullRequestNumberQuery),
         [AGENT_WORKSPACE_QUERY.OFFSET]: EffectSchema.optionalKey(offsetQuery),
       }),
     )

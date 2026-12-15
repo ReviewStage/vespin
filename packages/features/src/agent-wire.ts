@@ -923,8 +923,20 @@ export const AGENT_WORKSPACE_QUERY = {
   REPOSITORY: "repository",
   WORDS: "words",
   ARCHIVED: AGENT_LIST_QUERY.ARCHIVED,
+  KIND: "kind",
+  STARTED_BY: "startedBy",
+  TASK_STATUS: "taskStatus",
+  PULL_REQUEST_REPOSITORY: "pullRequestRepository",
+  PULL_REQUEST_NUMBER: "pullRequestNumber",
   OFFSET: "offset",
 } as const;
+
+export const AGENT_LIST_KIND = {
+  MANAGER: "manager",
+  CODER: "coder",
+} as const;
+
+export type AgentListKind = (typeof AGENT_LIST_KIND)[keyof typeof AGENT_LIST_KIND];
 
 export const AGENT_LIST_ARCHIVED = {
   INCLUDE: "include",
