@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.effect("an Instabox box is created without the Vault and archived at its lifetime", () =>
+const instaboxCreateAsked = (unextendedCap: Duration.Duration) =>
   Effect.gen(function* () {
     const asked: unknown[] = [];
 
@@ -28,7 +28,7 @@ it.effect("an Instabox box is created without the Vault and archived at its life
 
     const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
       deploymentDefault: SANDBOX_PROVIDER.VERCEL,
-      unextendedCap: Duration.hours(1),
+      unextendedCap,
     });
 
     const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
@@ -42,8 +42,25 @@ it.effect("an Instabox box is created without the Vault and archived at its life
       }),
     );
 
-    const { vault, archiveMs } = Schema.decodeUnknownSync(InstaboxCreateAsked)(asked[0]);
+    return Schema.decodeUnknownSync(InstaboxCreateAsked)(asked[0]);
+  });
+
+it.effect("an Instabox box is created without the Vault and archived at its lifetime", () =>
+  Effect.gen(function* () {
+    const { vault, archiveMs } = yield* instaboxCreateAsked(Duration.hours(1));
 
     assert.deepStrictEqual({ vault, archiveMs }, { vault: false, archiveMs: 3_600_000 });
+  }),
+);
+
+it.effect("an Instabox box's archive stays within the 60 s to 24 h Instabox accepts", () =>
+  Effect.gen(function* () {
+    const longest = yield* instaboxCreateAsked(
+      Duration.sum(Duration.hours(24), Duration.minutes(20)),
+    );
+
+    const shortest = yield* instaboxCreateAsked(Duration.seconds(30));
+
+    assert.deepStrictEqual([longest.archiveMs, shortest.archiveMs], [86_400_000, 60_000]);
   }),
 );
