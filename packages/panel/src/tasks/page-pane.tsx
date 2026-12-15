@@ -842,7 +842,7 @@ function PagePaneBody({
   const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
-  const outline = usePageOutline(frame, `${page.id}@${version}@${reloads}`);
+  const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
   const commentsEdge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,

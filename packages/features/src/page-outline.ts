@@ -1,11 +1,13 @@
 import { Schema as EffectSchema } from "effect";
-import { PAGE_THEME_WORN_EVENT } from "./page-theme.js";
+import { PAGE_THEME_VARIABLE, PAGE_THEME_WORN_EVENT } from "./page-theme.js";
+import { HEADING_ANCHOR_DROPPED } from "./section-anchor.js";
 
 export const PAGE_OUTLINE_TYPE = "app-page-outline";
 
 export const PAGE_OUTLINE_ACT = {
   ASK: "ask",
   JUMP: "jump",
+  REVEAL: "reveal",
 } as const;
 
 export const PAGE_OUTLINE_EVENT = {
@@ -33,6 +35,12 @@ export type PageOutlineAsk =
       readonly type: typeof PAGE_OUTLINE_TYPE;
       readonly act: typeof PAGE_OUTLINE_ACT.JUMP;
       readonly key: string;
+      readonly smooth: boolean;
+    }
+  | {
+      readonly type: typeof PAGE_OUTLINE_TYPE;
+      readonly act: typeof PAGE_OUTLINE_ACT.REVEAL;
+      readonly anchor: string;
       readonly smooth: boolean;
     };
 
@@ -73,6 +81,12 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
   const TYPE = ${JSON.stringify(PAGE_OUTLINE_TYPE)};
   const ASK = ${JSON.stringify(PAGE_OUTLINE_ACT.ASK)};
   const JUMP = ${JSON.stringify(PAGE_OUTLINE_ACT.JUMP)};
+  const REVEAL = ${JSON.stringify(PAGE_OUTLINE_ACT.REVEAL)};
+  const ANCHOR_DROPPED = new RegExp(${JSON.stringify(HEADING_ANCHOR_DROPPED.source)}, ${JSON.stringify(HEADING_ANCHOR_DROPPED.flags)});
+  const ANCHORED = "h1, h2, h3, h4, h5, h6";
+  const LIT = "color-mix(in srgb, var(${PAGE_THEME_VARIABLE.ACCENT}) 18%, transparent)";
+  const LIT_HOLD = 1200;
+  const LIT_FADE = 460;
   const EVENT_OUTLINE = ${JSON.stringify(PAGE_OUTLINE_EVENT.OUTLINE)};
   const EVENT_CURRENT = ${JSON.stringify(PAGE_OUTLINE_EVENT.CURRENT)};
   const MAX_HEADINGS = ${PAGE_OUTLINE_MAX_HEADINGS};
@@ -93,6 +107,7 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
   let frame = 0;
   let scrollFrame = 0;
   let stopLanding = () => undefined;
+  let asked = undefined;
 
   const post = (message) => parent.postMessage(Object.assign({ type: TYPE }, message), "*");
 
@@ -119,6 +134,41 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     return { found, items };
   };
 
+  const anchorOf = (words) => words.toLowerCase().replace(ANCHOR_DROPPED, "").replace(/ /g, "-");
+
+  const giveAnchors = (root) => {
+    const taken = new Map();
+    for (const element of root.querySelectorAll("[id]")) taken.set(element.id.toLowerCase(), 0);
+    for (const element of root.querySelectorAll(ANCHORED)) {
+      if (element.id !== "") continue;
+      const spelled = anchorOf((element.textContent || "").replace(/\\s+/g, " ").trim());
+      if (spelled === "") continue;
+      let anchor = spelled;
+      while (taken.has(anchor)) {
+        const count = (taken.get(spelled) || 0) + 1;
+        taken.set(spelled, count);
+        anchor = spelled + "-" + count;
+      }
+      taken.set(anchor, 0);
+      element.id = anchor;
+    }
+  };
+
+  const anchored = (anchor) => {
+    for (const element of document.querySelectorAll("[id]")) {
+      if (element.id.toLowerCase() === anchor) return element;
+    }
+    return undefined;
+  };
+
+  const light = (element) => {
+    if (typeof element.animate !== "function") return;
+    const lit = { backgroundColor: LIT, boxShadow: "0 0 0 6px " + LIT, borderRadius: "6px" };
+    const out = { backgroundColor: "transparent", boxShadow: "0 0 0 6px transparent", borderRadius: "6px" };
+    const whole = LIT_HOLD + LIT_FADE;
+    element.animate([lit, Object.assign({ offset: LIT_HOLD / whole }, lit), out], { duration: whole, easing: "ease-out" });
+  };
+
   const currentAt = () => {
     if (elements.length === 0) return null;
     if (held !== undefined && held < elements.length) return String(held);
@@ -140,6 +190,7 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     frame = 0;
     const root = document.body;
     if (root === null) return;
+    giveAnchors(root);
     const { found, items } = readHeadings(root);
     elements = found;
     const current = currentAt();
@@ -201,26 +252,42 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     return stop;
   };
 
-  const jump = (key, smooth) => {
-    const at = Number(key);
-    const element = Number.isInteger(at) ? elements[at] : undefined;
-    if (element === undefined) return;
+  const landOn = (element, smooth, at) => {
     for (let node = element.parentElement; node !== null; node = node.parentElement) {
       if (node.tagName.toUpperCase() === "DETAILS" && !node.open) node.open = true;
     }
     const top = Math.max(0, scrollY + element.getBoundingClientRect().top - REVEAL_MARGIN);
     stopLanding();
-    held = at;
+    held = at < 0 ? undefined : at;
     settled = false;
     scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
     stopLanding = landAfterScroll(() => {
       settled = true;
     });
+    if (at < 0) return;
     const next = String(at);
     if (next !== lastCurrent) {
       lastCurrent = next;
       post({ kind: EVENT_CURRENT, current: next });
     }
+  };
+
+  const jump = (key, smooth) => {
+    const at = Number(key);
+    const element = Number.isInteger(at) ? elements[at] : undefined;
+    if (element !== undefined) landOn(element, smooth, at);
+  };
+
+  const reveal = (anchor, smooth) => {
+    if (document.body !== null) giveAnchors(document.body);
+    const element = anchored(anchor);
+    if (element === undefined) {
+      asked = document.readyState === "complete" ? undefined : { anchor, smooth };
+      return;
+    }
+    asked = undefined;
+    landOn(element, smooth, elements.indexOf(element));
+    light(element);
   };
 
   const watch = () => {
@@ -252,12 +319,17 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
       else post({ kind: EVENT_OUTLINE, headings: lastHeadings, current: lastCurrent });
     } else if (ask.act === JUMP && typeof ask.key === "string") {
       jump(ask.key, ask.smooth === true);
+    } else if (ask.act === REVEAL && typeof ask.anchor === "string") {
+      reveal(ask.anchor.toLowerCase(), ask.smooth === true);
     }
   });
 
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", watch, { once: true });
   else watch();
-  addEventListener("load", () => scan(false), { once: true });
+  addEventListener("load", () => {
+    scan(false);
+    if (asked !== undefined) reveal(asked.anchor, asked.smooth);
+  }, { once: true });
   addEventListener(${JSON.stringify(PAGE_THEME_WORN_EVENT)}, () => {
     if (document.readyState !== "loading") soon();
   });

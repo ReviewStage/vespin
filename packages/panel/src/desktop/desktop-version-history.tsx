@@ -5,7 +5,7 @@ import { descriptionSections } from "@repo/features/description-sections";
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import { type ChangedSection, changedSections } from "@repo/features/description-version-diff";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { sectionAnchors } from "@repo/features/mention-link";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";

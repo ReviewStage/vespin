@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type AppLinkComponent,
   IOS_APP_LINK_COMPONENTS,
+  IOS_PAGE_PARAM,
   IOS_TAB,
   iosAppRouteOf,
   iosRouteHidesTabs,
@@ -135,5 +136,28 @@ describe("Inbox link routing", () => {
     expect(iosRouteOnTab(route, IOS_TAB.TASKS)).toBe("/(tasks)/inbox/catch-up");
     expect(iosRouteOnTab("/inbox/item-1", undefined)).toBe("/(agents)/inbox/item-1");
     expect(iosRouteOnTab("/inbox/item-1", IOS_TAB.SEARCH)).toBe("/(search)/inbox/item-1");
+  });
+});
+
+describe("a page's route on iOS", () => {
+  it("carries the section a link names, so the page opens there", () => {
+    const onTask = iosAppRouteOf({
+      kind: LINK_DESTINATION.PAGE,
+      taskId: "38722a0f-2c74-50d3-8848-f596fe278703",
+      pageId: "0c212492-542a-438f-a68b-05e2728aee56",
+      anchor: "ui-built-from-existing-controls",
+    });
+
+    const onAgent = iosAppRouteOf({
+      kind: LINK_DESTINATION.PAGE,
+      agentId: "agent-1",
+      pageId: "page-1",
+      anchor: "seats",
+    });
+
+    expect(new URLSearchParams(onTask.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe(
+      "ui-built-from-existing-controls",
+    );
+    expect(new URLSearchParams(onAgent.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe("seats");
   });
 });

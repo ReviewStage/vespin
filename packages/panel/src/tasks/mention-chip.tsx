@@ -48,10 +48,10 @@ import {
   type NumberedTaskIdOf,
   pageRepositoryOf,
   pastedLinkChip,
-  sectionAnchors,
 } from "@repo/features/mention-link";
 import type { MessagePreview } from "@repo/features/message-preview-wire";
 import { placeChipLook } from "@repo/features/place-chip-model";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import { isWebAddress } from "@repo/host/acts";
 import {
   HoverCard,

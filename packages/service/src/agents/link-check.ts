@@ -70,11 +70,12 @@ const pageRead = ({ userId, workspaceId }: LinkSender, place: PagePlace): PlaceR
     const { home } = found.value;
 
     if (home === null) return Result.fail(LINK_MISS.PAGE);
+    const at = place.anchor === undefined ? {} : { anchor: place.anchor };
 
     return Result.succeed(
       home.kind === PAGE_OWNER.TASK
-        ? { kind: LINK_DESTINATION.PAGE, taskId: home.taskId, pageId }
-        : { kind: LINK_DESTINATION.PAGE, agentId: home.agentId, pageId },
+        ? { kind: LINK_DESTINATION.PAGE, taskId: home.taskId, pageId, ...at }
+        : { kind: LINK_DESTINATION.PAGE, agentId: home.agentId, pageId, ...at },
     );
   });
 

@@ -12,8 +12,9 @@ import {
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
 import type { MentionHolder } from "@repo/features/mention-holder";
-import { type MentionPlace, sectionAnchors } from "@repo/features/mention-link";
+import type { MentionPlace } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { renamedTask, type TaskNames } from "@repo/features/tasks-model";
 import { TASKS_READ } from "@repo/features/tasks-view";

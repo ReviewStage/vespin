@@ -46,6 +46,7 @@ import {
 import { type Holding, pullRequestBeside } from "../places/pull-request-beside.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { askPageSection } from "./page-section-ask.js";
 import { pullRequestsOnGitHubNow } from "./pull-request-opens.js";
 import { numberedTaskIdNow } from "./use-link-standing.js";
 
@@ -166,6 +167,12 @@ const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>
   },
 };
 
+function pageAnchorOf(address: Address): string | undefined {
+  const place = address.kind === ADDRESS.PLACE ? address.routed?.link.place : undefined;
+
+  return place?.kind === LINK_DESTINATION.PAGE ? place.anchor : undefined;
+}
+
 function besidePages(address: Address, here: PagesHere): Route {
   switch (address.kind) {
     case ADDRESS.PLACE: {
@@ -206,6 +213,9 @@ export function openPullRequestsHere(
     const { thing } = routed;
 
     if (thing.kind === THING.PAGE && thing.place !== undefined) {
+      const anchor = pageAnchorOf(address);
+
+      if (anchor !== undefined) askPageSection(thing.pageId, anchor);
       openPage(thing.pageId, thing.place);
 
       return true;

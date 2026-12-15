@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   githubRepositoryFullNameSchema,
   LINK_DESTINATION,
+  linkOf,
   mentionMarkdownLink,
   pageOnAgentTask,
   readLink,
@@ -72,5 +73,62 @@ describe("a page linked under the agent that showed it", () => {
       agentId: "manager",
     });
     expect(pageOnAgentTask(page, () => undefined)).toEqual(page);
+    expect(pageOnAgentTask({ ...page, anchor: "seats" }, taskOf)).toEqual({
+      kind: LINK_DESTINATION.PAGE,
+      taskId: "t1",
+      pageId: "p1",
+      anchor: "seats",
+    });
+  });
+});
+
+describe("a link to a section of a page", () => {
+  const TASK = "38722a0f-2c74-50d3-8848-f596fe278703";
+  const AGENT = "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8";
+  const PAGE = "0c212492-542a-438f-a68b-05e2728aee56";
+
+  it("reads its fragment as the section's anchor, lowercased, and writes it back", () => {
+    const read = readLink(
+      `https://vespin.dev/stage/task/${TASK}/page/${PAGE}#UI-built-from-existing-controls`,
+    );
+
+    expect(read).toEqual({
+      workspace: "stage",
+      place: {
+        kind: LINK_DESTINATION.PAGE,
+        taskId: TASK,
+        pageId: PAGE,
+        anchor: "ui-built-from-existing-controls",
+      },
+    });
+    expect(read === undefined ? undefined : linkOf(read.place, read.workspace)).toBe(
+      `https://vespin.dev/stage/task/${TASK}/page/${PAGE}#ui-built-from-existing-controls`,
+    );
+  });
+
+  it("reads one under an agent the same way", () => {
+    const link = `https://vespin.dev/stage/agent/${AGENT}/page/${PAGE}#seats`;
+    const read = readLink(link);
+
+    expect(read?.place).toEqual({
+      kind: LINK_DESTINATION.PAGE,
+      agentId: AGENT,
+      pageId: PAGE,
+      anchor: "seats",
+    });
+    expect(read === undefined ? undefined : linkOf(read.place, read.workspace)).toBe(link);
+  });
+
+  it("opens the page at its top when the fragment names no anchor it can hold", () => {
+    expect(readLink(`https://vespin.dev/stage/task/${TASK}/page/${PAGE}#a.b`)?.place).toEqual({
+      kind: LINK_DESTINATION.PAGE,
+      taskId: TASK,
+      pageId: PAGE,
+    });
+    expect(readLink(`https://vespin.dev/stage/task/${TASK}/page/${PAGE}#`)?.place).toEqual({
+      kind: LINK_DESTINATION.PAGE,
+      taskId: TASK,
+      pageId: PAGE,
+    });
   });
 });

@@ -9,8 +9,9 @@ import {
 } from "@repo/features/page-outline";
 import { cssCustomProperties, DocumentOutline, motionHeld } from "@repo/ui";
 import { Option, Schema } from "effect";
-import { type RefObject, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { outlineEdge, scrollbarWidth } from "./outline-edge.js";
+import { settlePageSection, usePageSectionAsk } from "./page-section-ask.js";
 
 const OUTLINE_LABEL = "Outline";
 
@@ -36,9 +37,13 @@ interface PageOutlineControl {
 
 export function usePageOutline(
   frame: RefObject<HTMLIFrameElement | null>,
+  pageId: string,
   resetKey: string,
 ): PageOutlineControl {
   const [state, setState] = useState<PageOutlineState>(NO_PAGE_OUTLINE);
+  const [ready, setReady] = useState(false);
+  const readyBefore = useRef(false);
+  const section = usePageSectionAsk(pageId);
 
   const post = useCallback(
     (ask: PageOutlineAsk) => frame.current?.contentWindow?.postMessage(ask, "*"),
@@ -47,7 +52,26 @@ export function usePageOutline(
 
   useEffect(() => {
     setState(NO_PAGE_OUTLINE);
+    setReady(false);
+    readyBefore.current = false;
   }, [resetKey]);
+
+  useEffect(() => {
+    if (!ready) return;
+
+    if (section !== undefined) {
+      const smooth = readyBefore.current && !motionHeld();
+      post({
+        type: PAGE_OUTLINE_TYPE,
+        act: PAGE_OUTLINE_ACT.REVEAL,
+        anchor: section.anchor,
+        smooth,
+      });
+      settlePageSection(section);
+    }
+
+    readyBefore.current = true;
+  }, [ready, section, post]);
 
   useEffect(() => {
     const hear = (event: MessageEvent) => {
@@ -80,6 +104,7 @@ export function usePageOutline(
 
   const loaded = useCallback(() => {
     post({ type: PAGE_OUTLINE_TYPE, act: PAGE_OUTLINE_ACT.ASK });
+    setReady(true);
   }, [post]);
 
   const jump = useCallback(

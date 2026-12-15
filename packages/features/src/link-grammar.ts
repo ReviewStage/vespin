@@ -205,6 +205,8 @@ const idSchema = EffectSchema.String.check(
   EffectSchema.isPattern(ID),
 );
 
+const anchorSchema = EffectSchema.String.check(EffectSchema.isPattern(ANCHOR));
+
 const wholeSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0));
 
 const linkDestinationSchema = EffectSchema.Union([
@@ -214,7 +216,7 @@ const linkDestinationSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.SECTION),
     taskId: idSchema,
-    anchor: EffectSchema.String.check(EffectSchema.isPattern(ANCHOR)),
+    anchor: anchorSchema,
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.COMMENT),
@@ -230,11 +232,13 @@ const linkDestinationSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(LINK_DESTINATION.PAGE),
     taskId: idSchema,
     pageId: idSchema,
+    anchor: EffectSchema.optionalKey(anchorSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.PAGE),
     agentId: idSchema,
     pageId: idSchema,
+    anchor: EffectSchema.optionalKey(anchorSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.AGENT),
@@ -549,6 +553,21 @@ function taskLink(taskId: string, hash: string): LinkDestination | undefined {
   );
 }
 
+const isAnchor = EffectSchema.is(anchorSchema);
+
+export function fragmentAnchor(hash: string): string | undefined {
+  const anchor = decodedStep(hash.replace(/^#/u, ""))?.toLowerCase();
+
+  return anchor !== undefined && isAnchor(anchor) ? anchor : undefined;
+}
+
+function anchoredPlace(place: LinkDestination | undefined, hash: string) {
+  if (place?.kind !== LINK_DESTINATION.PAGE) return place;
+  const anchor = fragmentAnchor(hash);
+
+  return anchor === undefined ? place : { ...place, anchor };
+}
+
 function personLink(userId: string, hash: string): LinkDestination | undefined {
   const machineId = machineOfFragment(hash.replace(/^#/u, ""));
 
@@ -641,6 +660,10 @@ export function linkOf(place: LinkDestination, workspace: string): string {
     return `${link}#${encodedStep(place.anchor)}`;
   }
 
+  if (place.kind === LINK_DESTINATION.PAGE && place.anchor !== undefined) {
+    return `${link}#${encodedStep(place.anchor)}`;
+  }
+
   if (place.kind === LINK_DESTINATION.COMMENT) {
     return `${link}?${new URLSearchParams({ [COMMENT_QUERY]: place.threadId })}`;
   }
@@ -682,7 +705,7 @@ export function readLink(target: string): ReadLink | undefined {
         )
       : taskOwn
         ? taskLink(taskId, url.hash)
-        : Option.getOrUndefined(readPlace(placeFields(placeSteps)));
+        : anchoredPlace(Option.getOrUndefined(readPlace(placeFields(placeSteps))), url.hash);
 
   const place = read?.kind === LINK_DESTINATION.PERSON ? personLink(read.userId, url.hash) : read;
 
@@ -710,7 +733,12 @@ export function pageOnAgentTask(
 
   return taskId === null || taskId === undefined
     ? place
-    : { kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId: place.pageId };
+    : {
+        kind: LINK_DESTINATION.PAGE,
+        taskId: taskId,
+        pageId: place.pageId,
+        ...(place.anchor === undefined ? {} : { anchor: place.anchor }),
+      };
 }
 
 export function taskLinkStep(task: {

@@ -1,5 +1,6 @@
 import {
   decodedStep,
+  fragmentAnchor,
   isLinkDestination,
   LINK_DESTINATION,
   type LinkDestination,
@@ -125,14 +126,19 @@ export const LINK_ROUTED_PLACE = {
       "/places/$workspace/task/$taskId/page/$pageId",
       "/places/$workspace/agent/$agentId/page/$pageId",
     ],
-    read: ({ params }) => {
+    read: ({ params, hash }) => {
       const { taskId, agentId, pageId } = params;
+      const anchor = fragmentAnchor(hash);
+      const at = anchor === undefined ? {} : { anchor };
 
       if (pageId === undefined) return undefined;
 
-      if (taskId !== undefined) return { kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId };
+      if (taskId !== undefined)
+        return { kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId, ...at };
 
-      return agentId === undefined ? undefined : { kind: LINK_DESTINATION.PAGE, agentId, pageId };
+      return agentId === undefined
+        ? undefined
+        : { kind: LINK_DESTINATION.PAGE, agentId, pageId, ...at };
     },
   },
   AGENT: {

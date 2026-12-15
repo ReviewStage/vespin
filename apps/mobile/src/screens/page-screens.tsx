@@ -115,6 +115,7 @@ type PageOpened = {
   readonly version: number | undefined;
   readonly title: string;
   readonly chosenAsk?: string | undefined;
+  readonly section?: string | undefined;
   readonly lost?: boolean;
   readonly seekAgain?: () => void;
 };
@@ -164,6 +165,7 @@ export function PageScreen({
   version: asked,
   title,
   chosenAsk,
+  section,
   lost = false,
   seekAgain,
 }: PageOpened) {
@@ -252,6 +254,7 @@ export function PageScreen({
             html={"html" in read ? read.html : undefined}
             title={named}
             onLoaded={shown}
+            section={section}
             marks={comments.marks}
             onComment={comments.onComment}
             onOpenMark={comments.onOpenMark}
@@ -270,6 +273,7 @@ export function TaskPageScreen() {
     version = "",
     title = "",
     ask = "",
+    section = "",
   } = useLocalSearchParams<{
     id: string;
     task: string;
@@ -277,6 +281,7 @@ export function TaskPageScreen() {
     version: string;
     title: string;
     ask: string;
+    section: string;
   }>();
 
   return (
@@ -287,6 +292,7 @@ export function TaskPageScreen() {
       version={openedVersion(version)}
       title={title}
       chosenAsk={ask === "" ? undefined : ask}
+      section={section === "" ? undefined : section}
     />
   );
 }

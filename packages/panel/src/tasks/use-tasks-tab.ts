@@ -126,6 +126,7 @@ import {
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { MessageReveal } from "./message-links.js";
+import { askPageSection } from "./page-section-ask.js";
 import {
   stripTabClosesIdle,
   stripTabDrawsAgain,
@@ -2303,6 +2304,8 @@ export function useTasksTab(input: {
       case LINK_ROUTED_PLACE.PAGE: {
         if (place.kind !== LINK_DESTINATION.PAGE) return;
         const tab = pageTab(place.pageId);
+
+        if (place.anchor !== undefined) askPageSection(place.pageId, place.anchor);
 
         if ("agentId" in place) {
           openAgentsPage(place.agentId, place.pageId, workspace);

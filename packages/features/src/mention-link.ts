@@ -42,6 +42,7 @@ import { LINK_SITE_LIST, linkSiteName, linkSiteOf } from "./link-site.js";
 import { lineInFence } from "./markdown-fence.js";
 import { parsedUrl } from "./parsed-url.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { headingAnchor } from "./section-anchor.js";
 import { DESCRIPTION_SECTION_BOUNDS } from "./task-wire.js";
 
 export const MENTION_KIND = {
@@ -89,8 +90,6 @@ const SECRET_PARAM = /token|secret|key|sig|auth|pass|code|session|credential/iu;
 const KIND_STEP = /^[a-z]{1,8}$/u;
 
 const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
-
-const ANCHOR_DROPPED = /[^\p{L}\p{M}\p{N}\p{Pc} -]/gu;
 
 const COMMIT = /^[0-9a-f]{7,40}$/u;
 
@@ -176,6 +175,11 @@ const customServerNameSchema = agentServerNameSchema.check(
   EffectSchema.makeFilter((name) => integrationConnectionOf(name) === undefined),
 );
 
+const anchorSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(MENTION_BOUNDS.MAX_ANCHOR_CHARS),
+  EffectSchema.isPattern(ANCHOR),
+);
+
 const mentionSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.TASK),
@@ -184,10 +188,7 @@ const mentionSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.SECTION),
     taskId: taskIdSchema,
-    anchor: EffectSchema.String.check(
-      EffectSchema.isMaxLength(MENTION_BOUNDS.MAX_ANCHOR_CHARS),
-      EffectSchema.isPattern(ANCHOR),
-    ),
+    anchor: anchorSchema,
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.FILE),
@@ -229,11 +230,13 @@ const mentionSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(MENTION_KIND.PAGE),
     taskId: taskIdSchema,
     pageId: thingIdSchema,
+    anchor: EffectSchema.optionalKey(anchorSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.PAGE),
     agentId: thingIdSchema,
     pageId: thingIdSchema,
+    anchor: EffectSchema.optionalKey(anchorSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MENTION_KIND.AGENT),
@@ -328,10 +331,6 @@ function decodedSteps(steps: readonly string[]): string | undefined {
 
 function decodedPath(steps: readonly string[]): string | undefined {
   return decodedSteps(steps.at(-1) === "" ? steps.slice(0, -1) : steps);
-}
-
-function headingAnchor(heading: string): string {
-  return heading.toLowerCase().replace(ANCHOR_DROPPED, "").replace(/ /gu, "-");
 }
 
 export type ServerOrToolMention = Extract<
@@ -433,7 +432,8 @@ function placeFields(place: LinkDestination, hash: string) {
   if (
     hash !== "" &&
     place.kind !== LINK_DESTINATION.TASK &&
-    place.kind !== LINK_DESTINATION.SECTION
+    place.kind !== LINK_DESTINATION.SECTION &&
+    place.kind !== LINK_DESTINATION.PAGE
   ) {
     return undefined;
   }
@@ -628,27 +628,6 @@ function labelEnd(text: string, open: number): number | undefined {
   }
 
   return undefined;
-}
-
-export function sectionAnchors(headings: readonly string[]): readonly string[] {
-  const taken = new Map<string, number>();
-
-  return headings.map((heading) => {
-    const spelled = headingAnchor(heading);
-
-    if (spelled === "") return "";
-    let anchor = spelled;
-
-    while (taken.has(anchor)) {
-      const count = (taken.get(spelled) ?? 0) + 1;
-      taken.set(spelled, count);
-      anchor = `${spelled}-${count}`;
-    }
-
-    taken.set(anchor, 0);
-
-    return anchor;
-  });
 }
 
 function repositoryTarget(
