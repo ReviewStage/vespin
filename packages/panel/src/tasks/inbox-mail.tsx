@@ -80,8 +80,11 @@ import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_START,
   MAIL_STEP,
+  type MailHold,
   type MailPick,
   type MailStep,
+  mailHeld,
+  mailHoldOf,
   mailListed,
   mailPicked,
   mailPickOf,
@@ -351,7 +354,13 @@ function MailPanes({
   if (view.deck !== deck) setDeck(view.deck);
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
-  const remaining = mailListed(recentFirst(view.remaining), pick.key);
+  const listed = mailListed(recentFirst(view.remaining), pick.key);
+  const [hold, setHold] = useState<MailHold<MailCard> | undefined>(undefined);
+  const nextHold = mailHoldOf(hold, listed, pick);
+
+  if (nextHold !== hold) setHold(nextHold);
+
+  const remaining = mailHeld(listed, cards, nextHold);
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
@@ -420,7 +429,12 @@ function MailPanes({
     current === undefined
       ? undefined
       : () => {
-          show(MAIL_START, true);
+          show(
+            mailStep(remaining, pick, MAIL_STEP.NEXT) ??
+              mailStep(remaining, pick, MAIL_STEP.PREVIOUS) ??
+              MAIL_START,
+            true,
+          );
           finishDeckCard(current, { resolve, marks, acts, onDeck: setDeck });
         };
 

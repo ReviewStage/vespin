@@ -76,3 +76,40 @@ export function mailListed<Holder, Item extends InboxRow>(
       deckCardAsk(card) !== undefined,
   );
 }
+
+interface Dated extends Keyed {
+  readonly activityAt: number;
+}
+
+export interface MailHold<Item extends Dated> {
+  readonly item: Item;
+  readonly at: number;
+}
+
+export function mailHoldOf<Item extends Dated>(
+  hold: MailHold<Item> | undefined,
+  listed: readonly Item[],
+  pick: MailPick,
+): MailHold<Item> | undefined {
+  if (pick.key === undefined) return undefined;
+
+  if (hold?.item.key === pick.key) return hold;
+  const item = listed.find((each) => each.key === pick.key);
+
+  return item === undefined ? undefined : { item, at: item.activityAt };
+}
+
+export function mailHeld<Item extends Dated>(
+  listed: readonly Item[],
+  all: readonly Item[],
+  hold: MailHold<Item> | undefined,
+): readonly Item[] {
+  if (hold === undefined) return listed;
+  const { key } = hold.item;
+  const item = all.find((each) => each.key === key) ?? hold.item;
+  const rest = listed.filter((each) => each.key !== key);
+  const below = rest.findIndex((each) => each.activityAt < hold.at);
+  const at = below === -1 ? rest.length : below;
+
+  return [...rest.slice(0, at), item, ...rest.slice(at)];
+}
