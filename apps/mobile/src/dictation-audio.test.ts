@@ -206,7 +206,7 @@ function sessionFixture(overrides?: {
   const words: string[] = [];
   const notes: Array<string | undefined> = [];
 
-  const recorder: DictationRecorderSeam = {
+  const recorder: DictationRecorderSeam & { readonly isRecording: boolean } = {
     get isRecording() {
       return isRecording;
     },
@@ -390,4 +390,29 @@ it("stops recording, drops the clip, and releases audio when canceled during act
     expect(fixture.dropped).toEqual(["file:///clip-1.m4a"]);
     expect(fixture.steps.at(-1)).toEqual({ kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE });
   });
+});
+
+it("tracks active recording in JS so cancel, blur, and dispose never block on native prepareToRecord", async () => {
+  const prepareGate = deferred();
+  const fixture = sessionFixture({ prepare: () => prepareGate.promise });
+  await fixture.permission.warm();
+
+  const starting = fixture.session.start();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(fixture.session.isRecorderActive()).toBe(false);
+  fixture.session.cancel();
+  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+
+  prepareGate.resolve();
+  await starting;
+
+  expect(fixture.session.isRecorderActive()).toBe(false);
+
+  await fixture.session.start();
+  expect(fixture.session.isRecorderActive()).toBe(true);
+
+  fixture.session.dispose();
+  expect(fixture.session.isRecorderActive()).toBe(false);
 });

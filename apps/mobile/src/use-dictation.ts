@@ -106,8 +106,15 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const acts = useHostActs();
   const recorder = useAudioRecorder(RECORDING);
 
+  const sessionRef = useRef<DictationSession | null>(null);
+
   const readPower = useCallback(
-    () => (rigDictationPower === undefined ? recorder.getStatus().metering : rigDictationPower()),
+    () =>
+      rigDictationPower === undefined
+        ? sessionRef.current?.isRecorderActive()
+          ? recorder.getStatus().metering
+          : undefined
+        : rigDictationPower(),
     [recorder],
   );
 
@@ -126,8 +133,6 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   useEffect(() => {
     void dictationPermission.warm();
   }, []);
-
-  const sessionRef = useRef<DictationSession | null>(null);
 
   useEffect(() => {
     const session = createDictationSession({
