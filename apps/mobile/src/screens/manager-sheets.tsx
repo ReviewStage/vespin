@@ -4,6 +4,7 @@ import { agentName } from "@repo/features/model-label";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   BAR_TITLE,
@@ -453,14 +454,18 @@ export function ManagerSettingsScreen() {
       </Screen>
       <FaceSheet
         face={agent?.face}
-        name={typed}
+        name={agent !== undefined && !isChiefOfStaff(agent) ? typed : undefined}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
         onPick={actions.changeFace}
-        onRename={(next) => {
-          setName(next);
-          actions.rename(next);
-        }}
+        onRename={
+          agent !== undefined && !isChiefOfStaff(agent)
+            ? (next) => {
+                setName(next);
+                actions.rename(next);
+              }
+            : undefined
+        }
       />
     </>
   );

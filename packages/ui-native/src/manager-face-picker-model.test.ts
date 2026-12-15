@@ -1,3 +1,4 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { type EmojiGroup, emojiGroups } from "@repo/features/emoji-model";
 import {
   MANAGER_FACE_CHARACTER,
@@ -16,6 +17,7 @@ import {
   openingColor,
   openingFace,
   openingTab,
+  swatchRows,
   withFaceColor,
 } from "./manager-face-picker-model.js";
 
@@ -80,11 +82,17 @@ const SAMPLE_EMOJI: readonly EmojiGroup[] = emojiGroups([
 ]);
 
 describe("manager-face-picker-model", () => {
-  it("arranges the 9 color swatches into 2 rows of 5 and 4", () => {
+  it("arranges the 9 color swatches into 2 rows of 5 and 4, and reflows at larger Dynamic Type", () => {
     expect(FACE_COLORS).toHaveLength(9);
     expect(FACE_COLOR_ROWS).toHaveLength(2);
     expect(FACE_COLOR_ROWS[0]).toHaveLength(5);
     expect(FACE_COLOR_ROWS[1]).toHaveLength(4);
+    expect(swatchRows(42, 312)).toEqual(FACE_COLOR_ROWS);
+
+    const largeRows = swatchRows(84, 312);
+
+    expect(largeRows).toHaveLength(3);
+    expect(largeRows.map((row) => row.length)).toEqual([3, 3, 3]);
   });
 
   it("searches across Characters, Icons, and Emoji together for a unified query", () => {
@@ -255,5 +263,33 @@ describe("manager-face-picker-model", () => {
       faceToSave: initialFace,
       nameToSave: undefined,
     });
+
+    const peachFace: ManagerFace = {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.PEACH,
+    };
+
+    const peachNameOnly = faceCommitPlan({
+      initialFace: peachFace,
+      draftFace: openingFace(peachFace),
+      initialName: "Release manager",
+      draftName: "Ship captain",
+    });
+
+    expect(peachNameOnly).toEqual({
+      canSave: true,
+      faceToSave: undefined,
+      nameToSave: "Ship captain",
+    });
+
+    const tooLong = faceCommitPlan({
+      initialFace,
+      draftFace: initialFace,
+      initialName: "Release manager",
+      draftName: "a".repeat(AGENT_BOUNDS.MAX_TITLE_CHARS + 1),
+    });
+
+    expect(tooLong.canSave).toBe(false);
+    expect(tooLong.nameToSave).toBeUndefined();
   });
 });

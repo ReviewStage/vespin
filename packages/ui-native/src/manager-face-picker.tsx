@@ -52,6 +52,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   MANAGER_FACE_CHARACTER,
@@ -82,7 +83,6 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
-  FACE_COLOR_ROWS,
   FACE_PICKER_WORDS,
   FACE_TAB,
   type FaceCell,
@@ -93,6 +93,7 @@ import {
   openingColor,
   openingFace,
   openingTab,
+  swatchRows,
   withFaceColor,
 } from "./manager-face-picker-model.js";
 import { MANAGER_FACE_SEAT, ManagerFace as ManagerFaceMark } from "./marks.js";
@@ -314,6 +315,7 @@ function NameEditor({
         ref={fieldRef}
         text={text}
         placeholder={WORDS.NAME_PLACEHOLDER}
+        maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
         axis="horizontal"
         onTextChange={onDraftName}
         onFocusChange={(holds) => {
@@ -405,6 +407,7 @@ function ColorSwatchCard({
   const dark = useColorScheme() === "dark";
   const swatchSide = useScaledSize(MARK_SIZE.FACE_SWATCH);
   const ringSide = useScaledSize(MARK_SIZE.FACE_SWATCH_RING);
+  const rows = swatchRows(ringSide, GRID_WIDTH);
 
   return (
     <VStack
@@ -418,7 +421,7 @@ function ColorSwatchCard({
         ),
       ]}
     >
-      {FACE_COLOR_ROWS.map((row, rowIndex) => (
+      {rows.map((row, rowIndex) => (
         <HStack key={rowIndex} spacing={0}>
           {row.map((color) => {
             const picked = color === chosen;
@@ -743,6 +746,15 @@ function ManagerFacePage({
   const [tab, setTab] = useState<FaceTab>(() => openingTab(face));
   const [color, setColor] = useState<ManagerFaceColor>(() => openingColor(face));
   const [draftFace, setDraftFace] = useState<ManagerFace>(() => openingFace(face));
+
+  const [baselineFace, setBaselineFace] = useState<ManagerFace | undefined>(() =>
+    face === undefined ? undefined : openingFace(face),
+  );
+
+  const [baselineName, setBaselineName] = useState<string | undefined>(() =>
+    onRename !== undefined && name !== undefined ? name : undefined,
+  );
+
   const [draftName, setDraftName] = useState(name ?? "");
   const [session, setSession] = useState(0);
   const [shown, setShown] = useState(presented);
@@ -755,12 +767,14 @@ function ManagerFacePage({
       setTab(openingTab(face));
       setColor(openingColor(face));
       setDraftFace(openingFace(face));
+      setBaselineFace(face === undefined ? undefined : openingFace(face));
+      setBaselineName(onRename !== undefined && name !== undefined ? name : undefined);
       setDraftName(name ?? "");
       setSession((count) => count + 1);
     }
   }
 
-  const editingName = onRename !== undefined && name !== undefined;
+  const editingName = baselineName !== undefined;
   const searching = query.trim() !== "";
   const emoji = useEmoji(presented && (searching || tab === FACE_TAB.EMOJI));
 
@@ -784,9 +798,9 @@ function ManagerFacePage({
   const waiting = emoji === undefined && (searching || tab === FACE_TAB.EMOJI);
 
   const commit = faceCommitPlan({
-    initialFace: face,
+    initialFace: baselineFace,
     draftFace,
-    initialName: editingName ? name : undefined,
+    initialName: baselineName,
     draftName,
   });
 
@@ -849,7 +863,7 @@ function ManagerFacePage({
             <HeroCard
               key={session}
               face={draftFace}
-              initialName={editingName ? name : undefined}
+              initialName={baselineName}
               draftName={draftName}
               onDraftName={setDraftName}
               onSubmitName={() => undefined}

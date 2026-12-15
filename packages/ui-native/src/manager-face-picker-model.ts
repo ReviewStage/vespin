@@ -1,3 +1,4 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { findEmoji } from "@repo/features/emoji-model";
 import { emojiPresentation, emojiSchema } from "@repo/features/emoji-wire";
@@ -50,6 +51,19 @@ export const FACE_COLOR_ROWS: readonly (readonly ManagerFaceColor[])[] = [
   FACE_COLORS.slice(0, SWATCH_FIRST_ROW),
   FACE_COLORS.slice(SWATCH_FIRST_ROW),
 ];
+
+export function swatchRows(
+  ringSide: number,
+  availableWidth: number,
+): readonly (readonly ManagerFaceColor[])[] {
+  if (ringSide * SWATCH_FIRST_ROW <= availableWidth) return FACE_COLOR_ROWS;
+
+  const perRow = Math.max(1, Math.floor(availableWidth / ringSide));
+
+  return Array.from({ length: Math.ceil(FACE_COLORS.length / perRow) }, (_, at) =>
+    FACE_COLORS.slice(at * perRow, (at + 1) * perRow),
+  );
+}
 
 const CHARACTER_KEYWORDS: Readonly<Record<ManagerFaceCharacter, readonly string[]>> = {
   [MANAGER_FACE_CHARACTER.GHOST]: ["Ghost", "boo", "spirit", "spooky"],
@@ -282,16 +296,22 @@ export function withFaceColor(face: ManagerFace, color: ManagerFaceColor): Manag
 
 export function faceCommitPlan(input: FaceCommitInput): FaceCommitPlan {
   const trimmedDraft = input.draftName.trim();
-  const canSave = input.initialName === undefined || trimmedDraft !== "";
+
+  const canSave =
+    input.initialName === undefined ||
+    (trimmedDraft !== "" && trimmedDraft.length <= AGENT_BOUNDS.MAX_TITLE_CHARS);
+
+  const baselineFace = input.initialFace === undefined ? undefined : openingFace(input.initialFace);
 
   const faceToSave =
-    input.initialFace === undefined || !sameManagerFace(input.initialFace, input.draftFace)
+    baselineFace === undefined || !sameManagerFace(baselineFace, input.draftFace)
       ? input.draftFace
       : undefined;
 
   const nameToSave =
     input.initialName !== undefined &&
     trimmedDraft !== "" &&
+    trimmedDraft.length <= AGENT_BOUNDS.MAX_TITLE_CHARS &&
     trimmedDraft !== input.initialName.trim()
       ? trimmedDraft
       : undefined;

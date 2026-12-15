@@ -68,6 +68,7 @@ import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS } from "@repo/features/words";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import {
   selectExperiment,
   selectInboxReader,
@@ -1784,11 +1785,11 @@ const AgentConversation = memo(function AgentConversation({
       ) : null}
       <FaceSheet
         face={agent?.face}
-        name={title}
+        name={agent !== undefined && !isChiefOfStaff(agent) ? actions.title : undefined}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
         onPick={actions.changeFace}
-        onRename={actions.rename}
+        onRename={agent !== undefined && !isChiefOfStaff(agent) ? actions.rename : undefined}
       />
     </>
   );
