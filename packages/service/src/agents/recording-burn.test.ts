@@ -165,17 +165,21 @@ describe("recording-burn formatting", () => {
     expect(noMarks).toContain('width="920"');
   });
 
-  it("aligns chapter segments to absolute timestamps when first chapter starts after 0", () => {
+  it("folds the lead-in before the first chapter mark into the first chapter", () => {
     const delayed: readonly RecordingMark[] = [
       { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 5_000, text: "First" },
       { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 10_000, text: "Second" },
     ];
 
     const layout = computeBurnLayout(1280, 720, 20_000, delayed);
-    const second = layout.segments.find((seg) => seg.label === "Second");
 
-    expect(second).toBeDefined();
-    expect(second?.x).toBe(layout.trackX + Math.round(layout.trackWidth * 0.5));
+    expect(layout.segments.map((seg) => [seg.label, seg.startMs, seg.endMs])).toEqual([
+      ["First", 0, 10_000],
+      ["Second", 10_000, 20_000],
+    ]);
+    expect(layout.segments[0]?.x).toBe(layout.trackX);
+    expect(layout.segments[1]?.x).toBe(layout.trackX + Math.round(layout.trackWidth * 0.5));
+    expect(layout.intervals[0]?.activeChapterIndex).toBe(0);
   });
 
   it("windows noted steps under a chapter when height overflows before 15 steps", () => {

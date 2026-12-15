@@ -177,7 +177,7 @@ export function groupBurnMarks(marks: readonly RecordingMark[]): readonly BurnMa
 }
 
 function activeChapterAt(chapters: readonly ChapterMark[], timeMs: number): number {
-  let active = -1;
+  let active = chapters.length > 0 ? 0 : -1;
 
   for (const [index, chapter] of chapters.entries()) {
     if (chapter.timeMs <= timeMs) active = index;
@@ -453,14 +453,8 @@ function buildSegments(
     readonly endMs: number;
   }[] = [];
 
-  const firstStart = Math.min(durationMs, Math.max(0, ordered[0]?.timeMs ?? 0));
-
-  if (firstStart > 0) {
-    spans.push({ index: -1, label: "", startMs: 0, endMs: firstStart });
-  }
-
   for (const [index, chapter] of ordered.entries()) {
-    const startMs = Math.min(durationMs, Math.max(0, chapter.timeMs));
+    const startMs = index === 0 ? 0 : Math.min(durationMs, Math.max(0, chapter.timeMs));
     const next = ordered[index + 1];
 
     const endMs =
@@ -994,7 +988,7 @@ export function computeComparisonBurnLayout(options: {
   ].toSorted((left, right) => left - right);
 
   const activeChapterAtMs = (ms: number): number => {
-    let active = -1;
+    let active = paired.chapters[0]?.index ?? -1;
 
     for (const chapter of paired.chapters) {
       if (chapter.timeMs <= ms) active = chapter.index;

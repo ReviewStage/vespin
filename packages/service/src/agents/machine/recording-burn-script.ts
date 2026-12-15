@@ -238,10 +238,8 @@ const computeLayout = (srcW, srcH, durationMs, list) => {
     segments.push({ index: 0, label: "", startMs: 0, endMs: durationMs, x: trackX, width: trackWidth });
   } else {
     const spans = [];
-    const firstStart = Math.min(durationMs, Math.max(0, chapters[0].timeMs));
-    if (firstStart > 0) spans.push({ index: -1, label: "", startMs: 0, endMs: firstStart });
     for (let i = 0; i < chapters.length; i += 1) {
-      const startMs = Math.min(durationMs, Math.max(0, chapters[i].timeMs));
+      const startMs = i === 0 ? 0 : Math.min(durationMs, Math.max(0, chapters[i].timeMs));
       const next = chapters[i + 1];
       const endMs = next ? Math.min(durationMs, Math.max(startMs, next.timeMs)) : durationMs;
       spans.push({ index: i, label: chapters[i].text, startMs, endMs });
@@ -264,12 +262,12 @@ const computeLayout = (srcW, srcH, durationMs, list) => {
   const intervals = [];
   for (let i = 0; i < bounds.length - 1; i += 1) {
     if (bounds[i + 1] <= bounds[i]) continue;
-    const ac = activeAt(chapters, bounds[i]);
+    const ac = Math.max(hasChapters ? 0 : -1, activeAt(chapters, bounds[i]));
     const as = activeAt(steps, bounds[i]);
     intervals.push({ index: intervals.length, startMs: bounds[i], endMs: bounds[i + 1], activeChapterIndex: ac, activeStepIndex: as, rows: layoutRows(groups, ac, as, canvasHeight) });
   }
   if (intervals.length === 0) {
-    const ac = activeAt(chapters, 0);
+    const ac = Math.max(hasChapters ? 0 : -1, activeAt(chapters, 0));
     const as = activeAt(steps, 0);
     intervals.push({ index: 0, startMs: 0, endMs: durationMs, activeChapterIndex: ac, activeStepIndex: as, rows: layoutRows(groups, ac, as, canvasHeight) });
   }
@@ -607,10 +605,8 @@ if (!hasChapters) {
   segments.push({ index: 0, label: "", startMs: 0, endMs: durationMs, x: trackX, width: trackWidth });
 } else {
   const spans = [];
-  const firstStart = Math.min(durationMs, Math.max(0, paired.chapters[0].timeMs));
-  if (firstStart > 0) spans.push({ index: -1, label: "", startMs: 0, endMs: firstStart });
   for (let i = 0; i < paired.chapters.length; i += 1) {
-    const startMs = Math.min(durationMs, Math.max(0, paired.chapters[i].timeMs));
+    const startMs = i === 0 ? 0 : Math.min(durationMs, Math.max(0, paired.chapters[i].timeMs));
     const next = paired.chapters[i + 1];
     const endMs = next ? Math.min(durationMs, Math.max(startMs, next.timeMs)) : durationMs;
     spans.push({ index: i, label: paired.chapters[i].text, startMs, endMs });
@@ -644,7 +640,7 @@ const tableHeight = staticRows.length === 0 ? 0 : cursorY - tableY + CL.TABLE_PA
 const canvasHeight = even(tableY + tableHeight);
 
 const bounds = [...new Set([0, ...paired.chapters.map((c) => Math.max(0, Math.min(durationMs, Math.round(c.timeMs)))), ...paired.steps.map((s) => Math.max(0, Math.min(durationMs, Math.round(s.timeMs)))), durationMs])].sort((a, b) => a - b);
-const activeCh = (ms) => { let a = -1; for (const c of paired.chapters) if (c.timeMs <= ms) a = c.index; return a; };
+const activeCh = (ms) => { let a = paired.chapters.length > 0 ? paired.chapters[0].index : -1; for (const c of paired.chapters) if (c.timeMs <= ms) a = c.index; return a; };
 const activeSt = (ms) => { let a = -1, best = -1; for (const s of paired.steps) if (s.timeMs <= ms && s.timeMs >= best) { a = s.index; best = s.timeMs; } return a; };
 const intervals = [];
 for (let i = 0; i < bounds.length - 1; i += 1) {
