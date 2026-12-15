@@ -26,6 +26,7 @@ import {
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
   chatWordsSent,
+  feedThreadLines,
 } from "./manager-chat-ask.js";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -540,6 +541,50 @@ describe("a member's answer edited to another pick", () => {
     expect(asked.resolves.map(({ id, key }) => ({ id, key }))).toEqual([
       { id: firstAsk.id, key: firstAsk.id },
       { id: secondAsk.id, key: secondAsk.id },
+    ]);
+  });
+});
+
+describe("a Manager thread's feed card lines", () => {
+  const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+  const lineOf = (lines: ReturnType<typeof feedThreadLines>) =>
+    lines.map((line) =>
+      line.kind === CHAT_THREAD_LINE.CHAT || line.kind === CHAT_THREAD_LINE.INBOX
+        ? { kind: line.kind, id: line.message.id }
+        : { kind: line.kind },
+    );
+
+  it("draws a member's pick from the ask's thread when the feed read left its chat row out", () => {
+    const lines = feedThreadLines({ root, replies: [], replyCount: 0 }, [root], [ANSWERED]);
+
+    expect(lineOf(lines)).toEqual([
+      { kind: CHAT_THREAD_LINE.CHAT, id: ASK_ROW },
+      { kind: CHAT_THREAD_LINE.INBOX, id: SAID.id },
+    ]);
+  });
+
+  it("draws a resolve with no chat row as its own line", () => {
+    const lines = feedThreadLines({ root, replies: [], replyCount: 0 }, [root], [RESOLVED]);
+
+    expect(lineOf(lines)).toEqual([
+      { kind: CHAT_THREAD_LINE.CHAT, id: ASK_ROW },
+      { kind: CHAT_THREAD_LINE.RESOLVED },
+    ]);
+  });
+
+  it("leaves out an Inbox reply that answers nothing once a newer chat reply stands", () => {
+    const later = chatRow(REPLY, { threadRoot: ASK_ROW, createdAt: 3_000 });
+
+    const lines = feedThreadLines(
+      { root, replies: [later], replyCount: 1 },
+      [root, later],
+      [{ item: { key: ASK_ROW }, thread: [ASK, SAID], resolves: [] }],
+    );
+
+    expect(lineOf(lines)).toEqual([
+      { kind: CHAT_THREAD_LINE.CHAT, id: ASK_ROW },
+      { kind: CHAT_THREAD_LINE.CHAT, id: REPLY },
     ]);
   });
 });

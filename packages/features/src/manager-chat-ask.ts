@@ -621,6 +621,39 @@ export function chatAnswerShown(
   return { stamp, ...(values.length === 0 ? undefined : { values }), ...changes };
 }
 
+export interface FeedThreadShown<Message> {
+  readonly root: Message;
+  readonly replies: readonly Message[];
+  readonly replyCount: number;
+}
+
+export function feedThreadLines<
+  Message extends ChatLaidMessage,
+  Item extends Pick<InboxItem, "key">,
+>(
+  thread: FeedThreadShown<Message>,
+  held: readonly Message[],
+  asks: readonly ChatThreadAsk<Item>[],
+): readonly ChatThreadLineWithQuiet<Message, Item>[] {
+  const drawn = [thread.root, ...thread.replies];
+  const firstShown = thread.replies[0]?.createdAt;
+  const newest = Math.max(...drawn.map((message) => message.createdAt));
+  const folding = thread.replyCount > thread.replies.length;
+  const shownAt = (at: number) => !folding || firstShown === undefined || at >= firstShown;
+
+  return chatThreadLinesWithQuiet(drawn, asks, held).filter((line) => {
+    if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
+
+    if (line.kind === CHAT_THREAD_LINE.QUIET) return shownAt(line.quiet.at);
+
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED) return shownAt(line.resolve.at);
+
+    if (line.message.answers === undefined) return line.message.createdAt >= newest;
+
+    return shownAt(line.message.createdAt);
+  });
+}
+
 export type ChatThreadReplier =
   | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
   | {
