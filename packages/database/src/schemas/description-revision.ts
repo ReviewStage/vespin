@@ -15,6 +15,7 @@ export const descriptionRevision = pgTable(
     actor: text("actor").$type<DescriptionActor>().notNull(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
+    viaClientId: text("via_client_id"),
     description: text("description").notNull(),
     changes: integer("changes").notNull(),
     startedAt: timestamptz("started_at").notNull(),

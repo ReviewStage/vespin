@@ -4,6 +4,7 @@ import { CREDENTIAL_HEADER } from "./session-credential.js";
 
 export interface OAuthUserInfo {
   sub: string;
+  clientId?: string;
 }
 
 export type UserInfoEndpoint = (input: {

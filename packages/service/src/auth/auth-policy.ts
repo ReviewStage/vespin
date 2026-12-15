@@ -2,7 +2,9 @@ import type { CimdOptions } from "@better-auth/cimd";
 import type { ClientMetadataResourceFetch, OAuthOptions, Scope } from "@better-auth/oauth-provider";
 import { DESKTOP_SESSION_CLIENT_ID } from "@repo/features/desktop-session-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
+import { EXCESS_KEYS } from "@repo/wire";
 import type { AdminOptions } from "better-auth/plugins";
+import { Option, Schema } from "effect";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { MEMBER_MCP_SCOPE } from "../member-mcp/resource.js";
 
@@ -287,4 +289,25 @@ export function denyOAuthClientPrivileges(): false {
 
 export function denyOAuthResourcePrivileges(): false {
   return false;
+}
+
+export const USER_INFO_CLIENT_CLAIM = "client_id";
+
+const readTokenClient = Schema.decodeUnknownOption(
+  Schema.Struct({
+    client_id: Schema.optionalKey(Schema.String),
+    azp: Schema.optionalKey(Schema.String),
+  }),
+  { onExcessProperty: EXCESS_KEYS.DROP },
+);
+
+type TokenClientClaim = { readonly [USER_INFO_CLIENT_CLAIM]?: string };
+
+export function tokenClientClaim({ jwt }: { readonly jwt: object }): TokenClientClaim {
+  const client = Option.match(readTokenClient(jwt), {
+    onNone: () => undefined,
+    onSome: (token) => token.client_id ?? token.azp,
+  });
+
+  return client === undefined ? {} : { [USER_INFO_CLIENT_CLAIM]: client };
 }

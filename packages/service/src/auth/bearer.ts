@@ -12,6 +12,7 @@ import { poolConnections } from "../db/index.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { RelayCredential } from "../http/relay-upgrade.js";
 import { auth } from "./auth.js";
+import { USER_INFO_CLIENT_CLAIM } from "./auth-policy.js";
 import {
   BearerCallers,
   CALLER_SPAN,
@@ -19,6 +20,7 @@ import {
   type UserInfoEndpoint,
 } from "./bearer-callers.js";
 import { resolveBrowserSessionUserId } from "./browser-session.js";
+import { connectionHeld } from "./caller-connection.js";
 import { CREDENTIAL_HEADER, sessionCredential } from "./session-credential.js";
 
 export type { OAuthUserInfo, UserInfoEndpoint } from "./bearer-callers.js";
@@ -42,8 +44,11 @@ export type SessionEndpoint = (input: {
 export function oauthUserInfoFromAuthAnswer(value: UnparsedWireValue): OAuthUserInfo | undefined {
   if (!isRecord(value)) return undefined;
   const sub = text(value.sub);
+  const clientId = text(value[USER_INFO_CLIENT_CLAIM]);
 
-  return sub ? { sub } : undefined;
+  if (!sub) return undefined;
+
+  return clientId ? { sub, clientId } : { sub };
 }
 
 function refusedToken(failure: Cause.UnknownError): boolean {
@@ -142,6 +147,10 @@ const askedUserInfo: UserInfoEndpoint = (input) =>
 const hostedUserInfo: UserInfoEndpoint = (input) =>
   Effect.flatMap(Effect.serviceOption(BearerCallers), (kept) =>
     Option.isSome(kept) ? kept.value.through(askedUserInfo)(input) : askedUserInfo(input),
+  ).pipe(
+    Effect.tap((identity) =>
+      identity === undefined ? Effect.void : connectionHeld(identity.clientId, identity.sub),
+    ),
   );
 
 export function resolveHostedUserId(

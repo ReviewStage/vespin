@@ -44,6 +44,7 @@ export interface DescriptionSaveRecord {
   readonly after: string;
   readonly changes: number;
   readonly savedBefore: Option.Option<Date>;
+  readonly viaClientId?: string | undefined;
 }
 
 const RevisionRowSchema = Schema.Struct({
@@ -51,6 +52,7 @@ const RevisionRowSchema = Schema.Struct({
   actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
   userId: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
+  viaClientId: Schema.NullOr(Schema.String),
   changes: Schema.Number,
   at: InstantColumnSchema,
   restoredFrom: Schema.NullOr(Schema.Number),
@@ -69,6 +71,7 @@ const findNewestRevision = SqlSchema.findOneOption({
           actor: descriptionRevision.actor,
           userId: descriptionRevision.userId,
           agentId: descriptionRevision.agentId,
+          viaClientId: descriptionRevision.viaClientId,
           changes: descriptionRevision.changes,
           at: descriptionRevision.at,
           restoredFrom: descriptionRevision.restoredFrom,
@@ -87,6 +90,7 @@ const insertRevision = SqlSchema.findOne({
     actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
     userId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
+    viaClientId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     description: Schema.String,
     changes: Schema.Number,
     startedAt: Schema.Date,
@@ -304,6 +308,10 @@ function agentOf(writer: DescriptionWriter): string | null {
   return writer.actor === DESCRIPTION_ACTOR.AGENT ? writer.agentId : null;
 }
 
+function viaOf(record: DescriptionSaveRecord): string | null {
+  return record.writer.actor === DESCRIPTION_ACTOR.DEVELOPER ? (record.viaClientId ?? null) : null;
+}
+
 function restoredOf(writer: DescriptionWriter): number | null {
   return writer.actor === DESCRIPTION_ACTOR.DEVELOPER ? (writer.restoredFrom ?? null) : null;
 }
@@ -317,6 +325,7 @@ function joins(newest: RevisionRow, record: DescriptionSaveRecord, now: Date): b
     newest.actor === writer.actor &&
     newest.userId === memberOf(record) &&
     newest.agentId === agentOf(writer) &&
+    newest.viaClientId === viaOf(record) &&
     now.getTime() - newest.at.getTime() <= DESCRIPTION_REVISION.JOIN_WITHIN_MS
   );
 }
@@ -381,6 +390,7 @@ export function recordRevision(
       actor: writer.actor,
       userId: memberOf(record),
       agentId: agentOf(writer),
+      viaClientId: viaOf(record),
       description: after,
       changes: record.changes,
       startedAt: now,

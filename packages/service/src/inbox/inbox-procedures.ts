@@ -4,7 +4,6 @@ import { readThreadMessageHolder } from "@repo/database/models/message-quotes";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import { readersItem } from "@repo/features/inbox-list-model";
 import {
@@ -46,6 +45,7 @@ import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { keepQuotesOfSend } from "../agents/message-quotes.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
+import { memberSenderOf } from "../auth/caller-connection.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
@@ -399,7 +399,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...heard,
       attachments: note.files,
       clientKey,
-      sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+      sender: yield* memberSenderOf(userId),
       metadata: threadLine(THREAD_LINE_EVENT.CLOSE, itemId),
     });
   });
@@ -619,7 +619,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
       clientKey,
-      sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+      sender: yield* memberSenderOf(userId),
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
       ...(chat === undefined ? undefined : { chat }),
     });
@@ -702,7 +702,7 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
       text: inboxThreadMessage(item, text),
       attachments,
       clientKey,
-      sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+      sender: yield* memberSenderOf(userId),
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
     });
   });

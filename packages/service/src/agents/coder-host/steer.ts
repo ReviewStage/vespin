@@ -60,6 +60,7 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
+import { memberSenderOf } from "../../auth/caller-connection.js";
 import { MESSAGE_CHANNEL, TURN_STATUS } from "../../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { afterResponse } from "../../http/after-response.js";
@@ -925,7 +926,7 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
 
   const written = yield* steerAgentWritten(agentSessions, writer, userId, agent, {
     ...line,
-    sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+    sender: yield* memberSenderOf(userId),
   });
 
   if (written.outcome === STEER_OUTCOME.REPEATED) {

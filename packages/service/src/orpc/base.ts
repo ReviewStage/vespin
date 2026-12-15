@@ -31,6 +31,7 @@ import {
   Tracer,
 } from "effect";
 import { Headers } from "effect/http";
+import { CallerConnection } from "../auth/caller-connection.js";
 import {
   admittedHostVersion,
   hostCallerOf,
@@ -132,9 +133,9 @@ const procedureTraced = middlewareGen<HostedContext, WithEffectContext<WebServic
     const handedOn = next({
       context: {
         "effect/context": Context.add(
-          Context.add(annotated, Tracer.ParentSpan, span),
-          LaneCaller,
-          caller,
+          Context.add(Context.add(annotated, Tracer.ParentSpan, span), LaneCaller, caller),
+          CallerConnection,
+          { connection: Option.none() },
         ),
       },
     });

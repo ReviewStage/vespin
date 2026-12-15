@@ -126,6 +126,7 @@ export const messages = pgTable(
     senderModel: text("sender_model"),
     senderAgentId: uuid("sender_agent_id"),
     senderAutomationId: uuid("sender_automation_id"),
+    viaClientId: text("via_client_id"),
     takenAfterStep: integer("taken_after_step"),
     withdrawnAt: timestamptz("withdrawn_at"),
     awaitsTurnId: uuid("awaits_turn_id"),
