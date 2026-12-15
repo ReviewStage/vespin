@@ -94,7 +94,7 @@ describe("sealedPageDocument", () => {
     expect(PAGE_THEME_SCRIPT).toContain("grid-column:auto!important;min-width:0");
     expect(PAGE_THEME_SCRIPT).toContain("data-vespin-scroll-x");
     expect(PAGE_THEME_SCRIPT).toContain(
-      "overflow-x:auto!important;overscroll-behavior-x:contain!important;max-width:100%!important",
+      "overflow-x:auto!important;overscroll-behavior-x:contain!important;max-width:100%!important;min-width:0!important",
     );
     expect(PAGE_THEME_SCRIPT).toContain('table[" + SCROLL_X + "]{display:block!important}');
     expect(sealed).toContain("data-vespin-fit-grid");
