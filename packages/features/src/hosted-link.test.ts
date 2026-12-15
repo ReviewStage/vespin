@@ -18,7 +18,9 @@ import {
   HostedRefused,
   HostedUnanswered,
   hostedClient,
+  hostedFailureFacts,
 } from "./hosted-link.js";
+import { WRITE_UNTAKEN, writeUntakenOf } from "./keyed-write.js";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { REPOSITORY_UNREACHED } from "./repository-reach-wire.js";
 import { SentSendTrace } from "./sentry-tracing.js";
@@ -378,6 +380,25 @@ it.effect("a server error the service declares no refusal for keeps its status a
       }),
     );
   }),
+);
+
+it.effect(
+  "a call refused as needing an update leaves a write unanswered, so its queue keeps it",
+  () =>
+    Effect.gen(function* () {
+      const recording = recordingHttpClient(() =>
+        jsonResponse(
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "21" },
+          HTTP_STATUS.UPGRADE_REQUIRED,
+        ),
+      );
+
+      const failure = yield* Effect.flip(
+        Effect.provide(askModels(account(["token-1"])), recording.layer),
+      );
+
+      assert.equal(writeUntakenOf(hostedFailureFacts(failure)), WRITE_UNTAKEN.UNANSWERED);
+    }),
 );
 
 it.effect(
