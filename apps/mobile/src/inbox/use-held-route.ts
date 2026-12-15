@@ -25,7 +25,7 @@ import {
   listedChatRoot,
 } from "./thread-route.js";
 
-export type ChatAskItem = {
+type ChatAskItem = {
   readonly id: string;
   readonly key: string;
   readonly agentId: string;
