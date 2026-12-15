@@ -1,10 +1,11 @@
 import {
+  type AGENT_SUGGESTION_READ,
   type AgentSuggestion,
-  type AgentSuggestionLiveAnswer,
   agentSuggestionOfLive,
 } from "@repo/features/agent-suggestion-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { refusedFacts } from "@repo/features/failure-facts";
+import type { LiveReadAnswer } from "@repo/features/live-read";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppAgentSuggestions, NO_AGENT_SUGGESTIONS } from "./app-state.js";
@@ -22,7 +23,7 @@ export interface SuggestionFollowDependencies {
     poll: boolean,
     userId: string,
     after?: string,
-  ) => Effect.Effect<AgentSuggestionLiveAnswer | SuggestionUnanswered>;
+  ) => Effect.Effect<LiveReadAnswer<typeof AGENT_SUGGESTION_READ> | SuggestionUnanswered>;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppAgentSuggestions) => void;
