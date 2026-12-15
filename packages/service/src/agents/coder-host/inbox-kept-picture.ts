@@ -183,7 +183,7 @@ export function readKeptPicture(
   });
 }
 
-export function readOwnPicture(
+function readOwnPicture(
   poster: { readonly conversationId: string },
   destination: string,
 ): Effect.Effect<InboxBodyPicture | undefined, StoreFailure | BlobStoreFailure, DatabaseServices> {
