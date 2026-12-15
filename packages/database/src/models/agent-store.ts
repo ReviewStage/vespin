@@ -1604,7 +1604,7 @@ function agentNamed(query: string): SQL | undefined {
   const literal = query.replaceAll("\u0000", "").trim();
   const words = split.length > 0 ? split : [literal].filter(Boolean);
 
-  if (words.length === 0) return sql`false`;
+  if (words.length === 0) return query.trim() === "" ? undefined : sql`false`;
 
   return and(
     ...words.map((word) => {
