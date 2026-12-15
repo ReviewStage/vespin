@@ -2960,6 +2960,20 @@ its own. Nor does one hand on an agent's queue: every settle of a turn, whicheve
 path made it, hands the queue on through the store writer's settled-turn
 listener (`src/agents/coder-host/settled-turns.ts`).
 
+A one-off scrub takes the workspace's current secret variables out of
+transcripts stored before agents' runners scrubbed them
+(`src/maintenance/transcript-secret-scrub.ts`), replacing them as the runner
+does:
+
+```
+CRON_SECRET=<the deployment's own> scripts/scrub-transcript-secrets.sh https://vespin.dev
+CRON_SECRET=<the deployment's own> scripts/scrub-transcript-secrets.sh https://vespin.dev --write
+```
+
+Without `--write` it only counts, by store and by workspace. With it, it
+rewrites at most `limit` rows a call and answers `more` while rows remain; run
+it again until it doesn't. It answers counts and value shapes, never a value.
+
 The sweep needs `CRON_SECRET`, which Vercel sends as the bearer on every
 scheduled call once it is set in the project. It guards the maintenance
 routes alone, this one and the provider-key rewrap asked by hand, so the

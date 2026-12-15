@@ -23,6 +23,7 @@ import {
   type RunnerMessage,
   type RunnerPictureAnswer,
 } from "./protocol.js";
+import { longestFirst, redactedText } from "./secret-scrub.js";
 import { HTTP_OK, SERVICE_BACKOFF, transientStatus } from "./service-retry.js";
 
 const BATCH_MAX = 256;
@@ -54,8 +55,6 @@ export interface EventSink {
   readonly undelivered: Effect.Effect<EventsUndelivered>;
   readonly withhold: (secret: Redacted.Redacted) => Effect.Effect<void>;
 }
-
-const REDACTED = "[redacted]";
 
 const BYTES_LEFT_OUT = "";
 
@@ -108,10 +107,6 @@ function inlineBytesOf(block: JsonObject): InlineBytes | undefined {
   }
 
   return undefined;
-}
-
-function redactedText(text: string, secrets: readonly string[]): string {
-  return secrets.reduce((scrubbing, secret) => scrubbing.replaceAll(secret, REDACTED), text);
 }
 
 function cutWords(text: string, room: number): string {
@@ -217,13 +212,7 @@ const eventText = Effect.fnUntraced(function* (
   secrets: readonly Redacted.Redacted[],
   keep: KeepPicture,
 ): Effect.fn.Return<string> {
-  const values = secrets
-    .flatMap((secret) => {
-      const value = Redacted.value(secret);
-
-      return value === "" ? [] : [value];
-    })
-    .sort((one, other) => other.length - one.length);
+  const values = longestFirst(secrets.map((secret) => Redacted.value(secret)));
 
   const json: Json = JSON.parse(JSON.stringify(event));
 

@@ -9,7 +9,8 @@
     "./approvals": "./src/approvals.js",
     "./checkout-diff": "./src/checkout-diff.js",
     "./pins": "./src/pins.js",
-    "./protocol": "./src/protocol.js"
+    "./protocol": "./src/protocol.js",
+    "./secret-scrub": "./src/secret-scrub.js"
   },
   "types": "./src/protocol.ts",
   "scripts": {
