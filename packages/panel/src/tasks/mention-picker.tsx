@@ -71,7 +71,7 @@ import type { SkillOption } from "@repo/features/skill-mention";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { managersFirst } from "@repo/features/workspace-managers-model";
+import { managersApart } from "@repo/features/workspace-managers-model";
 import {
   type Workspace,
   type WorkspaceMachine,
@@ -111,6 +111,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
+import { GLYPH } from "@repo/ui/icons";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
@@ -181,7 +182,10 @@ const KIND_ENTITY = {
   [MENTION_FROM.MACHINES]: ENTITY_KIND.MACHINE,
   [MENTION_FROM.SERVERS]: ENTITY_KIND.SERVER,
 } as const satisfies Record<
-  Exclude<MentionOfferFrom, typeof MENTION_FROM.DESCRIPTION | typeof MENTION_FROM.PEOPLE>,
+  Exclude<
+    MentionOfferFrom,
+    typeof MENTION_FROM.DESCRIPTION | typeof MENTION_FROM.PEOPLE | typeof MENTION_FROM.MANAGERS
+  >,
   EntityKind
 >;
 
@@ -523,6 +527,8 @@ function KindGlyph({ kind }: { kind: MentionOfferedKind }): React.JSX.Element {
   if (narrow.from === MENTION_FROM.DESCRIPTION) return <DocumentIcon />;
 
   if (narrow.from === MENTION_FROM.PEOPLE) return <UsersIcon aria-hidden="true" />;
+
+  if (narrow.from === MENTION_FROM.MANAGERS) return <GLYPH.MANAGER />;
 
   return <EntityGlyph kind={KIND_ENTITY[narrow.from]} />;
 }
@@ -895,6 +901,7 @@ function heldKinds(
     (taskId !== undefined && (source.agents ?? NO_AGENTS).some((agent) => agent.id !== self));
 
   const offered: readonly (readonly [MentionOfferFrom, boolean])[] = [
+    [MENTION_FROM.MANAGERS, source.readAgents !== undefined],
     [MENTION_FROM.AGENTS, agents],
     [MENTION_FROM.TASKS, held.tasks > 0],
     [MENTION_FROM.PEOPLE, held.people > 0],
@@ -1243,6 +1250,11 @@ export function useMentionPicker({
     ? pullRequestRows(source?.pullRequests ?? NO_PULL_REQUESTS)
     : NO_ROWS;
 
+  const agentsApart = managersApart(
+    offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
+    (agent) => agent.summary,
+  );
+
   const offered =
     scope === undefined || source === undefined
       ? []
@@ -1269,14 +1281,8 @@ export function useMentionPicker({
                 : NO_ROWS,
             tasks: taskRowsOffered,
             pages: pagesOffered,
-            agents: agentRows(
-              managersFirst(
-                offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
-                (agent) => agent.summary,
-              ),
-              agentPlace,
-              slug,
-            ),
+            managers: agentRows(agentsApart.managers, agentPlace, slug),
+            agents: agentRows(agentsApart.agents, agentPlace, slug),
             people: personRows(people, readerId, slug),
             files: pathsSearched,
             threads: threadRowsOffered,

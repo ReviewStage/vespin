@@ -94,6 +94,7 @@ const KIND_GLYPH = {
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 const FROM_GLYPH = {
+  [MENTION_FROM.MANAGERS]: GLYPH.MANAGER,
   [MENTION_FROM.AGENTS]: GLYPH.AGENT,
   [MENTION_FROM.TASKS]: GLYPH.TASK,
   [MENTION_FROM.PEOPLE]: GLYPH.PEOPLE,
@@ -148,6 +149,11 @@ const NO_FOUND: readonly SharedAgentMention[] = [];
 
 const KNOWN_MENTION_FROM: ReadonlySet<string> = new Set(Object.values(MENTION_FROM));
 
+const AGENT_SEARCH_FROM: ReadonlySet<string> = new Set([
+  MENTION_FROM.AGENTS,
+  MENTION_FROM.MANAGERS,
+]);
+
 function knownTypedKind(
   query: string,
   servers: readonly NamedServer[] | undefined,
@@ -173,7 +179,7 @@ function agentSearchWords(
 ): string | undefined {
   const typed = knownTypedKind(query, servers);
 
-  if (typed !== undefined && typed.word !== MENTION_FROM.AGENTS) return undefined;
+  if (typed !== undefined && !AGENT_SEARCH_FROM.has(typed.word)) return undefined;
   const words = mentionTerm(query, servers);
 
   return words === "" ? undefined : words.slice(0, AGENT_BOUNDS.MAX_SEARCH_CHARS);

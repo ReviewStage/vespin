@@ -18,6 +18,7 @@ const NONE: readonly MentionCandidate[] = [];
 function offeredFiles(rows: readonly MentionCandidate[], query: string) {
   const sources: MentionSources = {
     suggested: NONE,
+    managers: NONE,
     agents: NONE,
     tasks: NONE,
     people: NONE,
@@ -139,6 +140,7 @@ describe("mentionOffer category order", () => {
 
   const allSources: MentionSources = {
     suggested: [row(MENTION_OFFER_KIND.AGENT, "suggested")],
+    managers: [row(MENTION_OFFER_KIND.AGENT, "manager")],
     agents: [row(MENTION_OFFER_KIND.AGENT, "agent")],
     tasks: [row(MENTION_OFFER_KIND.TASK, "task")],
     people: [row(MENTION_OFFER_KIND.PERSON, "person")],
@@ -162,6 +164,7 @@ describe("mentionOffer category order", () => {
 
     expect(offered.groups.map((group) => group.title)).toEqual(["Suggested", "Browse"]);
     expect(browse?.rows.map((item) => item.name)).toEqual([
+      "Managers",
       "Agents",
       "Tasks",
       "People",
@@ -183,6 +186,7 @@ describe("mentionOffer category order", () => {
     const offered = mentionOffer(allSources, "Alpha");
 
     expect(offered.groups.map((group) => group.title)).toEqual([
+      "Managers",
       "Agents",
       "Tasks",
       "People",
@@ -197,6 +201,32 @@ describe("mentionOffer category order", () => {
       "Apps",
       "MCP servers",
     ]);
+  });
+
+  it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {
+    const named = (id: string): MentionCandidate => ({
+      ...row(MENTION_OFFER_KIND.AGENT, id),
+      name: "Release",
+    });
+
+    const sources = {
+      ...allSources,
+      managers: [named("manager")],
+      agents: [named("agent")],
+    };
+
+    const rowsOf = (query: string) =>
+      mentionOffer(sources, query).groups.map((group) => ({
+        title: group.title,
+        ids: group.rows.flatMap((item) => ("id" in item ? [item.id] : [])),
+      }));
+
+    expect(rowsOf("Release").slice(0, 2)).toEqual([
+      { title: "Managers", ids: ["manager"] },
+      { title: "Agents", ids: ["agent"] },
+    ]);
+    expect(rowsOf("managers:Release")).toEqual([{ title: "Managers", ids: ["manager"] }]);
+    expect(rowsOf("agents:Release")).toEqual([{ title: "Agents", ids: ["agent"] }]);
   });
 
   it("narrows connected integration servers with provider metadata for the crumb", () => {
