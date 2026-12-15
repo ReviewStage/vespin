@@ -676,7 +676,7 @@ function Selecting({
 
 export function MessageWords({
   inset,
-  look = MARKDOWN_LOOK.CONVERSATION,
+  look = MARKDOWN_LOOK.MESSAGE,
   children,
 }: {
   readonly inset?: number | undefined;

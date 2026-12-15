@@ -9,7 +9,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { useCardStyle } from "./card.js";
 import { GLYPH, glyphSymbol, type MarkLook } from "./glyph.js";
 import { CopyWordsMenu, MessageWords } from "./held-menu.js";
-import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
+import { Markdown } from "./markdown.js";
 import { NativeText as Text } from "./native-text.js";
 import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { CHECK_LOOK, githubLineLook } from "./pull-request-look.js";
@@ -184,7 +184,7 @@ export function GitHubLineCard({
   return (
     <CopyWordsMenu words={copy} width={width}>
       <View style={card}>
-        <MessageWords inset={CARD_PADDING} look={MARKDOWN_LOOK.MESSAGE}>
+        <MessageWords inset={CARD_PADDING}>
           <>
             <Press
               {...HOLD_UNDER_MENU}

@@ -1023,7 +1023,7 @@ export function MessageBody({
         ),
       )}
       {message.words.trim() === "" ? null : (
-        <MessageWords>
+        <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
           <Markdown
             look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
