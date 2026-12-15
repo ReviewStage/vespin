@@ -139,6 +139,10 @@ import {
 } from "../tasks/task-sections-procedures.js";
 import { type TasksProcedureSeams, tasksProcedures } from "../tasks/tasks-procedures.js";
 import {
+  type LinearInstallProcedureSeams,
+  linearInstallProcedures,
+} from "../triggers/linear/linear-install-procedures.js";
+import {
   type SentryInstallProcedureSeams,
   sentryInstallProcedures,
 } from "../triggers/sentry/sentry-install-procedures.js";
@@ -203,6 +207,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
   WorkspaceGithubProcedureSeams &
   WorkspaceInvitationsProcedureSeams &
+  LinearInstallProcedureSeams &
   SentryInstallProcedureSeams &
   SlackBotProcedureSeams &
   SlackConfigTokenProcedureSeams &
@@ -261,6 +266,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceSandboxSize: workspaceSandboxSizeProcedures(seams),
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
+    workspaceLinear: linearInstallProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),

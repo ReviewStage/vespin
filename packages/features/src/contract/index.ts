@@ -44,6 +44,7 @@ import { voiceContract } from "./voice.js";
 import { workspaceEnvironmentContract } from "./workspace-environment.js";
 import { workspaceGithubContract } from "./workspace-github.js";
 import { workspaceInvitationsContract } from "./workspace-invitations.js";
+import { workspaceLinearContract } from "./workspace-linear.js";
 import { workspaceSandboxSetupContract } from "./workspace-sandbox-setup.js";
 import { workspaceSandboxSizeContract } from "./workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./workspace-sentry.js";
@@ -115,6 +116,7 @@ export type HostedContract = {
   workspaceSandboxSize: typeof workspaceSandboxSizeContract;
   workspaceGithub: typeof workspaceGithubContract;
   workspaceInvitations: typeof workspaceInvitationsContract;
+  workspaceLinear: typeof workspaceLinearContract;
   workspaceSentry: typeof workspaceSentryContract;
   workspaceSlackBot: typeof workspaceSlackBotContract;
   workspaces: typeof workspacesContract;
@@ -169,6 +171,7 @@ export const hostedContract: HostedContract = {
   workspaceSandboxSize: workspaceSandboxSizeContract,
   workspaceGithub: workspaceGithubContract,
   workspaceInvitations: workspaceInvitationsContract,
+  workspaceLinear: workspaceLinearContract,
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,

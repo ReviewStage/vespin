@@ -5,6 +5,7 @@ const LINEAR_APP_ENVIRONMENT = {
   CLIENT_ID: "LINEAR_APP_CLIENT_ID",
   CLIENT_SECRET: "LINEAR_APP_CLIENT_SECRET",
   WEBHOOK_SECRET: "LINEAR_APP_WEBHOOK_SECRET",
+  ALLOWED_WORKSPACES: "LINEAR_APP_ALLOWED_WORKSPACES",
 } as const;
 
 export interface LinearAppSettings {
@@ -23,6 +24,9 @@ class LinearAppNotConfigured extends Data.TaggedError("LinearAppNotConfigured")<
 
 export interface LinearAppService {
   readonly settings: Effect.Effect<LinearAppSettings, LinearAppNotConfigured>;
+  readonly workspaceSettings: (
+    workspaceId: string,
+  ) => Effect.Effect<LinearAppSettings, LinearAppNotConfigured>;
 }
 
 export class LinearApp extends Context.Service<LinearApp, LinearAppService>()("LinearApp") {}
@@ -30,13 +34,31 @@ export class LinearApp extends Context.Service<LinearApp, LinearAppService>()("L
 export function linearAppService(
   settings: LinearAppSettings | undefined,
   missing: readonly string[],
+  allowedWorkspaces?: ReadonlySet<string>,
 ): LinearAppService {
+  const read =
+    settings === undefined
+      ? Effect.fail(new LinearAppNotConfigured({ missing }))
+      : Effect.succeed(settings);
+
   return {
-    settings:
-      settings === undefined
-        ? Effect.fail(new LinearAppNotConfigured({ missing }))
-        : Effect.succeed(settings),
+    settings: read,
+    workspaceSettings: (workspaceId) =>
+      allowedWorkspaces === undefined || allowedWorkspaces.has(workspaceId)
+        ? read
+        : Effect.fail(
+            new LinearAppNotConfigured({ missing: [LINEAR_APP_ENVIRONMENT.ALLOWED_WORKSPACES] }),
+          ),
   };
+}
+
+function allowedWorkspacesOf(listed: string | undefined): ReadonlySet<string> | undefined {
+  const ids = (listed ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+
+  return ids.length === 0 ? undefined : new Set(ids);
 }
 
 function secretOf(value: Option.Option<Redacted.Redacted<string>>): string | undefined {
@@ -50,6 +72,7 @@ export const linearAppFromEnvironment: Layer.Layer<LinearApp, Config.ConfigError
       clientId: Config.option(Config.String(LINEAR_APP_ENVIRONMENT.CLIENT_ID)),
       clientSecret: Config.option(Config.Redacted(LINEAR_APP_ENVIRONMENT.CLIENT_SECRET)),
       webhookSecret: Config.option(Config.Redacted(LINEAR_APP_ENVIRONMENT.WEBHOOK_SECRET)),
+      allowedWorkspaces: Config.option(Config.String(LINEAR_APP_ENVIRONMENT.ALLOWED_WORKSPACES)),
     }),
     (read) => {
       const clientId = text(Option.getOrUndefined(read.clientId));
@@ -71,6 +94,7 @@ export const linearAppFromEnvironment: Layer.Layer<LinearApp, Config.ConfigError
             }
           : undefined,
         missing,
+        allowedWorkspacesOf(Option.getOrUndefined(read.allowedWorkspaces)),
       );
     },
   ),
