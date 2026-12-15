@@ -8,15 +8,15 @@ type ParamMap = { readonly [key: string]: ParamValue };
 
 type ParamValue = string | number | boolean | null | undefined | readonly ParamValue[] | ParamMap;
 
-type RouteTarget = {
-  readonly name: string;
-  readonly params?: ParamMap | undefined;
-  readonly state?: StateTarget | undefined;
+type ShallowState = {
+  readonly index?: number | undefined;
+  readonly routes: readonly unknown[];
 };
 
-type StateTarget = {
-  readonly index?: number | undefined;
-  readonly routes: readonly RouteTarget[];
+type ShallowRoute = {
+  readonly name: string;
+  readonly params?: ParamMap | undefined;
+  readonly state?: ShallowState | undefined;
 };
 
 type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
@@ -35,20 +35,21 @@ const paramValueSchema: Schema.Codec<ParamValue> = Schema.suspend(() =>
 
 const paramMapSchema: Schema.Codec<ParamMap> = Schema.Record(Schema.String, paramValueSchema);
 
-const stateTargetSchema: Schema.Codec<StateTarget> = Schema.suspend(() =>
-  Schema.Struct({
-    index: Schema.optional(Schema.Number),
-    routes: Schema.Array(routeTargetSchema),
-  }),
-);
+const routeNameSchema = Schema.Struct({ name: Schema.String });
 
-const routeTargetSchema: Schema.Codec<RouteTarget> = Schema.Struct({
-  name: Schema.String,
-  params: Schema.optional(paramMapSchema),
-  state: Schema.optional(stateTargetSchema),
+const shallowStateSchema: Schema.Codec<ShallowState> = Schema.Struct({
+  index: Schema.optional(Schema.Number),
+  routes: Schema.Array(Schema.Unknown),
 });
 
-const decodeRouteTarget = Schema.decodeUnknownOption(routeTargetSchema);
+const shallowRouteSchema: Schema.Codec<ShallowRoute> = Schema.Struct({
+  name: Schema.String,
+  params: Schema.optional(paramMapSchema),
+  state: Schema.optional(shallowStateSchema),
+});
+
+const decodeRouteName = Schema.decodeUnknownOption(routeNameSchema);
+const decodeShallowRoute = Schema.decodeUnknownOption(shallowRouteSchema);
 
 function isParamList(value: ParamValue): value is readonly ParamValue[] {
   return Arr.isArray(value);
@@ -91,21 +92,23 @@ function paramMapsEqual(left: ParamMap | undefined, right: ParamMap | undefined)
   );
 }
 
-function focusedRoute(state: StateTarget | undefined): RouteTarget | undefined {
+function focusedChild(state: ShallowState | undefined): ShallowRoute | undefined {
   if (state === undefined || state.routes.length === 0) return undefined;
 
-  return state.routes[state.index ?? state.routes.length - 1];
+  return Option.getOrUndefined(
+    decodeShallowRoute(state.routes[state.index ?? state.routes.length - 1]),
+  );
 }
 
-function sameRouteTarget(current: RouteTarget, target: RouteTarget): boolean {
+function sameRouteTarget(current: ShallowRoute, target: ShallowRoute): boolean {
   if (current.name !== target.name) return false;
 
   if (!paramMapsEqual(current.params, target.params)) return false;
 
   if (target.state === undefined) return true;
 
-  const currentChild = focusedRoute(current.state);
-  const targetChild = focusedRoute(target.state);
+  const currentChild = focusedChild(current.state);
+  const targetChild = focusedChild(target.state);
 
   if (currentChild === undefined || targetChild === undefined) {
     return currentChild === targetChild;
@@ -119,13 +122,24 @@ export function isDuplicatePush(state: NavigationState, action: NavigationAction
 
   if (action.target !== undefined && action.target !== state.key) return false;
 
-  const target = Option.getOrUndefined(decodeRouteTarget(action.payload));
+  const top = state.routes[state.index];
 
-  if (target === undefined || !state.routeNames.includes(target.name)) return false;
+  if (top === undefined) return false;
 
-  const current = Option.getOrUndefined(decodeRouteTarget(state.routes[state.index]));
+  const targetName = Option.getOrUndefined(decodeRouteName(action.payload));
 
-  if (current === undefined) return false;
+  if (
+    targetName === undefined ||
+    targetName.name !== top.name ||
+    !state.routeNames.includes(targetName.name)
+  ) {
+    return false;
+  }
+
+  const current = Option.getOrUndefined(decodeShallowRoute(top));
+  const target = Option.getOrUndefined(decodeShallowRoute(action.payload));
+
+  if (current === undefined || target === undefined) return false;
 
   return sameRouteTarget(current, target);
 }
