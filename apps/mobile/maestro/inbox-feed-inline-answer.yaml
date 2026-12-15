@@ -58,8 +58,17 @@ appId: dev.vespin.ios
     below: "Wait for rounding"
     index: 0
 - extendedWaitUntil:
-    notVisible: "Wait for rounding"
+    notVisible: "Pick one"
     timeout: 10000
+- extendedWaitUntil:
+    visible:
+      text: "Reply"
+      below: "Wait for rounding"
+    timeout: 10000
+- assertVisible:
+    text: "Cut it now"
+    selected: true
+- assertVisible: "Wait for rounding"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-answered
