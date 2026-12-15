@@ -5,7 +5,6 @@ import {
   type ShownPictureLine,
 } from "@repo/database/models/conversation-pictures";
 import { listPages } from "@repo/database/models/task-pages";
-import { agentName } from "@repo/features/model-label";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import { Effect, Option, Schema } from "effect";
 import { Base64 } from "effect/encoding";
@@ -95,7 +94,7 @@ export const withTaskPages = (
       const pages = yield* listPages(userId, { kind: PAGE_OWNER.TASK, taskId: answer.task.id });
       const agentIds = [...new Set(pages.flatMap((page) => page.shownBy?.agentId ?? []))];
       const agents = yield* listPublishedAgentsById(userId, agentIds);
-      const names = new Map(agents.map(({ agent }) => [agent.id, agentName(agent)]));
+      const names = new Map(agents.map(({ agent }) => [agent.id, agent.title ?? agent.model]));
 
       return {
         ...answer,
@@ -133,20 +132,31 @@ export function transcriptWithin(
   };
 }
 
-function boundedLines(lines: readonly ShownPictureLine[]): readonly ShownPictureLine[] {
-  const kept: ShownPictureLine[] = [];
-  let total = 0;
-
-  for (const line of lines) {
-    if (kept.length === SHOWN_PICTURE_BOUNDS.MAX_PICTURES) break;
-
-    if (total + line.byteCount > SHOWN_PICTURE_BOUNDS.MAX_TOTAL_BYTES) continue;
-    total += line.byteCount;
-    kept.push(line);
-  }
-
-  return kept;
+interface ReadPicture {
+  readonly line: ShownPictureLine;
+  readonly bytes: Uint8Array;
 }
+
+const readWithinBounds = (
+  lines: readonly ShownPictureLine[],
+): Effect.Effect<readonly ReadPicture[], never, DatabaseServices> =>
+  Effect.gen(function* () {
+    const read: ReadPicture[] = [];
+    let total = 0;
+
+    for (const line of lines) {
+      if (read.length === SHOWN_PICTURE_BOUNDS.MAX_PICTURES) break;
+
+      if (total + line.byteCount > SHOWN_PICTURE_BOUNDS.MAX_TOTAL_BYTES) continue;
+      const bytes = yield* quietly(attachmentBytes(line.body), Option.none());
+
+      if (Option.isNone(bytes)) continue;
+      total += line.byteCount;
+      read.push({ line, bytes: bytes.value });
+    }
+
+    return read;
+  });
 
 export const withShownPictures = (
   call: AgentReadCall,
@@ -166,17 +176,7 @@ export const withShownPictures = (
         limit: SHOWN_PICTURE_BOUNDS.MAX_CANDIDATES,
       });
 
-      const read = yield* Effect.forEach(boundedLines(lines), (line) =>
-        quietly(
-          Effect.map(
-            attachmentBytes(line.body),
-            Option.map((bytes) => ({ line, bytes })),
-          ),
-          Option.none(),
-        ),
-      );
-
-      const shown = read.flatMap((each) => (Option.isSome(each) ? [each.value] : []));
+      const shown = yield* readWithinBounds(lines);
 
       if (shown.length === 0) return answer;
 
