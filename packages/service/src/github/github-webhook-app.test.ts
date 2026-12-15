@@ -80,6 +80,7 @@ interface PullRequestFixture {
   queued?: boolean;
   checksForbidden?: boolean;
   autoMerge?: boolean;
+  unresolvedThreads?: number;
 }
 
 function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
@@ -105,8 +106,15 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
       const mergeQueueEntry = pull.queued === true ? { position: 1 } : null;
       const autoMergeRequest = pull.autoMerge === true ? { mergeMethod: "SQUASH" } : null;
 
+      const reviewThreads = {
+        nodes: [
+          { isResolved: true },
+          ...Array.from({ length: pull.unresolvedThreads ?? 0 }, () => ({ isResolved: false })),
+        ],
+      };
+
       return Response.json({
-        data: { repository: { pullRequest: { mergeQueueEntry, autoMergeRequest } } },
+        data: { repository: { pullRequest: { mergeQueueEntry, autoMergeRequest, reviewThreads } } },
       });
     }
 
@@ -678,6 +686,54 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         pull.autoMerge = true;
         pull.conclusion = "failure";
         expect(yield* wakeCompleted("failure")).toBe(1);
+      }),
+  );
+  it.effect(
+    "tells the agent when open review threads keep an armed pull request with green checks out of the queue",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          autoMerge: true,
+          unresolvedThreads: 2,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const wake = checksCompletedWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "success",
+              updated_at: "2026-12-15T19:50:13Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: 41 }],
+            },
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        expect(
+          yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+
+        const [told] = (yield* agentQueueNow(agent.id)).messages;
+        expect(told?.text).toContain("None failed, but 2 review threads are still open");
+        expect(told?.text).toContain("resolveReviewThread");
       }),
   );
   it.effect(

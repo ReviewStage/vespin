@@ -58,7 +58,7 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { readDelivery } from "../triggers/trigger-source.js";
 import type { GitHubApp } from "./github-app.js";
-import { pullRequestAutoMergeArmed } from "./pull-request-merging.js";
+import { type AutoMergeHold, pullRequestAutoMergeHold } from "./pull-request-merging.js";
 import {
   type GitHubReviewLineComment,
   HEAD_CHECK_KIND,
@@ -689,6 +689,7 @@ function agentWakeText(
   inline: Option.Option<readonly GitHubReviewLineComment[]>,
   checks: Option.Option<HeadChecks>,
   access: GitHubAccess,
+  unresolvedThreads: number,
 ): string {
   const reader = GITHUB_READER[access];
 
@@ -736,7 +737,12 @@ function agentWakeText(
       const sha = (wake.sha ?? "").slice(0, SHORT_SHA_CHARS);
       const head = `Every check finished on \`${sha}\`, the head of ${pullRequestWords(wake)}`;
 
-      if (!Option.exists(checks, (read) => read.failing)) return `${head}\n\nNone failed.`;
+      if (!Option.exists(checks, (read) => read.failing)) {
+        return unresolvedThreads === 0
+          ? `${head}\n\nNone failed.`
+          : `${head}\n\nNone failed, but ${threadsWords(unresolvedThreads)} still open, and GitHub queues no pull request while one is, even with auto-merge armed. Read each with ${reader}, reply where it needs an answer, then resolve it with the \`resolveReviewThread\` mutation; the pull request joins the merge queue once the last one is resolved.`;
+      }
+
       const close = `Read why with ${reader}, fix the cause, and push.`;
       const named = failedChecksWords(failed, roomBetween(head, close), reader);
 
@@ -1459,28 +1465,34 @@ function pullRequestNumberOf(
   );
 }
 
-function autoMergeArmedFor(
+const UNHELD: AutoMergeHold = { armed: false, unresolvedThreads: 0 };
+
+function threadsWords(count: number): string {
+  return count === 1 ? "1 review thread is" : `${count} review threads are`;
+}
+
+function autoMergeHoldFor(
   wake: AgentWake,
   told: OwnedAgent | undefined,
-): Effect.Effect<boolean, never, WakeServices> {
-  if (told === undefined || !hasRepository(told.agent)) return Effect.succeed(false);
+): Effect.Effect<AutoMergeHold, never, WakeServices> {
+  if (told === undefined || !hasRepository(told.agent)) return Effect.succeed(UNHELD);
   const { agent, userId, on } = told;
   const { repository } = on;
 
   return Effect.gen(function* () {
     const number = yield* pullRequestNumberOf(wake, told);
 
-    if (number === undefined) return false;
+    if (number === undefined) return UNHELD;
     const { bearer } = yield* agentPullRequestReach(userId, agent, repository);
 
-    return yield* pullRequestAutoMergeArmed(bearer, repository, number);
+    return yield* pullRequestAutoMergeHold(bearer, repository, number);
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning("github webhook: a pull request's auto-merge state could not be read", {
           failure: failure._tag,
         }),
-        false,
+        UNHELD,
       ),
     ),
   );
@@ -1575,9 +1587,12 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     if (CHECK_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, woken);
 
-    if (checksCompleted && Option.isSome(checks) && !checks.value.failing) {
-      if (yield* autoMergeArmedFor(wake, woken[0])) return [];
-    }
+    const hold =
+      checksCompleted && Option.isSome(checks) && !checks.value.failing
+        ? yield* autoMergeHoldFor(wake, woken[0])
+        : UNHELD;
+
+    if (hold.armed && hold.unresolvedThreads === 0) return [];
 
     const clientKey =
       checksCompleted && Option.isSome(checks)
@@ -1589,7 +1604,14 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
         const agentSessions = yield* sessionsFor(userId);
         const outside = yield* hostedStoreOrUnavailable(outsideWordsFor(wake, inline, userId));
         yield* steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
-          text: agentWakeText(wake, on.branch, inline, checks, agent.githubAccess),
+          text: agentWakeText(
+            wake,
+            on.branch,
+            inline,
+            checks,
+            agent.githubAccess,
+            hold.unresolvedThreads,
+          ),
           clientKey,
           sender: { kind: MESSAGE_SENDER.GITHUB, login: wake.by },
           metadata: githubLine(wake, inline, checks, outside, rendering),
