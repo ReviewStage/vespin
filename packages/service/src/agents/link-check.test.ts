@@ -4,7 +4,7 @@ import { Database } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { organization, user } from "@repo/database/schemas/auth";
-import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { getTestDB, openManagerAgent, openTaskAgent, openWorkspace } from "@repo/database/testing";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { eq } from "drizzle-orm";
@@ -68,6 +68,30 @@ it.layer(getTestDB())("a link an agent sends", (it) => {
       const checked = yield* checkedLinks(sender, `See ${home}/task/STAG-${task.number} today.`);
 
       expect(checked).toEqual(Result.succeed(`See ${home}/task/${task.id} today.`));
+    }),
+  );
+
+  it.effect("to an agent written under another task opens under its own", () =>
+    Effect.gen(function* () {
+      const { sender, home, task } = yield* openTeam;
+
+      const other = yield* createTask(sender.userId, {
+        name: "Billing",
+        organizationId: sender.workspaceId,
+      });
+
+      const agentId = yield* openTaskAgent(sender.userId, sender.workspaceId, task.id);
+
+      const checked = yield* checkedLinks(
+        sender,
+        `Ask [@${home}/task/${other.id}/agent/${agentId}](${home}/task/${other.id}/agent/${agentId}).`,
+      );
+
+      expect(checked).toEqual(
+        Result.succeed(
+          `Ask [@${home}/task/${other.id}/agent/${agentId}](${home}/task/${task.id}/agent/${agentId}).`,
+        ),
+      );
     }),
   );
 
