@@ -134,11 +134,11 @@ onFlowComplete:
       - runFlow:
           file: subflows/account-settings.yaml
       - waitForAnimationToEnd
-      - assertVisible: "Ada Lovelace"
+      - assertVisible: ".*Signed in with GitHub.*"
       - runFlow:
           file: subflows/close-sheet.yaml
       - extendedWaitUntil:
-          notVisible: "Ada Lovelace"
+          notVisible: ".*Signed in with GitHub.*"
           timeout: 5000
       - runFlow:
           file: subflows/tab.yaml

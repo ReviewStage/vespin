@@ -386,7 +386,7 @@ function tabNamed(name: string | undefined): IosTab | undefined {
 }
 
 function routeOwnTab(segment: string | undefined): IosTab | undefined {
-  return segment === INBOX_SEGMENT ? IOS_TAB.TASKS : tabNamed(segment);
+  return segment === INBOX_SEGMENT ? IOS_TAB.AGENTS : tabNamed(segment);
 }
 
 export function iosTabOfGroup(segment: string | undefined): IosTab | undefined {
@@ -458,7 +458,7 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^(\/\([^()/]+\))?\/tasks\/agent(?=[/?#]|$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
   { was: /^\/\(dms\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
-  { was: /^\/\(inbox\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.TASKS})` },
+  { was: /^\/\(inbox\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/inbox\/?(?=[?#]|$)/u, now: `$1${IOS_ROUTE.CATCH_UP}` },
   {
     was: /^(\/\([^()/]+\))?\/settings\/integrations(?=\/?(?:[?#]|$))/u,
