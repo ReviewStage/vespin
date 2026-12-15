@@ -25,6 +25,7 @@ import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
 import { noDatabase } from "@repo/database/testing/no-database";
+import { PermanentError, RetryableError } from "@repo/durable-agent";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import {
   AGENT_MILESTONE,
@@ -137,6 +138,10 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
 
   return (sent: SentToGitHub): Response | undefined => {
     const url = new URL(sent.url);
+
+    if (sent.method === "POST" && url.pathname === `${base}/issues/${number}/comments`) {
+      return Response.json({ id: 1 }, { status: 201 });
+    }
 
     if (url.pathname === "/graphql" && pull.githubDown === true) {
       return Response.json({ message: "Server Error" }, { status: 502 });
@@ -786,6 +791,91 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(JSON.parse(posted.body).body).toContain(
           `Pushed with [redacted] after curl -H "Authorization: [redacted] passed.\n\nThe fix is in [expiry.ts](${link}), as ${pull} did.\n\n[Open in `,
         );
+      }),
+  );
+  it.effect(
+    "a settled turn's GitHub comment GitHub refuses for a while is posted once when tried again, never twice, and one GitHub refuses outright is not tried again",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+
+        const task = yield* startTask(owner, {
+          name: "Teammate invitations",
+          repository: RELAY_FULL_NAME,
+        });
+
+        const installation = installationOfRelay();
+        yield* connectWorkspaceGitHub(task.workspaceId, installation);
+
+        const outages = [503];
+
+        const github = githubReaching([installation], undefined, undefined, (sent) => {
+          const { pathname } = new URL(sent.url);
+
+          if (sent.method !== "POST" || !pathname.endsWith("/issues/9/comments")) return undefined;
+          const status = outages.shift();
+
+          return status === undefined
+            ? Response.json({ id: 1 }, { status: 201 })
+            : Response.json({ message: "Service Unavailable" }, { status });
+        });
+
+        const mentioned = (number: number) =>
+          Effect.gen(function* () {
+            const started = yield* createAgent(owner, {
+              taskId: task.id,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: RELAY_FULL_NAME,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.API_KEY,
+            });
+
+            const agent = Option.getOrElse(started, () =>
+              assert.fail("the start made no agent"),
+            ).agent;
+
+            yield* recordGitHubMentionAgent({
+              agentId: agent.id,
+              userId: owner,
+              repository: RELAY_FULL_NAME,
+              number,
+            });
+
+            const turn = {
+              userId: owner,
+              conversationId: agent.conversationId,
+              turnId: randomUUID(),
+              status: TURN_STATUS.FAILED,
+              failure: null,
+              failureDetail: null,
+              ranMs: 0,
+            };
+
+            return postTurnToGitHub(turn, Option.some(agent)).pipe(Effect.provide(github.layer));
+          });
+
+        const tries = (number: number) =>
+          appWrites(github).filter((write) => write.path === `/${number}/comments`).length;
+
+        const flaky = yield* mentioned(9);
+        const unavailable = yield* Effect.flip(flaky);
+        yield* flaky;
+        yield* flaky;
+
+        expect(unavailable).toBeInstanceOf(RetryableError);
+        expect(tries(9)).toBe(2);
+
+        const gone = yield* mentioned(10);
+        const notFound = yield* Effect.flip(gone);
+        yield* gone;
+
+        expect(notFound).toBeInstanceOf(PermanentError);
+        expect(tries(10)).toBe(1);
       }),
   );
   it.effect(
