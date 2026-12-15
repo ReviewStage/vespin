@@ -23,15 +23,6 @@ export function pullRequestRowMark(pullRequest: TaskRowPullRequest): PullRequest
   };
 }
 
-export function taskRowHasAgentMarks(
-  agents: TaskAgentsStatus | undefined,
-  pullRequest: TaskRowPullRequest | undefined,
-): boolean {
-  return (
-    pullRequest !== undefined || (agents !== undefined && agents.kind !== TASK_AGENTS_STATUS.NONE)
-  );
-}
-
 function agentsStatusHeard(agents: TaskAgentsStatus | undefined): string | undefined {
   switch (agents?.kind) {
     case TASK_AGENTS_STATUS.FAILED:

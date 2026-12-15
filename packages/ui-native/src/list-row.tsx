@@ -142,7 +142,6 @@ import {
   pullRequestRowMark,
   type TaskRowPullRequest,
   taskRowAgentsHeard,
-  taskRowHasAgentMarks,
 } from "./task-row-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
@@ -1435,6 +1434,7 @@ const BLOCKED_WORDS = "Blocked";
 
 const SPARED_MARK = {
   BADGE: "badge",
+  PULL_REQUEST: "pull-request",
   AGENTS: "agents",
 } as const;
 
@@ -1665,7 +1665,8 @@ export function TaskRow(props: TaskRowProps) {
     ? depth * column
     : depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
-  const agentsMarked = taskRowHasAgentMarks(props.agents, props.pullRequest);
+  const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
+  const pullRequestMarked = props.pullRequest !== undefined;
 
   const system = useContext(RowSystemLookContext);
 
@@ -1689,15 +1690,17 @@ export function TaskRow(props: TaskRowProps) {
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
   const spareOf = (aside: ReadonlySet<SparedMark>) => {
-    const hideAgents = !agentsMarked || aside.has(SPARED_MARK.AGENTS);
-
     const pullRequestMark =
-      hideAgents || props.pullRequest === undefined ? null : (
+      !pullRequestMarked ||
+      aside.has(SPARED_MARK.PULL_REQUEST) ||
+      props.pullRequest === undefined ? null : (
         <PullRequestStateMark pullRequest={props.pullRequest} />
       );
 
     const agents =
-      hideAgents || props.agents === undefined ? null : <TaskAgentsMark agents={props.agents} />;
+      !agentsMarked || aside.has(SPARED_MARK.AGENTS) ? null : (
+        <TaskAgentsMark agents={props.agents} />
+      );
 
     const marks = [blockedMark, needsYouMark, subTasksMark, pullRequestMark, agents].some(
       Predicate.isNotNull,
@@ -1725,6 +1728,7 @@ export function TaskRow(props: TaskRowProps) {
 
   const [fullest, ...lesser] = sparedAside([
     ...(badged ? [SPARED_MARK.BADGE] : []),
+    ...(pullRequestMarked ? [SPARED_MARK.PULL_REQUEST] : []),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
   ]);
 

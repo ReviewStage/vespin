@@ -2,7 +2,7 @@ import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TASK_AGENTS_STATUS } from "@repo/features/task-agents-model";
 import { describe, expect, it } from "vitest";
 import { GLYPH } from "./glyph.js";
-import { pullRequestRowMark, taskRowAgentsHeard, taskRowHasAgentMarks } from "./task-row-model.js";
+import { pullRequestRowMark, taskRowAgentsHeard } from "./task-row-model.js";
 import { STATUS_TONE } from "./tokens/status-tone.js";
 
 describe("pullRequestRowMark", () => {
@@ -44,17 +44,6 @@ describe("pullRequestRowMark", () => {
       tone: STATUS_TONE.MERGED,
       heard: "Pull request Merged",
     });
-  });
-});
-
-describe("taskRowHasAgentMarks", () => {
-  it("reports marks when a pull request stands on an otherwise quiet agent row", () => {
-    expect(taskRowHasAgentMarks(undefined, undefined)).toBe(false);
-    expect(taskRowHasAgentMarks({ kind: TASK_AGENTS_STATUS.NONE }, undefined)).toBe(false);
-    expect(taskRowHasAgentMarks(undefined, { state: PULL_REQUEST_STATE.OPEN })).toBe(true);
-    expect(
-      taskRowHasAgentMarks({ kind: TASK_AGENTS_STATUS.FAILED }, { state: PULL_REQUEST_STATE.OPEN }),
-    ).toBe(true);
   });
 });
 
