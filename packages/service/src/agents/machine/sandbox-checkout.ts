@@ -5,10 +5,15 @@ import { agentUserCommand } from "../agent-user-command.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
 import { HOST_NAME_RESOLVED_FIRST } from "../sandbox-host-name.js";
+import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
 const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
 const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
+
+const STATE_FOLDER = `${WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
+
+const STATE_FOLDER_TO_AGENT = `if [ -d ${STATE_FOLDER} ] && [ ! -L ${STATE_FOLDER} ]; then chown ${AGENT_USER} ${STATE_FOLDER}; fi`;
 
 export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; }; chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
 
@@ -28,6 +33,7 @@ function asRoot(lines: readonly string[]): CommandAsk {
 const TO_AGENT = [
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
+  STATE_FOLDER_TO_AGENT,
   SAFE_DIRECTORY_DECLARED,
   ...foldersToAgent(WORKSPACE),
   `if mountpoint -q ${SEED}; then`,
@@ -48,6 +54,7 @@ export const HOST_NAMED_WORKSPACE_TO_AGENT: CommandAsk = {
 export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = asRoot([
   "set -e",
   `chown ${AGENT_USER} ${WORKSPACE}`,
+  STATE_FOLDER_TO_AGENT,
   SAFE_DIRECTORY_DECLARED,
 ]);
 
