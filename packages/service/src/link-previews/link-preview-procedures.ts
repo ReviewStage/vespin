@@ -1,9 +1,11 @@
+import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
 import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/features/link-preview-wire";
 import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { webPageAddressOf } from "./link-address.js";
+import { readConnectionPreview, readThroughOwnConnections } from "./link-connection-read.js";
 import { type HopTransport, readLinkPreview } from "./link-preview-read.js";
 
 export interface LinkPreviewsProcedureSeams {
@@ -16,8 +18,21 @@ const PREVIEWS_KEPT = {
   ANSWERED: Duration.minutes(10),
   UNANSWERED: Duration.minutes(1),
   CONCURRENT_READS: 8,
+  CONCURRENT_CONNECTION_READS: 8,
   ASK_DEADLINE: Duration.seconds(9),
 } as const;
+
+const UNREAD_ANSWER: LinkPreviewAnswer = { refused: LINK_PREVIEW_REFUSAL.UNREAD };
+
+function withinDeadline<R>(
+  read: Effect.Effect<LinkPreviewAnswer, never, R>,
+  permits: Semaphore.Semaphore,
+): Effect.Effect<LinkPreviewAnswer, never, R> {
+  return Effect.map(
+    Effect.timeoutOption(permits.withPermits(1)(read), PREVIEWS_KEPT.ASK_DEADLINE),
+    Option.getOrElse(() => UNREAD_ANSWER),
+  );
+}
 
 const ASK_BRAKE = {
   windowMs: Duration.toMillis(Duration.minutes(1)),
@@ -38,13 +53,7 @@ function instanceLinkPreviewCache(connect: HopTransport): Effect.Effect<LinkPrev
 
   const made = Cache.makeWith(
     (address: string): Effect.Effect<LinkPreviewAnswer> =>
-      Effect.map(
-        Effect.timeoutOption(
-          reads.withPermits(1)(readLinkPreview(address, connect)),
-          PREVIEWS_KEPT.ASK_DEADLINE,
-        ),
-        Option.getOrElse((): LinkPreviewAnswer => ({ refused: LINK_PREVIEW_REFUSAL.UNREAD })),
-      ),
+      withinDeadline(readLinkPreview(address, connect), reads),
     {
       capacity: PREVIEWS_KEPT.CAPACITY,
       timeToLive: previewKept,
@@ -60,6 +69,7 @@ function instanceLinkPreviewCache(connect: HopTransport): Effect.Effect<LinkPrev
 
 export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
   const previews = instanceLinkPreviewCache(seams.linkReach);
+  const connectionReads = Semaphore.makeUnsafe(PREVIEWS_KEPT.CONCURRENT_CONNECTION_READS);
   const brake = createRateBrake(ASK_BRAKE);
   const signedIn = hosted.linkPreviews.use(accountMiddleware(seams.resolveUserId));
 
@@ -73,6 +83,17 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
 
       if (url === undefined) return { refused: LINK_PREVIEW_REFUSAL.ADDRESS };
       url.hash = "";
+      const route = linkPreviewRouteOf(url.href);
+
+      if (route !== undefined) {
+        const own = yield* withinDeadline(
+          readConnectionPreview(context.userId, input.url, route, readThroughOwnConnections),
+          connectionReads,
+        );
+
+        if ("preview" in own) return own;
+      }
+
       const cache = yield* previews;
       const answer = yield* Cache.get(cache, url.href);
 

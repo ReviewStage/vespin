@@ -234,3 +234,7 @@ export function pageHeadOf(html: string, page: URL): PageHead {
     ...(imageUrl === undefined ? undefined : { imageUrl }),
   };
 }
+
+export function plainWords(words: string | undefined, max: number): string | undefined {
+  return spoken(words, max);
+}

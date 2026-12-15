@@ -269,6 +269,7 @@
     "./link-preview-view": "./src/link-preview-view.js",
     "./label-fill": "./src/label-fill.js",
     "./link-preview-wire": "./src/link-preview-wire.js",
+    "./link-preview-route": "./src/link-preview-route.js",
     "./message-preview-wire": "./src/message-preview-wire.js",
     "./link-site": "./src/link-site.js",
     "./link-open": "./src/link-open.js",

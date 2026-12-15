@@ -130,6 +130,8 @@ import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-vie
 import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
+import type { LinkPreviewView } from "@repo/features/link-preview-view";
+import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineUsage } from "@repo/features/machine-command-wire";
@@ -357,6 +359,17 @@ const LANDED = Date.now();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+const LINKED = {
+  X_POST: "https://x.com/relayhq/status/1867001234567890123",
+  VIDEO: "https://www.youtube.com/watch?v=Rk7Inv1teQ0",
+  ISSUE: "https://linear.app/ada/issue/REL-42/invite-a-teammate-by-email",
+  PAGE: "https://www.notion.so/ada/Launch-plan-5b1e7c2a9d3f4e8a8c6b0f1e2d3c4b5a",
+  UNCONNECTED_ISSUE: "https://linear.app/grace/issue/OPS-7/rotate-the-invite-signing-key",
+  INSIGHT: "https://us.posthog.com/project/1/insights/aBc123De",
+  DOC: "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit",
+  X_ACCOUNT: "https://x.com/relayhq",
+} as const;
 
 const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
@@ -886,6 +899,8 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "[@Ada Lovelace](https://vespin.dev/personal/person/user-ada) signed off on it.",
             "",
             "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
+            "",
+            `For the launch: [@Relay on X](${LINKED.X_POST}), [@the invites walkthrough](${LINKED.VIDEO}), [@REL-42](${LINKED.ISSUE}) and [@Launch plan](${LINKED.PAGE}). Also [@OPS-7](${LINKED.UNCONNECTED_ISSUE}), [@Invite funnel](${LINKED.INSIGHT}), [@Invite copy](${LINKED.DOC}) and [@Relay's profile](${LINKED.X_ACCOUNT}).`,
           ].join("\n"),
         ),
         files: [
@@ -5974,7 +5989,40 @@ function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
   return { uri: `data:${read.contentType};base64,${read.base64}` };
 }
 
+const LINK_PREVIEWS: ReadonlyMap<string, LinkPreviewView> = new Map([
+  [
+    LINKED.ISSUE,
+    {
+      preview: {
+        url: LINKED.ISSUE,
+        title: "Invite a teammate by email",
+        description:
+          "Members wait on an admin to add a teammate. Let any member send an invite that expires after a week.",
+        facts: ["REL-42", "In Progress", "Grace Hopper"],
+        at: LANDED - 2 * HOUR,
+        connected: true,
+      },
+    },
+  ],
+  [
+    LINKED.PAGE,
+    {
+      preview: {
+        url: LINKED.PAGE,
+        title: "Launch plan",
+        description:
+          "Goal: ship invites on Thursday with the digest. Post on X, update the changelog, and record a walkthrough.",
+        facts: ["Relay › Launches"],
+        at: LANDED - 5 * HOUR,
+        connected: true,
+      },
+    },
+  ],
+]);
+
 const ANSWERS: StagedAnswers = {
+  [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
+    LINK_PREVIEWS.get(url) ?? { refused: LINK_PREVIEW_REFUSAL.UNREAD },
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {
     const automation = AUTOMATIONS.find((each) => each.id === automationId);
 
