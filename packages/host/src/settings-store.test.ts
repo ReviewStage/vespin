@@ -223,6 +223,7 @@ const SAMPLE_VALUE = {
   pullRequestOpen: PULL_REQUEST_OPEN.GITHUB,
   openNewTask: false,
   usageData: false,
+  developerMode: true,
 } satisfies { [Field in AppSettingField]: NonNullable<AppSettingValue<Field>> };
 
 test("a stored account and a chosen preference survive each other's writes", async (t) => {

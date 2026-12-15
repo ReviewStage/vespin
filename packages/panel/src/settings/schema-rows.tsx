@@ -46,6 +46,7 @@ function SchemaToggleRow({
   id,
   field,
   label,
+  mark,
   detail,
   checked,
   onTurned,
@@ -53,6 +54,7 @@ function SchemaToggleRow({
   id: string;
   field: AppSettingField;
   label: string;
+  mark: React.ReactNode;
   detail: string | undefined;
   checked: boolean;
   onTurned: ((enabled: boolean) => void) | undefined;
@@ -79,6 +81,7 @@ function SchemaToggleRow({
       {...(isAppSettingId(id) ? { anchor: id } : undefined)}
       label={label}
       labelReplayUnmasked
+      mark={mark}
       detail={detail}
       checked={checked}
       write={write}
@@ -187,6 +190,7 @@ export function SchemaSettingRows({
   view,
   faces,
   icons,
+  marks,
   actions,
   menus,
   onTurned,
@@ -196,6 +200,7 @@ export function SchemaSettingRows({
   view: SettingsRowsInput;
   faces?: ((field: AppSettingField, token: string) => React.ReactNode) | undefined;
   icons?: ((field: AppSettingField, token: string) => React.ReactNode) | undefined;
+  marks?: ((field: AppSettingField) => React.ReactNode) | undefined;
   actions?: ((field: AppSettingField) => React.ReactNode) | undefined;
   menus?: ((field: AppSettingField) => ChoiceMenu | undefined) | undefined;
   onTurned?: ((field: AppSettingField, enabled: boolean) => void) | undefined;
@@ -210,6 +215,7 @@ export function SchemaSettingRows({
           id={entry.id}
           field={field}
           label={entry.label}
+          mark={marks?.(field)}
           detail={entry.detail}
           checked={entry.value === APP_TOGGLE_VALUE.ON}
           onTurned={onTurned === undefined ? undefined : (enabled) => onTurned(field, enabled)}

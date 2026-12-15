@@ -1,7 +1,7 @@
 import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { EditHistory } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -14,19 +14,30 @@ export interface EditedChatMessage {
   readonly editedAt: number | null;
 }
 
+export interface EditedMessage {
+  readonly agentId: string;
+  readonly message: Pick<EditedChatMessage, "id" | "editedAt">;
+}
+
+export function chatVersionsQuery({ agentId, message }: EditedMessage) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.CHAT_VERSIONS, agentId, message.id, message.editedAt],
+    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_VERSIONS, { agentId, messageId: message.id }),
+    retry: false,
+  });
+}
+
 export function useChatEditHistory(
   agentId: string,
   message: EditedChatMessage,
   author?: ReactNode,
 ): EditHistory | undefined {
   const [opened, setOpened] = useState(false);
-  const { id, authorName, text, editedAt } = message;
+  const { authorName, text, editedAt } = message;
 
   const versions = useQuery({
-    queryKey: [QUERY_ROOT.CHAT_VERSIONS, agentId, id, editedAt],
-    queryFn: () => askAct(ACT_KIND.AGENTS_CHAT_VERSIONS, { agentId, messageId: id }),
+    ...chatVersionsQuery({ agentId, message }),
     enabled: opened && editedAt !== null,
-    retry: false,
   });
 
   if (editedAt === null) return undefined;

@@ -28,6 +28,7 @@ import { AppearanceSection } from "./appearance-page.js";
 import { BillingPage } from "./billing-page.js";
 import { CliSection } from "./cli-section.js";
 import { CloudEnvironmentPage } from "./cloud-environment-page.js";
+import { DeveloperSection } from "./developer-section.js";
 import { ExperimentalPage } from "./experimental-page.js";
 import { HostsSection } from "./hosts-section.js";
 import { type IntegrationsFilter, IntegrationsSection } from "./integrations-page.js";
@@ -239,6 +240,8 @@ export function SettingsPanel({
           view={panelView}
         />
       ) : null}
+
+      {view === SETTINGS_VIEW.ABOUT && panelView ? <DeveloperSection view={panelView} /> : null}
 
       {view === SETTINGS_VIEW.SHORTCUTS ? (
         <WindowShortcutSections

@@ -60,6 +60,7 @@ export const APP_SETTING_ID = {
   NEW_AGENT_SERVERS_OFF: "new_agent_servers_off",
   WORKSPACE_ORDER: "workspace_order",
   INBOX: "inbox_on",
+  DEVELOPER_MODE: "developer_mode",
 } as const;
 
 export type AppSettingId = (typeof APP_SETTING_ID)[keyof typeof APP_SETTING_ID];
