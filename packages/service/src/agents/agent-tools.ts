@@ -354,10 +354,6 @@ export const START_AGENT_REFUSAL = {
     `Not started: name where the agent runs as runsOn: ${IN_THE_CLOUD_WORDS} for the cloud, or one ` +
     `of the member's own devices as ${AGENT_TOOL.LIST_MACHINES} lists it, with the runsOn to pass. ` +
     "Only a start with from may leave it out, to run where the agent it starts from runs.",
-  NO_MODEL:
-    "Not started: name the model and effort the agent runs on as model and effort, by the catalog " +
-    `id and an effort ${AGENT_TOOL.LIST_MODELS} lists for it. Only a start with from may leave ` +
-    "both out, to run on the model of the agent it starts from.",
   NO_PERMISSION_MODE:
     `Not started: name the agent's permissionMode: ${AGENT_PERMISSION_MODE.FULL_ACCESS} to run ` +
     `every tool call unasked, ${AGENT_PERMISSION_MODE.ASK} to ask a member before a file edit ` +
@@ -799,8 +795,8 @@ const START_CHOICE_FIELDS = {
       describeWire(
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
-          "Every start names it but one with from, which runs on the model of the agent it " +
-          "starts from unless it names another.",
+          "Leave it and effort out to run on the member's default model and effort, or with " +
+          "from on the model of the agent it starts from.",
       ),
     ),
     effort: Schema.optionalKey(
@@ -2359,8 +2355,6 @@ function startValuesOf(
       : undefined;
 
   if (calling === undefined) {
-    if (!fromAgent && named === undefined) return Result.fail(START_AGENT_REFUSAL.NO_MODEL);
-
     if (asked.permissionMode === undefined) {
       return Result.fail(START_AGENT_REFUSAL.NO_PERMISSION_MODE);
     }
