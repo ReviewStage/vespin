@@ -23,6 +23,7 @@ export default defineConfig({
       "packages/panel",
       "packages/agent-runner",
       "tools/busy-account",
+      "packages/durable-agent",
       "tools/oxlint/vespin",
       "tools/polish",
     ],

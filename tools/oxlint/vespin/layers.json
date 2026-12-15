@@ -11,6 +11,7 @@
   "packages/service": ["@repo/database", "@repo/github", "@repo/sandbox", "@repo/wire"],
   "packages/panel": ["@repo/brand", "@repo/sync", "@repo/ui", "@repo/wire"],
   "packages/device": ["@repo/agent-runner", "@repo/sync", "@repo/wire"],
+  "packages/durable-agent": [],
   "packages/credentials": ["@repo/brand", "@repo/sync", "@repo/wire"],
   "packages/demo": ["@repo/wire"],
   "packages/features": ["@repo/brand", "@repo/sync", "@repo/wire"],

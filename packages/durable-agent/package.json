@@ -1,0 +1,21 @@
+{
+  "name": "@repo/durable-agent",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "Durable turn supervision for coding agents: recovery policy, post-turn steps, start outbox, backstop sweeper, and workflow engine interfaces, with no runtime dependencies",
+  "exports": {
+    ".": "./src/index.js",
+    "./in-process": "./src/in-process/index.js",
+    "./testing": "./src/testing/index.js"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "test:vitest": "tu-select-js vitest",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
