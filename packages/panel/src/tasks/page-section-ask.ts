@@ -20,8 +20,12 @@ function listen(reader: () => void): () => void {
   return () => readers.delete(reader);
 }
 
+const ASK_LASTS_MS = 15_000;
+
 export function askPageSection(pageId: string, anchor: string): void {
-  tell({ pageId, anchor });
+  const ask = { pageId, anchor };
+  tell(ask);
+  setTimeout(() => settlePageSection(ask), ASK_LASTS_MS);
 }
 
 export function settlePageSection(ask: PageSectionAsk): void {

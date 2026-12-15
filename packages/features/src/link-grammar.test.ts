@@ -125,6 +125,9 @@ describe("a link to a section of a page", () => {
       taskId: TASK,
       pageId: PAGE,
     });
+    expect(
+      readLink(`https://vespin.dev/stage/task/${TASK}/page/${PAGE}#${"a".repeat(201)}`)?.place,
+    ).toEqual({ kind: LINK_DESTINATION.PAGE, taskId: TASK, pageId: PAGE });
     expect(readLink(`https://vespin.dev/stage/task/${TASK}/page/${PAGE}#`)?.place).toEqual({
       kind: LINK_DESTINATION.PAGE,
       taskId: TASK,

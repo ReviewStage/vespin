@@ -282,7 +282,14 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     if (document.body !== null) giveAnchors(document.body);
     const element = anchored(anchor);
     if (element === undefined) {
-      asked = document.readyState === "complete" ? undefined : { anchor, smooth };
+      if (document.readyState !== "complete") {
+        asked = { anchor, smooth };
+        return;
+      }
+      asked = undefined;
+      stopLanding();
+      held = undefined;
+      scrollTo({ top: 0 });
       return;
     }
     asked = undefined;

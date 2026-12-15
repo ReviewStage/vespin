@@ -289,6 +289,7 @@ function SealedPageAt({
   const starting = `vespin-starting-${useId()}`;
   const [{ html: drawn, placed }, setDrawn] = useState<PageDrawn>({ html, placed: 0 });
   const scrolled = useRef(0);
+  const sectionShown = useRef(false);
 
   useEffect(() => {
     if (html === undefined) return;
@@ -311,10 +312,10 @@ function SealedPageAt({
     if (drawn === undefined || event.nativeEvent.title === starting) return;
     setLoads((was) => was + 1);
 
-    if (loaded) return;
-    onLoaded?.();
+    if (!loaded) onLoaded?.();
 
-    if (section !== undefined) {
+    if (section !== undefined && !sectionShown.current) {
+      sectionShown.current = true;
       view.current?.injectJavaScript(
         askScript({
           type: PAGE_OUTLINE_TYPE,

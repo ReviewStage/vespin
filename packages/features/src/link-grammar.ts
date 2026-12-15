@@ -207,6 +207,11 @@ const idSchema = EffectSchema.String.check(
 
 const anchorSchema = EffectSchema.String.check(EffectSchema.isPattern(ANCHOR));
 
+const pageAnchorSchema = EffectSchema.String.check(
+  EffectSchema.isMaxLength(LINK_BOUNDS.MAX_STEP_CHARS),
+  EffectSchema.isPattern(ANCHOR),
+);
+
 const wholeSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0));
 
 const linkDestinationSchema = EffectSchema.Union([
@@ -232,13 +237,13 @@ const linkDestinationSchema = EffectSchema.Union([
     kind: EffectSchema.Literal(LINK_DESTINATION.PAGE),
     taskId: idSchema,
     pageId: idSchema,
-    anchor: EffectSchema.optionalKey(anchorSchema),
+    anchor: EffectSchema.optionalKey(pageAnchorSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.PAGE),
     agentId: idSchema,
     pageId: idSchema,
-    anchor: EffectSchema.optionalKey(anchorSchema),
+    anchor: EffectSchema.optionalKey(pageAnchorSchema),
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(LINK_DESTINATION.AGENT),
@@ -553,7 +558,7 @@ function taskLink(taskId: string, hash: string): LinkDestination | undefined {
   );
 }
 
-const isAnchor = EffectSchema.is(anchorSchema);
+const isAnchor = EffectSchema.is(pageAnchorSchema);
 
 export function fragmentAnchor(hash: string): string | undefined {
   const anchor = decodedStep(hash.replace(/^#/u, ""))?.toLowerCase();

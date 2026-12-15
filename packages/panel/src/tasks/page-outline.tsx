@@ -41,8 +41,9 @@ export function usePageOutline(
   resetKey: string,
 ): PageOutlineControl {
   const [state, setState] = useState<PageOutlineState>(NO_PAGE_OUTLINE);
-  const [ready, setReady] = useState(false);
-  const readyBefore = useRef(false);
+  const [readyAt, setReadyAt] = useState<string | undefined>(undefined);
+  const shownAt = useRef<string | undefined>(undefined);
+  const ready = readyAt === resetKey;
   const section = usePageSectionAsk(pageId);
 
   const post = useCallback(
@@ -52,15 +53,15 @@ export function usePageOutline(
 
   useEffect(() => {
     setState(NO_PAGE_OUTLINE);
-    setReady(false);
-    readyBefore.current = false;
   }, [resetKey]);
 
   useEffect(() => {
-    if (!ready) return;
+    const framed = frame.current?.contentWindow;
+
+    if (!ready || framed === null || framed === undefined) return;
 
     if (section !== undefined) {
-      const smooth = readyBefore.current && !motionHeld();
+      const smooth = shownAt.current === resetKey && !motionHeld();
       post({
         type: PAGE_OUTLINE_TYPE,
         act: PAGE_OUTLINE_ACT.REVEAL,
@@ -70,8 +71,8 @@ export function usePageOutline(
       settlePageSection(section);
     }
 
-    readyBefore.current = true;
-  }, [ready, section, post]);
+    shownAt.current = resetKey;
+  }, [ready, resetKey, section, frame, post]);
 
   useEffect(() => {
     const hear = (event: MessageEvent) => {
@@ -104,8 +105,8 @@ export function usePageOutline(
 
   const loaded = useCallback(() => {
     post({ type: PAGE_OUTLINE_TYPE, act: PAGE_OUTLINE_ACT.ASK });
-    setReady(true);
-  }, [post]);
+    setReadyAt(resetKey);
+  }, [post, resetKey]);
 
   const jump = useCallback(
     (key: string) => {
