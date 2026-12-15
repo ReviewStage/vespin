@@ -27,11 +27,11 @@ onFlowComplete:
           id: "home-tile-automations"
       - assertNotVisible:
           id: "BackButton"
-      - assertVisible:
+      - assertNotVisible:
           id: "agents-tab"
       - assertNotVisible:
           id: "inbox-tab"
-      - assertVisible:
+      - assertNotVisible:
           id: "search-tab"
       - assertNotVisible:
           id: "more-tab"
@@ -39,16 +39,9 @@ onFlowComplete:
           id: "tasks-tab"
       - assertNotVisible:
           id: "automations-tab"
+      - assertVisible: "Search"
       - waitForAnimationToEnd
       - takeScreenshot: opening-home
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
-    commands:
-      - assertVisible:
-          id: "search-tab"
-          rightOf:
-            id: "agents-tab"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -140,13 +133,12 @@ onFlowComplete:
       - extendedWaitUntil:
           notVisible: ".*Signed in with GitHub.*"
           timeout: 5000
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Agents
-      - assertVisible: "Chief of Staff"
-      - waitForAnimationToEnd
-      - takeScreenshot: tab-bar
-      - scroll
-      - waitForAnimationToEnd
-      - takeScreenshot: tab-bar-minimized
+      - tapOn: "Search"
+      - extendedWaitUntil:
+          visible: "Search Vespin"
+          timeout: 15000
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 15000

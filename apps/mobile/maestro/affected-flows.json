@@ -97,20 +97,15 @@
         "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/_layout.tsx",
         "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
-        "apps/mobile/src/tab-prepare.ts",
-        "apps/mobile/maestro/tabs-frozen-keep.yaml",
-        "apps/mobile/maestro/tabs-frozen-page-kept.yaml"
+        "apps/mobile/src/tab-prepare.ts"
       ],
       "flows": [
-        "tabs-frozen-keep",
-        "tabs-frozen-page-kept",
         "skeleton",
         "navigation",
         "transcript-open",
         "search",
         "tasks",
         "tabs-turn-keeps",
-        "tab-bar-conversation",
         "settings-skills"
       ]
     },
@@ -120,11 +115,9 @@
         "apps/mobile/src/kept-places.tsx",
         "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
         "apps/mobile/src/app/(app)/index.tsx",
-        "apps/mobile/maestro/tab-bar-conversation.yaml",
         "patches/react-native-screens"
       ],
       "flows": [
-        "tab-bar-conversation",
         "navigation",
         "transcript-open",
         "portrait-detail",
@@ -791,7 +784,7 @@
     {
       "paths": [
         "apps/mobile/src/search/",
-        "apps/mobile/src/app/(app)/(tabs)/(search)/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/search/",
         "apps/mobile/src/screens/search-screens.tsx"
       ],
       "flows": ["search"]

@@ -25,7 +25,7 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - assertVisible:
+      - assertNotVisible:
           id: "agents-tab"
       - assertNotVisible:
           id: "inbox-tab"

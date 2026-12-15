@@ -26,8 +26,10 @@ import {
   askForWords,
   type BarMenu,
   BUTTON_LOOK,
+  CallAccessory,
   EmptyState,
   GLYPH,
+  glyphIcon,
   HomeTiles,
   LIST_LOOK,
   type LongPressGroup,
@@ -60,10 +62,11 @@ import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
-import { useOnOwnTab } from "../tab-route.js";
+import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
 import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import { type TaskPlacing, useTaskPlacing, useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -544,11 +547,14 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
 }
 
 function DmsStackScreen() {
+  const router = useRouter();
+  const own = useOwnTab();
   const newManager = useNewManagerAct();
   const [show, setShow] = useState<DmsShow>(DMS_SHOW.ALL);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
+  const standingCall = useStandingCallCard();
   const title = homeTitle(switcher?.chosen.name);
   const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
 
@@ -558,8 +564,22 @@ function DmsStackScreen() {
       <TitledBarLead title={title} switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
+        <Stack.Toolbar.Button
+          accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
+          onPress={() => router.push(own === undefined ? "/search" : `/(${own})/search`)}
+        >
+          <Stack.Toolbar.Label>{IOS_PLACE_WORDS.SEARCH}</Stack.Toolbar.Label>
+          <Stack.Toolbar.Icon {...glyphIcon(GLYPH.SEARCH)} />
+        </Stack.Toolbar.Button>
         {stackBarMenu(dmsBarMenu(newManager, show, setShow), rail)}
       </Stack.Toolbar>
+      {standingCall === undefined ? null : (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.View>
+            <CallAccessory call={standingCall.card} inline={false} onOpen={standingCall.open} />
+          </Stack.Toolbar.View>
+        </Stack.Toolbar>
+      )}
       <Screen>
         <DmsRows show={show} />
       </Screen>

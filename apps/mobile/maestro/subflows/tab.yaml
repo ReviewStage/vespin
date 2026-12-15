@@ -5,107 +5,53 @@ env:
 ---
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true' && TAB != 'Automations' && TAB != 'Tasks'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - extendedWaitUntil:
           visible:
-            id: "BackButton|(agents|search)-tab"
+            id: "BackButton|workspace-switcher"
           timeout: 30000
           optional: true
       - waitForAnimationToEnd
       - repeat:
           times: 10
           while:
-            notVisible:
-              id: "${TAB.toLowerCase()}-tab"
-          commands:
-            - runFlow:
-                when:
-                  visible: "Collapsed"
-                commands:
-                  - tapOn: "Collapsed"
-            - runFlow:
-                when:
-                  visible:
-                    id: "BackButton"
-                  notVisible:
-                    id: "${TAB.toLowerCase()}-tab"
-                commands:
-                  - tapOn:
-                      id: "BackButton"
-            - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible:
-            id: "${TAB.toLowerCase()}-tab"
-          timeout: 30000
-      - tapOn:
-          id: "${TAB.toLowerCase()}-tab"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true' && (TAB == 'Tasks' || TAB == 'Automations')}
-    commands:
-      - extendedWaitUntil:
-          visible:
-            id: "BackButton|(agents|search)-tab"
-          timeout: 30000
-          optional: true
-      - waitForAnimationToEnd
-      - repeat:
-          times: 10
-          while:
-            notVisible:
-              id: "agents-tab"
-          commands:
-            - runFlow:
-                when:
-                  visible: "Collapsed"
-                commands:
-                  - tapOn: "Collapsed"
-            - runFlow:
-                when:
-                  visible:
-                    id: "BackButton"
-                  notVisible:
-                    id: "agents-tab"
-                commands:
-                  - tapOn:
-                      id: "BackButton"
-            - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible:
-            id: "agents-tab"
-          timeout: 30000
-      - tapOn:
-          id: "agents-tab"
-      - waitForAnimationToEnd
-      - repeat:
-          times: 5
-          while:
-            notVisible:
-              id: "home-tile-${TAB.toLowerCase()}"
             visible:
               id: "BackButton"
           commands:
             - tapOn:
                 id: "BackButton"
             - waitForAnimationToEnd
-      - repeat:
-          times: 3
-          while:
-            notVisible:
-              id: "home-tile-${TAB.toLowerCase()}"
+      - runFlow:
+          when:
+            true: ${TAB == 'Search'}
           commands:
-            - swipe:
-                start: "85%, 18%"
-                end: "15%, 18%"
-                duration: 400
+            - extendedWaitUntil:
+                visible: "Search"
+                timeout: 30000
+            - tapOn: "Search"
             - waitForAnimationToEnd
-      - extendedWaitUntil:
-          visible:
-            id: "home-tile-${TAB.toLowerCase()}"
-          timeout: 30000
-      - tapOn:
-          id: "home-tile-${TAB.toLowerCase()}"
+      - runFlow:
+          when:
+            true: ${TAB == 'Tasks' || TAB == 'Automations'}
+          commands:
+            - repeat:
+                times: 3
+                while:
+                  notVisible:
+                    id: "home-tile-${TAB.toLowerCase()}"
+                commands:
+                  - swipe:
+                      start: "85%, 18%"
+                      end: "15%, 18%"
+                      duration: 400
+                  - waitForAnimationToEnd
+            - extendedWaitUntil:
+                visible:
+                  id: "home-tile-${TAB.toLowerCase()}"
+                timeout: 30000
+            - tapOn:
+                id: "home-tile-${TAB.toLowerCase()}"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

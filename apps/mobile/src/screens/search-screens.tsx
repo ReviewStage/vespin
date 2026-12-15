@@ -117,7 +117,7 @@ import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
-import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
+import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -828,10 +828,11 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
   );
 }
 
-function useSearchTabBegun(): boolean {
-  const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
+function useSearchTabBegun(pushed: boolean): boolean {
+  const segments = useSegments();
+  const shown = pushed || iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.SEARCH;
   const settled = useLaunchSettled();
-  const [begun, begin] = useState(settled);
+  const [begun, begin] = useState(pushed || settled);
 
   useEffect(() => {
     if (shown || settled) startTransition(() => begin(true));
@@ -919,9 +920,10 @@ function SearchStackScreen(words: SearchWords) {
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
+  const pushed = useOwnTab() !== IOS_TAB.SEARCH;
   const focused = useIsFocused();
   const opened = useRef(false);
-  const begun = useSearchTabBegun();
+  const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
@@ -954,7 +956,7 @@ function SearchStackScreen(words: SearchWords) {
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      <SettingsBarButton switcher={switcher} />
+      {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />
