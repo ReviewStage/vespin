@@ -13,6 +13,7 @@ import {
   sentPlaceTitle,
   sentPreviewText,
   sortComposerDrafts,
+  unsentAgentId,
   unsentCanRetry,
   unsentPlaceTitle,
   unsentPreviewText,
@@ -524,6 +525,10 @@ describe("unsent sends helpers", () => {
     expect(unsentCanRetry(queuedInbox)).toBe(false);
     expect(unsentCanRetry(failedFilesLost)).toBe(false);
     expect(unsentCanRetry(failedChat)).toBe(true);
+
+    expect(unsentAgentId(failedChat, AGENT_2)).toBe(AGENT_1);
+    expect(unsentAgentId(queuedInbox, AGENT_2)).toBe(AGENT_2);
+    expect(unsentAgentId(queuedInbox)).toBeUndefined();
   });
 
   it("filters unsent sends by workspace while keeping sends whose workspace is not yet known", () => {

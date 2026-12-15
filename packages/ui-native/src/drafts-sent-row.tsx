@@ -394,7 +394,7 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
   if (props.menu !== undefined) return props.menu;
 
   const primary = [
-    ...(props.onRetry === undefined
+    ...(props.onRetry === undefined || props.retrying === true
       ? []
       : [
           {
@@ -427,7 +427,7 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
   ];
 
   const destructive =
-    props.onDiscard === undefined
+    props.onDiscard === undefined || props.retrying === true
       ? []
       : [
           {
@@ -536,7 +536,7 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
 
   const trailingActions =
     props.trailingActions ??
-    (props.onDiscard === undefined
+    (props.onDiscard === undefined || props.retrying === true
       ? undefined
       : [
           {

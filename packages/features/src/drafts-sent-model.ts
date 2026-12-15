@@ -206,6 +206,13 @@ export function unsentCanRetry(send: UnsentSend): boolean {
   );
 }
 
+export function unsentAgentId(
+  send: UnsentSend,
+  itemAgentId?: string | undefined,
+): string | undefined {
+  return send.kind === UNSENT_SEND_KIND.CHAT_SEND ? send.agentId : itemAgentId;
+}
+
 export function workspaceUnsentSends(
   sends: readonly UnsentSend[],
   workspaceId: string | undefined,

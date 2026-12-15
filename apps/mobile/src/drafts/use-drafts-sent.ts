@@ -9,6 +9,7 @@ import {
   type ListedComposerDraft,
   mergeWorkspaceDrafts,
   sentDestination,
+  unsentAgentId,
   unsentCanRetry,
   workspaceUnsentSends,
 } from "@repo/features/drafts-sent-model";
@@ -100,13 +101,16 @@ export function findWorkspaceInboxItem(
   return undefined;
 }
 
-export function unsentItemAgentId(
+function inboxItemAgentId(
   send: UnsentSend,
   inboxItems: AppInboxItems | undefined,
 ): string | undefined {
-  if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) return send.agentId;
+  const itemAgent =
+    send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE
+      ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)?.agentId
+      : undefined;
 
-  return findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)?.agentId;
+  return unsentAgentId(send, itemAgent);
 }
 
 export interface WorkspaceUnsentSends {
@@ -128,7 +132,7 @@ export function useWorkspaceUnsentSends(
     const ids = new Set<string>();
 
     for (const send of unsent.all) {
-      const agentId = unsentItemAgentId(send, inboxItems);
+      const agentId = inboxItemAgentId(send, inboxItems);
 
       if (agentId !== undefined) ids.add(agentId);
     }
@@ -153,7 +157,7 @@ export function useWorkspaceUnsentSends(
     const agentWorkspace = new Map(agents.map((agent) => [agent.id, agent.workspaceId]));
 
     const workspaceOf = (send: UnsentSend): string | undefined => {
-      const agentId = unsentItemAgentId(send, inboxItems);
+      const agentId = inboxItemAgentId(send, inboxItems);
 
       return agentId === undefined ? undefined : agentWorkspace.get(agentId);
     };
@@ -292,7 +296,7 @@ export function useDraftsSentAgents(
     for (const row of sent) set.add(row.agentId);
 
     for (const send of unsent) {
-      const agentId = unsentItemAgentId(send, inboxItems);
+      const agentId = inboxItemAgentId(send, inboxItems);
 
       if (agentId !== undefined) set.add(agentId);
     }
@@ -636,6 +640,8 @@ export function useDraftsSentActions(
 
   const discardUnsent = useCallback(
     (send: UnsentSend) => {
+      if (retryingRef.current.has(send.key)) return;
+
       if (send.kind === UNSENT_SEND_KIND.CHAT_SEND) {
         void acts[ACT_KIND.AGENTS_CHAT_UNSEND]({
           agentId: send.agentId,

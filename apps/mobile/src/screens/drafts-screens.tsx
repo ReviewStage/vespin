@@ -11,6 +11,7 @@ import {
   type ListedComposerDraft,
   sentPlaceTitle,
   sentPreviewText,
+  unsentAgentId,
   unsentCanRetry,
   unsentPlaceTitle,
   unsentPreviewText,
@@ -41,7 +42,6 @@ import {
   agentLookOf,
   agentPlaceName,
   findWorkspaceInboxItem,
-  unsentItemAgentId,
   useDraftsSentActions,
   useDraftsSentAgents,
   useDraftsSentInboxItems,
@@ -166,9 +166,16 @@ export function DraftsScreen() {
         ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)
         : undefined;
 
-    const agentId = unsentItemAgentId(send, inboxItems);
+    const agentId = unsentAgentId(send, item?.agentId);
     const agent = agentId === undefined ? undefined : agents.get(agentId);
     const failed = send.state === UNSENT_SEND_STATE.FAILED;
+    const canRetry =
+      unsentCanRetry(send) &&
+      !(
+        send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE &&
+        send.startsThread === true &&
+        item === undefined
+      );
 
     return (
       <UnsentMessageRow
@@ -183,7 +190,7 @@ export function DraftsScreen() {
         agent={agentLookOf(agent)}
         retrying={actions.retryingUnsent.has(send.key)}
         onOpen={() => actions.openUnsent(send)}
-        onRetry={unsentCanRetry(send) ? () => actions.retryUnsent(send) : undefined}
+        onRetry={canRetry ? () => actions.retryUnsent(send) : undefined}
         onDiscard={failed ? () => actions.discardUnsent(send) : undefined}
         onOpenAgent={agentId === undefined ? undefined : () => actions.openAgent(agentId)}
       />
