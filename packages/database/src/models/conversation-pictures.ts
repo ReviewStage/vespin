@@ -4,6 +4,7 @@ import {
   conversationMediaTypeSchema,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
+import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/features/picture-wire";
 import {
   type RecordingComparisonWire,
   type RecordingMark,
@@ -18,7 +19,17 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { readingUnknownAs } from "@repo/wire";
-import { and, eq, exists, getTableName, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  getTableName,
+  inArray,
+  isNotNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -638,5 +649,92 @@ export function readOwnConversationPicture(
   return Effect.map(
     findOwnConversationPicture({ conversationId, pictureId }),
     Option.map(shownPictureOf),
+  );
+}
+
+export interface ShownPictureLine {
+  readonly id: string;
+  readonly contentType: PictureType;
+  readonly byteCount: number;
+  readonly body: AttachmentBody;
+}
+
+const ShownPicturesAskedSchema = Schema.Struct({
+  userId: Schema.String,
+  organizationId: Schema.String,
+  agentId: Schema.String,
+  messageIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  callId: Schema.optionalKey(Schema.String),
+  limit: Schema.Int,
+});
+
+export type ShownPicturesAsked = typeof ShownPicturesAskedSchema.Type;
+
+const ShownPictureLineSchema = Schema.Struct({
+  id: Schema.String,
+  contentType: pictureTypeSchema,
+  byteCount: Schema.Int,
+  ...attachmentBodyFields,
+});
+
+function shownInMessages(asked: ShownPicturesAsked): SQL {
+  const called = asked.callId === undefined ? sql`` : sql`, 'toolCallId', ${asked.callId}::text`;
+  const part = sql`jsonb_build_array(jsonb_build_object('type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text${called}, 'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))))`;
+
+  return exists(
+    queryBuilder
+      .select({ one: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, attachment.conversationId),
+          asked.messageIds === undefined ? undefined : inArray(messages.id, [...asked.messageIds]),
+          sql`${messages.parts} @> ${part}`,
+        ),
+      ),
+  );
+}
+
+const findShownPictureLines = SqlSchema.findAll({
+  Request: ShownPicturesAskedSchema,
+  Result: ShownPictureLineSchema,
+  execute: (asked) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: attachment.id,
+          contentType: attachment.contentType,
+          byteCount: attachment.byteCount,
+          blobKey: attachment.blobKey,
+        })
+        .from(attachment)
+        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+        .where(
+          and(
+            eq(agentTable.id, asked.agentId),
+            eq(agentTable.organizationId, asked.organizationId),
+            agentVisibleTo(asked.userId),
+            inArray(attachment.contentType, Object.values(PICTURE_TYPE)),
+            isNotNull(attachment.blobKey),
+            shownInMessages(asked),
+          ),
+        )
+        .orderBy(desc(attachment.createdAt), attachment.id)
+        .limit(asked.limit),
+    ),
+});
+
+export function listShownAgentPictures(
+  asked: ShownPicturesAsked,
+): TaskStoreEffect<readonly ShownPictureLine[]> {
+  if (asked.messageIds?.length === 0 || asked.limit < 1) return Effect.succeed([]);
+
+  return Effect.map(findShownPictureLines(asked), (rows) =>
+    rows.map(({ id, contentType, byteCount, ...row }) => ({
+      id,
+      contentType,
+      byteCount,
+      body: attachmentBodyOf(row),
+    })),
   );
 }
