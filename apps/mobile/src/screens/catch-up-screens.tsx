@@ -81,6 +81,7 @@ import {
   useState,
 } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { inboxThreadHref } from "../inbox/thread-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
@@ -93,7 +94,7 @@ import { SPLIT_TAB, STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
-import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
+import { inboxNotRead, olderLine, useChatAskPlace, useThreadDrawn } from "./inbox-screens.js";
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
@@ -193,11 +194,13 @@ function DeckThreadCard({
 
   useReplyDrawnCount(listed.item.thread);
 
-  const openThread = () =>
-    router.push({
-      pathname: onOwnTab(`/inbox/${encodeURIComponent(listed.item.id)}`),
-      params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE },
-    });
+  const chat = useChatAskPlace(listed.item);
+
+  const openThread = () => {
+    const { pathname, params } = inboxThreadHref(listed.item.id, chat);
+
+    router.push({ pathname: onOwnTab(pathname), params });
+  };
 
   const leaveForLater = useCallback((subject: LaterSubject) => {
     leavingAs.current = { left: CATCH_UP_LEFT.LATER, subject };
