@@ -532,6 +532,7 @@ export const MANAGER_EXCLUSIONS = {
     list: MEMBER_ONLY,
     create: NOT_YET_BUILT,
     machines: SCREEN_ONLY,
+    setPersistentReasoning: NOT_YET_BUILT,
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,

@@ -54,7 +54,10 @@ import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
 import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
-import { WORKSPACE_PULL_REQUEST_FOOTER } from "./workspace-preference-store.js";
+import {
+  WORKSPACE_PERSISTENT_REASONING,
+  WORKSPACE_PULL_REQUEST_FOOTER,
+} from "./workspace-preference-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
   type WorkspaceCreation,
@@ -103,6 +106,7 @@ const WorkspaceRowSchema = Schema.Struct({
   formerSlugs: Schema.String,
   invitedByName: Schema.NullOr(Schema.String),
   pullRequestFooter: Schema.Boolean,
+  persistentReasoning: Schema.Boolean,
 });
 
 const InstallationRowSchema = Schema.Struct({
@@ -416,6 +420,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
       pullRequestFooter: WORKSPACE_PULL_REQUEST_FOOTER,
+      persistentReasoning: WORKSPACE_PERSISTENT_REASONING,
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
@@ -607,6 +612,7 @@ function workspaceOfRow(
     ...(row.invitedByName === null ? undefined : { invitedBy: { name: row.invitedByName } }),
     ...(experiments.length === 0 ? undefined : { experiments: experiments.map(experimentOfRow) }),
     pullRequestFooter: row.pullRequestFooter,
+    persistentReasoning: row.persistentReasoning,
   };
 
   return row.personal ? { ...workspace, personal: true } : workspace;

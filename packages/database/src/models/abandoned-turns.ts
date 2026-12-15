@@ -38,6 +38,7 @@ export type LostTurn = typeof LostTurnSchema.Type;
 
 export type LostTurnEnd =
   | { readonly status: typeof RUN_STATUS.CANCELED }
+  | { readonly status: typeof RUN_STATUS.SUCCEEDED }
   | {
       readonly status: typeof RUN_STATUS.FAILED;
       readonly failure: typeof TURN_FAILURE.SESSION_ENDED;

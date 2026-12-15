@@ -2,6 +2,7 @@ import {
   type ContextWindows,
   MODEL_PROVIDER,
   type ModelProvider,
+  PERSISTENT_EFFORT,
 } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, type ProviderKeyKind } from "@repo/features/provider-key-wire";
 
@@ -17,6 +18,7 @@ export interface SupportedModel {
   readonly name: string;
   readonly provider: ModelProvider;
   readonly efforts: readonly string[];
+  readonly defaultEffort?: string;
   readonly credentials: readonly ProviderKeyKind[];
   readonly contextWindow: number;
   readonly contextWindows?: ContextWindows;
@@ -37,6 +39,7 @@ const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const CLAUDE_HAIKU_EFFORTS = ["none", ...CLAUDE_EFFORTS];
 const GPT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const GPT_NONE_EFFORTS = ["none", ...GPT_EFFORTS];
+const GPT_PERSISTENT_EFFORTS = [...GPT_EFFORTS, PERSISTENT_EFFORT.EFFORT];
 const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
 const GEMINI_THREE_EFFORTS = GEMINI_EFFORTS.slice(0, 3);
 
@@ -147,7 +150,8 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "openai/gpt-6.3-astra",
     name: "GPT-6.3 Astra",
     provider: MODEL_PROVIDER.OPENAI,
-    efforts: GPT_EFFORTS,
+    efforts: GPT_PERSISTENT_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -162,7 +166,8 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     id: "openai/gpt-6.3-astra-fast",
     name: "GPT-6.3 Astra (Fast)",
     provider: MODEL_PROVIDER.OPENAI,
-    efforts: GPT_EFFORTS,
+    efforts: GPT_PERSISTENT_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -178,6 +183,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.2 Astra",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -193,6 +199,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.2 Astra (Fast)",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -208,6 +215,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.2 Astra (Ultrafast)",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_EFFORTS,
+    defaultEffort: "low",
     credentials: API_KEY_ALONE,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -218,6 +226,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.2 Sol",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -233,6 +242,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.2 Sol (Fast)",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -248,6 +258,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.2 Sol (Ultrafast)",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_EFFORTS,
+    defaultEffort: "low",
     credentials: API_KEY_ALONE,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -258,6 +269,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6 Luna",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_NONE_EFFORTS,
+    defaultEffort: "medium",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -273,6 +285,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6 Luna (Fast)",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_NONE_EFFORTS,
+    defaultEffort: "medium",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -288,6 +301,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.1 Terra",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_NONE_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,
@@ -303,6 +317,7 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     name: "GPT-6.1 Terra (Fast)",
     provider: MODEL_PROVIDER.OPENAI,
     efforts: GPT_NONE_EFFORTS,
+    defaultEffort: "low",
     credentials: CODEX_CREDENTIALS,
     contextWindow: GPT_WINDOW,
     contextWindows: GPT_WINDOWS,

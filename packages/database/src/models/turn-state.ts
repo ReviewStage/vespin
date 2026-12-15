@@ -793,6 +793,7 @@ const LapsedTurnSchema = Schema.Struct({
   capFrom: Schema.NullOr(Schema.Date),
   cancelRequestedAt: Schema.NullOr(Schema.Date),
   leaseUntil: Schema.Date,
+  reasoningEffort: Schema.NullOr(Schema.String),
 });
 
 const findLapsed = SqlSchema.findAll({
@@ -809,6 +810,7 @@ const findLapsed = SqlSchema.findAll({
           capFrom: turns.capFrom,
           cancelRequestedAt: turns.cancelRequestedAt,
           leaseUntil: turns.leaseUntil,
+          reasoningEffort: turns.reasoningEffort,
         })
         .from(turns)
         .where(and(eq(turns.conversationId, conversationId), lapsedAt(at)))

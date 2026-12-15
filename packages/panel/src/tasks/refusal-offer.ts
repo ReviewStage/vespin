@@ -46,7 +46,9 @@ export function refusalOffer(
   );
 
   const lead = leadOf(runs, newest) ?? leadOf(sameHarness, newest);
-  const effort = lead === undefined ? undefined : effortFor(lead.efforts, source.effort);
+
+  const effort =
+    lead === undefined ? undefined : effortFor(lead.efforts, source.effort, lead.defaultEffort);
 
   return {
     choice:

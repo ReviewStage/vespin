@@ -205,6 +205,7 @@ export const CODEX_TOOL = {
   TODO_LIST: "todoList",
   SUBAGENT: "collabAgentToolCall",
   IMAGE_VIEW: "imageView",
+  SLEEP: "clockSleep",
 } as const;
 
 export const CURSOR_TOOL = {

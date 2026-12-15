@@ -47,6 +47,7 @@ const ITEM = {
   SUBAGENT: "collabAgentToolCall",
   IMAGE_VIEW: "imageView",
   COMPACTION: "contextCompaction",
+  SLEEP: "sleep",
 } as const;
 
 const FAILED_STATUSES: ReadonlySet<string> = new Set(["failed", "declined", "interrupted"]);
@@ -176,6 +177,10 @@ const readSubagent = Schema.decodeUnknownOption(
 
 const readImageView = Schema.decodeUnknownOption(
   Schema.Struct({ ...ITEM_FIELDS, path: Schema.String }),
+);
+
+const readSleep = Schema.decodeUnknownOption(
+  Schema.Struct({ ...ITEM_FIELDS, durationMs: Schema.Number }),
 );
 
 const readPlan = Schema.decodeUnknownOption(
@@ -361,6 +366,14 @@ function callOf(type: string, item: WireValue): Option.Option<Answered> {
         name: CODEX_TOOL.IMAGE_VIEW,
         input: { path: view.path },
         answer: { workspaceTool: false, text: PICTURE_STAND_IN, output: PICTURE_STAND_IN },
+        failed: false,
+      }));
+    case ITEM.SLEEP:
+      return Option.map(readSleep(item), (sleep) => ({
+        callId: sleep.id,
+        name: CODEX_TOOL.SLEEP,
+        input: { durationMs: sleep.durationMs },
+        answer: { workspaceTool: false, text: "", output: { durationMs: sleep.durationMs } },
         failed: false,
       }));
     default:

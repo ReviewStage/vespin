@@ -6,10 +6,15 @@ import {
   MODEL_SPEED_SUFFIX,
   type ModelChoice,
   type ModelSpeed,
+  PERSISTENT_EFFORT,
 } from "./models-wire.js";
 
 export function effortsOf(models: readonly CatalogModel[], modelId: string): readonly string[] {
   return models.find((model) => model.id === modelId)?.efforts ?? [];
+}
+
+function defaultEffortOf(models: readonly CatalogModel[], modelId: string): string | undefined {
+  return models.find((model) => model.id === modelId)?.defaultEffort;
 }
 
 const EFFORT_SCALE: readonly string[] = [
@@ -31,8 +36,18 @@ function effortRank(effort: string): number | undefined {
 export function effortFor(
   efforts: readonly string[],
   chosen: string | undefined,
+  defaultEffort?: string,
 ): string | undefined {
   if (chosen !== undefined && efforts.includes(chosen)) return chosen;
+
+  if (
+    chosen === PERSISTENT_EFFORT.EFFORT &&
+    defaultEffort !== undefined &&
+    efforts.includes(defaultEffort)
+  ) {
+    return defaultEffort;
+  }
+
   const wanted = chosen === undefined ? undefined : effortRank(chosen);
 
   if (wanted === undefined) return efforts[0];
@@ -105,7 +120,11 @@ export function choiceAtModel(
     readonly contextWindow?: ContextWindow | undefined;
   },
 ): ModelChoice | undefined {
-  const effort = effortFor(effortsOf(models, modelId), current.effort);
+  const effort = effortFor(
+    effortsOf(models, modelId),
+    current.effort,
+    defaultEffortOf(models, modelId),
+  );
 
   return effort === undefined
     ? undefined

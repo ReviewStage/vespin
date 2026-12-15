@@ -129,6 +129,7 @@ export interface TakeoverRules {
   readonly kind: Takeover;
   readonly source: Agent | undefined;
   readonly choice: ModelChoice | undefined;
+  readonly choiceInherited: boolean;
   readonly attachments: readonly AgentAttachment[];
   readonly disabledServers: readonly string[] | undefined;
   readonly title: string | undefined;
@@ -255,6 +256,7 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
       kind: TAKEOVER.FRESH,
       source: undefined,
       choice: ask.choice,
+      choiceInherited: false,
       attachments: own,
       disabledServers: ask.disabledServers,
       title: ask.title,
@@ -280,6 +282,7 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
     kind,
     source,
     choice: ask.choice ?? from.choice,
+    choiceInherited: ask.choice === undefined,
     attachments: [...from.attachments, ...own],
     disabledServers: ask.disabledServers ?? from.disabledServers,
     title: ask.title ?? (continued ? continuedTitle(source.title) : undefined),

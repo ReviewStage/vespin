@@ -7,6 +7,8 @@ import { progressTurns, turnStatusOf } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -51,11 +53,19 @@ const agentTarget = Effect.gen(function* () {
   return { userId, conversationId: agent.conversationId };
 });
 
-const startedTurn = (target: { readonly userId: string; readonly conversationId: string }) =>
+const startedTurn = (
+  target: { readonly userId: string; readonly conversationId: string },
+  reasoningEffort?: string,
+) =>
   Effect.gen(function* () {
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const turnId = randomUUID();
-    yield* writer.enqueueTurn(target, { turnId, origin: TURN_ORIGIN.TYPED, runtimeTurnId: "t0" });
+    yield* writer.enqueueTurn(target, {
+      turnId,
+      origin: TURN_ORIGIN.TYPED,
+      runtimeTurnId: "t0",
+      ...(reasoningEffort === undefined ? undefined : { reasoningEffort }),
+    });
     yield* writer.consume(target, {
       conversationId: sessionKey(target.conversationId),
       turnId,
@@ -110,6 +120,38 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           Option.some(TURN_STATUS.FAILED),
         );
       }),
+    );
+
+    it.effect(
+      "ends a persistent turn that reaches the longest a turn may run as finished, and fails any other turn there",
+      () =>
+        Effect.gen(function* () {
+          const persistentTarget = yield* agentTarget;
+          const otherTarget = yield* agentTarget;
+          const persistentTurn = yield* startedTurn(persistentTarget, PERSISTENT_EFFORT.EFFORT);
+          const otherTurn = yield* startedTurn(otherTarget, "high");
+          const end = (yield* Clock.currentTimeMillis) + TURN_DEADLINE.CAP_MS;
+
+          while ((yield* Clock.currentTimeMillis) <= end) {
+            yield* TestClock.adjust(Duration.minutes(14));
+            const now = yield* Clock.currentTimeMillis;
+            yield* progressTurns(persistentTarget.conversationId, 0, now);
+            yield* progressTurns(otherTarget.conversationId, 0, now);
+          }
+
+          const now = yield* Clock.currentTimeMillis;
+
+          assert.deepEqual(yield* turnDeadlines.handle(persistentTurn, now), DUE_CHECK_ACTED);
+          assert.deepEqual(yield* turnDeadlines.handle(otherTurn, now), DUE_CHECK_ACTED);
+          assert.deepEqual(
+            yield* turnStatusOf(persistentTarget.conversationId, persistentTurn),
+            Option.some(TURN_STATUS.SETTLED),
+          );
+          assert.deepEqual(
+            yield* turnStatusOf(otherTarget.conversationId, otherTurn),
+            Option.some(TURN_STATUS.FAILED),
+          );
+        }),
     );
 
     it.effect(

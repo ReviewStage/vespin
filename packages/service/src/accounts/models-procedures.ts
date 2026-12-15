@@ -1,3 +1,4 @@
+import { presentedClient } from "@repo/features/client-identity";
 import {
   accountFastOffer,
   macOffers,
@@ -7,7 +8,7 @@ import {
 import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
-import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
+import { ModelCatalog, offeredForClient, offeredToAccount } from "../providers/model-catalog.js";
 
 export interface ModelsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -23,7 +24,11 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(context.userId));
 
       const cursorModels = yield* (yield* CursorModelCatalog).forAccount(context.userId);
-      const offered = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
+
+      const offered = offeredForClient(
+        withCursorModels(offeredToAccount(read, fastOffer), cursorModels),
+        presentedClient(context.request.headers)?.apiVersion,
+      );
 
       const macs = yield* hostedStoreOrUnavailable(macOffers(context.userId));
 
