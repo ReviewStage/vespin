@@ -137,6 +137,15 @@ function heldMessageThreadRoute(
   return chatMessageThreadRoute(agentId, messageId, root);
 }
 
+export function heldMessageRoute(route: string, state: AppStateSnapshot | undefined): string {
+  if (state === undefined) return route;
+  const placed = agentMessageOfRoute(route);
+
+  if (placed === undefined) return route;
+
+  return heldMessageThreadRoute(state, placed.agentId, placed.messageId) ?? route;
+}
+
 export function useHeldRoute(): (route: string) => string {
   const client = useQueryClient();
   const routeOf = useChatAskRoute();
@@ -147,14 +156,7 @@ export function useHeldRoute(): (route: string) => string {
 
       if (itemId !== undefined) return routeOf(itemId, CHAT_ASK_FOCUS.MESSAGE) ?? route;
 
-      const placed = agentMessageOfRoute(route);
-
-      if (placed === undefined) return route;
-      const state = client.getQueryData(appStateQuery.queryKey);
-
-      if (state === undefined) return route;
-
-      return heldMessageThreadRoute(state, placed.agentId, placed.messageId) ?? route;
+      return heldMessageRoute(route, client.getQueryData(appStateQuery.queryKey));
     },
     [client, routeOf],
   );
