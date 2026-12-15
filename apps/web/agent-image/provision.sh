@@ -150,7 +150,7 @@ if [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ] && [ -n "${VESPIN_GIT_CR
   token="${token//\"/\\\"}"
   token="${token//$'\n'/}"
   token="${token//$'\r'/}"
-  if answer="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl --fail --silent --max-time 10 -X POST --data-raw "$ask" -K - "$VESPIN_GIT_CREDENTIAL_URL")"; then
+  if answer="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --fail --silent --max-time 10 -X POST --data-raw "$ask" -K - "$VESPIN_GIT_CREDENTIAL_URL")"; then
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in
         password=*)

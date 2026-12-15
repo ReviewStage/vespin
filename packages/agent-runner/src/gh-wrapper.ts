@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { RUNNER_ENV } from "./protocol.js";
 
@@ -28,7 +29,7 @@ export const LAZY_GH_WRAPPER_SCRIPT = [
   '  token="${token//\\"/\\\\\\"}"',
   "  token=\"${token//$'\\n'/}\"",
   "  token=\"${token//$'\\r'/}\"",
-  `  if answer="$(printf 'header = "Authorization: Bearer %s"\\n' "$token" | curl --fail --silent --max-time 10 -X POST --data-raw "$ask" -K - "$${RUNNER_ENV.GIT_CREDENTIAL_URL}")"; then`,
+  `  if answer="$(printf 'header = "Authorization: Bearer %s"\\n' "$token" | curl -q --fail --silent --max-time 10 -X POST --data-raw "$ask" -K - "$${RUNNER_ENV.GIT_CREDENTIAL_URL}")"; then`,
   '    while IFS= read -r line || [ -n "$line" ]; do',
   '      case "$line" in',
   "        password=*)",
@@ -99,12 +100,21 @@ export function ensureGhWrapperPath(
 
   const binDir = join(home, ...FALLBACK_DIR_PARTS);
   const wrapperPath = join(binDir, WRAPPER_NAME);
+  const tempPath = join(
+    binDir,
+    `.${WRAPPER_NAME}.${process.pid}.${randomBytes(4).toString("hex")}`,
+  );
 
   try {
     mkdirSync(binDir, { recursive: true });
-    writeFileSync(wrapperPath, LAZY_GH_WRAPPER_SCRIPT, { mode: WRAPPER_MODE });
-    chmodSync(wrapperPath, WRAPPER_MODE);
+    writeFileSync(tempPath, LAZY_GH_WRAPPER_SCRIPT, { mode: WRAPPER_MODE });
+    chmodSync(tempPath, WRAPPER_MODE);
+    renameSync(tempPath, wrapperPath);
   } catch {
+    try {
+      unlinkSync(tempPath);
+    } catch {}
+
     return undefined;
   }
 

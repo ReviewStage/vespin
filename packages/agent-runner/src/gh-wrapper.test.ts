@@ -3,17 +3,16 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
+import { temporaryDirectory } from "@repo/wire/testing";
 import { Predicate } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { ensureGhWrapperPath, LAZY_GH_WRAPPER_SCRIPT } from "./gh-wrapper.js";
@@ -33,15 +32,7 @@ interface RecordedRequest {
   readonly body: string;
 }
 
-const tempDirs: string[] = [];
 const servers: Server[] = [];
-
-function makeTempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  tempDirs.push(dir);
-
-  return dir;
-}
 
 function readRequestBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -157,15 +148,11 @@ afterEach(async () => {
         }),
     ),
   );
-
-  for (const dir of tempDirs.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 describe("lazy gh wrapper", () => {
-  it("fetches GH_TOKEN lazily via stdin curl -K - without leaking the token to argv or disk", async () => {
-    const root = makeTempDir("vespin-gh-wrapper-");
+  it("fetches GH_TOKEN lazily via stdin curl -K - without leaking the token to argv or disk", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-wrapper-");
     const harness = setupHarness(root);
 
     const server = await startCredentialServer(() => ({
@@ -192,14 +179,40 @@ describe("lazy gh wrapper", () => {
     });
 
     const curlArgs = readFileSync(harness.curlArgsFile, "utf8");
+    expect(curlArgs.startsWith("-q\n")).toBe(true);
     expect(curlArgs).toContain("-K\n-");
     expect(curlArgs).not.toContain(BOX_TOKEN);
     expect(curlArgs).not.toContain("Authorization");
     expect(collectFiles(harness.home)).toEqual([]);
   });
 
-  it("includes the origin repository path when invoked inside a GitHub git checkout", async () => {
-    const root = makeTempDir("vespin-gh-repo-");
+  it("ignores ~/.curlrc tracing so secrets are never written to a trace file", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-curlrc-");
+    const harness = setupHarness(root);
+    const traceFile = join(root, "curl-trace.log");
+    writeFileSync(join(harness.home, ".curlrc"), `trace-ascii = "${traceFile}"\n`);
+
+    const server = await startCredentialServer(() => ({
+      status: 200,
+      body: `username=x-access-token\npassword=${MINTED_GH_TOKEN}\n`,
+    }));
+
+    const { stdout } = await execFileAsync(harness.wrapperPath, ["auth", "status"], {
+      cwd: root,
+      env: {
+        HOME: harness.home,
+        PATH: harness.pathEnv,
+        [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
+        [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
+      },
+    });
+
+    expect(stdout).toBe(`GH_TOKEN=${MINTED_GH_TOKEN}\nGITHUB_TOKEN=\nARGS=auth status\n`);
+    expect(existsSync(traceFile)).toBe(false);
+  });
+
+  it("includes the origin repository path when invoked inside a GitHub git checkout", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-repo-");
     const harness = setupHarness(root);
     const repo = join(root, "repo");
     mkdirSync(repo, { recursive: true });
@@ -227,8 +240,8 @@ describe("lazy gh wrapper", () => {
     expect(server.requests[0]?.body).toBe("protocol=https\nhost=github.com\npath=Acme/Relay.git\n");
   });
 
-  it("passes through untouched without calling curl when GH_TOKEN is already set", async () => {
-    const root = makeTempDir("vespin-gh-pass-gh-");
+  it("passes through untouched without calling curl when GH_TOKEN is already set", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-pass-gh-");
     const harness = setupHarness(root);
 
     const server = await startCredentialServer(() => ({
@@ -252,8 +265,8 @@ describe("lazy gh wrapper", () => {
     expect(existsSync(harness.curlArgsFile)).toBe(false);
   });
 
-  it("passes through untouched without calling curl when GITHUB_TOKEN is already set", async () => {
-    const root = makeTempDir("vespin-gh-pass-github-");
+  it("passes through untouched without calling curl when GITHUB_TOKEN is already set", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-pass-github-");
     const harness = setupHarness(root);
 
     const server = await startCredentialServer(() => ({
@@ -277,8 +290,8 @@ describe("lazy gh wrapper", () => {
     expect(existsSync(harness.curlArgsFile)).toBe(false);
   });
 
-  it("passes through untouched when credential env vars are absent", async () => {
-    const root = makeTempDir("vespin-gh-no-env-");
+  it("passes through untouched when credential env vars are absent", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-no-env-");
     const harness = setupHarness(root);
 
     const { stdout } = await execFileAsync(harness.wrapperPath, ["--version"], {
@@ -293,8 +306,8 @@ describe("lazy gh wrapper", () => {
     expect(existsSync(harness.curlArgsFile)).toBe(false);
   });
 
-  it("still executes real gh without setting GH_TOKEN when the credential endpoint fails", async () => {
-    const root = makeTempDir("vespin-gh-fail-");
+  it("still executes real gh without setting GH_TOKEN when the credential endpoint fails", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-fail-");
     const harness = setupHarness(root);
 
     const server = await startCredentialServer(() => ({
@@ -319,8 +332,8 @@ describe("lazy gh wrapper", () => {
 });
 
 describe("ensureGhWrapperPath", () => {
-  it("writes ~/.config/vespin/bin/gh (0755) and prepends it to PATH when the baked wrapper is absent", async () => {
-    const root = makeTempDir("vespin-gh-fallback-");
+  it("writes ~/.config/vespin/bin/gh (0755) and prepends it to PATH when the baked wrapper is absent", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-fallback-");
     const home = join(root, "home");
     const fakeBin = join(root, "fake-bin");
     const missingBaked = join(root, "no-baked-gh");
@@ -368,8 +381,32 @@ describe("ensureGhWrapperPath", () => {
     expect(stdout).toBe(`GH_TOKEN=${MINTED_GH_TOKEN}\n`);
   });
 
-  it("does not write the fallback wrapper when the baked wrapper already supports lazy credentials", () => {
-    const root = makeTempDir("vespin-gh-baked-");
+  it("atomically replaces a pre-existing symlink without modifying its target", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-symlink-");
+    const home = join(root, "home");
+    const binDir = join(home, ".config", "vespin", "bin");
+    const target = join(root, "untouched-target");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(target, "original-content\n");
+    symlinkSync(target, join(binDir, "gh"));
+
+    const updatedPath = ensureGhWrapperPath(
+      {
+        HOME: home,
+        PATH: "/usr/bin:/bin",
+        [RUNNER_ENV.GIT_CREDENTIAL_URL]: "https://app.test/api/agents/git-credential",
+        [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
+      },
+      join(root, "missing"),
+    );
+
+    expect(updatedPath).toBe(`${binDir}:/usr/bin:/bin`);
+    expect(readFileSync(target, "utf8")).toBe("original-content\n");
+    expect(readFileSync(join(binDir, "gh"), "utf8")).toBe(LAZY_GH_WRAPPER_SCRIPT);
+  });
+
+  it("does not write the fallback wrapper when the baked wrapper already supports lazy credentials", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-baked-");
     const home = join(root, "home");
     const baked = join(root, "baked-gh");
     mkdirSync(home, { recursive: true });
@@ -389,8 +426,8 @@ describe("ensureGhWrapperPath", () => {
     expect(existsSync(join(home, ".config", "vespin", "bin", "gh"))).toBe(false);
   });
 
-  it("replaces an older baked wrapper that lacks VESPIN_GIT_CREDENTIAL_URL", () => {
-    const root = makeTempDir("vespin-gh-old-baked-");
+  it("replaces an older baked wrapper that lacks VESPIN_GIT_CREDENTIAL_URL", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-old-baked-");
     const home = join(root, "home");
     const oldBaked = join(root, "old-baked-gh");
     mkdirSync(home, { recursive: true });
@@ -411,8 +448,8 @@ describe("ensureGhWrapperPath", () => {
     expect(existsSync(join(expectedDir, "gh"))).toBe(true);
   });
 
-  it("is a no-op on hosts or when credential env vars are absent", () => {
-    const root = makeTempDir("vespin-gh-noop-");
+  it("is a no-op on hosts or when credential env vars are absent", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-noop-");
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
 
