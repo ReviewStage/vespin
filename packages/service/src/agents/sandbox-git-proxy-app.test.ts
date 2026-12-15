@@ -160,7 +160,10 @@ function fixturePack(commits: readonly FixtureCommit[]): Buffer {
 function receivePackBody(
   commands: readonly (readonly [string, string, string])[],
   pack?: Buffer,
+  shallow: readonly string[] = [],
 ): Buffer {
+  const shallowLines = shallow.map((oid) => pktLine(`shallow ${oid}`)).join("");
+
   const lines = commands.map(([oldOid, newOid, ref], index) =>
     pktLine(
       index === 0
@@ -169,7 +172,10 @@ function receivePackBody(
     ),
   );
 
-  return Buffer.concat([Buffer.from(`${lines.join("")}0000`, "latin1"), pack ?? Buffer.alloc(0)]);
+  return Buffer.concat([
+    Buffer.from(`${shallowLines}${lines.join("")}0000`, "latin1"),
+    pack ?? Buffer.alloc(0),
+  ]);
 }
 
 function pushHeaders(token: string, gzip: boolean): Headers {
@@ -739,6 +745,16 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       reason: "fast-forward",
     },
     {
+      case: "deleting refs/heads/pr-assets from a shallow clone",
+      body: () => {
+        const tip = fixtureCommit([], "pictures");
+
+        return receivePackBody([[tip.oid, ZERO_OID, "refs/heads/pr-assets"]], undefined, [tip.oid]);
+      },
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
       case: "deleting refs/heads/pr-assets from a zero old OID",
       body: () => receivePackBody([[ZERO_OID, ZERO_OID, "refs/heads/pr-assets"]]),
       gzip: false,
@@ -864,6 +880,20 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       case: "the flush-only probe git sends before a large push",
       gzip: false,
       body: () => Buffer.from("0000", "latin1"),
+    },
+    {
+      case: "a push from a shallow clone to another branch",
+      gzip: false,
+      body: () => {
+        const grafted = fixtureCommit([], "grafted");
+        const next = fixtureCommit([grafted.oid], "feature");
+
+        return receivePackBody(
+          [[grafted.oid, next.oid, "refs/heads/feature"]],
+          fixturePack([next]),
+          [grafted.oid],
+        );
+      },
     },
     {
       case: "deleting a branch whose name is not ASCII",

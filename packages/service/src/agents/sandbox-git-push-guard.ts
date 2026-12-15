@@ -15,6 +15,8 @@ const FLUSH_PKT = "0000";
 
 const COMMAND_LINE = /^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) ([^ \t\n\r\f\v]+)$/u;
 
+const SHALLOW_LINE = /^shallow (?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
 const TREE_LINE = /^tree (?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
 const PARENT_LINE = /^parent ([0-9a-f]{40}|[0-9a-f]{64})$/u;
@@ -180,7 +182,13 @@ async function readPktLines(
 }
 
 function parseCommands(lines: readonly string[]): PushCommands | undefined {
-  const [first] = lines;
+  const records = lines.flatMap((line) => {
+    const record = line.replace(/\n$/u, "");
+
+    return SHALLOW_LINE.test(record) ? [] : [record];
+  });
+
+  const [first] = records;
 
   if (first === undefined) return undefined;
   const nul = first.indexOf("\0");
@@ -198,10 +206,9 @@ function parseCommands(lines: readonly string[]): PushCommands | undefined {
   const certified = first.startsWith("push-cert");
   const updates: RefUpdate[] = [];
 
-  for (const line of lines) {
-    const ended = line.indexOf("\0");
-    const text = (ended === -1 ? line : line.slice(0, ended)).replace(/\n$/u, "");
-    const matched = COMMAND_LINE.exec(text);
+  for (const record of records) {
+    const ended = record.indexOf("\0");
+    const matched = COMMAND_LINE.exec(ended === -1 ? record : record.slice(0, ended));
 
     if (matched === null) {
       if (certified) continue;
