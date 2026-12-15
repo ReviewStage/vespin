@@ -18,6 +18,8 @@ import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
 import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { SetupItemCard } from "../inbox/setup-cards.js";
+import { CHAT_ASK_FOCUS } from "../inbox/thread-route.js";
+import { useChatAskRoute } from "../inbox/use-held-route.js";
 import { useInboxThread, useThreadsMedia } from "../inbox/use-inbox.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import {
@@ -53,6 +55,7 @@ function InPlaceThreadAsk({
   const { listed, readerId } = useInboxThread(itemId);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const chatAskRoute = useChatAskRoute();
 
   if (listed === undefined || chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
     return fallback;
@@ -72,7 +75,12 @@ function InPlaceThreadAsk({
       readerId={readerId}
       doors={askDoors}
       onOpenThread={() =>
-        router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId })))
+        router.push(
+          onOwnTab(
+            chatAskRoute(itemId, CHAT_ASK_FOCUS.MESSAGE, listed.item) ??
+              iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId }),
+          ),
+        )
       }
     />
   );

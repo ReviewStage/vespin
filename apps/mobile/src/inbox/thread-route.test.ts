@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { inboxThreadHref } from "./thread-route.js";
+import {
+  CHAT_ASK_FOCUS,
+  chatAskPlaceOf,
+  chatAskRoute,
+  inboxItemOfRoute,
+  inboxThreadHref,
+} from "./thread-route.js";
 
 const chat = { agentId: "manager-1", message: "ask-1", root: "root-1", placed: true };
 
@@ -29,5 +35,61 @@ describe("inboxThreadHref", () => {
 
   it("opens the inbox thread page while a Manager chat ask is still being placed", () => {
     expect(inboxThreadHref("item-1", { ...chat, placed: false }).pathname).toBe("/inbox/item-1");
+  });
+});
+
+describe("chatAskRoute", () => {
+  it("routes a placed Manager chat ask straight to its thread, focused and naming the item", () => {
+    expect(chatAskRoute("item-1", chat, CHAT_ASK_FOCUS.ASK)).toBe(
+      "/agents/manager-1/thread/root-1?ask=ask-1&opened=item-1",
+    );
+  });
+
+  it("roots the thread at the ask itself when no thread holds it", () => {
+    expect(chatAskRoute("item-1", { ...chat, root: undefined }, CHAT_ASK_FOCUS.MESSAGE)).toBe(
+      "/agents/manager-1/thread/ask-1?message=ask-1&opened=item-1",
+    );
+  });
+
+  it("leaves an ask still being placed, or no ask, to the inbox thread page", () => {
+    expect(chatAskRoute("item-1", { ...chat, placed: false }, CHAT_ASK_FOCUS.ASK)).toBeUndefined();
+    expect(chatAskRoute("item-1", undefined, CHAT_ASK_FOCUS.ASK)).toBeUndefined();
+  });
+});
+
+describe("chatAskPlaceOf", () => {
+  const unsought = { root: undefined, settled: false };
+
+  it("places an ask whose thread is held", () => {
+    expect(chatAskPlaceOf("manager-1", "ask-1", "root-1", unsought)).toEqual(chat);
+  });
+
+  it("waits on an ask whose thread is neither held nor read yet", () => {
+    expect(chatAskPlaceOf("manager-1", "ask-1", undefined, unsought).placed).toBe(false);
+  });
+
+  it("places an ask once its thread was read, rooted where the read says", () => {
+    expect(
+      chatAskPlaceOf("manager-1", "ask-1", undefined, { root: "root-2", settled: true }),
+    ).toEqual({ ...chat, root: "root-2" });
+  });
+
+  it("places an ask at itself once its read settled without a root", () => {
+    expect(
+      chatAskPlaceOf("manager-1", "ask-1", undefined, { root: undefined, settled: true }),
+    ).toEqual({ ...chat, root: undefined });
+  });
+});
+
+describe("inboxItemOfRoute", () => {
+  it("names the item an inbox thread route opens", () => {
+    expect(inboxItemOfRoute("/inbox/item%2F1")).toBe("item/1");
+    expect(inboxItemOfRoute("/inbox/item-1?message=m-1")).toBe("item-1");
+  });
+
+  it("names no item for the Inbox, Catch Up, or another tab's route", () => {
+    expect(inboxItemOfRoute("/inbox")).toBeUndefined();
+    expect(inboxItemOfRoute("/inbox/catch-up?item=item-1")).toBeUndefined();
+    expect(inboxItemOfRoute("/agents/manager-1")).toBeUndefined();
   });
 });

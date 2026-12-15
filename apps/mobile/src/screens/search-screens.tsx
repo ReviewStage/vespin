@@ -99,6 +99,7 @@ import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
+import { useHeldRoute } from "../inbox/use-held-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
@@ -293,10 +294,12 @@ function useOpenPicked(
 ): (id: string) => void {
   const router = useRouter();
   const onTab = useOnTab();
+  const heldRoute = useHeldRoute();
 
   return (id) => {
     lowerKeyboard();
-    const route = routes.get(id);
+    const listed = routes.get(id);
+    const route = listed === undefined ? undefined : heldRoute(listed);
 
     if (route === undefined) return;
 

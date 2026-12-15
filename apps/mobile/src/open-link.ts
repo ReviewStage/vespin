@@ -3,6 +3,7 @@ import { openURL } from "expo-linking";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
 import { handHostConnect } from "./host-connect-link.js";
+import { useHeldRoute } from "./inbox/use-held-route.js";
 import { useOnTab } from "./tab-route.js";
 
 export const LINK_OPENS = {
@@ -24,6 +25,7 @@ export function useOpenLink(
 ): (address: string) => void {
   const router = useRouter();
   const onTab = useOnTab();
+  const heldRoute = useHeldRoute();
 
   return useCallback(
     (address: string) => {
@@ -35,12 +37,13 @@ export function useOpenLink(
         return;
       }
 
-      const route = iosAppRouteOfAddress(address, workspaceId);
+      const linked = iosAppRouteOfAddress(address, workspaceId);
+      const route = linked === undefined ? undefined : heldRoute(linked);
 
       if (route === undefined) openInSafari(address);
       else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route), ON_TAB_ANCHORED);
       else router.push(onTab(route), ON_TAB_ANCHORED);
     },
-    [router, onTab, workspaceId, opens],
+    [router, onTab, workspaceId, opens, heldRoute],
   );
 }

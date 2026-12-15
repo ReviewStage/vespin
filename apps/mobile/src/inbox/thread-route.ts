@@ -1,6 +1,15 @@
+import { iosChatThreadRoute } from "@repo/features/ios-app-links";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { heldThreadRootOf, threadRootOf } from "@repo/features/manager-chat-thread-read";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+
 export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
+
+const INBOX_ROUTE = "/inbox/";
+
+const CATCH_UP_STEP = "catch-up";
 
 export const OPENED_ITEM = { PARAM: "opened" } as const;
 
@@ -15,16 +24,61 @@ export type ChatAskPlace = {
   readonly placed: boolean;
 };
 
+export type ChatThreadSought = {
+  readonly root: string | undefined;
+  readonly settled: boolean;
+};
+
 export type ThreadHref = {
   readonly pathname: string;
   readonly params: Readonly<Record<string, string>>;
 };
+
+export function listedChatRoot(
+  threads: readonly ManagerThreadView[] | undefined,
+  chat: readonly ManagerChatLiveMessage[] | undefined,
+  agentId: string,
+  message: string,
+): string | undefined {
+  return (
+    threadRootOf(threads, agentId, message) ??
+    (threads?.some((each) => each.agentId === agentId && each.rootId === message)
+      ? message
+      : undefined) ??
+    heldThreadRootOf(chat, message)
+  );
+}
+
+export function chatAskPlaceOf(
+  agentId: string,
+  message: string,
+  listed: string | undefined,
+  sought: ChatThreadSought,
+): ChatAskPlace {
+  return {
+    agentId,
+    message,
+    root: listed ?? sought.root,
+    placed: listed !== undefined || sought.root !== undefined || sought.settled,
+  };
+}
 
 export function managerThreadHref(chat: ChatAskPlace, focus: ChatAskFocus): ThreadHref {
   return {
     pathname: MANAGER_THREAD_ROUTE,
     params: { id: chat.agentId, root: chat.root ?? chat.message, [focus]: chat.message },
   };
+}
+
+export function chatAskRoute(
+  itemId: string,
+  chat: ChatAskPlace | undefined,
+  focus: ChatAskFocus,
+): string | undefined {
+  if (chat?.placed !== true) return undefined;
+  const query = new URLSearchParams({ [focus]: chat.message, [OPENED_ITEM.PARAM]: itemId });
+
+  return `${iosChatThreadRoute(chat.agentId, chat.root ?? chat.message)}?${query}`;
 }
 
 export function inboxThreadHref(itemId: string, chat: ChatAskPlace | undefined): ThreadHref {
@@ -38,4 +92,13 @@ export function inboxThreadHref(itemId: string, chat: ChatAskPlace | undefined):
     pathname: `/inbox/${encodeURIComponent(itemId)}`,
     params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE },
   };
+}
+
+export function inboxItemOfRoute(route: string): string | undefined {
+  if (!route.startsWith(INBOX_ROUTE)) return undefined;
+  const step = route.slice(INBOX_ROUTE.length).split(/[?#]/u)[0] ?? "";
+
+  if (step === "" || step === CATCH_UP_STEP || step.includes("/")) return undefined;
+
+  return decodeURIComponent(step);
 }

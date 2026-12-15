@@ -24,6 +24,7 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "./host/host-provider.js";
+import { useHeldRoute } from "./inbox/use-held-route.js";
 import { pressFromNotification, refusedWords } from "./inbox/use-thread-answer.js";
 import { foregroundNotificationBehavior } from "./notification-behavior.js";
 import { ON_TAB_ANCHORED } from "./open-link.js";
@@ -81,6 +82,7 @@ setNotificationHandler({
 export function useInboxNotifications(signedIn: boolean): void {
   const router = useRouter();
   const onTab = useOnTab();
+  const heldRoute = useHeldRoute();
   const acts = useHostActs();
   const write = useWrite();
   const response = useLastNotificationResponse();
@@ -180,8 +182,8 @@ export function useInboxNotifications(signedIn: boolean): void {
 
     if (opened.press !== undefined) handlePress(opened.press);
 
-    if (opened.route !== undefined) router.push(onTab(opened.route), ON_TAB_ANCHORED);
-  }, [signedIn, response, router, onTab, acts, write]);
+    if (opened.route !== undefined) router.push(onTab(heldRoute(opened.route)), ON_TAB_ANCHORED);
+  }, [signedIn, response, router, onTab, heldRoute, acts, write]);
 }
 
 export function clearAccountNotifications(): Promise<void> {

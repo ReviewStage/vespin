@@ -31,6 +31,8 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
+import { CHAT_ASK_FOCUS } from "../inbox/thread-route.js";
+import { useChatAskRoute, useHeldRoute } from "../inbox/use-held-route.js";
 import { discardInboxDraft, useLocalInboxDrafts } from "../inbox/use-thread-answer.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRowsOf } from "../tasks/task-windows.js";
@@ -224,6 +226,8 @@ export function useDraftsSentActions(
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const inboxOn = useInboxShown();
+  const chatAskRoute = useChatAskRoute();
+  const heldRoute = useHeldRoute();
 
   const openAgent = useCallback(
     (agentId: string) => {
@@ -241,7 +245,12 @@ export function useDraftsSentActions(
         const chatMessage = item === undefined ? undefined : chatAskMessage(item);
 
         if (chatMessage !== undefined) {
-          router.push(onOwnTab(iosChatThreadRoute(place.agentId, chatMessage)));
+          router.push(
+            onOwnTab(
+              chatAskRoute(place.itemId, CHAT_ASK_FOCUS.MESSAGE, item) ??
+                iosChatThreadRoute(place.agentId, chatMessage),
+            ),
+          );
 
           return;
         }
@@ -261,7 +270,7 @@ export function useDraftsSentActions(
 
       router.push(onOwnTab(iosAgentRoute(place.agentId)));
     },
-    [inboxItems, onOwnTab, router],
+    [inboxItems, onOwnTab, router, chatAskRoute],
   );
 
   const deleteDraft = useCallback(
@@ -298,9 +307,9 @@ export function useDraftsSentActions(
 
       const route = iosAppRouteOf(sentDestination(sent, inboxOn, false));
 
-      if (route !== undefined) router.push(onOwnTab(route));
+      if (route !== undefined) router.push(onOwnTab(heldRoute(route)));
     },
-    [inboxOn, onOwnTab, router],
+    [inboxOn, onOwnTab, router, heldRoute],
   );
 
   const copyText = useCallback((text: string) => {

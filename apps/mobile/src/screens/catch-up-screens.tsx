@@ -82,6 +82,7 @@ import {
 } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type ChatAskPlace, inboxThreadHref } from "../inbox/thread-route.js";
+import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
@@ -663,6 +664,7 @@ export function CatchUpScreen() {
   const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
   const redirected = useRef(false);
+  const heldRoute = useHeldRoute();
   const barRoom = useBarRoom();
   const typing = keyboardUp || focusedId !== undefined;
   const frontRef = useRef<string | undefined>(undefined);
@@ -690,8 +692,10 @@ export function CatchUpScreen() {
   useEffect(() => {
     if (!missingStart || startId === undefined || redirected.current) return;
     redirected.current = true;
-    router.replace(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId })));
-  }, [missingStart, startId, router, onOwnTab]);
+    router.replace(
+      onOwnTab(heldRoute(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId }))),
+    );
+  }, [missingStart, startId, router, onOwnTab, heldRoute]);
 
   const doors = useMemo(
     (): DeckDoors => ({

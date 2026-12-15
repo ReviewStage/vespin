@@ -238,6 +238,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useHeldRoute } from "../inbox/use-held-route.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
@@ -814,6 +815,7 @@ const AgentConversation = memo(function AgentConversation({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const onTab = useOnTab();
+  const heldRoute = useHeldRoute();
   const navigation = useNavigation();
   const colors = useColors();
   const barRoom = useBarRoom();
@@ -1452,7 +1454,9 @@ const AgentConversation = memo(function AgentConversation({
   };
 
   const openThread = (threadId: string) =>
-    router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: threadId })));
+    router.push(
+      onOwnTab(heldRoute(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: threadId }))),
+    );
 
   const openChatThread = useOpenChatThread(id);
   const draftedThreads = useDraftedThreads(id);
