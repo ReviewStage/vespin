@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { session, user } from "@repo/database/schemas/auth";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { repositoryPinsWrittenSchema } from "@repo/features/task-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -12,7 +13,7 @@ import { makeSignature } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { type Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { repositoryPinsProcedures } from "../github/repository-pins-procedures.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { UserIdResolver } from "../http/http-effect.js";
@@ -20,7 +21,7 @@ import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { auth } from "./auth.js";
-import { SESSION_COOKIE_CACHE } from "./auth-policy.js";
+import { SESSION_COOKIE_CACHE, tokenClientClaim } from "./auth-policy.js";
 import {
   hostedUserId,
   relayUserId,
@@ -29,6 +30,7 @@ import {
   resolveHostedUserId,
 } from "./bearer.js";
 import { BEARER_CALLER_TTL, bearerCallersLayer, type UserInfoEndpoint } from "./bearer-callers.js";
+import { CallerConnection } from "./caller-connection.js";
 
 const ORIGIN = "https://app.test";
 
@@ -346,4 +348,45 @@ it.effect(
       vi.advanceTimersByTime(SESSION_COOKIE_CACHE.cookieCache.maxAge * 1000 + 1);
       assert.deepEqual(yield* resolveUserId(withCache), Option.none());
     }),
+);
+
+it.effect(
+  "a bearer holds its token's outside client as the caller's connection, cached or not, and an app's own client holds none",
+  () =>
+    Effect.gen(function* () {
+      const clients = new Map<string, string>([
+        [ADA_BEARER, FIRST_PARTY_OAUTH_CLIENT_ID.CLI],
+        [GRACE_BEARER, FIRST_PARTY_OAUTH_CLIENT_ID.DESKTOP],
+      ]);
+
+      vi.spyOn(auth.api, "oauth2UserInfo").mockImplementation(
+        // SAFETY: `hostedUserInfo` reads `sub` and the client claim alone, which the fake answers as the endpoint does.
+        (async (context: { headers: Headers }) => {
+          const authorization = context.headers.get("authorization") ?? "";
+
+          return {
+            sub: `user-of-${authorization}`,
+            ...tokenClientClaim({ jwt: { client_id: clients.get(authorization) } }),
+          };
+        }) as typeof auth.api.oauth2UserInfo,
+      );
+
+      const heldFor = (authorization: string) =>
+        Effect.gen(function* () {
+          const held: CallerConnection["Service"] = { connection: Option.none() };
+          yield* bearerUserId(authorization).pipe(Effect.provideService(CallerConnection, held));
+
+          return held.connection;
+        });
+
+      expect([
+        yield* heldFor(ADA_BEARER),
+        yield* heldFor(ADA_BEARER),
+        yield* heldFor(GRACE_BEARER),
+      ]).toEqual([
+        Option.some({ userId: `user-of-${ADA_BEARER}`, clientId: FIRST_PARTY_OAUTH_CLIENT_ID.CLI }),
+        Option.some({ userId: `user-of-${ADA_BEARER}`, clientId: FIRST_PARTY_OAUTH_CLIENT_ID.CLI }),
+        Option.none(),
+      ]);
+    }).pipe(Effect.provide(bearerCallersLayer)),
 );

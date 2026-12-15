@@ -307,7 +307,11 @@ type TurnEnqueueResult = Result.Result<
 >;
 
 export type LineSender =
-  | { readonly kind: typeof MESSAGE_SENDER.MEMBER; readonly userId: string }
+  | {
+      readonly kind: typeof MESSAGE_SENDER.MEMBER;
+      readonly userId: string;
+      readonly viaClientId?: string | undefined;
+    }
   | { readonly kind: typeof MESSAGE_SENDER.APP }
   | {
       readonly kind: typeof MESSAGE_SENDER.AUTOMATION;
@@ -607,6 +611,7 @@ const MessageInsertSchema = Schema.Struct({
   senderModel: Schema.NullOr(Schema.String),
   senderAgentId: Schema.NullOr(Schema.String),
   senderAutomationId: Schema.NullOr(Schema.String),
+  viaClientId: Schema.NullOr(Schema.String),
   awaitsTurnId: Schema.NullOr(Schema.String),
 });
 
@@ -737,6 +742,7 @@ const insertMessageRow = SqlSchema.findOneOption({
           senderModel: row.senderModel,
           senderAgentId: row.senderAgentId,
           senderAutomationId: row.senderAutomationId,
+          viaClientId: row.viaClientId,
           awaitsTurnId: row.awaitsTurnId,
         })
         .returning({ id: messages.id, txid: CURRENT_TXID }),
@@ -1161,6 +1167,8 @@ const insertMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
     senderAgentId: row.sender?.kind === MESSAGE_SENDER.AGENT ? row.sender.agentId : null,
     senderAutomationId:
       row.sender?.kind === MESSAGE_SENDER.AUTOMATION ? nullable(row.sender.automationId) : null,
+    viaClientId:
+      row.sender?.kind === MESSAGE_SENDER.MEMBER ? nullable(row.sender.viaClientId) : null,
     awaitsTurnId: nullable(row.awaitsTurnId),
   });
 
@@ -2043,6 +2051,10 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: chat.authorUserId,
     authorName: chat.authorName,
+    viaClientId:
+      line.sender.kind === MESSAGE_SENDER.MEMBER && line.sender.userId === chat.authorUserId
+        ? (line.sender.viaClientId ?? null)
+        : null,
     text: chat.text ?? line.text,
     attachments,
     inReplyTo: chat.inReplyTo,

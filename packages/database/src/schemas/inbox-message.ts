@@ -52,6 +52,7 @@ export const inboxMessage = pgTable(
     itemId: uuid("item_id").references(() => inboxItem.id, { onDelete: "cascade" }),
     author: text("author").$type<InboxMessageAuthor>().notNull(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    viaClientId: text("via_client_id"),
     text: text("text").notNull(),
     itemText: text("item_text"),
     ask: jsonb("ask").$type<InboxReadAsk>(),

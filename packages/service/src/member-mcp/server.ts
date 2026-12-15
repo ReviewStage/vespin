@@ -7,13 +7,14 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import type { WorkspaceExperiment } from "@repo/settings";
-import { Cause, Context, Effect, Exit, type Layer, Schema } from "effect";
+import { Cause, Context, Effect, Exit, type Layer, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
 import type { AgentBrowser } from "../agents/browser/agent-browser.js";
 import { FIND_FIRST_WORDS } from "../agents/coder-host/manager-match.js";
 import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
+import { CallerConnection } from "../auth/caller-connection.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { PageLinks } from "../pages/page-links.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
@@ -93,6 +94,9 @@ async function throughDoor(
     Effect.provide(agentSandbox),
     Effect.provideService(WorkspacePlugin, workspaces),
     Effect.provideService(AdmittedMember, member),
+    Effect.provideService(CallerConnection, {
+      connection: Option.some({ userId: member.userId, clientId: member.clientId }),
+    }),
   );
 
   const exit = await Effect.runPromiseExitWith(services)(answered);

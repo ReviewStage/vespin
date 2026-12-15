@@ -15,10 +15,12 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import type { Agent } from "@repo/database/models/agent-store";
 import { deleteQueuedSendQuotes } from "@repo/database/models/message-quotes";
+import type { LineSender } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { bootHolds } from "@repo/features/agent-boot";
 import { type AgentQueueChange, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import { DateTime, Effect, Option } from "effect";
+import { memberSenderOf } from "../../auth/caller-connection.js";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
@@ -39,18 +41,22 @@ const HANDS_ON: ReadonlySet<string> = new Set([
 
 const INTRO_UNLISTED: ReadonlySet<string> = new Set([MANAGER_INTRO_KEY]);
 
-function spokenLine(
-  userId: string,
+function queuedLine(
+  sender: LineSender,
   body: Parameters<typeof spokenLineMetadata>[0] & {
     readonly lines?: readonly string[] | undefined;
   },
 ) {
   const metadata = spokenLineMetadata(body);
 
-  if (metadata === undefined) return undefined;
+  if (metadata === undefined) {
+    return sender.kind === MESSAGE_SENDER.MEMBER && sender.viaClientId !== undefined
+      ? { sender }
+      : undefined;
+  }
 
   return {
-    sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+    sender,
     metadata,
     ...(body.lines === undefined ? undefined : { adopts: body.lines }),
   };
@@ -80,7 +86,7 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
           id: body.id,
           text: body.text,
           attachments,
-          line: spokenLine(userId, body),
+          line: queuedLine(yield* memberSenderOf(userId), body),
         }),
       );
 

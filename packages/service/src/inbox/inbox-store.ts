@@ -173,6 +173,7 @@ import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import { causeOfThread, linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
+import { viaClientOf } from "../auth/caller-connection.js";
 import {
   clearThreadReminders,
   finishSettledAsksLater,
@@ -691,6 +692,7 @@ const MessageWriteSchema = Schema.Struct({
   addresseeId: Schema.NullOr(Schema.String),
   clientKey: Schema.NullOr(Schema.String),
   slackAuthor: Schema.optionalKey(inboxSlackAuthorSchema),
+  viaClientId: Schema.optionalKey(Schema.String),
   now: Schema.Date,
 });
 
@@ -729,10 +731,19 @@ const rereadLastWriter = SqlSchema.void({
     ),
 });
 
+const viaOfMember = (message: typeof MessageWriteSchema.Type) =>
+  message.author !== INBOX_MESSAGE_AUTHOR.MEMBER ||
+  message.userId === null ||
+  message.slackAuthor !== undefined
+    ? Effect.succeed(message)
+    : Effect.map(viaClientOf(message.userId), (viaClientId) =>
+        viaClientId === undefined ? message : { ...message, viaClientId },
+      );
+
 function insertMessage(
   message: typeof MessageWriteSchema.Type,
 ): InboxStoreEffect<Option.Option<{ readonly id: string }>> {
-  return Effect.tap(insertMessageRow(message), (written) =>
+  return Effect.tap(Effect.flatMap(viaOfMember(message), insertMessageRow), (written) =>
     Option.isNone(written)
       ? Effect.void
       : keepLastWriter({

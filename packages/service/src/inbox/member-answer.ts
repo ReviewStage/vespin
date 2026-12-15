@@ -31,6 +31,7 @@ import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
+import { memberSenderOf } from "../auth/caller-connection.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
@@ -151,7 +152,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...(heardFrom === undefined ? undefined : { text: `${heardFrom.lead}\n\n${heard.text}` }),
       attachments,
       clientKey,
-      sender: message.sender ?? heardFrom?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId },
+      sender: message.sender ?? heardFrom?.sender ?? (yield* memberSenderOf(userId)),
       pressedBy: message.pressedBy,
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
     });

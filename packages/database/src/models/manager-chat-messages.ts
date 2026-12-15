@@ -96,6 +96,7 @@ export interface ManagerChatWrite {
   readonly authorKind: ManagerChatMessage["authorKind"];
   readonly authorUserId: string | null;
   readonly authorName: string;
+  readonly viaClientId?: string | null;
   readonly text: string;
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo: string | null;
@@ -294,6 +295,7 @@ const insertMessage = SqlSchema.findAll({
     authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
     authorUserId: Schema.NullOr(Schema.String),
     authorName: Schema.String,
+    viaClientId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     text: Schema.String,
     attachments: Schema.Array(managerChatAttachmentSchema),
     threadRoot: Schema.NullOr(Schema.String),
@@ -312,6 +314,7 @@ const insertMessage = SqlSchema.findAll({
     authorKind,
     authorUserId,
     authorName,
+    viaClientId = null,
     attachments,
     inboxMessageId,
     ...row
@@ -334,6 +337,7 @@ const insertMessage = SqlSchema.findAll({
               clientKey,
               author: CHAT_AUTHOR_STORED[authorKind],
               userId: authorUserId,
+              viaClientId,
               text: wellFormedText(text),
               createdAt: now,
             })

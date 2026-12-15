@@ -43,17 +43,18 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { NOTE_KIND } from "@repo/features/description-notes";
-import { INBOX_IMAGE_TYPE, INBOX_REPLY } from "@repo/features/inbox-wire";
+import { INBOX_IMAGE_TYPE, INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LATER_FILTER } from "@repo/features/later-model";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
-import { TASK_STATUS } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
@@ -262,6 +263,91 @@ it.effect(
         [yield* listsShare(undefined), yield* listsShare(PAGE_SANDBOX)],
         [false, true],
       );
+    }),
+);
+
+it.effect(
+  "a member's thread reply, ask answer, and description edit through an outside app record that app's client, and the same writes from the desktop app record none",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* standing;
+      const member = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const workspace = yield* openWorkspace(member.userId);
+        const task = yield* createTask(member.userId, { organizationId: workspace, name: "Seats" });
+        const agent = yield* openTaskAgent(member.userId, workspace, task.id);
+
+        return {
+          taskId: task.id,
+          asked: yield* openInboxItem(member.userId, workspace, task.id, agent, true),
+          replied: yield* openInboxItem(member.userId, workspace, task.id, agent, false),
+        };
+      }).pipe(Effect.provide(services));
+
+      const askId = yield* readInboxItem(member.userId, rows.asked).pipe(
+        Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
+        Effect.provide(services),
+      );
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const answers = yield* Effect.forEach(
+        [
+          [MEMBER_MCP_TOOL.REPLY_TO_THREAD, { threadId: rows.replied, text: "Ship it." }],
+          [
+            MEMBER_MCP_TOOL.ANSWER_ASK,
+            {
+              threadId: rows.asked,
+              askId,
+              answer: { reply: INBOX_REPLY.CHOSE, choices: ["Approve"] },
+            },
+          ],
+          [MEMBER_MCP_TOOL.EDIT_DESCRIPTION, { taskId: rows.taskId, notes: [DESCRIPTION_NOTE] }],
+        ] as const,
+        ([name, args]) =>
+          Effect.promise(async () =>
+            decodeAnswer(await client.callTool({ name, arguments: args })),
+          ),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      yield* recordMemberDescriptionNotes(
+        { userId: member.userId, taskId: rows.taskId },
+        { notes: [{ ...DESCRIPTION_NOTE, text: "From the desktop." }] },
+      ).pipe(Effect.provide(services));
+
+      const stored = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const messages = yield* sql<{ readonly via: string | null }>`
+          select via_client_id as via from inbox_message
+          where author = ${INBOX_MESSAGE_AUTHOR.MEMBER} order by created_at, id`;
+
+        const revisions = yield* sql<{ readonly via: string | null }>`
+          select via_client_id as via from description_revision
+          where task_id = ${rows.taskId} and actor = ${DESCRIPTION_ACTOR.DEVELOPER} order by seq`;
+
+        return {
+          messages: messages.map(({ via }) => via),
+          revisions: revisions.map(({ via }) => via),
+        };
+      }).pipe(Effect.provide(services));
+
+      expect(answers.filter((answer) => answer.isError === true)).toEqual([]);
+      expect(stored).toEqual({
+        messages: [MCP_CLIENT.id, MCP_CLIENT.id],
+        revisions: [MCP_CLIENT.id, null],
+      });
     }),
 );
 
