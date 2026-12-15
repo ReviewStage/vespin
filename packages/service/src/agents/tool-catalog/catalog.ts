@@ -8,7 +8,7 @@ import { pictureTypeSchema } from "@repo/features/picture-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Effect, Exit, Option, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
 import type { HostedEnvironment } from "../../environment.js";
@@ -151,6 +151,7 @@ import {
   storedComputerOutput,
 } from "../computer-tool.js";
 import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
+import { linkCheckedInput } from "../link-check.js";
 import { machineCommandNotRun, RUN_ON_MAC_TOOL, runOnMacTool } from "../machine-command.js";
 import { LIST_MACHINES_TOOL, runAgentListMachines } from "../machines-tool.js";
 import {
@@ -253,6 +254,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
   readonly refused?: (words: string) => WorkspaceMcpToolResult;
+  readonly linkedKeys?: ReadonlySet<string>;
   readonly variant?: (experiments: ExperimentsOn, open: ReadonlySet<ToolGate>) => ToolSpec<string>;
 }
 
@@ -271,6 +273,7 @@ type Served = Pick<
   | "content"
   | "watched"
   | "refused"
+  | "linkedKeys"
   | "variant"
 >;
 
@@ -495,6 +498,10 @@ const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
+const SENT_TEXT: ReadonlySet<string> = new Set(["text"]);
+
+const POSTED_BODY: ReadonlySet<string> = new Set(["body"]);
+
 const CATALOG = [
   served(
     INBOX_TOOLS.POST,
@@ -502,6 +509,7 @@ const CATALOG = [
       runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
     {
       ...OWN_THREADS_LOADED,
+      linkedKeys: POSTED_BODY,
       closedFor: {
         gate: TOOL_GATE.MANAGER,
         refusal: `Not run: Managers reach people in their chat with ${SEND_TO_USER_TOOL.name} instead of ${INBOX_TOOL.POST}.`,
@@ -538,7 +546,7 @@ const CATALOG = [
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
-    CODER_LOADED,
+    { ...CODER_LOADED, linkedKeys: SENT_TEXT },
   ),
   served(
     LOOK_AT_PICTURE_TOOL,
@@ -569,7 +577,7 @@ const CATALOG = [
   agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
-  agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, LOADED),
+  agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, { ...LOADED, linkedKeys: SENT_TEXT }),
   agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
   agentTool(UPDATE_AGENT_TOOL, runUpdateAgent),
   agentTool(ARCHIVE_AGENT_TOOL, runArchiveAgent),
@@ -639,6 +647,7 @@ const CATALOG = [
   agentTool(LIST_SLACK_CHANNELS_TOOL, runListSlackChannels, SLACK_BOT),
   agentTool(SEND_SLACK_MESSAGE_TOOL, runSendSlackMessage, {
     gates: [TOOL_GATE.SLACK, TOOL_GATE.UNMANAGED],
+    linkedKeys: SENT_TEXT,
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
@@ -647,6 +656,7 @@ const CATALOG = [
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
+    linkedKeys: SENT_TEXT,
     gates: [TOOL_GATE.MANAGER],
     variant: sendToUserToolOf,
   }),
@@ -654,7 +664,7 @@ const CATALOG = [
   agentTool(READ_CHAT_THREAD_TOOL, runReadChatThread, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(SEARCH_CHAT_TOOL, runSearchChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
-  agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER], linkedKeys: SENT_TEXT }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
@@ -767,8 +777,24 @@ export function callTool(
       return Effect.succeed(answerOf(tool, refusalResult(tool, refusal)));
     }
 
-    return Effect.map(tool.run(admitted, input, { ...context, standing }), (result) =>
-      answerOf(tool, result),
-    );
+    return Effect.gen(function* () {
+      const checked = yield* linkChecked(tool, standing, input);
+
+      if (Result.isFailure(checked)) {
+        return answerOf(tool, refusalResult(tool, `Not done: ${checked.failure}`));
+      }
+
+      return answerOf(tool, yield* tool.run(admitted, checked.success, { ...context, standing }));
+    });
   });
+}
+
+function linkChecked(tool: CatalogTool, standing: AgentStanding, input: UnparsedWireValue) {
+  if (tool.linkedKeys === undefined || Option.isNone(standing.agent)) {
+    return Effect.succeed(Result.succeed(input));
+  }
+
+  const { userId, organizationId } = standing.agent.value;
+
+  return linkCheckedInput({ userId, workspaceId: organizationId }, tool.linkedKeys, input);
 }

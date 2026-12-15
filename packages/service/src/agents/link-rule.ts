@@ -22,3 +22,10 @@ export function placeholderLinksWords(targets: readonly string[]): string {
     "Write each from the id the tool answered, once it has answered."
   );
 }
+
+export function missedLinksWords(missed: readonly (readonly [string, string])[]): string {
+  return (
+    `these links lead nowhere: ${missed.map(([target, why]) => `\`${target}\` (${why})`).join("; ")}. ` +
+    "Write each from the id the tool that found it answered, or leave it out."
+  );
+}
