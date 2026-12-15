@@ -137,7 +137,7 @@ const allWanted =
   (wanted: Readonly<Record<string, WantedVm["state"]>>) =>
   (vms: readonly HeldVm[]): readonly WantedVm[] =>
     vms.flatMap((vm) => {
-      const state = wanted[vm.name];
+      const state = Object.hasOwn(wanted, vm.name) ? wanted[vm.name] : undefined;
 
       return state === undefined ? [] : [{ name: vm.name, state }];
     });
@@ -374,6 +374,25 @@ describe("hostVmsReported", () => {
 
       expect(host.reported.map((batch) => batch.length)).toEqual([1_000, 1]);
       expect(host.changes()).toEqual([{ method: "DELETE", url: `${SMOLVM_MACHINES}/agent-1000` }]);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("keeps a VM named like an object's own property among the unknown", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, MachineState>([
+        ["constructor", SMOLVM_MACHINE_STATE.STOPPED],
+        ["agent-orphan", SMOLVM_MACHINE_STATE.STOPPED],
+      ]);
+
+      const host = yield* hostWith(machines);
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* host.report({ answer: allWanted({}) });
+      yield* host.report({ answer: allWanted({}) });
+
+      expect(yield* host.unknownKept).toEqual({
+        constructor: Duration.toMillis(Duration.hours(1)),
+        "agent-orphan": Duration.toMillis(Duration.hours(1)),
+      });
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });

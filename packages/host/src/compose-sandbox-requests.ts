@@ -1344,6 +1344,7 @@ export function composeSandboxRequests(
     };
 
     const active = new Map<string, number>();
+    const reserved = new Set<string>();
 
     const activeMoved = (name: string, by: number) => {
       const now = (active.get(name) ?? 0) + by;
@@ -1414,11 +1415,11 @@ export function composeSandboxRequests(
           activeMoved(request.sandboxName, 1);
           touch(request.sandboxName);
 
-          if (!LANED_KINDS.has(request.kind)) {
+          const lane = lanes.get(request.sandboxName);
+
+          if (!LANED_KINDS.has(request.kind) && !reserved.has(request.sandboxName)) {
             return Effect.asVoid(FiberSet.run(answering, answered(request)));
           }
-
-          const lane = lanes.get(request.sandboxName);
 
           if (lane !== undefined) return Effect.sync(() => lane.push(request));
           lanes.set(request.sandboxName, [request]);
@@ -1440,8 +1441,15 @@ export function composeSandboxRequests(
           Effect.suspend(() => {
             if (!untouchedSince(name, mark)) return Effect.succeed(false);
             lanes.set(name, []);
+            reserved.add(name);
 
-            return Effect.ensuring(work, lanesResumed(name));
+            return Effect.ensuring(
+              work,
+              Effect.andThen(
+                Effect.sync(() => reserved.delete(name)),
+                lanesResumed(name),
+              ),
+            );
           }),
         settled: (mark) => {
           for (const [name, at] of touched) {

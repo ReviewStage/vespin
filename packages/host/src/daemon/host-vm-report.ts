@@ -34,7 +34,10 @@ type UnknownSeen = Readonly<Record<string, number>>;
 
 const decodeUnknownVms = Schema.decodeUnknownEffect(Schema.fromJsonString(UnknownVmsSchema));
 
-const encodeUnknownVms = Schema.encodeSync(Schema.fromJsonString(UnknownVmsSchema));
+const encodeUnknownVms = Schema.encodeEffect(Schema.fromJsonString(UnknownVmsSchema));
+
+const seenOf = (seen: UnknownSeen, name: string) =>
+  Object.hasOwn(seen, name) ? seen[name] : undefined;
 
 export interface HostVmGuard {
   readonly mark: () => number;
@@ -88,7 +91,8 @@ const unknownSeenWritten = (file: string, deviceId: string, seen: UnknownSeen) =
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const writing = `${file}.writing`;
-    yield* fileSystem.writeFileString(writing, `${encodeUnknownVms({ deviceId, seen })}\n`, {
+    const encoded = yield* encodeUnknownVms({ deviceId, seen });
+    yield* fileSystem.writeFileString(writing, `${encoded}\n`, {
       mode: 0o600,
     });
     yield* fileSystem.rename(writing, file);
@@ -113,12 +117,12 @@ export const hostVmsReported = (
     const kept = yield* unknownSeenRead(unknownFile, deviceId);
     const now = yield* Clock.currentTimeMillis;
     const grace = Duration.toMillis(HOST_VM_REPORT.UNKNOWN_GRACE);
-    const unknown: Record<string, number> = {};
+    const unknown = new Map<string, number>();
 
     const keptAsSeen = (name: string) => {
-      const seen = kept[name];
+      const seen = seenOf(kept, name);
 
-      if (seen !== undefined) unknown[name] = seen;
+      if (seen !== undefined) unknown.set(name, seen);
     };
 
     const deletedNow = (name: string, forced: boolean, failed: string) =>
@@ -146,6 +150,7 @@ export const hostVmsReported = (
 
       if (answered === undefined) {
         answering = false;
+
         for (const vm of batch) keptAsSeen(vm.name);
         continue;
       }
@@ -165,7 +170,7 @@ export const hostVmsReported = (
         }
 
         if (state !== undefined) continue;
-        const firstSeen = kept[vm.name] ?? now;
+        const firstSeen = seenOf(kept, vm.name) ?? now;
         const due = now - firstSeen >= grace && vm.state === SANDBOX_VM_STATE.STOPPED;
 
         const gone =
@@ -176,11 +181,11 @@ export const hostVmsReported = (
             deletedNow(vm.name, false, "a VM the service does not know was not deleted"),
           ));
 
-        if (!gone) unknown[vm.name] = firstSeen;
+        if (!gone) unknown.set(vm.name, firstSeen);
       }
     }
 
-    yield* unknownSeenWritten(unknownFile, deviceId, unknown);
+    yield* unknownSeenWritten(unknownFile, deviceId, Object.fromEntries(unknown));
     guard.settled(mark);
   }).pipe(
     Effect.catch((failure) =>
