@@ -5,13 +5,10 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { SandboxRegistry, type SandboxRegistryService } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Config, Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
-import { deploymentSandboxNamespaceKnown } from "../agents/deployment-sandboxes.js";
 import { DRIVE_TO_DISK, drivesSorted } from "../agents/drive-era.js";
-import { AUTH_DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { DATABASE_ENVIRONMENT } from "../db/index.js";
 import { HostedEnvironment } from "../environment.js";
 import {
   bearerMatchesSecret,
@@ -23,6 +20,7 @@ import {
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { MAINTENANCE_ORPHANED_DRIVES_PATH, ORPHANED_DRIVE_SWEEP } from "./maintenance-bounds.js";
+import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
 interface OrphanedDriveSweep {
   readonly deleting: boolean;
@@ -33,41 +31,32 @@ interface OrphanedDriveSweep {
   readonly deleted: number;
 }
 
-const DEPLOYMENT_KEYS = [
-  AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT,
-  AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST,
-  DATABASE_ENVIRONMENT.URL,
-] as const;
-
-const deploymentNamespaceRead = Effect.map(
-  Effect.forEach(DEPLOYMENT_KEYS, (key) =>
-    Effect.map(Config.option(Config.String(key)), (value) => [key, Option.getOrUndefined(value)]),
-  ),
-  (pairs) => deploymentSandboxNamespaceKnown(Object.fromEntries(pairs)),
-);
-
-const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
+export const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
   registry: SandboxRegistryService,
   deleting: boolean,
+  limit?: number,
 ) {
   const api = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
   const listed = api.capabilities.volumes ? yield* api.volumeNames : [];
 
   const home = { provider: SANDBOX_PROVIDER.VERCEL, namespace: registry.namespace };
 
+  const unrecorded = yield* unrecordedActiveAgentSessionIds(home);
+  const recorded = yield* activeUnmigratedSandboxNames(home);
+
   const sorted = drivesSorted(listed, {
     namespace: registry.namespace,
     sandboxNames: [
-      ...(yield* activeUnmigratedSandboxNames(home)),
-      ...(yield* unrecordedActiveAgentSessionIds(home)).map(
-        (sessionId) => `${registry.namespace}${nameBeforeRecorded(sessionId)}`,
-      ),
+      ...recorded,
+      ...unrecorded.map((sessionId) => `${registry.namespace}${nameBeforeRecorded(sessionId)}`),
     ],
   });
 
+  const targets = limit === undefined ? sorted.orphaned : sorted.orphaned.slice(0, limit);
+
   const deletes = deleting
     ? yield* Effect.forEach(
-        sorted.orphaned,
+        targets,
         (name) =>
           api.deleteVolume(name).pipe(
             Effect.as(true),
@@ -119,10 +108,9 @@ const orphanedDriveSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedDriveSwe
       return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
     }
 
-    const registry = yield* SandboxRegistry;
-    const namespace = yield* deploymentNamespaceRead;
+    const namespace = yield* ownDeploymentNamespace;
 
-    if (namespace === undefined || namespace !== registry.namespace) {
+    if (namespace === undefined) {
       yield* Effect.logError("the orphaned-drive sweep cannot tell its own deployment's drives");
 
       return errorResponse(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE);
@@ -132,7 +120,10 @@ const orphanedDriveSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedDriveSwe
       new URL(request.url).searchParams.get(ORPHANED_DRIVE_SWEEP.DELETE_PARAMETER) ===
       ORPHANED_DRIVE_SWEEP.DELETE_VALUE;
 
-    return jsonResponse(HOSTED_HTTP_STATUS.OK, yield* orphanedDrivesSwept(registry, deleting));
+    return jsonResponse(
+      HOSTED_HTTP_STATUS.OK,
+      yield* orphanedDrivesSwept(yield* SandboxRegistry, deleting),
+    );
   },
 );
 
