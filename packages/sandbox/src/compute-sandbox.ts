@@ -413,7 +413,6 @@ export interface ComputeSandboxConfig {
   readonly vcpus: SandboxVcpus;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
-  readonly lifetimeCap?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
   readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
@@ -636,8 +635,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const restoring = "snapshotId" in source;
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
 
-    const capped =
-      ask.lifetime ?? (capabilities.extendTimeout ? config.lifetimeCap : config.lifetime);
+    const timeout = ask.lifetime ?? (capabilities.extendTimeout ? undefined : config.lifetime);
 
     return {
       ...pausable,
@@ -646,7 +644,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       envs: { ...ask.env },
       metadata: { ...ask.tags },
       ...(sized ? { sizeClass } : undefined),
-      ...(capped === undefined ? lifetimeAsk() : { timeout: Duration.toMillis(capped) }),
+      ...(timeout === undefined ? lifetimeAsk() : { timeout: Duration.toMillis(timeout) }),
       ...(ask.volumes === undefined || ask.volumes.length === 0
         ? undefined
         : { volumes: ask.volumes.map(({ volume, at }) => ({ volume, mountPath: at })) }),

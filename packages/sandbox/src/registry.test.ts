@@ -100,49 +100,43 @@ it.effect.each([
   }),
 );
 
-it.effect.each([
-  {
-    deployment: "a capped",
-    cap: { lifetime: Duration.hours(5), snapshotExpiry: Duration.days(7) },
-    days: 7,
-  },
-  { deployment: "an uncapped", cap: undefined, days: 30 },
-])("$deployment deployment asks its provider to keep a snapshot $days days", ({ cap, days }) =>
-  Effect.gen(function* () {
-    const asked: number[] = [];
-    const memory = memorySandbox();
+it.effect(
+  "a deployment asks its provider to keep a snapshot as long as the provider keeps one",
+  () =>
+    Effect.gen(function* () {
+      const asked: number[] = [];
+      const memory = memorySandbox();
 
-    const entry: SandboxProviderEntry = {
-      ...memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true),
-      snapshotExpiry: {
-        after: Duration.days(30),
-        take: async (instance, after) => {
-          asked.push(Duration.toDays(after));
-          const made = await memory.provider.snapshot?.create(memoryInstanceName(instance), {});
-          assert.isDefined(made);
+      const entry: SandboxProviderEntry = {
+        ...memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true),
+        snapshotExpiry: {
+          after: Duration.days(30),
+          take: async (instance, after) => {
+            asked.push(Duration.toDays(after));
+            const made = await memory.provider.snapshot?.create(memoryInstanceName(instance), {});
+            assert.isDefined(made);
 
-          return { id: made.id, metadata: made.metadata, expiresAt: undefined };
+            return { id: made.id, metadata: made.metadata, expiresAt: undefined };
+          },
         },
-      },
-    };
+      };
 
-    const registry = yield* sandboxRegistry([entry], {
-      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
-      unextendedCap: Duration.hours(1),
-      cap,
-    });
+      const registry = yield* sandboxRegistry([entry], {
+        deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+        unextendedCap: Duration.hours(1),
+      });
 
-    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
+      const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
 
-    const opened = yield* sandbox.create({
-      label: "agent-sandbox-fixture",
-      from: { blank: true },
-      tags: {},
-      env: {},
-    });
+      const opened = yield* sandbox.create({
+        label: "agent-sandbox-fixture",
+        from: { blank: true },
+        tags: {},
+        env: {},
+      });
 
-    yield* sandbox.snapshot(opened);
+      yield* sandbox.snapshot(opened);
 
-    assert.deepStrictEqual(asked, [days]);
-  }),
+      assert.deepStrictEqual(asked, [30]);
+    }),
 );

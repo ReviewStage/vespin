@@ -111,15 +111,9 @@ export class SandboxRegistry extends Context.Service<SandboxRegistry, SandboxReg
   "@repo/sandbox/SandboxRegistry",
 ) {}
 
-export interface SandboxLifetimeCap {
-  readonly lifetime: Duration.Duration;
-  readonly snapshotExpiry: Duration.Duration;
-}
-
 export interface SandboxRegistryOptions {
   readonly deploymentDefault: SandboxProviderKey;
   readonly unextendedCap: Duration.Duration;
-  readonly cap?: SandboxLifetimeCap | undefined;
 }
 
 export type SandboxRegistryLayerOptions = Omit<SandboxRegistryOptions, "deploymentDefault">;
@@ -145,22 +139,6 @@ function deviceOnly(provider: SandboxProviderKey): SandboxUnavailable {
   });
 }
 
-function cappedLifetime(
-  lifetime: Duration.Duration,
-  cap: SandboxLifetimeCap | undefined,
-): Duration.Duration {
-  return cap === undefined ? lifetime : Duration.min(lifetime, cap.lifetime);
-}
-
-function cappedSnapshotExpiry(
-  expiry: SandboxSnapshotExpiry | undefined,
-  cap: SandboxLifetimeCap | undefined,
-): SandboxSnapshotExpiry | undefined {
-  if (expiry === undefined || cap === undefined) return expiry;
-
-  return { ...expiry, after: Duration.min(expiry.after, cap.snapshotExpiry) };
-}
-
 function openedOver(
   entry: SandboxRegistryEntry,
   placement: SandboxPlacement,
@@ -170,8 +148,7 @@ function openedOver(
 
   return computeSandbox(entry.open(placement), {
     name: entry.key,
-    lifetime: cappedLifetime(options.unextendedCap, options.cap),
-    lifetimeCap: options.cap?.lifetime,
+    lifetime: options.unextendedCap,
     ids: entry.ids,
     vcpus: entry.vcpus,
     sessionOf: entry.sessionOf,
@@ -183,7 +160,7 @@ function openedOver(
     snapshotProgressOf: entry.snapshotProgressOf,
     putAway: entry.putAway,
     portAuth: entry.declared.portAuth,
-    snapshotExpiry: cappedSnapshotExpiry(entry.snapshotExpiry, options.cap),
+    snapshotExpiry: entry.snapshotExpiry,
     volumeStands: entry.volumeStands,
   });
 }

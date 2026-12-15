@@ -15,7 +15,7 @@ import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { warmedAgent } from "./agent-lifecycle.js";
-import { deploymentSandboxCap, deploymentSandboxLayer } from "./deployment-sandboxes.js";
+import { deploymentSandboxLayer } from "./deployment-sandboxes.js";
 
 const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 
@@ -208,37 +208,36 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
         assert.deepEqual(production.state.snapshots, []);
       }),
   );
+
+  it.effect("a Preview creates a sandbox that lives exactly as long as production's", () =>
+    Effect.gen(function* () {
+      const lifetimes = yield* Effect.forEach([PREVIEW, PRODUCTION], (environment) => {
+        const memory = memorySandbox({ fixedLifetime: true });
+
+        const registry = Layer.effect(
+          SandboxRegistry,
+          sandboxRegistry([memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true)], {
+            deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+            unextendedCap: Duration.hours(24),
+          }),
+        );
+
+        return Effect.flatMap(SandboxRegistry, (scoped) =>
+          Effect.flatMap(scoped.cloud(scoped.deploymentDefault), (sandbox) =>
+            sandbox.create({ ...BLANK_CREATE, label: "agent-sandbox-fixture" }),
+          ),
+        ).pipe(
+          Effect.provide(deploymentSandboxLayer(registry, environment)),
+          Effect.map(() =>
+            memory.state.made.map((made) =>
+              made.expiresAt === undefined ? undefined : made.expiresAt - made.createdAt,
+            ),
+          ),
+        );
+      });
+
+      const day = Duration.toMillis(Duration.hours(24));
+      assert.deepEqual(lifetimes, [[day], [day]]);
+    }),
+  );
 });
-
-it.effect.each([
-  { deployment: "a Preview", environment: PREVIEW, hours: 5 },
-  { deployment: "production", environment: PRODUCTION, hours: 24 },
-])("$deployment creates a sandbox that lives $hours hours at most", ({ environment, hours }) =>
-  Effect.gen(function* () {
-    const memory = memorySandbox({ fixedLifetime: true });
-
-    const registry = yield* sandboxRegistry(
-      [memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memory, true)],
-      {
-        deploymentDefault: SANDBOX_PROVIDER.VERCEL,
-        unextendedCap: Duration.hours(24),
-        cap: deploymentSandboxCap(environment),
-      },
-    );
-
-    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
-    yield* sandbox.create({
-      label: "agent-sandbox-fixture",
-      from: { blank: true },
-      tags: {},
-      env: {},
-    });
-
-    assert.deepEqual(
-      memory.state.made.map((made) =>
-        made.expiresAt === undefined ? undefined : made.expiresAt - made.createdAt,
-      ),
-      [Duration.toMillis(Duration.hours(hours))],
-    );
-  }),
-);
