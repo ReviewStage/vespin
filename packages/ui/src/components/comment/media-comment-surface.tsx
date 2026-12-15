@@ -130,6 +130,22 @@ export function mediaRegionViewportBox(
   };
 }
 
+export function mediaFrameInSurface(
+  content: PixelRect,
+  drawn: PixelRect,
+  laid: { readonly width: number; readonly height: number },
+): PixelRect {
+  const scaleX = laid.width > 0 ? drawn.width / laid.width : 1;
+  const scaleY = laid.height > 0 ? drawn.height / laid.height : 1;
+
+  return {
+    left: (content.left - drawn.left) / scaleX,
+    top: (content.top - drawn.top) / scaleY,
+    width: content.width / scaleX,
+    height: content.height / scaleY,
+  };
+}
+
 export function normalizeDragRegion(
   content: PixelRect,
   startX: number,
@@ -217,16 +233,10 @@ export function MediaCommentSurface({
         return;
       }
 
-      const own = surface.getBoundingClientRect();
-      const scaleX = surface.offsetWidth > 0 ? own.width / surface.offsetWidth : 1;
-      const scaleY = surface.offsetHeight > 0 ? own.height / surface.offsetHeight : 1;
-
-      const next: PixelRect = {
-        left: (content.left - own.left) / scaleX,
-        top: (content.top - own.top) / scaleY,
-        width: content.width / scaleX,
-        height: content.height / scaleY,
-      };
+      const next = mediaFrameInSurface(content, surface.getBoundingClientRect(), {
+        width: surface.offsetWidth,
+        height: surface.offsetHeight,
+      });
 
       setFrame((was) => (sameRect(was, next) ? was : next));
     };

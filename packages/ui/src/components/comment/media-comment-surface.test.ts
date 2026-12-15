@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeDragRegion } from "./media-comment-surface.js";
+import { mediaFrameInSurface, normalizeDragRegion } from "./media-comment-surface.js";
 
 describe("normalizeDragRegion", () => {
   const content = { left: 100, top: 50, width: 400, height: 200 };
@@ -20,5 +20,17 @@ describe("normalizeDragRegion", () => {
     const region = normalizeDragRegion(content, 550, 300, 50, 0);
 
     expect(region).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+  });
+});
+
+describe("mediaFrameInSurface", () => {
+  it("places the media in the surface's own coordinates while an ancestor scales it", () => {
+    const frame = mediaFrameInSurface(
+      { left: 148, top: 96, width: 288, height: 162 },
+      { left: 40, top: 24, width: 1080, height: 720 },
+      { width: 1200, height: 800 },
+    );
+
+    expect(frame).toEqual({ left: 120, top: 80, width: 320, height: 180 });
   });
 });

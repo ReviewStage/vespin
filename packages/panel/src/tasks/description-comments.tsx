@@ -4088,7 +4088,8 @@ export function MediaCommentLayer({
   const pins = useRef(new Map<string, HTMLElement>());
 
   const regionAnchor = (threadId: string, region: MediaRegionBox) =>
-    isBoxRegion(region) ? mediaRegionViewportBox(media, region) : pinBox(pins.current, threadId);
+    (isBoxRegion(region) ? undefined : pinBox(pins.current, threadId)) ??
+    mediaRegionViewportBox(media, region);
 
   const openThreads = control.threads.filter((thread) => openThread(thread));
   const opened = control.threads.find((thread) => thread.id === open);
