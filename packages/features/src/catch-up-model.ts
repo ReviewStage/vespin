@@ -395,6 +395,7 @@ export function catchUpOnWords(count: number): string {
 export interface CatchUpDelivery {
   readonly queued: number;
   readonly failed: number;
+  readonly inRunUnresolved?: number | undefined;
 }
 
 export function catchUpDelivery(
@@ -403,26 +404,31 @@ export function catchUpDelivery(
 ): CatchUpDelivery {
   let queued = 0;
   let failed = 0;
+  let inRunUnresolved = 0;
 
   for (const entry of unsent.queued) {
-    if (
-      entry.kind === UNSENT_SEND_KIND.INBOX_MESSAGE &&
-      (sent.has(entry.itemId) || entry.answers !== undefined)
-    ) {
+    if (entry.kind !== UNSENT_SEND_KIND.INBOX_MESSAGE) continue;
+    const inRun = sent.has(entry.itemId);
+
+    if (inRun || entry.answers !== undefined) {
       queued += 1;
+
+      if (inRun) inRunUnresolved += 1;
     }
   }
 
   for (const entry of unsent.failed) {
-    if (
-      entry.kind === UNSENT_SEND_KIND.INBOX_MESSAGE &&
-      (sent.has(entry.itemId) || entry.answers !== undefined)
-    ) {
+    if (entry.kind !== UNSENT_SEND_KIND.INBOX_MESSAGE) continue;
+    const inRun = sent.has(entry.itemId);
+
+    if (inRun || entry.answers !== undefined) {
       failed += 1;
+
+      if (inRun) inRunUnresolved += 1;
     }
   }
 
-  return { queued, failed };
+  return { queued, failed, inRunUnresolved };
 }
 
 export function catchUpDeliveryWords(delivery: CatchUpDelivery | undefined): string | undefined {
@@ -450,7 +456,7 @@ export function catchUpTally(
   { sent, skipped, later }: Pick<CatchUpDeck, "sent" | "skipped" | "later">,
   delivery?: CatchUpDelivery,
 ): string {
-  const unresolved = (delivery?.queued ?? 0) + (delivery?.failed ?? 0);
+  const unresolved = delivery?.inRunUnresolved ?? (delivery?.queued ?? 0) + (delivery?.failed ?? 0);
   const delivered = Math.max(0, sent - unresolved);
 
   const parts = [

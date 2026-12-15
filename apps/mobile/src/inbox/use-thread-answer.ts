@@ -1435,9 +1435,12 @@ export function useThreadAnswer(
     const line = undeliveredLine(key);
 
     if (line === undefined) return;
+    const prevMeta = inboxDraftMeta.get(itemId);
     const went = undeliveredDraft(thread, line);
+    let prevDraft: InboxDraft | undefined;
     let restoredDraft: InboxDraft | undefined;
     hold(itemId, (was) => {
+      prevDraft = was.draft;
       restoredDraft = undeliveredTakenBack(was.draft, went);
 
       return {
@@ -1450,8 +1453,14 @@ export function useThreadAnswer(
       };
     });
 
-    if (restoredDraft !== undefined) {
-      syncInboxDraftChange(inboxPlace, restoredDraft, workspaceId, item.revision);
+    if (restoredDraft !== undefined && prevDraft !== undefined) {
+      const nextRevision = !inboxDraftHasPicks(restoredDraft)
+        ? undefined
+        : sameInboxPicks(prevDraft, restoredDraft)
+          ? prevMeta?.revision
+          : item.revision;
+
+      syncInboxDraftChange(inboxPlace, restoredDraft, workspaceId, nextRevision);
     }
 
     dropUndelivered(key);

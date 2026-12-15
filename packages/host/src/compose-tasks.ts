@@ -2538,13 +2538,25 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const resending = yield* FiberHandle.make<void>();
 
-  const resendQueued = Effect.suspend(() =>
-    !gate() || dependencies.pool.queued().length === 0
-      ? Effect.void
-      : Effect.asVoid(
-          FiberHandle.run(resending, dependencies.pool.resend, { onlyIfMissing: true }),
-        ),
-  );
+  let resendAgain = false;
+
+  const runResend: Effect.Effect<void> = Effect.gen(function* () {
+    if (!gate() || dependencies.pool.queued().length === 0) return;
+    resendAgain = false;
+    yield* dependencies.pool.resend;
+
+    if (resendAgain && gate() && dependencies.pool.queued().length > 0) {
+      resendAgain = false;
+      yield* dependencies.pool.resend;
+    }
+  });
+
+  const resendQueued = Effect.suspend(() => {
+    if (!gate() || dependencies.pool.queued().length === 0) return Effect.void;
+    resendAgain = true;
+
+    return Effect.asVoid(FiberHandle.run(resending, runResend, { onlyIfMissing: true }));
+  });
 
   yield* Effect.forkScoped(Stream.runForEach(yield* dependencies.focus.heard, () => resendQueued));
 

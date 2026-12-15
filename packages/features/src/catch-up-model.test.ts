@@ -880,7 +880,34 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
     expect(catchUpDelivery(new Set(["item-1", "item-2", "item-3"]), summary)).toEqual({
       queued: 2,
       failed: 1,
+      inRunUnresolved: 3,
     });
+  });
+
+  it("does not deduct an earlier run's failed answer from this run's confirmed sends", () => {
+    const summary = unsentSendsOf({
+      queued: [],
+      undelivered: [
+        {
+          key: "f-earlier-run",
+          itemId: "item-earlier",
+          taskId: "task-earlier",
+          text: "Earlier answer",
+          answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED, choices: ["Yes"] },
+          attachments: [],
+          files: 0,
+          at: 100,
+          why: "No answer came back",
+        },
+      ],
+      refusedWhy: (failure) => failure,
+    });
+
+    const delivery = catchUpDelivery(new Set(["item-current"]), summary);
+    expect(delivery).toEqual({ queued: 0, failed: 1, inRunUnresolved: 0 });
+    expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, delivery)).toBe(
+      "1 answer sent.\n1 answer couldn't be sent. Check Drafts & sent.",
+    );
   });
 
   it("appends quiet queued and failed status lines to catchUpTally without changing online wording", () => {
