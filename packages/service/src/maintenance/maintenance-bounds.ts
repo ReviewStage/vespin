@@ -14,6 +14,8 @@ export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-sn
 
 export const MAINTENANCE_VERCEL_ORPHANS_PATH = "/api/maintenance/vercel-orphans";
 
+export const MAINTENANCE_RED_PULL_REQUESTS_PATH = "/api/maintenance/red-pull-requests";
+
 export const ORPHANED_DRIVE_SWEEP = {
   DELETE_PARAMETER: "delete",
   DELETE_VALUE: "true",
@@ -33,6 +35,13 @@ export const VERCEL_ORPHAN_SWEEP = {
   DRIVES_PER_RUN: 50,
   SNAPSHOT_BUDGET: Duration.minutes(8),
   DRIVE_BUDGET: Duration.minutes(3),
+} as const;
+
+export const RED_PULL_REQUEST_SWEEP = {
+  CANDIDATES_PER_RUN: 200,
+  READ_CONCURRENCY: 5,
+  READ_BUDGET: Duration.seconds(20),
+  KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 
 export const CRON_ENVIRONMENT = {

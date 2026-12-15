@@ -223,6 +223,10 @@
     "dest": "/api/default.js?route=maintenance/provider-keys-rewrap"
   },
   {
+    "src": "/api/maintenance/red-pull-requests",
+    "dest": "/api/default.js?route=maintenance/red-pull-requests"
+  },
+  {
     "src": "/api/maintenance/vercel-orphans",
     "dest": "/api/default.js?route=maintenance/vercel-orphans"
   },
