@@ -1,4 +1,5 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
+import { filesMarked } from "@repo/features/file-marker";
 import {
   DECK_START,
   type DeckCard,
@@ -55,7 +56,6 @@ import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } 
 import { useAppCommand } from "../app-commands.js";
 import { revealWithin } from "../scroll-within.js";
 import { chatFileChips } from "./chat-file-chips.js";
-import { chatMessageAttachmentMarkers } from "./chat-message-summary.js";
 import { AgentFace } from "./feed-message.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
@@ -162,8 +162,16 @@ function TaskPreview({
 }
 
 function ThreadPreview({ message }: { message: ManagerThreadMessage }): React.JSX.Element {
-  const files = chatFileChips(message);
-  const words = message.text.trim() === "" ? chatMessageAttachmentMarkers(files) : message.text;
+  const files = chatFileChips(message).map(({ name, mediaType, url }) => ({
+    name,
+    mediaType,
+    url,
+  }));
+
+  const words = filesMarked(
+    message.text.trim(),
+    files.map((file) => file.name),
+  );
 
   return (
     <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />

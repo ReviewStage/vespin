@@ -146,6 +146,13 @@ export function fileMarkers(text: string): readonly FileMarkerToken[] {
   return writtenMarkers(text).filter((marker) => !insideCode(text, marker.start));
 }
 
+export function filesMarked(words: string, names: readonly string[]): string {
+  const marked = new Set(fileMarkers(words).map((marker) => marker.name));
+  const lead = [...new Set(names)].flatMap((name) => (marked.has(name) ? [] : [fileMarker(name)]));
+
+  return [...lead, words].filter((part) => part !== "").join(" ");
+}
+
 export function markersAsNames(text: string, kept?: Pick<ReadonlySet<string>, "has">): string {
   let words = "";
   let at = 0;

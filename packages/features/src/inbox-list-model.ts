@@ -5,6 +5,7 @@ import { isPlayedType } from "./conversation-picture-wire.js";
 import {
   fileMarker,
   fileMarkers,
+  filesMarked,
   isPictureName,
   markedPictures,
   markersAsNames,
@@ -485,8 +486,8 @@ export function inboxPreviewMarkdown(
   }
 
   const files = last.author === INBOX_MESSAGE_AUTHOR.AGENT ? [] : (last.files ?? []);
-  const named = files.map((file) => fileMarker(file.name)).join(" ");
-  const words = lastWords(item.digest, last, (text) => (text.trim() === "" ? named : text));
+  const names = files.map((file) => file.name);
+  const words = lastWords(item.digest, last, (text) => filesMarked(text.trim(), names));
 
   return { words: line.byAgent ? words : `${lineWriterName(line, nameOf)}: ${words}`, files };
 }

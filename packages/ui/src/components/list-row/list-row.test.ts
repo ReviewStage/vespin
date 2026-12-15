@@ -16,6 +16,7 @@ import { IconButton } from "../button/button.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { OneLine } from "../one-line/one-line.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
+import { TextLink } from "../text-link/text-link.js";
 import {
   useVirtualRuns,
   VIRTUAL_ROWS_ANCHOR,
@@ -181,7 +182,7 @@ test("a row's press and its acts are separate buttons in its item, neither insid
   expect(container.querySelector("ul")?.getAttribute("aria-label")).toBe("Members");
 });
 
-test("a chip in a pressing row's title, description, or foot is drawn but not pressed, so the row's press holds no press inside it", () => {
+test("a chip or link in a pressing row's title, description, or foot is drawn but not pressed, so the row's press holds no press inside it", () => {
   const heard: string[] = [];
 
   const chip = (label: string) =>
@@ -197,7 +198,18 @@ test("a chip in a pressing row's title, description, or foot is drawn but not pr
       children: createElement(ListRow, {
         title: createElement(Fragment, null, "Ask ", chip("Grace Hopper")),
         description: createElement(Fragment, null, "Ping ", chip("Digest")),
-        foot: createElement(Fragment, null, "Sent ", chip("plan.pdf")),
+        foot: createElement(
+          Fragment,
+          null,
+          "Sent ",
+          chip("plan.pdf"),
+          " from ",
+          createElement(TextLink, {
+            href: "https://example.com/plan",
+            onClick: () => heard.push("link"),
+            children: "the plan",
+          }),
+        ),
         onPress: () => heard.push("row"),
       }),
     }),
@@ -208,6 +220,7 @@ test("a chip in a pressing row's title, description, or foot is drawn but not pr
   expect(presses[0]?.textContent).toContain("Grace Hopper");
   expect(presses[0]?.textContent).toContain("Digest");
   expect(presses[0]?.textContent).toContain("plan.pdf");
+  expect(presses[0]?.textContent).toContain("the plan");
   press(button(container, presses[0]?.textContent ?? ""));
   expect(heard).toEqual(["row"]);
 });
