@@ -147,15 +147,15 @@ const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e211",
     n: 9,
-    said: "release-notes writes the changelog the way your team does. Install it for your agents?",
+    said: "These five skills write and check releases the way your team does. Install them for your agents?",
     ask: {
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
-      title: "release-notes",
-      detail: "For you at 4f2c9d1, from acme/skills/release-notes",
+      title: "release-notes, changelog-voice, test-plan, screenshot-diff, triage-labels",
+      detail: "For you at 4f2c9d1, from acme/skills",
       change: {
         from: "",
-        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d/release-notes --skill release-notes",
+        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill release-notes --skill changelog-voice --skill test-plan --skill screenshot-diff --skill triage-labels",
       },
     },
   },

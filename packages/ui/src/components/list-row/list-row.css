@@ -262,6 +262,11 @@
     white-space: normal;
   }
 
+  .ui-list-row-description[data-wrap="true"] {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .ui-list-row-title {
     font-size: var(--ui-type-label-size);
     line-height: var(--ui-type-label-leading);

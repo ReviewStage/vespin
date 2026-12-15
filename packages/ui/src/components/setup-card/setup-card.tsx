@@ -16,6 +16,7 @@ export function SetupCard({
   title,
   titleReplayMasked = false,
   description,
+  descriptionWraps = false,
   actions,
   muted = false,
   done = false,
@@ -27,6 +28,7 @@ export function SetupCard({
   title: ReactNode;
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
+  descriptionWraps?: boolean | undefined;
   actions?: ReactNode;
   muted?: boolean | undefined;
   done?: boolean | undefined;
@@ -40,6 +42,7 @@ export function SetupCard({
         title={title}
         titleReplayMasked={titleReplayMasked}
         description={description}
+        descriptionWraps={descriptionWraps}
         muted={muted}
         actions={
           <>
