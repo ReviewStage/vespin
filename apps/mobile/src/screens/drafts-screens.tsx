@@ -169,6 +169,7 @@ export function DraftsScreen() {
     const agentId = unsentAgentId(send, item?.agentId);
     const agent = agentId === undefined ? undefined : agents.get(agentId);
     const failed = send.state === UNSENT_SEND_STATE.FAILED;
+
     const canRetry =
       unsentCanRetry(send) &&
       !(
