@@ -983,17 +983,22 @@ const savedSnapshotRecorded = <A>(
   );
 
 const savedWorkForgotten = (sessionId: string, savedAs: string, gone: SnapshotGone) =>
-  Effect.andThen(
-    forgetSessionSnapshot(sessionId, savedAs).pipe(
-      Effect.catch((failure) =>
+  forgetSessionSnapshot(sessionId, savedAs).pipe(
+    Effect.as(true),
+    Effect.catch((failure) =>
+      Effect.as(
         Effect.logWarning(`a gone saved sandbox was not forgotten: ${failure._tag}`),
+        false,
       ),
     ),
-    Effect.fail(
-      new SnapshotGone({
-        ...(gone.call === undefined ? undefined : { call: gone.call }),
-        detail: SAVED_SANDBOX_GONE,
-      }),
+    Effect.flatMap((forgotten) =>
+      Effect.fail(
+        new SnapshotGone({
+          ...(gone.call === undefined ? undefined : { call: gone.call }),
+          detail: SAVED_SANDBOX_GONE,
+          ...(forgotten ? { forgotten: true } : undefined),
+        }),
+      ),
     ),
   );
 

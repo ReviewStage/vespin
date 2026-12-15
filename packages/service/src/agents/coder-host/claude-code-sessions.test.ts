@@ -88,6 +88,7 @@ import {
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
 import {
+  CARRY_ON_REASON,
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
   type SandboxProviderKey,
@@ -187,6 +188,7 @@ import { DRIVE_BUILD_BOUNDS } from "../workspace-drive-build-vocabulary.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
+import { carriedOn } from "./carry-on.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import {
   type RunnerSessionsOptions,
@@ -3353,6 +3355,87 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             .some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
         ).toBe(true);
       }),
+  );
+
+  it.effect.each([
+    { name: "relaunches once on a fresh sandbox", baseGone: false, settled: TURN_STATUS.QUEUED },
+    {
+      name: "fails once the fresh sandbox cannot open either",
+      baseGone: true,
+      settled: TURN_STATUS.FAILED,
+    },
+  ])("a turn whose put-away sandbox expired $name", (row) =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const opened = yield* deliveredOpen(
+        sessions,
+        yield* writtenLine(agent, "Fix the invitations."),
+      );
+
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* runnerTook(agent.id);
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+      yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+      const after = keptAfterResponse();
+
+      yield* Effect.andThen(putAwayIdleSandboxes(yield* Clock.currentTimeMillis), after.run).pipe(
+        Effect.provide(Layer.merge(api.layer, after.layer)),
+      );
+
+      const saved = Option.getOrUndefined(yield* sessionSandboxOf(opened.sessionId))?.snapshotId;
+      assert.ok(typeof saved === "string");
+      api.goneSnapshots.add(saved);
+      if (row.baseGone) api.goneSnapshots.add(FIXTURE_BASE_SNAPSHOT);
+
+      const cutOff = (yield* latestTurnsOfReached([agent.conversationId])).get(
+        agent.conversationId,
+      );
+
+      assert.ok(cutOff !== undefined);
+
+      const carried = yield* carriedOn(
+        () => Effect.succeed(sessions),
+        agent,
+        cutOff.id,
+        CARRY_ON_REASON.RUNNER_LOST,
+      );
+
+      expect(carried).toBe(true);
+
+      const first = yield* Effect.result(
+        sessions.deliverTurn(opened.sessionId, agent.conversationId),
+      );
+
+      const waiting = (yield* newestTurn(agent)).status;
+      yield* Effect.result(sessions.deliverTurn(opened.sessionId, agent.conversationId));
+
+      expect({
+        retried: Result.isFailure(first),
+        waiting,
+        settled: (yield* newestTurn(agent)).status,
+        forgotten: Option.getOrUndefined(yield* sessionSandboxOf(opened.sessionId))?.snapshotId,
+        toldLost: (yield* promptsOf(agent)).some((text) =>
+          text.includes("files you had not pushed to your branch were lost"),
+        ),
+        launches: api.commands.length,
+        openedFrom: api.sandboxes.map((each) => each.sourceSnapshotId),
+      }).toEqual({
+        retried: true,
+        waiting: TURN_STATUS.QUEUED,
+        settled: row.settled,
+        forgotten: null,
+        toldLost: true,
+        launches: row.baseGone ? 1 : 2,
+        openedFrom: row.baseGone
+          ? [FIXTURE_BASE_SNAPSHOT]
+          : [FIXTURE_BASE_SNAPSHOT, FIXTURE_BASE_SNAPSHOT],
+      });
+    }),
   );
 
   it.effect(

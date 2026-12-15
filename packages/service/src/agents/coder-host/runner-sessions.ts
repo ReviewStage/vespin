@@ -114,6 +114,7 @@ import {
   SandboxGone,
   type SandboxRegistry,
   SandboxUnavailable,
+  SnapshotGone,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER, TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
@@ -924,6 +925,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof BlobStoreFailure) return failure.reason === BLOB_STORE_FAILURE.REQUEST;
 
   if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
+
+  if (failure instanceof SnapshotGone) return failure.forgotten === true;
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
