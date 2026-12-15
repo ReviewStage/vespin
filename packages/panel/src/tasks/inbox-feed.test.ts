@@ -482,6 +482,89 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
   expect(read).toEqual([BUTTON.id, SUBJECT.id, SENDER.id]);
 });
 
+test("Mail keeps an answered thread open and in place until the reader steps off it", async () => {
+  const scheduled = note("a1b2c3d4-0000-4000-8000-000000000007", "Digest scheduled", [8_000]);
+  const asked = SENDER.thread?.[0];
+
+  if (asked?.ask === undefined) throw new Error("the sender item asks");
+
+  const answered: InboxItem = {
+    ...SENDER,
+    status: INBOX_STATUS.ANSWERED,
+    unread: false,
+    thread: [
+      { ...asked, ask: { ...asked.ask, status: INBOX_ASK_STATUS.ANSWERED } },
+      {
+        id: "f1b2c3d4-0000-4000-8000-000000000009",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: "digest@acme.dev",
+        createdAt: 9_000,
+      },
+    ],
+    updatedAt: 9_000,
+  };
+
+  handInbox([scheduled, SENDER, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => ({ id: itemId, unread }),
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+  ];
+
+  const listed = () =>
+    rows().flatMap((row) =>
+      [scheduled, SENDER, BUTTON].flatMap((item) =>
+        row.textContent?.includes(item.title) ? [item.title] : [],
+      ),
+    );
+
+  const mail = () => document.querySelector<HTMLElement>('section[aria-label="Mail"]');
+
+  act(() =>
+    rows()
+      .find((row) => row.textContent?.includes(SENDER.title))
+      ?.querySelector("button")
+      ?.click(),
+  );
+  await settleWindow();
+  expect(mail()?.textContent).toContain("2 of 3");
+
+  await layAppState(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsRead([scheduled, answered, BUTTON]) }));
+  await settleWindow();
+
+  expect(mail()?.textContent, "the answered thread stays open").toContain(ASKED_WORDS);
+  expect(mail()?.textContent).not.toContain("Choose a thread");
+  expect(listed(), "the answered thread keeps its place").toEqual([
+    scheduled.title,
+    SENDER.title,
+    BUTTON.title,
+  ]);
+  expect(mail()?.textContent).toContain("2 of 3");
+
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
+    );
+  });
+  await settleWindow();
+
+  expect(listed(), "the answered thread leaves once the reader steps off it").toEqual([
+    scheduled.title,
+    BUTTON.title,
+  ]);
+  expect(mail()?.textContent, "J opens the thread below it").toContain("2 of 2");
+});
+
 test("a Manager's Inbox tab offers the Inbox views over its own items, and the view chosen there is the Inbox's", async () => {
   const manager = {
     ...MANAGER,

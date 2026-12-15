@@ -2,6 +2,7 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { filesMarked } from "@repo/features/file-marker";
 import {
+  cardPutOff,
   DECK_START,
   type DeckCard,
   deckCards,
@@ -80,8 +81,11 @@ import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_START,
   MAIL_STEP,
+  type MailHold,
   type MailPick,
   type MailStep,
+  mailHeld,
+  mailHoldOf,
   mailListed,
   mailPicked,
   mailPickOf,
@@ -351,7 +355,13 @@ function MailPanes({
   if (view.deck !== deck) setDeck(view.deck);
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
-  const remaining = mailListed(recentFirst(view.remaining), pick.key);
+  const listed = mailListed(recentFirst(view.remaining), pick.key);
+  const [hold, setHold] = useState<MailHold | undefined>(undefined);
+  const nextHold = mailHoldOf(hold, listed, pick);
+
+  if (nextHold !== hold) setHold(nextHold);
+
+  const remaining = mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now));
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
@@ -420,7 +430,12 @@ function MailPanes({
     current === undefined
       ? undefined
       : () => {
-          show(MAIL_START, true);
+          show(
+            mailStep(remaining, pick, MAIL_STEP.NEXT) ??
+              mailStep(remaining, pick, MAIL_STEP.PREVIOUS) ??
+              MAIL_START,
+            true,
+          );
           finishDeckCard(current, { resolve, marks, acts, onDeck: setDeck });
         };
 
