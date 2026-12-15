@@ -2148,6 +2148,22 @@ export function runReadAgentStanding(
   );
 }
 
+export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
+  Effect.gen(function* () {
+    const found = yield* answerableAgentOf(caller, agentId);
+
+    if (Option.isNone(found)) return Option.none();
+    const { agent, task } = found.value;
+    const standing = yield* standingsOf([agent]);
+    const newest = (yield* newestJournalsOf([agent])).get(agent.conversationId);
+
+    return Option.some({
+      conversationId: agent.conversationId,
+      newestMessageId: newest?.id ?? null,
+      reading: readAgentReading(agent, task, standing(agent), newest, yield* offeredModels),
+    });
+  });
+
 interface EarlierContinuation {
   readonly id: string;
   readonly title: string;

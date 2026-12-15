@@ -436,6 +436,7 @@ import {
   withShownPictures,
   withTaskPages,
 } from "./shown-results.js";
+import { AGENT_WAIT, AGENT_WAIT_OUTCOME, runWaitForAgent } from "./wait.js";
 
 export type MemberMcpServices =
   | SandboxRegistry
@@ -882,6 +883,43 @@ const READ_AGENT_TRANSCRIPT_TOOL = memberMcpTool({
     ),
 });
 
+const WaitForAgentInputSchema = Schema.Struct({
+  agentId: describeWire(
+    wireUuidSchema,
+    `The agent's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} or ${MEMBER_MCP_TOOL.START_AGENT} answered it.`,
+  ),
+  cursor: Schema.optionalKey(
+    describeWire(
+      Schema.String,
+      `The cursor an earlier ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} answered, to wait for what changed ` +
+        "since; leave it out to wait from where the agent stands now.",
+    ),
+  ),
+});
+
+const WAIT_FOR_AGENT_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.WAIT_FOR_AGENT,
+  description:
+    "Wait on a coding agent or Manager the member can see, by its id, rather than polling " +
+    `${MEMBER_MCP_TOOL.READ_AGENT}: it holds up to ${AGENT_WAIT.HOLD_SECONDS} seconds and answers ` +
+    `as soon as the agent's turn ends (outcome ${AGENT_WAIT_OUTCOME.ENDED}, whether it completed, ` +
+    `failed, or was stopped) or it opens a new ask (outcome ${AGENT_WAIT_OUTCOME.ASKED}), else ` +
+    `${AGENT_WAIT_OUTCOME.STILL_WORKING}. Without a cursor it answers at once where the agent is ` +
+    "not at work or holds an open ask. Each answer says the agent's status and why where it " +
+    "failed, latest (one line of what it last said or did), its open asks (each with its threadId " +
+    `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers), and a cursor: call again with it ` +
+    `to go on waiting. ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said. ` +
+    "It only reads: the agent is not told.",
+  input: WaitForAgentInputSchema,
+  annotations: READ_ONLY,
+  run: (asked) =>
+    readAsMember(
+      (userId) => agentWorkspace(userId, { id: asked.agentId }),
+      AGENT_TOOL_REFUSAL.NO_AGENT,
+      (call) => runWaitForAgent(call, asked),
+    ),
+});
+
 const MEMBER_LIST_MODELS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_MODELS,
   description:
@@ -1223,8 +1261,8 @@ const sectionWorkspace = (userId: string, sectionId: string) =>
 
 const FOLLOW_WORDS =
   "Nothing reports back to you, since an agent the member reaches from here has no starting " +
-  `agent: follow it with ${MEMBER_MCP_TOOL.READ_AGENT}, which reads where it stands and what it ` +
-  `last did, and ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}, which reads what it said.`;
+  `agent: wait on it with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, which answers once its turn ends ` +
+  `or it asks something, and read what it said with ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
@@ -5585,6 +5623,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   MEMBER_READ_AGENT_TOOL,
   READ_AGENT_CHANGES_TOOL,
   READ_AGENT_TRANSCRIPT_TOOL,
+  WAIT_FOR_AGENT_TOOL,
   MEMBER_READ_PAGE_TOOL,
   READ_TASK_FILE_TOOL,
   LIST_TASK_FOLDER_TOOL,
