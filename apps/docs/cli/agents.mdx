@@ -72,7 +72,7 @@ vespin agent continue <id> --at <message-id> --follow
 
 ## vespin agent list
 
-List a task's agents, or the workspace's a page at a time, newest first
+List a task's agents, or the workspace's coding agents and Managers a page at a time, newest first, narrowed by the filters
 
 ```sh
 vespin agent list [flags] [<task>]
@@ -80,8 +80,15 @@ vespin agent list [flags] [<task>]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `task string` | The task, by its id, its number, or its key such as ACME-42 (optional) |
-| `--offset integer` | How many of the workspace's agents to pass over: the nextOffset an earlier list printed |
+| `task string` | The task, by its id, its number, or its key such as ACME-42 (optional); its agents come on one page, unfiltered |
+| `--kind manager\|coder` | Only the Managers, or only the coding agents |
+| `--task-status choice` | Only the agents on a task that stands here |
+| `--pr string` | Only the agents behind this pull request, as owner/name#number or its page on GitHub |
+| `--words string` | Only the agents whose title, task's name, repository, or (for a Manager) instructions hold each of these words |
+| `--repo, -R string` | Only the agents working in this repository, owner/name |
+| `--started-by string` | Only the agents this member started: me, or their email, name, or id |
+| `--archived` | Count archived agents in as well |
+| `--offset integer` | How many matching agents to pass over: the nextOffset a list printed |
 
 ```sh
 # One task's agents
@@ -89,6 +96,15 @@ vespin agent list ACME-42
 
 # The workspace's agents' ids
 vespin agent list -q
+
+# The Managers whose name or instructions mention billing
+vespin agent list --kind manager --words billing
+
+# The agents behind a pull request
+vespin agent list --pr acme/app#42
+
+# Your agents on tasks in progress
+vespin agent list --started-by me --task-status in-progress
 
 # The workspace's next page, from the nextOffset a list printed
 vespin agent list --offset 50
@@ -168,7 +184,7 @@ vespin agent chat <id> --thread <messageId>
 
 ## vespin agent send
 
-Message an agent; it reads it at its next step, or starts a turn on it
+Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads
 
 ```sh
 vespin agent send [flags] <agent>
