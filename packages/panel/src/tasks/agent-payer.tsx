@@ -118,9 +118,22 @@ export function payerLastLine(
         }),
   };
 
-  return payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION && owner === undefined
-    ? { ...line, end: <ManageUsageLink /> }
-    : line;
+  const manages = payer === AGENT_PAYER.CHATGPT_SUBSCRIPTION && owner === undefined;
+
+  if (!manages) return parts.cost === undefined ? line : { ...line, end: parts.cost };
+
+  return {
+    ...line,
+    end:
+      parts.cost === undefined ? (
+        <ManageUsageLink />
+      ) : (
+        <span className="inline-flex items-center gap-control-gap">
+          <span className="tabular-nums">{parts.cost}</span>
+          <ManageUsageLink />
+        </span>
+      ),
+  };
 }
 
 export function PayerValue({
@@ -142,11 +155,16 @@ export function PayerValue({
   const words = <PayerWords parts={parts} owner={owner} />;
 
   return (
-    <span className="inline-flex min-w-0 items-center gap-icon-gap">
-      <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL}>
-        <PayerGlyph mark={parts.mark} provider={provider} />
-      </GlyphSlot>
-      <span className="min-w-0">{parts.masked ? <ReplayMask>{words}</ReplayMask> : words}</span>
+    <span className="flex min-w-0 flex-1 items-center gap-control-gap">
+      <span className="inline-flex min-w-0 flex-1 items-center gap-icon-gap">
+        <GlyphSlot ink={GLYPH_INK.INHERIT} size={ICON_SIZE.SMALL}>
+          <PayerGlyph mark={parts.mark} provider={provider} />
+        </GlyphSlot>
+        <span className="min-w-0">{parts.masked ? <ReplayMask>{words}</ReplayMask> : words}</span>
+      </span>
+      {parts.cost === undefined ? null : (
+        <span className="flex-none tabular-nums">{parts.cost}</span>
+      )}
     </span>
   );
 }

@@ -75,8 +75,6 @@ import {
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { Predicate } from "effect";
 
-const LINE_SEPARATOR = " · ";
-
 const PAYER_WORDS = {
   ...PLAN_PAYER_WORDS,
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
@@ -143,7 +141,18 @@ export interface PayerParts {
   readonly mark: PayerMark;
   readonly owned: boolean;
   readonly words: string;
+  readonly cost: string | undefined;
   readonly masked: boolean;
+}
+
+function costWords(payer: AgentPayer, costUsd: number | undefined): string | undefined {
+  if (costUsd === undefined) return undefined;
+
+  if (PRICED_PAYERS.has(payer)) return `${formatUsd(costUsd)} so far`;
+
+  if (!planPayer(payer) || costUsd === 0) return undefined;
+
+  return `${formatUsd(costUsd)} at API prices`;
 }
 
 export function agentPayerParts(
@@ -163,18 +172,19 @@ export function agentPayerParts(
 
   const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
 
-  const words =
-    PRICED_PAYERS.has(payer) && costUsd !== undefined
-      ? `${named}${LINE_SEPARATOR}${formatUsd(costUsd)} so far`
-      : named;
-
   const mark = planPayer(payer)
     ? PAYER_MARK.PLAN
     : payer === AGENT_PAYER.MAC_SIGN_IN
       ? PAYER_MARK.MAC
       : PAYER_MARK.KEY;
 
-  return { mark, owned: payer !== AGENT_PAYER.APP, words, masked: named !== plan };
+  return {
+    mark,
+    owned: payer !== AGENT_PAYER.APP,
+    words: named,
+    cost: costWords(payer, costUsd),
+    masked: named !== plan,
+  };
 }
 
 export function macOwnerOf(
