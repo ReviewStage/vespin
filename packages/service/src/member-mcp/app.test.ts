@@ -1138,7 +1138,7 @@ const decodePicturedAnswer = Schema.decodeUnknownSync(
 );
 
 it.effect(
-  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound",
+  "reading a task lists its pages with who showed them, and reading an agent or its transcript hands back the pictures it showed as image content, at most the bound, passing over one whose file is gone",
   () =>
     Effect.gen(function* () {
       const blobs = memoryBlobStore();
@@ -1185,11 +1185,14 @@ it.effect(
 
               const keptPicture = Option.getOrThrow(kept);
               const keptId = keptPicture.id;
-              blobs.objects.set(blobKey, {
-                bytes: new Uint8Array([1, 2, index]),
-                contentType: INBOX_IMAGE_TYPE.PNG,
-                etag: `"${index}"`,
-              });
+
+              if (index < shownCount - 1) {
+                blobs.objects.set(blobKey, {
+                  bytes: new Uint8Array([1, 2, index]),
+                  contentType: INBOX_IMAGE_TYPE.PNG,
+                  etag: `"${index}"`,
+                });
+              }
 
               yield* db.insert(messages).values({
                 userId: member.userId,
@@ -1265,14 +1268,14 @@ it.effect(
         },
       ]);
 
-      const newest = rows.pictureIds.toReversed().slice(0, SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
+      const newest = rows.pictureIds.toReversed().slice(1, 1 + SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
 
       for (const read of [agent, transcript]) {
         expect(read.answer.pictures.map((picture: { id: string }) => picture.id)).toEqual(newest);
         expect(read.images).toHaveLength(SHOWN_PICTURE_BOUNDS.MAX_PICTURES);
         expect(read.images[0]).toEqual({
           type: "image",
-          data: Buffer.from([1, 2, shownCount - 1]).toString("base64"),
+          data: Buffer.from([1, 2, shownCount - 2]).toString("base64"),
           mimeType: INBOX_IMAGE_TYPE.PNG,
         });
       }

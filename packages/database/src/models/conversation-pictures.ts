@@ -19,7 +19,18 @@ import {
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
 import { readingUnknownAs } from "@repo/wire";
-import { and, eq, exists, getTableName, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  getTableName,
+  inArray,
+  isNotNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -674,7 +685,7 @@ function showingPart(callId: string | undefined): SQL {
   return sql`${messages.parts} @> jsonb_build_array(jsonb_build_object('type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text${called}, 'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))))`;
 }
 
-function lastShownSeq(asked: ShownPicturesAsked): SQL {
+function lastShowing(asked: ShownPicturesAsked) {
   const showing =
     asked.calls === undefined
       ? showingPart(undefined)
@@ -684,14 +695,18 @@ function lastShownSeq(asked: ShownPicturesAsked): SQL {
           ),
         ) ?? sql`false`);
 
-  return sql`(select max(${messages.seq}) from ${messages} where ${messages.conversationId} = ${attachment.conversationId} and ${showing})`;
+  return queryBuilder
+    .select({ seq: sql<string | null>`max(${messages.seq})`.as("shown_seq") })
+    .from(messages)
+    .where(and(eq(messages.conversationId, attachment.conversationId), showing))
+    .as("shown");
 }
 
 const findShownPictureLines = SqlSchema.findAll({
   Request: ShownPicturesAskedSchema,
   Result: ShownPictureLineSchema,
   execute: (asked) => {
-    const shownSeq = lastShownSeq(asked);
+    const shown = lastShowing(asked);
 
     return Database.use((db) =>
       db
@@ -703,6 +718,7 @@ const findShownPictureLines = SqlSchema.findAll({
         })
         .from(attachment)
         .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+        .innerJoinLateral(shown, sql`true`)
         .where(
           and(
             eq(agentTable.id, asked.agentId),
@@ -710,10 +726,10 @@ const findShownPictureLines = SqlSchema.findAll({
             agentVisibleTo(asked.userId),
             inArray(attachment.contentType, Object.values(PICTURE_TYPE)),
             isNotNull(attachment.blobKey),
-            sql`${shownSeq} is not null`,
+            isNotNull(shown.seq),
           ),
         )
-        .orderBy(sql`${shownSeq} desc`, attachment.id)
+        .orderBy(desc(shown.seq), attachment.id)
         .limit(asked.limit),
     );
   },
