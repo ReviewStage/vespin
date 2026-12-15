@@ -31,10 +31,9 @@ interface OrphanedDriveSweep {
   readonly deleted: number;
 }
 
-export const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
+const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function* (
   registry: SandboxRegistryService,
   deleting: boolean,
-  limit?: number,
 ) {
   const api = yield* registry.cloud(SANDBOX_PROVIDER.VERCEL);
   const listed = api.capabilities.volumes ? yield* api.volumeNames : [];
@@ -52,11 +51,9 @@ export const orphanedDrivesSwept = Effect.fn("web/orphanedDrivesSwept")(function
     ],
   });
 
-  const targets = limit === undefined ? sorted.orphaned : sorted.orphaned.slice(0, limit);
-
   const deletes = deleting
     ? yield* Effect.forEach(
-        targets,
+        sorted.orphaned,
         (name) =>
           api.deleteVolume(name).pipe(
             Effect.as(true),

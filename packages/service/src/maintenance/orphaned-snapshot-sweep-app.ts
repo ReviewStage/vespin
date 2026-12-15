@@ -167,18 +167,13 @@ function parseDeleteLimit(url: URL): DeleteLimitParse {
   return { valid: true, limit: parsed };
 }
 
-interface SnapshotSweepAsk {
-  readonly deleting: boolean;
-  readonly limit: number | undefined;
-  readonly projectOrphans: boolean;
-}
-
-export const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function* (
+const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function* (
   vercelSnapshots: VercelSnapshotsService,
   namespace: string,
-  { deleting, limit, projectOrphans }: SnapshotSweepAsk,
+  deleting: boolean,
+  limit: number | undefined,
 ) {
-  const projectWide = projectOrphans && namespace === "";
+  const projectWide = namespace === "";
 
   const listedSandboxes = yield* vercelSnapshots.listSandboxes(
     namespace === "" ? undefined : namespace,
@@ -332,11 +327,7 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
 
     return jsonResponse(
       HOSTED_HTTP_STATUS.OK,
-      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, {
-        deleting,
-        limit: limitParsed.limit,
-        projectOrphans: true,
-      }),
+      yield* orphanedSnapshotsSwept(vercelSnapshots, namespace, deleting, limitParsed.limit),
     );
   },
 );

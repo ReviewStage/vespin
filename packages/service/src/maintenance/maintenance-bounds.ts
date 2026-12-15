@@ -12,8 +12,6 @@ export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drive
 
 export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-snapshots";
 
-export const MAINTENANCE_VERCEL_ORPHANS_PATH = "/api/maintenance/vercel-orphans";
-
 export const MAINTENANCE_RED_PULL_REQUESTS_PATH = "/api/maintenance/red-pull-requests";
 
 export const ORPHANED_DRIVE_SWEEP = {
@@ -28,13 +26,6 @@ export const ORPHANED_SNAPSHOT_SWEEP = {
   LIST_CONCURRENCY: 10,
   DELETE_CONCURRENCY: 10,
   ORPHAN_GRACE: Duration.hours(1),
-} as const;
-
-export const VERCEL_ORPHAN_SWEEP = {
-  SNAPSHOTS_PER_RUN: 50,
-  DRIVES_PER_RUN: 50,
-  SNAPSHOT_BUDGET: Duration.minutes(8),
-  DRIVE_BUDGET: Duration.minutes(3),
 } as const;
 
 export const RED_PULL_REQUEST_SWEEP = {
