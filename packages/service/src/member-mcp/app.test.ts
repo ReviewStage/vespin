@@ -54,7 +54,6 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { MESSAGE_AUTHOR, MESSAGE_ROLE, SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
@@ -326,28 +325,29 @@ it.effect(
         { notes: [{ ...DESCRIPTION_NOTE, text: "From the desktop." }] },
       ).pipe(Effect.provide(services));
 
-      const stored = yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+      const read = yield* Effect.gen(function* () {
+        const threads = yield* Effect.forEach([rows.replied, rows.asked], (itemId) =>
+          Effect.map(readInboxItem(member.userId, itemId), (stored) =>
+            (Option.getOrThrow(stored).item.thread ?? [])
+              .filter(({ author }) => author === INBOX_MESSAGE_AUTHOR.MEMBER)
+              .map(({ via }) => via),
+          ),
+        );
 
-        const messages = yield* sql<{ readonly via: string | null }>`
-          select via_client_id as via from inbox_message
-          where author = ${INBOX_MESSAGE_AUTHOR.MEMBER} order by created_at, id`;
-
-        const revisions = yield* sql<{ readonly via: string | null }>`
-          select via_client_id as via from description_revision
-          where task_id = ${rows.taskId} and actor = ${DESCRIPTION_ACTOR.DEVELOPER} order by seq`;
+        const { revisions } = yield* listRevisions(member.userId, rows.taskId);
 
         return {
-          messages: messages.map(({ via }) => via),
-          revisions: revisions.map(({ via }) => via),
+          messages: threads.flat(),
+          revisions: revisions
+            .filter(({ lastEdit }) => lastEdit.actor === DESCRIPTION_ACTOR.DEVELOPER)
+            .map(({ lastEdit }) => lastEdit.via),
         };
       }).pipe(Effect.provide(services));
 
+      const app = { clientId: MCP_CLIENT.id, name: MCP_CLIENT.name };
+
       expect(answers.filter((answer) => answer.isError === true)).toEqual([]);
-      expect(stored).toEqual({
-        messages: [MCP_CLIENT.id, MCP_CLIENT.id],
-        revisions: [MCP_CLIENT.id, null],
-      });
+      expect(read).toEqual({ messages: [app, app], revisions: [undefined, app] });
     }),
 );
 

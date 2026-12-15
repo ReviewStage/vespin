@@ -50,6 +50,7 @@ import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
 import { TurnFilesSummarySchema } from "./turn-files-wire.js";
 import { MAX_MEDIA_FILE_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { writeViaSchema } from "./write-via.js";
 
 export const AGENT_BOUNDS = {
   MAX_KEY_CHARS: 128,
@@ -1927,6 +1928,7 @@ const agentSenderSchema = EffectSchema.Struct({
   model: EffectSchema.optionalKey(recordedChoice),
   agentId: EffectSchema.optionalKey(wireUuidSchema),
   automationId: EffectSchema.optionalKey(wireUuidSchema),
+  via: EffectSchema.optionalKey(writeViaSchema),
 });
 
 export type AgentSender = typeof agentSenderSchema.Type;

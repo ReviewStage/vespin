@@ -14,6 +14,7 @@ import {
   type DescriptionRevisionsAnswer,
   UNKNOWN_AGENT_LABEL,
 } from "@repo/features/task-wire";
+import { withVia } from "@repo/features/write-via";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
@@ -21,7 +22,7 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
+import { oauthClient, user } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -129,6 +130,8 @@ const LastEditRowSchema = Schema.Struct({
   agentId: Schema.NullOr(Schema.String),
   agentModel: Schema.NullOr(Schema.String),
   agentTitle: Schema.NullOr(Schema.String),
+  viaClientId: Schema.NullOr(Schema.String),
+  viaName: Schema.NullOr(Schema.String),
 });
 
 const findLastEdit = SqlSchema.findOneOption({
@@ -145,10 +148,13 @@ const findLastEdit = SqlSchema.findOneOption({
           agentId: descriptionRevision.agentId,
           agentModel: agentTable.model,
           agentTitle: agentTable.title,
+          viaClientId: descriptionRevision.viaClientId,
+          viaName: oauthClient.name,
         })
         .from(descriptionRevision)
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
+        .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
         .where(eq(descriptionRevision.taskId, taskId))
         .orderBy(desc(descriptionRevision.seq))
         .limit(1),
@@ -191,11 +197,14 @@ const findRevisionLines = SqlSchema.findAll({
           changes: descriptionRevision.changes,
           restoredFrom: descriptionRevision.restoredFrom,
           restoredAt: restored.at,
+          viaClientId: descriptionRevision.viaClientId,
+          viaName: oauthClient.name,
         })
         .from(descriptionRevision)
         .innerJoin(task, eq(task.id, descriptionRevision.taskId))
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
+        .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
         .leftJoin(
           restored,
           and(
@@ -288,9 +297,11 @@ function editorOf(row: { readonly editorId: string | null; readonly editorName: 
 }
 
 function lastEditOf(row: LastEditRow): DescriptionLastEdit {
+  const { by } = editorOf(row);
+
   return {
     actor: row.actor,
-    ...editorOf(row),
+    ...(by === undefined ? undefined : withVia({ by }, row)),
     ...(row.actor === DESCRIPTION_ACTOR.AGENT
       ? { label: row.agentTitle ?? row.agentModel ?? UNKNOWN_AGENT_LABEL }
       : undefined),

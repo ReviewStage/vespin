@@ -44,6 +44,7 @@ import {
 } from "@repo/features/manager-templates";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
+import { type WriteVia, writeViaOf } from "@repo/features/write-via";
 import {
   isUuid,
   optionalReadingUnknown,
@@ -94,7 +95,7 @@ import {
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentRepository } from "../schemas/agent-repository.js";
-import { user } from "../schemas/auth.js";
+import { oauthClient, user } from "../schemas/auth.js";
 import { automationRun } from "../schemas/automation.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
@@ -3899,6 +3900,7 @@ export type LineSent =
   | {
       readonly kind: typeof MESSAGE_SENDER.MEMBER;
       readonly member: { readonly userId: string; readonly name: string } | undefined;
+      readonly via: WriteVia | undefined;
     }
   | { readonly kind: typeof MESSAGE_SENDER.APP }
   | {
@@ -3928,6 +3930,8 @@ const LineSenderRowSchema = Schema.Struct({
   senderModel: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
   automationId: Schema.NullOr(Schema.String),
+  viaClientId: Schema.NullOr(Schema.String),
+  viaName: Schema.NullOr(Schema.String),
 });
 
 const findLineSenders = SqlSchema.findAll({
@@ -3949,10 +3953,13 @@ const findLineSenders = SqlSchema.findAll({
           senderModel: messages.senderModel,
           agentId: agentTable.id,
           automationId: messages.senderAutomationId,
+          viaClientId: messages.viaClientId,
+          viaName: oauthClient.name,
         })
         .from(messages)
         .leftJoin(user, eq(user.id, messages.senderUserId))
         .leftJoin(agentTable, eq(agentTable.id, messages.senderAgentId))
+        .leftJoin(oauthClient, eq(oauthClient.clientId, messages.viaClientId))
         .where(
           and(
             inArray(messages.id, [...messageIds]),
@@ -3973,6 +3980,7 @@ function lineSentOf(row: typeof LineSenderRowSchema.Type): LineSent | undefined 
           row.memberId === null || row.memberName === null
             ? undefined
             : { userId: row.memberId, name: row.memberName },
+        via: writeViaOf(row),
       };
     case MESSAGE_SENDER.APP:
       return { kind: MESSAGE_SENDER.APP };

@@ -5,7 +5,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
@@ -280,6 +280,8 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         name: sql<
           string | null
         >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
+        viaClientId: chatColumns.viaClientId,
+        viaName: chatColumns.viaName,
         text: inboxMessage.text,
         itemText: inboxMessage.itemText,
         ask: inboxMessage.ask,

@@ -103,6 +103,7 @@
     "./voice-call-words": "./src/voice-call-words.js",
     "./call-agent-line": "./src/call-agent-line.js",
     "./transcript-window": "./src/transcript-window.js",
+    "./write-via": "./src/write-via.js",
     "./turn-record": "./src/turn-record.js",
     "./task-history-live": "./src/task-history-live.js",
     "./task-list-live": "./src/task-list-live.js",

@@ -304,7 +304,11 @@ function senderOf(sent: LineSent): AgentSender {
     case MESSAGE_SENDER.MEMBER:
       return sent.member === undefined
         ? { name: SENDER_NAME.FORMER_MEMBER, kind: AGENT_SENDER.FORMER }
-        : { ...sent.member, kind: AGENT_SENDER.MEMBER };
+        : {
+            ...sent.member,
+            kind: AGENT_SENDER.MEMBER,
+            ...(sent.via === undefined ? undefined : { via: sent.via }),
+          };
     case MESSAGE_SENDER.APP:
       return { name: SENDER_NAME.APP, kind: AGENT_SENDER.APP };
     case MESSAGE_SENDER.AUTOMATION:

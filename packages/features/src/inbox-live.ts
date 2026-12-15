@@ -52,6 +52,7 @@ import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
+import { withVia, writeViaRowFields } from "./write-via.js";
 
 const tasklessLiveRowSchema = EffectSchema.Struct({
   ...accountTasklessEntrySchema.fields,
@@ -232,6 +233,7 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   addresseeName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   slackAuthor: EffectSchema.optionalKey(EffectSchema.NullOr(inboxSlackAuthorSchema)),
+  ...writeViaRowFields,
   createdAt: countedNumber,
 });
 
@@ -361,7 +363,7 @@ function inboxMessageOfLiveRow(
     author: row.author,
     ...(row.userId === null || row.name === null
       ? undefined
-      : { member: { userId: row.userId, name: row.name } }),
+      : withVia({ member: { userId: row.userId, name: row.name } }, row)),
     ...(row.slackAuthor === undefined || row.slackAuthor === null
       ? undefined
       : { slackAuthor: row.slackAuthor }),

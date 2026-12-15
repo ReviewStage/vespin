@@ -225,6 +225,8 @@ export function managerChatMessageColumns(userId: string) {
       authorKind: chatColumns.authorKind,
       authorUserId: SHOWN_AUTHOR_USER_ID,
       authorName: sql<string>`coalesce(${SLACK_AUTHOR_NAME}, ${chatColumns.authorName})`,
+      viaClientId: chatColumns.viaClientId,
+      viaName: chatColumns.viaName,
       text: chatColumns.text,
       attachments: sql<readonly ManagerChatAttachment[]>`${chatColumns.attachments}`,
       threadRoot: chatColumns.threadRoot,
