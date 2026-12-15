@@ -146,6 +146,17 @@ export interface PayerParts {
   readonly masked: boolean;
 }
 
+function costWords(payer: AgentPayer, costUsd: number | undefined): string | undefined {
+  if (costUsd === undefined) return undefined;
+
+  if (PRICED_PAYERS.has(payer)) return `${formatUsd(costUsd)} so far`;
+
+  if (!planPayer(payer) || costUsd === 0) return undefined;
+  const usd = formatUsd(costUsd);
+
+  return `${usd.startsWith("<") ? usd : `~${usd}`} at API prices`;
+}
+
 export function agentPayerParts(
   payer: AgentPayer | undefined,
   provider: ModelProvider | undefined,
@@ -163,10 +174,8 @@ export function agentPayerParts(
 
   const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
 
-  const words =
-    PRICED_PAYERS.has(payer) && costUsd !== undefined
-      ? `${named}${LINE_SEPARATOR}${formatUsd(costUsd)} so far`
-      : named;
+  const cost = costWords(payer, costUsd);
+  const words = cost === undefined ? named : `${named}${LINE_SEPARATOR}${cost}`;
 
   const mark = planPayer(payer)
     ? PAYER_MARK.PLAN
