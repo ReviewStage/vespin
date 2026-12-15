@@ -440,6 +440,13 @@ const PICTURE_REFUSALS: SandboxImageRefusals = {
   UNREADABLE: "Not posted: a picture's file could not be read from your sandbox:",
 };
 
+const KEPT_TOO_LARGE = `names a picture by id larger than ${MAX_PDF_MB} MB, or a video or a sound clip larger than ${MAX_VIDEO_MB} MB, the most a post holds; render it smaller, or record a shorter flow or clip:`;
+
+const KEPT_SIZE_REFUSAL = {
+  BODY: `Not posted: a picture ${KEPT_TOO_LARGE}`,
+  OPTION: `Not posted: an option's media ${KEPT_TOO_LARGE}`,
+} as const;
+
 const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   NO_FILE: "Not posted: an option's media names no file in your sandbox:",
   NOT_IMAGE:
@@ -809,8 +816,7 @@ function bodyFiles(
 
       if (Result.isFailure(file)) return Result.fail(file.failure);
 
-      if (overPostedBytes(file.success))
-        return Result.fail(`${PICTURE_REFUSALS.TOO_LARGE} ${path}`);
+      if (overPostedBytes(file.success)) return Result.fail(`${KEPT_SIZE_REFUSAL.BODY} ${path}`);
       read.push(file.success);
     }
 
@@ -929,7 +935,7 @@ function namedOptionPicture(
     if (Result.isFailure(read)) return Result.fail(read.failure);
 
     if (overPostedBytes(read.success)) {
-      return Result.fail(`${OPTION_FILE_REFUSALS.TOO_LARGE} ${path}`);
+      return Result.fail(`${KEPT_SIZE_REFUSAL.OPTION} ${path}`);
     }
 
     return (
@@ -980,7 +986,10 @@ function keptOptionMedia(
 
     return Effect.map(
       fromSandbox,
-      (read): KeptOptionPiece => (Result.isSuccess(read) ? read : named),
+      (read): KeptOptionPiece =>
+        Result.isFailure(read) && read.failure.startsWith(OPTION_FILE_REFUSALS.NO_FILE)
+          ? named
+          : read,
     );
   });
 }

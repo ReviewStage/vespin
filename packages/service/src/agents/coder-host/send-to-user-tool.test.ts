@@ -28,7 +28,7 @@ import {
   takeAutomationLine,
   takeChatLine,
 } from "@repo/database/testing";
-import { AGENT_ATTACHMENT_TYPE, AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -463,46 +463,57 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
 
         expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
         expect(String(posted.reason)).toContain(large);
+        expect(String(posted.reason)).not.toContain(
+          `${(AGENT_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1)} MB`,
+        );
         expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
       }),
   );
 
   it.effect(
-    "an option's media whose sandbox file is named like a picture id is read from the sandbox",
+    "an option's media whose sandbox file is named like a picture id is read from the sandbox, and refused for what that file is",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
         const named = randomUUID();
 
-        const anyPath: InboxSandboxDoor = async () => ({
-          ...(await sandboxWithScreenshot()),
-          readFile: () =>
-            Promise.resolve(
-              new ReadableStream<Uint8Array>({
-                start(controller) {
-                  controller.enqueue(pngBytes(4, 3));
-                  controller.close();
-                },
-              }),
-            ),
-        });
+        const holding =
+          (bytes: Uint8Array): InboxSandboxDoor =>
+          async () => ({
+            ...(await sandboxWithScreenshot()),
+            readFile: () =>
+              Promise.resolve(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    controller.enqueue(bytes);
+                    controller.close();
+                  },
+                }),
+              ),
+          });
 
-        const posted = yield* runSendToUser(
-          callOf(manager, randomUUID()),
-          unparsedWire({
-            text: "Ship the new form?",
-            ask: {
-              type: INBOX_ASK.DECIDE,
-              options: [
-                { label: "Approve", media: [{ path: named }] },
-                { label: "Request changes" },
-              ],
-            },
-          }),
-          anyPath,
-        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+        const postedWith = (door: InboxSandboxDoor) =>
+          runSendToUser(
+            callOf(manager, randomUUID()),
+            unparsedWire({
+              text: "Ship the new form?",
+              ask: {
+                type: INBOX_ASK.DECIDE,
+                options: [
+                  { label: "Approve", media: [{ path: named }] },
+                  { label: "Request changes" },
+                ],
+              },
+            }),
+            door,
+          ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
+        const posted = yield* postedWith(holding(pngBytes(4, 3)));
         expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const notes = yield* postedWith(holding(new TextEncoder().encode("plain notes")));
+        expect(notes.status, JSON.stringify(notes)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(notes.reason)).toContain("is not a PNG, JPEG, or WebP image");
       }),
   );
 
