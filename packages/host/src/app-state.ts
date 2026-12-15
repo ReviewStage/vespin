@@ -265,9 +265,6 @@ export const QUEUED_MESSAGE_SEND_KIND = {
   CHAT_SEND: "chat-send",
 } as const;
 
-export type QueuedMessageSendKind =
-  (typeof QUEUED_MESSAGE_SEND_KIND)[keyof typeof QUEUED_MESSAGE_SEND_KIND];
-
 export interface AppQueuedInboxMessageSend {
   readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE;
   readonly key: string;

@@ -8,16 +8,14 @@ export const UNSENT_SEND_STATE = {
   FAILED: "failed",
 } as const;
 
-export type UnsentSendState = (typeof UNSENT_SEND_STATE)[keyof typeof UNSENT_SEND_STATE];
+type UnsentSendState = (typeof UNSENT_SEND_STATE)[keyof typeof UNSENT_SEND_STATE];
 
 export const UNSENT_SEND_KIND = {
   INBOX_MESSAGE: "inbox-message",
   CHAT_SEND: "chat-send",
 } as const;
 
-export type UnsentSendKind = (typeof UNSENT_SEND_KIND)[keyof typeof UNSENT_SEND_KIND];
-
-export interface QueuedInboxSendInput {
+interface QueuedInboxSendInput {
   readonly kind: typeof UNSENT_SEND_KIND.INBOX_MESSAGE;
   readonly key: string;
   readonly itemId: string;
@@ -28,7 +26,7 @@ export interface QueuedInboxSendInput {
   readonly at: number;
 }
 
-export interface QueuedChatSendInput {
+interface QueuedChatSendInput {
   readonly kind: typeof UNSENT_SEND_KIND.CHAT_SEND;
   readonly key: string;
   readonly agentId: string;
@@ -38,9 +36,9 @@ export interface QueuedChatSendInput {
   readonly at: number;
 }
 
-export type QueuedSendInput = QueuedInboxSendInput | QueuedChatSendInput;
+type QueuedSendInput = QueuedInboxSendInput | QueuedChatSendInput;
 
-export type RefusedSendInput = QueuedSendInput & {
+type RefusedSendInput = QueuedSendInput & {
   readonly failure: AgentCallFailure;
   readonly cause?: FailureFacts | undefined;
 };
@@ -54,7 +52,7 @@ interface UnsentSendBase {
   readonly failed?: UndeliveredFailure | undefined;
 }
 
-export interface UnsentInboxSend extends UnsentSendBase {
+interface UnsentInboxSend extends UnsentSendBase {
   readonly kind: typeof UNSENT_SEND_KIND.INBOX_MESSAGE;
   readonly itemId: string;
   readonly taskId: string | null;
@@ -65,14 +63,14 @@ export interface UnsentInboxSend extends UnsentSendBase {
   readonly startsThread?: true | undefined;
 }
 
-export interface UnsentChatSend extends UnsentSendBase {
+interface UnsentChatSend extends UnsentSendBase {
   readonly kind: typeof UNSENT_SEND_KIND.CHAT_SEND;
   readonly agentId: string;
   readonly threadRoot?: string | undefined;
   readonly broadcast?: boolean | undefined;
 }
 
-export type UnsentSend = UnsentInboxSend | UnsentChatSend;
+type UnsentSend = UnsentInboxSend | UnsentChatSend;
 
 export interface UnsentSendsInput {
   readonly queued: readonly QueuedSendInput[];

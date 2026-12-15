@@ -121,6 +121,7 @@ import {
   undeliveredOnItem,
   useUndelivered,
 } from "./undelivered.js";
+import { useUnsentSends } from "./use-unsent-sends.js";
 
 interface ThreadHeld {
   readonly draft: InboxDraft;
@@ -838,14 +839,14 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const sending = useHeldValue(thread, (held) => held.sending);
   const startOut = useHeldValue(thread, (held) => held.startOut);
   const started = useStartsOut().get(item.id);
-  const { data: queuedSends } = useQuery({ ...appStateQuery, select: selectQueuedMessageSends });
+  const { queued: queuedSends } = useUnsentSends();
 
   return useMemo(() => {
     const out = (key: string) =>
       sending.has(key) ||
       startOut === key ||
       started?.some((each) => each.key === key) === true ||
-      queuedSends?.some((each) => each.key === key) === true ||
+      queuedSends.some((each) => each.key === key) ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
     const lines = undeliveredOn(all, item.id, out);
