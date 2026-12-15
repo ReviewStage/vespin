@@ -235,7 +235,7 @@ it.effect(
         fetch: "https://github.com/Acme/Relay.git",
         push: `${proxy}Acme/Relay.git`,
         proxyHeader: `Authorization: Bearer ${PROXY_TOKEN}`,
-        proxyPostBuffer: "4500000",
+        proxyPostBuffer: "4565520",
         filled: [
           "protocol=https",
           "host=github.com",

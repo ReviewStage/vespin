@@ -3,7 +3,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Redacted } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
 import { CREDENTIAL_BARRIER, SEAL_LIFTED, sealHonored } from "./credential-barrier.js";
-import { FUNCTION_BODY_LIMIT_BYTES } from "./sandbox-git-push-size.js";
+import { PROXY_POST_BUFFER_BYTES } from "./sandbox-git-push-size.js";
 
 const GITHUB_ORIGIN = "https://github.com/";
 
@@ -240,7 +240,7 @@ export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<st
       [HELPER_KEY, readHelperCommand(helper.url)],
       [HTTP_PATH_KEY, "true"],
       ["push.negotiate", "true"],
-      [`http.${proxy}.postBuffer`, String(FUNCTION_BODY_LIMIT_BYTES)],
+      [`http.${proxy}.postBuffer`, String(PROXY_POST_BUFFER_BYTES)],
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),

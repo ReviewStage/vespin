@@ -2,6 +2,10 @@ import { Data, ErrorReporter } from "effect";
 
 export const FUNCTION_BODY_LIMIT_BYTES = 4_500_000;
 
+const GIT_PACKET_RESERVE_BYTES = 65_520;
+
+export const PROXY_POST_BUFFER_BYTES = FUNCTION_BODY_LIMIT_BYTES + GIT_PACKET_RESERVE_BYTES;
+
 const PROBE_BODY_BYTES = 4;
 
 export const PUSH_SIZE = {
