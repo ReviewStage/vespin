@@ -658,6 +658,23 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
   );
 });
 
+test("the Inbox opens again on the view the reader last chose, once the window is drawn anew", async () => {
+  handInbox([SUBJECT, BUTTON]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+
+  letAppWindowGo();
+  document.body.innerHTML = "";
+
+  const visitAgain = await drawAppWindow();
+  await visitAgain(`/${ACME.slug}/inbox`);
+
+  const chosen = document.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+  expect(chosen?.textContent).toBe("Feed");
+});
+
 test("a Manager's thread with no title draws its first line's picture and mention as chips", async () => {
   const thread = managerThread(
     6,
