@@ -148,7 +148,7 @@ function everyStepTicked(
   return everyStep(ask).every((at) => ticked.has(at));
 }
 
-export function doDecision(
+function doDecision(
   ask: Pick<InboxDoAsk, "steps">,
   draft: Pick<InboxDraft, "steps" | "press">,
 ): InboxReplyKind | undefined {
@@ -211,19 +211,6 @@ export function withTick(
   at: number,
 ): InboxDraft {
   return { ...withStep(ask, draft, at), press: undefined };
-}
-
-export function withDoPress(
-  ask: Pick<InboxDoAsk, "steps">,
-  draft: InboxDraft,
-  reply: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE,
-): InboxDraft {
-  if (doDecision(ask, draft) !== reply) return { ...draft, press: reply };
-  const released = { ...draft, press: undefined };
-
-  return reply === INBOX_REPLY.DONE && everyStepTicked(ask, released)
-    ? { ...released, steps: [] }
-    : released;
 }
 
 function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {

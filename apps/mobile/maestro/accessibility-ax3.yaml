@@ -28,7 +28,7 @@ env:
 - repeat:
     times: 14
     while:
-      notVisible: "Mark done"
+      notVisible: "Select all"
     commands:
       - runFlow:
           when:
@@ -37,16 +37,16 @@ env:
             - swipe:
                 from:
                   text: "Open the task.*|.*registrar.*|.*spread.*"
-                direction: UP
+                direction: DOWN
       - runFlow:
           when:
             true: ${FLOATING_TABS != 'true'}
           commands:
             - swipe:
-                start: "50%, 80%"
-                end: "50%, 62%"
+                start: "50%, 40%"
+                end: "50%, 58%"
                 duration: 1000
-- assertVisible: "Mark done"
+- assertVisible: "Select all"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-thread-do

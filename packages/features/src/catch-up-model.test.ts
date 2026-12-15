@@ -17,7 +17,7 @@ import {
   catchUpTally,
   catchUpUndo,
 } from "./catch-up-model.js";
-import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
 import type { InboxKnownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
@@ -99,6 +99,22 @@ describe("catchUpDraft", () => {
     };
 
     expect(catchUpDraft(ask, EMPTY_INBOX_DRAFT).values).toEqual([{ label: "Region", value: "eu" }]);
+  });
+
+  it.each([
+    { held: "a tick", steps: [1] },
+    { held: "every tick cleared", steps: [] },
+  ])("ticks every step of an untouched to-do, and leaves one with $held", ({ steps }) => {
+    const ask: InboxKnownAsk = {
+      type: INBOX_ASK.DO,
+      steps: ["Rotate the key", "Restart the worker", "Watch the logs"],
+      status: INBOX_ASK_STATUS.OPEN,
+    };
+
+    const held = { ...EMPTY_INBOX_DRAFT, steps };
+
+    expect(catchUpDraft(ask, EMPTY_INBOX_DRAFT).steps).toEqual([0, 1, 2]);
+    expect(catchUpDraft(ask, held)).toBe(held);
   });
 });
 
@@ -428,18 +444,32 @@ describe("catchUpSend", () => {
   });
 
   it.each([
-    { pressed: undefined, sent: INBOX_REPLY.DONE },
-    { pressed: INBOX_REPLY.NOT_DONE, sent: INBOX_REPLY.NOT_DONE },
-  ])("sends a do ask pressed $pressed as $sent", ({ pressed, sent }) => {
+    { steps: [0, 1, 2], reply: INBOX_REPLY.DONE, detail: "Done" },
+    { steps: [0, 2], reply: INBOX_REPLY.ANSWERED, detail: "Ticked 2 of 3 steps" },
+    { steps: [], reply: INBOX_REPLY.NOT_DONE, detail: "Ticked none of 3 steps" },
+  ])("sends a to-do with steps $steps ticked as $detail", ({ steps, reply, detail }) => {
     const thread = asked({
       type: INBOX_ASK.DO,
-      steps: ["Rotate the key", "Restart the worker"],
+      steps: ["Rotate the key", "Restart the worker", "Watch the logs"],
       status: INBOX_ASK_STATUS.OPEN,
     });
 
-    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, press: pressed })).toMatchObject({
+    const sending = catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, steps });
+
+    expect(sending).toMatchObject({ kind: CATCH_UP_SEND.SENDS, detail });
+    expect(
+      sending.kind === CATCH_UP_SEND.SENDS
+        ? inboxThreadSend(thread, sending.draft, true, true)?.answers?.reply
+        : undefined,
+    ).toBe(reply);
+  });
+
+  it("sends a to-do with only its title unticked as Not done", () => {
+    const thread = asked({ type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.OPEN });
+
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
-      draft: { press: sent },
+      detail: "Not done",
     });
   });
 });

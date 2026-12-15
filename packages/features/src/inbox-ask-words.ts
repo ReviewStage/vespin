@@ -99,11 +99,6 @@ export function unnamedStep(at: number): string {
   return `Step ${at + 1}`;
 }
 
-export const ASK_PRESS = {
-  DONE: "Mark done",
-  NOT_DONE: "Couldn't do it",
-} as const;
-
 export const STEP_WORDS = {
   LIST: "Steps",
   SELECT_ALL: "Select all",

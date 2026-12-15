@@ -19,6 +19,7 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
   fixedSize,
   foregroundStyle,
@@ -30,6 +31,7 @@ import {
   textFieldStyle,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
+import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import {
   answerOfBoolean,
@@ -38,7 +40,7 @@ import {
   type InboxAsk,
 } from "@repo/features/inbox-wire";
 import { linkLabels } from "@repo/features/mention-link";
-import { FIELD_WORDS } from "@repo/features/words";
+import { FIELD_WORDS, SELECTION_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
 import {
   createContext,
@@ -130,6 +132,18 @@ function CardDivider({ inset }: { readonly inset: number }) {
 }
 
 const TICKED = "ticked";
+
+const ALL_STEPS_HEARD = {
+  [ALL_STEPS.NONE]: undefined,
+  [ALL_STEPS.SOME]: "mixed",
+  [ALL_STEPS.ALL]: TICKED,
+} as const satisfies Record<AllSteps, string | undefined>;
+
+const ALL_STEPS_GLYPH = {
+  [ALL_STEPS.NONE]: GLYPH.ROUND_BOX,
+  [ALL_STEPS.SOME]: GLYPH.ROUND_BOX_MIXED,
+  [ALL_STEPS.ALL]: GLYPH.ROUND_BOX_TICKED,
+} as const satisfies Record<AllSteps, Glyph>;
 
 const KEYBOARD_DONE = "Done";
 
@@ -433,15 +447,83 @@ function StepCode({ code }: { readonly code: string }) {
   );
 }
 
-function TickMark({ ticked }: { readonly ticked: boolean }) {
+function TickMark({ all }: { readonly all: AllSteps }) {
   const colors = useColors();
 
   return (
     <Image
-      {...glyphImage(ticked ? GLYPH.ROUND_BOX_TICKED : GLYPH.ROUND_BOX)}
+      {...glyphImage(ALL_STEPS_GLYPH[all])}
       size={MARK_SIZE.LEAD}
-      color={ticked ? colors.ACCENT : colors.TEXT_MUTED}
+      color={all === ALL_STEPS.NONE ? colors.TEXT_MUTED : colors.ACCENT}
     />
+  );
+}
+
+function tickOf(ticked: boolean): AllSteps {
+  return ticked ? ALL_STEPS.ALL : ALL_STEPS.NONE;
+}
+
+function SelectAllRow({
+  all,
+  onPress,
+}: {
+  readonly all: AllSteps;
+  readonly onPress: (() => void) | undefined;
+}) {
+  const rowPadding = useAskRowPadding();
+  const colors = useColors();
+  const stepped = useSteppedBack();
+  const heard = ALL_STEPS_HEARD[all];
+  const words = all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL;
+
+  const row = (
+    <HStack
+      spacing={GLYPH_GAP.ROW}
+      alignment="center"
+      modifiers={[
+        padding(rowPadding),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      <TickMark all={all} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+          foregroundStyle(stepped ? colors.TEXT_MUTED : colors.TEXT_BODY),
+        ]}
+      >
+        {words}
+      </Text>
+    </HStack>
+  );
+
+  const heardAs = [
+    accessibilityLabel(words),
+    ...(heard === undefined ? [] : [accessibilityValue(heard)]),
+  ];
+
+  return onPress === undefined ? (
+    <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), ...heardAs]}>{row}</HStack>
+  ) : (
+    <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...heardAs]}>
+      {row}
+    </SwiftUIButton>
+  );
+}
+
+function StepOutcome({ words }: { readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE }),
+        foregroundStyle(colors.TEXT_MUTED),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      {words}
+    </Text>
   );
 }
 
@@ -475,11 +557,11 @@ function StepRow({
     >
       {onPress === undefined ? (
         <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs, tick.measure]}>
-          <TickMark ticked={ticked} />
+          <TickMark all={tickOf(ticked)} />
         </HStack>
       ) : (
         <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs, tick.measure]}>
-          <TickMark ticked={ticked} />
+          <TickMark all={tickOf(ticked)} />
         </SwiftUIButton>
       )}
       <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + tick.width}>
@@ -501,46 +583,62 @@ function StepRow({
 export function StepList({
   steps,
   ticked,
+  all,
   onToggle,
-  acts = [],
+  onAll,
+  outcome,
   repository,
   onOpenLink,
 }: {
   readonly steps: readonly AskStep[];
   readonly ticked: readonly number[];
+  readonly all: AllSteps;
   readonly onToggle?: ((index: number) => void) | undefined;
-  readonly acts?: readonly AskAct[] | undefined;
+  readonly onAll?: (() => void) | undefined;
+  readonly outcome?: string | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
+  const pressed = (press: (() => void) | undefined) =>
+    press === undefined
+      ? undefined
+      : () => {
+          buzz(BUZZ.SELECTION);
+          press();
+        };
+
   return (
     <VStack alignment="leading" spacing={CARD_SIZE.GAP}>
       {steps.length === 0 ? null : (
         <AskRows marked carded={onToggle === undefined}>
-          {steps.map((step, index) => (
-            <VStack key={index} alignment="leading" spacing={0}>
-              <StepRow
-                step={step.words}
-                ticked={ticked.includes(index)}
-                onPress={
-                  onToggle === undefined
-                    ? undefined
-                    : () => {
-                        buzz(BUZZ.SELECTION);
-                        onToggle(index);
-                      }
-                }
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
-              {step.code.map((code, at) => (
-                <StepCode key={at} code={code} />
-              ))}
-            </VStack>
-          ))}
+          {[
+            ...(steps.length > 1
+              ? [
+                  <SelectAllRow
+                    key="all"
+                    all={all}
+                    onPress={pressed(onToggle === undefined ? undefined : onAll)}
+                  />,
+                ]
+              : []),
+            ...steps.map((step, index) => (
+              <VStack key={index} alignment="leading" spacing={0}>
+                <StepRow
+                  step={step.words}
+                  ticked={ticked.includes(index)}
+                  onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
+                  repository={repository}
+                  onOpenLink={onOpenLink}
+                />
+                {step.code.map((code, at) => (
+                  <StepCode key={at} code={code} />
+                ))}
+              </VStack>
+            )),
+          ]}
         </AskRows>
       )}
-      {acts.length === 0 ? null : <AskActs acts={acts} />}
+      {outcome === undefined ? null : <StepOutcome words={outcome} />}
     </VStack>
   );
 }

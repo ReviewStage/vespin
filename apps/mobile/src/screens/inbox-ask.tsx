@@ -3,15 +3,15 @@ import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wi
 import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
 import { type InboxRow, inboxRowThread } from "@repo/features/inbox-digest";
 import {
-  doDecision,
+  allStepsTicked,
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
   picksNone,
   shownTicks,
-  withDoPress,
+  withAllSteps,
   withNoneOfThese,
   withPicks,
-  withStep,
+  withTick,
   withValue,
 } from "@repo/features/inbox-draft";
 import { waitingOnWords } from "@repo/features/inbox-feed-model";
@@ -43,7 +43,6 @@ import {
 } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
-  type INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
@@ -81,7 +80,6 @@ import {
   DICTATION_PHASE,
   DockChips,
   decideActs,
-  doActs,
   GLYPH,
   HeldAsk,
   type MessageParts,
@@ -295,8 +293,6 @@ export function ThreadAskInChat({
 }
 
 function answersOnPress(ask: InboxKnownAsk): boolean {
-  if (ask.type === INBOX_ASK.DO) return true;
-
   return ask.type === INBOX_ASK.DECIDE && ask.multiple !== true && !optionsCarryMedia(ask);
 }
 
@@ -364,19 +360,15 @@ function AskControls({
   }
 
   if (ask.type === INBOX_ASK.DO) {
-    const press = (reply: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE) =>
-      answer === undefined
-        ? onDraft(withDoPress(ask, draft, reply))
-        : answer.send({ ...draft, press: reply });
-
     return (
       <StepList
         steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
         ticked={shownTicks(ask, draft)}
-        onToggle={(at) => onDraft(withStep(ask, draft, at))}
+        all={allStepsTicked(ask, draft)}
+        onToggle={(at) => onDraft(withTick(ask, draft, at))}
+        onAll={() => onDraft(withAllSteps(ask, draft))}
         repository={doors.repository}
         onOpenLink={doors.openLink}
-        acts={doActs(doDecision(ask, draft), press)}
       />
     );
   }

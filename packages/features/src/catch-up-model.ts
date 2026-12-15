@@ -1,9 +1,10 @@
-import { ASK_PRESS, fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
+import { fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import { type InboxRow, threadNeedsReader } from "./inbox-digest.js";
 import {
   type InboxDraft,
   inboxMissing,
   inboxThreadSend,
+  withAllSteps,
   withPicks,
   withValue,
 } from "./inbox-draft.js";
@@ -15,10 +16,11 @@ import {
   knownAsk,
 } from "./inbox-list-model.js";
 import {
+  answeredAsk,
+  answerWords,
   INBOX_ASK,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
-  INBOX_REPLY,
   type InboxItem,
   type InboxMessage,
   inboxThreadRunStart,
@@ -36,7 +38,6 @@ export const CATCH_UP_WORDS = {
   PREVIOUS: "Previous",
   DONE: "Done",
   CLOSE: "Close",
-  MARK_DONE: "Done",
   PICK_FIRST: "Pick an answer first",
   ANSWER_IN_WORDS: "Answer in words",
   CAUGHT_UP: "All caught up",
@@ -113,7 +114,7 @@ function touched(draft: InboxDraft): boolean {
     draft.attachments.length > 0 ||
     draft.choices.length > 0 ||
     draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
+    draft.steps !== undefined ||
     draft.press !== undefined
   );
 }
@@ -380,28 +381,25 @@ export function catchUpTally({
 
 export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {
   const ask = openAskOf(thread)?.ask;
-  const doing = ask !== undefined && knownAsk(ask) && ask.type === INBOX_ASK.DO;
-  const pressed = draft.press === INBOX_REPLY.NOT_DONE ? INBOX_REPLY.NOT_DONE : INBOX_REPLY.DONE;
-  const sending = doing ? { ...draft, press: pressed } : draft;
+  const known = ask !== undefined && knownAsk(ask) ? ask : undefined;
+  const doing = known?.type === INBOX_ASK.DO;
+  const sent = inboxThreadSend(thread, draft, doing, doing);
 
-  if (inboxThreadSend(thread, sending) === undefined) {
+  if (sent === undefined) {
     return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
   }
 
   const detail = doing
-    ? pressed === INBOX_REPLY.NOT_DONE
-      ? ASK_PRESS.NOT_DONE
-      : CATCH_UP_WORDS.MARK_DONE
+    ? sent.answers === undefined
+      ? undefined
+      : answerWords(answeredAsk(known, sent.answers))
     : draft.choices.length > 0
       ? picksDetail(draft.choices)
-      : ask !== undefined &&
-          knownAsk(ask) &&
-          ask.type === INBOX_ASK.DECIDE &&
-          draft.note.trim() !== ""
+      : known?.type === INBOX_ASK.DECIDE && draft.note.trim() !== ""
         ? CATCH_UP_WORDS.ANSWER_IN_WORDS
         : undefined;
 
-  return { kind: CATCH_UP_SEND.SENDS, draft: sending, detail };
+  return { kind: CATCH_UP_SEND.SENDS, draft, detail };
 }
 
 export function catchUpDraft(ask: InboxKnownAsk, draft: InboxDraft): InboxDraft {
@@ -411,7 +409,7 @@ export function catchUpDraft(ask: InboxKnownAsk, draft: InboxDraft): InboxDraft 
     case INBOX_ASK.DECIDE:
       return recommendedPicks(ask, draft);
     case INBOX_ASK.DO:
-      return draft;
+      return withAllSteps(ask, draft);
     case INBOX_ASK.ANSWER:
       return recommendedValues(ask, draft);
     case INBOX_ASK.SETUP:
