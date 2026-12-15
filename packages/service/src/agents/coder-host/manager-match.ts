@@ -6,7 +6,7 @@ import {
 
 const OWNS_CHARS = 160;
 
-export function firstLineOf(text: string | null, bound: number): string | null {
+function firstLineOf(text: string | null, bound: number): string | null {
   const line = text
     ?.split("\n")
     .map((each) => each.replace(/^[\s#>*-]+/u, "").trim())
