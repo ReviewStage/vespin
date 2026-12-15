@@ -28,6 +28,7 @@ import {
   FastForward,
   FileText,
   Folder,
+  Hammer,
   Hand,
   HardDrive,
   Heading1,
@@ -252,6 +253,8 @@ export const DraftIcon = lucideGlyph(PenLine, "icon-button-glyph");
 export const GearIcon = lucideGlyph(Settings, "gear-glyph");
 
 export const TerminalIcon = lucideGlyph(SquareTerminal, "settings-icon");
+
+export const DeveloperIcon = lucideGlyph(Hammer, "settings-icon");
 
 export const DocumentIcon = lucideGlyph(FileText, "icon-button-glyph");
 
