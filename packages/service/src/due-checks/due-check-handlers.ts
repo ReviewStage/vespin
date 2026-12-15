@@ -1,6 +1,7 @@
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { agentBootChecks, turnDeadlineChecks } from "../agents/coder-host/reconcile.js";
 import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
+import { WORKFLOW_START_DUE_CHECK } from "../agents/durable-agent/due-check-outbox.js";
 import { HOST_VM_IDLE_CHECK } from "../agents/machine/host-sandbox.js";
 import { inboxRankDueCheck } from "../inbox/inbox-rerank.js";
 import { heldPushDueCheck, laterReminderDueCheck } from "../push/inbox-pushes.js";
@@ -23,4 +24,5 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.QUIET_TASK]: quietTaskDueCheck,
   [DUE_CHECK_KIND.HOST_VM_IDLE]: HOST_VM_IDLE_CHECK,
   [DUE_CHECK_KIND.INBOX_RANK]: inboxRankDueCheck,
+  [DUE_CHECK_KIND.WORKFLOW_START]: WORKFLOW_START_DUE_CHECK,
 };

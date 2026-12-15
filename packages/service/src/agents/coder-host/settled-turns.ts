@@ -1,13 +1,16 @@
 import type { Agent } from "@repo/database/models/agent-store";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
+import { postTurnStepNames, runPostTurnSteps } from "@repo/durable-agent";
 import { Effect, Layer, type Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { ApnsSender } from "../../push/apns.js";
+import { turnSettledStarted } from "../durable-agent/turn-settled-starts.js";
 import {
   agentOfConversation,
   type SettledTurnAgentRead,
   type SettledTurnReach,
   settledTurnChain,
+  vespinPostTurnSteps,
 } from "../durable-agent/vespin-post-turn-steps.js";
 import { outsideTransaction } from "./outside-transaction.js";
 
@@ -71,33 +74,48 @@ export const settledTurnListenerReading = (
             .pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
-      return {
-        heard: (turn) =>
-          Effect.all(
-            [
-              settledTurnChain.count(turn),
-              refreshed(turn),
-              afterResponse(
-                "a settled turn's agent read",
-                outsideTransaction(agentOf(turn)).pipe(
-                  Effect.flatMap((agent) =>
-                    Effect.all(
-                      [
-                        reported(turn, agent),
-                        posted(turn, agent),
-                        postedOnGitHub(turn, agent),
-                        pushed(turn, agent),
-                        archived(turn, agent),
-                      ],
-                      { discard: true },
-                    ),
+      const durablyHeard = (turn: SettledAgentTurn) =>
+        afterResponse(
+          "a settled turn's after-turn workflow",
+          outsideTransaction(
+            Effect.gen(function* () {
+              const steps = yield* vespinPostTurnSteps(agentOf).pipe(Effect.provideContext(reach));
+              const inline = steps.filter((step) => step.inlineFastPath === true);
+              yield* Effect.promise(() => runPostTurnSteps(inline, turn));
+              yield* turnSettledStarted(turn, postTurnStepNames(steps, true));
+            }),
+          ),
+        );
+
+      const legacyHeard = (turn: SettledAgentTurn) =>
+        Effect.all(
+          [
+            settledTurnChain.count(turn),
+            refreshed(turn),
+            afterResponse(
+              "a settled turn's agent read",
+              outsideTransaction(agentOf(turn)).pipe(
+                Effect.flatMap((agent) =>
+                  Effect.all(
+                    [
+                      reported(turn, agent),
+                      posted(turn, agent),
+                      postedOnGitHub(turn, agent),
+                      pushed(turn, agent),
+                      archived(turn, agent),
+                    ],
+                    { discard: true },
                   ),
                 ),
               ),
-              handedOnReadingAfterArchive(turn),
-            ],
-            { discard: true },
-          ),
+            ),
+            handedOnReadingAfterArchive(turn),
+          ],
+          { discard: true },
+        );
+
+      return {
+        heard: (turn) => (turn.startArmed === true ? durablyHeard(turn) : legacyHeard(turn)),
       };
     }),
   );

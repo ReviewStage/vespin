@@ -186,7 +186,14 @@ export interface SettledAgentTurn {
   readonly ranMs: number;
   readonly switchPending?: boolean;
   readonly handOverRefused?: true;
+  readonly startArmed?: true;
 }
+
+export const SettledTurnOutbox = Context.Reference<{
+  readonly armed: (turn: SettledAgentTurn) => Effect.Effect<boolean, never, DatabaseServices>;
+}>("@repo/database/SettledTurnOutbox", {
+  defaultValue: () => ({ armed: () => Effect.succeed(false) }),
+});
 
 export class SettledTurnListener extends Context.Service<
   SettledTurnListener,
@@ -2847,6 +2854,23 @@ const requestTurnCancel = /* @__PURE__ */ Effect.fn("web/requestTurnCancel")(fun
   return Result.succeed(stamped ? STORE_WRITE_EFFECT.WRITTEN : STORE_WRITE_EFFECT.REPEATED);
 });
 
+function settledStartsArmed(
+  settled: SettledAgentTurn[],
+): Effect.Effect<void, never, DatabaseServices> {
+  if (settled.length === 0) return Effect.void;
+
+  return Effect.flatMap(SettledTurnOutbox, (outbox) =>
+    Effect.forEach(
+      settled.entries(),
+      ([at, turn]) =>
+        Effect.map(outbox.armed(turn), (armed) => {
+          if (armed) settled[at] = { ...turn, startArmed: true };
+        }),
+      { discard: true },
+    ),
+  );
+}
+
 function settledAfterCommit(
   settled: readonly SettledAgentTurn[],
 ): Effect.Effect<void, never, DatabaseServices> {
@@ -2911,8 +2935,10 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
       return transactionArmingDueChecks(
         Effect.gen(function* () {
           const row = yield* lockConversation(target);
+          const written = yield* lockedWrite(target, row, after, write, absent);
+          yield* settledStartsArmed(after.settled);
 
-          return yield* lockedWrite(target, row, after, write, absent);
+          return written;
         }),
       ).pipe(
         Effect.tap(() =>
