@@ -23,13 +23,22 @@ import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } fr
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
 const SERVER_INSTRUCTIONS =
+  `In ${PRODUCT_NAME}, a member works through tasks with agents. In each workspace, Managers ` +
+  "own areas of work, each named by the first line of its instructions, and the member's " +
+  "Chief of Staff is their point person; work flows through them as tasks, which coding " +
+  `agents carry out. ${FIND_FIRST_WORDS} A Manager plans the work it is handed and starts ` +
+  `its agents, so hand a request to one with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} rather than ` +
+  "starting a coding agent yourself; where no Manager owns its area, the member's Chief of " +
+  "Staff can take it and make a Manager or a task for it. Start a coding agent with " +
+  `${MEMBER_MCP_TOOL.START_AGENT} only where the member asked for one or the work is one ` +
+  "change on a task you found. Follow " +
+  `either with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, then read a Manager's answer with ` +
+  `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} and a coding agent's work with ` +
+  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. ` +
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
   `which ${PRODUCT_NAME} draws as its chip and which opens it anywhere else: ` +
   linkRuleWords(`${LINK_ORIGIN}/<workspace>`) +
-  ` The workspace is the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names it by. ` +
-  FIND_FIRST_WORDS +
-  ` Hand work to a Manager that already owns the project with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} ` +
-  `rather than making another with ${MEMBER_MCP_TOOL.CREATE_MANAGER}.`;
+  ` The workspace is the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names it by.`;
 
 const TOOL_FAILED = "This tool could not run just now; try it again in a moment.";
 
