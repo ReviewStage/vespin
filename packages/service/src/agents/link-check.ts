@@ -1,9 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
+import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
 import { taskIdOfNumber } from "@repo/database/models/task-number-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import { workspaceIdOfSlug } from "@repo/database/models/workspace-slug-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import {
   LINK_DESTINATION,
@@ -25,7 +26,6 @@ import {
   wireUuidSchema,
 } from "../core.js";
 import { missedLinksWords } from "./link-rule.js";
-import { workspaceStepOf } from "./written-mentions.js";
 
 const LINK_MISS = {
   TASK: "no task you can open has that id or key",
@@ -65,7 +65,7 @@ const pageRead = ({ userId, workspaceId }: LinkSender, place: PagePlace): PlaceR
 
     const { home } = found.value;
 
-    if (home === null) return Result.succeed(place);
+    if (home === null) return Result.fail(LINK_MISS.PAGE);
 
     return Result.succeed(
       home.kind === PAGE_OWNER.TASK
@@ -75,7 +75,7 @@ const pageRead = ({ userId, workspaceId }: LinkSender, place: PagePlace): PlaceR
   });
 
 const taskIdRead = (
-  { userId, workspaceId }: LinkSender,
+  { userId }: LinkSender,
   workspaceStep: string,
   place: LinkDestination,
   taskId: string,
@@ -93,15 +93,16 @@ const taskIdRead = (
     if (!isUuid(taskId)) return Result.fail(LINK_MISS.TASK);
     const workspace = yield* readTaskWorkspace(userId, taskId);
 
-    return Option.contains(workspace, workspaceId)
-      ? Result.succeed(taskId)
-      : Result.fail(LINK_MISS.TASK);
+    return Option.isSome(workspace) ? Result.succeed(taskId) : Result.fail(LINK_MISS.TASK);
   });
 
-const agentStands = ({ userId, workspaceId }: LinkSender, agentId: string) =>
+const agentOf = ({ userId, workspaceId }: LinkSender, agentId: string) =>
   isUuid(agentId)
-    ? Effect.map(readVisibleAgentWorkspace(userId, agentId), Option.contains(workspaceId))
-    : Effect.succeed(false);
+    ? Effect.map(
+        readVisibleAgent(userId, agentId),
+        Option.filter((agent) => agent.organizationId === workspaceId),
+      )
+    : Effect.succeed(Option.none<Agent>());
 
 const automationStands = ({ userId, workspaceId }: LinkSender, automationId: string) =>
   isUuid(automationId)
@@ -121,11 +122,15 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
         : yield* taskIdRead(sender, workspaceStep, place, writtenTaskId);
 
     if (Result.isFailure(taskId)) return Result.fail(taskId.failure);
-    const read = taskId.success === undefined ? place : withTaskId(place, taskId.success);
+    const tasked = taskId.success === undefined ? place : withTaskId(place, taskId.success);
+    const agent = "agentId" in tasked ? yield* agentOf(sender, tasked.agentId) : undefined;
 
-    if ("agentId" in read && !(yield* agentStands(sender, read.agentId))) {
-      return Result.fail(LINK_MISS.AGENT);
-    }
+    if (agent !== undefined && Option.isNone(agent)) return Result.fail(LINK_MISS.AGENT);
+    const agentTaskId = agent?.value.taskId;
+    const elsewhere = taskId.success !== undefined && agentTaskId !== undefined;
+
+    if (elsewhere && agentTaskId === null) return Result.fail(LINK_MISS.AGENT);
+    const read = elsewhere && agentTaskId !== null ? withTaskId(tasked, agentTaskId) : tasked;
 
     if (
       read.kind === LINK_DESTINATION.PERSON &&
@@ -145,6 +150,17 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
     return Result.succeed(read);
   });
 
+const ownStep = ({ userId, workspaceId }: LinkSender, step: string) =>
+  step === workspaceId
+    ? Effect.succeed(true)
+    : Effect.map(workspaceIdOfSlug(userId, step), Option.contains(workspaceId));
+
+function destinationAt(written: string, target: string): number {
+  const label = written.startsWith("[") ? written.lastIndexOf("](") : -1;
+
+  return written.indexOf(target, label === -1 ? 0 : label);
+}
+
 export const checkedLinks = (
   sender: LinkSender,
   text: string,
@@ -153,8 +169,7 @@ export const checkedLinks = (
     const links = homeLinksIn(text);
 
     if (links.length === 0) return Result.succeed(text);
-    const step = yield* workspaceStepOf(sender.userId, sender.workspaceId);
-    const ownSteps = new Set([step, sender.workspaceId].map((each) => each.toLowerCase()));
+    const ownSteps = new Map<string, boolean>();
     const moved = new Map<string, string>();
     const missed = new Map<string, LinkMiss>();
 
@@ -163,7 +178,11 @@ export const checkedLinks = (
 
       if (moved.has(target) || missed.has(target) || written === undefined) continue;
 
-      if (!ownSteps.has(written.workspace.toLowerCase())) continue;
+      const step = written.workspace.toLowerCase();
+      const own = ownSteps.get(step) ?? (yield* ownStep(sender, written.workspace));
+      ownSteps.set(step, own);
+
+      if (!own) continue;
       const read = yield* placeRead(sender, written.workspace, written.place);
 
       if (Result.isFailure(read)) {
@@ -181,9 +200,10 @@ export const checkedLinks = (
 
     for (const { start, end, target } of [...links].reverse()) {
       const link = moved.get(target);
+      const at = destinationAt(checked.slice(start, end), target);
 
-      if (link === undefined) continue;
-      checked = `${checked.slice(0, start)}${checked.slice(start, end).replaceAll(target, link)}${checked.slice(end)}`;
+      if (link === undefined || at === -1) continue;
+      checked = `${checked.slice(0, start + at)}${link}${checked.slice(start + at + target.length)}`;
     }
 
     return Result.succeed(checked);

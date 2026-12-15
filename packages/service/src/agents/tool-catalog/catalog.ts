@@ -546,7 +546,7 @@ const CATALOG = [
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
-    { ...CODER_LOADED, linkedKeys: SENT_TEXT },
+    CODER_LOADED,
   ),
   served(
     LOOK_AT_PICTURE_TOOL,
