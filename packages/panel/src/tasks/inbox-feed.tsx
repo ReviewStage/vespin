@@ -565,10 +565,7 @@ function removeDueOf(
   return entry.due ? clearDue(dueOwner(entry)) : undefined;
 }
 
-export function readViewed(
-  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  acts: FeedActs,
-): void {
+function readViewed(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>, acts: FeedActs): void {
   readSeen(entry, READ_BY.VIEW, acts, undefined);
 }
 
