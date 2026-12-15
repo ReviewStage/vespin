@@ -1600,11 +1600,11 @@ function ofTemplatesHolding(word: string): SQL | undefined {
 }
 
 function agentNamed(query: string): SQL | undefined {
-  const clean = query.replaceAll("\u0000", "");
-  const split = clean.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const words = split.length === 0 ? [clean.trim()].filter(Boolean) : split;
+  const split = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const literal = query.replaceAll("\u0000", "").trim();
+  const words = split.length > 0 ? split : [literal].filter(Boolean);
 
-  if (words.length === 0) return undefined;
+  if (words.length === 0) return sql`false`;
 
   return and(
     ...words.map((word) => {
