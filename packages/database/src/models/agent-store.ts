@@ -2017,6 +2017,7 @@ const OnHeadSchema = Schema.Struct({
   branches: Schema.Array(Schema.String),
   sha: Schema.String,
   limit: Schema.Number,
+  unarchivedOnly: Schema.Boolean,
 });
 
 function unarchivedWhere(unarchivedOnly: boolean) {
@@ -2111,7 +2112,7 @@ const findAgentsOnLinkedBranches = SqlSchema.findAll({
 const findAgentsOnHead = SqlSchema.findAll({
   Request: OnHeadSchema,
   Result: AgentOnLinkedRowSchema,
-  execute: ({ repository, branches, sha, limit }) =>
+  execute: ({ repository, branches, sha, limit, unarchivedOnly }) =>
     Database.use((db) =>
       db
         .select(ON_LINKED_COLUMNS)
@@ -2122,7 +2123,7 @@ const findAgentsOnHead = SqlSchema.findAll({
             namesDeliveredRepository(agentPullRequest.repository, repository),
             inArray(agentPullRequest.headBranch, [...branches]),
             sql`${agentPullRequest.pullRequest} ->> 'headSha' = ${sha}`,
-            isNull(agentTable.archivedAt),
+            unarchivedWhere(unarchivedOnly),
           ),
         )
         .orderBy(desc(agentTable.createdAt), asc(agentTable.id))
@@ -2965,11 +2966,14 @@ export function listAgentsOnHead(
   branches: readonly string[],
   sha: string,
   limit: number,
+  options: { readonly unarchivedOnly?: boolean } = {},
 ): AgentStoreEffect<readonly OwnedAgent[]> {
   if (branches.length === 0) return Effect.succeed([]);
+  const unarchivedOnly = options.unarchivedOnly ?? false;
 
-  return Effect.map(findAgentsOnHead({ repository, branches, sha, limit }), (linked) =>
-    ownedNewestFirst(linkedFound(linked), limit),
+  return Effect.map(
+    findAgentsOnHead({ repository, branches, sha, limit, unarchivedOnly }),
+    (linked) => ownedNewestFirst(linkedFound(linked), limit),
   );
 }
 

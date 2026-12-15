@@ -6,6 +6,7 @@ import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
+  archiveAgent,
   createAgent,
   listPublishedAgents,
   updateAgentBranch,
@@ -992,6 +993,65 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
         expect(yield* sendComment("dean", 8_011, "Please take another look.")).toBe(1);
         expect(yield* sendReview("coderabbitai[bot]", 8_012)).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "tells the task's Manager once per head when a check fails on an archived agent's open pull request",
+    () =>
+      Effect.gen(function* () {
+        const pull = { state: "open", merged: false, conclusion: "failure" } as const;
+        const prNumber = 41_077;
+        const { github, ref, owner, agent, task } = yield* openAgent({ ...pull }, prNumber);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* updateTask(owner, task.id, { managerAgentId: manager.id });
+        yield* archiveAgent(owner, agent.id, true);
+        const now = yield* Clock.currentTimeMillis;
+
+        const failWake = agentWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "failure",
+              updated_at: "2026-12-15T12:00:00Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: prNumber }],
+            },
+          },
+          now,
+        );
+
+        if (failWake === undefined) throw new Error("expected check-failed wake");
+
+        const sendFailure = () =>
+          wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        const managerWords = () =>
+          Database.use((db) =>
+            db
+              .select({ parts: messages.parts })
+              .from(messages)
+              .where(eq(messages.conversationId, manager.conversationId)),
+          );
+
+        expect(yield* sendFailure()).toBe(1);
+        expect(yield* sendFailure()).toBe(1);
+        const told = yield* managerWords();
+        expect(told).toHaveLength(1);
+        const words = JSON.stringify(told[0]?.parts);
+        expect(words).toContain(`#${prNumber}`);
+        expect(words).toContain("- build");
       }),
   );
 
