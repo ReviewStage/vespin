@@ -42,6 +42,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf } from "../tasks/use-start.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
@@ -153,12 +154,24 @@ export function useManagerChatLooks(
     [acts],
   );
 
-  useEffect(() => {
-    if (agentId === undefined) return;
-    looks.open(agentId);
+  const onScreen = useOnScreen();
+  const latest = useRef(agent);
+  const revealed = useRef<string | undefined>(undefined);
 
-    return () => looks.seen(agentId);
-  }, [looks, agentId]);
+  useEffect(() => {
+    latest.current = agent;
+  });
+
+  useEffect(() => {
+    if (agentId === undefined || !onScreen) return undefined;
+
+    if (revealed.current === agentId) setStay(openedChatStay(agentId, latest.current));
+    revealed.current = agentId;
+    looks.open(agentId);
+    looks.moved(agentId, latest.current?.saidAt);
+
+    return () => looks.left(agentId);
+  }, [looks, agentId, onScreen]);
 
   useEffect(() => {
     if (agentId !== undefined) looks.moved(agentId, saidAt);
@@ -275,38 +288,35 @@ export function useManagerThreadLooks(
   newestAt: number | undefined,
 ): void {
   const acts = useHostActs();
-  const focused = useRef(false);
+  const onScreen = useOnScreen();
 
-  useFocusEffect(
-    useCallback(() => {
-      if (agentId === undefined) return undefined;
-
-      focused.current = true;
-      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: root }).catch(
-        lookRefused,
-      );
-
-      return () => {
-        focused.current = false;
-      };
-    }, [acts, agentId, root]),
+  const looks = useMemo(
+    () =>
+      agentId === undefined
+        ? undefined
+        : readMarkStay((thread, readMark) => {
+            acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark, thread }).catch(lookRefused);
+          }),
+    [acts, agentId],
   );
 
-  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+  const latest = useRef(newestAt);
 
   useEffect(() => {
-    const was = seen.current;
-    seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
+    latest.current = newestAt;
+  });
 
-    if (!focused.current || agentId === undefined || was === undefined) return;
+  useEffect(() => {
+    if (looks === undefined || !onScreen) return undefined;
+    looks.open(root);
+    looks.moved(root, latest.current);
 
-    if (was.agentId !== agentId || was.root !== root) return;
+    return () => looks.left(root);
+  }, [looks, root, onScreen]);
 
-    if (was.newestAt === undefined || was.newestAt === newestAt) return;
-    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
-      lookRefused,
-    );
-  }, [acts, agentId, root, newestAt]);
+  useEffect(() => {
+    looks?.moved(root, newestAt);
+  }, [looks, root, newestAt]);
 }
 
 export interface ManagerAsk {

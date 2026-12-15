@@ -6,6 +6,7 @@ export interface ReadMarkStay {
   readonly open: (id: string) => void;
   readonly moved: (id: string, at: number | undefined) => void;
   readonly seen: (id: string) => void;
+  readonly left: (id: string) => void;
   readonly holdUnread: (id: string) => () => boolean;
 }
 
@@ -23,6 +24,7 @@ export interface ChatStay {
 
 export function readMarkStay(look: StayLook): ReadMarkStay {
   let held = false;
+  let away = true;
   let shown: { id: string; at: number | undefined } | undefined;
 
   const quiet = (id: string, readMark: ReadMark) => {
@@ -32,10 +34,12 @@ export function readMarkStay(look: StayLook): ReadMarkStay {
   return {
     open: (id) => {
       held = false;
+      away = false;
       shown = undefined;
       look(id, READ_MARK.READ);
     },
     moved: (id, at) => {
+      if (away) return;
       const was = shown;
       shown = { id, at };
 
@@ -43,6 +47,11 @@ export function readMarkStay(look: StayLook): ReadMarkStay {
       quiet(id, READ_MARK.SEEN);
     },
     seen: (id) => quiet(id, READ_MARK.SEEN),
+    left: (id) => {
+      away = true;
+      shown = undefined;
+      quiet(id, READ_MARK.SEEN);
+    },
     holdUnread: (id) => {
       const before = held;
       held = true;

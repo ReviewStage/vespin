@@ -91,6 +91,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useOwnersPictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
@@ -939,8 +940,9 @@ export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined
   const acts = useHostActs();
   const id = listed?.item.id;
   const unread = listed !== undefined && isUnread(listed.item);
+  const onScreen = useOnScreen();
   useEffect(() => {
-    if (id === undefined) return;
+    if (id === undefined || !onScreen) return;
 
     if (unread)
       acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
@@ -949,7 +951,7 @@ export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined
     dismissThreadNotifications(id).catch((cause: unknown) =>
       console.error("The thread's notifications were not removed.", cause),
     );
-  }, [id]);
+  }, [id, onScreen]);
 }
 
 interface ThreadMediaRead {
