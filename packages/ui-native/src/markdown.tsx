@@ -69,12 +69,15 @@ import {
   lineWords,
   linkCardLine,
   MARKDOWN_BLOCK,
+  MARKDOWN_LOOK,
   MARKDOWN_RUN,
   type MarkdownBlock,
   type MarkdownChip,
+  type MarkdownLook,
   type MarkdownRun,
   type MarkedWords,
   markdownBlocks,
+  proseType,
 } from "./markdown-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
@@ -1705,14 +1708,7 @@ function Blocks({
   ));
 }
 
-export const MARKDOWN_LOOK = {
-  MESSAGE: "message",
-  CONVERSATION: "conversation",
-  LINE: "line",
-  STEPPED_BACK: "stepped-back",
-} as const;
-
-export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+export { MARKDOWN_LOOK, type MarkdownLook } from "./markdown-model.js";
 
 function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
   const size = style?.fontSize;
@@ -1723,20 +1719,9 @@ function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle 
 }
 
 function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
-  switch (look) {
-    case MARKDOWN_LOOK.LINE:
-      return { fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED };
-    case MARKDOWN_LOOK.STEPPED_BACK:
-      return { fontSize: PROSE_SIZE, color: colors.TEXT_MUTED };
-    case MARKDOWN_LOOK.MESSAGE:
-      return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
-    case MARKDOWN_LOOK.CONVERSATION:
-      return {
-        fontSize: ROLE_SIZE.MESSAGE.SIZE,
-        lineHeight: ROLE_SIZE.MESSAGE.LINE_HEIGHT,
-        color: colors.TEXT_BODY,
-      };
-  }
+  const quiet = look === MARKDOWN_LOOK.LINE || look === MARKDOWN_LOOK.STEPPED_BACK;
+
+  return { ...proseType(look), color: quiet ? colors.TEXT_MUTED : colors.TEXT_BODY };
 }
 
 type MarkdownProps = {

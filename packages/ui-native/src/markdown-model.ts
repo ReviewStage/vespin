@@ -61,6 +61,33 @@ import type {
   Text,
 } from "mdast";
 import { HTML_TOKEN, type HtmlToken, htmlTokens } from "./html-tokens.js";
+import { PROSE_SIZE, ROLE_SIZE } from "./tokens/type.js";
+
+export const MARKDOWN_LOOK = {
+  MESSAGE: "message",
+  CONVERSATION: "conversation",
+  LINE: "line",
+  STEPPED_BACK: "stepped-back",
+} as const;
+
+export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+
+export interface ProseType {
+  readonly fontSize: number;
+  readonly lineHeight?: number;
+}
+
+export function proseType(look: MarkdownLook): ProseType {
+  switch (look) {
+    case MARKDOWN_LOOK.LINE:
+      return { fontSize: ROLE_SIZE.ROW_LINE };
+    case MARKDOWN_LOOK.STEPPED_BACK:
+    case MARKDOWN_LOOK.MESSAGE:
+      return { fontSize: PROSE_SIZE };
+    case MARKDOWN_LOOK.CONVERSATION:
+      return { fontSize: ROLE_SIZE.MESSAGE.SIZE, lineHeight: ROLE_SIZE.MESSAGE.LINE_HEIGHT };
+  }
+}
 
 export const MARKDOWN_BLOCK = {
   HEADING: "heading",

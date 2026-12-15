@@ -28,6 +28,7 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { OwnPresses } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
@@ -35,7 +36,7 @@ import { filledGroups, type LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
-import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
 
 const REGULAR_WEIGHT = 400;
 const BOLD_TEXT_WEIGHT = 500;
@@ -675,9 +676,11 @@ function Selecting({
 
 export function MessageWords({
   inset,
+  look = MARKDOWN_LOOK.CONVERSATION,
   children,
 }: {
   readonly inset?: number | undefined;
+  readonly look?: MarkdownLook | undefined;
   readonly children: ReactElement;
 }) {
   const selecting = useContext(SelectingDoor);
@@ -686,16 +689,26 @@ export function MessageWords({
 
   return (
     <OwnPresses style={inset === undefined ? undefined : { padding: inset }}>
-      <SelectedWords words={selecting.words} onDone={selecting.done} />
+      <SelectedWords words={selecting.words} look={look} onDone={selecting.done} />
     </OwnPresses>
   );
 }
 
-function SelectedWords({ words, onDone }: { readonly words: string; readonly onDone: () => void }) {
+function SelectedWords({
+  words,
+  look,
+  onDone,
+}: {
+  readonly words: string;
+  readonly look: MarkdownLook;
+  readonly onDone: () => void;
+}) {
   const colors = useColors();
   const { fontScale } = useWindowDimensions();
   const plain = markdownPlainText(words);
-  const size = PROSE_SIZE * fontScale;
+  const type = proseType(look);
+  const size = type.fontSize * fontScale;
+  const lineHeight = (type.lineHeight ?? type.fontSize * LINE_HEIGHT_SCALE) * fontScale;
   const bold = useBoldText();
 
   return (
@@ -704,7 +717,7 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
         allowFontScaling={false}
         accessible={false}
         importantForAccessibility="no-hide-descendants"
-        style={[styles.unseen, { fontSize: size }]}
+        style={[styles.unseen, { fontSize: size, lineHeight }]}
       >
         {plain}
       </Text>
@@ -713,7 +726,7 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
         fontSize={size}
         fontFamily={TEXT_FONT}
         fontWeight={bold ? BOLD_TEXT_WEIGHT : REGULAR_WEIGHT}
-        lineHeight={size * LINE_HEIGHT_SCALE}
+        lineHeight={lineHeight}
         color={colors.TEXT_BODY}
         onEnd={onDone}
         style={StyleSheet.absoluteFill}
