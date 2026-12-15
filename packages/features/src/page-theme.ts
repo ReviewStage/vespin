@@ -153,6 +153,7 @@ export const PAGE_THEME_SCRIPT = `(() => {
     ":where(body ." + WIDE + "){justify-content:safe center}" +
     "[" + FIT_GRID + "]>*{grid-column:auto!important;min-width:0}" +
     "[" + SCROLL_X + "]{overflow-x:auto!important;overscroll-behavior-x:contain!important;max-width:100%!important;min-width:0!important}" +
+    "[" + SCROLL_X + "=inline]{display:inline-block!important;vertical-align:top}" +
     "table[" + SCROLL_X + "]{display:block!important}";
   const SKIP = { SCRIPT: 1, STYLE: 1, META: 1, LINK: 1, NOSCRIPT: 1 };
   const CLIPPED = { auto: 1, scroll: 1, hidden: 1, clip: 1 };
@@ -161,6 +162,10 @@ export const PAGE_THEME_SCRIPT = `(() => {
   let sheet = null;
   let lastWidth = -1;
   let lastScrollWidth = -1;
+
+  const markScroll = (el, style) => {
+    el.setAttribute(SCROLL_X, style.display === "inline" ? "inline" : "");
+  };
 
   const fitGrids = (parent) => {
     for (const child of parent.children) {
@@ -174,24 +179,29 @@ export const PAGE_THEME_SCRIPT = `(() => {
     }
   };
 
-  const containBox = (parent, left, right) => {
+  const containBox = (parent, left, right, rootWidth) => {
     for (const child of parent.children) {
       if (!(child instanceof HTMLElement) || SKIP[child.tagName]) continue;
       const style = getComputedStyle(child);
       const rect = child.getBoundingClientRect();
-      const selfOver = rect.right > right + SLACK || rect.left < left - SLACK;
+      const wide = child.classList.contains(WIDE);
+      const boundLeft = wide ? 0 : left;
+      const boundRight = wide ? rootWidth : right;
+      const selfOver = rect.right > boundRight + SLACK || rect.left < boundLeft - SLACK;
       if (selfOver) {
-        child.setAttribute(SCROLL_X, "");
+        markScroll(child, style);
         continue;
       }
       if (CLIPPED[style.overflowX]) continue;
       if (child.scrollWidth <= child.clientWidth + SLACK) continue;
       if (child.tagName === "TABLE" || child.tagName === "PRE" || GROUP[style.display] || child.children.length === 0) {
-        child.setAttribute(SCROLL_X, "");
+        markScroll(child, style);
         continue;
       }
-      containBox(child, Math.max(left, rect.left), Math.min(right, rect.right));
-      if (child.scrollWidth > child.clientWidth + SLACK) child.setAttribute(SCROLL_X, "");
+      containBox(child, Math.max(boundLeft, rect.left), Math.min(boundRight, rect.right), rootWidth);
+      if (child.scrollWidth > child.clientWidth + SLACK && child.querySelector("." + WIDE) === null) {
+        markScroll(child, style);
+      }
     }
   };
 
@@ -210,7 +220,7 @@ export const PAGE_THEME_SCRIPT = `(() => {
     }
     if (root.scrollWidth > width + SLACK) {
       fitGrids(body);
-      if (root.scrollWidth > width + SLACK) containBox(body, 0, width);
+      if (root.scrollWidth > width + SLACK) containBox(body, 0, width, width);
     }
     lastScrollWidth = root.scrollWidth;
   };
