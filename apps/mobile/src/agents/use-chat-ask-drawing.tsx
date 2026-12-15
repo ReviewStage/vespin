@@ -3,6 +3,7 @@ import { inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
@@ -18,7 +19,6 @@ import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
 import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { SetupItemCard } from "../inbox/setup-cards.js";
-import { CHAT_ASK_FOCUS } from "../inbox/thread-route.js";
 import { useChatAskRoute } from "../inbox/use-held-route.js";
 import { useInboxThread, useThreadsMedia } from "../inbox/use-inbox.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";

@@ -2,6 +2,7 @@ import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { OPENED_ITEM } from "@repo/features/ios-chat-ask-route";
 import { askSeededChat } from "@repo/features/manager-chat-ask";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import {
@@ -101,11 +102,13 @@ import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made
 import { usePlaceAddress } from "../agents/use-place-address.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
-import { OPENED_ITEM } from "../inbox/thread-route.js";
+import { useInboxThread } from "../inbox/use-inbox.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
+import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useStartsAsNew } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
+import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -831,8 +834,6 @@ export function ManagerThreadScreen() {
     [OPENED_ITEM.PARAM]?: string;
   }>();
 
-  useSurfaceOpen(opened === undefined ? undefined : PRODUCT_SURFACE.THREAD, opened);
-
   const colors = useColors();
 
   return (
@@ -844,6 +845,17 @@ export function ManagerThreadScreen() {
         }}
       />
       <ManagerThread id={id} root={root} message={message} ask={ask} subtitled />
+      {opened === undefined ? null : <OpenedInboxItem itemId={opened} />}
     </>
   );
+}
+
+function OpenedInboxItem({ itemId }: { readonly itemId: string }) {
+  const { listed } = useInboxThread(itemId);
+
+  useSurfaceOpen(PRODUCT_SURFACE.THREAD, itemId);
+  useOpenDrawnCount(PRODUCT_SURFACE.THREAD, listed !== undefined);
+  useInboxItemSeen(listed);
+
+  return null;
 }

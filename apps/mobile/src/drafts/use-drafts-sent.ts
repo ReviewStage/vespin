@@ -11,6 +11,7 @@ import {
 } from "@repo/features/drafts-sent-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
+import { CHAT_ASK_FOCUS } from "@repo/features/ios-chat-ask-route";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
@@ -31,7 +32,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { CHAT_ASK_FOCUS } from "../inbox/thread-route.js";
 import { useChatAskRoute, useHeldRoute } from "../inbox/use-held-route.js";
 import { discardInboxDraft, useLocalInboxDrafts } from "../inbox/use-thread-answer.js";
 import { useOnOwnTab } from "../tab-route.js";

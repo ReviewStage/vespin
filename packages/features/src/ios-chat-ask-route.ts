@@ -1,7 +1,7 @@
-import { iosChatThreadRoute } from "@repo/features/ios-app-links";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { heldThreadRootOf, threadRootOf } from "@repo/features/manager-chat-thread-read";
-import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { iosChatThreadRoute, iosRouteOnTab, iosTabOfGroup } from "./ios-app-links.js";
+import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
+import { heldThreadRootOf, threadRootOf } from "./manager-chat-thread-read.js";
+import type { ManagerThreadView } from "./manager-threads-live.js";
 
 export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
 
@@ -101,4 +101,8 @@ export function inboxItemOfRoute(route: string): string | undefined {
   if (step === "" || step === CATCH_UP_STEP || step.includes("/")) return undefined;
 
   return decodeURIComponent(step);
+}
+
+export function heldRouteOnTab(placed: string, held: string): string {
+  return iosRouteOnTab(held, iosTabOfGroup(placed.split("/")[1]));
 }

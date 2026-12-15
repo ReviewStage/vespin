@@ -1,4 +1,14 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  CHAT_ASK_FOCUS,
+  type ChatAskFocus,
+  type ChatAskPlace,
+  chatAskPlaceOf,
+  chatAskRoute,
+  heldRouteOnTab,
+  inboxItemOfRoute,
+  listedChatRoot,
+} from "@repo/features/ios-chat-ask-route";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
@@ -14,16 +24,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxRowsSource } from "../host/host-provider.js";
+import { useOnTab } from "../tab-route.js";
 import { useHeldAgentOf } from "../tasks/task-windows.js";
-import {
-  CHAT_ASK_FOCUS,
-  type ChatAskFocus,
-  type ChatAskPlace,
-  chatAskPlaceOf,
-  chatAskRoute,
-  inboxItemOfRoute,
-  listedChatRoot,
-} from "./thread-route.js";
 
 type ChatAskItem = {
   readonly id: string;
@@ -106,5 +108,20 @@ export function useHeldRoute(): (route: string) => string {
       return itemId === undefined ? route : (routeOf(itemId, CHAT_ASK_FOCUS.MESSAGE) ?? route);
     },
     [routeOf],
+  );
+}
+
+export function useOnTabHeld(): (route: string) => string {
+  const onTab = useOnTab();
+  const heldRoute = useHeldRoute();
+
+  return useCallback(
+    (route) => {
+      const placed = onTab(route);
+      const held = heldRoute(route);
+
+      return held === route ? placed : heldRouteOnTab(placed, held);
+    },
+    [onTab, heldRoute],
   );
 }

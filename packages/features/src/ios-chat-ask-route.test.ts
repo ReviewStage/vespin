@@ -3,9 +3,10 @@ import {
   CHAT_ASK_FOCUS,
   chatAskPlaceOf,
   chatAskRoute,
+  heldRouteOnTab,
   inboxItemOfRoute,
   inboxThreadHref,
-} from "./thread-route.js";
+} from "./ios-chat-ask-route.js";
 
 const chat = { agentId: "manager-1", message: "ask-1", root: "root-1", placed: true };
 
@@ -91,5 +92,19 @@ describe("inboxItemOfRoute", () => {
     expect(inboxItemOfRoute("/inbox")).toBeUndefined();
     expect(inboxItemOfRoute("/inbox/catch-up?item=item-1")).toBeUndefined();
     expect(inboxItemOfRoute("/agents/manager-1")).toBeUndefined();
+  });
+});
+
+describe("heldRouteOnTab", () => {
+  it("keeps a resolved Manager thread on the tab the Inbox route was placed on", () => {
+    expect(
+      heldRouteOnTab("/(inbox)/inbox/item-1", "/agents/manager-1/thread/root-1?message=ask-1"),
+    ).toBe("/(inbox)/agents/manager-1/thread/root-1?message=ask-1");
+  });
+
+  it("places a resolved Manager thread on its own tab when the Inbox route named none", () => {
+    expect(heldRouteOnTab("/inbox/item-1", "/agents/manager-1/thread/root-1")).toBe(
+      "/(agents)/agents/manager-1/thread/root-1",
+    );
   });
 });

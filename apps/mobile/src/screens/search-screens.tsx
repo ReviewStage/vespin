@@ -99,7 +99,7 @@ import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useHeldRoute } from "../inbox/use-held-route.js";
+import { useHeldRoute, useOnTabHeld } from "../inbox/use-held-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
@@ -293,18 +293,17 @@ function useOpenPicked(
   { leave, beside }: SearchOpens,
 ): (id: string) => void {
   const router = useRouter();
-  const onTab = useOnTab();
+  const onTab = useOnTabHeld();
   const heldRoute = useHeldRoute();
 
   return (id) => {
     lowerKeyboard();
-    const listed = routes.get(id);
-    const route = listed === undefined ? undefined : heldRoute(listed);
+    const route = routes.get(id);
 
     if (route === undefined) return;
 
     if (beside !== undefined) {
-      openBeside(router, iosRouteOnTab(route, IOS_TAB.SEARCH), () => beside.pick(id));
+      openBeside(router, iosRouteOnTab(heldRoute(route), IOS_TAB.SEARCH), () => beside.pick(id));
       showPickedPage();
 
       return;
