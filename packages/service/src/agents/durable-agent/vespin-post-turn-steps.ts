@@ -1,7 +1,12 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import type { SettledAgentTurn } from "@repo/database/models/writer";
-import { POST_TURN_POLICY, type PostTurnStep, RetryableError } from "@repo/durable-agent";
+import {
+  PermanentError,
+  POST_TURN_POLICY,
+  type PostTurnStep,
+  RetryableError,
+} from "@repo/durable-agent";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Cause, Context, Effect, Exit, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -77,7 +82,12 @@ type StepWork = Effect.Effect<void, unknown, DatabaseServices | SettledTurnReach
 const stepFailure = (cause: Cause.Cause<unknown>): Error => {
   const error = Cause.findErrorOption(cause);
 
-  if (Option.isSome(error) && error.value instanceof RetryableError) return error.value;
+  if (
+    Option.isSome(error) &&
+    (error.value instanceof RetryableError || error.value instanceof PermanentError)
+  ) {
+    return error.value;
+  }
 
   return new Error(`a settled turn's step failed: ${Cause.pretty(cause)}`);
 };
@@ -107,12 +117,7 @@ export const vespinPostTurnSteps = Effect.fnUntraced(function* (
     );
 
   const withAgent =
-    (
-      work: (
-        turn: SettledAgentTurn,
-        agent: Option.Option<Agent>,
-      ) => Effect.Effect<void, StoreFailure, DatabaseServices | SettledTurnReach>,
-    ) =>
+    (work: (turn: SettledAgentTurn, agent: Option.Option<Agent>) => StepWork) =>
     (turn: SettledAgentTurn) =>
       run(Effect.flatMap(agentRead(turn), (agent) => work(turn, agent)));
 
