@@ -86,8 +86,9 @@ interface FocusProps {
   readonly onRetry: () => void;
   readonly shown: boolean;
   readonly head: ReactNode;
-  readonly onViewThread: (viewed: ViewedThread) => void;
+  readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
+  readonly managerId?: string | undefined;
 }
 
 export function InboxFocus(props: FocusProps): React.JSX.Element {
@@ -111,6 +112,7 @@ function FocusDeck({
   head,
   onViewThread,
   onLeave,
+  managerId,
 }: FocusProps): React.JSX.Element {
   const frame = useRef<HTMLDivElement | null>(null);
   const readerId = tasks.me;
@@ -127,9 +129,11 @@ function FocusDeck({
   const cards = useMemo(
     () =>
       recentFirst(
-        deckCards(inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now })),
+        deckCards(
+          inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
+        ),
       ),
-    [groups, threads, readerId, now],
+    [groups, threads, readerId, now, managerId],
   );
 
   const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);

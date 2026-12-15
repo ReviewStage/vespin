@@ -427,8 +427,7 @@ function BundleCard({
   const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);
 
-  const open = (row: InboxRow) =>
-    doors.onViewThread?.({ tab: inboxThreadTab(row.id, row.agentId), unread: isUnread(row) });
+  const { onViewThread } = doors;
 
   return (
     <FeedCard
@@ -455,13 +454,20 @@ function BundleCard({
                   <MetaReason reason={{ words: mark.settled, tone: STATUS_TONE.NEUTRAL }} />
                 )}
               </span>
-              <Button
-                variant={BUTTON_VARIANT.OUTLINE}
-                size={BUTTON_SIZE.COMPACT}
-                onClick={() => open(row)}
-              >
-                {BUNDLE_WORDS.OPEN}
-              </Button>
+              {onViewThread === undefined ? null : (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  size={BUTTON_SIZE.COMPACT}
+                  onClick={() =>
+                    onViewThread({
+                      tab: inboxThreadTab(row.id, row.agentId),
+                      unread: isUnread(row),
+                    })
+                  }
+                >
+                  {BUNDLE_WORDS.OPEN}
+                </Button>
+              )}
             </div>
           );
         })}
@@ -832,6 +838,7 @@ export function InboxPriority({
   shown,
   head,
   onViewThread,
+  managerId,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -843,15 +850,16 @@ export function InboxPriority({
   onRetry: (() => void) | undefined;
   shown: boolean;
   head: ReactNode;
-  onViewThread: (viewed: ViewedThread) => void;
+  onViewThread?: ((viewed: ViewedThread) => void) | undefined;
+  managerId?: string | undefined;
 }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
   const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
 
   const entries = useMemo(
-    () => inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now }),
-    [groups, threads, readerId, now],
+    () => inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
+    [groups, threads, readerId, now, managerId],
   );
 
   const { rows, entryOf } = useMemo(() => listedRows(entries, readerId), [entries, readerId]);
