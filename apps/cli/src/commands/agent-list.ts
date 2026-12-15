@@ -1,4 +1,5 @@
 import {
+  AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_LIST_ARCHIVED,
   AGENT_LIST_KIND,
@@ -72,7 +73,7 @@ const pullRequestOf = Effect.fnUntraced(function* (named: Option.Option<string>)
   if (Option.isNone(named)) return undefined;
   const ref = cliPullRequestRefOf(named.value);
 
-  if (ref !== undefined) return ref;
+  if (ref !== undefined && ref.number <= AGENT_BOUNDS.MAX_PULL_REQUEST_NUMBER) return ref;
 
   return yield* new CommandFailed({
     exit: CLI_EXIT.USAGE,
@@ -105,14 +106,11 @@ function listedLines(agents: readonly AgentSummary[]): string[] {
   );
 }
 
-function moreCommand(command: string, workspace: string, nextOffset: number): string {
-  return `More results: ${command} -w ${workspace} --offset ${nextOffset}`;
+function moreWords(workspace: string, nextOffset: number): string {
+  return `More results: run the same command again with -w ${workspace} --offset ${nextOffset}`;
 }
 
-export const listWorkspaceAgents = Effect.fnUntraced(function* (
-  filters: AgentListFilters,
-  command: string,
-) {
+export const listWorkspaceAgents = Effect.fnUntraced(function* (filters: AgentListFilters) {
   const { workspace } = yield* resolveWorkspace;
   const { hosted } = yield* session;
   const pullRequest = yield* pullRequestOf(filters.pr);
@@ -142,9 +140,7 @@ export const listWorkspaceAgents = Effect.fnUntraced(function* (
     json: { agents, nextOffset },
     lines: [
       ...(agents.length === 0 ? ["No agents."] : listedLines(agents)),
-      ...(nextOffset === null
-        ? []
-        : ["", moreCommand(command, workspace.slug ?? workspace.id, nextOffset)]),
+      ...(nextOffset === null ? [] : ["", moreWords(workspace.slug ?? workspace.id, nextOffset)]),
     ],
     ids: agents.map((agent) => agent.id),
   });
@@ -172,7 +168,7 @@ export const listCommand = Command.make(
   },
   ({ task, ...filters }) =>
     Effect.gen(function* () {
-      if (Option.isNone(task)) return yield* listWorkspaceAgents(filters, "vespin agent list");
+      if (Option.isNone(task)) return yield* listWorkspaceAgents(filters);
 
       if (narrowed(filters)) {
         return yield* new CommandFailed({

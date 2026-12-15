@@ -352,6 +352,12 @@ it.layer(SUITE)("the workspace agents list", (it) => {
           status: 400,
           ids: { error: "invalid-request" },
         });
+        expect(
+          yield* listed("pullRequestRepository=acme/app&pullRequestNumber=2147483648"),
+        ).toEqual({
+          status: 400,
+          ids: { error: "invalid-request" },
+        });
         expect(yield* listed("kind=manager", "Bearer stranger")).toEqual({
           status: 404,
           ids: { error: "not-found" },

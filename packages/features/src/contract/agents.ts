@@ -178,7 +178,11 @@ const offsetQuery = EffectSchema.NumberFromString.pipe(
 const archivedQuery = EffectSchema.optionalKey(EffectSchema.String);
 
 const pullRequestNumberQuery = EffectSchema.NumberFromString.pipe(
-  EffectSchema.decodeTo(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(1))),
+  EffectSchema.decodeTo(
+    EffectSchema.Int.check(
+      EffectSchema.isBetween({ minimum: 1, maximum: AGENT_BOUNDS.MAX_PULL_REQUEST_NUMBER }),
+    ),
+  ),
 );
 
 const agentChangeRequestSchema = EffectSchema.Union([
