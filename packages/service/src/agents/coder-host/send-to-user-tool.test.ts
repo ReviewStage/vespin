@@ -387,7 +387,7 @@ const REGION_ASK = {
   options: [{ label: "us-east" }, { label: "eu-west" }],
 } as const;
 
-const handedPicture = (manager: Agent, name: string) =>
+const handedPicture = (manager: Agent, name: string, bytes = pngBytes(4, 3)) =>
   Effect.gen(function* () {
     const [handed] = yield* keptHandedImages(
       { userId: manager.userId, conversationId: manager.conversationId },
@@ -395,7 +395,7 @@ const handedPicture = (manager: Agent, name: string) =>
         {
           name,
           mediaType: AGENT_ATTACHMENT_TYPE.PNG,
-          data: Buffer.from(pngBytes(4, 3)).toString("base64"),
+          data: Buffer.from(bytes).toString("base64"),
         },
       ],
     );
@@ -444,6 +444,65 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
           [INBOX_OPTION_MEDIA.FILE],
           undefined,
         ]);
+      }),
+  );
+
+  it.effect(
+    "an ask drawing a picture of the Manager's conversation too large for the inbox is refused and writes no chat line",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const screenshot = new Uint8Array(3_500_000);
+        screenshot.set(pngBytes(4, 3));
+        const large = yield* handedPicture(manager, "screen.png", screenshot);
+
+        const posted = yield* asked(manager, {
+          text: `Ship the new form?\n\n![The form](${large} "Before")`,
+          ask: QUEUE_ASK,
+        });
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(posted.reason)).toContain(large);
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "an option's media whose sandbox file is named like a picture id is read from the sandbox",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const named = randomUUID();
+
+        const anyPath: InboxSandboxDoor = async () => ({
+          ...(await sandboxWithScreenshot()),
+          readFile: () =>
+            Promise.resolve(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(pngBytes(4, 3));
+                  controller.close();
+                },
+              }),
+            ),
+        });
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: "Ship the new form?",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [
+                { label: "Approve", media: [{ path: named }] },
+                { label: "Request changes" },
+              ],
+            },
+          }),
+          anyPath,
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
       }),
   );
 
