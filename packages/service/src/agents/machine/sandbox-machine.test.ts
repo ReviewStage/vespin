@@ -659,7 +659,7 @@ it.effect("a runner whose first lines die is killed rather than left running", (
 );
 
 it.effect(
-  "writeFile, renderRecordingGif, and renderComparisonGif stage through presigned GET instead of writeFiles and clean up staged blobs",
+  "writeFile, renderRecordingGif, and renderComparison stage through presigned GET instead of writeFiles and clean up staged blobs",
   () => {
     const blobs = memoryBlobStore();
 
@@ -682,7 +682,7 @@ it.effect(
         marks: [],
       });
 
-      yield* lifecycle.renderComparisonGif(session, {
+      yield* lifecycle.renderComparison(session, {
         beforeBytes: clip,
         beforeExtension: "webm",
         beforeMarks: [],

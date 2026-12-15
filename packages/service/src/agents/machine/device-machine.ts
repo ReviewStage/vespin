@@ -752,7 +752,7 @@ function deviceMachineOver(
     burnedVideo: () => Effect.succeed(undefined),
     renderRecordingGif: () => Effect.succeed(undefined),
     burnedComparisonVideo: () => Effect.succeed(undefined),
-    renderComparisonGif: () => Effect.succeed(undefined),
+    renderComparison: () => Effect.succeed(undefined),
     selfUpload: (session) =>
       Effect.gen(function* () {
         const pin = yield* pinOfSession(session);

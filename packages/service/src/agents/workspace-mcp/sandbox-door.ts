@@ -78,8 +78,8 @@ export function agentSandboxDoors<R>(
           (await ask((each) => each.renderRecordingGif(sessionId, options))) ?? null,
         burnedComparisonVideo: async (options) =>
           (await ask((each) => each.burnedComparisonVideo(sessionId, options))) ?? null,
-        renderComparisonGif: async (options) =>
-          (await ask((each) => each.renderComparisonGif(sessionId, options))) ?? null,
+        renderComparison: async (options) =>
+          (await ask((each) => each.renderComparison(sessionId, options))) ?? null,
         writeFile: (file: { readonly name: string; readonly contents: Uint8Array }) =>
           ask((each) => each.writeFile(sessionId, file)),
       }),

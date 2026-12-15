@@ -334,7 +334,7 @@ export interface AgentMachineService {
       readonly afterLabel?: string | undefined;
     },
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
-  readonly renderComparisonGif: (
+  readonly renderComparison: (
     session: string,
     options: {
       readonly beforeBytes: Uint8Array;
@@ -346,7 +346,12 @@ export interface AgentMachineService {
       readonly beforeLabel?: string | undefined;
       readonly afterLabel?: string | undefined;
     },
-  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  ) => Effect.Effect<RenderedComparison | undefined, SandboxError>;
+}
+
+export interface RenderedComparison {
+  readonly video: Uint8Array;
+  readonly preview: Uint8Array | undefined;
 }
 
 export const PHONE_COPY = {

@@ -28,6 +28,7 @@ import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandb
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import {
   CLOUD_SETUP_SCRIPT,
   type CloudSetupScript,
@@ -179,9 +180,10 @@ import {
   phoneVideoUploadAsk,
 } from "./phone-video.js";
 import {
-  burnComparisonGifAsk,
+  burnComparisonAsk,
   burnComparisonMp4Ask,
   burnComparisonMp4UploadAsk,
+  burnedComparisonSizesOf,
   burnedGifOf,
   burnedMp4Of,
   burnRecordingGifAsk,
@@ -984,7 +986,7 @@ function lifecycleOver(
         ),
       ),
 
-    renderComparisonGif: (session, options) =>
+    renderComparison: (session, options) =>
       Effect.flatMap(runningSession(session), (running) =>
         Effect.gen(function* () {
           const id = crypto.randomUUID();
@@ -992,7 +994,8 @@ function lifecycleOver(
           const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
           const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
           const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
-          const outPath = `/tmp/vespin-cmp-out-${id}.gif`;
+          const outPath = `/tmp/vespin-cmp-out-${id}.mp4`;
+          const previewPath = `/tmp/vespin-cmp-preview-${id}.gif`;
 
           return yield* Effect.gen(function* () {
             yield* stagedToTemp(running, [
@@ -1000,33 +1003,48 @@ function lifecycleOver(
               { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
             ]);
 
-            const run = yield* api.run(
-              running,
-              burnComparisonGifAsk(
-                beforePath,
-                afterPath,
-                {
-                  beforeMarks: options.beforeMarks,
-                  afterMarks: options.afterMarks,
-                  beforeLabel: options.beforeLabel,
-                  afterLabel: options.afterLabel,
-                },
-                outPath,
+            const sizes = burnedComparisonSizesOf(
+              yield* api.run(
+                running,
+                burnComparisonAsk(
+                  beforePath,
+                  afterPath,
+                  {
+                    beforeMarks: options.beforeMarks,
+                    afterMarks: options.afterMarks,
+                    beforeLabel: options.beforeLabel,
+                    afterLabel: options.afterLabel,
+                  },
+                  outPath,
+                  previewPath,
+                ),
               ),
             );
 
-            if (run.exitCode !== 0) return undefined;
-            const expectedBytes = Number(run.stdout.trim());
+            if (sizes === undefined) return undefined;
+            const video = yield* api.readFile(running, outPath, MAX_MEDIA_FILE_BYTES + 1);
 
-            if (!Number.isInteger(expectedBytes) || expectedBytes <= 0) return undefined;
+            if (video?.byteLength !== sizes.video || !streamableMp4(video)) return undefined;
 
-            const bytes = yield* api.readFile(running, outPath, BURN_LAYOUT.GIF_MAX_BYTES + 1);
+            const preview =
+              sizes.preview === 0
+                ? undefined
+                : validBurnedGifBytes(
+                    yield* api
+                      .readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1)
+                      .pipe(Effect.orElseSucceed(() => undefined)),
+                    BURN_LAYOUT.GIF_MAX_BYTES,
+                    sizes.preview,
+                  );
 
-            return validBurnedGifBytes(bytes, BURN_LAYOUT.GIF_MAX_BYTES, expectedBytes);
+            return { video, preview };
           }).pipe(
             Effect.ensuring(
               api
-                .run(running, { command: "rm", args: ["-f", beforePath, afterPath, outPath] })
+                .run(running, {
+                  command: "rm",
+                  args: ["-f", beforePath, afterPath, outPath, previewPath],
+                })
                 .pipe(Effect.ignore),
             ),
           );
@@ -1837,8 +1855,8 @@ export function sandboxLifecycle(
     burnedComparisonVideo: (session, options) =>
       at(session, (on) => on.burnedComparisonVideo(session, options)),
 
-    renderComparisonGif: (session, options) =>
-      at(session, (on) => on.renderComparisonGif(session, options)),
+    renderComparison: (session, options) =>
+      at(session, (on) => on.renderComparison(session, options)),
 
     selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
   };

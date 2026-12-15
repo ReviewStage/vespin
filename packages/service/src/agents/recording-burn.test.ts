@@ -218,7 +218,7 @@ describe("recording-burn formatting", () => {
     expect(details).toContain("@\u200bteam");
   });
 
-  it("computes side-by-side comparison burn layout and renders all-light SVG with full step table", () => {
+  it("keeps landscape comparison sides at their own resolution, stacked, and renders all-light SVG with full step table", () => {
     const beforeMarks: readonly RecordingMark[] = [
       { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
       { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link" },
@@ -254,7 +254,10 @@ describe("recording-burn formatting", () => {
       afterLabel: "this PR",
     });
 
-    expect(layout.canvasWidth % 2).toBe(0);
+    expect(layout.stacked).toBe(true);
+    expect(layout.canvasWidth).toBe(1280);
+    expect([layout.sideWidth, layout.sideHeight]).toEqual([1280, 720]);
+    expect(layout.after.videoY).toBeGreaterThanOrEqual(layout.before.videoY + 720);
     expect(layout.canvasHeight % 2).toBe(0);
     expect(layout.durationMs).toBe(5_000);
     expect(layout.intervals.length).toBe(2);
@@ -273,7 +276,25 @@ describe("recording-burn formatting", () => {
     expect(svg).toContain("Hunter Park joined Acme");
   });
 
-  it("formats GitHub PR comparison evidence block with GIF and collapsed Before vs After table", () => {
+  it("puts portrait comparison sides next to each other at their own resolution", () => {
+    const layout = computeComparisonBurnLayout({
+      beforeWidth: 1206,
+      beforeHeight: 2622,
+      beforeDurationMs: 3_000,
+      beforeMarks: [],
+      afterWidth: 1206,
+      afterHeight: 2622,
+      afterDurationMs: 3_000,
+      afterMarks: [],
+    });
+
+    expect(layout.stacked).toBe(false);
+    expect(layout.canvasWidth).toBe(2412);
+    expect(layout.after.x).toBe(1206);
+    expect(layout.after.videoY).toBe(layout.before.videoY);
+  });
+
+  it("formats GitHub PR comparison evidence block as a GIF preview linking to the MP4, with collapsed Before vs After table", () => {
     const beforeMarks: readonly RecordingMark[] = [
       {
         kind: RECORDING_MARK_KIND.STEP,
@@ -294,16 +315,19 @@ describe("recording-burn formatting", () => {
 
     const block = formatComparisonEvidenceBlock({
       caption: "Invite acceptance fix",
-      mediaUrl: "https://github.com/Acme/Relay/blob/pr-42/1-invite-abc.gif?raw=true",
+      videoUrl: "https://github.com/Acme/Relay/blob/pr-42/1-invite-abc.mp4?raw=true",
+      previewUrl: "https://github.com/Acme/Relay/blob/pr-42/1-invite-def.gif?raw=true",
       vespinUrl: "https://vespin.dev/acme/agent/a1",
       beforeMarks,
       afterMarks,
       beforeLabel: "main",
       afterLabel: "this PR",
-      asGif: true,
     });
 
     expect(block).toContain("**Invite acceptance fix**");
+    expect(block).toContain(
+      '<a href="https://github.com/Acme/Relay/blob/pr-42/1-invite-abc.mp4?raw=true"><img src="https://github.com/Acme/Relay/blob/pr-42/1-invite-def.gif?raw=true"',
+    );
     expect(block).toContain("<summary>1 step · before vs after · open in Vespin</summary>");
     expect(block).toContain("| Time | Step | Before · main | After · this PR |");
     expect(block).toContain(

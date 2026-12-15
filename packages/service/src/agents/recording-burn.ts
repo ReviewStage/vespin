@@ -790,8 +790,6 @@ export function formatRecordingEvidenceBlock(options: {
 }
 
 export const COMPARISON_BURN_LAYOUT = {
-  MAX_SIDE_WIDTH: 560,
-  MAX_SIDE_HEIGHT: 360,
   HEADER_HEIGHT: 30,
   TABLE_HEADER_HEIGHT: 26,
   TABLE_CHAPTER_HEIGHT: 24,
@@ -834,14 +832,21 @@ export interface ComparisonBurnStateInterval {
   readonly rows: readonly ComparisonBurnTableRow[];
 }
 
+interface ComparisonBurnPanel {
+  readonly x: number;
+  readonly labelY: number;
+  readonly videoY: number;
+}
+
 export interface ComparisonBurnLayout {
   readonly canvasWidth: number;
   readonly canvasHeight: number;
   readonly headerHeight: number;
   readonly sideWidth: number;
   readonly sideHeight: number;
-  readonly videoY: number;
-  readonly afterX: number;
+  readonly stacked: boolean;
+  readonly before: ComparisonBurnPanel;
+  readonly after: ComparisonBurnPanel;
   readonly scrubberY: number;
   readonly scrubberHeight: number;
   readonly trackX: number;
@@ -874,17 +879,9 @@ export function computeComparisonBurnLayout(options: {
   readonly beforeLabel?: string | undefined;
   readonly afterLabel?: string | undefined;
 }): ComparisonBurnLayout {
-  const safeW = Math.max(2, options.afterWidth, options.beforeWidth);
-  const safeH = Math.max(2, options.afterHeight, options.beforeHeight);
-
-  const scale = Math.min(
-    1,
-    COMPARISON_BURN_LAYOUT.MAX_SIDE_WIDTH / safeW,
-    COMPARISON_BURN_LAYOUT.MAX_SIDE_HEIGHT / safeH,
-  );
-
-  const sideWidth = even(safeW * scale);
-  const sideHeight = even(safeH * scale);
+  const sideWidth = even(Math.max(2, options.afterWidth, options.beforeWidth));
+  const sideHeight = even(Math.max(2, options.afterHeight, options.beforeHeight));
+  const stacked = sideWidth > sideHeight;
 
   const durationMs = Math.max(
     100,
@@ -897,15 +894,19 @@ export function computeComparisonBurnLayout(options: {
   const paired = pairRecordingMarks(options.beforeMarks, options.afterMarks);
   const hasChapters = paired.chapters.length > 0;
   const headerHeight = COMPARISON_BURN_LAYOUT.HEADER_HEIGHT;
-  const videoY = headerHeight;
-  const afterX = sideWidth;
-  const scrubberY = videoY + sideHeight;
+  const before: ComparisonBurnPanel = { x: 0, labelY: 0, videoY: headerHeight };
+
+  const after: ComparisonBurnPanel = stacked
+    ? { x: 0, labelY: headerHeight + sideHeight, videoY: headerHeight * 2 + sideHeight }
+    : { x: sideWidth, labelY: 0, videoY: headerHeight };
+
+  const scrubberY = after.videoY + sideHeight;
 
   const scrubberHeight = hasChapters
     ? BURN_LAYOUT.SCRUBBER_HEIGHT_WITH_CHAPTERS
     : BURN_LAYOUT.SCRUBBER_HEIGHT_PLAIN;
 
-  const canvasWidth = even(sideWidth * 2);
+  const canvasWidth = stacked ? sideWidth : sideWidth * 2;
   const trackX = BURN_LAYOUT.SCRUBBER_PAD_X;
   const trackY = scrubberY + BURN_LAYOUT.SCRUBBER_TRACK_Y_OFFSET;
   const trackWidth = Math.max(20, canvasWidth - BURN_LAYOUT.SCRUBBER_PAD_X * 2);
@@ -1081,8 +1082,9 @@ export function computeComparisonBurnLayout(options: {
     headerHeight,
     sideWidth,
     sideHeight,
-    videoY,
-    afterX,
+    stacked,
+    before,
+    after,
     scrubberY,
     scrubberHeight,
     trackX,
@@ -1110,8 +1112,9 @@ export function renderComparisonBurnOverlaySvg(
     headerHeight,
     sideWidth,
     sideHeight,
-    videoY,
-    afterX,
+    stacked,
+    before,
+    after,
     scrubberY,
     trackY,
     trackHeight,
@@ -1202,16 +1205,18 @@ export function renderComparisonBurnOverlaySvg(
     "<defs>",
     `<mask id="cutout">`,
     `<rect x="0" y="0" width="${canvasWidth}" height="${canvasHeight}" fill="#ffffff"/>`,
-    `<rect x="0" y="${videoY}" width="${sideWidth}" height="${sideHeight}" fill="#000000"/>`,
-    `<rect x="${afterX}" y="${videoY}" width="${sideWidth}" height="${sideHeight}" fill="#000000"/>`,
+    `<rect x="${before.x}" y="${before.videoY}" width="${sideWidth}" height="${sideHeight}" fill="#000000"/>`,
+    `<rect x="${after.x}" y="${after.videoY}" width="${sideWidth}" height="${sideHeight}" fill="#000000"/>`,
     segmentCutouts,
     "</mask>",
     "</defs>",
     `<rect x="0" y="0" width="${canvasWidth}" height="${canvasHeight}" fill="${BURN_PALETTE.SURFACE}" mask="url(#cutout)"/>`,
-    `<text x="${padX}" y="19" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${BURN_PALETTE.INK}">${escapeHtml(beforeHeading)}</text>`,
-    `<text x="${afterX + padX}" y="19" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${BURN_PALETTE.INK}">${escapeHtml(afterHeading)}</text>`,
+    `<text x="${before.x + padX}" y="${before.labelY + 19}" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${BURN_PALETTE.INK}">${escapeHtml(beforeHeading)}</text>`,
+    `<text x="${after.x + padX}" y="${after.labelY + 19}" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${BURN_PALETTE.INK}">${escapeHtml(afterHeading)}</text>`,
     `<line x1="0" y1="${headerHeight + 0.5}" x2="${canvasWidth}" y2="${headerHeight + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
-    `<line x1="${afterX + 0.5}" y1="0" x2="${afterX + 0.5}" y2="${scrubberY}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
+    stacked
+      ? `<line x1="0" y1="${after.labelY + 0.5}" x2="${canvasWidth}" y2="${after.labelY + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/><line x1="0" y1="${after.videoY + 0.5}" x2="${canvasWidth}" y2="${after.videoY + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`
+      : `<line x1="${after.x + 0.5}" y1="0" x2="${after.x + 0.5}" y2="${scrubberY}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
     `<line x1="0" y1="${scrubberY + 0.5}" x2="${canvasWidth}" y2="${scrubberY + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
     chapterLabels,
     tableHeader,
@@ -1280,18 +1285,24 @@ function formatComparisonStepsDetails(options: {
 
 export function formatComparisonEvidenceBlock(options: {
   readonly caption: string;
-  readonly mediaUrl: string;
+  readonly videoUrl: string;
+  readonly previewUrl: string | undefined;
   readonly vespinUrl: string | undefined;
   readonly beforeMarks: readonly RecordingMark[];
   readonly afterMarks: readonly RecordingMark[];
   readonly beforeLabel?: string | undefined;
   readonly afterLabel?: string | undefined;
-  readonly asGif: boolean;
 }): string {
-  const { caption, mediaUrl, vespinUrl, beforeMarks, afterMarks, beforeLabel, afterLabel, asGif } =
-    options;
-
-  const targetUrl = vespinUrl ?? mediaUrl;
+  const {
+    caption,
+    videoUrl,
+    previewUrl,
+    vespinUrl,
+    beforeMarks,
+    afterMarks,
+    beforeLabel,
+    afterLabel,
+  } = options;
 
   const details = formatComparisonStepsDetails({
     beforeMarks,
@@ -1301,14 +1312,10 @@ export function formatComparisonEvidenceBlock(options: {
     vespinUrl,
   });
 
-  if (!asGif) {
-    const link = `▶ [Recording: ${escapeMarkdownText(caption)}](${mediaUrl})`;
+  const shown =
+    previewUrl === undefined
+      ? `▶ [Recording: ${escapeMarkdownText(caption)}](${videoUrl})`
+      : `**${escapeMarkdownText(caption)}**\n\n<a href="${escapeHtml(videoUrl)}"><img src="${escapeHtml(previewUrl)}" alt="${escapeHtml(caption)}"></a>`;
 
-    return details === undefined ? link : `${link}\n\n${details}`;
-  }
-
-  const header = `**${escapeMarkdownText(caption)}**`;
-  const gifImg = `<a href="${escapeHtml(targetUrl)}"><img src="${escapeHtml(mediaUrl)}" alt="${escapeHtml(caption)}" width="${BURN_LAYOUT.GIF_WIDTH}"></a>`;
-
-  return details === undefined ? `${header}\n\n${gifImg}` : `${header}\n\n${gifImg}\n\n${details}`;
+  return details === undefined ? shown : `${shown}\n\n${details}`;
 }
