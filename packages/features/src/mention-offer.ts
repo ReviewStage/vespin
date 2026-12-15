@@ -34,6 +34,7 @@ import { namesTaskKey } from "./workspace-key.js";
 const MENTION_OFFER_GROUP = {
   SUGGESTED: "Suggested",
   DATES: "Dates",
+  MANAGERS: "Managers",
   AGENTS: "Agents",
   TASKS: "Tasks",
   PEOPLE: "People",
@@ -78,6 +79,7 @@ const PER_GROUP = 4;
 const PER_KIND = 50;
 
 const OFFERED_FROM = [
+  MENTION_FROM.MANAGERS,
   MENTION_FROM.AGENTS,
   MENTION_FROM.TASKS,
   MENTION_FROM.PEOPLE,
@@ -97,6 +99,7 @@ const OFFERED_FROM = [
 export type MentionOfferFrom = (typeof OFFERED_FROM)[number];
 
 const FROM_GROUP = {
+  [MENTION_FROM.MANAGERS]: MENTION_OFFER_GROUP.MANAGERS,
   [MENTION_FROM.AGENTS]: MENTION_OFFER_GROUP.AGENTS,
   [MENTION_FROM.TASKS]: MENTION_OFFER_GROUP.TASKS,
   [MENTION_FROM.PEOPLE]: MENTION_OFFER_GROUP.PEOPLE,
@@ -114,6 +117,7 @@ const FROM_GROUP = {
 } as const satisfies Record<MentionOfferFrom, string>;
 
 const FROM_LIST = {
+  [MENTION_FROM.MANAGERS]: "managers",
   [MENTION_FROM.AGENTS]: "agents",
   [MENTION_FROM.TASKS]: "tasks",
   [MENTION_FROM.PEOPLE]: "people",
@@ -222,6 +226,7 @@ export interface MentionPaths<Row extends MentionCandidate = MentionCandidate> {
 
 export interface MentionSources<Row extends MentionCandidate = MentionCandidate> {
   readonly suggested: readonly Row[];
+  readonly managers: readonly Row[];
   readonly agents: readonly Row[];
   readonly tasks: readonly Row[];
   readonly people: readonly Row[];
@@ -1299,6 +1304,7 @@ export function mentionGroups<Row extends MentionCandidate>(
   const keyedGroup = [description, tasks].find((each) => each.rows.some((row) => keyed(row, term)));
 
   const ranked = [
+    listed(MENTION_FROM.MANAGERS),
     listed(MENTION_FROM.AGENTS),
     tasks,
     listed(MENTION_FROM.PEOPLE),

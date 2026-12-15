@@ -3,6 +3,7 @@ export const MENTION_FROM = {
   DESCRIPTION: "description",
   TASKS: "tasks",
   PAGES: "pages",
+  MANAGERS: "managers",
   AGENTS: "agents",
   PEOPLE: "people",
   THREADS: "threads",

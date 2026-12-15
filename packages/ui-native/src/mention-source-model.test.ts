@@ -52,7 +52,7 @@ describe("placeMentionSources", () => {
     expect(sources.tasks.map((task) => task.name)).toEqual(["Ship the release"]);
   });
 
-  it("ranks Chief of Staff first, then other Managers, then task agents", () => {
+  it("offers Managers apart from task agents, Chief of Staff first", () => {
     const withAgents: WorkspaceMentions = {
       ...shared,
       agents: [
@@ -93,11 +93,8 @@ describe("placeMentionSources", () => {
       pending: new Set(),
     });
 
-    expect(sources.agents.map((agent) => agent.id)).toEqual([
-      "chief-agent",
-      "manager-agent",
-      "task-agent",
-    ]);
+    expect(sources.managers.map((agent) => agent.id)).toEqual(["chief-agent", "manager-agent"]);
+    expect(sources.agents.map((agent) => agent.id)).toEqual(["task-agent"]);
   });
 });
 

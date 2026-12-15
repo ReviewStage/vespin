@@ -21,7 +21,7 @@ import {
   serverCandidates,
 } from "@repo/features/mention-offer";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
-import { managersFirst } from "@repo/features/workspace-managers-model";
+import { managersApart } from "@repo/features/workspace-managers-model";
 
 export interface SharedAgentMention extends MentionCandidate {
   readonly taskId: string | undefined;
@@ -128,6 +128,11 @@ export function placeMentionSources(
   const threads = offeredThreads(shared.threads, taskId);
   const own = threads.filter((thread) => thread.holderTaskId === taskId);
 
+  const offered = managersApart(
+    offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
+    (agent) => agent.summary,
+  );
+
   return {
     suggested: [
       ...offeredAgents(ownAgents, [], agentId, false),
@@ -135,10 +140,8 @@ export function placeMentionSources(
       ...place.pullRequests,
       ...place.pages,
     ],
-    agents: managersFirst(
-      offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
-      (agent) => agent.summary,
-    ),
+    managers: offered.managers,
+    agents: offered.agents,
     tasks: offeredTasks(shared.tasks, taskId),
     people: shared.people,
     pages: [...place.pages, ...(place.pagesElsewhere ?? [])],

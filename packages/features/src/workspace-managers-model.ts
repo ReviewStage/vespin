@@ -112,6 +112,29 @@ export function managersFirst<Agent>(
   return agents.toSorted((one, other) => rank(one) - rank(other));
 }
 
+export interface ManagersApart<Agent> {
+  readonly managers: readonly Agent[];
+  readonly agents: readonly Agent[];
+}
+
+export function managersApart<Agent>(
+  agents: readonly Agent[],
+  summaryOf: (agent: Agent) => Pick<AgentSummary, "kind" | "managerRole" | "taskId"> | undefined,
+): ManagersApart<Agent> {
+  const manager = (agent: Agent): boolean => {
+    const summary = summaryOf(agent);
+
+    return summary !== undefined && isManager(summary);
+  };
+
+  const sorted = managersFirst(agents, summaryOf);
+
+  return {
+    managers: sorted.filter(manager),
+    agents: sorted.filter((agent) => !manager(agent)),
+  };
+}
+
 type ServingManager = Pick<
   ListedAgent,
   "kind" | "managerRole" | "taskId" | "workspaceId" | "startedBy"
