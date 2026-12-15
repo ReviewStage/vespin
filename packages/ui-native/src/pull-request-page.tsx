@@ -427,7 +427,7 @@ export function PullRequestHead({
       >
         {title}
       </Text>
-      {large ? (
+      {placeholder !== undefined ? null : large ? (
         <VStack alignment="leading" spacing={SPACE.S2}>
           {chips}
         </VStack>
@@ -477,14 +477,6 @@ export function PullRequestHead({
           {labelChip}
         </HStack>
       )}
-      {branches === undefined && reading ? (
-        <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[redacted(), accessibilityHidden()]}>
-          {branchGlyph}
-          <BranchName name={PULL_REQUEST_SKELETON.BRANCHES.base} wraps={false} />
-          {arrow}
-          <BranchName name={PULL_REQUEST_SKELETON.BRANCHES.head} wraps={false} />
-        </HStack>
-      ) : null}
       {branches === undefined ? null : large ? (
         <VStack alignment="leading" spacing={SPACE.S1}>
           <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -537,7 +529,6 @@ type MarkRowProps = {
   readonly opens?: string | undefined;
   readonly pushes?: boolean | undefined;
   readonly count?: RowCount | undefined;
-  readonly reading?: boolean | undefined;
   readonly onShown?: (() => void) | undefined;
 };
 
@@ -612,7 +603,6 @@ export function MarkRow({
   opens,
   pushes,
   count,
-  reading = false,
   onShown,
 }: MarkRowProps) {
   const colors = useColors();
@@ -625,17 +615,16 @@ export function MarkRow({
     );
 
   const words =
-    detail === undefined && !reading ? null : (
+    detail === undefined ? null : (
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME }),
           monospacedDigit(),
           foregroundStyle(colors.TEXT_MUTED),
           lineLimit(1),
-          ...(detail === undefined ? [redacted(), accessibilityHidden()] : []),
         ]}
       >
-        {detail ?? PULL_REQUEST_SKELETON.COUNT}
+        {detail}
       </Text>
     );
 

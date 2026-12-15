@@ -19,7 +19,7 @@ export function PullRequestHeadSkeleton({
       number={number}
       state={PULL_REQUEST_STATE.OPEN}
       queued={false}
-      stateLabel={PULL_REQUEST_SKELETON.STATE}
+      stateLabel=""
       reading
       placeholder={heard}
     />

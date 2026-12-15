@@ -58,11 +58,13 @@ function UnderHead({ children }: { readonly children: ReactElement }) {
 function EntryWords({
   words,
   open,
+  quiet = false,
   repository,
   onOpenLink,
 }: {
   readonly words: string;
   readonly open: boolean;
+  readonly quiet?: boolean | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
@@ -86,7 +88,7 @@ function EntryWords({
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE }),
-          foregroundStyle(colors.TEXT_BODY),
+          foregroundStyle(quiet ? colors.TEXT_MUTED : colors.TEXT_BODY),
           lineLimit(PREVIEW_LINES),
         ]}
       >
@@ -160,31 +162,33 @@ export function ConversationEntryRow({
       }
       title={by.name}
       after={by.bot === true ? <BotTag /> : undefined}
-      ink={colors.TEXT}
+      ink={placeholder === undefined ? colors.TEXT : colors.TEXT_MUTED}
       end={
-        <HStack spacing={GLYPH_GAP.COMPACT}>
-          {standing === undefined ? null : (
-            <ToneGlyph
-              glyph={standing.mark.symbol}
-              tone={standing.mark.tone}
-              textStyle={TYPE_ROLE.TIME}
-              hidden
-            />
-          )}
-          {standing === undefined ? null : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.TIME }),
-                foregroundStyle(colors.TEXT_MUTED),
-                lineLimit(1),
-                accessibilityHidden(),
-              ]}
-            >
-              {standing.words}
-            </Text>
-          )}
-          <WhenWords at={at} now={now} />
-        </HStack>
+        placeholder !== undefined ? null : (
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {standing === undefined ? null : (
+              <ToneGlyph
+                glyph={standing.mark.symbol}
+                tone={standing.mark.tone}
+                textStyle={TYPE_ROLE.TIME}
+                hidden
+              />
+            )}
+            {standing === undefined ? null : (
+              <Text
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.TIME }),
+                  foregroundStyle(colors.TEXT_MUTED),
+                  lineLimit(1),
+                  accessibilityHidden(),
+                ]}
+              >
+                {standing.words}
+              </Text>
+            )}
+            <WhenWords at={at} now={now} />
+          </HStack>
+        )
       }
     />
   );
@@ -200,7 +204,13 @@ export function ConversationEntryRow({
           modifiers={placeholder === undefined ? [] : [redacted()]}
         >
           {head}
-          <EntryWords words={words} open={open} repository={repository} onOpenLink={onOpenLink} />
+          <EntryWords
+            words={words}
+            open={open}
+            quiet={placeholder !== undefined}
+            repository={repository}
+            onOpenLink={onOpenLink}
+          />
           {reactions === undefined || reactions.length === 0 ? null : (
             <UnderHead>
               <ReactionPills pills={reactions} />

@@ -1388,7 +1388,6 @@ function PullRequestPage({
           mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHECKS}
           count={checksRowCount(summary, checks)}
-          reading={parts.checks.standing === HELD_STANDING.NEVER}
           pushes
         />
         {held === undefined ? (
