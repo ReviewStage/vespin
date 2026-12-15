@@ -3,26 +3,24 @@ import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { FAILURE_REASON, rejectedFailure } from "@repo/features/failure-remedy";
 import { choiceRequest } from "@repo/features/model-effort";
 import { type ModelChoice, macsIn, pickableMacs } from "@repo/features/models-wire";
+import { MANAGER_WORDS } from "@repo/features/task-standing-words";
 import { startFailureNote } from "@repo/features/tasks-model";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
-  Chip,
-  ChipName,
   DIALOG_SIZE,
   Dialog,
   type DialogHandle,
+  type MenuRow,
   POPOVER_ALIGN,
   VisuallyHidden,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
+import { Picker } from "../settings/picker-row.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useManagerRepository } from "../task-list-collections.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
@@ -30,23 +28,66 @@ import { AgentComposer } from "./agent-composer.js";
 import { modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
+import { type HeldStart, managerAgentStart } from "./manager-agent-start.js";
 import { MENTION_MENU_SIDE } from "./mention-picker.js";
 import type { BoxHeld } from "./refused-send.js";
 import { CHIP_PLACE, RepositoryChip } from "./repository-chip.js";
 import { NewTaskRunsOnChip, newTaskRunsOn, useNewTaskRunsOn } from "./runs-on.js";
 import { useTaskDeleteSend } from "./task-delete.js";
 import { useRepositoriesIn } from "./task-repository-menus.js";
+import { ManagerMark } from "./task-standing.js";
 import type { ComposerNote } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useTaskStartMutation } from "./use-new-task.js";
+import { useWorkspaceManagers } from "./workspace-managers.js";
 
 export const MANAGER_AGENT_WORDS = {
   NEW: (manager: string) => `New agent in ${manager}`,
   PLACEHOLDER: (manager: string) => `Describe the work for ${manager}'s new agent`,
   CLOSE: "Close",
+  NO_MATCH: "No Managers match",
 } as const;
 
 export type ManagerOfAgent = Pick<ListedAgent, "id" | "face" | "workspaceId" | "repository">;
+
+interface ManagerChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly face: ListedAgent["face"];
+  readonly repository: string | null;
+}
+
+function managerChoices(
+  listed: readonly ListedAgent[] | undefined,
+  opened: ManagerOfAgent,
+  openedName: string,
+): readonly ManagerChoice[] {
+  const choices = (listed ?? []).map(
+    (agent): ManagerChoice => ({
+      id: agent.id,
+      name: agent.title ?? MANAGER_WORDS,
+      face: agent.face,
+      repository: agent.repository ?? null,
+    }),
+  );
+
+  if (choices.some((choice) => choice.id === opened.id)) return choices;
+
+  return [
+    { id: opened.id, name: openedName, face: opened.face, repository: opened.repository },
+    ...choices,
+  ];
+}
+
+function managerRows(choices: readonly ManagerChoice[]): readonly MenuRow[] {
+  return choices.map((choice) => ({
+    id: choice.id,
+    label: choice.name,
+    icon: <ManagerMark face={choice.face} />,
+    terms: [choice.name],
+    replayMasked: true,
+  }));
+}
 
 const NOTHING_TO_STOP = () => Promise.resolve(false);
 
@@ -80,7 +121,18 @@ function ManagerAgentCard({
 
   const [held, setHeld] = useState<BoxHeld>(EMPTY_HELD);
   const words = useHandedWords(held.text);
-  const usual = useManagerRepository(manager.id, workspaceId, manager.repository);
+  const listed = useWorkspaceManagers(workspaceId, true, true).managers;
+  const choices = useMemo(() => managerChoices(listed, manager, name), [listed, manager, name]);
+  const [managerId, setManagerId] = useState(manager.id);
+
+  const current = choices.find((choice) => choice.id === managerId) ?? {
+    id: manager.id,
+    name,
+    face: manager.face,
+    repository: manager.repository,
+  };
+
+  const usual = useManagerRepository(current.id, workspaceId, current.repository);
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const repository = chosen === undefined ? usual : chosen;
   const chooser = useRepositoriesIn()(workspaceId);
@@ -118,36 +170,32 @@ function ManagerAgentCard({
     [],
   );
 
-  const sent = useRef<{ readonly sentRequest: string; readonly key: string } | undefined>(
-    undefined,
-  );
+  const sent = useRef<HeldStart | undefined>(undefined);
 
   const send = () => {
     const prompt = held.text.trim();
 
     if (prompt === "" || unpaid !== undefined || starting.running) return;
 
-    const asked = {
-      prompt,
-      ...(choice === undefined ? undefined : choiceRequest(choice)),
-      runsOn: newTaskRunsOn(runsOn.device),
-    };
+    const start = managerAgentStart(
+      sent.current,
+      {
+        workspaceId,
+        managerAgentId: current.id,
+        repository,
+        agent: {
+          prompt,
+          ...(choice === undefined ? undefined : choiceRequest(choice)),
+          runsOn: newTaskRunsOn(runsOn.device),
+        },
+      },
+      () => crypto.randomUUID(),
+    );
 
-    const sentRequest = JSON.stringify({ repository, asked });
-
-    if (sent.current?.sentRequest !== sentRequest)
-      sent.current = { sentRequest, key: crypto.randomUUID() };
-    const idempotencyKey = sent.current.key;
+    sent.current = start.held;
 
     void starting.run(async () => {
-      const answer = await sendTaskStart({
-        workspaceId,
-        ...(repository === null ? undefined : { repository }),
-        managerAgentId: manager.id,
-        asManager: true,
-        planning: false,
-        agent: { idempotencyKey, ...asked },
-      });
+      const answer = await sendTaskStart(start.request);
 
       if ("failure" in answer) {
         return {
@@ -179,7 +227,7 @@ function ManagerAgentCard({
   const labels = phone
     ? {
         size: DIALOG_SIZE.PAGE_SHEET,
-        title: MANAGER_AGENT_WORDS.NEW(name),
+        title: MANAGER_AGENT_WORDS.NEW(current.name),
         closeLabel: MANAGER_AGENT_WORDS.CLOSE,
       }
     : { size: DIALOG_SIZE.COMPOSER, labelledBy: titleId };
@@ -200,18 +248,26 @@ function ManagerAgentCard({
         <div className="new-task-composer flex min-w-0 flex-col gap-control-gap">
           <div className="flex min-w-0 flex-wrap items-center gap-item-gap">
             {phone ? null : (
-              <VisuallyHidden id={titleId}>{MANAGER_AGENT_WORDS.NEW(name)}</VisuallyHidden>
+              <VisuallyHidden id={titleId}>{MANAGER_AGENT_WORDS.NEW(current.name)}</VisuallyHidden>
             )}
-            <Chip look={CHIP_LOOK.FIELD}>
-              {manager.face === undefined ? (
-                <GLYPH.MANAGER />
-              ) : (
-                <ManagerFace face={manager.face} size={MANAGER_FACE_SIZE.WORDS} />
-              )}
-              <ChipName>
-                <ReplayMask>{name}</ReplayMask>
-              </ChipName>
-            </Chip>
+            <Picker
+              label={MANAGER_WORDS}
+              value={current.id}
+              valueLabel={current.name}
+              valueReplayMasked
+              valueIcon={<ManagerMark face={current.face} />}
+              rows={managerRows(choices)}
+              noMatch={MANAGER_AGENT_WORDS.NO_MATCH}
+              align={POPOVER_ALIGN.START}
+              width={CHIP_WIDTH.AUTO}
+              look={CHIP_LOOK.FIELD}
+              disabled={starting.running}
+              onPick={(id) => {
+                setManagerId(id);
+
+                if (starting.refusal !== undefined) starting.clear();
+              }}
+            />
             <RepositoryChip
               key={workspaceId}
               place={CHIP_PLACE.FIELD}
@@ -244,7 +300,7 @@ function ManagerAgentCard({
             }}
             sendable={unpaid === undefined}
             takesFiles={false}
-            firstPlaceholder={MANAGER_AGENT_WORDS.PLACEHOLDER(name)}
+            firstPlaceholder={MANAGER_AGENT_WORDS.PLACEHOLDER(current.name)}
             model={
               choice === undefined ? undefined : { choice, note: undefined, choose: setPicked }
             }
