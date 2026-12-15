@@ -186,11 +186,13 @@ if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && [ "${GIT_CONFIG_COUNT:-0}" -gt 0 ]
     kept=$((kept + 1))
   done
   shopt -u nocasematch
-  if [ -n "${dropped:-}" ]; then
-    export "GIT_CONFIG_KEY_$kept=credential.https://github.com.helper" "GIT_CONFIG_VALUE_$kept="
-    kept=$((kept + 1))
-    export "GIT_CONFIG_KEY_$kept=credential.https://github.com.helper" "GIT_CONFIG_VALUE_$kept=!gh auth git-credential"
-    kept=$((kept + 1))
+  if [ -n "${dropped:-}" ] && [ -n "${repo_path:-}" ]; then
+    for scope in "https://github.com/${repo_path}" "https://github.com/${repo_path%.git}"; do
+      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept="
+      kept=$((kept + 1))
+      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept=!gh auth git-credential"
+      kept=$((kept + 1))
+    done
   fi
   export GIT_CONFIG_COUNT="$kept"
 fi

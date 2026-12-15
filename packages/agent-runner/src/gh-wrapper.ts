@@ -15,6 +15,9 @@ const UNREWRITTEN_ORIGIN = "git config --get remote.origin.url";
 
 const PROXY_REWRITE_DROPPED = 'export GIT_CONFIG_COUNT="$kept"';
 
+const SCOPED_HELPER =
+  'for scope in "https://github.com/${repo_path}" "https://github.com/${repo_path%.git}"';
+
 export const LAZY_GH_WRAPPER_SCRIPT = [
   "#!/usr/bin/env bash",
   `if [ -z "\${GH_TOKEN:-}" ] && [ -z "\${GITHUB_TOKEN:-}" ] && [ -n "\${${RUNNER_ENV.GIT_CREDENTIAL_URL}:-}" ] && [ -n "\${${RUNNER_ENV.GIT_CREDENTIAL_TOKEN}:-}" ]; then`,
@@ -66,11 +69,13 @@ export const LAZY_GH_WRAPPER_SCRIPT = [
   "    kept=$((kept + 1))",
   "  done",
   "  shopt -u nocasematch",
-  '  if [ -n "${dropped:-}" ]; then',
-  '    export "GIT_CONFIG_KEY_$kept=credential.https://github.com.helper" "GIT_CONFIG_VALUE_$kept="',
-  "    kept=$((kept + 1))",
-  '    export "GIT_CONFIG_KEY_$kept=credential.https://github.com.helper" "GIT_CONFIG_VALUE_$kept=!gh auth git-credential"',
-  "    kept=$((kept + 1))",
+  '  if [ -n "${dropped:-}" ] && [ -n "${repo_path:-}" ]; then',
+  `    ${SCOPED_HELPER}; do`,
+  '      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept="',
+  "      kept=$((kept + 1))",
+  '      export "GIT_CONFIG_KEY_$kept=credential.$scope.helper" "GIT_CONFIG_VALUE_$kept=!gh auth git-credential"',
+  "      kept=$((kept + 1))",
+  "    done",
   "  fi",
   `  ${PROXY_REWRITE_DROPPED}`,
   "fi",
@@ -97,7 +102,8 @@ function hasBakedWrapper(bakedPath: string): boolean {
     return (
       baked.includes(RUNNER_ENV.GIT_CREDENTIAL_URL) &&
       baked.includes(UNREWRITTEN_ORIGIN) &&
-      baked.includes(PROXY_REWRITE_DROPPED)
+      baked.includes(PROXY_REWRITE_DROPPED) &&
+      baked.includes(SCOPED_HELPER)
     );
   } catch {
     return false;
