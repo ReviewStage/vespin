@@ -39,6 +39,7 @@ import {
   threadsWaitingWords,
 } from "@repo/features/inbox-list-model";
 import {
+  IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
   IOS_TAB,
   iosAgentRoute,
@@ -2927,6 +2928,7 @@ function OverviewAgents({
   readonly asking: AgentAsking;
 }) {
   const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const newAgent = useNewAgent();
   const inboxShown = useInboxShown();
   const { task } = overview;
@@ -2992,7 +2994,7 @@ function OverviewAgents({
           symbol={GLYPH.INBOX}
           label={threadsWaitingWords(overview.waitingElsewhere)}
           tone={LINK_ROW_TONE.ATTENTION}
-          onPress={() => router.navigate("/inbox")}
+          onPress={() => router.push(onOwnTab(IOS_CATCH_UP_ROUTE))}
         />
       )}
     </ListSection>

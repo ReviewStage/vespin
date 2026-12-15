@@ -7,9 +7,9 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
-    visible: "Inbox|Activity"
+    visible: "Weekly digest email"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: row-time-before

@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   type AppLinkComponent,
   IOS_APP_LINK_COMPONENTS,
+  IOS_TAB,
+  iosAppRouteOf,
   iosRouteHidesTabs,
+  iosRouteOnTab,
   iosRouteRenamed,
+  iosRouteTab,
 } from "./ios-app-links.js";
+import { LINK_DESTINATION } from "./link-grammar.js";
 
 function matchesAasaPattern(pattern: string, pathname: string): boolean {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", ".*");
@@ -77,10 +82,18 @@ describe("iosRouteRenamed", () => {
       now: "/agents/agent-1?message=message-1",
     },
     {
-      name: "an agent's chat thread on a tab",
+      name: "an agent's chat thread on the removed Inbox tab",
       was: "/(inbox)/tasks/agent/agent-1/thread/root-1",
-      now: "/(inbox)/agents/agent-1/thread/root-1",
+      now: "/(tasks)/agents/agent-1/thread/root-1",
     },
+    { name: "the Inbox root", was: "/inbox", now: "/inbox/catch-up" },
+    { name: "the Inbox root with a trailing slash", was: "/inbox/", now: "/inbox/catch-up" },
+    {
+      name: "the Inbox root on the removed Inbox tab",
+      was: "/(inbox)/inbox",
+      now: "/(tasks)/inbox/catch-up",
+    },
+    { name: "an Inbox thread", was: "/inbox/item-1", now: "/inbox/item-1" },
     { name: "the DMs list", was: "/dms", now: "/agents" },
     {
       name: "an agent on the DMs tab",
@@ -109,5 +122,18 @@ describe("iosRouteHidesTabs", () => {
   it("hides the tab bar on agent turn changes and turn file diff screens", () => {
     expect(iosRouteHidesTabs("/agents/[id]/turn/[line]")).toBe(true);
     expect(iosRouteHidesTabs("/agents/[id]/turn/[line]/file")).toBe(true);
+  });
+});
+
+describe("Inbox link routing", () => {
+  it("routes Inbox links to Catch Up on the Tasks tab by default and keeps standing tabs", () => {
+    const route = iosAppRouteOf({ kind: LINK_DESTINATION.INBOX });
+
+    expect(route).toBe("/inbox/catch-up");
+    expect(iosRouteTab(route)).toBe(IOS_TAB.TASKS);
+    expect(iosRouteOnTab(route, undefined)).toBe("/(tasks)/inbox/catch-up");
+    expect(iosRouteOnTab(route, IOS_TAB.AGENTS)).toBe("/(agents)/inbox/catch-up");
+    expect(iosRouteOnTab("/inbox/item-1", undefined)).toBe("/(tasks)/inbox/item-1");
+    expect(iosRouteOnTab("/inbox/item-1", IOS_TAB.SEARCH)).toBe("/(search)/inbox/item-1");
   });
 });

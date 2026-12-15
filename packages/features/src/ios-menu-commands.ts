@@ -4,7 +4,6 @@ export const MENU_COMMAND = {
   SIGN_OUT: "signOut",
   MESSAGE_CHIEF: "messageChief",
   NEW_AGENT: "newAgent",
-  INBOX: "inbox",
   TASKS: "tasks",
   SEARCH: "search",
   SIDEBAR: "sidebar",

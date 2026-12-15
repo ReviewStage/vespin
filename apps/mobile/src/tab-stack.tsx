@@ -23,7 +23,6 @@ import { useShowSidebarAct } from "./split-columns.js";
 const COVERED_SCREENS_REST = 2;
 
 const SPLIT_ROOT = {
-  INBOX: "inbox/index",
   TASKS: "tasks/index",
 } as const;
 
@@ -41,7 +40,6 @@ const AGENTS_ROOT = "agents/index";
 
 const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
   [AGENTS_ROOT, IOS_PLACE_WORDS.HOME],
-  [TAB_ROOT.INBOX, APP_SIDEBAR ? IOS_PLACE_WORDS.ACTIVITY : IOS_PLACE_WORDS.INBOX],
   [TAB_ROOT.TASKS, IOS_PLACE_WORDS.TASKS],
   [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
   [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
@@ -56,10 +54,10 @@ function rootTitle(routeName: string, regular: boolean): string {
   return columnBarTitled ? "" : (ROOT_TITLES.get(routeName) ?? "");
 }
 
-function drawsLargeTitle(routeName: string, compact: boolean): boolean {
+function drawsLargeTitle(routeName: string): boolean {
   if (!TAB_ROOTS.has(routeName)) return false;
 
-  return !APP_SIDEBAR || (routeName === TAB_ROOT.INBOX && compact);
+  return !APP_SIDEBAR;
 }
 
 function hidesTabs(routeName: string): boolean {
@@ -117,7 +115,7 @@ export function TabStack() {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(drawsLargeTitle(route.name, compact) && {
+        ...(drawsLargeTitle(route.name) && {
           headerLargeTitleEnabled: true,
           headerLargeTitleStyle: { color: colors.TEXT },
           headerLargeTitleShadowVisible: false,

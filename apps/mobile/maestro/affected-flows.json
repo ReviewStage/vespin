@@ -5,7 +5,9 @@
   "simulators": {
     "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs only where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. Scheduled nightly and manual runs without a simulators input run every device listed here.",
     "devices": [
-      { "name": "iPhone 18 Pro@27.2" },
+      {
+        "name": "iPhone 18 Pro@27.2"
+      },
       {
         "name": "iPhone Duo@27.2",
         "flows": ["duo-"],
@@ -17,7 +19,7 @@
       },
       {
         "name": "iPad Pro 11-inch (M5)@27.2",
-        "flows": ["ipad-", "sidebar", "portrait-detail", "inbox-priority"],
+        "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
           "apps/mobile/maestro/subflows/ipad-text-size.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
@@ -92,7 +94,7 @@
     },
     {
       "paths": [
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/_layout.tsx",
         "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
@@ -165,7 +167,10 @@
       ],
       "flows": ["settings-cloud-environment"]
     },
-    { "paths": ["apps/mobile/src/app/(app)/settings/feedback"], "flows": ["feedback"] },
+    {
+      "paths": ["apps/mobile/src/app/(app)/settings/feedback"],
+      "flows": ["feedback"]
+    },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/about",
@@ -198,7 +203,10 @@
       ],
       "flows": ["settings-machines"]
     },
-    { "paths": ["apps/mobile/src/app/(app)/settings/mcp"], "flows": ["settings-mcp"] },
+    {
+      "paths": ["apps/mobile/src/app/(app)/settings/mcp"],
+      "flows": ["settings-mcp"]
+    },
     {
       "paths": ["apps/mobile/src/app/(app)/settings/memory"],
       "flows": ["settings-memory", "settings-memory-edit"]
@@ -229,7 +237,6 @@
         "apps/mobile/notification-service/"
       ],
       "flows": [
-        "notification-ask",
         "notification",
         "answer",
         "answer-field-focus",
@@ -238,7 +245,6 @@
         "catch-up"
       ]
     },
-
     {
       "paths": ["apps/mobile/src/stack-bar-menu.tsx", "packages/ui-native/src/use-side-rail.ts"],
       "flows": [
@@ -251,15 +257,13 @@
         "page-comment",
         "pull-request",
         "tasks-view",
-        "inbox-feed",
         "workspace"
       ]
     },
     {
       "paths": [
         "apps/mobile/src/inbox/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox)/",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/inbox/",
         "apps/mobile/src/screens/inbox-",
         "apps/mobile/src/thread-panel.tsx",
         "packages/ui-native/src/thread-page.tsx",
@@ -275,8 +279,6 @@
         "packages/features/src/inbox-list-model.ts"
       ],
       "flows": [
-        "activity",
-        "inbox-priority",
         "inbox",
         "thread-latest",
         "agent",
@@ -292,39 +294,15 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": [
-        "inbox-feed",
-        "inbox-priority",
-        "inbox-feed-large",
-        "inbox-feed-landing-focus",
-        "inbox-feed-inline-answer",
-        "sign-in",
-        "catch-up"
-      ]
+      "flows": ["sign-in", "catch-up"]
     },
     {
       "paths": ["packages/host/src/fixture-inbox.ts"],
-      "flows": [
-        "inbox-feed",
-        "inbox-feed-landing-focus",
-        "inbox-feed-inline-answer",
-        "activity",
-        "catch-up",
-        "inbox-priority"
-      ]
-    },
-    {
-      "paths": [
-        "apps/mobile/src/inbox/use-inbox-priority.ts",
-        "apps/mobile/src/screens/inbox-priority.tsx",
-        "packages/features/src/inbox-priority-model.ts",
-        "packages/settings/src/inbox-view.ts"
-      ],
-      "flows": ["inbox-priority"]
+      "flows": ["catch-up"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
-      "flows": ["answer", "thread-latest", "compose", "inbox-feed", "inbox-feed-large"]
+      "flows": ["answer", "thread-latest", "compose"]
     },
     {
       "paths": [
@@ -339,18 +317,14 @@
       "paths": [
         "apps/mobile/src/drafts/",
         "apps/mobile/src/screens/drafts-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/drafts/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/drafts/",
         "packages/features/src/drafts-sent-model.ts",
         "packages/ui-native/src/drafts-sent-row.tsx"
       ],
       "flows": ["drafts-sent", "tasks"]
     },
     {
-      "paths": [
-        "apps/mobile/src/later/",
-        "apps/mobile/src/screens/later-screens.tsx",
-        "packages/ui-native/src/later-row.tsx"
-      ],
+      "paths": ["apps/mobile/src/later/", "packages/ui-native/src/later-row.tsx"],
       "flows": ["later", "message-reminder", "large-titles"]
     },
     {
@@ -374,13 +348,15 @@
       ],
       "flows": ["setup-cards"]
     },
-    { "paths": ["apps/mobile/src/inbox/undelivered.ts"], "flows": ["agent-not-delivered"] },
-
+    {
+      "paths": ["apps/mobile/src/inbox/undelivered.ts"],
+      "flows": ["agent-not-delivered"]
+    },
     {
       "paths": [
         "apps/mobile/src/tasks/",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/index.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/index.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
         "packages/features/src/home-groups-model.ts",
         "packages/ui-native/src/task-row",
@@ -447,8 +423,8 @@
       "paths": [
         "apps/mobile/src/tasks/use-history.ts",
         "apps/mobile/src/screens/history-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/history",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/version"
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/history",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/version"
       ],
       "flows": ["task-history"]
     },
@@ -492,18 +468,17 @@
     },
     {
       "paths": [
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/new-agent.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/new-agent.tsx",
         "apps/mobile/src/screens/start-screens.tsx",
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
       "flows": ["new-agent", "automation-editor"]
     },
-
     {
       "paths": [
         "apps/mobile/src/agents/",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/agents/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/agents/",
         "apps/mobile/src/screens/agent-screens.tsx",
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
@@ -599,8 +574,14 @@
       ],
       "flows": ["agent-end-line", "agent-notices"]
     },
-    { "paths": ["apps/mobile/src/agents/use-reset-credit.tsx"], "flows": ["agent-usage-limit"] },
-    { "paths": ["packages/ui-native/src/github-line-card.tsx"], "flows": ["github-line"] },
+    {
+      "paths": ["apps/mobile/src/agents/use-reset-credit.tsx"],
+      "flows": ["agent-usage-limit"]
+    },
+    {
+      "paths": ["packages/ui-native/src/github-line-card.tsx"],
+      "flows": ["github-line"]
+    },
     {
       "paths": ["packages/ui-native/src/call", "packages/ui-native/src/held-call.tsx"],
       "flows": ["agent-calls", "computer-use", "agent-workers"]
@@ -641,7 +622,7 @@
     {
       "paths": [
         "apps/mobile/src/screens/person-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/person",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/person",
         "packages/ui-native/src/person-head.tsx"
       ],
       "flows": ["person", "sender"]
@@ -676,7 +657,7 @@
     {
       "paths": [
         "apps/mobile/src/screens/catch-up-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/catch-up.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/inbox/catch-up.tsx",
         "packages/ui-native/src/catch-up-deck.tsx",
         "packages/features/src/catch-up-model.ts"
       ],
@@ -707,7 +688,7 @@
         "packages/ui-native/src/mention-source-model.ts",
         "apps/mobile/modules/pill-field/ios/OfferList.swift"
       ],
-      "flows": ["compose", "inbox-feed", "mention-list", "pill-field", "description-edit"]
+      "flows": ["compose", "mention-list", "pill-field", "description-edit"]
     },
     {
       "paths": [
@@ -768,12 +749,11 @@
       ],
       "flows": ["picture-scroll", "video", "inbox"]
     },
-
     {
       "paths": [
         "apps/mobile/src/pull-requests/",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/pull/",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/agents/[id]/pull",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/tasks/pull/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/agents/[id]/pull",
         "apps/mobile/src/screens/pull-request-",
         "packages/ui-native/src/pull-request-",
         "packages/ui-native/src/review-sheet.tsx",
@@ -786,7 +766,7 @@
     {
       "paths": [
         "apps/mobile/src/agents/use-turn-changes.ts",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/agents/[id]/turn/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/agents/[id]/turn/",
         "apps/mobile/src/screens/turn-changes-screens.tsx",
         "packages/features/src/turn-lines.ts",
         "packages/ui-native/src/turn-files-line.tsx"
@@ -795,19 +775,13 @@
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": [
-        "home-first-read",
-        "lists-new-above",
-        "inbox-feed",
-        "inbox-feed-landing-focus",
-        "manager-chat-new-below"
-      ]
+      "flows": ["home-first-read", "lists-new-above", "manager-chat-new-below"]
     },
     {
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/automations/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/automations/",
         "apps/mobile/src/app/(app)/automation-editor/",
         "apps/mobile/src/screens/automation-",
         "packages/ui-native/src/firing-look.ts"
@@ -915,20 +889,14 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": [
-        "lists-new-above",
-        "inbox-feed",
-        "inbox-feed-landing-focus",
-        "home-first-read",
-        "manager-chat-new-below"
-      ]
+      "flows": ["lists-new-above", "home-first-read", "manager-chat-new-below"]
     },
     {
       "paths": [
         "patches/@tanstack__db-sqlite-persistence-core",
         "patches/@tanstack__expo-db-sqlite-persistence"
       ],
-      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
+      "flows": ["inbox"]
     },
     {
       "paths": [
@@ -943,13 +911,12 @@
         "apps/mobile/src/kept-open",
         "apps/mobile/modules/file-protection/"
       ],
-      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large", "inbox-background"]
+      "flows": ["inbox", "inbox-background"]
     },
     {
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
-        "inbox-feed-landing-focus",
         "share-page",
         "sidebar",
         "skeleton",
@@ -971,7 +938,6 @@
         "managers",
         "message-menu",
         "parent-row-menu",
-        "inbox-feed",
         "skeleton",
         "navigation",
         "transcript-open"
@@ -988,7 +954,6 @@
         "transcript-open",
         "large-titles",
         "settings-memory",
-        "inbox-feed",
         "pull-request-chip"
       ]
     },

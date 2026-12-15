@@ -37,14 +37,14 @@ export const PRIORITY_GROUP_WORDS = {
   [PRIORITY_GROUP.LATER]: "Later · Batched",
 } as const satisfies Record<PriorityGroup, string>;
 
-export const PRIORITY_ORDER = {
+const PRIORITY_ORDER = {
   PRIORITY: "priority",
   RECENT: "recent",
 } as const;
 
-export type PriorityOrder = (typeof PRIORITY_ORDER)[keyof typeof PRIORITY_ORDER];
+type PriorityOrder = (typeof PRIORITY_ORDER)[keyof typeof PRIORITY_ORDER];
 
-export const PRIORITY_ORDER_WORDS = {
+const PRIORITY_ORDER_WORDS = {
   [PRIORITY_ORDER.PRIORITY]: "Priority",
   [PRIORITY_ORDER.RECENT]: "Recent",
 } as const satisfies Record<PriorityOrder, string>;

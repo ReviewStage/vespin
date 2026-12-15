@@ -18,29 +18,10 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: sign-in
 - tapOn: "Continue with GitHub"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Know when an agent needs you"
+    visible: "Home|No conversations yet|No tasks yet|Tasks"
     timeout: 30000
-- waitForAnimationToEnd
-- takeScreenshot: inbox-notification-ask
-- tapOn: "Turn on notifications"
-- extendedWaitUntil:
-    visible: "Don.t Allow"
-    timeout: 10000
-- tapOn: "Don.t Allow"
-- extendedWaitUntil:
-    visible: "Notifications are off"
-    timeout: 10000
-- assertVisible: "Open iOS Settings"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-notification-refused
-- tapOn: "Not now"
-- assertNotVisible: "Notifications are off"
-- assertVisible: "Inbox|Activity"
+- assertNotVisible: "Sign in to Vespin"
 - stopApp
 - launchApp:
     arguments:
@@ -50,17 +31,9 @@ appId: dev.vespin.ios
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
 - runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
-- extendedWaitUntil:
-    visible: "Inbox|Activity"
-    timeout: 30000
-- assertNotVisible: "Sign in to Vespin"
-- runFlow:
     file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
-- takeScreenshot: inbox-account
+- takeScreenshot: home-account
 - runFlow:
     file: subflows/switcher.yaml
 - scrollUntilVisible:

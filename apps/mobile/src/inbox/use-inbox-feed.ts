@@ -192,13 +192,6 @@ export function useInboxNeedsYou(): InboxNeedsYouRead {
   return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
 
-export function useInboxTabBadge(): number {
-  const { entries } = useFeedEntries(TAB_BADGE_SCOPE);
-  const shown = useInboxShown();
-
-  return shown ? feedNeedsYouCount(entries) : 0;
-}
-
 export function useCatchUpCount(): number {
   const { entries, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
   const shown = useInboxShown();

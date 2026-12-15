@@ -44,7 +44,7 @@ import {
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
 } from "@repo/settings";
-import { chosenInboxView, type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
+import { type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
 import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
@@ -422,9 +422,6 @@ export function selectExperimentSwitch(
 
   return select;
 }
-
-export const selectInboxView = (state: AppState): InboxView =>
-  chosenInboxView(selectExperimentChoices(state));
 
 export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
   shownInboxViews(selectExperimentChoices(state));

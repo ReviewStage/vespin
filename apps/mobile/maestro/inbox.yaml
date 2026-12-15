@@ -6,33 +6,9 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- runFlow:
-    file: subflows/switcher-shown.yaml
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Needs you.*[1-9][0-9]*"
-      - assertVisible: "Needs you.*"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-feed
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-      visible: "Hide Sidebar"
-    commands:
-      - tapOn:
-          text: "Hide Sidebar"
-          index: -1
-      - waitForAnimationToEnd
-      - assertVisible: "Needs you.*"
 - runFlow:
     file: subflows/open-item.yaml
     env:

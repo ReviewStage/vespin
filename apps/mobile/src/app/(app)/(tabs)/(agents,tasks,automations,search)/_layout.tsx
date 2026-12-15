@@ -8,7 +8,6 @@ import { TabStack } from "../../../../tab-stack.js";
 
 export const unstable_settings = {
   agents: { anchor: "agents" },
-  inbox: { anchor: "inbox" },
   tasks: { anchor: "tasks" },
   automations: { anchor: "automations" },
   more: { anchor: "more" },

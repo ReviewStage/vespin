@@ -28,7 +28,7 @@ env:
             - tapOn: "Collapsed"
             - waitForAnimationToEnd
       - tapOn:
-          id: "inbox-tab"
+          id: "search-tab"
       - extendedWaitUntil:
           notVisible: "Created by .*"
           timeout: 15000

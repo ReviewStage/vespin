@@ -164,7 +164,6 @@ import {
   useThreadsMedia,
 } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
-import type { PriorityMark } from "../inbox/use-inbox-priority.js";
 import { pendingThreadFile, useThreadAnswer } from "../inbox/use-thread-answer.js";
 import { useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
@@ -350,7 +349,6 @@ function entryKey(entry: PhoneFeedEntry): string {
 
 interface FeedDoors {
   readonly readerId: string | undefined;
-  readonly marks: ReadonlyMap<string, PriorityMark> | undefined;
   readonly pictureOf: PictureOf;
   readonly onOpenItem: (id: string) => void;
   readonly onOpenLink: (address: string) => void;
@@ -888,7 +886,6 @@ function TaskThreadCard({
   );
 
   const reminder = feedReminderMark(entry, removeDue?.onPress);
-  const ranked = doors.marks?.get(entry.key);
 
   return (
     <PicturesProvider
@@ -902,7 +899,7 @@ function TaskThreadCard({
         mark={holderMark(holder)}
         standing={feedStanding(entry, doors)}
         unread={entry.unread}
-        need={ranked?.reason ?? needWords(entry, reminder)}
+        need={needWords(entry, reminder)}
         reminder={reminder}
         at={entry.activityAt}
         root={drawn.root}
@@ -1657,7 +1654,6 @@ function ManagerThreadCard({
   const chatElsewhere = useThreadBoxClaimed(agentId, rootId);
   const askElsewhere = useThreadBoxClaimed(asking?.item.agentId ?? agentId, asking?.item.id ?? "");
   const elsewhere = chatElsewhere || askElsewhere;
-  const ranked = doors.marks?.get(entry.key);
 
   return (
     <PicturesProvider
@@ -1671,7 +1667,7 @@ function ManagerThreadCard({
         mark={{ face: read.managerFace ?? undefined }}
         standing={feedStanding(entry, doors)}
         unread={entry.unread}
-        need={ranked?.reason ?? needWords(entry, reminder)}
+        need={needWords(entry, reminder)}
         reminder={reminder}
         at={entry.activityAt}
         root={drawn.root}
@@ -1938,13 +1934,11 @@ export function InboxFeedList({
   scopes,
   order,
   notice,
-  marks,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
   readonly scopes?: ListScopes | undefined;
   readonly order?: ListScopes | undefined;
   readonly notice?: ReactNode | undefined;
-  readonly marks?: ReadonlyMap<string, PriorityMark> | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -1998,7 +1992,6 @@ export function InboxFeedList({
   const doors = useMemo<FeedDoors>(
     () => ({
       readerId,
-      marks,
       pictureOf,
       onOpenItem,
       onOpenLink,
@@ -2013,7 +2006,6 @@ export function InboxFeedList({
     }),
     [
       readerId,
-      marks,
       pictureOf,
       onOpenItem,
       onOpenLink,

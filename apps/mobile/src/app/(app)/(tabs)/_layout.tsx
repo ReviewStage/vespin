@@ -1,27 +1,16 @@
-import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
-import {
-  CallAccessory,
-  GLYPH,
-  type HeldValue,
-  heldValue,
-  useColors,
-  useHeldValue,
-} from "@repo/ui-native";
+import { CallAccessory, GLYPH, useColors } from "@repo/ui-native";
 import { useQuickActionRouting } from "expo-quick-actions/router";
-import { usePathname, useRouter, useSegments } from "expo-router";
+import { usePathname, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useEffect, useLayoutEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
-import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
-import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { KeptPlaces } from "../../../kept-places.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { useOpenKeptShare } from "../../../share-sheet.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
-import { SPLIT_TAB } from "../../../split-route.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
 import { tabGroupOf, useKeepStandingTab } from "../../../tab-route.js";
 import { useStandingCallCard } from "../../../voice-call.js";
@@ -42,8 +31,6 @@ export default function TabsLayout() {
 }
 
 function TabsKept() {
-  const inboxShown = useInboxShown();
-  useKeepInboxShown(inboxShown);
   useMemberPicturesFollow();
   useAccountFiles();
   useSidebarChoiceLapse();
@@ -54,29 +41,12 @@ function TabsKept() {
   const tab = iosTabOfGroup(tabGroupOf(segments));
   useTabSurfaceOpen(tab);
   useKeepStandingTab();
-  useOpenKeptShare(tab !== undefined && (tab !== IOS_TAB.INBOX || inboxShown));
-
-  return null;
-}
-
-function InboxBadgeCounted({ into }: { readonly into: HeldValue<number> }) {
-  const waiting = useInboxTabBadge();
-
-  useLayoutEffect(() => into.set(waiting), [into, waiting]);
+  useOpenKeptShare(tab !== undefined);
 
   return null;
 }
 
 function PlacesSlot() {
-  const segments: readonly string[] = useSegments();
-  const inboxShown = useInboxShown();
-  const router = useRouter();
-  const onInbox = iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.INBOX;
-
-  useEffect(() => {
-    if (!inboxShown && onInbox) router.navigate(SPLIT_TAB.TASKS);
-  }, [inboxShown, onInbox, router]);
-
   return (
     <>
       <KeptPlaces backBehavior="history" />
@@ -87,9 +57,6 @@ function PlacesSlot() {
 
 function AppTabs() {
   const colors = useColors();
-  const inboxShown = useInboxShown();
-  const [inboxBadge] = useState(() => heldValue(0));
-  const waiting = useHeldValue(inboxBadge);
   const pathname = usePathname();
   const shownAgent = iosRouteAgent(pathname);
   const calling = useStandingCallCard(shownAgent) !== undefined;
@@ -115,18 +82,6 @@ function AppTabs() {
         >
           <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
           <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger
-          name="(inbox)"
-          hidden={!inboxShown}
-          accessibilityLabel={IOS_PLACE_WORDS.INBOX}
-          testID="inbox-tab"
-        >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
-          {waiting === 0 ? null : (
-            <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
-          )}
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(tasks)"
@@ -157,7 +112,6 @@ function AppTabs() {
         </NativeTabs.Trigger>
       </NativeTabs>
       <TabsKept />
-      <InboxBadgeCounted into={inboxBadge} />
     </>
   );
 }

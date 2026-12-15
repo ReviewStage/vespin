@@ -58,7 +58,6 @@ import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { laterThreadSubject, useLater } from "../later/use-later.js";
 import { openInSafari } from "../open-link.js";
@@ -90,7 +89,6 @@ const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
   MENU_COMMAND.SETTINGS,
   MENU_COMMAND.SIGN_OUT,
   MENU_COMMAND.MESSAGE_CHIEF,
-  MENU_COMMAND.INBOX,
   MENU_COMMAND.TASKS,
   MENU_COMMAND.SEARCH,
 ];
@@ -191,14 +189,7 @@ function useSubject(signedIn: boolean): Subject {
   const linked = (place: LinkDestination) =>
     workspaceStep === undefined ? undefined : linkOf(place, workspaceStep);
 
-  const inboxShown = useInboxShown();
-
-  const enabled: MenuCommand[] = signedIn
-    ? [
-        ...SIGNED_IN_COMMANDS.filter((command) => inboxShown || command !== MENU_COMMAND.INBOX),
-        ...ALWAYS,
-      ]
-    : [...ALWAYS];
+  const enabled: MenuCommand[] = signedIn ? [...SIGNED_IN_COMMANDS, ...ALWAYS] : [...ALWAYS];
 
   const toggled: MenuCommand[] = [];
   let address: string | undefined;
@@ -413,8 +404,6 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
           router.push({ pathname: onTab(IOS_NEW_AGENT_ROUTE), params: { task: task.id } });
 
         return;
-      case MENU_COMMAND.INBOX:
-        return router.navigate("/inbox");
       case MENU_COMMAND.TASKS:
         return router.navigate("/tasks");
       case MENU_COMMAND.SEARCH:

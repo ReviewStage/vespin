@@ -41,9 +41,8 @@ private let commands: [Command] = [
   Command(
     id: "newAgent", place: .file, title: "New Agent", symbol: "Plus", input: "t",
     nonRepeatable: true),
-  Command(id: "inbox", place: .view, title: "Inbox", symbol: "Bell", input: "1"),
-  Command(id: "tasks", place: .view, title: "Tasks", symbol: "ListTodo", input: "2"),
-  Command(id: "search", place: .view, title: "Search", symbol: "Search", input: "3"),
+  Command(id: "tasks", place: .view, title: "Tasks", symbol: "ListTodo", input: "1"),
+  Command(id: "search", place: .view, title: "Search", symbol: "Search", input: "2"),
   Command(
     id: "searchKey", place: .view, title: "Search", symbol: "Search", input: "k",
     keyFor: "search"),

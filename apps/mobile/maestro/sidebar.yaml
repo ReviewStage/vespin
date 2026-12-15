@@ -15,7 +15,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Inbox
+            TAB: Tasks
       - extendedWaitUntil:
           visible: "(Show|Hide) Sidebar"
           timeout: 30000
@@ -31,7 +31,7 @@ onFlowComplete:
       - assertVisible:
           id: "place-row"
           text: "Search"
-      - assertVisible:
+      - assertNotVisible:
           id: "place-row"
           text: "Activity"
       - assertVisible:
