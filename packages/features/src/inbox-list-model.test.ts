@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
-import { INBOX_EVENT_WORDS, inboxThreadEventsShown, nodOnOpen } from "./inbox-list-model.js";
+import {
+  INBOX_EVENT_WORDS,
+  inboxPreviewMarkdown,
+  inboxThreadEventsShown,
+  nodOnOpen,
+} from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -94,4 +99,47 @@ test("an ask replaced from another item names that ask, at the moment it was rep
       ],
     ],
   ]);
+});
+
+test("a preview keeps the last message's links and files for the chat's renderer to draw as chips", () => {
+  const linked = "Opened [Fix ledger rounding](https://vespin.dev/stage/task/4521) for review.";
+
+  const plan = {
+    attachmentId: "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b",
+    name: "plan.pdf",
+    mediaType: "application/pdf",
+  };
+
+  const opened = {
+    id: "0b0e0f0a-0000-4000-8000-000000000003",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: linked,
+    createdAt: 1,
+  };
+
+  const said: InboxItem = { ...notice(1), thread: [opened] };
+
+  const sent: InboxItem = {
+    ...notice(1),
+    thread: [
+      opened,
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000004",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana" },
+        text: "",
+        files: [plan],
+        createdAt: 2,
+      },
+    ],
+  };
+
+  const nameOf = () => "Dana";
+
+  expect(inboxPreviewMarkdown(inboxRowOf(said), nameOf)).toEqual({ words: linked, files: [] });
+
+  expect(inboxPreviewMarkdown(inboxRowOf(sent), nameOf)).toEqual({
+    words: "Dana: [File: plan.pdf]",
+    files: [plan],
+  });
 });

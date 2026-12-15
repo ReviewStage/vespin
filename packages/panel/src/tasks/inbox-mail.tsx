@@ -13,10 +13,10 @@ import {
   holderName,
   type InboxAnyHolder,
   type InboxGroup,
-  inboxPreview,
+  inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { plainWords } from "@repo/features/plain-words";
+import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -28,13 +28,13 @@ import {
   EmptyState,
   LIST_INSET,
   LIST_ROW_CURRENT,
-  LIST_ROW_CURRENT_LOOK,
   LIST_ROW_INK,
   LIST_ROW_LEADING_AT,
   LIST_ROW_META,
   List,
   ListRow,
   NewAboveFrame,
+  OneLine,
   QuietWords,
   ROVING_STOP,
   ScrollArea,
@@ -54,6 +54,8 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { revealWithin } from "../scroll-within.js";
+import { chatFileChips } from "./chat-file-chips.js";
+import { chatMessageAttachmentMarkers } from "./chat-message-summary.js";
 import { AgentFace } from "./feed-message.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
@@ -69,12 +71,13 @@ import {
   mailPickOf,
   mailStep,
 } from "./inbox-mail-model.js";
+import { useInboxFileChips } from "./inbox-message.js";
+import { SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
 import { useAgentFace } from "./use-known-names.js";
-import { usePlainLinkNames } from "./use-link-standing.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 const MAIL_WORDS = {
@@ -138,6 +141,8 @@ function SenderFace({ card, name }: { card: MailCard; name: string }): React.JSX
   return <AgentFace face={face} subject={undefined} name={name} />;
 }
 
+const PREVIEW_CHARS = 160;
+
 function TaskPreview({
   holder,
   item,
@@ -146,11 +151,23 @@ function TaskPreview({
   holder: InboxAnyHolder;
   item: InboxRow;
   readerId: string | undefined;
-}): string {
+}): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
-  const links = usePlainLinkNames();
+  const { words, files } = inboxPreviewMarkdown(item, nameOf);
+  const chips = useInboxFileChips(item.id, files);
 
-  return inboxPreview(item, nameOf, undefined, links);
+  return (
+    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
+  );
+}
+
+function ThreadPreview({ message }: { message: ManagerThreadMessage }): React.JSX.Element {
+  const files = chatFileChips(message);
+  const words = message.text.trim() === "" ? chatMessageAttachmentMarkers(files) : message.text;
+
+  return (
+    <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+  );
 }
 
 function Preview({
@@ -160,19 +177,16 @@ function Preview({
   card: MailCard;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const words =
-    card.kind === FEED_ENTRY.TASK_THREAD ? (
-      <TaskPreview holder={card.holder} item={card.item} readerId={readerId} />
-    ) : (
-      plainWords((card.thread.replies.at(-1) ?? card.thread.root).text)
-    );
-
   return (
-    <span className="line-clamp-2 whitespace-normal">
+    <OneLine>
       <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {words}
+        {card.kind === FEED_ENTRY.TASK_THREAD ? (
+          <TaskPreview holder={card.holder} item={card.item} readerId={readerId} />
+        ) : (
+          <ThreadPreview message={card.thread.replies.at(-1) ?? card.thread.root} />
+        )}
       </Text>
-    </span>
+    </OneLine>
   );
 }
 
@@ -195,7 +209,6 @@ function ThreadRow({
   return (
     <ListRow
       ink={LIST_ROW_INK.SIDEBAR}
-      currentLook={LIST_ROW_CURRENT_LOOK.TINT}
       leading={
         <span className="inline-flex items-center gap-tight-gap">
           <UnreadMark unread={card.unread} />
@@ -410,25 +423,27 @@ function MailPanes({
       newAbove={{ keys: remaining.map((card) => card.key), narrowing: undefined }}
     >
       <ScrollArea ref={list}>
-        <ReplayMask>
-          <List
-            label={MAIL_WORDS.LIST}
-            inset={LIST_INSET.ROW}
-            onStepTo={pickKey}
-            rovingStop={ROVING_STOP.CHOSEN}
-          >
-            {remaining.map((card) => (
-              <ThreadRow
-                key={card.key}
-                card={card}
-                current={card.key === currentKey}
-                agents={agents.agents}
-                readerId={readerId}
-                onPick={openKey}
-              />
-            ))}
-          </List>
-        </ReplayMask>
+        <div className="p-row-inset">
+          <ReplayMask>
+            <List
+              label={MAIL_WORDS.LIST}
+              inset={LIST_INSET.ROW}
+              onStepTo={pickKey}
+              rovingStop={ROVING_STOP.CHOSEN}
+            >
+              {remaining.map((card) => (
+                <ThreadRow
+                  key={card.key}
+                  card={card}
+                  current={card.key === currentKey}
+                  agents={agents.agents}
+                  readerId={readerId}
+                  onPick={openKey}
+                />
+              ))}
+            </List>
+          </ReplayMask>
+        </div>
       </ScrollArea>
     </NewAboveFrame>
   );

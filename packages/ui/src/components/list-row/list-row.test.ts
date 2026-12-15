@@ -181,7 +181,7 @@ test("a row's press and its acts are separate buttons in its item, neither insid
   expect(container.querySelector("ul")?.getAttribute("aria-label")).toBe("Members");
 });
 
-test("a chip in a pressing row's title or description is drawn but not pressed, so the row's press holds no press inside it", () => {
+test("a chip in a pressing row's title, description, or foot is drawn but not pressed, so the row's press holds no press inside it", () => {
   const heard: string[] = [];
 
   const chip = (label: string) =>
@@ -197,6 +197,7 @@ test("a chip in a pressing row's title or description is drawn but not pressed, 
       children: createElement(ListRow, {
         title: createElement(Fragment, null, "Ask ", chip("Grace Hopper")),
         description: createElement(Fragment, null, "Ping ", chip("Digest")),
+        foot: createElement(Fragment, null, "Sent ", chip("plan.pdf")),
         onPress: () => heard.push("row"),
       }),
     }),
@@ -206,6 +207,7 @@ test("a chip in a pressing row's title or description is drawn but not pressed, 
   expect(presses.length).toBe(1);
   expect(presses[0]?.textContent).toContain("Grace Hopper");
   expect(presses[0]?.textContent).toContain("Digest");
+  expect(presses[0]?.textContent).toContain("plan.pdf");
   press(button(container, presses[0]?.textContent ?? ""));
   expect(heard).toEqual(["row"]);
 });
