@@ -1,4 +1,5 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { deflateSync, gzipSync } from "node:zlib";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
@@ -78,6 +79,115 @@ const credentialTokenUnder = (secret: string, claims: BoxClaims) =>
     ),
     configOf(secret),
   );
+
+const ZERO_OID = "0".repeat(40);
+
+const TREE_OID = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+const PUSH_CAPABILITIES = "report-status side-band-64k agent=git/2.47.0";
+
+function pktLine(text: string): string {
+  return `${(text.length + 4).toString(16).padStart(4, "0")}${text}`;
+}
+
+interface FixtureCommit {
+  readonly oid: string;
+  readonly content: Buffer;
+}
+
+function fixtureCommit(parents: readonly string[], message: string): FixtureCommit {
+  return rawCommit([
+    `tree ${TREE_OID}`,
+    ...parents.map((parent) => `parent ${parent}`),
+    "author Agent <agent@example.test> 1765000000 +0000",
+    "committer Agent <agent@example.test> 1765000000 +0000",
+    "",
+    message,
+    "",
+  ]);
+}
+
+function rawCommit(lines: readonly string[]): FixtureCommit {
+  const content = Buffer.from(lines.join("\n"));
+
+  const oid = createHash("sha1")
+    .update(Buffer.concat([Buffer.from(`commit ${content.length}\0`), content]))
+    .digest("hex");
+
+  return { oid, content };
+}
+
+function packEntryHeader(type: number, size: number): Buffer {
+  const bytes: number[] = [];
+  let rest = size >> 4;
+  let first = (type << 4) | (size & 0x0f);
+
+  if (rest > 0) first |= 0x80;
+  bytes.push(first);
+
+  while (rest > 0) {
+    let next = rest & 0x7f;
+    rest >>= 7;
+
+    if (rest > 0) next |= 0x80;
+    bytes.push(next);
+  }
+
+  return Buffer.from(bytes);
+}
+
+function fixturePack(commits: readonly FixtureCommit[]): Buffer {
+  const header = Buffer.alloc(12);
+  header.write("PACK", 0, "latin1");
+  header.writeUInt32BE(2, 4);
+  header.writeUInt32BE(commits.length + 1, 8);
+
+  const blob = Buffer.from("a picture's bytes");
+
+  const body = Buffer.concat([
+    header,
+    ...commits.flatMap((commit) => [
+      packEntryHeader(1, commit.content.length),
+      deflateSync(commit.content),
+    ]),
+    packEntryHeader(3, blob.length),
+    deflateSync(blob),
+  ]);
+
+  return Buffer.concat([body, createHash("sha1").update(body).digest()]);
+}
+
+function receivePackBody(
+  commands: readonly (readonly [string, string, string])[],
+  pack?: Buffer,
+  shallow: readonly string[] = [],
+): Buffer {
+  const shallowLines = shallow.map((oid) => pktLine(`shallow ${oid}`)).join("");
+
+  const lines = commands.map(([oldOid, newOid, ref], index) =>
+    pktLine(
+      index === 0
+        ? `${oldOid} ${newOid} ${ref}\0${PUSH_CAPABILITIES}\n`
+        : `${oldOid} ${newOid} ${ref}\n`,
+    ),
+  );
+
+  return Buffer.concat([
+    Buffer.from(`${shallowLines}${lines.join("")}0000`, "latin1"),
+    pack ?? Buffer.alloc(0),
+  ]);
+}
+
+function pushHeaders(token: string, gzip: boolean): Headers {
+  const headers = new Headers({
+    authorization: `Bearer ${token}`,
+    "content-type": "application/x-git-receive-pack-request",
+  });
+
+  if (gzip) headers.set("content-encoding", "gzip");
+
+  return headers;
+}
 
 function expectedBasic(token: string): string {
   return `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
@@ -515,6 +625,10 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
             running: box.running,
           });
 
+          const receivePayload = receivePackBody([
+            [fixtureCommit([], "feature").oid, ZERO_OID, "refs/heads/feature"],
+          ]).toString("latin1");
+
           const upload = yield* box.send(`${GIT_PROXY_PATH}/Acme/Relay.git/git-upload-pack`, {
             method: "POST",
             headers: {
@@ -532,7 +646,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
               authorization: `Bearer ${token}`,
               "content-type": "application/x-git-receive-pack-request",
             },
-            body: "receive-pack-payload",
+            body: receivePayload,
           });
 
           expect(upload.status).toBe(200);
@@ -540,7 +654,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           expect(upload.headers.get("content-type")).toBe("application/x-git-upload-pack-result");
 
           expect(receive.status).toBe(200);
-          expect(receive.body).toBe("ok:POST:receive-pack-payload");
+          expect(receive.body).toBe(`ok:POST:${receivePayload}`);
           expect(receive.headers.get("content-type")).toBe("application/x-git-receive-pack-result");
 
           const [first, second] = box.forwarded;
@@ -558,6 +672,289 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           );
         }),
       ),
+  );
+
+  it.effect.each([
+    {
+      case: "deleting refs/heads/pr-assets",
+      body: () =>
+        receivePackBody([[fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets"]]),
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "deleting refs/heads/pr-assets in a gzipped body",
+      body: () =>
+        receivePackBody([[fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets"]]),
+      gzip: true,
+      reason: "may not be deleted",
+    },
+    {
+      case: "deleting refs/heads/pr-assets beside another ref's update",
+      body: () => {
+        const feature = fixtureCommit([], "feature");
+
+        return receivePackBody(
+          [
+            [ZERO_OID, feature.oid, "refs/heads/feature"],
+            [fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets"],
+          ],
+          fixturePack([feature]),
+        );
+      },
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "rewinding refs/heads/pr-assets to a commit GitHub already holds",
+      body: () => {
+        const earlier = fixtureCommit([], "earlier pictures");
+        const tip = fixtureCommit([earlier.oid], "latest pictures");
+
+        return receivePackBody([[tip.oid, earlier.oid, "refs/heads/pr-assets"]]);
+      },
+      gzip: false,
+      reason: "fast-forward",
+    },
+    {
+      case: "replacing refs/heads/pr-assets with an unrelated commit",
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+        const orphan = fixtureCommit([], "orphan pictures");
+
+        return receivePackBody(
+          [[tip.oid, orphan.oid, "refs/heads/pr-assets"]],
+          fixturePack([orphan]),
+        );
+      },
+      gzip: false,
+      reason: "fast-forward",
+    },
+    {
+      case: "replacing refs/heads/pr-assets with an unrelated commit in a gzipped body",
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+        const orphan = fixtureCommit([], "orphan pictures");
+
+        return receivePackBody(
+          [[tip.oid, orphan.oid, "refs/heads/pr-assets"]],
+          fixturePack([orphan]),
+        );
+      },
+      gzip: true,
+      reason: "fast-forward",
+    },
+    {
+      case: "deleting refs/heads/pr-assets from a shallow clone",
+      body: () => {
+        const tip = fixtureCommit([], "pictures");
+
+        return receivePackBody([[tip.oid, ZERO_OID, "refs/heads/pr-assets"]], undefined, [tip.oid]);
+      },
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "deleting refs/heads/pr-assets from a zero old OID",
+      body: () => receivePackBody([[ZERO_OID, ZERO_OID, "refs/heads/pr-assets"]]),
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "deleting refs/heads/pr-assets named before a NUL in a later command",
+      body: () =>
+        receivePackBody([
+          [ZERO_OID, fixtureCommit([], "feature").oid, "refs/heads/feature"],
+          [fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets\0trailing"],
+        ]),
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "moving refs/heads/pr-assets to a commit naming the tip only after its author",
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+
+        const disguised = rawCommit([
+          `tree ${TREE_OID}`,
+          "author Agent <agent@example.test> 1765000000 +0000",
+          `parent ${tip.oid}`,
+          "committer Agent <agent@example.test> 1765000000 +0000",
+          "",
+          "disguised pictures",
+          "",
+        ]);
+
+        return receivePackBody(
+          [[tip.oid, disguised.oid, "refs/heads/pr-assets"]],
+          fixturePack([disguised]),
+        );
+      },
+      gzip: false,
+      reason: "fast-forward",
+    },
+    {
+      case: "a fast-forward of refs/heads/pr-assets whose commit inflates past the inspection budget",
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+        const bloated = fixtureCommit([tip.oid], "x".repeat(2 * 1024 * 1024));
+
+        return receivePackBody(
+          [[tip.oid, bloated.oid, "refs/heads/pr-assets"]],
+          fixturePack([bloated]),
+        );
+      },
+      gzip: false,
+      reason: "fast-forward",
+    },
+  ])("refuses $case and forwards nothing", (row) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* proxyStanding({
+          sessionId: "wrun_proxy_assets_refused",
+          name: "agent-sandbox-proxy-assets-refused",
+        });
+
+        const token = yield* tokenUnder(SESSION_SECRET, {
+          session: "wrun_proxy_assets_refused",
+          name: "agent-sandbox-proxy-assets-refused",
+          running: box.running,
+        });
+
+        const plain = row.body();
+
+        const answer = yield* box.send(`${GIT_PROXY_PATH}/Acme/Relay.git/git-receive-pack`, {
+          method: "POST",
+          headers: pushHeaders(token, row.gzip),
+          body: new Uint8Array(row.gzip ? gzipSync(plain) : plain),
+        });
+
+        expect(answer.status).toBe(200);
+        expect(answer.headers.get("content-type")).toBe("application/x-git-receive-pack-result");
+        expect(answer.body).toContain("unpack ok");
+        expect(answer.body).toContain(`ng refs/heads/pr-assets`);
+        expect(answer.body).toContain(row.reason);
+        expect(box.forwarded).toHaveLength(0);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    {
+      case: "a fast-forward of refs/heads/pr-assets",
+      gzip: false,
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+        const next = fixtureCommit([tip.oid], "new pictures");
+
+        return receivePackBody([[tip.oid, next.oid, "refs/heads/pr-assets"]], fixturePack([next]));
+      },
+    },
+    {
+      case: "a gzipped fast-forward of refs/heads/pr-assets across several commits",
+      gzip: true,
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+        const middle = fixtureCommit([tip.oid], "middle pictures");
+        const next = fixtureCommit([middle.oid], "new pictures");
+
+        return receivePackBody(
+          [[tip.oid, next.oid, "refs/heads/pr-assets"]],
+          fixturePack([next, middle]),
+        );
+      },
+    },
+    {
+      case: "creating refs/heads/pr-assets",
+      gzip: false,
+      body: () => {
+        const first = fixtureCommit([], "first pictures");
+
+        return receivePackBody(
+          [[ZERO_OID, first.oid, "refs/heads/pr-assets"]],
+          fixturePack([first]),
+        );
+      },
+    },
+    {
+      case: "the flush-only probe git sends before a large push",
+      gzip: false,
+      body: () => Buffer.from("0000", "latin1"),
+    },
+    {
+      case: "a push from a shallow clone to another branch",
+      gzip: false,
+      body: () => {
+        const grafted = fixtureCommit([], "grafted");
+        const next = fixtureCommit([grafted.oid], "feature");
+
+        return receivePackBody(
+          [[grafted.oid, next.oid, "refs/heads/feature"]],
+          fixturePack([next]),
+          [grafted.oid],
+        );
+      },
+    },
+    {
+      case: "deleting a branch whose name is not ASCII",
+      gzip: false,
+      body: () =>
+        receivePackBody([
+          [
+            fixtureCommit([], "old").oid,
+            ZERO_OID,
+            Buffer.from("refs/heads/caf\u00e0-pictures").toString("latin1"),
+          ],
+        ]),
+    },
+    {
+      case: "deleting and force-pushing other branches",
+      gzip: false,
+      body: () => {
+        const orphan = fixtureCommit([], "orphan");
+
+        return receivePackBody(
+          [
+            [fixtureCommit([], "old").oid, ZERO_OID, "refs/heads/feature"],
+            [fixtureCommit([], "older").oid, orphan.oid, "refs/heads/pr-assets-old"],
+          ],
+          fixturePack([orphan]),
+        );
+      },
+    },
+  ])("forwards $case byte for byte", (row) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* proxyStanding({
+          sessionId: "wrun_proxy_assets_allowed",
+          name: "agent-sandbox-proxy-assets-allowed",
+          onUpstream: () =>
+            new Response("0000", {
+              status: 200,
+              headers: { "content-type": "application/x-git-receive-pack-result" },
+            }),
+        });
+
+        const token = yield* tokenUnder(SESSION_SECRET, {
+          session: "wrun_proxy_assets_allowed",
+          name: "agent-sandbox-proxy-assets-allowed",
+          running: box.running,
+        });
+
+        const plain = row.body();
+        const sent = row.gzip ? gzipSync(plain) : plain;
+
+        const answer = yield* box.send(`${GIT_PROXY_PATH}/Acme/Relay.git/git-receive-pack`, {
+          method: "POST",
+          headers: pushHeaders(token, row.gzip),
+          body: new Uint8Array(sent),
+        });
+
+        expect(answer.status).toBe(200);
+        expect(box.forwarded).toHaveLength(1);
+        expect(Buffer.from(box.forwarded[0]?.body ?? new Uint8Array()).equals(sent)).toBe(true);
+      }),
+    ),
   );
 
   it.effect(

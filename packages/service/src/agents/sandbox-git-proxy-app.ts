@@ -20,6 +20,7 @@ import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js
 import type { RepositoryCredential } from "./github-credential.js";
 import { boxAgent } from "./sandbox-git-credential-app.js";
 import { boxGitCredentialKey, boxGitProxyClaims } from "./sandbox-git-credential-token.js";
+import { inspectReceivePack } from "./sandbox-git-push-guard.js";
 import { presentedBearer } from "./workspace-mcp/bearer.js";
 
 export const GIT_PROXY_PATH = "/api/sandbox/git-proxy";
@@ -206,7 +207,7 @@ function basicAuthHeader(token: Redacted.Redacted<string>): string {
 function upstreamInit(
   request: Request,
   token: Redacted.Redacted<string> | undefined,
-  hasBody: boolean,
+  body: ReadableStream<Uint8Array> | null,
 ): RequestInit & { readonly duplex?: "half" } {
   const headers = new Headers();
 
@@ -222,7 +223,7 @@ function upstreamInit(
     method: request.method,
     headers,
     redirect: "manual",
-    ...(hasBody && request.body !== null ? { body: request.body, duplex: "half" } : undefined),
+    ...(body !== null ? { body, duplex: "half" } : undefined),
   };
 }
 
@@ -287,6 +288,20 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   );
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+
+  const inspection =
+    target.suffix === GIT_SERVICE.RECEIVE_PACK
+      ? yield* Effect.promise(() => inspectReceivePack(request))
+      : ({ kind: "forward", body: target.hasBody ? request.body : null } as const);
+
+  if (inspection.kind === "malformed") return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  if (inspection.kind === "refused") {
+    yield* Effect.logWarning(`a sandbox's push was refused: ${inspection.refusal}`);
+
+    return HttpServerResponse.fromWeb(inspection.response);
+  }
+
   const conversation = { userId: agent.value.userId, conversationId: agent.value.conversationId };
 
   const minted = yield* hostedStoreOrUnavailable(
@@ -313,7 +328,7 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
   const answered = yield* Effect.tryPromise({
     try: (signal) =>
       upstream(target.upstreamUrl, {
-        ...upstreamInit(request, held, target.hasBody),
+        ...upstreamInit(request, held, inspection.body),
         signal,
       }),
     catch: () => HOSTED_REFUSAL.GITHUB_UNANSWERED,
