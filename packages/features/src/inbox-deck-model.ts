@@ -124,7 +124,7 @@ function threadReminderAhead(thread: ManagerThreadView, now: number): boolean {
   );
 }
 
-function cardPutOff<Holder, Item extends InboxRow>(
+export function cardPutOff<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
   now: number,
 ): boolean {

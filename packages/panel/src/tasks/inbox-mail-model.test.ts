@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MAIL_START, MAIL_STEP, mailPicked, mailPickOf, mailStep } from "./inbox-mail-model.js";
+import {
+  MAIL_START,
+  MAIL_STEP,
+  mailHeld,
+  mailHoldOf,
+  mailPicked,
+  mailPickOf,
+  mailStep,
+} from "./inbox-mail-model.js";
 
 function threads(...keys: readonly string[]): readonly { readonly key: string }[] {
   return keys.map((key) => ({ key }));
@@ -55,5 +63,32 @@ describe("mailStep", () => {
 
   it("does not step in an empty Inbox", () => {
     expect(mailStep([], MAIL_START, MAIL_STEP.NEXT)).toBeUndefined();
+  });
+});
+
+describe("mailHeld", () => {
+  const dated = (key: string, activityAt: number) => ({ key, activityAt });
+  const listed = [dated("a", 30), dated("b", 20), dated("c", 20), dated("d", 10)];
+  const stays = () => false;
+
+  it("keeps the picked thread at its place, ahead of a thread tied with it, once it leaves the list", () => {
+    const hold = mailHoldOf(undefined, listed, { key: "b" });
+    const answered = [dated("a", 30), dated("b", 40), dated("c", 20), dated("d", 10)];
+    const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
+
+    expect(mailHeld(left, answered, hold, stays).map(({ key }) => key)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+  });
+
+  it("lets the picked thread go once it is deleted or put off", () => {
+    const hold = mailHoldOf(undefined, listed, { key: "b" });
+    const left = [dated("a", 30), dated("c", 20), dated("d", 10)];
+
+    expect(mailHeld(left, left, hold, stays)).toEqual(left);
+    expect(mailHeld(left, listed, hold, (item) => item.key === "b")).toEqual(left);
   });
 });

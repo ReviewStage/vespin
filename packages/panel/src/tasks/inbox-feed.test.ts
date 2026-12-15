@@ -486,7 +486,7 @@ test("Mail keeps an answered thread open and in place until the reader steps off
   const scheduled = note("a1b2c3d4-0000-4000-8000-000000000007", "Digest scheduled", [8_000]);
   const asked = SENDER.thread?.[0];
 
-  assert.ok(asked?.ask, "the sender item asks");
+  if (asked?.ask === undefined) throw new Error("the sender item asks");
 
   const answered: InboxItem = {
     ...SENDER,

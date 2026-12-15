@@ -2,6 +2,7 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { filesMarked } from "@repo/features/file-marker";
 import {
+  cardPutOff,
   DECK_START,
   type DeckCard,
   deckCards,
@@ -355,12 +356,12 @@ function MailPanes({
 
   const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
   const listed = mailListed(recentFirst(view.remaining), pick.key);
-  const [hold, setHold] = useState<MailHold<MailCard> | undefined>(undefined);
+  const [hold, setHold] = useState<MailHold | undefined>(undefined);
   const nextHold = mailHoldOf(hold, listed, pick);
 
   if (nextHold !== hold) setHold(nextHold);
 
-  const remaining = mailHeld(listed, cards, nextHold);
+  const remaining = mailHeld(listed, cards, nextHold, (card) => cardPutOff(card, now));
   const picked = mailPicked(remaining, pick);
 
   const { current, at } = picked;
