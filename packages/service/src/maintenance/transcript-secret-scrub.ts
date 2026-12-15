@@ -51,10 +51,14 @@ interface SecretMatches {
 
 export interface TranscriptSecretScrub {
   readonly mode: ScrubMode;
-  readonly workspaces: { readonly withSecrets: number; readonly matched: number };
-  readonly secrets: { readonly scrubbed: number; readonly skipped: number };
-  readonly stores: Readonly<Record<ScrubbedStore, StoreCount>>;
-  readonly countedOnly: Readonly<Record<CountedStore, StoreCount>>;
+  readonly workspaces: { readonly withSecrets: number; readonly matched?: number };
+  readonly secrets: {
+    readonly scrubbed: number;
+    readonly skipped: number;
+    readonly unopened: number;
+  };
+  readonly stores?: Readonly<Record<ScrubbedStore, StoreCount>>;
+  readonly countedOnly?: Readonly<Record<CountedStore, StoreCount>>;
   readonly secretMatches?: readonly SecretMatches[];
   readonly written?: Readonly<Record<ScrubbedStore, number>>;
   readonly changedMeanwhile?: number;
@@ -96,7 +100,7 @@ const secretsOf = Effect.fnUntraced(function* (
   ring: KeyRing,
   organizationId: string,
 ): Effect.fn.Return<
-  { readonly kept: readonly string[]; readonly skipped: number },
+  { readonly kept: readonly string[]; readonly skipped: number; readonly unopened: number },
   StoreFailure,
   DatabaseServices
 > {
@@ -110,7 +114,11 @@ const secretsOf = Effect.fnUntraced(function* (
 
   const named = values.filter(scrubsAsNamedSecret);
 
-  return { kept: longestFirst([...new Set(named)]), skipped: values.length - named.length };
+  return {
+    kept: longestFirst([...new Set(named)]),
+    skipped: values.length - named.length,
+    unopened: opened.unopened,
+  };
 });
 
 const matchesOf = (value: string, rows: number): SecretMatches => ({
@@ -191,26 +199,37 @@ const writeScrub = Effect.fnUntraced(function* (
 
   for (const workspace of workspaces) {
     for (const store of SCRUBBED_STORES) {
-      if (room === 0) {
-        const left = yield* readHolding(store, workspace.organizationId, workspace.needles, 1);
+      let after: string | undefined;
+      let full = true;
 
-        if (left.length > 0) return { written, changedMeanwhile, unchanged, more: true };
-        continue;
-      }
+      while (full) {
+        const asked = room + 1;
 
-      const held = yield* readHolding(store, workspace.organizationId, workspace.needles, room);
+        const held = yield* readHolding(
+          store,
+          workspace.organizationId,
+          workspace.needles,
+          asked,
+          after,
+        );
 
-      for (const row of held) {
-        room -= 1;
-        const scrubbed = scrubbedContent(store, row.content, workspace.values);
+        full = held.length === asked;
 
-        if (JSON.stringify(scrubbed) === JSON.stringify(row.content)) {
-          unchanged += 1;
-          continue;
+        for (const row of held) {
+          if (room === 0) return { written, changedMeanwhile, unchanged, more: true };
+          after = row.id;
+          const scrubbed = scrubbedContent(store, row.content, workspace.values);
+
+          if (JSON.stringify(scrubbed) === JSON.stringify(row.content)) {
+            unchanged += 1;
+            continue;
+          }
+
+          room -= 1;
+
+          if (yield* replaceHeld(store, row, scrubbed)) written[store] += 1;
+          else changedMeanwhile += 1;
         }
-
-        if (yield* replaceHeld(store, row, scrubbed)) written[store] += 1;
-        else changedMeanwhile += 1;
       }
     }
   }
@@ -227,11 +246,13 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
   const workspaces: WorkspaceSecrets[] = [];
   let scrubbed = 0;
   let skipped = 0;
+  let unopened = 0;
 
   for (const { organizationId } of listed) {
     const secrets = yield* secretsOf(ring, organizationId);
     scrubbed += secrets.kept.length;
     skipped += secrets.skipped;
+    unopened += secrets.unopened;
 
     if (secrets.kept.length > 0) {
       workspaces.push({
@@ -242,22 +263,28 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
     }
   }
 
+  const secretCounts = { scrubbed, skipped, unopened };
+
+  if (mode === SCRUB_MODE.WRITE) {
+    return {
+      mode,
+      workspaces: { withSecrets: listed.length },
+      secrets: secretCounts,
+      ...(yield* writeScrub(workspaces, limit)),
+    };
+  }
+
   const scrubbedCounts = yield* countStores(SCRUBBED_STORES, workspaces);
   const counted = yield* countStores(COUNTED_STORES, workspaces);
 
-  const report = {
+  return {
     mode,
     workspaces: { withSecrets: listed.length, matched: scrubbedCounts.matched.size },
-    secrets: { scrubbed, skipped },
+    secrets: secretCounts,
     stores: scrubbedCounts.counts,
     countedOnly: counted.counts,
+    secretMatches: yield* secretMatchesOf(workspaces),
   };
-
-  if (mode === SCRUB_MODE.DRY_RUN) {
-    return { ...report, secretMatches: yield* secretMatchesOf(workspaces) };
-  }
-
-  return { ...report, ...(yield* writeScrub(workspaces, limit)) };
 });
 
 function limitOf(url: URL): number | undefined {

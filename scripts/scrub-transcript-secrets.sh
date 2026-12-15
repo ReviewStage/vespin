@@ -11,6 +11,13 @@ if [[ -z "${CRON_SECRET:-}" ]]; then
 fi
 
 origin="${1%/}"
+case "$origin" in
+    https://* | http://localhost:* | http://127.0.0.1:*) ;;
+    *)
+        printf 'error: the origin must be https, or http on localhost\n' >&2
+        exit 2
+        ;;
+esac
 asked=()
 if [[ "${2:-}" == "--write" ]]; then
     asked=(--url-query write=true)

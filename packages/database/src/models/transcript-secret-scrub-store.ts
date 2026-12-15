@@ -1,5 +1,5 @@
 import { type WireValue, WireValueSchema } from "@repo/wire";
-import { and, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, gt, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -167,6 +167,7 @@ export function readHolding(
   organizationId: string,
   needles: SecretNeedles,
   limit: number,
+  after: string | undefined,
 ): ScrubEffect<readonly HeldContent[]> {
   const columns = COLUMNS_OF[store];
 
@@ -182,7 +183,12 @@ export function readHolding(
             content: columns.content,
           })
           .from(columns.table)
-          .where(matching(store, organizationId, needles))
+          .where(
+            and(
+              matching(store, organizationId, needles),
+              after === undefined ? undefined : gt(columns.id, after),
+            ),
+          )
           .orderBy(columns.id)
           .limit(limit),
       ),

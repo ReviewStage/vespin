@@ -10,7 +10,7 @@ import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Result } from "effect";
+import { DateTime, Effect, Option, Redacted, Result } from "effect";
 import { expect } from "vitest";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
@@ -19,7 +19,14 @@ import { SCRUB_MODE, scrubTranscriptSecrets } from "./transcript-secret-scrub.js
 const SECRET = "synthetic-deploy-value-0001";
 const LONGER = `${SECRET}-and-more`;
 const CONFIG = "synthetic-config-value-0002";
+const DIGITS = "20261215";
 const RING = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+
+const OTHER_RING = Result.getOrThrow(
+  parseKeyRing(Redacted.make(`2:${Buffer.alloc(32, 5).toString("base64")}`)),
+);
+
+const FIRST_ID = "00000000-0000-4000-8000-000000000000";
 
 const workspaceAgent = Effect.fnUntraced(function* (name: string) {
   const userId = `user-${randomUUID()}`;
@@ -32,13 +39,13 @@ const workspaceAgent = Effect.fnUntraced(function* (name: string) {
   return { userId, workspaceId: task.workspaceId, conversationId: agent.conversationId };
 });
 
-const said = Effect.fnUntraced(function* (
+const placed = Effect.fnUntraced(function* (
   userId: string,
   conversationId: string,
   seq: number,
-  text: string,
+  parts: typeof messages.$inferInsert.parts,
+  id: string,
 ) {
-  const id = randomUUID();
   yield* (yield* Database).insert(messages).values({
     id,
     userId,
@@ -46,12 +53,15 @@ const said = Effect.fnUntraced(function* (
     seq,
     clientId: randomUUID(),
     role: MESSAGE_ROLE.ASSISTANT,
-    parts: [{ type: "text", text }],
+    parts,
     placedAt: yield* DateTime.nowAsDate,
   });
 
   return id;
 });
+
+const said = (userId: string, conversationId: string, seq: number, text: string) =>
+  placed(userId, conversationId, seq, [{ type: "text", text }], randomUUID());
 
 const textOf = Effect.fnUntraced(function* (id: string) {
   const [row] = yield* (yield* Database)
@@ -88,7 +98,15 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
             { name: "CLOUDFLARE_API_TOKEN_LONGER", value: LONGER },
             { name: "CLOUDFLARE_API_TOKEN_COPY", value: SECRET },
             { name: "SHORT", value: "abc123" },
+            { name: "MARKER", value: "[redacted]" },
+            { name: "WITH_NUL", value: "synthetic\u0000value-0003" },
+            { name: "BUILD_DAY", value: DIGITS },
           ],
+        });
+        yield* saveWorkspaceVariables(OTHER_RING, mine.userId, {
+          workspaceId: mine.workspaceId,
+          secret: true,
+          variables: [{ name: "SEALED_ELSEWHERE", value: "synthetic-unopened-value-0004" }],
         });
         yield* saveWorkspaceVariables(RING, mine.userId, {
           workspaceId: mine.workspaceId,
@@ -103,6 +121,14 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
           kind: CONVERSATION_KIND.CHILD,
           parentConversationId: mine.conversationId,
         });
+
+        const ticked = yield* placed(
+          mine.userId,
+          mine.conversationId,
+          3,
+          [{ type: "data-tick", data: { at: Number(`${DIGITS}00`) } }],
+          FIRST_ID,
+        );
 
         const main = yield* said(mine.userId, mine.conversationId, 1, `deploy with ${SECRET} now`);
         const nested = yield* said(mine.userId, child, 1, `then ${LONGER}`);
@@ -122,14 +148,15 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
 
         const counted = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.DRY_RUN, 200);
 
-        expect(counted.secrets).toEqual({ scrubbed: 2, skipped: 1 });
-        expect(counted.stores.messages).toEqual({ rows: 2, workspaces: 1 });
-        expect(counted.stores.turns).toEqual({ rows: 1, workspaces: 1 });
-        expect(counted.secretMatches?.map((each) => each.rows)).toEqual([3, 1]);
+        expect(counted.secrets).toEqual({ scrubbed: 3, skipped: 3, unopened: 1 });
+        expect(counted.stores?.messages).toEqual({ rows: 3, workspaces: 1 });
+        expect(counted.stores?.turns).toEqual({ rows: 1, workspaces: 1 });
+        expect(counted.secretMatches?.map((each) => each.rows)).toEqual([3, 1, 1]);
         expect((yield* textOf(main)).text).toContain(SECRET);
 
         const first = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 1);
         expect(first.more).toBe(true);
+        expect(first.written?.messages).toBe(1);
 
         const rest = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 2);
         expect(rest.more).toBe(false);
@@ -151,7 +178,9 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         expect(yield* journalRevisionOf(mine.conversationId)).toBe(revisionBefore);
 
         const after = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.DRY_RUN, 200);
-        expect(after.stores.messages.rows + after.stores.turns.rows).toBe(0);
+        expect(after.stores?.messages.rows).toBe(1);
+        expect(after.stores?.turns.rows).toBe(0);
+        expect((yield* textOf(ticked)).text).toContain(DIGITS);
 
         const scrubbed = yield* textOf(main);
         expect(scrubbed.text).toContain("deploy with [redacted] now");

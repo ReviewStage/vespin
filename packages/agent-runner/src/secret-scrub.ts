@@ -6,7 +6,12 @@ const NAMED_SECRET_MIN_LENGTH = 8;
 const PROTOCOL_WORD = /^[A-Za-z_]+$/u;
 
 export function scrubsAsNamedSecret(value: string): boolean {
-  return value.length >= NAMED_SECRET_MIN_LENGTH && !PROTOCOL_WORD.test(value);
+  return (
+    value.length >= NAMED_SECRET_MIN_LENGTH &&
+    !PROTOCOL_WORD.test(value) &&
+    !value.includes("\u0000") &&
+    !SECRET_REDACTED.includes(value)
+  );
 }
 
 export function longestFirst(values: readonly string[]): readonly string[] {
