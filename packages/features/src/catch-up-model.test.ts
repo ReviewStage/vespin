@@ -163,6 +163,30 @@ describe("catchUpDeck", () => {
       id: "first",
       label: CATCH_UP_WORDS.PREVIOUS,
     });
+
+    const putOffRecalled = catchUpLeave(recalled, "first", CATCH_UP_LEFT.LATER);
+    expect(catchUpDeck(putOffRecalled, remaining)).toMatchObject({
+      front: "second",
+      behind: "third",
+      remaining: 2,
+      sent: 1,
+      later: 1,
+    });
+    expect(catchUpBack(putOffRecalled, remaining, remaining)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
+
+    const undoneLater = catchUpUndo(putOffRecalled, remaining, remaining);
+    expect(catchUpDeck(undoneLater, remaining)).toMatchObject({
+      front: "first",
+      behind: "second",
+      remaining: 3,
+      sent: 1,
+      later: 0,
+    });
+    expect(catchUpBack(undoneLater, remaining, remaining)).toBeUndefined();
   });
 
   it("passes over an ask answered elsewhere during the run", () => {
