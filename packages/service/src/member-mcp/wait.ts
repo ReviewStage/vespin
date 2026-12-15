@@ -106,6 +106,15 @@ function outcomeOf(snapshot: Snapshot, since: Since): AgentWaitOutcome | undefin
   return undefined;
 }
 
+function cursorOf(snapshot: Pick<Snapshot, "turn" | "asked">): string {
+  return `${snapshot.turn}${CURSOR_SEPARATOR}${snapshot.asked}`;
+}
+
+export const FRESH_AGENT_CURSOR = cursorOf({ turn: "", asked: digest([]) });
+
+export const waitCursorBefore = (call: AgentReadCall, agentId: string) =>
+  Effect.map(snapshotOf(call, agentId), Option.map(cursorOf));
+
 function answerOf(snapshot: Snapshot, outcome: AgentWaitOutcome, waited: number): WireRecord {
   const { reading } = snapshot;
 
@@ -124,7 +133,7 @@ function answerOf(snapshot: Snapshot, outcome: AgentWaitOutcome, waited: number)
     },
     latest: reading.activity,
     asks: snapshot.asks.map((ask) => ask.line),
-    cursor: `${snapshot.turn}${CURSOR_SEPARATOR}${snapshot.asked}`,
+    cursor: cursorOf(snapshot),
     waitedSeconds: Math.round(waited / 1000),
   };
 }
