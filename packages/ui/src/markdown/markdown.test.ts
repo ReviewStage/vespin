@@ -293,6 +293,37 @@ test("a transcript's quote keeps each of its lines on a line of its own, as the 
   assert.equal(quote?.textContent?.trim(), "Merged it:\n• pinned\n• select runs");
 });
 
+test("typed words keep the indentation of each line they continue, in a quote as outside one", () => {
+  const held = "\u00a0";
+
+  const cases = [
+    {
+      words: "Ada:\n\tCan you set it up?\n\n> Bot:\n> \tI can.\n>   And soon.",
+      shown: [
+        `Ada:\n${held.repeat(4)}Can you set it up?`,
+        `Bot:\n${held.repeat(4)}I can.\n${held.repeat(2)}And soon.`,
+      ],
+    },
+    { words: "Ada:  \n\t`npm run fixture`", shown: [`Ada:\n${held.repeat(4)}npm run fixture`] },
+    { words: "> `one\n> two`\n>   three", shown: [`one two\n${held.repeat(2)}three`] },
+    { words: "> > Bot:\n>\t> Reply", shown: ["Bot:\nReply"] },
+  ];
+
+  for (const { words, shown } of cases) {
+    const { container } = drawn({
+      look: MARKDOWN_LOOK.TRANSCRIPT,
+      remarkPlugins: [MARKDOWN_STEP.TRANSCRIPT_REMARK, MARKDOWN_STEP.LINE_BREAKS],
+      words,
+    });
+
+    assert.deepEqual(
+      [...container.querySelectorAll("p")].map((line) => line.textContent),
+      shown,
+      words,
+    );
+  }
+});
+
 test("words nested too deep to parse are drawn as plain text in every look, never parsed", () => {
   const words = `${">".repeat(8000)} **hi**`;
 
