@@ -384,7 +384,7 @@ const awaitServers = Effect.fn("agent-runner/gemini/awaitServers")(function* (
   );
 
   if (unlisted.includes(MCP_SERVER)) {
-    return yield* new AcpFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
+    return yield* new AcpFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL, relaunch: true });
   }
 
   for (const server of unlisted) {
