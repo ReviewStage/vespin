@@ -63,16 +63,19 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
-import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { GRANT_OUTCOME, type GrantOutcome, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
+import { installedSkillsQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
+import { SkillFileDialog } from "../settings/skill-file-dialog.js";
 import { landOnSettingsRow } from "../settings-search.js";
+import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import {
   memoizedSelect,
   selectAccount,
@@ -80,9 +83,16 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
-import { type SkillInstallCard, skillInstallCard } from "./skill-install-card.js";
+import {
+  type InstalledSkillChip,
+  installedSkillChips,
+  type SkillInstallCard,
+  skillInstallCard,
+} from "./skill-install-card.js";
+import { SkillRef } from "./skill-ref.js";
 import { useMentionDoors } from "./task-mentions.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
@@ -282,19 +292,114 @@ function InstallTitle({ install }: { install: SkillInstallCard }): ReactNode {
   );
 }
 
+function InstalledChip({
+  chip,
+  workspaceId,
+}: {
+  chip: InstalledSkillChip;
+  workspaceId: string;
+}): ReactNode {
+  const [viewing, setViewing] = useState(false);
+  const viewed = useDrawnThroughExit(viewing);
+  const { installed } = chip;
+
+  if (installed === undefined) return chip.name;
+
+  return (
+    <>
+      <SkillRef name={chip.name} skill={chip.skill} onOpen={() => setViewing(true)} />
+      {viewed.drawn ? (
+        <SkillFileDialog
+          open={viewing}
+          workspaceId={workspaceId}
+          skill={installed}
+          onClose={() => setViewing(false)}
+          onExited={viewed.onExited}
+        />
+      ) : null}
+    </>
+  );
+}
+
+interface InstalledSkills {
+  readonly install: SkillInstallCard;
+  readonly workspaceId: string;
+}
+
+function useInstalledChips({ install, workspaceId }: InstalledSkills) {
+  const listed = useQuery(installedSkillsQuery(workspaceId)).data;
+  const chips = installedSkillChips(install, listed);
+
+  return chips.some((chip) => chip.installed !== undefined) ? chips : undefined;
+}
+
+function InstalledTitle({
+  card,
+  installed,
+}: {
+  card: SetupCardView;
+  installed: InstalledSkills;
+}): ReactNode {
+  const [chip] = useInstalledChips(installed) ?? [];
+  const at = chip === undefined ? -1 : card.title.lastIndexOf(chip.name);
+
+  if (chip === undefined || at === -1) return card.title;
+
+  return (
+    <>
+      {card.title.slice(0, at)}
+      <InstalledChip chip={chip} workspaceId={installed.workspaceId} />
+      {card.title.slice(at + chip.name.length)}
+    </>
+  );
+}
+
+function InstalledNames({
+  card,
+  installed,
+}: {
+  card: SetupCardView;
+  installed: InstalledSkills;
+}): ReactNode {
+  const chips = useInstalledChips(installed);
+
+  if (chips === undefined) return card.detail;
+
+  return chips.map((chip, at) => (
+    <Fragment key={chip.name}>
+      {at === 0 ? null : " "}
+      <InstalledChip chip={chip} workspaceId={installed.workspaceId} />
+    </Fragment>
+  ));
+}
+
+function installedOf(
+  card: SetupCardView,
+  install: SkillInstallCard | undefined,
+  workspaceId: string | undefined,
+): InstalledSkills | undefined {
+  if (card.standing !== SETUP_STANDING.APPLIED || install === undefined) return undefined;
+
+  return workspaceId === undefined ? undefined : { install, workspaceId };
+}
+
 function SetupCardDrawn({
   card,
   destination,
   doors,
   install: asked,
+  workspaceId,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
   doors: SetupDoors;
   install?: SkillInstallCard | undefined;
+  workspaceId?: string | undefined;
 }): ReactNode {
   const onSettings = useGear({ key: card.key, destination });
   const install = card.act === SETUP_ACT.INSTALL ? asked : undefined;
+  const installed = installedOf(card, asked, workspaceId);
+  const lone = installed !== undefined && installed.install.skills.length === 1;
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
@@ -304,6 +409,8 @@ function SetupCardDrawn({
         title={
           install !== undefined ? (
             <InstallTitle install={install} />
+          ) : installed !== undefined && lone ? (
+            <InstalledTitle card={card} installed={installed} />
           ) : card.account === undefined ? (
             <TitleWords card={card} />
           ) : (
@@ -312,8 +419,16 @@ function SetupCardDrawn({
             </>
           )
         }
-        description={install?.detail ?? card.detail}
-        descriptionWraps={install !== undefined}
+        description={
+          install !== undefined ? (
+            install.detail
+          ) : installed !== undefined && !lone ? (
+            <InstalledNames card={card} installed={installed} />
+          ) : (
+            card.detail
+          )
+        }
+        descriptionWraps={install !== undefined || (installed !== undefined && !lone)}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
         actions={<ActButton card={card} doors={doors} />}
@@ -395,6 +510,8 @@ export function SetupAskCard({
   readerId: string | undefined;
 }): ReactNode {
   const statuses = useIntegrationStatuses();
+  const { agents } = useTaskListCollections();
+  const workspaceId = useTaskListRowAs(agents, item.agentId, (row) => row?.workspaceId);
   const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
   const [pressed, setPressed] = useState<SetupPressed | undefined>(undefined);
   const noted = inbox?.notes.get(item.id);
@@ -450,6 +567,7 @@ export function SetupAskCard({
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
+      workspaceId={workspaceId}
       install={
         found === undefined
           ? undefined

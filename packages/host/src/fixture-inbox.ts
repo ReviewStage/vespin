@@ -2345,6 +2345,24 @@ function installedSkill(name: string, description: string): InstalledSkillSummar
   };
 }
 
+const ACME_INSTALLED = [
+  {
+    id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e53",
+    name: "changelog",
+    description: "Keep CHANGELOG.md in the team's voice, one line per change.",
+  },
+  {
+    id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e54",
+    name: "test-plan",
+    description: "Write the test plan a release needs before it ships.",
+  },
+  {
+    id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e55",
+    name: "migration-guide",
+    description: "Explain what a breaking change asks of the people upgrading.",
+  },
+] as const;
+
 const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
   {
     id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
@@ -2379,15 +2397,37 @@ const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
     createdAt: LANDED - 3 * DAY,
     updatedAt: LANDED - 3 * DAY,
   },
+  ...ACME_INSTALLED.map(({ id, name, description }) => ({
+    id,
+    scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+    name,
+    description,
+    userInvocable: true,
+    source: {
+      type: INSTALLED_SKILL_SOURCE.GITHUB,
+      owner: "acme",
+      repo: "skills",
+      path: "",
+      ref: "4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+      sha: "4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+    },
+    enabled: true as const,
+    installedBy: ADA.userId,
+    manageable: true,
+    createdAt: LANDED - 2 * HOUR,
+    updatedAt: LANDED - 2 * HOUR,
+  })),
 ];
 
-const INSTALLED_SKILL_FILES: ReadonlyMap<
+interface InstalledSkillFile {
+  readonly skillFile: string;
+  readonly files: readonly { readonly path: string; readonly bytes: number }[];
+}
+
+const INSTALLED_SKILL_FILES: ReadonlyMap<string, InstalledSkillFile> = new Map<
   string,
-  {
-    readonly skillFile: string;
-    readonly files: readonly { readonly path: string; readonly bytes: number }[];
-  }
-> = new Map([
+  InstalledSkillFile
+>([
   [
     "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
     {
@@ -2407,7 +2447,24 @@ const INSTALLED_SKILL_FILES: ReadonlyMap<
       files: [{ path: "SKILL.md", bytes: 196 }],
     },
   ],
+  ...ACME_INSTALLED.map(
+    ({ id, name, description }) =>
+      [
+        id,
+        {
+          skillFile: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${description}\n`,
+          files: [{ path: "SKILL.md", bytes: 180 }],
+        },
+      ] satisfies [string, InstalledSkillFile],
+  ),
 ]);
+
+const INSTALLED_SKILL_CONTENTS = Object.fromEntries(
+  [...INSTALLED_SKILL_FILES].map(([id, read]) => [
+    id,
+    { rows: { id, skillFile: read.skillFile, files: [...read.files] } },
+  ]),
+);
 
 const MCP_CLIENTS: readonly McpClient[] = [
   {
@@ -4769,6 +4826,10 @@ function stagedInboxAppState(
     [LIVE_READ.INSTALLED_SKILLS]: {
       [FIXTURE_IDS.WORKSPACE]: { rows: INSTALLED_SKILLS },
       [TEAM_WORKSPACE.id]: { rows: INSTALLED_SKILLS },
+    },
+    [LIVE_READ.INSTALLED_SKILL_CONTENT]: {
+      [FIXTURE_IDS.WORKSPACE]: INSTALLED_SKILL_CONTENTS,
+      [TEAM_WORKSPACE.id]: INSTALLED_SKILL_CONTENTS,
     },
     [LIVE_READ.HOSTS]: {
       [ADA.userId]: {
