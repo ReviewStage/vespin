@@ -313,6 +313,13 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
 
+  const inspection =
+    target.suffix === GIT_SERVICE.RECEIVE_PACK
+      ? yield* Effect.promise(() => inspectReceivePack(request))
+      : ({ kind: "forward", body: target.hasBody ? request.body : null } as const);
+
+  if (inspection.kind === "malformed") return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
   if (target.suffix === GIT_SERVICE.RECEIVE_PACK) {
     yield* noteOversizedPush(request.headers, {
       agentId: agent.value.id,
@@ -321,13 +328,6 @@ const gitProxyEndpoint = /* @__PURE__ */ Effect.fn("web/gitProxyEndpoint")(funct
       repository: `${target.owner}/${target.repo}`,
     });
   }
-
-  const inspection =
-    target.suffix === GIT_SERVICE.RECEIVE_PACK
-      ? yield* Effect.promise(() => inspectReceivePack(request))
-      : ({ kind: "forward", body: target.hasBody ? request.body : null } as const);
-
-  if (inspection.kind === "malformed") return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
   if (inspection.kind === "refused") {
     yield* Effect.logWarning(`a sandbox's push was refused: ${inspection.refusal}`);

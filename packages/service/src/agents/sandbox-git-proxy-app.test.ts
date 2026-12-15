@@ -706,6 +706,15 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       contentLength: "4",
       logged: "a sandbox's git push is over the function body limit",
       reported: true,
+      status: 200,
+    },
+    {
+      case: "a malformed four-byte body",
+      body: () => Buffer.from("zzzz", "latin1"),
+      contentLength: "4",
+      logged: undefined,
+      reported: false,
+      status: 400,
     },
     {
       case: "an oversized push that reached the function",
@@ -714,6 +723,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       contentLength: undefined,
       logged: "a sandbox's git push over the function body limit reached the proxy",
       reported: false,
+      status: 200,
     },
     {
       case: "a push within the limit",
@@ -722,8 +732,9 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       contentLength: "length",
       logged: undefined,
       reported: false,
+      status: 200,
     },
-  ])("forwards $case and reports only a probe as over the body limit", (row) =>
+  ])("answers $case and reports only a valid probe as over the body limit", (row) =>
     Effect.scoped(
       Effect.gen(function* () {
         const box = yield* proxyStanding({
@@ -763,8 +774,8 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           sizeLogs,
           reports: box.reports.length,
         }).toEqual({
-          status: 200,
-          forwarded: 1,
+          status: row.status,
+          forwarded: row.status === 200 ? 1 : 0,
           sizeLogs: row.logged === undefined ? [] : [row.logged],
           reports: row.reported ? 1 : 0,
         });
