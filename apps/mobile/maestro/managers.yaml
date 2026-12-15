@@ -122,9 +122,12 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-change-face-name-focused
-- runFlow: subflows/lower-keyboard.yaml
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn: "Pink"
 - tapOn: "Cat"
+- assertVisible: "Pink cat"
 - tapOn:
     id: "manager-face-save"
 - waitForAnimationToEnd:
@@ -304,7 +307,7 @@ env:
     timeout: 5000
 - takeScreenshot: managers-face-picker
 - tapOn: "Teal"
-- tapOn: "Teal cat"
+- assertVisible: "Teal cat"
 - tapOn:
     id: "manager-face-save"
 - waitForAnimationToEnd:
@@ -349,7 +352,9 @@ env:
 - tapOn:
     id: "manager-face-search"
 - inputText: "cat"
-- runFlow: subflows/lower-keyboard.yaml
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
 - extendedWaitUntil:
     visible: "🐱"
     timeout: 10000
@@ -364,7 +369,9 @@ env:
 - tapOn:
     id: "manager-face-search"
 - inputText: "fox"
-- runFlow: subflows/lower-keyboard.yaml
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
 - extendedWaitUntil:
     visible: "🦊"
     timeout: 10000
