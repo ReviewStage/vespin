@@ -1,4 +1,9 @@
-import { privateLinksIn, type QuotePlace } from "@repo/features/message-preview-wire";
+import {
+  type MessageLinkTarget,
+  privateLinksIn,
+  privateLinkTargetsIn,
+  type QuotePlace,
+} from "@repo/features/message-preview-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   CHOICE_LOOK,
@@ -13,9 +18,10 @@ import {
 } from "@repo/ui";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { confirmFailure } from "../failure-report.js";
-import { AsReadWithoutAccess } from "./message-preview-read.js";
+import { QuotesAsSent, splitByReach } from "./message-preview-read.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 export const LINKED_SEND_WORDS = {
@@ -24,9 +30,13 @@ export const LINKED_SEND_WORDS = {
   SEND: "Send",
   SENDING: "Sending…",
   SHOWN_LABEL: "With the message",
-  SHOWN_REACH: "Everyone here sees a copy, even if they can't open where it came from.",
+  SHOWN_REACH:
+    "Everyone here sees who wrote it and a copy, even if they can't open where it came from.",
   LINK_ONLY_LABEL: "Link only",
-  LINK_ONLY_REACH: "Only people who can open where it came from can read it.",
+  LINK_ONLY_REACH:
+    "People who can open where it came from see who wrote it. Everyone else sees \u201cMessage\u201d.",
+  UNREADABLE_ONE: "You can't open this one, so it goes as a link only:",
+  UNREADABLE_MANY: "You can't open these, so they go as links only:",
 } as const;
 
 const LINKED_SEND_CHOICE = {
@@ -65,18 +75,45 @@ function SentAs({
         {reach}
       </Text>
       <ReplayPrivate>
-        <AsReadWithoutAccess text={text} place={place} quoted={quoted}>
+        <QuotesAsSent text={text} place={place} quoted={quoted}>
           <TranscriptWords text={text} />
-        </AsReadWithoutAccess>
+        </QuotesAsSent>
       </ReplayPrivate>
     </>
   );
 }
 
+function UnreadableNote({
+  links,
+}: {
+  links: readonly MessageLinkTarget[];
+}): React.JSX.Element | null {
+  if (links.length === 0) return null;
+
+  return (
+    <>
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {links.length === 1 ? LINKED_SEND_WORDS.UNREADABLE_ONE : LINKED_SEND_WORDS.UNREADABLE_MANY}
+      </Text>
+      <ReplayPrivate>
+        <TranscriptWords text={links.map(({ target }) => target).join("  ")} />
+      </ReplayPrivate>
+    </>
+  );
+}
+
+interface Asked {
+  readonly text: string;
+  readonly unreadable: readonly MessageLinkTarget[];
+}
+
+const NOTHING_ASKED: Asked = { text: "", unreadable: [] };
+
 export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
   const pending = useRef<((shown: LinkedShown) => void) | undefined>(undefined);
   const [standing, setStanding] = useState(false);
-  const [asked, setAsked] = useState("");
+  const client = useQueryClient();
+  const [asked, setAsked] = useState<Asked>(NOTHING_ASKED);
   const [choice, setChoice] = useState<LinkedSendChoice>(LINKED_SEND_CHOICE.SHOWN);
 
   const settle = useCallback((shown: LinkedShown) => {
@@ -105,15 +142,23 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
 
   const linkAsk: LinkedSendAsk = {
     needed: (text) => privateLinksIn(text, place).length > 0,
-    ask: (text) =>
-      new Promise<LinkedShown>((resolve) => {
+    ask: async (text) => {
+      const { readable, unreadable } = await splitByReach(
+        client,
+        privateLinkTargetsIn(text, place),
+      );
+
+      if (readable.length === 0) return false;
+
+      return new Promise<LinkedShown>((resolve) => {
         pending.current?.(undefined);
         pending.current = resolve;
-        setAsked(text);
+        setAsked({ text, unreadable });
         setChoice(LINKED_SEND_CHOICE.SHOWN);
         setStanding(true);
         confirm.ask();
-      }),
+      });
+    },
   };
 
   return {
@@ -143,7 +188,12 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
               value: LINKED_SEND_CHOICE.SHOWN,
               label: LINKED_SEND_WORDS.SHOWN_LABEL,
               below: (
-                <SentAs text={asked} place={place} quoted reach={LINKED_SEND_WORDS.SHOWN_REACH} />
+                <SentAs
+                  text={asked.text}
+                  place={place}
+                  quoted
+                  reach={LINKED_SEND_WORDS.SHOWN_REACH}
+                />
               ),
             },
             {
@@ -151,7 +201,7 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
               label: LINKED_SEND_WORDS.LINK_ONLY_LABEL,
               below: (
                 <SentAs
-                  text={asked}
+                  text={asked.text}
                   place={place}
                   quoted={false}
                   reach={LINKED_SEND_WORDS.LINK_ONLY_REACH}
@@ -160,6 +210,7 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
             },
           ]}
         />
+        <UnreadableNote links={asked.unreadable} />
       </ConfirmDialog>
     ),
   };

@@ -7,7 +7,7 @@ import {
   type QuotePlace,
 } from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -56,7 +56,7 @@ interface WithheldView {
 
 const WithheldLinks = createContext<WithheldView | undefined>(undefined);
 
-export function AsReadWithoutAccess({
+export function QuotesAsSent({
   text,
   place,
   quoted,
@@ -90,10 +90,6 @@ function keptQuote(view: WithheldView, linked: LinkedMessageKey | undefined): bo
   return view.quoted && listed(view.quotable, linked);
 }
 
-function withheldFromChip(view: WithheldView | undefined, linked: LinkedMessageKey): boolean {
-  return view !== undefined && listed(view.withheld, linked) && !keptQuote(view, linked);
-}
-
 function cardDrawn(view: WithheldView | undefined, linked: LinkedMessageKey | undefined): boolean {
   if (view === undefined) return true;
 
@@ -103,14 +99,12 @@ function cardDrawn(view: WithheldView | undefined, linked: LinkedMessageKey | un
 }
 
 export function useChipPreview(linked: LinkedMessageKey, enabled = true): LinkedPreview {
-  const view = useContext(WithheldLinks);
   const holder = useContext(QuoteHolder);
-  const shown = enabled && !withheldFromChip(view, linked);
-  const live = useMessagePreview(linked, shown);
+  const live = useMessagePreview(linked, enabled);
 
   const held = useMessagePreview(
     linked,
-    shown && holder !== undefined && live.state === LINKED_PREVIEW.REFUSED,
+    enabled && holder !== undefined && live.state === LINKED_PREVIEW.REFUSED,
     holder,
   );
 
@@ -177,4 +171,28 @@ export function useLinkedPreview(target: string): LinkedPreview {
   const shown = cardDrawn(useContext(WithheldLinks), linked);
 
   return useMessagePreview(linked, shown, useContext(QuoteHolder));
+}
+
+export interface LinksByReach<Link> {
+  readonly readable: readonly Link[];
+  readonly unreadable: readonly Link[];
+}
+
+export async function splitByReach<Link extends { readonly linked: LinkedMessageKey }>(
+  client: QueryClient,
+  links: readonly Link[],
+): Promise<LinksByReach<Link>> {
+  const read = await Promise.all(
+    links.map((link) =>
+      client.fetchQuery(messagePreviewQuery(link.linked, undefined)).then(
+        (answer) => "preview" in answer,
+        () => true,
+      ),
+    ),
+  );
+
+  return {
+    readable: links.filter((_, index) => read[index] === true),
+    unreadable: links.filter((_, index) => read[index] === false),
+  };
 }

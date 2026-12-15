@@ -40,26 +40,39 @@ export function linkedMessageOf(target: string): LinkedMessageKey | undefined {
     : undefined;
 }
 
+export interface MessageLinkTarget {
+  readonly linked: LinkedMessageKey;
+  readonly target: string;
+}
+
+function messageLinkTargetsIn(
+  text: string,
+  most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
+): readonly MessageLinkTarget[] {
+  const found = new Map<string, Set<string>>();
+  const ordered: MessageLinkTarget[] = [];
+
+  for (const [candidate] of text.replaceAll(CODE, " ").matchAll(LINK_CANDIDATE)) {
+    if (ordered.length === most) break;
+    const target = candidate.replace(TRAILING_PUNCTUATION, "");
+    const linked = linkedMessageOf(target);
+
+    if (linked === undefined) continue;
+    const ofAgent = found.get(linked.agentId) ?? new Set<string>();
+
+    if (ofAgent.has(linked.messageId)) continue;
+    found.set(linked.agentId, ofAgent.add(linked.messageId));
+    ordered.push({ linked, target });
+  }
+
+  return ordered;
+}
+
 export function messageLinksIn(
   text: string,
   most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
 ): readonly LinkedMessageKey[] {
-  const found = new Map<string, Map<string, LinkedMessageKey>>();
-  const ordered: LinkedMessageKey[] = [];
-
-  for (const [candidate] of text.replaceAll(CODE, " ").matchAll(LINK_CANDIDATE)) {
-    if (ordered.length === most) break;
-    const linked = linkedMessageOf(candidate.replace(TRAILING_PUNCTUATION, ""));
-
-    if (linked === undefined) continue;
-    const ofAgent = found.get(linked.agentId) ?? new Map<string, LinkedMessageKey>();
-
-    if (ofAgent.has(linked.messageId)) continue;
-    found.set(linked.agentId, ofAgent.set(linked.messageId, linked));
-    ordered.push(linked);
-  }
-
-  return ordered;
+  return messageLinkTargetsIn(text, most).map(({ linked }) => linked);
 }
 
 function isChatLineLink(linked: LinkedMessageKey, agentId: string): boolean {
@@ -72,12 +85,22 @@ function readByEveryReaderOf(place: QuotePlace, linked: LinkedMessageKey): boole
     : linked.agentId === place.agentId && place.messageIds.has(linked.messageId);
 }
 
+export function privateLinkTargetsIn(
+  text: string,
+  place: QuotePlace,
+  most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
+): readonly MessageLinkTarget[] {
+  return messageLinkTargetsIn(text, most).filter(
+    ({ linked }) => !readByEveryReaderOf(place, linked),
+  );
+}
+
 export function privateLinksIn(
   text: string,
   place: QuotePlace,
   most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
 ): readonly LinkedMessageKey[] {
-  return messageLinksIn(text, most).filter((linked) => !readByEveryReaderOf(place, linked));
+  return privateLinkTargetsIn(text, place, most).map(({ linked }) => linked);
 }
 
 export const MESSAGE_PREVIEW_SOURCE = {

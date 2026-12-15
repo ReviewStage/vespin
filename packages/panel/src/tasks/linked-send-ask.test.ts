@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_PREVIEW_SOURCE,
@@ -109,10 +110,18 @@ interface OpenAsk {
   readonly answer: () => boolean | undefined;
 }
 
+const UNREADABLE_ID = "00000009";
+const UNREADABLE_URL = `https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNREADABLE_ID}`;
+
 async function openAsk(text: string): Promise<OpenAsk> {
   handState({});
   fakeActPort({
-    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) =>
+      Promise.resolve(
+        messageId === UNREADABLE_ID
+          ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
+          : { preview: PREVIEW },
+      ),
   });
 
   const ask = await mountAsk();
@@ -139,15 +148,15 @@ async function press(label: string): Promise<void> {
   await settle();
 }
 
-test("the send ask draws the message with its quote, and link only as readers without access see it", async () => {
+test("the send ask draws both choices as the sender sees them: the author on each chip, the quote only with the message", async () => {
   const asked = await openAsk(TEXT);
   const { withMessage, linkOnly } = shownAs();
 
   expect(withMessage).toContain("Can we do something like");
-  expect(withMessage).toContain(PREVIEW.authorName);
+  expect(withMessage).toContain(`Message from ${PREVIEW.authorName}`);
   expect(withMessage).toContain(PREVIEW.text);
   expect(linkOnly).toContain("Can we do something like");
-  expect(linkOnly).not.toContain(PREVIEW.authorName);
+  expect(linkOnly).toContain(`Message from ${PREVIEW.authorName}`);
   expect(linkOnly).not.toContain(PREVIEW.text);
 
   await act(async () => {
@@ -169,5 +178,25 @@ test("the send ask draws no quote for a link past the three a sent message keeps
 
   expect(shownAs().withMessage).toContain("Can we do something like");
   expect(shownAs().withMessage).not.toContain(PREVIEW.text);
-  expect(shownAs().withMessage).not.toContain(PREVIEW.authorName);
+});
+
+test("a message linking only to messages the sender can't open sends as link only without asking", async () => {
+  const asked = await openAsk(`Found this: ${UNREADABLE_URL}`);
+
+  expect({
+    answer: asked.answer(),
+    dialog: document.querySelector('[role="alertdialog"]'),
+  }).toEqual({ answer: false, dialog: null });
+});
+
+test("one ask covers the links the sender can open and names the ones going as link only", async () => {
+  const asked = await openAsk(`${TEXT} Also ${UNREADABLE_URL}`);
+  const words = document.querySelector('[role="alertdialog"]')?.textContent ?? "";
+
+  expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+  expect(words).toContain(LINKED_SEND_WORDS.UNREADABLE_ONE);
+
+  await press(LINKED_SEND_WORDS.SEND);
+
+  expect(asked.answer()).toBe(true);
 });
