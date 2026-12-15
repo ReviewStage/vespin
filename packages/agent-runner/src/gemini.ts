@@ -15,11 +15,12 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Option,
   Queue,
   Result,
   Schema,
-  type Scope,
+  Scope,
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -250,6 +251,10 @@ const NO_HOME = "the launch's environment names no HOME for agy";
 const NO_EXECUTABLE = "the host named no agy to run";
 
 class GeminiFailed extends Data.TaggedError("GeminiFailed")<{ readonly detail: string }> {}
+
+class GeminiToolsUnlisted extends Data.TaggedError("GeminiToolsUnlisted")<{
+  readonly detail: string;
+}> {}
 
 const InitializeResultSchema = Schema.Struct({
   protocolVersion: Schema.optionalKey(Schema.Number),
@@ -1448,7 +1453,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       if (why !== undefined) return yield* new GeminiFailed({ detail: yield* why });
 
       if (unlisted.includes(MCP_SERVER)) {
-        return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
+        return yield* new GeminiToolsUnlisted({ detail: GEMINI_TOOLS_MISSING_DETAIL });
       }
 
       for (const server of unlisted) {
@@ -1583,8 +1588,22 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
 
   const approvals = yield* openApprovals(context.sink);
 
+  const openAttempt = Effect.gen(function* () {
+    const attempt = yield* Scope.fork(yield* Scope.Scope);
+
+    return yield* openLaunch(context, login, home, approvals, machineHome).pipe(
+      Scope.provide(attempt),
+      Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
+    );
+  });
+
   const outcome = yield* Effect.gen(function* () {
-    const opened = yield* openLaunch(context, login, home, approvals, machineHome).pipe(
+    const opened = yield* openAttempt.pipe(
+      Effect.catchTag("GeminiToolsUnlisted", () =>
+        Effect.logWarning("agent-runner: agy had not listed our tools, so it is relaunched").pipe(
+          Effect.andThen(openAttempt),
+        ),
+      ),
       Effect.result,
     );
 
