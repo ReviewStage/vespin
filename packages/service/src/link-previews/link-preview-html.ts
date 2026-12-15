@@ -28,10 +28,17 @@ const SAYS = {
   IMAGE: ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"],
 } as const;
 
-const ICON_REL_RANKS: ReadonlyMap<string, number> = new Map([
-  ["icon", 0],
-  ["apple-touch-icon", 1],
-]);
+const ICON_REL_RANK = {
+  ICON: 0,
+  SHORTCUT_ICON: 1,
+  TOUCH_ICON: 2,
+} as const;
+
+const SHORTCUT_REL = "shortcut";
+
+const ICON_REL = "icon";
+
+const TOUCH_ICON_REL = "apple-touch-icon";
 
 const DEFAULT_ICON_PATH = "/favicon.ico";
 
@@ -143,26 +150,41 @@ function iconRankOf(attributes: ReadonlyMap<string, string>): number | undefined
   if (attributes.get("type")?.trim().toLowerCase() === VECTOR_ICON_TYPE) return undefined;
   const rels = attributes.get("rel")?.toLowerCase().split(/\s+/u) ?? [];
 
-  const ranks = rels.flatMap((rel) => {
-    const rank = ICON_REL_RANKS.get(rel);
+  if (rels.includes(ICON_REL)) {
+    return rels.includes(SHORTCUT_REL) ? ICON_REL_RANK.SHORTCUT_ICON : ICON_REL_RANK.ICON;
+  }
 
-    return rank === undefined ? [] : [rank];
-  });
+  return rels.includes(TOUCH_ICON_REL) ? ICON_REL_RANK.TOUCH_ICON : undefined;
+}
 
-  return ranks.length === 0 ? undefined : Math.min(...ranks);
+function iconUrlOf(href: string, page: URL): string | undefined {
+  const address = absolute(href, page);
+
+  if (address === undefined) return undefined;
+  const url = new URL(address);
+
+  if (VECTOR_ICON_PATH.test(url.pathname)) return undefined;
+  url.hash = "";
+
+  return url.href;
 }
 
 function iconUrlsOf(icons: readonly IconLink[], page: URL): readonly string[] {
-  const ranked = icons.toSorted((one, other) => one.rank - other.rank).map((icon) => icon.href);
+  const ranked = icons.toSorted((one, other) => one.rank - other.rank);
+  const fallback = iconUrlOf(DEFAULT_ICON_PATH, page);
+  const declaredRoom = MAX_ICON_CANDIDATES - (fallback === undefined ? 0 : 1);
   const urls = new Set<string>();
 
-  for (const href of [...ranked, DEFAULT_ICON_PATH]) {
-    const url = absolute(href, page);
+  for (const icon of ranked) {
+    if (urls.size >= declaredRoom) break;
+    const url = iconUrlOf(icon.href, page);
 
-    if (url !== undefined && !VECTOR_ICON_PATH.test(new URL(url).pathname)) urls.add(url);
+    if (url !== undefined) urls.add(url);
   }
 
-  return [...urls].slice(0, MAX_ICON_CANDIDATES);
+  if (fallback !== undefined) urls.add(fallback);
+
+  return [...urls];
 }
 
 export function pageHeadOf(html: string, page: URL): PageHead {

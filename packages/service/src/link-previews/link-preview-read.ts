@@ -153,8 +153,15 @@ const firstPictureOf = Effect.fnUntraced(function* (
   maxBytes: number,
   connect: HopTransport,
 ): Effect.fn.Return<LinkPreviewPicture | undefined> {
+  const attempt = Duration.divideUnsafe(
+    LINK_PREVIEW_READ.PICTURE_DEADLINE,
+    Math.max(addresses.length, 1),
+  );
+
   for (const address of addresses) {
-    const picture = yield* pictureRead(address, maxBytes, connect);
+    const picture = Option.getOrUndefined(
+      yield* Effect.timeoutOption(pictureRead(address, maxBytes, connect), attempt),
+    );
 
     if (picture !== undefined) return picture;
   }

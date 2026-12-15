@@ -53,3 +53,14 @@ it.effect("a page whose first icon is a vector still shows the raster icon it li
     expect("preview" in read && read.preview.icon?.type).toBe(PICTURE_TYPE.ICO);
   }),
 );
+
+it.effect("a page whose declared icons all fail still shows its /favicon.ico", () =>
+  Effect.gen(function* () {
+    const page = `<html><head><title>A post</title><link rel="icon" href="/a.png"><link rel="shortcut icon" href="/b.png"><link rel="apple-touch-icon" href="/c.png"></head></html>`;
+    const files = new Map([["https://example.com/favicon.ico", ICO]]);
+
+    const read = yield* readLinkPreview(PAGE_URL, serving(page, files));
+
+    expect("preview" in read && read.preview.icon?.type).toBe(PICTURE_TYPE.ICO);
+  }),
+);

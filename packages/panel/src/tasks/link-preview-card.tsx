@@ -23,10 +23,10 @@ const PREVIEW_KEPT_MS = {
 
 const ADDRESS_MAX_CHARS = 300;
 
-const WEB_SCHEME = /^https?:\/\//iu;
+const SECURE_SCHEME = /^https:\/\//iu;
 
 function addressOf(href: string): string {
-  return cutText(href.replace(WEB_SCHEME, ""), ADDRESS_MAX_CHARS);
+  return cutText(href.replace(SECURE_SCHEME, ""), ADDRESS_MAX_CHARS);
 }
 
 function AddressRow({ href }: { href: string }): React.JSX.Element {
