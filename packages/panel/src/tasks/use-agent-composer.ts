@@ -466,7 +466,7 @@ export function useAgentComposer(input: {
     }
 
     void linkAsk.ask(text).then((shown) => {
-      if (shown === undefined || !mounted.current) return;
+      if (shown === undefined || !mounted.current || kept.now().text.trim() !== text) return;
       update((was) => (was.text.trim() === text ? EMPTY_DRAFT : was));
       deliver({
         clientKey,
