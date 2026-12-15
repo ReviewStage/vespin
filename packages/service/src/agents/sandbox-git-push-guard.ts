@@ -13,9 +13,15 @@ const MAX_WALKED_COMMITS = 10_000;
 
 const FLUSH_PKT = "0000";
 
-const COMMAND_LINE = /^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$/u;
+const COMMAND_LINE = /^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) ([^ \t\n\r\f\v]+)$/u;
+
+const TREE_LINE = /^tree (?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
 const PARENT_LINE = /^parent ([0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+const MAX_ENTRY_BYTES = 1024 * 1024;
+
+const MAX_INFLATED_BYTES = 16 * 1024 * 1024;
 
 const PACK_OBJECT = {
   COMMIT: 1,
@@ -125,7 +131,11 @@ class BoundedReader {
     return this.filled >= this.limit;
   }
 
-  private append(chunk: Uint8Array): void {
+  private append(whole: Uint8Array): void {
+    const chunk = whole.subarray(0, Math.max(0, this.limit - this.filled));
+
+    if (chunk.length < whole.length) this.ended = true;
+
     if (this.filled + chunk.length > this.store.length) {
       let capacity = this.store.length;
 
@@ -188,8 +198,9 @@ function parseCommands(lines: readonly string[]): PushCommands | undefined {
   const certified = first.startsWith("push-cert");
   const updates: RefUpdate[] = [];
 
-  for (const [index, line] of lines.entries()) {
-    const text = (index === 0 && nul !== -1 ? line.slice(0, nul) : line).replace(/\n$/u, "");
+  for (const line of lines) {
+    const ended = line.indexOf("\0");
+    const text = (ended === -1 ? line : line.slice(0, ended)).replace(/\n$/u, "");
     const matched = COMMAND_LINE.exec(text);
 
     if (matched === null) {
@@ -286,13 +297,16 @@ async function inflateEntry(
 }
 
 function commitParents(content: Buffer): readonly string[] {
+  const [tree, ...rest] = content.toString("latin1").split("\n");
+
+  if (tree === undefined || !TREE_LINE.test(tree)) return [];
   const parents: string[] = [];
 
-  for (const line of content.toString("latin1").split("\n")) {
-    if (line.length === 0) break;
+  for (const line of rest) {
     const matched = PARENT_LINE.exec(line);
 
-    if (matched?.[1] !== undefined) parents.push(matched[1]);
+    if (matched?.[1] === undefined) break;
+    parents.push(matched[1]);
   }
 
   return parents;
@@ -322,6 +336,7 @@ async function packCommits(
   const count = header.readUInt32BE(8);
 
   offset += 12;
+  let inflatedBytes = 0;
 
   for (let index = 0; index < Math.min(count, MAX_WALKED_COMMITS); index += 1) {
     const entry = await readEntryHeader(source, offset, format.bytes);
@@ -329,6 +344,9 @@ async function packCommits(
     if (entry === undefined) return commits;
 
     if (entry.type === PACK_OBJECT.TREE || entry.type === PACK_OBJECT.BLOB) return commits;
+    inflatedBytes += entry.size;
+
+    if (entry.size > MAX_ENTRY_BYTES || inflatedBytes > MAX_INFLATED_BYTES) return commits;
     const inflated = await inflateEntry(source, entry.dataStart, entry.size);
 
     if (inflated === undefined) return commits;
@@ -406,6 +424,7 @@ function refusalResponse(commands: PushCommands, refusal: PushRefusal): Response
       pktBytes(
         Buffer.from(
           `ng ${update.ref} ${update.ref === GUARDED_REF ? REFUSAL_REASON[refusal] : `refused with ${GUARDED_REF}`}\n`,
+          "latin1",
         ),
       ),
     ),
@@ -459,7 +478,7 @@ async function judge(
   if (commands === undefined) return undefined;
   const guarded = commands.updates.filter((update) => update.ref === GUARDED_REF);
 
-  if (guarded.some((update) => isZero(update.newOid) && !isZero(update.oldOid))) {
+  if (guarded.some((update) => isZero(update.newOid))) {
     return { commands, refusal: PUSH_REFUSAL.DELETE };
   }
 

@@ -96,17 +96,19 @@ interface FixtureCommit {
 }
 
 function fixtureCommit(parents: readonly string[], message: string): FixtureCommit {
-  const content = Buffer.from(
-    [
-      `tree ${TREE_OID}`,
-      ...parents.map((parent) => `parent ${parent}`),
-      "author Agent <agent@example.test> 1765000000 +0000",
-      "committer Agent <agent@example.test> 1765000000 +0000",
-      "",
-      message,
-      "",
-    ].join("\n"),
-  );
+  return rawCommit([
+    `tree ${TREE_OID}`,
+    ...parents.map((parent) => `parent ${parent}`),
+    "author Agent <agent@example.test> 1765000000 +0000",
+    "committer Agent <agent@example.test> 1765000000 +0000",
+    "",
+    message,
+    "",
+  ]);
+}
+
+function rawCommit(lines: readonly string[]): FixtureCommit {
+  const content = Buffer.from(lines.join("\n"));
 
   const oid = createHash("sha1")
     .update(Buffer.concat([Buffer.from(`commit ${content.length}\0`), content]))
@@ -736,6 +738,59 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       gzip: true,
       reason: "fast-forward",
     },
+    {
+      case: "deleting refs/heads/pr-assets from a zero old OID",
+      body: () => receivePackBody([[ZERO_OID, ZERO_OID, "refs/heads/pr-assets"]]),
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "deleting refs/heads/pr-assets named before a NUL in a later command",
+      body: () =>
+        receivePackBody([
+          [ZERO_OID, fixtureCommit([], "feature").oid, "refs/heads/feature"],
+          [fixtureCommit([], "pictures").oid, ZERO_OID, "refs/heads/pr-assets\0trailing"],
+        ]),
+      gzip: false,
+      reason: "may not be deleted",
+    },
+    {
+      case: "moving refs/heads/pr-assets to a commit naming the tip only after its author",
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+
+        const disguised = rawCommit([
+          `tree ${TREE_OID}`,
+          "author Agent <agent@example.test> 1765000000 +0000",
+          `parent ${tip.oid}`,
+          "committer Agent <agent@example.test> 1765000000 +0000",
+          "",
+          "disguised pictures",
+          "",
+        ]);
+
+        return receivePackBody(
+          [[tip.oid, disguised.oid, "refs/heads/pr-assets"]],
+          fixturePack([disguised]),
+        );
+      },
+      gzip: false,
+      reason: "fast-forward",
+    },
+    {
+      case: "a fast-forward of refs/heads/pr-assets whose commit inflates past the inspection budget",
+      body: () => {
+        const tip = fixtureCommit([], "latest pictures");
+        const bloated = fixtureCommit([tip.oid], "x".repeat(2 * 1024 * 1024));
+
+        return receivePackBody(
+          [[tip.oid, bloated.oid, "refs/heads/pr-assets"]],
+          fixturePack([bloated]),
+        );
+      },
+      gzip: false,
+      reason: "fast-forward",
+    },
   ])("refuses $case and forwards nothing", (row) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -809,6 +864,18 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
       case: "the flush-only probe git sends before a large push",
       gzip: false,
       body: () => Buffer.from("0000", "latin1"),
+    },
+    {
+      case: "deleting a branch whose name is not ASCII",
+      gzip: false,
+      body: () =>
+        receivePackBody([
+          [
+            fixtureCommit([], "old").oid,
+            ZERO_OID,
+            Buffer.from("refs/heads/caf\u00e0-pictures").toString("latin1"),
+          ],
+        ]),
     },
     {
       case: "deleting and force-pushing other branches",
