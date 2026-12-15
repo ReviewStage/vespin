@@ -18,6 +18,8 @@ import {
 import { AUTOMATION_SAVE_REFUSAL_WORDS } from "./automation-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  LINEAR_TRIGGER_EVENT,
+  type LinearTriggerEvent,
   SENTRY_LEVEL,
   SENTRY_TRIGGER_EVENT,
   type SentryLevel,
@@ -48,6 +50,31 @@ export const AUTOMATION_TRIGGERS: readonly EditorChoice<TriggerChoice>[] = [
   { value: TRIGGER_CHOICE.WEBHOOK, label: "Webhook" },
   { value: TRIGGER_CHOICE.SENTRY, label: "Sentry" },
   { value: TRIGGER_CHOICE.SLACK, label: "Slack" },
+  { value: TRIGGER_CHOICE.LINEAR, label: "Linear" },
+];
+
+export const LINEAR_EVENTS: readonly EditorChoice<LinearTriggerEvent>[] = [
+  { value: LINEAR_TRIGGER_EVENT.ISSUE_CREATED, label: "Issue created" },
+  {
+    value: LINEAR_TRIGGER_EVENT.ISSUE_ASSIGNED,
+    label: "Issue assigned",
+    detail: "Someone is newly assigned to an issue.",
+  },
+  {
+    value: LINEAR_TRIGGER_EVENT.ISSUE_LABELED,
+    label: "Label added",
+    detail: "A label is added to an issue. A label filter matches only the labels just added.",
+  },
+  {
+    value: LINEAR_TRIGGER_EVENT.ISSUE_STATUS_CHANGED,
+    label: "Status changed",
+    detail: "An issue moves to another status. A status filter matches the status it moved to.",
+  },
+  {
+    value: LINEAR_TRIGGER_EVENT.COMMENT_CREATED,
+    label: "Comment added",
+    detail: "A person comments on an issue. Comments written by apps start nothing.",
+  },
 ];
 
 export const SLACK_EVENTS: readonly EditorChoice<SlackTriggerEvent>[] = [
@@ -249,6 +276,20 @@ export const SENTRY_WORDS = {
   ALL: "All",
   LEVELS: "Levels",
   LEVELS_DETAIL: "None picked for every level.",
+} as const;
+
+export const LINEAR_WORDS = {
+  NOT_CONNECTED: "Linear isn't connected",
+  CONNECT: "Connect Linear",
+  NOT_CONNECTED_DETAIL: "A Linear admin installs it from Settings › Workspace.",
+  WITHHELD: `${PRODUCT_NAME} cannot receive Linear events here. Choose another trigger.`,
+  TEAMS: "Teams",
+  TEAMS_DETAIL: "Team keys or names, such as ENG, comma-separated. Leave empty for every team.",
+  LABELS: "Labels",
+  LABELS_DETAIL: "Label names, comma-separated. Leave empty for any label.",
+  STATUSES: "Statuses",
+  STATUSES_DETAIL:
+    "Status names, such as In Progress, comma-separated. Leave empty for any status.",
 } as const;
 
 export const SLACK_WORDS = {

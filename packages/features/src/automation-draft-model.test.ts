@@ -1,8 +1,12 @@
 import { expect, test } from "vitest";
 import {
   automationDraft,
+  DRAFT_FIELD,
   defaultTargetForTrigger,
+  draftProblems,
+  sameDraft,
   TRIGGER_CHOICE,
+  withIntegrationFilters,
   withTriggerChoice,
 } from "./automation-draft-model.js";
 import { automationPromptPlaceholder } from "./automation-editor-words.js";
@@ -54,4 +58,17 @@ test("automationPromptPlaceholder names the chosen Manager or falls back to the 
   expect(automationPromptPlaceholder(AUTOMATION_TARGET.NEW_AGENT, "Release manager")).toBe(
     "Tell the agent what to do each run",
   );
+});
+
+test("a Linear draft counts its team, label, and status filters as changes and size-checks them", () => {
+  const linear = withTriggerChoice(automationDraft(undefined, DEFAULTS), TRIGGER_CHOICE.LINEAR);
+  const now = new Date("2026-12-15T12:00:00Z");
+
+  for (const field of ["team", "label", "status"] as const) {
+    expect(sameDraft(linear, withIntegrationFilters(linear, { [field]: ["ENG"] }))).toBe(false);
+
+    const oversized = withIntegrationFilters(linear, { [field]: ["x".repeat(101)] });
+
+    expect(draftProblems(oversized, false, now)[DRAFT_FIELD.FILTERS]).toBeDefined();
+  }
 });
