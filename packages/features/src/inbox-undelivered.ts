@@ -91,6 +91,19 @@ export function undeliveredFromKept({ files, ...kept }: KeptUndelivered): Undeli
   return { ...kept, files: files ?? 0, attachments: [] };
 }
 
+export function withUndeliveredFiles(
+  reply: UndeliveredReply,
+  files: readonly AgentAttachment[],
+): UndeliveredReply {
+  if (files.length === 0 || reply.attachments.length > 0) return reply;
+
+  return {
+    ...reply,
+    attachments: files,
+    files: Math.max(reply.files, files.length),
+  };
+}
+
 export function undeliveredCause(
   reply: Pick<UndeliveredReply, "failed">,
 ): UndeliveredFailure | typeof FAILURE_CONDITION.NOT_KEPT {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
+import {
+  filesLost,
+  keptUndelivered,
+  undeliveredFromKept,
+  withUndeliveredFiles,
+} from "./inbox-undelivered.js";
 import { INBOX_REPLY } from "./inbox-wire.js";
 import {
   EMPTY_UNSENT_SENDS,
@@ -158,6 +164,41 @@ describe("unsentSendsOf", () => {
       why: "Permission denied",
       files: 2,
       filesLost: true,
+    });
+  });
+
+  it("restores kept attachments onto an undelivered reply so filesLost clears for retry", () => {
+    const photo = { name: "photo.jpg", mediaType: "image/jpeg", data: "aGVsbG8=" } as const;
+
+    const original = {
+      key: "failed-with-photo",
+      itemId: "item-photo",
+      taskId: "task-photo",
+      text: "See attached",
+      attachments: [photo],
+      files: 1,
+      at: 300,
+      why: "No answer came back",
+    };
+
+    const relaunched = undeliveredFromKept(keptUndelivered(original));
+    expect(filesLost(relaunched)).toBe(true);
+
+    const restored = withUndeliveredFiles(relaunched, [photo]);
+    expect(filesLost(restored)).toBe(false);
+    expect(restored.attachments).toEqual([photo]);
+    expect(withUndeliveredFiles(restored, [photo])).toBe(restored);
+
+    const summary = unsentSendsOf({
+      queued: [],
+      undelivered: [restored],
+      refusedWhy: whyOf,
+    });
+
+    expect(summary.failed[0]).toMatchObject({
+      key: "failed-with-photo",
+      files: 1,
+      filesLost: false,
     });
   });
 });

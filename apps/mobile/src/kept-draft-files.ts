@@ -47,3 +47,49 @@ export function readKeptDraftFiles(): readonly KeptDraftFiles[] {
 export function forgetKeptDraftFiles(): void {
   keeper.forget();
 }
+
+export const keptUndeliveredFilesSchema = Schema.Struct({
+  key: Schema.String,
+  files: agentAttachmentsSchema,
+  at: Schema.Number,
+});
+
+export type KeptUndeliveredFiles = typeof keptUndeliveredFilesSchema.Type;
+
+export interface UndeliveredFilesKeeper {
+  readonly keep: (kept: KeptUndeliveredFiles) => void;
+  readonly read: () => readonly KeptUndeliveredFiles[];
+  readonly forget: () => void;
+}
+
+const NO_UNDELIVERED_KEEPER: UndeliveredFilesKeeper = {
+  keep: () => undefined,
+  read: () => [],
+  forget: () => undefined,
+};
+
+let undeliveredKeeper = NO_UNDELIVERED_KEEPER;
+
+export function keepUndeliveredFilesWith(next: UndeliveredFilesKeeper): void {
+  undeliveredKeeper = next;
+}
+
+export function stopKeepingUndeliveredFiles(): void {
+  undeliveredKeeper = NO_UNDELIVERED_KEEPER;
+}
+
+export function keepUndeliveredFiles(
+  key: string,
+  files: readonly AgentAttachment[],
+  at: number,
+): void {
+  undeliveredKeeper.keep({ key, files, at });
+}
+
+export function readKeptUndeliveredFiles(): readonly KeptUndeliveredFiles[] {
+  return undeliveredKeeper.read();
+}
+
+export function forgetKeptUndeliveredFiles(): void {
+  undeliveredKeeper.forget();
+}

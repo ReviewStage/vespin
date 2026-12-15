@@ -1,3 +1,4 @@
+import { DRAFTS_AND_SENT_WORDS } from "./drafts-sent-model.js";
 import { fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import { type InboxRow, threadNeedsReader } from "./inbox-digest.js";
 import {
@@ -27,6 +28,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
+import { UNSENT_SEND_KIND, type UnsentSendsSummary } from "./unsent-sends.js";
 import { countWords } from "./words.js";
 
 export const CATCH_UP_WORDS = {
@@ -390,18 +392,74 @@ export function catchUpOnWords(count: number): string {
   return `Catch up on ${count}`;
 }
 
-export function catchUpTally({
-  sent,
-  skipped,
-  later,
-}: Pick<CatchUpDeck, "sent" | "skipped" | "later">): string {
+export interface CatchUpDelivery {
+  readonly queued: number;
+  readonly failed: number;
+}
+
+export function catchUpDelivery(
+  sent: ReadonlySet<string>,
+  unsent: Pick<UnsentSendsSummary, "queued" | "failed">,
+): CatchUpDelivery {
+  let queued = 0;
+  let failed = 0;
+
+  for (const entry of unsent.queued) {
+    if (
+      entry.kind === UNSENT_SEND_KIND.INBOX_MESSAGE &&
+      (sent.has(entry.itemId) || entry.answers !== undefined)
+    ) {
+      queued += 1;
+    }
+  }
+
+  for (const entry of unsent.failed) {
+    if (
+      entry.kind === UNSENT_SEND_KIND.INBOX_MESSAGE &&
+      (sent.has(entry.itemId) || entry.answers !== undefined)
+    ) {
+      failed += 1;
+    }
+  }
+
+  return { queued, failed };
+}
+
+export function catchUpDeliveryWords(delivery: CatchUpDelivery | undefined): string | undefined {
+  if (delivery === undefined || (delivery.queued === 0 && delivery.failed === 0)) {
+    return undefined;
+  }
+
+  const lines = [
+    ...(delivery.queued > 0
+      ? [
+          `Waiting for connection · ${countWords(delivery.queued, { one: "answer", many: "answers" })} queued.`,
+        ]
+      : []),
+    ...(delivery.failed > 0
+      ? [
+          `${countWords(delivery.failed, { one: "answer", many: "answers" })} couldn't be sent. Check ${DRAFTS_AND_SENT_WORDS}.`,
+        ]
+      : []),
+  ];
+
+  return lines.join("\n");
+}
+
+export function catchUpTally(
+  { sent, skipped, later }: Pick<CatchUpDeck, "sent" | "skipped" | "later">,
+  delivery?: CatchUpDelivery,
+): string {
   const parts = [
     ...(sent > 0 ? [`${countWords(sent, { one: "answer", many: "answers" })} sent`] : []),
     ...(later > 0 ? [`${later} in Later`] : []),
     ...(skipped > 0 ? [`${skipped} skipped`] : []),
   ];
 
-  return parts.length === 0 ? "Nothing needs you right now." : `${parts.join(" · ")}.`;
+  const summary = parts.length === 0 ? "Nothing needs you right now." : `${parts.join(" · ")}.`;
+  const status = catchUpDeliveryWords(delivery);
+
+  return status === undefined ? summary : `${summary}\n${status}`;
 }
 
 export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {

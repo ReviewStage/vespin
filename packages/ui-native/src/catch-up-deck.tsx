@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { CardSurfaceProvider } from "./card.js";
-import { EmptyState } from "./empty-state.js";
+import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
@@ -81,11 +81,13 @@ export const CatchUpEnd = memo(function CatchUpEnd({
   description,
   symbol,
   shown,
+  action,
 }: {
   readonly title: string;
   readonly description: string;
   readonly symbol: Glyph;
   readonly shown: boolean;
+  readonly action?: EmptyStateProps["action"];
 }) {
   const colors = useColors();
   const reduceMotion = useReduceMotion();
@@ -113,7 +115,7 @@ export const CatchUpEnd = memo(function CatchUpEnd({
         style={{ flex: 1, backgroundColor: colors.DECK_GROUND }}
         modifiers={[tint(colors.TEXT)]}
       >
-        <EmptyState title={title} description={description} symbol={symbol} />
+        <EmptyState title={title} description={description} symbol={symbol} action={action} />
       </Host>
     </Animated.View>
   );

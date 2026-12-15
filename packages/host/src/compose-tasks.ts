@@ -2539,12 +2539,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const resending = yield* FiberHandle.make<void>();
 
   const resendQueued = Effect.suspend(() =>
-    dependencies.pool.queued().length === 0
+    !gate() || dependencies.pool.queued().length === 0
       ? Effect.void
       : Effect.asVoid(
           FiberHandle.run(resending, dependencies.pool.resend, { onlyIfMissing: true }),
         ),
   );
+
+  yield* Effect.forkScoped(Stream.runForEach(yield* dependencies.focus.heard, () => resendQueued));
 
   const followList: Effect.Effect<void> = Effect.suspend(() => {
     const userId = dependencies.accountId();
@@ -3936,6 +3938,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.TASKS_RESYNC]: () =>
       Effect.gen(function* () {
+        yield* resendQueued;
         const at = yield* Clock.currentTimeMillis;
 
         if (resyncedAt !== undefined && at - resyncedAt < Duration.toMillis(RESYNC_SETTLE)) {
@@ -3949,6 +3952,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     [GATEWAY_METHOD.TASKS_REGAINED]: () =>
       Effect.gen(function* () {
         yield* dependencies.focus.raise;
+        yield* resendQueued;
         yield* resealList;
 
         return {};

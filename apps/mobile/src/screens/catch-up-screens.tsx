@@ -7,6 +7,7 @@ import {
   catchUpAsks,
   catchUpBack,
   catchUpDeck,
+  catchUpDelivery,
   catchUpDraft,
   catchUpLeave,
   catchUpLeftWords,
@@ -19,6 +20,7 @@ import {
   catchUpTally,
   catchUpUndo,
 } from "@repo/features/catch-up-model";
+import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { inboxLineMessage } from "@repo/features/inbox-feed-model";
@@ -41,6 +43,7 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AskNote,
   type BarMenu,
+  BUTTON_LOOK,
   BUZZ,
   buzz,
   CatchUpCard,
@@ -79,11 +82,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { useUnsentSends } from "../inbox/use-unsent-sends.js";
 import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
 import { usePushStood } from "../push-stood.js";
@@ -626,6 +631,7 @@ export function CatchUpScreen() {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const later = useLater();
+  const unsent = useUnsentSends();
   const { item: startId } = useLocalSearchParams<{ item?: string }>();
   const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId);
   const behindReady = useBehindReady();
@@ -797,6 +803,23 @@ export function CatchUpScreen() {
     [caughtUp, press, router],
   );
 
+  const delivery = useMemo(
+    () => (run === undefined ? undefined : catchUpDelivery(run.sent, unsent)),
+    [run, unsent],
+  );
+
+  const openDraftsAction = useMemo(
+    () =>
+      delivery !== undefined && delivery.failed > 0
+        ? {
+            label: DRAFTS_AND_SENT_WORDS,
+            look: BUTTON_LOOK.BORDERED,
+            onPress: () => router.push(onOwnTab(DRAFTS_ROUTE)),
+          }
+        : undefined,
+    [delivery, router, onOwnTab],
+  );
+
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
   const backShown = nextBack !== undefined && flying === undefined;
@@ -870,9 +893,10 @@ export function CatchUpScreen() {
         end={
           <CatchUpEnd
             title={CATCH_UP_WORDS.CAUGHT_UP}
-            description={catchUpTally(deck)}
+            description={catchUpTally(deck, delivery)}
             symbol={GLYPH.CHECK}
             shown={caughtUp}
+            action={openDraftsAction}
           />
         }
         acts={acts}
