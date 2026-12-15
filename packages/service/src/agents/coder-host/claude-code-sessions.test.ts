@@ -2903,6 +2903,64 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect.each([
+    {
+      name: "GitHub answered 503",
+      said: "fatal: unable to access 'https://github.com/relay/relay.git/': The requested URL returned error: 503",
+      retried: true,
+    },
+    {
+      name: "the connection was reset",
+      said: "error: RPC failed; curl 56 Recv failure: Connection reset by peer\nfatal: early EOF",
+      retried: true,
+    },
+    {
+      name: "GitHub's host could not be resolved",
+      said: "fatal: unable to access 'https://github.com/relay/relay.git/': Could not resolve host: github.com",
+      retried: true,
+    },
+    {
+      name: "the repository is not found",
+      said: "remote: Repository not found.\nfatal: repository 'https://github.com/relay/relay.git/' not found",
+      retried: false,
+    },
+    {
+      name: "GitHub refused the credential",
+      said: "remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/relay/relay.git/'",
+      retried: false,
+    },
+    {
+      name: "GitHub answered 403 after an RPC failure",
+      said: "error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403\nfatal: the remote end hung up unexpectedly",
+      retried: false,
+    },
+  ])("a turn whose clone fails because $name is taken again only for a transient failure", (row) =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { agent, sessions } = yield* repositoryAgent(api);
+      const failing = new WeakSet<readonly string[]>();
+
+      api.hooks.onRun = async (env, _command, args) => {
+        if (Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) failing.add(args);
+      };
+
+      api.hooks.runExit = (args) => (failing.has(args) ? 128 : 0);
+      api.hooks.runStderr = (args) => (failing.has(args) ? row.said : undefined);
+
+      const opened = yield* sessions.open(yield* writtenLine(agent, "Push a branch."));
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+      const handed = yield* Effect.result(
+        sessions.deliverTurn(opened.sessionId, agent.conversationId),
+      );
+
+      assert.deepEqual(
+        [Result.isFailure(handed), (yield* newestTurn(agent)).status],
+        row.retried ? [true, TURN_STATUS.QUEUED] : [false, TURN_STATUS.FAILED],
+      );
+    }),
+  );
+
   it.effect(
     "a new repository agent with no seed, on a deployment that copies in the background, starts its runner without cloning and leaves its checkout and commit identity to that copy",
     () =>

@@ -965,7 +965,7 @@ const LAUNCH_GONE_CALLS: ReadonlySet<SandboxCall> = new Set([
 
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
-    return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE;
+    return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE || failure.transient === true;
   }
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
