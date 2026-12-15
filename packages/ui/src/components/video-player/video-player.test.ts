@@ -19,7 +19,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function drawWithComposer(): { composer: HTMLTextAreaElement; scrubber: HTMLInputElement } {
+interface DrawnPlayer {
+  readonly composer: HTMLTextAreaElement;
+  readonly scrubber: HTMLInputElement;
+}
+
+function drawWithComposer(): DrawnPlayer {
   Object.assign(URL, { createObjectURL: () => "blob:video", revokeObjectURL: () => undefined });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
