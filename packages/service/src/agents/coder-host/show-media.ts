@@ -88,7 +88,7 @@ export const SHOW_MEDIA_TOOL = {
   inputSchema: SHOW_MEDIA_INPUT,
 } as const;
 
-export const MANAGER_SHOW_MEDIA_TOOL = {
+const MANAGER_SHOW_MEDIA_TOOL = {
   name: AGENT_TOOL.SHOW_MEDIA,
   description:
     "Keep pictures, recordings, and sound clips from your sandbox and answer each file's id; it posts nothing to your chat. " +
