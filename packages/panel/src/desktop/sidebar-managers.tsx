@@ -16,6 +16,7 @@ import {
   GroupAction,
   GroupHeader,
   IconButton,
+  NavItem,
   PlusIcon,
   Tooltip,
   useMenu,
@@ -157,6 +158,7 @@ const NO_TOPS: readonly ListedAgent[] = [];
 
 export interface ManagerTops {
   readonly listed: boolean;
+  readonly none: boolean;
   readonly sorted: readonly ListedAgent[];
   readonly sorting: ManagerSortControl;
 }
@@ -182,7 +184,9 @@ export function useManagerTops(
     );
   }, [managers, taskAgentPins, sectioned, sorting.sort]);
 
-  return useMemo(() => ({ listed, sorted, sorting }), [listed, sorted, sorting]);
+  const none = managers !== undefined && managers.length === 0;
+
+  return useMemo(() => ({ listed, none, sorted, sorting }), [listed, none, sorted, sorting]);
 }
 
 export function SidebarManagers({
@@ -193,10 +197,12 @@ export function SidebarManagers({
   inSight,
   runs,
   newSection,
+  foldered,
   onOpen,
 }: {
   tasks: SidebarTasksControl;
   tops: ManagerTops;
+  foldered: boolean;
   drops: AgentDrops | undefined;
   folds: FoldedGroups;
   inSight: boolean;
@@ -215,6 +221,21 @@ export function SidebarManagers({
 
   const folded = folds.managersFolded;
   const shown = tasks.shown && inSight;
+
+  if (tops.none && !foldered) {
+    return (
+      <nav
+        className="sidebar-group"
+        aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}
+        data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
+      >
+        <NavItem icon={<PlusIcon />} onClick={() => askNewManager.current()}>
+          {NEW_MANAGER}
+        </NavItem>
+        <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
+      </nav>
+    );
+  }
 
   const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
 
