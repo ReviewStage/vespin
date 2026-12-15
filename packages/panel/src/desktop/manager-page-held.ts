@@ -3,6 +3,11 @@ import { ConversationPlace } from "@repo/ui/conversation";
 import { Store, useSelector } from "@tanstack/react-store";
 import { useMemo } from "react";
 import type { ManagerStep } from "../places/task-step.js";
+import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
+
+export function shownManagerView(view: ManagerView, developer: boolean): ManagerView {
+  return view === MANAGER_VIEW.TRANSCRIPT && !developer ? MANAGER_VIEW.MESSAGES : view;
+}
 
 export function showsThreadBeside(view: ManagerView): boolean {
   return view !== MANAGER_VIEW.OVERVIEW;
@@ -49,7 +54,8 @@ export function useManagerStep(
   agentId: string | undefined,
 ): ManagerStep | undefined {
   const held = agentId === undefined ? UNHELD : pages.of(agentId);
-  const view = useSelector(held.view);
+  const developer = useAppStateSlice(selectDeveloperMode) === true;
+  const view = shownManagerView(useSelector(held.view), developer);
   const thread = useSelector(held.besideThread);
 
   return useMemo(() => {

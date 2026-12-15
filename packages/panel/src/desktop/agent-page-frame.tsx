@@ -10,6 +10,7 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
+  DeveloperMark,
   FILL_ELEMENT,
   Fill,
   IconButton,
@@ -49,7 +50,9 @@ const MANAGER_SKELETON = {
   NAME: "144px",
 } as const;
 
-const MANAGER_VIEW_ORDER_ALL: readonly ManagerView[] = Object.values(MANAGER_VIEW);
+const MANAGER_VIEW_ORDER_ALL: readonly ManagerView[] = Object.values(MANAGER_VIEW).filter(
+  (view) => view !== MANAGER_VIEW.TRANSCRIPT,
+);
 
 function holdView(): void {}
 
@@ -80,6 +83,12 @@ export function managerViews(
       value: MANAGER_VIEW.OVERVIEW,
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
       icon: <GLYPH.STATUS />,
+    },
+    {
+      value: MANAGER_VIEW.TRANSCRIPT,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.TRANSCRIPT],
+      icon: <GLYPH.TERMINAL />,
+      mark: <DeveloperMark />,
     },
   ];
 

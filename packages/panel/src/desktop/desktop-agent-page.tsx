@@ -112,7 +112,7 @@ import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
+import { selectDeveloperMode, selectManagerChatAsks, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
@@ -130,6 +130,7 @@ import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js"
 import {
   type ManagerPageHeld,
   type ManagerPagesHeld,
+  shownManagerView,
   showsThreadBeside,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
@@ -518,7 +519,10 @@ function OwnAgentPage({
   const tabbed = manager && away === undefined;
   const chosenView = useSelector(held.view);
   const setView = (next: ManagerView) => held.view.setState(() => next);
-  const view = tabbed ? chosenView : MANAGER_VIEW.MESSAGES;
+  const developer = useAppStateSlice(selectDeveloperMode) === true;
+
+  const view = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
+
   useChiefAsks(() => setView(MANAGER_VIEW.MESSAGES), manager && isOwnChiefOfStaff(agent, tasks.me));
   const messageAsked = useMessageAsked(agent.id);
 
@@ -866,6 +870,7 @@ function OwnAgentPage({
           managerId={agent.id}
           needsYou={needsYou}
           waiting={threads?.waiting.length ?? 0}
+          developer={developer}
           view={view}
           panels={panels}
           onChange={setView}
@@ -979,6 +984,7 @@ function OwnAgentPage({
                                   cards={cards}
                                   threads={tabbed ? undefined : threads}
                                   chat={chat}
+                                  readOnly={manager && view === MANAGER_VIEW.TRANSCRIPT}
                                 />
                               </ChatPlaceProvider>
                             </FindScope>
@@ -1109,6 +1115,7 @@ function ManagerViewBar({
   managerId,
   needsYou,
   waiting,
+  developer,
   view,
   panels,
   onChange,
@@ -1117,6 +1124,7 @@ function ManagerViewBar({
   managerId: string;
   needsYou: number;
   waiting: number;
+  developer: boolean;
   view: ManagerView;
   panels: (value: ManagerView) => { tab: string; panel: string };
   onChange: (next: ManagerView) => void;
@@ -1128,6 +1136,7 @@ function ManagerViewBar({
     view,
     pinned: pins !== undefined && pins.length > 0,
     overview,
+    developer,
   });
 
   return (

@@ -825,6 +825,7 @@ export function MainTabContent({
   onContinue,
   threads,
   chat = false,
+  readOnly = false,
 }: {
   tab: Exclude<MainTab, typeof MAIN_TAB.OVERVIEW>;
   agents: AgentsSource;
@@ -840,6 +841,7 @@ export function MainTabContent({
     | undefined;
   threads?: AgentThreads | undefined;
   chat?: boolean | undefined;
+  readOnly?: boolean | undefined;
 }): React.JSX.Element {
   const agents = useTaskAgentsFor(
     agentsSource,
@@ -917,6 +919,7 @@ export function MainTabContent({
                 cards={cards.agent(agentId)}
                 onHeld={views.onAgentHeld}
                 threads={threads}
+                readOnly={readOnly}
               />
             )}
           </LazyBoundary>
