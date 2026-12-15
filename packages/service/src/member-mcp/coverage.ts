@@ -69,6 +69,7 @@ export const MEMBER_MCP_COVERAGE = {
     ],
   },
   [MEMBER_MCP_TOOL.WAIT_FOR_AGENT]: { messages: ["agent"], inbox: ["agent"] },
+  [MEMBER_MCP_TOOL.READ_MANAGER_CHAT]: { messages: ["chatRead"] },
   [MEMBER_MCP_TOOL.LIST_MODELS]: { models: ["list"], account: ["preferences"] },
   [MEMBER_MCP_TOOL.LIST_MACHINES]: { hosts: ["list", "presence"] },
   [MEMBER_MCP_TOOL.UPDATE_PREFERENCES]: { account: ["writePreferences"] },

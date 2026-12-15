@@ -32,6 +32,10 @@ import {
   managerChatThreadDeleteRequestSchema,
   managerChatVersionsAnswerSchema,
 } from "../manager-chat-live.js";
+import {
+  managerChatReadingAnswerSchema,
+  managerChatReadingQuerySchema,
+} from "../manager-chat-reading-wire.js";
 import { messagePreviewAnswerSchema } from "../message-preview-wire.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, refuses } from "./base.js";
@@ -151,6 +155,11 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byId), agentChatSendRequestSchema))
     .output(EffectSchema.flip(agentChatSendAnswerSchema)),
+  chatRead: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.INVALID_REQUEST))
+    .meta(openapi({ method: HTTP_METHOD.GET, path: "/api/agents/{id}/chat-messages" }))
+    .input(EffectSchema.Struct({ ...byId, ...managerChatReadingQuerySchema.fields }))
+    .output(EffectSchema.flip(managerChatReadingAnswerSchema)),
   chatReact: reactionProcedure
     .meta(
       openapi({
