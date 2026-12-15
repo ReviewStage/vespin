@@ -1,6 +1,7 @@
 import {
   AlertIcon,
   BlockedMark,
+  DeveloperMark,
   DraftMark,
   NotDeliveredMark,
   ROW_MARK,
@@ -34,6 +35,11 @@ function RowMarks(): React.JSX.Element {
       <CatalogSection id="row-mark-blocked" title="Blocked">
         <div className="catalog-frame">
           <BlockedMark />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="row-mark-developer" title="Developer">
+        <div className="catalog-frame">
+          <DeveloperMark />
         </div>
       </CatalogSection>
       <CatalogSection id="row-mark-unread" title="Unread, and read">

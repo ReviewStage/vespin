@@ -1,6 +1,7 @@
 import type { InboxItem } from "@repo/features/inbox-wire";
 import {
   CodeCard,
+  DeveloperMark,
   DIALOG_SIZE,
   Dialog,
   DialogActions,
@@ -105,6 +106,7 @@ export function useRawText(offer: RawOffer | undefined): RawText {
     item: {
       label: RAW_TEXT_WORDS.VIEW,
       icon: <CodeXmlIcon aria-hidden="true" />,
+      tag: <DeveloperMark />,
       onSelect: () => setOpen(true),
     },
     dialog: open ? <RawTextDialog offer={offer} onDismiss={() => setOpen(false)} /> : null,
