@@ -3,7 +3,7 @@ title: "Automations"
 description: "Start agents on a schedule, on GitHub, Sentry, and Slack events, or from a webhook"
 ---
 
-An automation starts an agent with a prompt you write whenever its trigger fires. Each run gets its own task, assigned to you, and runs in the cloud as you: with your model and plan, and your integrations. Its agent reaches GitHub through the workspace's GitHub App.
+An automation starts an agent with a prompt you write whenever its trigger fires. With **New agent**, each run gets its own task, assigned to you, and runs in the cloud as you: with your model and plan, and your integrations. Its agent reaches GitHub through the workspace's GitHub App.
 
 Open **Automations** (<kbd>⇧⌘U</kbd>) and click **New automation**. To describe what you want in words instead, click **Create with an agent**, and an agent sets it up for you. An automation an agent sets up can start its runs on one of your [machines](/machines) instead of the cloud.
 
@@ -43,9 +43,9 @@ A new message posted in a channel the workspace's Slack bot is in, by a person o
 
 The agent gets your prompt, then a note saying which automation started it and why, then the event itself: the GitHub event, the webhook body, the Sentry issue, or the Slack message. No one watches the run as it goes, so write the prompt to say what done looks like.
 
-Under **Runs land in**, choose **New agent each run**, or **Same agent** to send every run to one agent, on one task, as a new message.
+Under **Runner**, choose **New agent** for a fresh agent each run, or **Manager** to send every run to one Manager as a new message. A schedule starts on **Manager**, and an event trigger on **New agent**.
 
-With **New agent each run**, **Mark finished runs Done** archives a run's agents and moves its task to Done once each agent finished well, with nothing open in your Inbox and no pull request open. It's on for a new automation. A run whose agent failed or was stopped stays where it is.
+With **New agent**, **Auto-archive quiet runs** archives a run's agents and moves its task to Done once each agent finished well, with nothing open in your Inbox and no pull request open. It's on for a new automation. A run whose agent failed or was stopped stays where it is.
 
 **Run now** starts a run at any time, even when the automation is off.
 

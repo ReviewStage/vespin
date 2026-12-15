@@ -299,6 +299,7 @@ One agent: what list_agents says of it, and the messages waiting in its queue. I
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
+| `includeInstructions` | boolean | When true, include a Manager's resolved standing instructions as agent.instructions (omitted by default and for coding agents). |
 
 ### read_agent_transcript
 
@@ -337,7 +338,7 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 | `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1–255 characters) |
 | `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Every start names it but one with from, which runs on the model of the agent it starts from unless it names another. (1–200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1–200 characters) |
-| `permissionMode` | string, required | How the agent's tool calls are answered: full_access runs every one unasked, ask asks a member before a file edit or a shell command, and auto leaves each to the harness's own review, which asks where it cannot decide. Every start names it, one with from included. (full_access, ask, or auto) |
+| `permissionMode` | string, required | How the agent's tool calls are answered: full_access runs every one unasked, ask asks a member before a file edit or a shell command, and auto leaves each to the harness's own review, which asks where it cannot decide. A Cursor model takes auto or full_access, and another mode on it is refused. Every start names it, one with from included. (full_access, ask, or auto) |
 | `runsOn` | object | Where the agent runs: &#123;"machine":"vercel"&#125; for the cloud, &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or its owner's, as "Dean's MacBook Pro", or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; it must be online, and a name matching none of those devices, or several, is refused with them listed. An agent started on a teammate's Mac is theirs. list_machines lists each place with the runsOn to pass. Every start names it but one with from, which runs where the agent it starts from runs unless it names another place, which moves it there. |
 | `from` | object | Another agent of your workspace to take over from, on its own task: the new agent is handed its brief, its transcript (with Vespin's summary of the steps that do not fit), and a copy of its work, runs on its model unless you name one, and hears the note after them; it takes no prompt and no branch. mode continue continues the agent, which is stopped; mode fork forks it at messageId, and it goes on. |
 
@@ -698,13 +699,14 @@ Generates chapters on your own key of the provider you name, Anthropic or OpenAI
 
 ### read_comments
 
-The comment threads on a task's description, or on one of its pages where you name the page.
+The comment threads on a task's description, or on one of its pages or media attachments where you name it.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string, required | The task whose description's comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
 | `page` | string | One of the task's pages, by the id a mention of it or a link to it names, to read its threads instead of the description's. (1–36 characters) |
+| `media` | string | One of the task's media attachments or pictures, by its id, to read its threads instead of the description's. (1–200 characters) |
 | `status` | `open` \| `resolved`, required | Which threads to read: open or resolved. |
 
 ### comment_on_description
@@ -940,14 +942,14 @@ The workspace's automations, or one in full with its runs.
 
 ### create_automation
 
-Creates an automation on a schedule, a GitHub event, or a Sentry event. Webhook triggers are made in the app.
+Creates an automation on a schedule, or a GitHub, Sentry, or Slack event. Webhook triggers are made in the app.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
 | `name` | string, required | (1–80 characters) |
 | `prompt` | string, required | Each run's first message; make it stand alone, since no one watches a run. (1–12000 characters) |
-| `trigger` | object, required | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Webhooks are made only on the automations page. |
+| `trigger` | object, required | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page. |
 | `repositories` | array of string, required | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
 | `model` | string, required | Catalog id from list_models, given with effort. (1–200 characters) |
 | `effort` | string, required | (1–200 characters) |
@@ -967,7 +969,7 @@ Changes an automation. A new trigger replaces the old one whole.
 | `enabled` | boolean | false pauses it, true resumes it; missed firings are not run late. |
 | `name` | string | (1–80 characters) |
 | `prompt` | string | Each run's first message; make it stand alone, since no one watches a run. (1–12000 characters) |
-| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Webhooks are made only on the automations page. |
+| `trigger` | object | cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is "Send a notification via Vespin"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page. |
 | `repositories` | array of string | owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take. (up to 10 items) |
 | `model` | string | Catalog id from list_models, given with effort. (1–200 characters) |
 | `effort` | string | (1–200 characters) |
