@@ -7,7 +7,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
@@ -61,7 +60,7 @@ import {
   postPullRequestEvidence,
 } from "./pull-request-evidence.js";
 import type { SummaryModelOf } from "./replay-summary.js";
-import { runShowMedia, type ShowMediaChat } from "./show-media.js";
+import { runShowMedia } from "./show-media.js";
 
 export interface AgentDoorSeams {
   readonly writer: () => Effect.Effect<StoreWriter>;
@@ -317,20 +316,6 @@ export function runAgentShowMedia(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-  shower?: { readonly agent: Option.Option<Agent>; readonly callKey: ShowMediaChat["clientKey"] },
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  if (shower === undefined) return runShowMedia({ target: admitted.target, sandbox }, input);
-
-  const manager = Option.filter(
-    shower.agent,
-    (agent) =>
-      agent.kind === AGENT_KIND.MANAGER && agent.conversationId === admitted.target.conversationId,
-  );
-
-  const chat = Option.match(manager, {
-    onNone: () => undefined,
-    onSome: (agent) => ({ manager: agent, clientKey: shower.callKey }),
-  });
-
-  return runShowMedia({ target: admitted.target, sandbox, chat }, input);
+  return runShowMedia({ target: admitted.target, sandbox }, input);
 }

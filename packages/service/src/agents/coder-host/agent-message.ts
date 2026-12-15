@@ -197,8 +197,7 @@ export const MESSAGE_AGENT_TOOL = {
     "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
     `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
-    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered; ` +
-    `pass a member's picture this way rather than calling ${AGENT_TOOL.SHOW_MEDIA}, which posts it into their chat. ` +
+    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered. ` +
     "The call answers once its session took it, without waiting for a reply. " +
     `Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": ` +
     `react 👍 to the message with ${AGENT_TOOL.REACT_TO_AGENT} instead, which wakes no one.`,
