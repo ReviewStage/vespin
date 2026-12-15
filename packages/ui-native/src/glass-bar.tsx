@@ -71,12 +71,14 @@ const styles = StyleSheet.create({
   bar: { marginHorizontal: BAR_MARGIN },
 });
 
-export function useKeyboardHeight(): number {
+export function useKeyboardHeight(enabled = true): number {
   const [height, setHeight] = useState(() =>
-    Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0,
+    enabled && Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0,
   );
 
   useEffect(() => {
+    if (!enabled) return;
+
     const rising = Keyboard.addListener("keyboardWillShow", (event) =>
       setHeight(event.endCoordinates.height),
     );
@@ -95,9 +97,9 @@ export function useKeyboardHeight(): number {
       stood.remove();
       gone.remove();
     };
-  }, []);
+  }, [enabled]);
 
-  return height;
+  return enabled ? height : 0;
 }
 
 export const BAR_GLASS: readonly ModifierConfig[] = [
@@ -322,7 +324,11 @@ export function GlassDock({ children, bar }: DockProps) {
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);
-    setMeasuredRoom({ kind, room: measured });
+    setMeasuredRoom((was) =>
+      was !== undefined && was.kind === kind && was.room === measured
+        ? was
+        : { kind, room: measured },
+    );
   };
 
   return (

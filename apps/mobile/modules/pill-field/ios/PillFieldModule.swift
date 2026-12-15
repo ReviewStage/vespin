@@ -818,6 +818,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     return controller
   }()
 
+  private var reportedFocused = false
+
   var look = Look() {
     didSet {
       guard look != oldValue else { return }
@@ -1006,14 +1008,29 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     tell(textChanged: false)
   }
 
+  func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
+    guard editable else { return false }
+    if textView.window != nil, !reportedFocused {
+      reportedFocused = true
+      onFocusChange(["focused": true])
+    }
+    return true
+  }
+
   func textViewDidBeginEditing(_ textView: UITextView) {
-    onFocusChange(["focused": true])
+    if !reportedFocused {
+      reportedFocused = true
+      onFocusChange(["focused": true])
+    }
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
     clearBareHighlight()
     bareOfferBar.hide()
-    onFocusChange(["focused": false])
+    if reportedFocused {
+      reportedFocused = false
+      onFocusChange(["focused": false])
+    }
     if offerBares != nil { offerList.hide() }
     offerList.cancelOpening()
   }

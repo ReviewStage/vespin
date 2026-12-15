@@ -47,7 +47,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
-import { pillStandsApart } from "./composer-model.js";
+import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
@@ -79,7 +79,6 @@ import {
   MARK_SIZE,
   PRESS_SIZE,
   ROUND_EDGE,
-  ROW_INSET,
   SPACE,
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -176,21 +175,23 @@ function RoundSpinner({ label }: { readonly label: string }) {
   );
 }
 
-const FIELD_INSET = SPACE.S2 - BAR_EDGE;
-
-const PILL_FIELD_INSET = ROW_INSET.VERTICAL;
-
 const FIELD_LEAST_PRESSES = 3;
 
 const FIELD_LEAST_WIDTH = PRESS_SIZE * FIELD_LEAST_PRESSES;
 
 const ON_PRESS_LINE = frame({ minHeight: PRESS_SIZE });
 
-const FIELD_LEADING = SPACE.S3;
-
 const FIELD_ROW_GAP = BAR_FOOT_GAP;
 
 const FIELD_TRAILING = SPACE.S1;
+
+const COMPOSER_MOTION = Animation.snappy({ duration: 0.28 });
+
+function useComposerMotion(apart: boolean): ModifierConfig[] {
+  const reduceMotion = useReduceMotion();
+
+  return reduceMotion ? [] : [animation(COMPOSER_MOTION, apart)];
+}
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
@@ -920,14 +921,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const inline = pill && !apart;
 
-  const room = page
-    ? padding({ all: 0 })
-    : padding({
-        top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-        bottom: inline ? PILL_FIELD_INSET : 0,
-        trailing: FIELD_TRAILING,
-        leading: leads ? 0 : FIELD_LEADING,
-      });
+  const room = padding(composerFieldInsets({ page, pill, apart, leads }));
 
   const span = frame(
     inline || page
@@ -1200,13 +1194,13 @@ function PillEnd({
 
 function useOneLine(props: ComposerProps): boolean {
   const { height } = useWindowDimensions();
-  const keyboard = useKeyboardHeight() > 0;
 
-  return (
-    props.look === COMPOSER_LOOK.BOX &&
-    keyboard &&
-    heightClass(height) === WINDOW_SIZE_CLASS.COMPACT
-  );
+  const compactBox =
+    props.look === COMPOSER_LOOK.BOX && heightClass(height) === WINDOW_SIZE_CLASS.COMPACT;
+
+  const keyboard = useKeyboardHeight(compactBox) > 0;
+
+  return compactBox && keyboard;
 }
 
 function FieldLine({
@@ -1223,6 +1217,7 @@ function FieldLine({
   const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
+  const motion = useComposerMotion(parts.apart);
 
   const add = pill ? (
     <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
@@ -1231,7 +1226,7 @@ function FieldLine({
   const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
 
   return (
-    <VStack alignment="trailing" spacing={TOOL_SPACING}>
+    <VStack alignment="trailing" spacing={BAR_ROW_SPACING} modifiers={motion}>
       <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
         {parts.apart ? null : add}
         {parts.field}
@@ -1258,6 +1253,7 @@ export function Composer(props: ComposerProps) {
   const oneLine = useOneLine(props);
   const standing = oneLine ? { ...props, look: COMPOSER_LOOK.PILL } : props;
   const parts = useComposerParts(standing, oneLine);
+  const motion = useComposerMotion(parts.apart);
   const above = useDockAbove(props.above);
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
@@ -1279,7 +1275,7 @@ export function Composer(props: ComposerProps) {
       foot={box && !dictating ? row : undefined}
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
-      motion={swap}
+      motion={[...swap, ...motion]}
     >
       {dictating ? (
         <DictationStrip
@@ -1315,6 +1311,7 @@ function GlassComposer({
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
+  const motion = useComposerMotion(parts.apart);
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
 
@@ -1330,6 +1327,7 @@ function GlassComposer({
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
+    ...motion,
     ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
     ...swap,
