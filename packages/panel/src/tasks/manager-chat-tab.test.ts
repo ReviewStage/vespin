@@ -851,7 +851,7 @@ test("a connection's call a member answered stands while its turn works, a follo
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 });
 
-test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask, or sends the picks held on a pick-several ask with no words", async () => {
+test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask, or sends the picks held on a pick-several ask with no words, keeping the note saved on it", async () => {
   installScrollIntoView();
   installEditorLayout();
 
@@ -906,6 +906,8 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   roots.push(rendered);
   const sent: AgentInboxMessageParams[] = [];
 
+  const inboxHeld = createRef<ReturnType<typeof useTaskInbox>>();
+
   const control = agentsControl({
     agents: [manager],
     me: "user-dana",
@@ -933,6 +935,8 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
       readerId: "user-dana",
       agents: control,
     });
+
+    inboxHeld.current = inbox;
 
     const asks: ManagerAsks = {
       byMessage,
@@ -1038,6 +1042,9 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   );
 
   await act(async () => box?.click());
+  await act(async () =>
+    inboxHeld.current?.onHeld(picking, () => ({ text: "Ship iOS first", attachments: [] })),
+  );
   await settleWindow();
   expect(arrow()?.disabled).toBe(false);
 
@@ -1045,7 +1052,7 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   await settleWindow();
 
   expect(sent).toHaveLength(2);
-  expect(sent[1]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "" });
+  expect(sent[1]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "Ship iOS first" });
   expect(sent[1]?.answers?.choices).toEqual(["iOS"]);
 });
 

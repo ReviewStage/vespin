@@ -152,11 +152,11 @@ function answeredBy<Composer extends AgentComposerControl>(
       const files = composer.held.attachments;
       const attachments = files.flatMap((file) => (isUploadedAttachment(file) ? [] : [file]));
 
-      const draft: InboxDraft = {
-        ...asks.inbox.draftOf(item),
-        note: composer.held.words.get().trim(),
-        attachments,
-      };
+      const held = asks.inbox.draftOf(item);
+      const note = composer.held.words.get().trim();
+      const boxEmpty = note === "" && files.length === 0;
+
+      const draft: InboxDraft = boxEmpty ? held : { ...held, note, attachments };
 
       const answers = inboxThreadSend(
         inboxAskingThread(item),

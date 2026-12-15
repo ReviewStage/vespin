@@ -1920,7 +1920,7 @@ function ManagerChatTabBody({
                   composer.sent.length > 0
                     ? undefined
                     : managerFirstAsk(chat, name, agent.managerRole),
-                sendable: !chief || chiefBox.sendable,
+                sendable: !chief || chiefBox.sendable || picking.sendsEmpty,
                 takesFocus: !(chief && phone),
                 ...picking,
               })}
