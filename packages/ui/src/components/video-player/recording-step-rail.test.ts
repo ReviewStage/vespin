@@ -69,6 +69,14 @@ test("chapterSegments computes ordered second ranges and playhead labels", () =>
     { label: "Second", start: 18, end: 60, valueText: "0:18" },
   ]);
   expect(chapterSegments([], 60_000)).toEqual([]);
+
+  expect(
+    chapterSegments(
+      [{ kind: RECORDING_MARK_KIND.CHAPTER, title: "First", timeMs: 1_200 }],
+      60_000,
+      [500],
+    ),
+  ).toEqual([{ label: "First", start: 0, end: 60, valueText: "0:00", note: "1 comment" }]);
 });
 
 test("chapterSegments names the comments whose time falls inside each chapter", () => {

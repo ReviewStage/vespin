@@ -59,11 +59,12 @@ export function chapterCommentCounts(
   const counts = new Map<RecordingChapterMark, number>();
 
   for (const [index, chapter] of ordered.entries()) {
+    const startMs = index === 0 ? Number.NEGATIVE_INFINITY : chapter.timeMs;
     const endMs = ordered[index + 1]?.timeMs ?? Number.POSITIVE_INFINITY;
 
     counts.set(
       chapter,
-      commentTimesMs.filter((timeMs) => timeMs >= chapter.timeMs && timeMs < endMs).length,
+      commentTimesMs.filter((timeMs) => timeMs >= startMs && timeMs < endMs).length,
     );
   }
 
@@ -81,7 +82,7 @@ export function chapterSegments(
   const comments = chapterCommentCounts(ordered, commentTimesMs);
 
   return ordered.map((chapter, index) => {
-    const startMs = Math.min(durationMs, Math.max(0, chapter.timeMs));
+    const startMs = index === 0 ? 0 : Math.min(durationMs, Math.max(0, chapter.timeMs));
     const next = ordered[index + 1];
 
     const endMs =
