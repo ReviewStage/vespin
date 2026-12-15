@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentMessageOfRoute,
   CHAT_ASK_FOCUS,
   chatAskPlaceOf,
   chatAskRoute,
+  chatMessageThreadRoute,
   heldRouteOnTab,
   inboxItemOfRoute,
   inboxThreadHref,
+  replyThreadRootOf,
 } from "./ios-chat-ask-route.js";
+import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
+import type { ManagerThreadView } from "./manager-threads-live.js";
 
 const chat = { agentId: "manager-1", message: "ask-1", root: "root-1", placed: true };
 
@@ -106,5 +112,184 @@ describe("heldRouteOnTab", () => {
     expect(heldRouteOnTab("/inbox/item-1", "/agents/manager-1/thread/root-1")).toBe(
       "/(agents)/agents/manager-1/thread/root-1",
     );
+  });
+
+  it("keeps a resolved message thread on the tab the agent message route was placed on", () => {
+    expect(
+      heldRouteOnTab(
+        "/(inbox)/agents/manager-1?message=reply-1",
+        "/agents/manager-1/thread/root-1?message=reply-1",
+      ),
+    ).toBe("/(inbox)/agents/manager-1/thread/root-1?message=reply-1");
+  });
+});
+
+function chatMessage(
+  id: string,
+  seq: number,
+  fields: Partial<ManagerChatLiveMessage> = {},
+): ManagerChatLiveMessage {
+  return {
+    id,
+    seq,
+    clientKey: `key-${id}`,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    text: "",
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: 1_000 + seq,
+    editedAt: null,
+    ...fields,
+  };
+}
+
+function threadView(
+  agentId: string,
+  root: ManagerChatLiveMessage,
+  replies: readonly ManagerChatLiveMessage[],
+): ManagerThreadView {
+  return {
+    agentId,
+    rootId: root.id,
+    rootSeq: root.seq,
+    latestSeq: replies.at(-1)?.seq ?? root.seq,
+    replyCount: replies.length,
+    managerTitle: null,
+    managerFace: null,
+    lastActivityAt: replies.at(-1)?.createdAt ?? root.createdAt,
+    unread: false,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root: { ...root, agentId },
+    replies: replies.map((reply) => ({ ...reply, agentId })),
+    askedEarlier: [],
+  };
+}
+
+function laterMessageRow(
+  agentId: string,
+  chatId: string,
+  threadRoot: string | null,
+): Pick<LaterRow, "subject"> {
+  return {
+    subject: {
+      kind: LATER_SUBJECT.MESSAGE,
+      messageId: chatId,
+      agentId,
+      chatId,
+      threadRoot,
+      itemId: null,
+      taskId: null,
+      title: null,
+      authorUserId: null,
+      authorName: null,
+      preview: "",
+      sentAt: 1_000,
+    },
+  };
+}
+
+describe("agentMessageOfRoute", () => {
+  it("reads the agent and message from an agent message route", () => {
+    expect(agentMessageOfRoute("/agents/manager-1?message=reply-1")).toEqual({
+      agentId: "manager-1",
+      messageId: "reply-1",
+    });
+    expect(agentMessageOfRoute("/agents/manager%2F1?foo=1&message=reply%2F1#top")).toEqual({
+      agentId: "manager/1",
+      messageId: "reply/1",
+    });
+  });
+
+  it("ignores agent routes without a message, thread routes, and other tabs", () => {
+    expect(agentMessageOfRoute("/agents/manager-1")).toBeUndefined();
+    expect(agentMessageOfRoute("/agents/manager-1?message=")).toBeUndefined();
+    expect(agentMessageOfRoute("/agents/manager-1/thread/root-1?message=reply-1")).toBeUndefined();
+    expect(agentMessageOfRoute("/inbox/item-1?message=reply-1")).toBeUndefined();
+    expect(agentMessageOfRoute("/agents/?message=reply-1")).toBeUndefined();
+  });
+});
+
+describe("replyThreadRootOf", () => {
+  const root = chatMessage("root-1", 1, {
+    thread: { count: 2, lastAt: 2_000, repliers: [], asked: ["ask-reply-1"] },
+  });
+
+  const reply = chatMessage("reply-1", 2, { threadRoot: "root-1" });
+
+  it("finds a reply's thread root from held chat messages and asked-in-thread summaries", () => {
+    expect(replyThreadRootOf({ chat: [root, reply] }, "manager-1", "reply-1")).toBe("root-1");
+    expect(replyThreadRootOf({ chat: [root] }, "manager-1", "ask-reply-1")).toBe("root-1");
+  });
+
+  it("returns undefined for a top-level chat message even when it starts a thread", () => {
+    expect(
+      replyThreadRootOf(
+        {
+          chat: [root, reply],
+          threads: [threadView("manager-1", root, [reply])],
+          soughtRoot: "root-1",
+        },
+        "manager-1",
+        "root-1",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("finds a reply's thread root from held manager threads, loaded thread reads, sought root, or Later rows", () => {
+    expect(
+      replyThreadRootOf(
+        { threads: [threadView("manager-1", root, [reply])] },
+        "manager-1",
+        "reply-1",
+      ),
+    ).toBe("root-1");
+
+    expect(
+      replyThreadRootOf({ threadReads: [{ root, messages: [reply] }] }, "manager-1", "reply-1"),
+    ).toBe("root-1");
+
+    expect(replyThreadRootOf({ soughtRoot: "root-1" }, "manager-1", "reply-1")).toBe("root-1");
+    expect(replyThreadRootOf({ soughtRoot: "root-1" }, "manager-1", "root-1")).toBeUndefined();
+
+    expect(
+      replyThreadRootOf(
+        { later: [laterMessageRow("manager-1", "reply-1", "root-1")] },
+        "manager-1",
+        "reply-1",
+      ),
+    ).toBe("root-1");
+
+    expect(
+      replyThreadRootOf(
+        { later: [laterMessageRow("manager-1", "root-1", null)] },
+        "manager-1",
+        "root-1",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns undefined when the message is not held in any local cache", () => {
+    expect(replyThreadRootOf({}, "manager-1", "uncached-reply")).toBeUndefined();
+  });
+});
+
+describe("chatMessageThreadRoute", () => {
+  it("routes a thread reply straight to its Manager thread with the message focused", () => {
+    expect(chatMessageThreadRoute("manager-1", "reply-1", "root-1")).toBe(
+      "/agents/manager-1/thread/root-1?message=reply-1",
+    );
+  });
+
+  it("leaves a top-level or uncached message on its agent message route", () => {
+    expect(chatMessageThreadRoute("manager-1", "root-1", "root-1")).toBeUndefined();
+    expect(chatMessageThreadRoute("manager-1", "uncached-1", undefined)).toBeUndefined();
   });
 });

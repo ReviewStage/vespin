@@ -1,6 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { iosAppRouteOf, iosChatThreadRoute } from "@repo/features/ios-app-links";
 import type { LaterLiveRow } from "@repo/features/later-live";
 import { isDue, type LaterThread, laterItemMessage } from "@repo/features/later-model";
 import { LATER_SUBJECT, type LaterSubject, type LaterSubjectKind } from "@repo/features/later-wire";
@@ -48,11 +48,13 @@ type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kin
 const LATER_OPENS = {
   [LATER_SUBJECT.MESSAGE]: (subject) => {
     if (subject.agentId !== null && subject.chatId !== null)
-      return iosAppRouteOf({
-        kind: LINK_DESTINATION.MESSAGE,
-        agentId: subject.agentId,
-        messageId: subject.chatId,
-      });
+      return subject.threadRoot !== null && subject.threadRoot !== subject.chatId
+        ? iosChatThreadRoute(subject.agentId, subject.threadRoot, subject.chatId)
+        : iosAppRouteOf({
+            kind: LINK_DESTINATION.MESSAGE,
+            agentId: subject.agentId,
+            messageId: subject.chatId,
+          });
 
     if (subject.itemId === null) return undefined;
 
