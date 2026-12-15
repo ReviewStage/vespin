@@ -1286,8 +1286,9 @@ const FOLLOW_WORDS =
   `agent: wait on it with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, which answers once its turn ends ` +
   "or it asks something, passing the waitCursor this answered where it answered one, so the " +
   "wait never answers a turn that ended before this call; without one, it answers where the " +
-  "agent stands now, so an `ended` at once may be the turn before: wait again with the cursor " +
-  "it answered; and read what it said with " +
+  "agent stands now, so an `ended` at once may be the turn before: read its transcript, and wait " +
+  "again with the cursor it answered only while the turn you asked for has not come; and read " +
+  "what it said with " +
   `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
