@@ -131,6 +131,8 @@ const RIGHT_FACE_GLYPH = GLYPH.CHECK;
 
 const DeckFront = createContext<string | undefined>(undefined);
 
+const DeckFlying = createContext(false);
+
 const LEFT_FACE = {
   title: CATCH_UP_WORDS.SKIP,
   detail: CATCH_UP_WORDS.SKIP_DETAIL,
@@ -152,6 +154,12 @@ function DeckComposer({
   const front = useContext(DeckFront) === id;
 
   return <ThreadComposer {...composer} testIds={front ? COMPOSER_TEST_IDS : undefined} />;
+}
+
+function DeckSwipeCard({ swipeEnabled, ...card }: ComponentProps<typeof SwipeCard>) {
+  const flying = useContext(DeckFlying);
+
+  return <SwipeCard {...card} swipeEnabled={swipeEnabled !== false && !flying} />;
 }
 
 function DeckThreadCard({
@@ -448,7 +456,7 @@ function DeckThreadCard({
 
   return thread.withPictures(
     <>
-      <SwipeCard
+      <DeckSwipeCard
         ref={card}
         label={thread.title}
         right={{
@@ -520,7 +528,7 @@ function DeckThreadCard({
             {...thread.drawing}
           />
         </CatchUpFace>
-      </SwipeCard>
+      </DeckSwipeCard>
       {thread.later.sheet}
       {thread.reacting.sheet}
     </>,
@@ -891,11 +899,13 @@ export function CatchUpScreen() {
         testID="catch-up-deck"
       >
         <DeckFront value={deck.front}>
-          {slots.map((id) => (
-            <CatchUpSlot key={id} front={id === deck.front}>
-              <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
-            </CatchUpSlot>
-          ))}
+          <DeckFlying value={flying !== undefined}>
+            {slots.map((id) => (
+              <CatchUpSlot key={id} front={id === deck.front}>
+                <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+              </CatchUpSlot>
+            ))}
+          </DeckFlying>
         </DeckFront>
       </FocusedCatchUpDeck>
     </>
