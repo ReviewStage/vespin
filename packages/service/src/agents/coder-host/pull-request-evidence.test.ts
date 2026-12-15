@@ -406,7 +406,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
   );
 
   it.effect(
-    "renders a side-by-side comparison GIF with Before vs After table when before_id is given",
+    "puts the comparison MP4 and its GIF preview on pr-assets, the preview linking to the MP4, when before_id is given",
     () =>
       Effect.gen(function* () {
         const opened = yield* openAgent(47);
@@ -448,6 +448,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
           marks: afterMarks,
         });
 
+        const fakeVideo = mp4Bytes(48, 12);
         const fakeGif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00]);
         let passedBeforeMarks: readonly RecordingMark[] = [];
         let passedAfterMarks: readonly RecordingMark[] = [];
@@ -456,11 +457,11 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
           Promise.resolve({
             checkout: "/workspace/repository",
             readFile: () => Promise.resolve(null),
-            renderComparisonGif: (options) => {
+            renderComparison: (options) => {
               passedBeforeMarks = options.beforeMarks;
               passedAfterMarks = options.afterMarks;
 
-              return Promise.resolve(fakeGif);
+              return Promise.resolve({ video: fakeVideo, preview: fakeGif });
             },
           });
 
@@ -489,10 +490,21 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         assert.deepEqual(passedAfterMarks, afterMarks);
 
         const treeCall = github.sent.find((each) => each.path.endsWith("/git/trees"));
-        const uploadedPath = treeCall?.body.tree?.[0]?.path ?? "";
 
-        assert.match(uploadedPath, /^pr-12\/1-invite-acceptance-fix-[0-9a-f]{12}\.gif$/u);
+        const [videoPath = "", previewPath = ""] = (treeCall?.body.tree ?? []).map(
+          (each) => each.path,
+        );
+
+        assert.match(videoPath, /^pr-12\/1-invite-acceptance-fix-[0-9a-f]{12}\.mp4$/u);
+        assert.match(previewPath, /^pr-12\/1-invite-acceptance-fix-[0-9a-f]{12}\.gif$/u);
         assert.ok(github.body().includes("**Invite acceptance fix**"));
+        assert.ok(
+          github
+            .body()
+            .includes(
+              `<a href="https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/${videoPath}?raw=true"><img src="https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/${previewPath}?raw=true"`,
+            ),
+        );
         assert.ok(
           github.body().includes("<summary>1 step · before vs after · open in Vespin</summary>"),
         );

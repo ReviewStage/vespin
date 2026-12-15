@@ -51,8 +51,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
       bySession(session, (machine) => machine.renderRecordingGif(session, options)),
     burnedComparisonVideo: (session, options) =>
       bySession(session, (machine) => machine.burnedComparisonVideo(session, options)),
-    renderComparisonGif: (session, options) =>
-      bySession(session, (machine) => machine.renderComparisonGif(session, options)),
+    renderComparison: (session, options) =>
+      bySession(session, (machine) => machine.renderComparison(session, options)),
     selfUpload: (session) => bySession(session, (machine) => machine.selfUpload(session)),
   };
 }

@@ -41,6 +41,7 @@ import { type GitHubBearer, githubRead, readOptional } from "../../github/github
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import type { RenderedComparison } from "../machine/agent-machine.js";
 import { formatComparisonEvidenceBlock, formatRecordingEvidenceBlock } from "../recording-burn.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
@@ -183,6 +184,7 @@ interface PostedFile {
     readonly beforeLabel?: string | undefined;
     readonly afterLabel?: string | undefined;
   };
+  readonly preview?: { readonly bytes: Uint8Array; readonly name: string } | undefined;
 }
 
 const PullRequestSchema = Schema.Struct({
@@ -260,13 +262,13 @@ function evidenceSection(
               })
             : formatComparisonEvidenceBlock({
                 caption: unmarked(each.caption),
-                mediaUrl: address(each.name),
+                videoUrl: address(each.name),
+                previewUrl: each.preview === undefined ? undefined : address(each.preview.name),
                 vespinUrl,
                 beforeMarks: each.comparison.beforeMarks,
                 afterMarks: each.marks ?? [],
                 beforeLabel: each.comparison.beforeLabel,
                 afterLabel: each.comparison.afterLabel,
-                asGif: each.drawn === DRAWN.RECORDING_GIF,
               }),
         ]
       : [],
@@ -331,7 +333,7 @@ const renderedGifOf = (
   );
 };
 
-const renderedComparisonGifOf = (
+const renderedComparisonOf = (
   door: InboxSandboxDoor | undefined,
   options: {
     readonly beforeBytes: Uint8Array;
@@ -343,22 +345,20 @@ const renderedComparisonGifOf = (
     readonly beforeLabel?: string | undefined;
     readonly afterLabel?: string | undefined;
   },
-): Effect.Effect<Uint8Array | undefined> => {
+): Effect.Effect<RenderedComparison | undefined> => {
   if (door === undefined) return Effect.succeed(undefined);
 
   return Effect.tryPromise(async () => {
     const sandbox = await door();
-    const render = sandbox.renderComparisonGif;
+    const render = sandbox.renderComparison;
 
     if (render === undefined) return undefined;
-    const gif = await render(options);
+    const rendered = await render(options);
 
-    return gif !== null && gif.byteLength > 0 ? gif : undefined;
+    return rendered !== null && rendered.video.byteLength > 0 ? rendered : undefined;
   }).pipe(
     Effect.tapError(() =>
-      Effect.logWarning(
-        "A pull request comparison recording's animated GIF was not rendered; using fallback.",
-      ),
+      Effect.logWarning("A pull request comparison recording was not rendered; using fallback."),
     ),
     Effect.catch(() => Effect.succeed(undefined)),
   );
@@ -430,7 +430,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
       const beforeMarks = shownBefore.value.marks ?? [];
 
-      const gif = yield* renderedComparisonGifOf(sandbox, {
+      const rendered = yield* renderedComparisonOf(sandbox, {
         beforeBytes: beforeBytes.value,
         beforeExtension: MEDIA_EXTENSION[beforeType],
         beforeMarks,
@@ -447,14 +447,24 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
         afterLabel: each.after_label,
       };
 
-      if (gif !== undefined) {
+      if (rendered !== undefined) {
+        const { video, preview } = rendered;
+        const named = `${index + 1}-${slugOf(each.caption)}`;
+
         files.push({
-          bytes: gif,
-          name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
-          drawn: DRAWN.RECORDING_GIF,
+          bytes: video,
+          name: `${named}-${sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.mp4`,
+          drawn: DRAWN.RECORDING,
           caption: each.caption,
           marks,
           comparison,
+          preview:
+            preview === undefined
+              ? undefined
+              : {
+                  bytes: preview,
+                  name: `${named}-${sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+                },
         });
         continue;
       }
@@ -583,17 +593,19 @@ const commitFiles = /* @__PURE__ */ Effect.fn("web/evidenceCommitFiles")(functio
 ): Effect.fn.Return<boolean, GitHubFailure> {
   if (Option.isNone(yield* assetsHead(bearer, fullName))) return false;
 
-  const committed = yield* Effect.forEach(files, (file) =>
-    githubRead(
-      bearer.client.request("POST /repos/{owner}/{repo}/git/blobs", {
-        ...repositoryParts(fullName),
-        content: Buffer.from(file.bytes).toString("base64"),
-        encoding: "base64",
-      }),
-      ShaSchema,
-    ).pipe(
-      Effect.map((blob): CommittedFile => ({ path: `pr-${number}/${file.name}`, sha: blob.sha })),
-    ),
+  const committed = yield* Effect.forEach(
+    files.flatMap((file) => (file.preview === undefined ? [file] : [file, file.preview])),
+    (file) =>
+      githubRead(
+        bearer.client.request("POST /repos/{owner}/{repo}/git/blobs", {
+          ...repositoryParts(fullName),
+          content: Buffer.from(file.bytes).toString("base64"),
+          encoding: "base64",
+        }),
+        ShaSchema,
+      ).pipe(
+        Effect.map((blob): CommittedFile => ({ path: `pr-${number}/${file.name}`, sha: blob.sha })),
+      ),
   );
 
   return yield* commitOnHead(bearer, fullName, number, committed);

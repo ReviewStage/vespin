@@ -25,6 +25,8 @@ const ENCODE_SECONDS = 180;
 const GIF_SIGNATURE_89A = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61] as const;
 const GIF_SIGNATURE_87A = [0x47, 0x49, 0x46, 0x38, 0x37, 0x61] as const;
 
+const COMPARISON_MP4_CRFS = [23, 28, 33] as const;
+
 const MP4_PASSES = [
   { crf: 26, scale: "" },
   { crf: 32, scale: "scale=-2:'min(720,trunc(ih/2)*2)'" },
@@ -518,7 +520,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
-const [mode, beforeSrc, afterSrc, outFile, payloadJson, maxBytesArg, workDir] = process.argv.slice(1);
+const [beforeSrc, afterSrc, outFile, previewFile, payloadJson, maxBytesArg, workDir] = process.argv.slice(1);
 const maxBytes = Number(maxBytesArg);
 const payload = JSON.parse(payloadJson || "{}");
 const paired = payload.paired || { chapters: [], steps: [], groups: [] };
@@ -527,7 +529,7 @@ const afterLabel = payload.afterLabel || ${JSON.stringify(RECORDING_COMPARISON_L
 const P = ${JSON.stringify(BURN_PALETTE)};
 const L = ${JSON.stringify(BURN_LAYOUT)};
 const CL = ${JSON.stringify(COMPARISON_BURN_LAYOUT)};
-const MP4_PASSES = ${JSON.stringify(MP4_PASSES)};
+const MP4_CRFS = ${JSON.stringify(COMPARISON_MP4_CRFS)};
 const GIF_PASSES = ${JSON.stringify(GIF_PASSES)};
 const FONT = "Geist, 'Liberation Sans', 'DejaVu Sans', sans-serif";
 
@@ -561,7 +563,7 @@ const probe = (file) => {
   const raw = execFileSync("ffprobe", [
     "-v", "error",
     "-select_streams", "v:0",
-    "-show_entries", "stream=width,height:format=duration",
+    "-show_entries", "stream=width,height,r_frame_rate:format=duration",
     "-of", "json",
     file,
   ], { encoding: "utf8" });
@@ -570,24 +572,26 @@ const probe = (file) => {
   const width = Number(stream.width) || 1280;
   const height = Number(stream.height) || 720;
   const durationSec = Number(parsed.format && parsed.format.duration) || 1;
-  return { width, height, durationMs: Math.max(100, Math.round(durationSec * 1000)) };
+  const [num, den] = String(stream.r_frame_rate || "").split("/").map(Number);
+  const rate = num > 0 && den > 0 ? num / den : 30;
+  return { width, height, fps: Math.min(60, Math.max(1, Math.round(rate))), durationMs: Math.max(100, Math.round(durationSec * 1000)) };
 };
 
 const bInfo = probe(beforeSrc);
 const aInfo = probe(afterSrc);
-const safeW = Math.max(2, bInfo.width, aInfo.width);
-const safeH = Math.max(2, bInfo.height, aInfo.height);
-const scale = Math.min(1, CL.MAX_SIDE_WIDTH / safeW, CL.MAX_SIDE_HEIGHT / safeH);
-const sideWidth = even(safeW * scale);
-const sideHeight = even(safeH * scale);
+const sideWidth = even(Math.max(2, bInfo.width, aInfo.width));
+const sideHeight = even(Math.max(2, bInfo.height, aInfo.height));
+const stacked = sideWidth > sideHeight;
 const durationMs = Math.max(100, Math.round(Math.max(bInfo.durationMs, aInfo.durationMs)));
 const hasChapters = paired.chapters.length > 0;
 const headerHeight = CL.HEADER_HEIGHT;
-const videoY = headerHeight;
-const afterX = sideWidth;
-const scrubberY = videoY + sideHeight;
+const before = { x: 0, labelY: 0, videoY: headerHeight };
+const after = stacked
+  ? { x: 0, labelY: headerHeight + sideHeight, videoY: headerHeight * 2 + sideHeight }
+  : { x: sideWidth, labelY: 0, videoY: headerHeight };
+const scrubberY = after.videoY + sideHeight;
 const scrubberHeight = hasChapters ? L.SCRUBBER_HEIGHT_WITH_CHAPTERS : L.SCRUBBER_HEIGHT_PLAIN;
-const canvasWidth = even(sideWidth * 2);
+const canvasWidth = stacked ? sideWidth : sideWidth * 2;
 const trackX = L.SCRUBBER_PAD_X;
 const trackY = scrubberY + L.SCRUBBER_TRACK_Y_OFFSET;
 const trackWidth = Math.max(20, canvasWidth - L.SCRUBBER_PAD_X * 2);
@@ -691,7 +695,7 @@ const renderSvg = (st) => {
       '<text x="' + beforeX + '" y="' + ty + '" font-family="' + FONT + '" font-size="11.5" fill="' + (act ? P.INK : P.INK_SUBTLE) + '">' + esc(trunc(r.beforeNote, noteMaxChars)) + "</text>" +
       '<text x="' + afterXCol + '" y="' + ty + '" font-family="' + FONT + '" font-size="11.5" fill="' + (act ? P.INK : P.INK_SUBTLE) + '">' + esc(trunc(r.afterNote, noteMaxChars)) + "</text>";
   }).join("");
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + canvasWidth + '" height="' + canvasHeight + '" viewBox="0 0 ' + canvasWidth + " " + canvasHeight + '"><defs><mask id="cutout"><rect x="0" y="0" width="' + canvasWidth + '" height="' + canvasHeight + '" fill="#ffffff"/><rect x="0" y="' + videoY + '" width="' + sideWidth + '" height="' + sideHeight + '" fill="#000000"/><rect x="' + afterX + '" y="' + videoY + '" width="' + sideWidth + '" height="' + sideHeight + '" fill="#000000"/>' + segCutouts + '</mask></defs><rect x="0" y="0" width="' + canvasWidth + '" height="' + canvasHeight + '" fill="' + P.SURFACE + '" mask="url(#cutout)"/><text x="' + padX + '" y="19" font-family="' + FONT + '" font-size="12" font-weight="600" fill="' + P.INK + '">' + esc(beforeHeading) + '</text><text x="' + (afterX + padX) + '" y="19" font-family="' + FONT + '" font-size="12" font-weight="600" fill="' + P.INK + '">' + esc(afterHeading) + '</text><line x1="0" y1="' + (headerHeight + 0.5) + '" x2="' + canvasWidth + '" y2="' + (headerHeight + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/><line x1="' + (afterX + 0.5) + '" y1="0" x2="' + (afterX + 0.5) + '" y2="' + scrubberY + '" stroke="' + P.BORDER + '" stroke-width="1"/><line x1="0" y1="' + (scrubberY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (scrubberY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' + chLabels + tableHeader + tableRows + "</svg>";
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + canvasWidth + '" height="' + canvasHeight + '" viewBox="0 0 ' + canvasWidth + " " + canvasHeight + '"><defs><mask id="cutout"><rect x="0" y="0" width="' + canvasWidth + '" height="' + canvasHeight + '" fill="#ffffff"/><rect x="' + before.x + '" y="' + before.videoY + '" width="' + sideWidth + '" height="' + sideHeight + '" fill="#000000"/><rect x="' + after.x + '" y="' + after.videoY + '" width="' + sideWidth + '" height="' + sideHeight + '" fill="#000000"/>' + segCutouts + '</mask></defs><rect x="0" y="0" width="' + canvasWidth + '" height="' + canvasHeight + '" fill="' + P.SURFACE + '" mask="url(#cutout)"/><text x="' + (before.x + padX) + '" y="' + (before.labelY + 19) + '" font-family="' + FONT + '" font-size="12" font-weight="600" fill="' + P.INK + '">' + esc(beforeHeading) + '</text><text x="' + (after.x + padX) + '" y="' + (after.labelY + 19) + '" font-family="' + FONT + '" font-size="12" font-weight="600" fill="' + P.INK + '">' + esc(afterHeading) + '</text><line x1="0" y1="' + (headerHeight + 0.5) + '" x2="' + canvasWidth + '" y2="' + (headerHeight + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' + (stacked ? '<line x1="0" y1="' + (after.labelY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (after.labelY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/><line x1="0" y1="' + (after.videoY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (after.videoY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' : '<line x1="' + (after.x + 0.5) + '" y1="0" x2="' + (after.x + 0.5) + '" y2="' + scrubberY + '" stroke="' + P.BORDER + '" stroke-width="1"/>') + '<line x1="0" y1="' + (scrubberY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (scrubberY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' + chLabels + tableHeader + tableRows + "</svg>";
 };
 
 const runFfmpeg = (args) => {
@@ -717,68 +721,61 @@ fs.writeFileSync(concatFile, concatLines.join("\\n") + "\\n");
 const durSec = (durationMs / 1000).toFixed(3);
 const bPad = Math.max(0, (durationMs - bInfo.durationMs) / 1000).toFixed(3);
 const aPad = Math.max(0, (durationMs - aInfo.durationMs) / 1000).toFixed(3);
-const fps = mode === "gif" ? L.GIF_FPS : 10;
+const fps = Math.max(bInfo.fps, aInfo.fps);
 const baseFilter = [
   "color=c=0xffffff:s=" + canvasWidth + "x" + canvasHeight + ":d=" + durSec + ":r=" + fps + "[bg]",
-  "[0:v]scale=" + sideWidth + ":" + sideHeight + ":force_original_aspect_ratio=decrease,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + bPad + "[bvid]",
-  "[1:v]scale=" + sideWidth + ":" + sideHeight + ":force_original_aspect_ratio=decrease,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + aPad + "[avid]",
+  "[0:v]scale=" + sideWidth + ":" + sideHeight + ":force_original_aspect_ratio=decrease:flags=lanczos,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + bPad + "[bvid]",
+  "[1:v]scale=" + sideWidth + ":" + sideHeight + ":force_original_aspect_ratio=decrease:flags=lanczos,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + aPad + "[avid]",
   "color=c=0xe6e6e6:s=" + trackWidth + "x" + trackHeight + ":d=" + durSec + ":r=" + fps + "[tbg]",
   "color=c=0x171717:s=" + trackWidth + "x" + trackHeight + ":d=" + durSec + ":r=" + fps + "[tfill]",
   "[tbg][tfill]overlay=x='round(-" + trackWidth + "+" + trackWidth + "*min(1,t/" + durSec + "))':y=0:shortest=1[track]",
-  "[bg][bvid]overlay=x=0:y=" + videoY + ":shortest=1[w1]",
-  "[w1][avid]overlay=x=" + afterX + ":y=" + videoY + ":shortest=1[w2]",
+  "[bg][bvid]overlay=x=" + before.x + ":y=" + before.videoY + ":shortest=1[w1]",
+  "[w1][avid]overlay=x=" + after.x + ":y=" + after.videoY + ":shortest=1[w2]",
   "[w2][track]overlay=x=" + trackX + ":y=" + trackY + ":shortest=1[wtrack]",
-  "[wtrack][2:v]overlay=x=0:y=0:shortest=1[comp]",
+  "[wtrack][2:v]overlay=x=0:y=0:shortest=1[outv]",
 ].join(";");
 
-if (mode === "mp4") {
-  for (const pass of MP4_PASSES) {
-    const outFilter = pass.scale ? baseFilter + ";[comp]" + pass.scale + "[outv]" : baseFilter + ";[comp]null[outv]";
+const encoded = MP4_CRFS.some((crf) => {
+  runFfmpeg([
+    "-i", beforeSrc,
+    "-i", afterSrc,
+    "-f", "concat", "-safe", "0", "-i", concatFile,
+    "-filter_complex", baseFilter,
+    "-map", "[outv]",
+    "-t", durSec,
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf),
+    "-pix_fmt", "yuv420p",
+    "-movflags", "+faststart", "-f", "mp4", "-y", outFile,
+  ]);
+  return fs.statSync(outFile).size <= maxBytes;
+});
+if (!encoded) process.exit(${BURN_EXIT.TOO_LARGE});
+
+if (previewFile) {
+  const previewed = GIF_PASSES.some((pass) => {
     runFfmpeg([
-      "-i", beforeSrc,
-      "-i", afterSrc,
-      "-f", "concat", "-safe", "0", "-i", concatFile,
-      "-filter_complex", outFilter,
-      "-map", "[outv]",
-      "-t", durSec,
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", String(pass.crf),
-      "-pix_fmt", "yuv420p",
-      "-movflags", "+faststart", "-f", "mp4", "-y", outFile,
+      "-i", outFile,
+      "-vf", "fps=" + pass.fps + ",scale='min(" + pass.width + ",iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=" + pass.colors + ":stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle",
+      "-loop", "0", "-y", previewFile,
     ]);
-    if (fs.statSync(outFile).size <= maxBytes) process.exit(0);
-  }
-  process.exit(${BURN_EXIT.TOO_LARGE});
-} else {
-  for (const pass of GIF_PASSES) {
-    const gifFilter = baseFilter + ";[comp]fps=" + pass.fps + ",scale=" + pass.width + ":-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=" + pass.colors + ":stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle[outv]";
-    runFfmpeg([
-      "-i", beforeSrc,
-      "-i", afterSrc,
-      "-f", "concat", "-safe", "0", "-i", concatFile,
-      "-filter_complex", gifFilter,
-      "-map", "[outv]",
-      "-t", durSec,
-      "-loop", "0", "-y", outFile,
-    ]);
-    if (fs.statSync(outFile).size <= maxBytes) process.exit(0);
-  }
-  process.exit(${BURN_EXIT.TOO_LARGE});
+    return fs.statSync(previewFile).size <= L.GIF_MAX_BYTES;
+  });
+  if (!previewed) fs.rmSync(previewFile, { force: true });
 }
 `;
 
 const COMPARISON_BURN_SHELL_SCRIPT = [
   "set -u -o pipefail",
-  'mode="$1" before="$2" after="$3" payload="$4" max="$5" script="$6" dest="$7"; shift 7',
+  'before="$1" after="$2" payload="$3" max="$4" script="$5" dest="$6" preview="$7"; shift 7',
   'headers=(); for h in "$@"; do headers+=(-H "$h"); done',
   UPLOAD_FUNCTION,
-  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest" && stat -c %s -- "$dest"; elif [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
+  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest" && echo "$(stat -c %s -- "$dest") $(stat -c %s -- "$preview" 2>/dev/null || echo 0)"; elif [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
   `[ -f "$before" ] && [ -r "$before" ] && [ -f "$after" ] && [ -r "$after" ] || exit ${BURN_EXIT.NO_FILE}`,
   `command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || exit ${BURN_EXIT.NO_ENCODER}`,
   "work=$(mktemp -d) || exit 1",
   "trap 'rm -rf \"$work\"' EXIT",
-  'ext="mp4"; [ "$mode" = "gif" ] && ext="gif"',
-  'out="$work/comparison.$ext"',
-  `timeout ${ENCODE_SECONDS} node --no-warnings -e "$script" "$mode" "$before" "$after" "$out" "$payload" "$max" "$work" || exit $?`,
+  'out="$work/comparison.mp4"',
+  `timeout ${ENCODE_SECONDS} node --no-warnings -e "$script" "$before" "$after" "$out" "$preview" "$payload" "$max" "$work" || exit $?`,
   'deliver "$out"',
 ].join("\n");
 
@@ -797,26 +794,33 @@ function serializedComparisonPayload(options: ComparisonBurnOptions): string {
   });
 }
 
+function comparisonArgs(
+  beforePath: string,
+  afterPath: string,
+  options: ComparisonBurnOptions,
+  outPath: string,
+  previewPath: string,
+): readonly string[] {
+  return [
+    "-c",
+    COMPARISON_BURN_SHELL_SCRIPT,
+    BURN_SCRIPT_NAME,
+    beforePath,
+    afterPath,
+    serializedComparisonPayload(options),
+    String(MAX_MEDIA_FILE_BYTES),
+    COMPARISON_BURN_NODE_SOURCE,
+    outPath,
+    previewPath,
+  ];
+}
+
 export function burnComparisonMp4Ask(
   beforePath: string,
   afterPath: string,
   options: ComparisonBurnOptions,
 ): CommandAsk {
-  return {
-    command: "bash",
-    args: [
-      "-c",
-      COMPARISON_BURN_SHELL_SCRIPT,
-      BURN_SCRIPT_NAME,
-      "mp4",
-      beforePath,
-      afterPath,
-      serializedComparisonPayload(options),
-      String(MAX_MEDIA_FILE_BYTES),
-      COMPARISON_BURN_NODE_SOURCE,
-      "",
-    ],
-  };
+  return { command: "bash", args: comparisonArgs(beforePath, afterPath, options, "", "") };
 }
 
 export function burnComparisonMp4UploadAsk(
@@ -829,43 +833,35 @@ export function burnComparisonMp4UploadAsk(
 
   return {
     command: "bash",
-    args: [
-      "-c",
-      COMPARISON_BURN_SHELL_SCRIPT,
-      BURN_SCRIPT_NAME,
-      "mp4",
-      beforePath,
-      afterPath,
-      serializedComparisonPayload(options),
-      String(MAX_MEDIA_FILE_BYTES),
-      COMPARISON_BURN_NODE_SOURCE,
-      "",
-      ...parts.headers,
-    ],
+    args: [...comparisonArgs(beforePath, afterPath, options, "", ""), ...parts.headers],
     env: parts.env,
   };
 }
 
-export function burnComparisonGifAsk(
+export function burnComparisonAsk(
   beforePath: string,
   afterPath: string,
   options: ComparisonBurnOptions,
-  outPath = "",
-  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
+  outPath: string,
+  previewPath: string,
 ): CommandAsk {
   return {
     command: "bash",
-    args: [
-      "-c",
-      COMPARISON_BURN_SHELL_SCRIPT,
-      BURN_SCRIPT_NAME,
-      "gif",
-      beforePath,
-      afterPath,
-      serializedComparisonPayload(options),
-      String(maxBytes),
-      COMPARISON_BURN_NODE_SOURCE,
-      outPath,
-    ],
+    args: comparisonArgs(beforePath, afterPath, options, outPath, previewPath),
   };
+}
+
+export function burnedComparisonSizesOf(
+  run: Pick<CommandRun, "exitCode" | "stdout">,
+): { readonly video: number; readonly preview: number } | undefined {
+  if (run.exitCode !== 0) return undefined;
+  const [video, preview] = run.stdout.trim().split(" ").map(Number);
+
+  if (video === undefined || preview === undefined) return undefined;
+
+  if (!Number.isInteger(video) || video <= 0 || !Number.isInteger(preview) || preview < 0) {
+    return undefined;
+  }
+
+  return { video, preview };
 }

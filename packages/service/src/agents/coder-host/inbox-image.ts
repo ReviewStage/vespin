@@ -29,7 +29,11 @@ import {
   storeSandboxPhoneCopy,
 } from "../../storage/attachment-uploads.js";
 import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
-import { PHONE_COPY, type PhoneCopyKind } from "../machine/agent-machine.js";
+import {
+  PHONE_COPY,
+  type PhoneCopyKind,
+  type RenderedComparison,
+} from "../machine/agent-machine.js";
 import type { FileProbe, SandboxUpload } from "../machine/sandbox-upload.js";
 
 interface InboxSandbox {
@@ -56,7 +60,7 @@ interface InboxSandbox {
     readonly beforeLabel?: string | undefined;
     readonly afterLabel?: string | undefined;
   }) => PromiseLike<Uint8Array | null>;
-  readonly renderComparisonGif?: (options: {
+  readonly renderComparison?: (options: {
     readonly beforeBytes: Uint8Array;
     readonly beforeExtension: string;
     readonly beforeMarks: readonly RecordingMark[];
@@ -65,7 +69,7 @@ interface InboxSandbox {
     readonly afterMarks: readonly RecordingMark[];
     readonly beforeLabel?: string | undefined;
     readonly afterLabel?: string | undefined;
-  }) => PromiseLike<Uint8Array | null>;
+  }) => PromiseLike<RenderedComparison | null>;
   readonly writeFile?: (file: {
     readonly name: string;
     readonly contents: Uint8Array;
