@@ -3,7 +3,8 @@ import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Drive, DriveAPIError } from "@vercel/sandbox";
-import { Effect } from "effect";
+import type { CreateInstanceOptions, Provider } from "computesdk";
+import { Duration, Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import {
@@ -73,9 +74,34 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   snapshotExpiry: SAIL_SNAPSHOT_EXPIRY,
 };
 
+const INSTABOX_ARCHIVE = {
+  SHORTEST: Duration.minutes(1),
+  LONGEST: Duration.hours(24),
+} as const;
+
+const instaboxArchiveMs = (timeout: number) =>
+  Math.min(
+    Math.max(timeout, Duration.toMillis(INSTABOX_ARCHIVE.SHORTEST)),
+    Duration.toMillis(INSTABOX_ARCHIVE.LONGEST),
+  );
+
+function instaboxOpened(): Provider {
+  const provider = instabox({ vault: false });
+  const create = provider.instances.create.bind(provider.instances);
+
+  provider.instances.create = (options?: CreateInstanceOptions) =>
+    create(
+      options?.timeout === undefined
+        ? options
+        : { ...options, timeout: instaboxArchiveMs(options.timeout) },
+    );
+
+  return provider;
+}
+
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
-  open: () => instabox({ vault: false }),
+  open: instaboxOpened,
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.FOUR,
   vcpusOf: instaboxVcpusOf,
