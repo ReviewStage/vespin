@@ -156,7 +156,7 @@ env:
 - assertVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd
 - takeScreenshot: unpick-do-all
-- tapOn: "Select all"
+- tapOn: "Select none"
 - assertNotVisible: ".*the provider's login.*, ticked"
 - assertNotVisible: ".*your registrar\\., ticked"
 - assertVisible:

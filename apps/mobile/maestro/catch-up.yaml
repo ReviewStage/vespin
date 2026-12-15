@@ -254,11 +254,12 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
-    element: "Select all"
+    element: "Select none"
     direction: DOWN
     timeout: 10000
 - assertVisible: ".*your registrar\\., ticked"
-- tapOn: "Select all"
+- tapOn: "Select none"
+- assertVisible: "Select all"
 - assertNotVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd:
     timeout: 5000
