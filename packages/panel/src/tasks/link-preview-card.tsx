@@ -1,5 +1,4 @@
-import { INTEGRATION_NAME } from "@repo/features/integration-wire";
-import { LINK_PREVIEW_SOURCE, linkPreviewRouteOf } from "@repo/features/link-preview-route";
+import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
 import type { LinkPreview, LinkPreviewPicture } from "@repo/features/link-preview-wire";
 import { siteName } from "@repo/features/turn-rows";
 import { ACT_KIND } from "@repo/host/acts";
@@ -56,14 +55,6 @@ function dataUrlOf(picture: LinkPreviewPicture): string {
 
 const FACT_JOIN = " · ";
 
-function connectedWords(href: string): string | undefined {
-  const route = linkPreviewRouteOf(href);
-
-  return route?.source === LINK_PREVIEW_SOURCE.CONNECTION
-    ? `Only you see this, through your ${INTEGRATION_NAME[route.provider]}`
-    : undefined;
-}
-
 function PreviewSub({ preview }: { preview: LinkPreview }): ReactNode {
   const now = useMinute();
   const facts = preview.facts ?? [];
@@ -94,16 +85,9 @@ function ReadPreviewCard({
   glyph: ReactNode;
   name: string;
 }): React.JSX.Element {
-  const connected = preview.connected === true ? connectedWords(href) : undefined;
   const sub = <PreviewSub preview={preview} />;
   const said = preview.facts !== undefined || preview.at !== undefined;
-
-  const place =
-    connected === undefined ? (
-      <AddressRow href={href} />
-    ) : (
-      <HoverCardRow look={HOVER_CARD_ROW_LOOK.DETAIL} glyph={null} label={connected} />
-    );
+  const place = preview.connected === true ? null : <AddressRow href={href} />;
 
   return (
     <HoverCard data-link-preview="" data-link-preview-state="read">
@@ -180,9 +164,7 @@ export function LinkChipCard({
     return <HoverCardSkeleton glyph={glyph} name={name} notes={2} data-link-preview="" />;
   }
 
-  if (data === undefined || !("preview" in data)) return fallback;
-
-  if (route.source === LINK_PREVIEW_SOURCE.CONNECTION && data.preview.connected !== true) {
+  if (data === undefined || !("preview" in data) || data.preview.connected !== true) {
     return fallback;
   }
 

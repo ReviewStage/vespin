@@ -4,7 +4,6 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   CONNECTION_PREVIEW_PROVIDER,
   type ConnectionPreviewProvider,
-  LINK_PREVIEW_SOURCE,
 } from "@repo/features/link-preview-route";
 import { LINK_PREVIEW_REFUSAL } from "@repo/features/link-preview-wire";
 import type { WireRecord, WireValue } from "@repo/wire";
@@ -73,7 +72,6 @@ const OTHER_WORKSPACE_ISSUE = textResult({
 });
 
 const ISSUE_ROUTE = {
-  source: LINK_PREVIEW_SOURCE.CONNECTION,
   provider: CONNECTION_PREVIEW_PROVIDER.LINEAR,
   ref: "REL-42",
   home: "ada",
@@ -152,7 +150,6 @@ it.effect("an answer that is not the issue does not stop a later connection", ()
 it.effect("a Notion page previews its title, place, and the start of its content", () =>
   Effect.gen(function* () {
     const route = {
-      source: LINK_PREVIEW_SOURCE.CONNECTION,
       provider: CONNECTION_PREVIEW_PROVIDER.NOTION,
       ref: PAGE_ID,
     } as const;

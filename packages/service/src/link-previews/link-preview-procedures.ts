@@ -1,4 +1,4 @@
-import { LINK_PREVIEW_SOURCE, linkPreviewRouteOf } from "@repo/features/link-preview-route";
+import { linkPreviewRouteOf } from "@repo/features/link-preview-route";
 import { LINK_PREVIEW_REFUSAL, type LinkPreviewAnswer } from "@repo/features/link-preview-wire";
 import { Cache, Duration, Effect, Exit, Option, Semaphore } from "effect";
 import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
@@ -6,7 +6,7 @@ import { createRateBrake } from "../http/rate-brake.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { webPageAddressOf } from "./link-address.js";
 import { readConnectionPreview, readThroughOwnConnections } from "./link-connection-read.js";
-import { type HopTransport, readEmbedPreview, readLinkPreview } from "./link-preview-read.js";
+import { type HopTransport, readLinkPreview } from "./link-preview-read.js";
 
 export interface LinkPreviewsProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -48,22 +48,12 @@ function previewKept(exit: Exit.Exit<LinkPreviewAnswer>): Duration.Duration {
     : PREVIEWS_KEPT.UNANSWERED;
 }
 
-function publicPreview(address: string, connect: HopTransport): Effect.Effect<LinkPreviewAnswer> {
-  const route = linkPreviewRouteOf(address);
-
-  if (route?.source !== LINK_PREVIEW_SOURCE.EMBED) return readLinkPreview(address, connect);
-
-  return Effect.flatMap(readEmbedPreview(address, route.site, connect), (answer) =>
-    "preview" in answer ? Effect.succeed(answer) : readLinkPreview(address, connect),
-  );
-}
-
 function instanceLinkPreviewCache(connect: HopTransport): Effect.Effect<LinkPreviewCache> {
   const reads = Semaphore.makeUnsafe(PREVIEWS_KEPT.CONCURRENT_READS);
 
   const made = Cache.makeWith(
     (address: string): Effect.Effect<LinkPreviewAnswer> =>
-      withinDeadline(publicPreview(address, connect), reads),
+      withinDeadline(readLinkPreview(address, connect), reads),
     {
       capacity: PREVIEWS_KEPT.CAPACITY,
       timeToLive: previewKept,
@@ -95,7 +85,7 @@ export function linkPreviewsProcedures(seams: LinkPreviewsProcedureSeams) {
       url.hash = "";
       const route = linkPreviewRouteOf(url.href);
 
-      if (route?.source === LINK_PREVIEW_SOURCE.CONNECTION) {
+      if (route !== undefined) {
         const own = yield* withinDeadline(
           readConnectionPreview(context.userId, input.url, route, readThroughOwnConnections),
           connectionReads,

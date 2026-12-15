@@ -3,7 +3,6 @@ import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
 import {
   CONNECTION_PREVIEW_PROVIDER,
   type ConnectionPreviewProvider,
-  type LINK_PREVIEW_SOURCE,
   type LinkPreviewRoute,
 } from "@repo/features/link-preview-route";
 import {
@@ -22,11 +21,6 @@ import { grantAccessToken, memberIntegrationGrant } from "../integrations/integr
 import { INTEGRATION, integrationDialect } from "../integrations/integrations.js";
 import { bearerCredential, readMcpTool, toolResultJson } from "../integrations/mcp-tools.js";
 import { plainWords } from "./link-preview-html.js";
-
-type ConnectionRoute = Extract<
-  LinkPreviewRoute,
-  { readonly source: typeof LINK_PREVIEW_SOURCE.CONNECTION }
->;
 
 export type ConnectionReadServices =
   | DatabaseServices
@@ -160,7 +154,7 @@ function homeOf(address: string | null | undefined): string | undefined {
 
 function linearIssuePreview(
   href: string,
-  route: ConnectionRoute,
+  route: LinkPreviewRoute,
   result: WireValue,
 ): LinkPreview | undefined {
   const issue = firstRead(result, decodeLinearIssue);
@@ -181,7 +175,7 @@ function linearIssuePreview(
 
 function notionPagePreview(
   href: string,
-  _route: ConnectionRoute,
+  _route: LinkPreviewRoute,
   result: WireValue,
 ): LinkPreview | undefined {
   const page = firstRead(result, decodeNotionPage);
@@ -203,7 +197,7 @@ const PREVIEW_OF = {
   [CONNECTION_PREVIEW_PROVIDER.NOTION]: notionPagePreview,
 } as const satisfies Record<
   ConnectionPreviewProvider,
-  (href: string, route: ConnectionRoute, result: WireValue) => LinkPreview | undefined
+  (href: string, route: LinkPreviewRoute, result: WireValue) => LinkPreview | undefined
 >;
 
 const toolThroughConnection = Effect.fnUntraced(function* (
@@ -265,7 +259,7 @@ export const readConnectionPreview = /* @__PURE__ */ Effect.fn("web/connectionPr
 >(
   userId: string,
   href: string,
-  route: ConnectionRoute,
+  route: LinkPreviewRoute,
   read: ConnectionToolRead<R>,
 ): Effect.fn.Return<LinkPreviewAnswer, never, R> {
   const tool = PREVIEW_TOOL[route.provider];

@@ -5991,30 +5991,6 @@ function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
 
 const LINK_PREVIEWS: ReadonlyMap<string, LinkPreviewView> = new Map([
   [
-    LINKED.X_POST,
-    {
-      preview: {
-        url: LINKED.X_POST,
-        title: "Relay",
-        description:
-          "Invites are here. Any member can now bring a teammate into a workspace by email, and every link expires after a week.\n\nrelay.example.com/changelog",
-        facts: ["@relayhq"],
-        at: LANDED - DAY,
-      },
-    },
-  ],
-  [
-    LINKED.VIDEO,
-    {
-      preview: {
-        url: LINKED.VIDEO,
-        title: "Inviting a teammate to Relay, start to finish",
-        facts: ["Relay"],
-        image: { type: "image/png", base64: FIXTURE_PICTURE_PNG },
-      },
-    },
-  ],
-  [
     LINKED.ISSUE,
     {
       preview: {

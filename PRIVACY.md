@@ -76,8 +76,7 @@ whatever that grant allows without asking you first. What the integration
 returns goes to the agent's model and transcript. When you hover a link to
 something an integration you connected can read, such as a Linear issue or a
 Notion page, we read a short preview with your own connection and show it
-only to you, without storing it; hovering an X post or a YouTube video asks
-that site's public embed service about the link. If your workspace adds
+only to you, without storing it. If your workspace adds
 Vespin's Slack bot, agents can read and post in the channels it is in,
 private ones included, and what they read lands in transcripts that every
 member who can open the task can read. Your replies and attachments in a

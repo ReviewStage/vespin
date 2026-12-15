@@ -235,52 +235,6 @@ export function pageHeadOf(html: string, page: URL): PageHead {
   };
 }
 
-const POST_PARAGRAPH = /<p\b[^>]*>([\s\S]*?)<\/p\s*>/iu;
-
-const POST_LINE_BREAK = /<br\s*\/?>/giu;
-
-const POST_PICTURE_LINK = /<a\b[^>]*>\s*pic\.(?:twitter|x)\.com\/[^<]*<\/a\s*>/giu;
-
-const ANY_TAG = /<[^>]*>/gu;
-
-const POST_DATE = /<a\b[^>]*>([A-Z][a-z]+ \d{1,2}, \d{4})<\/a\s*>\s*<\/blockquote>/u;
-
-export interface EmbeddedPost {
-  readonly text: string | undefined;
-  readonly at: number | undefined;
-}
-
-function postLines(paragraph: string, max: number): string | undefined {
-  const lines = unescaped(
-    paragraph.replace(POST_PICTURE_LINK, "").replace(POST_LINE_BREAK, "\n").replace(ANY_TAG, ""),
-  )
-    .split("\n")
-    .map((line) => line.replace(/[\p{Cc}\s]+/gu, " ").trim());
-
-  const said = lines
-    .join("\n")
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
-
-  if (said === "") return undefined;
-
-  return said.length <= max ? said : `${said.slice(0, max - 1)}${FOLD}`;
-}
-
-export function embeddedPostOf(html: string): EmbeddedPost {
-  const paragraph = POST_PARAGRAPH.exec(html)?.[1];
-  const dated = POST_DATE.exec(html)?.[1];
-  const at = dated === undefined ? Number.NaN : Date.parse(`${dated} 12:00 UTC`);
-
-  return {
-    text:
-      paragraph === undefined
-        ? undefined
-        : postLines(paragraph, LINK_PREVIEW_BOUNDS.MAX_DESCRIPTION_CHARS),
-    at: Number.isFinite(at) ? at : undefined,
-  };
-}
-
 export function plainWords(words: string | undefined, max: number): string | undefined {
   return spoken(words, max);
 }

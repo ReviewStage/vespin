@@ -1,17 +1,4 @@
 import { INTEGRATION_PROVIDER, integrationOfHost } from "./integration-wire.js";
-import { LINK_SITE, linkSiteOf } from "./link-site.js";
-
-export const LINK_PREVIEW_SOURCE = {
-  EMBED: "embed",
-  CONNECTION: "connection",
-} as const;
-
-export const EMBED_SITE = {
-  X: LINK_SITE.X,
-  YOUTUBE: LINK_SITE.YOUTUBE,
-} as const;
-
-export type EmbedSite = (typeof EMBED_SITE)[keyof typeof EMBED_SITE];
 
 export const CONNECTION_PREVIEW_PROVIDER = {
   LINEAR: INTEGRATION_PROVIDER.LINEAR,
@@ -21,26 +8,11 @@ export const CONNECTION_PREVIEW_PROVIDER = {
 export type ConnectionPreviewProvider =
   (typeof CONNECTION_PREVIEW_PROVIDER)[keyof typeof CONNECTION_PREVIEW_PROVIDER];
 
-export type LinkPreviewRoute =
-  | { readonly source: typeof LINK_PREVIEW_SOURCE.EMBED; readonly site: EmbedSite }
-  | {
-      readonly source: typeof LINK_PREVIEW_SOURCE.CONNECTION;
-      readonly provider: ConnectionPreviewProvider;
-      readonly ref: string;
-      readonly home?: string;
-    };
-
-const X_POST = /^\/\w{1,15}\/status\/\d{1,25}\/?$/u;
-
-const YOUTUBE_VIDEO_ID = /^[\w-]{11}$/u;
-
-const YOUTUBE_SHORT_HOST = "youtu.be";
-
-const YOUTUBE_VIDEO_STEP = {
-  WATCH: "watch",
-  SHORTS: "shorts",
-  LIVE: "live",
-} as const;
+export interface LinkPreviewRoute {
+  readonly provider: ConnectionPreviewProvider;
+  readonly ref: string;
+  readonly home?: string;
+}
 
 const LINEAR_ISSUE_STEP = "issue";
 
@@ -52,37 +24,6 @@ const NOTION_DASHED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 function steps(url: URL): readonly string[] {
   return url.pathname.split("/").filter((step) => step !== "");
-}
-
-function youtubeVideoOf(url: URL): string | undefined {
-  const [first, second] = steps(url);
-
-  if (url.hostname.toLowerCase() === YOUTUBE_SHORT_HOST) return first;
-
-  if (first === YOUTUBE_VIDEO_STEP.WATCH) return url.searchParams.get("v") ?? undefined;
-
-  return first === YOUTUBE_VIDEO_STEP.SHORTS || first === YOUTUBE_VIDEO_STEP.LIVE
-    ? second
-    : undefined;
-}
-
-function embedRoute(url: URL): LinkPreviewRoute | undefined {
-  switch (linkSiteOf(url)) {
-    case LINK_SITE.X:
-      return X_POST.test(url.pathname)
-        ? { source: LINK_PREVIEW_SOURCE.EMBED, site: EMBED_SITE.X }
-        : undefined;
-    case LINK_SITE.YOUTUBE: {
-      const video = youtubeVideoOf(url);
-
-      return video !== undefined && YOUTUBE_VIDEO_ID.test(video)
-        ? { source: LINK_PREVIEW_SOURCE.EMBED, site: EMBED_SITE.YOUTUBE }
-        : undefined;
-    }
-
-    default:
-      return undefined;
-  }
 }
 
 function linearIssueOf(url: URL): { readonly ref: string; readonly home: string } | undefined {
@@ -117,7 +58,6 @@ function connectionRoute(url: URL): LinkPreviewRoute | undefined {
       return issue === undefined
         ? undefined
         : {
-            source: LINK_PREVIEW_SOURCE.CONNECTION,
             provider: INTEGRATION_PROVIDER.LINEAR,
             ...issue,
           };
@@ -126,9 +66,7 @@ function connectionRoute(url: URL): LinkPreviewRoute | undefined {
     case INTEGRATION_PROVIDER.NOTION: {
       const ref = notionPageOf(url);
 
-      return ref === undefined
-        ? undefined
-        : { source: LINK_PREVIEW_SOURCE.CONNECTION, provider: INTEGRATION_PROVIDER.NOTION, ref };
+      return ref === undefined ? undefined : { provider: INTEGRATION_PROVIDER.NOTION, ref };
     }
 
     default:
@@ -142,5 +80,5 @@ export function linkPreviewRouteOf(href: string): LinkPreviewRoute | undefined {
 
   if (url.protocol !== "https:") return undefined;
 
-  return embedRoute(url) ?? connectionRoute(url);
+  return connectionRoute(url);
 }

@@ -1,13 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { PICTURE_TYPE } from "@repo/features/image-signature";
-import { EMBED_SITE } from "@repo/features/link-preview-route";
 import { Effect } from "effect";
-import {
-  type HopAnswer,
-  type HopTransport,
-  readEmbedPreview,
-  readLinkPreview,
-} from "./link-preview-read.js";
+import { type HopAnswer, type HopTransport, readLinkPreview } from "./link-preview-read.js";
 
 const PAGE_URL = "https://example.com/post";
 const IMAGE_URL = "https://example.com/card";
@@ -68,36 +62,5 @@ it.effect("a page whose declared icons all fail still shows its /favicon.ico", (
     const read = yield* readLinkPreview(PAGE_URL, serving(page, files));
 
     expect("preview" in read && read.preview.icon?.type).toBe(PICTURE_TYPE.ICO);
-  }),
-);
-
-it.effect("an X post previews its author, words, and day from X's public embed", () =>
-  Effect.gen(function* () {
-    const post = "https://x.com/relayhq/status/1867001234567890123";
-
-    const embed = JSON.stringify({
-      author_name: "Relay",
-      author_url: "https://twitter.com/relayhq",
-      html: '<blockquote class="twitter-tweet" data-dnt="true"><p lang="en" dir="ltr">Invites are here &amp; they expire after a week.<br><br>Read more: <a href="https://t.co/abc">relay.example.com/changelog</a> <a href="https://t.co/def">pic.twitter.com/xyz</a></p>&mdash; Relay (@relayhq) <a href="https://twitter.com/relayhq/status/1867001234567890123?ref_src=twsrc%5Etfw">December 14, 2026</a></blockquote>\n',
-    });
-
-    const read = yield* readEmbedPreview(post, EMBED_SITE.X, ({ url }) =>
-      Effect.succeed(
-        url.hostname === "publish.twitter.com" && url.searchParams.get("url") === post
-          ? answer("application/json", new TextEncoder().encode(embed))
-          : { status: 404, headers: {}, bytes: new Uint8Array(), cut: false },
-      ),
-    );
-
-    expect(read).toEqual({
-      preview: {
-        url: post,
-        title: "Relay",
-        description:
-          "Invites are here & they expire after a week.\n\nRead more: relay.example.com/changelog",
-        facts: ["@relayhq"],
-        at: Date.UTC(2026, 11, 14, 12),
-      },
-    });
   }),
 );
