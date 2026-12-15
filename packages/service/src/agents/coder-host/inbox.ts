@@ -5,7 +5,10 @@ import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
-import { conversationMediaTypeSchema } from "@repo/features/conversation-picture-wire";
+import {
+  conversationMediaTypeSchema,
+  isPlayedType,
+} from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   inboxSandboxPicturePaths,
@@ -749,6 +752,13 @@ interface BodyFiles {
   readonly files: readonly InboxBodyPicture[];
 }
 
+function overPostedBytes(file: InboxBodyPicture): boolean {
+  if ("landed" in file) return false;
+  const max = isPlayedType(file.contentType) ? MAX_MEDIA_FILE_BYTES : AGENT_BOUNDS.MAX_PDF_BYTES;
+
+  return file.bytes.byteLength > max;
+}
+
 function bodyFile(
   poster: ThreadPoster,
   path: string,
@@ -798,6 +808,9 @@ function bodyFiles(
       const file = yield* bodyFile(poster, path, sandbox);
 
       if (Result.isFailure(file)) return Result.fail(file.failure);
+
+      if (overPostedBytes(file.success))
+        return Result.fail(`${PICTURE_REFUSALS.TOO_LARGE} ${path}`);
       read.push(file.success);
     }
 
@@ -915,6 +928,10 @@ function namedOptionPicture(
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
 
+    if (overPostedBytes(read.success)) {
+      return Result.fail(`${OPTION_FILE_REFUSALS.TOO_LARGE} ${path}`);
+    }
+
     return (
       (yield* pictureOption(read.success, caption)) ??
       Result.fail(`${KEPT_PICTURE_REFUSAL.PDF} ${path}`)
@@ -936,26 +953,36 @@ function keptOptionMedia(
   if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version);
   const { path } = posted;
 
-  const fromSandbox = Effect.map(
-    storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
-    Result.map((read) => {
-      const file = { ...read, name: posix.basename(path) || path };
-      const caption = posted.caption === undefined ? {} : { caption: posted.caption };
+  const fromSandbox: Effect.Effect<KeptOptionPiece, BlobStoreFailure, AttachmentUploads> =
+    Effect.map(
+      storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
+      Result.map((read) => {
+        const file = { ...read, name: posix.basename(path) || path };
+        const caption = posted.caption === undefined ? {} : { caption: posted.caption };
 
-      const media = {
-        type: INBOX_OPTION_MEDIA.FILE,
-        attachmentId: file.stored.id,
-        mediaType: file.contentType,
-        ...caption,
-      };
+        const media = {
+          type: INBOX_OPTION_MEDIA.FILE,
+          attachmentId: file.stored.id,
+          mediaType: file.contentType,
+          ...caption,
+        };
 
-      return { media, file };
-    }),
-  );
+        return { media, file };
+      }),
+    );
 
-  return Effect.flatMap(namedOptionPicture(agent, path, posted.caption), (named) =>
-    named === undefined ? fromSandbox : Effect.succeed(named),
-  );
+  return Effect.flatMap(namedOptionPicture(agent, path, posted.caption), (named) => {
+    if (named === undefined) return fromSandbox;
+
+    if (Result.isSuccess(named) || !named.failure.startsWith(KEPT_PICTURE_REFUSAL.UNREACHED)) {
+      return Effect.succeed(named);
+    }
+
+    return Effect.map(
+      fromSandbox,
+      (read): KeptOptionPiece => (Result.isSuccess(read) ? read : named),
+    );
+  });
 }
 
 function keptOptionPage(
