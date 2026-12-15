@@ -39,6 +39,7 @@ export const CATCH_UP_WORDS = {
   DONE: "Done",
   CLOSE: "Close",
   PICK_FIRST: "Pick an answer first",
+  WRITE_REPLY: "Write a reply",
   ANSWER_IN_WORDS: "Answer in words",
   CAUGHT_UP: "All caught up",
   READING: "Reading what needs you",
@@ -74,6 +75,7 @@ export interface CatchUpRun {
   readonly order: readonly string[];
   readonly left: ReadonlyMap<string, CatchUpLeft>;
   readonly undo: readonly string[];
+  readonly recalled: ReadonlySet<string>;
 }
 
 export interface CatchUpDeck {
@@ -183,6 +185,7 @@ function picksDetail(choices: readonly string[]): string {
 }
 
 function blockedWords(thread: readonly InboxMessage[], draft: InboxDraft): string {
+  if (openAskOf(thread) === undefined) return CATCH_UP_WORDS.WRITE_REPLY;
   const missing = inboxMissing(thread, draft);
 
   switch (missing?.kind) {
@@ -228,14 +231,24 @@ export function catchUpRun(order: readonly string[], startId?: string): CatchUpR
       ? [startId, ...order.filter((id) => id !== startId)]
       : order;
 
-  return { order: placed, left: new Map(), undo: [] };
+  return { order: placed, left: new Map(), undo: [], recalled: new Set() };
 }
 
 export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): CatchUpRun {
+  const kept =
+    left === CATCH_UP_LEFT.SKIPPED && run.left.get(id) === CATCH_UP_LEFT.SENT
+      ? CATCH_UP_LEFT.SENT
+      : left;
+
+  const recalled = run.recalled.has(id)
+    ? new Set([...run.recalled].filter((item) => item !== id))
+    : run.recalled;
+
   return {
     ...run,
-    left: new Map(run.left).set(id, left),
+    left: new Map(run.left).set(id, kept),
     undo: [...run.undo.filter((item) => item !== id), id],
+    recalled,
   };
 }
 
@@ -297,7 +310,7 @@ export function catchUpUndo(
   const undo = run.undo.slice(0, index);
 
   if (run.left.get(id) === CATCH_UP_LEFT.SENT) {
-    return { ...run, undo };
+    return { ...run, undo, recalled: new Set(run.recalled).add(id) };
   }
 
   const left = new Map(run.left);
@@ -313,7 +326,9 @@ export function catchUpDeck(
 ): CatchUpDeck {
   const waiting = run.order.filter(
     (id) =>
-      !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id) || kept?.has(id) === true),
+      run.recalled.has(id) ||
+      (!run.left.has(id) &&
+        (stillAsks === undefined || stillAsks.has(id) || kept?.has(id) === true)),
   );
 
   const kinds = [...run.left.values()];

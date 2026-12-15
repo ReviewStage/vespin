@@ -1,5 +1,4 @@
 import {
-  CATCH_UP_BACK,
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
   CATCH_UP_WORDS,
@@ -90,7 +89,7 @@ import { useLater } from "../later/use-later.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { SPLIT_TAB, STAYS_PAGE } from "../split-route.js";
+import { SPLIT_TAB } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
@@ -816,22 +815,6 @@ export function CatchUpScreen() {
     }
 
     steppedRef.current = nextBack.id;
-
-    if (nextBack.kind === CATCH_UP_BACK.PREVIOUS) {
-      setRun((was) =>
-        catchUpBack(was, stillAsks, stillOpen)?.id === nextBack.id
-          ? catchUpUndo(was, stillAsks, stillOpen)
-          : was,
-      );
-      setLeaving(undefined);
-      router.push({
-        pathname: onOwnTab(`/inbox/${encodeURIComponent(nextBack.id)}`),
-        params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE },
-      });
-
-      return;
-    }
-
     buzz(BUZZ.LIGHT);
 
     if (run.left.get(nextBack.id) === CATCH_UP_LEFT.LATER) {
