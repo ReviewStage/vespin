@@ -172,6 +172,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
+import { firstLineOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
 import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
@@ -248,7 +249,8 @@ export const AGENT_TOOL_REFUSAL = {
     "Not run: a message of that agent's transcript on this page could not be read, so the " +
     "page would leave it out.",
   UNREADABLE_TASKS:
-    "Not run: narrow the tasks by words of their name, by a status " +
+    "Not run: narrow the tasks by words of their name, by a repository as owner/name, by a " +
+    "manager as a Manager's id or mention link or null, by a status " +
     `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
     "or null, and page them by an offset of 0 or more.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -1015,6 +1017,7 @@ export const START_AGENT_TOOL = {
     "that runs apart from yours, so its branch, pull request, and transcript stand under that task; " +
     "name another task only for work unrelated to it, or where the developer asked for that, and for " +
     `work that should stand as a task of its own, make it with ${AGENT_TOOL.CREATE_TASK} first. ` +
+    `${REUSE_FIRST_WORDS} ` +
     "This one call carries everything the agent is told as it starts, and it sets to work at once, " +
     "so never follow it with a message to the agent unless there is something new to say. " +
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
@@ -1321,7 +1324,21 @@ const LIST_TASKS_INPUT = Schema.Struct({
   nameContains: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
-      "Only the tasks whose name holds these words, whatever their case; leave it out for all.",
+      "Only the tasks whose name or repository holds each of these words, whatever their case " +
+        "and punctuation; leave it out for all.",
+    ),
+  ),
+  repository: Schema.optionalKey(
+    describeWire(
+      githubRepositoryFullNameSchema,
+      "Only the tasks working in this repository, as owner/name; leave it out for all.",
+    ),
+  ),
+  manager: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(Schema.String),
+      `Only the tasks under this Manager, by its id as ${AGENT_TOOL.LIST_AGENTS} answered it or ` +
+        "its agent mention link, or null for the tasks under none; leave it out for all.",
     ),
   ),
   status: Schema.optionalKey(describeWire(taskStatusSchema, "Filter by status; omit for all.")),
@@ -1446,6 +1463,8 @@ interface AgentReading {
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
+  readonly lastActivityAt: string | null;
+  readonly owns?: string;
   readonly face?: ManagerFace;
 }
 
@@ -1496,6 +1515,11 @@ const readAgentReading = (
           .map((entry) => cut(entry, AGENT_TOOL_BOUNDS.ACTIVITY_CHARS))
           .at(-1);
 
+  const owns =
+    agent.kind === AGENT_KIND.MANAGER
+      ? firstLineOf(resolvedManagerInstructions(agent), AGENT_TOOL_BOUNDS.ACTIVITY_CHARS)
+      : null;
+
   return {
     id: agent.id,
     ...task,
@@ -1512,6 +1536,8 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
+    lastActivityAt: newest?.createdAt.toISOString() ?? null,
+    ...(owns === null ? undefined : { owns }),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
@@ -1815,12 +1841,37 @@ function readingRecord(reading: AgentReading): WireRecord {
   };
 }
 
+const listedReadings = (
+  caller: AgentCaller,
+  listed: readonly Agent[],
+  taskOf: (agent: Agent) => AgentTask | null,
+) =>
+  Effect.gen(function* () {
+    const ownTask = callerTask(caller);
+    const reach = answerReachOf(callerAgent(caller));
+    const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
+    const standing = yield* standingsOf(agents);
+    const newest = yield* newestJournalsOf(agents);
+    const offered = yield* offeredModels;
+
+    return agents.map((agent) =>
+      readingRecord(
+        readAgentReading(
+          agent,
+          taskReading(taskOf(agent), ownTask),
+          standing(agent),
+          newest.get(agent.conversationId),
+          offered,
+        ),
+      ),
+    );
+  });
+
 export function runListAgents(
   call: AgentReadCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
   const { caller } = call;
-  const ownTask = callerTask(caller);
   const narrowed = listedFilter(input);
 
   if (Result.isFailure(narrowed)) return Effect.succeed(agentToolRejected(narrowed.failure));
@@ -1851,26 +1902,10 @@ export function runListAgents(
       });
 
       const { taskOf, nextOffset } = listed;
-      const reach = answerReachOf(callerAgent(caller));
-      const agents = yield* answerableAgents(reach, userId, listed.agents);
-
-      const standing = yield* standingsOf(agents);
-      const newest = yield* newestJournalsOf(agents);
-      const offered = yield* offeredModels;
-
-      const readings = agents.map((agent) =>
-        readAgentReading(
-          agent,
-          taskReading(taskOf(agent), ownTask),
-          standing(agent),
-          newest.get(agent.conversationId),
-          offered,
-        ),
-      );
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agents: readings.map(readingRecord),
+        agents: yield* listedReadings(caller, listed.agents, taskOf),
         nextOffset,
       };
     }),
@@ -3331,7 +3366,19 @@ export function runListTasks(
     return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
   }
 
-  const words = asked.success.nameContains?.toLowerCase();
+  const words = asked.success.nameContains
+    ?.toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+  const repository = asked.success.repository?.toLowerCase();
+  const managerAsked = asked.success.manager;
+
+  const managerId =
+    managerAsked === undefined || managerAsked === null
+      ? managerAsked
+      : (managerIdOf(managerAsked) ?? managerAsked);
+
   const offset = asked.success.offset ?? 0;
   const assigned = asked.success.assignee;
 
@@ -3364,7 +3411,14 @@ export function runListTasks(
       const matching = listed.filter(
         (task) =>
           answerable.has(task.id) &&
-          (words === undefined || task.name.toLowerCase().includes(words)) &&
+          (words === undefined ||
+            words.every(
+              (word) =>
+                task.name.toLowerCase().includes(word) ||
+                (task.repository?.toLowerCase().includes(word) ?? false),
+            )) &&
+          (repository === undefined || task.repository?.toLowerCase() === repository) &&
+          (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
           (asked.success.status === undefined || task.status === asked.success.status) &&
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
       );
