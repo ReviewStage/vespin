@@ -1768,52 +1768,29 @@ function answerLines(header: string, reply: InboxReply, todo: InboxTodoTicks | u
   return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
 }
 
-const SETUP_CONNECTS: ReadonlySet<string> = new Set([SETUP_CARD.CONNECT, SETUP_CARD.MAC]);
+export function inboxHeardMessage(item: Pick<InboxItem, "key" | "title">, heard: string): string {
+  const title = item.title.replace(/\s+/gu, " ").trim();
 
-function setupChangedLine({ key, change }: InboxSetupAsk): string {
-  return change === undefined ? `changed: ${key}` : `changed: ${key} ${change.from} → ${change.to}`;
-}
-
-function setupAnswerLine(ask: InboxSetupAsk, reply: InboxReplyKind): string {
-  if (reply === INBOX_REPLY.DECLINED) return "declined: not now";
-
-  if (reply === INBOX_REPLY.APPROVED) return setupChangedLine(ask);
-
-  return SETUP_CONNECTS.has(ask.card) ? `connected: ${ask.key}` : `changed in Settings: ${ask.key}`;
-}
-
-function heardWords(
-  reply: InboxReply,
-  todo: InboxTodoTicks | undefined,
-  ask: InboxAsk | undefined,
-): string {
-  return ask?.type === INBOX_ASK.SETUP
-    ? setupAnswerLine(ask, reply.reply)
-    : answerWords(replyAnswered(reply, todo));
+  return `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${heard}.`;
 }
 
 export function inboxAnswerMessage(
   item: Pick<InboxItem, "key" | "title">,
   reply: InboxReply,
   todo?: InboxTodoTicks,
-  ask?: InboxAsk,
 ): string {
-  const title = item.title.replace(/\s+/gu, " ").trim();
-  const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${heardWords(reply, todo, ask)}.`;
-
-  return answerLines(header, reply, todo);
+  return answerLines(inboxHeardMessage(item, answerWords(replyAnswered(reply, todo))), reply, todo);
 }
 
 export function chatAnswerMessage(
   item: Pick<InboxItem, "title">,
   reply: InboxReply,
   todo?: InboxTodoTicks,
-  ask?: InboxAsk,
 ): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
 
   return answerLines(
-    `Answering your ask "${title}": ${heardWords(reply, todo, ask)}.`,
+    `Answering your ask "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
     reply,
     todo,
   );

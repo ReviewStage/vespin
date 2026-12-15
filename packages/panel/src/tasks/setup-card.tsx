@@ -26,11 +26,13 @@ import {
   SETUP_ACT_WORDS,
   SETUP_CARD_WORDS,
   SETUP_NAMED,
+  SETUP_PRESS,
   SETUP_STANDING,
   type SetupAsked,
   type SetupCardView,
   type SetupNamed,
-  setupAskCard,
+  type SetupPress,
+  setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
@@ -78,6 +80,7 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
+import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
@@ -345,6 +348,24 @@ function useConnect(
   };
 }
 
+interface SetupPressed {
+  readonly before: InboxNote | undefined;
+  readonly taken?: boolean | undefined;
+}
+
+function pressOf(
+  pressed: SetupPressed | undefined,
+  noted: InboxNote | undefined,
+): SetupPress | undefined {
+  if (pressed === undefined || pressed.taken === true) return undefined;
+
+  if (noted !== undefined && noted !== pressed.before) {
+    return { kind: SETUP_PRESS.FAILED, why: noted.words };
+  }
+
+  return pressed.taken === false ? { kind: SETUP_PRESS.FAILED } : { kind: SETUP_PRESS.PENDING };
+}
+
 export function SetupAskCard({
   item,
   found,
@@ -358,12 +379,14 @@ export function SetupAskCard({
 }): ReactNode {
   const statuses = useIntegrationStatuses();
   const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
-  const [sent, setSent] = useState<InboxReplyKind | undefined>(undefined);
+  const [pressed, setPressed] = useState<SetupPressed | undefined>(undefined);
+  const noted = inbox?.notes.get(item.id);
+  const press = pressOf(pressed, noted);
 
   const card =
     found === undefined
       ? undefined
-      : setupAskCard(found.ask, found.reply, {
+      : setupPressedCard(found, press, {
           ...SETUP_WORDS,
           account: connectedAccount(statuses, integrationProviderFromWire(found.ask.key)),
         });
@@ -371,12 +394,18 @@ export function SetupAskCard({
   const connecting = useConnect(statuses, card?.provider);
 
   if (card === undefined) return null;
-  const answers = inbox !== undefined && readersItem(item, readerId) && sent === undefined;
+
+  const answers =
+    inbox !== undefined &&
+    readersItem(item, readerId) &&
+    (pressed === undefined || press?.kind === SETUP_PRESS.FAILED);
 
   const answer = (reply: InboxReplyKind) => {
     if (inbox === undefined) return;
-    setSent(reply);
-    inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, undefined);
+    setPressed({ before: noted });
+    inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, (taken) =>
+      setPressed((standing) => standing && { ...standing, taken }),
+    );
   };
 
   const actOf = (): (() => void) | undefined => {
@@ -407,7 +436,7 @@ export function SetupAskCard({
       doors={{
         onAct: actOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
-        busy: connecting.busy || sent !== undefined,
+        busy: connecting.busy || press?.kind === SETUP_PRESS.PENDING,
       }}
     />
   );

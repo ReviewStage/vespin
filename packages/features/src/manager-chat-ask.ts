@@ -38,6 +38,7 @@ import {
 } from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
+  INBOX_ASK,
   INBOX_MESSAGE_AUTHOR,
   INBOX_SETTLED_REASON,
   INBOX_STATUS,
@@ -355,6 +356,15 @@ export type ChatThreadLineWithQuiet<Message, Item> =
   | ChatThreadLine<Message, Item>
   | ChatThreadQuietLine;
 
+function answersSetup(message: InboxMessage, thread: readonly InboxMessage[]): boolean {
+  const asked = message.answers?.ask;
+
+  return (
+    asked !== undefined &&
+    thread.some((each) => each.id === asked && each.ask?.type === INBOX_ASK.SETUP)
+  );
+}
+
 function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
@@ -384,7 +394,8 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
         (message): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
           message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
           !twinsChatRow(message, twins) &&
-          !notes.has(message.id)
+          !notes.has(message.id) &&
+          !answersSetup(message, thread)
             ? [
                 {
                   after: afterAt(message.createdAt),

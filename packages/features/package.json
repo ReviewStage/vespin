@@ -405,6 +405,7 @@
     "./skill-file": "./src/skill-file.js",
     "./skill-form": "./src/skill-form.js",
     "./skill-form-model": "./src/skill-form-model.js",
+    "./skill-install": "./src/skill-install.js",
     "./skill-paste": "./src/skill-paste.js",
     "./slash-command": "./src/slash-command.js",
     "./connect-github-step": "./src/connect-github-step.js",

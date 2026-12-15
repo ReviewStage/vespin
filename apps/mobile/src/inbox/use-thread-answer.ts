@@ -434,7 +434,13 @@ function heldOf(itemId: string): HeldValue<ThreadHeld> {
   return made;
 }
 
-function answerOut(held: ThreadHeld, askId: string): boolean {
+function answerOut(
+  held: {
+    readonly sending: ThreadHeld["sending"];
+    readonly taken?: ThreadHeld["taken"] | undefined;
+  },
+  askId: string,
+): boolean {
   return [...held.sending].some(
     ([key, sending]) =>
       sending.kind === INBOX_SENDING.REPLY &&
@@ -855,6 +861,7 @@ export interface ThreadAnswer {
   readonly note: string | undefined;
   readonly send: (pressed?: InboxDraft) => boolean;
   readonly sendAnswer: (answer: InboxDraft) => boolean;
+  readonly answering: (askId: string) => boolean;
   readonly sendPick: (answer: InboxDraft) => boolean;
   readonly resolve: () => void;
   readonly acknowledge: () => void;
@@ -888,6 +895,7 @@ export function useThreadAnswer(
   const asNew = useHeldValue(holding, (held) => held.asNew === true);
   const nodding = useHeldValue(holding, (held) => held.nodding);
   const notified = useHeldValue(holding, (held) => held.pressed);
+  const sendingNow = useHeldValue(holding, (held) => held.sending);
   const thread = item.thread ?? [];
   const reading = listed.reading === true;
   const glance = listed.glance === true;
@@ -1372,6 +1380,7 @@ export function useThreadAnswer(
     note,
     send,
     sendAnswer,
+    answering: (askId) => answerOut({ sending: sendingNow }, askId),
     sendPick,
     resolve,
     acknowledge,
