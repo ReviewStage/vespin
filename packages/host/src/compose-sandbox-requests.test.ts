@@ -187,6 +187,7 @@ interface FakeSmolvmOptions {
   readonly createHeld?: (made: () => void) => void;
   readonly deleteRefused?: () => boolean;
   readonly deleted?: () => void;
+  readonly deleteHeld?: (release: () => void) => void;
   readonly stdinReplyLostAt?: number;
   readonly stdinUntaken?: string;
   readonly readsFailed?: number;
@@ -499,10 +500,13 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
         }
 
         if (action === undefined && method === "DELETE") {
-          machines.delete(decoded);
-          options.deleted?.();
+          const release = () => {
+            machines.delete(decoded);
+            options.deleted?.();
+            answer(200, { deleted: decoded });
+          };
 
-          return answer(200, { deleted: decoded });
+          return options.deleteHeld === undefined ? release() : options.deleteHeld(release);
         }
 
         if (action === undefined) return answer(200, machineOf(vm, decoded));
@@ -1549,6 +1553,43 @@ describe("composeSandboxRequests", () => {
           `DELETE ${MACHINES}/agent-orphan`,
         ]);
         expect(host.machines.has(SANDBOX)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect(
+    "holds a request that arrives while its VM is deleted for the service until it is gone",
+    () =>
+      Effect.gen(function* () {
+        const deleting = Promise.withResolvers<() => void>();
+        const folder = yield* temporaryDirectoryScoped();
+
+        const host = yield* hosting([], {
+          restarted: false,
+          machines: [[SANDBOX, SMOLVM_MACHINE_STATE.STOPPED]],
+          deleteHeld: deleting.resolve,
+          reporting: {
+            unknownFile: path.join(folder, "unknown-vms.json"),
+            client: {
+              reportSandboxes: (_deviceId, vms) =>
+                Effect.succeed(
+                  vms.map((vm) => ({ name: vm.name, state: SANDBOX_VM_WANTED.DELETED })),
+                ),
+            },
+          },
+        });
+
+        const release = yield* Effect.promise(() => deleting.promise);
+        yield* host.more({ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.GET, args: {} });
+        yield* withClockMoving(Effect.sleep(Duration.seconds(10)));
+
+        expect(host.events).toEqual([]);
+
+        release();
+        yield* withClockMoving(Deferred.await(host.settled));
+
+        expect(host.outcomes).toEqual([
+          done({ kind: SANDBOX_REQUEST_KIND.GET, state: SANDBOX_VM_STATE.MISSING }),
+        ]);
       }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
