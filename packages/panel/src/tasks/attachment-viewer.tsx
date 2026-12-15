@@ -6,6 +6,10 @@ import {
   type FileChip,
   sizeLabel,
 } from "@repo/features/attachment-model";
+import {
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
 import { diagramAlt } from "@repo/features/mermaid-diagram";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
@@ -371,6 +375,20 @@ interface ViewerMediaComments {
   readonly onCancel: () => void;
 }
 
+const NO_COMMENT_TIMES: readonly number[] = [];
+
+function openCommentTimesMs(
+  threads: readonly DescriptionCommentThread[] | undefined,
+): readonly number[] {
+  if (threads === undefined) return NO_COMMENT_TIMES;
+
+  return threads.flatMap((thread) =>
+    thread.status === DESCRIPTION_COMMENT_STATUS.OPEN && thread.media?.timestampMs !== undefined
+      ? [thread.media.timestampMs]
+      : [],
+  );
+}
+
 function ViewerVideo({
   file,
   phone,
@@ -386,6 +404,8 @@ function ViewerVideo({
 }): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(file.marks), [file.marks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
+  const threads = mediaComments?.control.threads;
+  const commentTimesMs = useMemo(() => openCommentTimesMs(threads), [threads]);
   const [timeMs, setTimeMs] = useState(0);
 
   if (file.comparison !== undefined) {
@@ -481,6 +501,7 @@ function ViewerVideo({
           label={file.alt ?? file.name}
           place={VIDEO_PLAYER_PLACE.VIEWER}
           chapters={chapters.length > 0 ? chapters : undefined}
+          commentTimesMs={commentTimesMs}
           scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
           onTimeChange={setTimeMs}
           overlay={videoOverlay}
@@ -495,7 +516,12 @@ function ViewerVideo({
           }
         >
           <ReplayPrivate>
-            <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+            <RecordingStepRail
+              marks={uiMarks}
+              currentTimeMs={timeMs}
+              onSeek={seek}
+              commentTimesMs={commentTimesMs}
+            />
           </ReplayPrivate>
         </aside>
       ) : null}

@@ -500,6 +500,7 @@ export function VideoPlayer({
   size,
   place = VIDEO_PLAYER_PLACE.INLINE,
   chapters,
+  commentTimesMs,
   scrubber,
   onTimeChange,
   onExpand,
@@ -511,6 +512,7 @@ export function VideoPlayer({
   size?: VideoSize | undefined;
   place?: VideoPlayerPlace | undefined;
   chapters?: readonly RecordingChapterMark[] | undefined;
+  commentTimesMs?: readonly number[] | undefined;
   scrubber?: VideoPlayerScrubber | undefined;
   onTimeChange?: ((timeMs: number) => void) | undefined;
   onExpand?: (() => void) | undefined;
@@ -625,8 +627,8 @@ export function VideoPlayer({
     () =>
       scrubber === VIDEO_PLAYER_SCRUBBER.TRACK || chapters === undefined
         ? []
-        : chapterSegments(chapters, playback.duration * MS_PER_SECOND),
-    [chapters, playback.duration, scrubber],
+        : chapterSegments(chapters, playback.duration * MS_PER_SECOND, commentTimesMs),
+    [chapters, commentTimesMs, playback.duration, scrubber],
   );
 
   const player = (

@@ -71,6 +71,20 @@ test("chapterSegments computes ordered second ranges and playhead labels", () =>
   expect(chapterSegments([], 60_000)).toEqual([]);
 });
 
+test("chapterSegments names the comments whose time falls inside each chapter", () => {
+  const segments = chapterSegments(
+    [
+      { kind: RECORDING_MARK_KIND.CHAPTER, title: "First", timeMs: 0 },
+      { kind: RECORDING_MARK_KIND.CHAPTER, title: "Second", timeMs: 18_000 },
+      { kind: RECORDING_MARK_KIND.CHAPTER, title: "Third", timeMs: 50_000 },
+    ],
+    60_000,
+    [17_999, 18_000, 40_000, 0],
+  );
+
+  expect(segments.map((segment) => segment.note)).toEqual(["2 comments", "2 comments", undefined]);
+});
+
 test("activeStepIndex returns the latest step at or before the current time", () => {
   const steps = FLAT_MARKS.filter((mark) => mark.kind === RECORDING_MARK_KIND.STEP);
 
@@ -139,6 +153,23 @@ test("RecordingStepRail renders collapsible chapter headings that fold their ste
   });
 
   expect(sought).toEqual([25_000]);
+});
+
+test("RecordingStepRail counts the comments inside each chapter on its heading", () => {
+  const container = mount(
+    createElement(RecordingStepRail, {
+      marks: CHAPTERED_MARKS,
+      currentTimeMs: 0,
+      onSeek: () => undefined,
+      commentTimesMs: [21_000, 4_000, 30_000],
+    }),
+  );
+
+  const headings = [...container.querySelectorAll<HTMLButtonElement>("h3 button")];
+  expect(headings.map((button) => button.textContent)).toEqual([
+    "Sign in1 comment",
+    "Create task2 comments",
+  ]);
 });
 
 test("RecordingStepRail collapsed view renders MarkStrip and expands on press", () => {
