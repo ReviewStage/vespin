@@ -48,7 +48,12 @@ import { installEditorLayout, pressInComposer, typeInComposer } from "../testing
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
-import { ChatMessageAsk, type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
+import {
+  AsksInThreadProvider,
+  ChatMessageAsk,
+  type ManagerAsks,
+  ManagerAsksProvider,
+} from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider, ThreadSummary } from "./manager-chat-threads.js";
 import { useTaskInbox } from "./use-task-inbox.js";
@@ -957,7 +962,13 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
           createElement(
             WithAsks,
             { byMessage },
-            inline ? createElement(ChatMessageAsk, { messageId: root.id }) : null,
+            inline
+              ? createElement(
+                  AsksInThreadProvider,
+                  { value: true },
+                  createElement(ChatMessageAsk, { messageId: root.id }),
+                )
+              : null,
             createElement(ManagerThreadBox, {
               agent: manager,
               control,
@@ -1036,6 +1047,9 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   await draw(new Map([[root.id, picking]]), true);
   const arrow = () => container.querySelector<HTMLButtonElement>('button[type="submit"]');
   expect(arrow()?.disabled).toBe(true);
+  expect(
+    [...container.querySelectorAll("[data-chat-ask] button")].map((each) => each.textContent),
+  ).not.toContain("Send");
 
   const box = [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')].find((each) =>
     (each.closest("label")?.textContent ?? each.textContent ?? "").includes("iOS"),
@@ -1481,7 +1495,7 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
   expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
 });
 
-test("ChatMessageAsk renders inline fields for an answer ask with fields, which the thread box's arrow sends once filled, while leaving a free-text answer ask without inline controls", async () => {
+test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, and a pick-several card's own Send naming its picks, while leaving a free-text answer ask without inline controls", async () => {
   handState({}, {});
 
   const manager: AgentSummary = {
@@ -1564,6 +1578,30 @@ test("ChatMessageAsk renders inline fields for an answer ask with fields, which 
     updatedAt: 3_000,
   };
 
+  const pickMessageId = "c9d0e1f2";
+  const pickAskId = "55555555-5555-4555-8555-555555555555";
+
+  const pickItem: InboxItem = {
+    ...freeTextItem,
+    id: "66666666-6666-4666-8666-666666666666",
+    key: pickMessageId,
+    title: "Which platforms ship tonight?",
+    thread: [
+      {
+        id: pickAskId,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Which platforms ship tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: INBOX_ASK_STATUS.OPEN,
+          multiple: true,
+          options: [{ label: "macOS" }, { label: "iOS" }],
+        },
+        createdAt: 4_000,
+      },
+    ],
+  };
+
   const sent: AgentInboxMessageParams[] = [];
 
   const control = agentsControl({
@@ -1592,6 +1630,7 @@ test("ChatMessageAsk renders inline fields for an answer ask with fields, which 
       byMessage: new Map([
         [fieldsMessageId, fieldsItem],
         [freeTextMessageId, freeTextItem],
+        [pickMessageId, pickItem],
       ]),
       inbox,
       agents: control,
@@ -1613,16 +1652,11 @@ test("ChatMessageAsk renders inline fields for an answer ask with fields, which 
         { "data-case": "free-text" },
         createElement(ChatMessageAsk, { messageId: freeTextMessageId }),
       ),
-      createElement(ManagerThreadBox, {
-        agent: manager,
-        control,
-        shown: false,
-        root: fieldsMessageId,
-        messages: [fieldsMessageId],
-        replyScope: createRef<HTMLElement>(),
-        landed: new Set<string>(),
-        runBefore: undefined,
-      }),
+      createElement(
+        "div",
+        { "data-case": "pick-several" },
+        createElement(ChatMessageAsk, { messageId: pickMessageId }),
+      ),
     );
   }
 
@@ -1646,9 +1680,12 @@ test("ChatMessageAsk renders inline fields for an answer ask with fields, which 
       (button.textContent ?? "").includes(label),
     );
 
-  const arrow = () => container.querySelector<HTMLButtonElement>('button[type="submit"]');
+  const sendButton = () =>
+    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => (button.textContent ?? "").trim() === "Send",
+    );
 
-  expect(arrow()?.disabled).toBe(true);
+  expect(sendButton()?.disabled).toBe(true);
 
   await act(async () => {
     radioNamed("Every member")?.click();
@@ -1660,11 +1697,10 @@ test("ChatMessageAsk renders inline fields for an answer ask with fields, which 
     radioNamed("Email and link")?.click();
   });
 
-  await settleWindow();
-  expect(arrow()?.disabled).toBe(false);
+  expect(sendButton()?.disabled).toBe(false);
 
   await act(async () => {
-    arrow()?.click();
+    sendButton()?.click();
   });
   await settle();
 
@@ -1680,5 +1716,32 @@ test("ChatMessageAsk renders inline fields for an answer ask with fields, which 
         { label: "Delivery", value: "Email and link" },
       ],
     },
+  });
+
+  const pickBox = container.querySelector<HTMLElement>('[data-case="pick-several"]');
+
+  const pickSend = () =>
+    [...(pickBox?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) =>
+      (button.textContent ?? "").startsWith("Send"),
+    );
+
+  expect(pickSend()?.textContent).toBe("Send");
+  expect(pickSend()?.disabled).toBe(true);
+
+  const iOS = [...(pickBox?.querySelectorAll<HTMLElement>('[role="checkbox"]') ?? [])].find(
+    (each) => (each.closest("label")?.textContent ?? each.textContent ?? "").includes("iOS"),
+  );
+
+  await act(async () => iOS?.click());
+  expect(pickSend()?.textContent).toBe("Send 1 pick");
+  expect(pickSend()?.disabled).toBe(false);
+
+  await act(async () => pickSend()?.click());
+  await settle();
+
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({
+    itemId: pickItem.id,
+    answers: { ask: pickAskId, reply: INBOX_REPLY.CHOSE, choices: ["iOS"] },
   });
 });

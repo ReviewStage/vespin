@@ -183,12 +183,12 @@ import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
+  AsksInThreadProvider,
   answeringComposer,
   ChatMessageAsk,
   ChatThreadBox,
   type ManagerAsks,
   ManagerAsksProvider,
-  pickingComposer,
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
@@ -1634,13 +1634,6 @@ function ManagerChatTabBody({
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
   const asks = useTurnAsks(approvals.asks, standing.working);
-  const chatAsks = useChatAsks();
-
-  const picking = pickingComposer(
-    composer,
-    chatAsks,
-    view.top.map((line) => line.message.id),
-  );
 
   const asked = useMessageAsked(agent.id);
 
@@ -1920,9 +1913,8 @@ function ManagerChatTabBody({
                   composer.sent.length > 0
                     ? undefined
                     : managerFirstAsk(chat, name, agent.managerRole),
-                sendable: !chief || chiefBox.sendable || picking.sendsEmpty,
+                sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
-                ...picking,
               })}
             </div>
           </AgentTabFoot>
@@ -2298,30 +2290,32 @@ function ManagerThreadTabBody({
 
   return (
     <ManagerAsksProvider value={asks}>
-      <AgentTabFrame label={TAB_WORDS.THREAD}>
-        <AgentPicturesProvider value={pictures}>
-          <UndeliveredLines value={marks}>
-            {log}
-            <AgentTabFoot>
-              <ChatThreadBox
-                messages={threadIds}
-                shown={shown}
-                chatBox={chatBox.dock({
-                  box: threadReplyBox(box),
-                  ...answeringComposer(composer, asks, threadIds),
-                  approvalsWaiting: chatBox.approvals.waiting,
-                  transcript: THREAD_USAGE,
-                  queue: undefined,
-                  wording: THREAD_BOX_WORDS,
-                  talks: false,
-                  replyScope: logDrawn ? list : undefined,
-                  takesFocus,
-                })}
-              />
-            </AgentTabFoot>
-          </UndeliveredLines>
-        </AgentPicturesProvider>
-      </AgentTabFrame>
+      <AsksInThreadProvider value>
+        <AgentTabFrame label={TAB_WORDS.THREAD}>
+          <AgentPicturesProvider value={pictures}>
+            <UndeliveredLines value={marks}>
+              {log}
+              <AgentTabFoot>
+                <ChatThreadBox
+                  messages={threadIds}
+                  shown={shown}
+                  chatBox={chatBox.dock({
+                    box: threadReplyBox(box),
+                    ...answeringComposer(composer, asks, threadIds),
+                    approvalsWaiting: chatBox.approvals.waiting,
+                    transcript: THREAD_USAGE,
+                    queue: undefined,
+                    wording: THREAD_BOX_WORDS,
+                    talks: false,
+                    replyScope: logDrawn ? list : undefined,
+                    takesFocus,
+                  })}
+                />
+              </AgentTabFoot>
+            </UndeliveredLines>
+          </AgentPicturesProvider>
+        </AgentTabFrame>
+      </AsksInThreadProvider>
     </ManagerAsksProvider>
   );
 }

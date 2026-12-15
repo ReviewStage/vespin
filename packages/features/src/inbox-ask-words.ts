@@ -108,11 +108,18 @@ export const INBOX_BOX_WORDS = {
   NOTE_PLACEHOLDER: "Add a note",
   REPLY_PLACEHOLDER: "Reply",
   SEND: "Send",
+  SENDING: "Sending",
   GOT_IT: "Got it",
   START_THREAD: "Start thread",
   NEW_THREAD_PLACEHOLDER: "Start a new thread",
   SEND_AS_NEW: "Send as a new thread to",
 } as const;
+
+export function sendPicksWords(picks: number, ask: InboxAsk): string {
+  if (picks === 0 || ask.type === INBOX_ASK.ANSWER) return INBOX_BOX_WORDS.SEND;
+
+  return `${INBOX_BOX_WORDS.SEND} ${countWords(picks, ask.type === INBOX_ASK.DO ? TERM.STEP : TERM.PICK)}`;
+}
 
 export const RESOLVE = "Resolve";
 

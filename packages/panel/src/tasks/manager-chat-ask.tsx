@@ -1,6 +1,12 @@
 import { type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
+import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
+import {
+  EMPTY_INBOX_DRAFT,
+  type InboxDraft,
+  inboxThreadSend,
+  shownTicks,
+} from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
@@ -23,7 +29,16 @@ import {
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
-import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  Inline,
+  JUSTIFY,
+  type MetaReasonValue,
+  STATUS_TONE,
+  useMinute,
+} from "@repo/ui";
 import { createContext, type ReactNode, type RefObject, useContext, useRef } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
@@ -60,6 +75,10 @@ export interface ManagerAsks {
 }
 
 const ManagerAsksContext = createContext<ManagerAsks | undefined>(undefined);
+
+const AsksInThreadContext = createContext(false);
+
+export const AsksInThreadProvider = AsksInThreadContext.Provider;
 
 export const ManagerAsksProvider = ManagerAsksContext.Provider;
 
@@ -187,21 +206,6 @@ export function answeringComposer<Composer extends AgentComposerControl>(
   if (asks === undefined || asking === undefined) return { composer, sendsEmpty: false };
 
   return { composer: answeredBy(composer, asks, asking), sendsEmpty: picksAnswer(asks, asking) };
-}
-
-export function pickingComposer<Composer extends AgentComposerControl>(
-  composer: Composer,
-  asks: ManagerAsks | undefined,
-  messages: readonly string[],
-): AnsweringComposer<Composer> {
-  const picked =
-    asks === undefined
-      ? undefined
-      : readerAsksOf(asks, messages).find((item) => picksAnswer(asks, item));
-
-  if (asks === undefined || picked === undefined) return { composer, sendsEmpty: false };
-
-  return { composer: answeredBy(composer, asks, picked), sendsEmpty: true };
 }
 
 function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem | undefined {
@@ -405,6 +409,12 @@ export function ItemReplyBox({
   );
 }
 
+function picksOf(ask: ReaderAsk, draft: InboxDraft): number {
+  if (ask.type === INBOX_ASK.DECIDE) return draft.choices.length;
+
+  return ask.type === INBOX_ASK.DO ? shownTicks(ask, draft).length : 0;
+}
+
 function pressAnswers(ask: ReaderAsk): boolean {
   return ask.type === INBOX_ASK.DECIDE && ask.multiple !== true;
 }
@@ -423,13 +433,11 @@ function InlineAsk({
   const agent = useTaskListRow(listed, item.agentId);
   const draft = inbox.draftOf(item);
   const sending = inbox.sending.has(item.id);
-
-  const sendable =
-    inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId), true)?.answers !==
-    undefined;
+  const inThread = useContext(AsksInThreadContext);
+  const sendable = picksAnswer(asks, item);
 
   const send = () => {
-    if (sendable && !sending) inbox.onMessage(item, draft);
+    if (sendable) inbox.onMessage(item, draft);
   };
 
   const onDraft = (next: InboxDraft) => {
@@ -461,6 +469,20 @@ function InlineAsk({
           }}
           numbered={false}
         />
+        {inThread || pressAnswers(ask) ? null : (
+          <Inline justify={JUSTIFY.END}>
+            <Button
+              variant={BUTTON_VARIANT.PRIMARY}
+              size={BUTTON_SIZE.COMPACT}
+              disabled={!sendable}
+              busy={sending}
+              busyLabel={INBOX_BOX_WORDS.SENDING}
+              onClick={send}
+            >
+              {sendPicksWords(picksOf(ask, draft), ask)}
+            </Button>
+          </Inline>
+        )}
       </div>
     </InboxPictures>
   );
