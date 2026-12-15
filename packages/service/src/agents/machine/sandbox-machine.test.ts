@@ -53,7 +53,7 @@ import {
   boxGitCredentialKey,
   boxGitProxyClaims,
 } from "../sandbox-git-credential-token.js";
-import type { MachineName, MachineRunning } from "./agent-machine.js";
+import type { MachineName, MachinePlace, MachineRunning } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
@@ -790,7 +790,7 @@ const readiedStanding = Effect.gen(function* () {
     running: runningOf(standing.standing.running),
   };
 
-  const launched = (runner: string, at: typeof place = place) =>
+  const launched = (runner: string, at: MachinePlace = place) =>
     machine
       .launchRunner(at, {
         env: {},
