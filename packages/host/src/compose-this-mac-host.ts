@@ -484,6 +484,7 @@ export function composeThisMacHost(
 
           if (Option.isSome(record) && !(yield* accountOwns(record.value))) return ANOTHER_ACCOUNTS;
           const refused = Option.exists(device, (kept) => kept.refused === true);
+
           const exit = yield* removed(
             deleteFolders,
             deleteFolders || refused || Option.isNone(device),
