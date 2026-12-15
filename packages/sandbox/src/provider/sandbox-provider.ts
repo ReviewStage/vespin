@@ -32,13 +32,33 @@ function vercelDriveStands(name: string): Promise<boolean> {
   );
 }
 
+const VERCEL_KEEP_LAST_SNAPSHOTS = {
+  count: 1,
+  expiration: Duration.toMillis(Duration.days(8)),
+  deleteEvicted: true,
+} as const;
+
+function vercelOpened(): Provider {
+  const provider = vercel({
+    ports: [SANDBOX_ROUTED_PORT],
+    daemonSsePort: false,
+  });
+
+  const create = provider.instances.create.bind(provider.instances);
+
+  provider.instances.create = (options?: CreateInstanceOptions) =>
+    create(
+      options?.persistent === true
+        ? { keepLastSnapshots: VERCEL_KEEP_LAST_SNAPSHOTS, ...options }
+        : options,
+    );
+
+  return provider;
+}
+
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
-  open: () =>
-    vercel({
-      ports: [SANDBOX_ROUTED_PORT],
-      daemonSsePort: false,
-    }),
+  open: vercelOpened,
   ids: SANDBOX_IDS.LABELED,
   vcpus: SANDBOX_VCPUS.TWO,
   sessionOf: vercelSessionOf,
