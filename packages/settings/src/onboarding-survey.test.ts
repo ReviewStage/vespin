@@ -4,13 +4,13 @@ import { onboardingSurveyFrom, SURVEY_OPTIONS, surveyInOfferedOrder } from "./in
 describe("onboardingSurveyFrom", () => {
   it("still reads answers kept before their options were retired from the survey", () => {
     const kept = JSON.stringify({
-      referral: ["hacker_news", "github"],
+      referral: ["linkedin"],
       role: ["product_manager"],
       intent: ["agent_inbox"],
     });
 
     expect(onboardingSurveyFrom(kept)).toEqual({
-      referral: ["hacker_news", "github"],
+      referral: ["linkedin"],
       role: ["product_manager"],
       intent: ["agent_inbox"],
     });
@@ -18,7 +18,7 @@ describe("onboardingSurveyFrom", () => {
 });
 
 describe("SURVEY_OPTIONS", () => {
-  it("offers at most five plain answers per question", () => {
+  it("offers the chosen plain answers for each question", () => {
     expect(SURVEY_OPTIONS.INTENT.map((option) => option.label)).toEqual([
       "Automate coding work",
       "Work from anywhere",
@@ -26,7 +26,14 @@ describe("SURVEY_OPTIONS", () => {
       "Just exploring",
       "Other",
     ]);
-    expect(SURVEY_OPTIONS.REFERRAL.length).toBeLessThanOrEqual(5);
+    expect(SURVEY_OPTIONS.REFERRAL.map((option) => option.label)).toEqual([
+      "Friend or colleague",
+      "X (Twitter)",
+      "Hacker News",
+      "GitHub",
+      "Search engine",
+      "Other",
+    ]);
     expect(SURVEY_OPTIONS.ROLE.length).toBeLessThanOrEqual(5);
   });
 });
