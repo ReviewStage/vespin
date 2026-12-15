@@ -4158,6 +4158,21 @@ test("read_agent returns a Manager's resolved standing instructions only when in
 
   const blankManager = await makeManager(owner, {});
 
+  const byTemplate = await call(AGENT_TOOL.LIST_AGENTS, { words: "integrations", manager: true });
+
+  expect(listedIds(byTemplate, "agents")).toEqual([templateManager.id]);
+
+  const byNullSplit = await call(AGENT_TOOL.LIST_AGENTS, {
+    words: "data\u0000model",
+    manager: true,
+  });
+
+  expect(listedIds(byNullSplit, "agents")).toEqual([templateManager.id]);
+
+  const byNullOnly = await call(AGENT_TOOL.LIST_AGENTS, { words: "\u0000", manager: true });
+
+  expect(listedIds(byNullOnly, "agents")).toEqual([]);
+
   const omitted = await call(AGENT_TOOL.READ_AGENT, { agentId: customManager.id });
   expect(omitted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
   expect(isRecord(omitted.agent)).toBe(true);
