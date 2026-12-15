@@ -34,6 +34,7 @@ import {
   LIST_ROW_META,
   List,
   ListRow,
+  NewAboveFrame,
   QuietWords,
   ROVING_STOP,
   ScrollArea,
@@ -404,27 +405,32 @@ function MailPanes({
   }
 
   const listPane = (
-    <ScrollArea ref={list}>
-      <ReplayMask>
-        <List
-          label={MAIL_WORDS.LIST}
-          inset={LIST_INSET.ROW}
-          onStepTo={pickKey}
-          rovingStop={ROVING_STOP.CHOSEN}
-        >
-          {remaining.map((card) => (
-            <ThreadRow
-              key={card.key}
-              card={card}
-              current={card.key === currentKey}
-              agents={agents.agents}
-              readerId={readerId}
-              onPick={openKey}
-            />
-          ))}
-        </List>
-      </ReplayMask>
-    </ScrollArea>
+    <NewAboveFrame
+      scroller={list}
+      newAbove={{ keys: remaining.map((card) => card.key), narrowing: undefined }}
+    >
+      <ScrollArea ref={list}>
+        <ReplayMask>
+          <List
+            label={MAIL_WORDS.LIST}
+            inset={LIST_INSET.ROW}
+            onStepTo={pickKey}
+            rovingStop={ROVING_STOP.CHOSEN}
+          >
+            {remaining.map((card) => (
+              <ThreadRow
+                key={card.key}
+                card={card}
+                current={card.key === currentKey}
+                agents={agents.agents}
+                readerId={readerId}
+                onPick={openKey}
+              />
+            ))}
+          </List>
+        </ReplayMask>
+      </ScrollArea>
+    </NewAboveFrame>
   );
 
   const detailPane = (
