@@ -3009,13 +3009,22 @@ export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Optio
 }
 
 export function readStandingStarter(
-  started: Pick<Agent, "startedByAgentId" | "organizationId">,
+  started: Pick<Agent, "id" | "startedByAgentId" | "organizationId">,
 ): AgentStoreEffect<Option.Option<Agent>> {
-  if (started.startedByAgentId === null) return Effect.succeed(Option.none());
+  const starterId = started.startedByAgentId;
 
-  return findStandingStarter({
-    starterId: started.startedByAgentId,
-    organizationId: started.organizationId,
+  if (starterId === null) return Effect.succeed(Option.none());
+
+  return Effect.gen(function* () {
+    const starter = yield* findStandingStarter({
+      starterId,
+      organizationId: started.organizationId,
+    });
+
+    if (Option.isNone(starter)) return starter;
+    const seen = yield* findVisibleAgent({ userId: starter.value.userId, agentId: started.id });
+
+    return Option.isSome(seen) ? starter : Option.none<Agent>();
   });
 }
 
