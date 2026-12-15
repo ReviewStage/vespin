@@ -12,6 +12,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     addInteraction(UIContextMenuInteraction(delegate: self))
+    MenuHoldGuard.guarding(self)
   }
 
   func contextMenuInteraction(
@@ -41,6 +42,14 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     dismissalPreviewForItemWithIdentifier identifier: any NSCopying
   ) -> UITargetedPreview? {
     rounded()
+  }
+
+  func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willDisplayMenuFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    cancelReactPresses(above: self)
   }
 
   func contextMenuInteraction(

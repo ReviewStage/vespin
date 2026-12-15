@@ -24,6 +24,14 @@ env:
       DIRECTION: UP
 - assertVisible: "3 replies.*"
 - assertNotVisible: "Which pull request is it?"
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "Copy message"
+- tapOn: "Copy message"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "Copy message"
+- assertNotVisible: "Which pull request is it?"
+- assertVisible: "3 replies.*"
 - runFlow:
     when:
       visible:

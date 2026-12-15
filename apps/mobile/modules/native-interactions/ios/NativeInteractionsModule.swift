@@ -121,7 +121,11 @@ public final class NativeInteractionsModule: Module {
       ModifierName.all.forEach { ViewModifierRegistry.unregister($0) }
     }
 
-    View(ScrollCancelsPressesView.self) {}
+    View(ScrollCancelsPressesView.self) {
+      Prop("heldForMenu") { (view: ScrollCancelsPressesView, held: Bool) in
+        view.heldForMenu = held
+      }
+    }
 
     View(ContextMenuView.self) {
       Events("onPressPlace", "onPressPreview")
@@ -687,6 +691,12 @@ private extension UIView {
 }
 
 final class ScrollCancelsPressesView: ExpoView {
+  var heldForMenu = false {
+    didSet { guardHeld() }
+  }
+
+  private weak var guarded: UIView?
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     isUserInteractionEnabled = false
@@ -701,14 +711,35 @@ final class ScrollCancelsPressesView: ExpoView {
       if let scrollView = current as? UIScrollView { ScrollPressCanceler.watch(scrollView) }
       ancestor = current.superview
     }
+    guardHeld()
+  }
+
+  override func willMove(toSuperview newSuperview: UIView?) {
+    super.willMove(toSuperview: newSuperview)
+    if newSuperview !== guarded { releaseHeld() }
+  }
+
+  private func guardHeld() {
+    guard heldForMenu, window != nil, let hosted = superview else {
+      releaseHeld()
+      return
+    }
+    if guarded === hosted { return }
+    releaseHeld()
+    MenuHoldGuard.guarding(hosted)
+    guarded = hosted
+  }
+
+  private func releaseHeld() {
+    guard let held = guarded else { return }
+    MenuHoldGuard.release(held)
+    guarded = nil
   }
 }
 
 @MainActor
 private final class ScrollPressCanceler: NSObject {
   private static var key: UInt8 = 0
-
-  private static let touchHandlerClass: AnyClass? = NSClassFromString("RCTSurfaceTouchHandler")
 
   static func watch(_ scrollView: UIScrollView) {
     if objc_getAssociatedObject(scrollView, &key) != nil { return }
@@ -718,16 +749,8 @@ private final class ScrollPressCanceler: NSObject {
   }
 
   @objc private func panned(_ pan: UIPanGestureRecognizer) {
-    guard pan.state == .began, let handlerClass = Self.touchHandlerClass else { return }
-    var ancestor = pan.view?.superview
-    while let current = ancestor {
-      for handler in current.gestureRecognizers ?? [] where handler.isKind(of: handlerClass) {
-        guard handler.state == .began || handler.state == .changed else { continue }
-        handler.isEnabled = false
-        handler.isEnabled = true
-      }
-      ancestor = current.superview
-    }
+    guard pan.state == .began else { return }
+    cancelReactPresses(above: pan.view?.superview)
   }
 }
 

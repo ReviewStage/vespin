@@ -28,6 +28,8 @@ const MODULE = "NativeInteractions";
 
 const VIEW = "ContextMenuView";
 
+const NO_MENU = "";
+
 const NativeContextMenu: ComponentType<NativeContextMenuProps> =
   requireNativeView<NativeContextMenuProps>(MODULE, VIEW);
 
@@ -49,11 +51,14 @@ export function ContextMenu({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
 
-  if (filledGroups(groups).length === 0) return children;
+  const menu =
+    filledGroups(groups).length === 0
+      ? NO_MENU
+      : longPressTree(groups, title, colors, dark, preview?.tree);
 
   return (
     <NativeContextMenu
-      menu={longPressTree(groups, title, colors, dark, preview?.tree)}
+      menu={menu}
       corner={corner}
       style={style}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}

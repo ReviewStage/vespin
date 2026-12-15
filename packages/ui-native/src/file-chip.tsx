@@ -7,7 +7,7 @@ import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs, useQuickLook } from "./held-menu.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { NativeText as Text } from "./native-text.js";
-import { HOLD_UNDER_MENU, Press } from "./press.js";
+import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -96,7 +96,6 @@ export function FileChip({
   return (
     <HeldMenu acts={acts}>
       <Press
-        {...HOLD_UNDER_MENU}
         onPress={press}
         disabled={waiting || press === undefined}
         accessibilityRole="button"
