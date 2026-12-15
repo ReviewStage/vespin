@@ -19,6 +19,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
+import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
@@ -117,14 +118,26 @@ function ManagerAgentCard({
     [],
   );
 
-  const key = useRef<string | undefined>(undefined);
+  const sent = useRef<{ readonly sentRequest: string; readonly key: string } | undefined>(
+    undefined,
+  );
 
   const send = () => {
     const prompt = held.text.trim();
 
     if (prompt === "" || unpaid !== undefined || starting.running) return;
-    key.current ??= crypto.randomUUID();
-    const idempotencyKey = key.current;
+
+    const asked = {
+      prompt,
+      ...(choice === undefined ? undefined : choiceRequest(choice)),
+      runsOn: newTaskRunsOn(runsOn.device),
+    };
+
+    const sentRequest = JSON.stringify({ repository, asked });
+
+    if (sent.current?.sentRequest !== sentRequest)
+      sent.current = { sentRequest, key: crypto.randomUUID() };
+    const idempotencyKey = sent.current.key;
 
     void starting.run(async () => {
       const answer = await sendTaskStart({
@@ -133,17 +146,10 @@ function ManagerAgentCard({
         managerAgentId: manager.id,
         asManager: true,
         planning: false,
-        agent: {
-          idempotencyKey,
-          prompt,
-          ...(choice === undefined ? undefined : choiceRequest(choice)),
-          runsOn: newTaskRunsOn(runsOn.device),
-        },
+        agent: { idempotencyKey, ...asked },
       });
 
       if ("failure" in answer) {
-        key.current = undefined;
-
         return {
           reason: FAILURE_REASON.OTHER,
           text: startFailureNote(answer.failure),
@@ -154,13 +160,15 @@ function ManagerAgentCard({
       const started = answer.agentStart;
 
       if (started !== undefined && "failure" in started) {
-        key.current = undefined;
-        await deleteTask(answer.taskId);
+        sent.current = undefined;
+        const deleted = await deleteTask(answer.taskId);
 
-        return { ...startRefusalNote(started, null), cause: started };
+        const left = deleted.status === ACTION_RESULT_STATUS.ACCEPTED ? null : answer.taskId;
+
+        return { ...startRefusalNote(started, left), cause: started };
       }
 
-      key.current = undefined;
+      sent.current = undefined;
       setHeld(EMPTY_HELD);
       onClose();
 
