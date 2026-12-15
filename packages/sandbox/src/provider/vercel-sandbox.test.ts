@@ -328,3 +328,80 @@ it.effect("a create hands Vercel the ask's tags", () =>
     assert.deepEqual(create.mock.calls[0]?.[0]?.tags, tags);
   }),
 );
+
+it.effect.each([
+  {
+    said: "an already-deleted snapshot is treated as gone",
+    setup: () => {
+      vi.spyOn(VercelSnapshot, "get").mockResolvedValue(snapshotOf("deleted"));
+    },
+  },
+  {
+    said: "a failed snapshot is treated as gone",
+    setup: () => {
+      vi.spyOn(VercelSnapshot, "get").mockResolvedValue(snapshotOf("failed"));
+    },
+  },
+  {
+    said: "a created snapshot Vercel answers 400 expired or deleted on delete is treated as gone",
+    setup: () => {
+      const snapshot = snapshotOf("created");
+      vi.spyOn(VercelSnapshot, "get").mockResolvedValue(snapshot);
+      vi.spyOn(snapshot, "delete").mockRejectedValue(
+        answered(400, "bad_request", "Snapshot expired or deleted."),
+      );
+    },
+  },
+  {
+    said: "a snapshot Vercel answers 404 on lookup is treated as gone",
+    setup: () => {
+      vi.spyOn(VercelSnapshot, "get").mockRejectedValue(
+        answered(404, "not_found", "Snapshot not found"),
+      );
+    },
+  },
+])("deleting $said", ({ setup }) =>
+  Effect.gen(function* () {
+    setup();
+
+    yield* (yield* vercelSandbox).deleteSnapshot("snap_fixture");
+  }),
+);
+
+it.effect.each([
+  {
+    said: "a 500 on snapshot lookup fails as retryable unavailable",
+    setup: () => {
+      vi.spyOn(VercelSnapshot, "get").mockRejectedValue(answered(500, "internal", "try later"));
+    },
+    answer: { tag: "SandboxUnavailable", retryable: true },
+  },
+  {
+    said: "a 500 on snapshot delete fails as retryable unavailable",
+    setup: () => {
+      const snapshot = snapshotOf("created");
+      vi.spyOn(VercelSnapshot, "get").mockResolvedValue(snapshot);
+      vi.spyOn(snapshot, "delete").mockRejectedValue(answered(500, "internal", "try later"));
+    },
+    answer: { tag: "SandboxUnavailable", retryable: true },
+  },
+  {
+    said: "an unrelated 400 on snapshot delete still fails as unavailable",
+    setup: () => {
+      const snapshot = snapshotOf("created");
+      vi.spyOn(VercelSnapshot, "get").mockResolvedValue(snapshot);
+      vi.spyOn(snapshot, "delete").mockRejectedValue(
+        answered(400, "bad_request", "Invalid snapshot id"),
+      );
+    },
+    answer: { tag: "SandboxUnavailable", retryable: undefined },
+  },
+])("deleting a snapshot: $said", ({ setup, answer }) =>
+  Effect.gen(function* () {
+    setup();
+
+    const failure = yield* Effect.flip((yield* vercelSandbox).deleteSnapshot("snap_fixture"));
+
+    expect(failed(failure)).toEqual(answer);
+  }),
+);
