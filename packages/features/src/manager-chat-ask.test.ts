@@ -20,6 +20,7 @@ import {
   chatAskOf,
   chatLineOpens,
   chatLineSettled,
+  chatMessageAnswers,
   chatSetAsideAsk,
   chatThreadAsk,
   chatThreadLines,
@@ -541,6 +542,81 @@ describe("a member's answer edited to another pick", () => {
       { id: firstAsk.id, key: firstAsk.id },
       { id: secondAsk.id, key: secondAsk.id },
     ]);
+  });
+});
+
+describe("each chat row's answer, as every surface draws it", () => {
+  const asked: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.ANSWERED,
+    },
+  };
+
+  const item = { key: ASK_ROW, id: WITHDRAWN_ITEM.id, title: WITHDRAWN_ITEM.title };
+  const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+  const reply = (fields: Partial<ManagerChatLiveMessage>) =>
+    chatRow(REPLY, {
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      threadRoot: ASK_ROW,
+      createdAt: 2_000,
+      ...fields,
+    });
+
+  it("draws a pick as the answered ask with its pick, not a stamp", () => {
+    const answered = chatMessageAnswers(
+      [root, reply({ inboxMessageId: SAID.id, answers: ANSWERS })],
+      [{ item, thread: [asked, { ...SAID, answers: ANSWERS }], resolves: [] }],
+    ).get(REPLY);
+
+    expect({
+      stamp: answered?.answer?.stamp,
+      ask: answered?.answer?.ask?.ask,
+      picked: answered?.answer?.ask?.draft.choices,
+      folded: answered?.answer?.ask?.folded,
+      settles: answered?.settles,
+    }).toEqual({
+      stamp: undefined,
+      ask: asked.ask,
+      picked: ["Merge now"],
+      folded: undefined,
+      settles: undefined,
+    });
+  });
+
+  it("folds a resolved ask under the member's resolve note and says it resolved", () => {
+    const resolvedAsk: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 2_000,
+      },
+    };
+
+    const answered = chatMessageAnswers(
+      [root, reply({ inboxMessageId: SAID.id, text: SAID.text })],
+      [
+        {
+          item,
+          thread: [resolvedAsk, SAID],
+          resolves: [{ key: ASK.id, id: SAID.id, closer: ADA, note: SAID, at: 2_000 }],
+        },
+      ],
+    ).get(REPLY);
+
+    expect({
+      ask: answered?.answer?.ask?.ask,
+      folded: answered?.answer?.ask?.folded,
+      settles: answered?.settles,
+    }).toEqual({ ask: resolvedAsk.ask, folded: true, settles: SETTLED_SAID.RESOLVED });
   });
 });
 

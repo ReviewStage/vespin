@@ -22,7 +22,6 @@ import {
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
-  ANSWER_TONE,
   holderName,
   holderRepository,
   holderTask,
@@ -39,7 +38,12 @@ import {
 } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
-import { chatAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  type ChatMessageAnswer,
+  chatAskMessage,
+  chatMessageAnswers,
+  chatThreadAsk,
+} from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -85,6 +89,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ASK_GLYPH,
   type ChatCardPicture,
+  chatAnswerParts,
   chatCardPictures,
   FEED_FOOT,
   FeedAskFoot,
@@ -108,6 +113,7 @@ import {
   type MarkdownVideo,
   type MarkdownWordPicture,
   type MessageReminded,
+  type OptionMediaDoors,
   type PictureRef,
   ROW_ACTION_TONE,
   type RowAction,
@@ -128,11 +134,12 @@ import {
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
-import { useThreadMessages } from "../inbox/inbox-rows.js";
+import { useThreadMessages, useThreadsMessages } from "../inbox/inbox-rows.js";
 import {
   carriedSize,
   messageFiles,
   messagesMedia,
+  useOpenOptionPage,
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
@@ -143,6 +150,7 @@ import {
   useInboxActs,
   useInboxThread,
   useThreadMedia,
+  useThreadsMedia,
 } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import type { PriorityMark } from "../inbox/use-inbox-priority.js";
@@ -158,7 +166,13 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { REPLY_WORDS } from "./inbox-ask.js";
+import {
+  askCardMedia,
+  REPLY_WORDS,
+  type RowMessageLinks,
+  rowItem,
+  rowMessageParts,
+} from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
@@ -389,6 +403,8 @@ function threadLineMessage(
   return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
 }
 
+type FeedCardAnswer = Pick<FeedCardMessage, "stamp" | "answered" | "values">;
+
 function itemCardMessage(
   shown: InboxThreadMessage,
   agentId: string,
@@ -398,6 +414,7 @@ function itemCardMessage(
   continues: boolean,
   files: ThreadFiles,
   openElsewhere: () => void,
+  answer: FeedCardAnswer | undefined,
 ): FeedCardMessage {
   const { writer } = shown;
   const onOpen = writerOpen(agentId, writer);
@@ -427,10 +444,9 @@ function itemCardMessage(
     typed: shown.typed,
     ...messageFiles(shown, files, openElsewhere),
     drawnMedia: shown.drawn.length > 0,
-    stamp:
-      shown.stamp === undefined
-        ? undefined
-        : { words: shown.stamp.words, ahead: shown.stamp.tone === ANSWER_TONE.AHEAD },
+    stamp: answer?.stamp,
+    answered: answer?.answered,
+    values: answer?.values,
     continues,
   };
 }
@@ -532,7 +548,10 @@ function TaskThreadCard({
     ];
   }, [formatted, rootMessage, slice.shown]);
 
-  const media = useMemo(() => messagesMedia(shownMessages), [shownMessages]);
+  const media = useMemo(
+    () => [...messagesMedia(shownMessages), ...askCardMedia({ ...item, thread })],
+    [shownMessages, item, thread],
+  );
 
   const pending = useCallback(
     (itemId: string, attachmentId: string) => pendingThreadFile(itemId, attachmentId, thread),
@@ -577,6 +596,22 @@ function TaskThreadCard({
   const openOnWeb = useCallback(
     () => openThreadOnWeb({ taskId: holderTask(holder)?.id, itemId: item.id }),
     [openThreadOnWeb, holder, item.id],
+  );
+
+  const openOptionPage = useOpenOptionPage(holderWorkspaceId(holder), onOpenLink);
+
+  const answers = useMemo(
+    () =>
+      new Map(
+        rowMessageParts(
+          item,
+          shownMessages,
+          { repository: holderRepository(holder), openLink: onOpenLink },
+          { files: threadFiles, openElsewhere: openOnWeb, openPage: openOptionPage },
+          thread,
+        ).map(({ message, parts }) => [message.id, parts] as const),
+      ),
+    [item, shownMessages, holder, onOpenLink, threadFiles, openOnWeb, openOptionPage, thread],
   );
 
   const pictureSource = useCallback(
@@ -669,6 +704,7 @@ function TaskThreadCard({
               false,
               threadFiles,
               openOnWeb,
+              answers.get(rootShown.id),
             ),
       replies: slice.shown.flatMap((each) => {
         const shown = byId.get(each.id);
@@ -685,6 +721,7 @@ function TaskThreadCard({
                 continuing.has(each.id),
                 threadFiles,
                 openOnWeb,
+                answers.get(shown.id),
               ),
             ];
       }),
@@ -705,6 +742,7 @@ function TaskThreadCard({
     older.failed,
     threadFiles,
     openOnWeb,
+    answers,
   ]);
 
   const earlier: FeedCardEarlier | undefined =
@@ -874,6 +912,7 @@ function chatCardMessage(
   placed: ReturnType<typeof chatCardPictures>,
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],
+  answered: ChatCardAnswer,
 ): FeedCardMessage {
   const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const userId = message.authorUserId ?? undefined;
@@ -902,7 +941,46 @@ function chatCardMessage(
     typed: !agent,
     ...chatPictures(placed, refOf, retry),
     files: remainingFiles === 0 ? undefined : remainingFiles,
+    ...answered.parts,
+    settles: answered.settles,
     continues,
+  };
+}
+
+interface ChatCardAnswer {
+  readonly parts: FeedCardAnswer;
+  readonly settles: FeedCardMessage["settles"];
+}
+
+interface ChatCardAskMedia {
+  readonly doors: OptionMediaDoors;
+  readonly scope: (drawn: ReactNode) => ReactNode;
+}
+
+const NO_CHAT_ANSWER: ChatCardAnswer = { parts: {}, settles: undefined };
+
+function chatCardAnswer(
+  shown: ChatMessageAnswer | undefined,
+  links: RowMessageLinks,
+  media: (itemId: string) => ChatCardAskMedia,
+): ChatCardAnswer {
+  if (shown === undefined) return NO_CHAT_ANSWER;
+  const { answer, settles } = shown;
+
+  if (answer === undefined) return { parts: {}, settles };
+  const itemId = answer.ask?.itemId;
+  const held = itemId === undefined ? undefined : media(itemId);
+  const parts = chatAnswerParts(answer, links, held?.doors);
+
+  return {
+    parts: {
+      ...parts,
+      answered:
+        held === undefined || parts.answered === undefined
+          ? parts.answered
+          : held.scope(parts.answered),
+    },
+    settles,
   };
 }
 
@@ -1161,6 +1239,72 @@ function ManagerThreadCard({
   );
 
   const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
+  const askIds = useMemo(() => asks.map(({ item }) => item.id), [asks]);
+  const askKept = useThreadsMessages(askIds);
+
+  const askThreads = useMemo(
+    () =>
+      asks.map(({ item }) => ({
+        item,
+        thread: inboxThreadOfRow(item.digest, askKept.get(item.id)),
+      })),
+    [asks, askKept],
+  );
+
+  const askMedia = useMemo(
+    () =>
+      askThreads.map(({ item, thread }) => ({
+        itemId: item.id,
+        media: askCardMedia(rowItem(item, thread)),
+      })),
+    [askThreads],
+  );
+
+  const askFiles = useThreadsMedia(askMedia);
+  const openAskOnWeb = useOpenThreadOnWeb(manager?.workspaceId);
+  const openAskPage = useOpenOptionPage(manager?.workspaceId, onOpenLink);
+
+  const answers = useMemo(
+    () =>
+      chatMessageAnswers(
+        [read.root, ...allReplies],
+        askThreads.map(({ item, thread }) => chatThreadAsk(item, thread)),
+        [read.root, ...held],
+      ),
+    [read.root, allReplies, askThreads, held],
+  );
+
+  const answerOf = useCallback(
+    (messageId: string) =>
+      chatCardAnswer(
+        answers.get(messageId),
+        { repository: manager?.repository, openLink: onOpenLink },
+        (itemId) => {
+          const files = askFiles(itemId);
+
+          return {
+            doors: {
+              source: files.sourceOf,
+              retry: files.retry,
+              openPage: openAskPage,
+              openLink: onOpenLink,
+              openVideoElsewhere: () => openAskOnWeb({ taskId: undefined, itemId }),
+              repository: manager?.repository,
+            },
+            scope: (drawn) => (
+              <PicturesProvider
+                owner={PICTURE_OWNER.INBOX}
+                ownerId={itemId}
+                kind={PRODUCT_PICTURE_KIND.INBOX}
+              >
+                {drawn}
+              </PicturesProvider>
+            ),
+          };
+        },
+      ),
+    [answers, manager?.repository, onOpenLink, askFiles, openAskPage, openAskOnWeb],
+  );
 
   const drawn = useMemo(() => {
     const writer = { name, face: read.managerFace };
@@ -1191,6 +1335,7 @@ function ManagerThreadCard({
         pictured.get(read.root.id) ?? chatCardPictures(read.root),
         refOf,
         retry,
+        answerOf(read.root.id),
       ),
       replies: allReplies.map((each) =>
         chatCardMessage(
@@ -1203,6 +1348,7 @@ function ManagerThreadCard({
           pictured.get(each.id) ?? chatCardPictures(each),
           refOf,
           retry,
+          answerOf(each.id),
         ),
       ),
     };
@@ -1219,6 +1365,7 @@ function ManagerThreadCard({
     pictured,
     refOf,
     retry,
+    answerOf,
   ]);
 
   const open = () => {

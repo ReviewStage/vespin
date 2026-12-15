@@ -593,6 +593,27 @@ function ChannelSaid({
       reminded={drawing.messageReminded?.(item)}
       onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
     >
+      {item.answer === undefined ||
+      (item.answer.stamp === undefined && item.answer.ask === undefined)
+        ? null
+        : (() => {
+            const itemId = item.answer.ask?.itemId;
+            const media = itemId === undefined ? undefined : drawing.chatAskMedia?.(itemId);
+
+            const answered = (
+              <InlineHost matchContents={{ vertical: true }}>
+                <MessageAnswer
+                  message={chatAnswerParts(
+                    item.answer,
+                    { repository: drawing.repository, openLink: drawing.onOpenLink },
+                    media?.doors,
+                  )}
+                />
+              </InlineHost>
+            );
+
+            return media?.scope === undefined ? answered : media.scope(answered);
+          })()}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
           {item.shown === undefined ? null : <ShownRun media={item.shown} drawing={drawing} />}
@@ -621,27 +642,6 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
-      {item.answer === undefined ||
-      (item.answer.stamp === undefined && item.answer.ask === undefined)
-        ? null
-        : (() => {
-            const itemId = item.answer.ask?.itemId;
-            const media = itemId === undefined ? undefined : drawing.chatAskMedia?.(itemId);
-
-            const answered = (
-              <InlineHost matchContents={{ vertical: true }}>
-                <MessageAnswer
-                  message={chatAnswerParts(
-                    item.answer,
-                    { repository: drawing.repository, openLink: drawing.onOpenLink },
-                    media?.doors,
-                  )}
-                />
-              </InlineHost>
-            );
-
-            return media?.scope === undefined ? answered : media.scope(answered);
-          })()}
       {inboxReply === undefined ? null : (
         <InboxReplyBody
           reply={inboxReply}

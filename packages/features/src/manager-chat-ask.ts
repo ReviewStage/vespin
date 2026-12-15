@@ -621,6 +621,36 @@ export function chatAnswerShown(
   return { stamp, ...(values.length === 0 ? undefined : { values }), ...changes };
 }
 
+export interface ChatMessageAnswer {
+  readonly answer: ChatAnswerShown | undefined;
+  readonly settles: SettledSaid | undefined;
+}
+
+export function chatMessageAnswers<
+  Message extends ChatLaidMessage,
+  Item extends ChatAskedItem & Pick<InboxItem, "key">,
+>(
+  messages: readonly Message[],
+  asks: readonly ChatThreadAsk<Item>[],
+  held: readonly ChatTwinRow[] = messages,
+): ReadonlyMap<string, ChatMessageAnswer> {
+  return new Map(
+    chatThreadLines(messages, asks, held).flatMap((line) =>
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? [
+            [
+              line.message.id,
+              {
+                answer: chatAnswerShown({ ...chatLineAnswer(line), message: line.message }),
+                settles: chatLineSettled(line),
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+}
+
 export type ChatThreadReplier =
   | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
   | {

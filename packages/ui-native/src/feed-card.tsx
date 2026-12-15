@@ -812,6 +812,8 @@ export interface FeedCardMessage {
   readonly pictureScope?: ThreadMessage["pictureScope"] | undefined;
   readonly drawnMedia?: boolean | undefined;
   readonly stamp?: ThreadMessage["stamp"] | undefined;
+  readonly answered?: ThreadMessage["answered"] | undefined;
+  readonly values?: ThreadMessage["values"] | undefined;
   readonly settles?: ThreadMessage["settles"] | undefined;
   readonly files?: number | undefined;
   readonly continues?: boolean | undefined;
@@ -868,7 +870,10 @@ function FeedMessageRow({
   const fileNote =
     files === 0
       ? undefined
-      : !richBody && body.length === 0 && message.stamp === undefined
+      : !richBody &&
+          body.length === 0 &&
+          message.stamp === undefined &&
+          message.answered === undefined
         ? `${MEDIA_SENT} ${countWords(files, MEDIA_NOUN)}`
         : countWords(files, MEDIA_NOUN);
 
@@ -883,7 +888,9 @@ function FeedMessageRow({
       modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
       {head ? writerHead : null}
-      <MessageAnswer message={{ stamp: message.stamp, answered: undefined, values: undefined }} />
+      <MessageAnswer
+        message={{ stamp: message.stamp, answered: message.answered, values: message.values }}
+      />
       {richBody ? (
         <HostedRoom width={room}>
           <HostedViews matchContents={{ vertical: true }}>
