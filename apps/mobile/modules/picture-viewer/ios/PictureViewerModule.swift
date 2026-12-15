@@ -83,11 +83,13 @@ private let captionMostWidth: CGFloat = 560
 
 private let scrubberHeight: CGFloat = 48
 
-private let scrubberCompactHeight: CGFloat = 40
+private let scrubberCompactHeight: CGFloat = 44
+
+private let scrubberCompactBottomInset: CGFloat = 6
 
 private let scrubberThumbHeight: CGFloat = 36
 
-private let scrubberVerticalPadding: CGFloat = 4
+private let scrubberVerticalPadding: CGFloat = 6
 
 private let scrubberInactiveWidth: CGFloat = 26
 
@@ -435,6 +437,10 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
     lastLayoutSize = size
     if heightChanged {
       layout.invalidateLayout()
+      collection.layoutIfNeeded()
+      for cell in collection.visibleCells {
+        cell.setNeedsLayout()
+      }
     }
     if widthChanged {
       let inset = max(0, (size.width - scrubberActiveWidth) / 2)
@@ -565,7 +571,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
 
   func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
     let width = indexPath.item == selectedIndex ? scrubberActiveWidth : scrubberInactiveWidth
-    let height = collectionView.bounds.height > 0 ? collectionView.bounds.height : scrubberHeight
+    let height = bounds.height > 0 ? bounds.height : scrubberHeight
     return CGSize(width: width, height: height)
   }
 
@@ -710,6 +716,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private let captionLabel = UILabel()
   private var scrubber: PictureScrubber?
   private var scrubberHeightConstraint: NSLayoutConstraint?
+  private var scrubberBottomConstraint: NSLayoutConstraint?
   private let decoded = NSCache<NSNumber, UIImage>()
   var zoom: PictureZoom?
 
@@ -855,6 +862,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     titlePill.setCompact(compact)
     topBarTopConstraint?.constant = compact ? topBarCompactTopInset : topBarTopInset
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
+    scrubberBottomConstraint?.constant = compact ? -scrubberCompactBottomInset : 0
     topBar.isHidden = barsHidden
     topBar.alpha = barsHidden ? 0 : 1
   }
@@ -867,11 +875,16 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     bar.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(bar)
     let height = bar.heightAnchor.constraint(equalToConstant: isCompactVertical ? scrubberCompactHeight : scrubberHeight)
+    let bottom = bar.bottomAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.bottomAnchor,
+      constant: isCompactVertical ? -scrubberCompactBottomInset : 0
+    )
     scrubberHeightConstraint = height
+    scrubberBottomConstraint = bottom
     NSLayoutConstraint.activate([
       bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+      bottom,
       height,
     ])
     scrubber = bar
@@ -947,9 +960,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func name(_ index: Int) {
     let entry = entries[index]
-    let place = entries.count > 1 ? "\(index + 1) of \(entries.count)" : nil
-    let under = [entry.subtitle, place].compactMap { $0 }
-    let subtitle = under.isEmpty ? nil : under.joined(separator: " · ")
+    let subtitle = entry.subtitle.flatMap { $0.isEmpty ? nil : $0 }
     titlePill.configure(title: entry.title, attributedTitle: nil, subtitle: subtitle)
     titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption

@@ -55,7 +55,7 @@ env:
 - assertVisible:
     id: "picture-viewer-scrubber-item-0"
     selected: true
-- assertVisible: ".*· 1 of 2"
+- assertNotVisible: ".*· 1 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture
 - tapOn:
@@ -63,7 +63,7 @@ env:
 - assertVisible:
     id: "picture-viewer-scrubber-item-1"
     selected: true
-- assertVisible: ".*· 2 of 2"
+- assertNotVisible: ".*· 2 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture-scrubbed
 - tapOn:
