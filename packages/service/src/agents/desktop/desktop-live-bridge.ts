@@ -171,17 +171,21 @@ const offer = (jpeg) => {
   else send(data);
 };
 let windowsTimer;
+let looking = false;
 let empty;
-const lookAtWindows = () => execFile("wmctrl", ["-lx"], { env }, (error, stdout) => {
-  if (error || windowsTimer === undefined) return;
-  const now = !String(stdout).split("\\n").some((line) => {
-    const wmClass = line.trim().split(/\\s+/)[2];
-    return wmClass !== undefined && wmClass !== "${DESKTOP_TASKBAR_CLASS}";
+const lookAtWindows = () => {
+  if (looking) return;
+  looking = true;
+  execFile("wmctrl", ["-lx"], { env, timeout: ${DESKTOP_LIVE.WINDOWS_EVERY_MS} }, (error, stdout) => {
+    looking = false;
+    if (error || windowsTimer === undefined) return;
+    const classes = String(stdout).split("\\n").flatMap((line) => line.trim().split(/\\s+/).slice(2, 3));
+    const now = classes.includes("${DESKTOP_TASKBAR_CLASS}") && classes.every((wmClass) => wmClass === "${DESKTOP_TASKBAR_CLASS}");
+    if (now === empty) return;
+    empty = now;
+    say({ method: "${DESKTOP_LIVE.WINDOWS_CHANGED}", sessionId: target, params: { empty } });
   });
-  if (now === empty) return;
-  empty = now;
-  say({ method: "${DESKTOP_LIVE.WINDOWS_CHANGED}", sessionId: target, params: { empty } });
-});
+};
 const start = () => {
   if (grab !== undefined) return;
   last = undefined;

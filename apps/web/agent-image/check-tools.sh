@@ -112,7 +112,7 @@ EOF
 }
 
 desktop_session() {
-  local xvfb wm held=1 deadline
+  local xvfb wm taskbar held=1 deadline
   Xvfb ":$desktop_display" -screen 0 640x480x24 -nolisten tcp > desktop-xvfb.log 2>&1 &
   xvfb=$!
   timeout 30 sh -c "until [ -S /tmp/.X11-unix/X$desktop_display ]; do sleep 0.1; done" || { cat desktop-xvfb.log; kill "$xvfb"; return 1; }
@@ -124,19 +124,19 @@ desktop_session() {
     [ "$SECONDS" -lt "$deadline" ] || { cat openbox.log wm.out; kill "$wm" "$xvfb" 2> /dev/null; return 1; }
     sleep 0.1
   done
+  DISPLAY=":$desktop_display" tint2 > tint2.log 2>&1 &
+  taskbar=$!
   DISPLAY=":$desktop_display" xdotool mousemove 320 240 click 1 \
     && test "$(DISPLAY=":$desktop_display" xdotool getmouselocation --shell | grep '^X=')" = X=320 \
     && ffmpeg -nostdin -loglevel error -f x11grab -video_size 640x480 -i ":$desktop_display" -frames:v 1 -y desktop.png \
     && test -s desktop.png \
     && DISPLAY=":$desktop_display" xsetroot -solid '#2b2d31' \
     && command -v xterm > /dev/null \
-    && { DISPLAY=":$desktop_display" tint2 > tint2.log 2>&1 & } \
     && timeout 30 sh -c "until DISPLAY=:$desktop_display xdotool search --classname '^tint2\$' > /dev/null 2>&1; do sleep 0.1; done" \
     && echo "$(grep '^Name:' wm.out) with xdotool, an x11grab frame, and a tint2 taskbar"
   held=$?
   [ "$held" -eq 0 ] || cat tint2.log 2> /dev/null
-  pkill -x tint2 2> /dev/null
-  kill "$wm" "$xvfb" 2> /dev/null
+  kill "$taskbar" "$wm" "$xvfb" 2> /dev/null
   return "$held"
 }
 

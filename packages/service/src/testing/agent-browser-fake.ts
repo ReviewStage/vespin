@@ -169,8 +169,10 @@ export function fakeCdpDialer(peer: FakeCdpPeer): CdpDialerService {
 
               if ("silent" in answer) return;
               const session = sessionId === undefined ? {} : { sessionId };
+
               const { events = [], ...reply } =
                 "result" in answer ? answer : { ...answer, events: [] };
+
               yield* Queue.offer(output, JSON.stringify({ id, ...reply, ...session }));
               yield* Queue.offerAll(
                 output,

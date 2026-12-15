@@ -3,7 +3,8 @@ import {
   BROWSER_LIVE_SERVER,
   type BrowserLiveServerMessage,
 } from "@repo/features/browser-live-wire";
-import { Effect, Fiber, Stream } from "effect";
+import { Duration, Effect, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 import {
   type BrowserLiveListener,
@@ -19,17 +20,21 @@ const FRAME: BrowserLiveServerMessage = {
   pageHeight: 800,
 };
 
+const DROPPED_CODE = 1006;
+
 describe("cloud desktop notice", () => {
   it.effect(
-    "says nothing is open while the desktop shows only its taskbar, and steps aside for a window",
+    "says nothing is open while the desktop shows only its taskbar, steps aside for a window, and forgets it across a reconnect",
     () =>
       Effect.gen(function* () {
         let listener: BrowserLiveListener | undefined;
+        let opens = 0;
         const views: CloudBrowserView[] = [];
 
         const live = cloudBrowserLive({
           open: (_target, opened) => {
             listener = opened;
+            opens += 1;
 
             return { send: () => undefined, close: () => undefined };
           },
@@ -68,6 +73,16 @@ describe("cloud desktop notice", () => {
         expect(notice()).toEqual({ waiting: false, words: DESKTOP_WORDS.EMPTY });
 
         yield* hear({ type: BROWSER_LIVE_SERVER.DESKTOP, empty: false });
+        expect(notice()).toBeUndefined();
+
+        yield* hear({ type: BROWSER_LIVE_SERVER.DESKTOP, empty: true });
+        listener?.closed(DROPPED_CODE);
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        for (let step = 0; step < 50 && opens < 2; step += 1) yield* Effect.yieldNow;
+
+        yield* hear(FRAME);
+        expect(opens).toBe(2);
         expect(notice()).toBeUndefined();
 
         yield* Fiber.interrupt(fiber);

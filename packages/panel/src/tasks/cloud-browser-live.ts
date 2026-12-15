@@ -305,7 +305,11 @@ export function cloudBrowserLive(input: {
           const ended = reason ?? (code === undefined ? undefined : REASON_BY_CODE.get(code));
 
           if (ended === BROWSER_LIVE_CLOSE_REASON.NOT_OPENED) {
-            yield* set((view) => ({ ...view, phase: CLOUD_BROWSER_PHASE.CONNECTING }));
+            yield* set((view) => ({
+              ...view,
+              phase: CLOUD_BROWSER_PHASE.CONNECTING,
+              desktopEmpty: undefined,
+            }));
 
             return yield* Effect.fail(new Dropped());
           }
@@ -319,6 +323,7 @@ export function cloudBrowserLive(input: {
               phase: CLOUD_BROWSER_PHASE.ENDED,
               ended,
               driver: undefined,
+              desktopEmpty: undefined,
             }));
 
             return SOCKET_ENDING.ENDED;
@@ -328,6 +333,7 @@ export function cloudBrowserLive(input: {
             ...view,
             phase: CLOUD_BROWSER_PHASE.RECONNECTING,
             driver: undefined,
+            desktopEmpty: undefined,
           }));
 
           if (!live) return yield* Effect.fail(new Dropped());
