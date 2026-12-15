@@ -324,6 +324,10 @@
           "dest": "/api/default.js?route=slack/oauth/callback"
         },
         {
+          "src": "/api/triggers/linear",
+          "dest": "/api/default.js?route=triggers/linear"
+        },
+        {
           "src": "/api/triggers/sentry",
           "dest": "/api/default.js?route=triggers/sentry"
         },

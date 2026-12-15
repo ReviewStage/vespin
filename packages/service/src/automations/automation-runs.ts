@@ -74,6 +74,7 @@ const WEBHOOK_FRAME_CHARS = 256;
 const INTEGRATION_FENCE = {
   [TRIGGER_PROVIDER.SENTRY]: "sentry-event",
   [TRIGGER_PROVIDER.SLACK]: "slack-message",
+  [TRIGGER_PROVIDER.LINEAR]: "linear-event",
 } as const satisfies Record<TriggerProvider, string>;
 
 const INTEGRATION_MORE = {
@@ -81,6 +82,8 @@ const INTEGRATION_MORE = {
     "Read more of the event through your Sentry connection where you have one.",
   [TRIGGER_PROVIDER.SLACK]:
     "Read the message and any replies under it with read_slack, naming its channel and its ts above as the thread. Where your prompt asks you to answer it, reply under it with send_slack_message, naming the same channel and thread.",
+  [TRIGGER_PROVIDER.LINEAR]:
+    "Read the rest of the issue and its comments through your Linear connection where you have one. Whoever caused the event may be anyone in the Linear workspace, not only a member here.",
 } as const satisfies Record<TriggerProvider, string>;
 
 const CUT_MARK = "\n… (cut to fit; the full body is the caller's to send again)";

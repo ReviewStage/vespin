@@ -20,6 +20,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { openGithubUser } from "../testing/github-app-fake.js";
+import { LinearApp, linearAppService } from "./linear/linear-app-config.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry/sentry-app-config.js";
 import { triggerIngressApp } from "./trigger-ingress-app.js";
 
@@ -46,6 +47,7 @@ const standing = (settings: SentryAppSettings | undefined) =>
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(SentryApp, sentryAppService(settings, ["SENTRY_APP_CLIENT_SECRET"])),
+      Layer.succeed(LinearApp, linearAppService(undefined, ["LINEAR_APP_WEBHOOK_SECRET"])),
     );
 
     const ingress = HttpRouter.toWebHandler(

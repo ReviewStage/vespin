@@ -39,6 +39,8 @@ import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  LINEAR_TRIGGER_EVENT,
+  type LinearTriggerEvent,
   SENTRY_TRIGGER_EVENT,
   type SentryTriggerEvent,
   SLACK_TRIGGER_EVENT,
@@ -66,6 +68,7 @@ export const TRIGGER_CHOICE = {
   WEBHOOK: AUTOMATION_TRIGGER.WEBHOOK,
   SENTRY: TRIGGER_PROVIDER.SENTRY,
   SLACK: TRIGGER_PROVIDER.SLACK,
+  LINEAR: TRIGGER_PROVIDER.LINEAR,
 } as const;
 
 export type TriggerChoice = (typeof TRIGGER_CHOICE)[keyof typeof TRIGGER_CHOICE];
@@ -734,6 +737,12 @@ function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
   return SLACK_EVENTS.has(event);
 }
 
+const LINEAR_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(LINEAR_TRIGGER_EVENT));
+
+function isLinearEvent(event: TriggerEvent): event is LinearTriggerEvent {
+  return LINEAR_EVENTS.has(event);
+}
+
 function keptFilters<Filters extends IntegrationTriggerFilters>(
   filters: Filters,
 ): { readonly filters?: Filters } {
@@ -778,6 +787,21 @@ function integrationTriggerOf(
         ...keptFilters(channel === undefined ? {} : { channel }),
       };
     }
+
+    case TRIGGER_PROVIDER.LINEAR: {
+      const { team, label, status } = filters;
+
+      return {
+        kind,
+        provider,
+        event: isLinearEvent(event) ? event : LINEAR_TRIGGER_EVENT.ISSUE_CREATED,
+        ...keptFilters({
+          ...(team === undefined ? undefined : { team }),
+          ...(label === undefined ? undefined : { label }),
+          ...(status === undefined ? undefined : { status }),
+        }),
+      };
+    }
   }
 }
 
@@ -796,7 +820,8 @@ export function withTriggerChoice(
 
   switch (choice) {
     case TRIGGER_CHOICE.SENTRY:
-    case TRIGGER_CHOICE.SLACK: {
+    case TRIGGER_CHOICE.SLACK:
+    case TRIGGER_CHOICE.LINEAR: {
       const had = draft.integrationTrigger;
 
       const integrationTrigger =
@@ -870,6 +895,7 @@ export function triggerChoiceMark(choice: TriggerChoice): FiringMark {
       return { kind: FIRING_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.GITHUB };
     case TRIGGER_CHOICE.SENTRY:
     case TRIGGER_CHOICE.SLACK:
+    case TRIGGER_CHOICE.LINEAR:
       return { kind: FIRING_MARK.PROVIDER, provider: choice };
   }
 }

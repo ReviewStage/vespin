@@ -18,6 +18,7 @@ import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { modelChoiceSchema } from "./models-wire.js";
 import { chosenIdSchema, countedNumber, wireUuidSchema } from "./service-wire.js";
 import {
+  LINEAR_TRIGGER_EVENT,
   SENTRY_LEVEL,
   SENTRY_TRIGGER_EVENT,
   SLACK_TRIGGER_EVENT,
@@ -185,6 +186,19 @@ export const slackTriggerSchema = EffectSchema.Struct({
   filters: EffectSchema.optionalKey(slackTriggerFiltersSchema),
 });
 
+const linearTriggerFiltersSchema = EffectSchema.Struct({
+  team: EffectSchema.optionalKey(filterValuesSchema),
+  label: EffectSchema.optionalKey(filterValuesSchema),
+  status: EffectSchema.optionalKey(filterValuesSchema),
+});
+
+const linearTriggerSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(AUTOMATION_TRIGGER.INTEGRATION),
+  provider: EffectSchema.Literal(TRIGGER_PROVIDER.LINEAR),
+  event: EffectSchema.Literals(Object.values(LINEAR_TRIGGER_EVENT)),
+  filters: EffectSchema.optionalKey(linearTriggerFiltersSchema),
+});
+
 const LEGACY_APP_AGENTS = "luke-agents";
 
 const storedGithubTriggerSchema = EffectSchema.Struct({
@@ -206,6 +220,7 @@ export const automationTriggerSchema = EffectSchema.Union([
   webhookTriggerSchema,
   sentryTriggerSchema,
   slackTriggerSchema,
+  linearTriggerSchema,
 ]);
 
 export type AutomationTrigger = typeof automationTriggerSchema.Type;
@@ -241,6 +256,12 @@ const slackTriggerReadSchema = EffectSchema.Struct({
   event: itemKind(slackTriggerSchema.fields.event),
 });
 
+const linearTriggerReadSchema = EffectSchema.Struct({
+  ...linearTriggerSchema.fields,
+  provider: itemKind(linearTriggerSchema.fields.provider),
+  event: itemKind(linearTriggerSchema.fields.event),
+});
+
 export const automationTriggerReadSchema = readingUnknownAs(
   EffectSchema.Union([
     EffectSchema.Struct({
@@ -255,6 +276,7 @@ export const automationTriggerReadSchema = readingUnknownAs(
     webhookTriggerSchema,
     sentryTriggerReadSchema,
     slackTriggerReadSchema,
+    linearTriggerReadSchema,
   ]),
   { kind: AUTOMATION_TRIGGER.WEBHOOK },
 );
@@ -265,7 +287,8 @@ export type IntegrationTrigger = Extract<
 >;
 
 export type IntegrationTriggerFilters = typeof sentryTriggerFiltersSchema.Type &
-  typeof slackTriggerFiltersSchema.Type;
+  typeof slackTriggerFiltersSchema.Type &
+  typeof linearTriggerFiltersSchema.Type;
 
 const agentActionSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(AUTOMATION_ACTION.AGENT),
