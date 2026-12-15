@@ -8,6 +8,16 @@ export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
+export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";
+
+export const TRANSCRIPT_SECRET_SCRUB = {
+  WRITE_PARAMETER: "write",
+  WRITE_VALUE: "true",
+  LIMIT_PARAMETER: "limit",
+  DEFAULT_LIMIT: 200,
+  MAX_LIMIT: 1000,
+} as const;
+
 export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";
 
 export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-snapshots";

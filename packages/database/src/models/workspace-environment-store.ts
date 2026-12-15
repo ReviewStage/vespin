@@ -252,6 +252,7 @@ export const openWorkspaceConfigsFor = /* @__PURE__ */ Effect.fnUntraced(functio
 export interface OpenedWorkspaceEnvironment {
   readonly environment: Readonly<Record<string, string>>;
   readonly secrets: readonly string[];
+  readonly unopened: number;
 }
 
 export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -261,12 +262,15 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
   const rows = yield* findSealed(organizationId);
   const environment: Record<string, string> = {};
   const secrets: string[] = [];
+  let unopened = 0;
 
   for (const row of rows) {
     const opened = openWorkspaceVariable(ring, { organizationId, name: row.name }, row);
 
     if (Result.isFailure(opened)) {
       yield* Effect.logWarning(`The workspace variable ${row.name} cannot be opened.`);
+
+      if (row.secret) unopened += 1;
       continue;
     }
 
@@ -275,7 +279,7 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
     if (row.secret) secrets.push(row.name);
   }
 
-  return { environment, secrets };
+  return { environment, secrets, unopened };
 });
 
 export const openWorkspaceEnvironment = (ring: KeyRing, organizationId: string) =>
