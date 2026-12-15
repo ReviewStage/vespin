@@ -36,7 +36,7 @@ import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { openAsksInThread } from "../../inbox/inbox-store.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
-import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
+import { postChatReplyToSlack, redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { runSendSlackMessage } from "../../slack/slack-message-tool.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
@@ -434,6 +434,65 @@ it.layer(getTestDB())("chat_edit", (it) => {
           },
         );
       }),
+  );
+
+  it.effect("an edited ask's Slack post keeps its edited mark once the ask settles", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const { owner, workspaceId, manager } = yield* openChat;
+      const calls: SlackCall[] = [];
+      const slack = slackBotOver(recordedSlack(calls));
+      yield* linkSlackInstallation({
+        organizationId: workspaceId,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      yield* recordSlackAgentThread({
+        organizationId: workspaceId,
+        ...SLACK_THREAD,
+        agentId: manager.id,
+        userId: owner,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
+      yield* written(manager, "r0r0r0r0", { person: owner });
+      yield* claimSlackThreadChatRoot({
+        organizationId: workspaceId,
+        ...SLACK_THREAD,
+        agentId: manager.id,
+        root: "r0r0r0r0",
+      });
+      yield* written(manager, "a1b2c3d4", undefined, "r0r0r0r0");
+      yield* postChatReplyToSlack(manager, "r0r0r0r0", "On it", {
+        manager: true,
+        messageId: "a1b2c3d4",
+      }).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
+
+      const askedRow = and(
+        eq(inboxMessage.agentId, manager.id),
+        eq(inboxMessage.chatId, "a1b2c3d4"),
+      );
+
+      const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+      yield* db.update(inboxMessage).set({ itemId, itemText: "On it", ask: ASK }).where(askedRow);
+      yield* db.update(inboxItem).set({ key: "a1b2c3d4" }).where(eq(inboxItem.id, itemId));
+
+      yield* edited(manager, "a1b2c3d4", slack);
+      yield* db
+        .update(inboxMessage)
+        .set({ ask: { ...ASK, status: INBOX_ASK_STATUS.ANSWERED } })
+        .where(askedRow);
+      const posted = calls.length;
+      yield* redrawChatAskInSlack(itemId).pipe(Effect.provide(Layer.succeed(SlackBot, slack)));
+
+      const redrawn = calls
+        .slice(posted)
+        .flatMap(({ method, args }) =>
+          method === "chat.update" ? [[args.text, args.blocks?.includes("(edited)")]] : [],
+        );
+
+      assert.deepEqual(redrawn, [["On it now", true]]);
+    }),
   );
 
   it.effect(
