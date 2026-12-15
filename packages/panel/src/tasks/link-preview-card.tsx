@@ -21,12 +21,12 @@ const PREVIEW_KEPT_MS = {
   NONE: 30_000,
 } as const;
 
-const SEPARATOR = " · ";
-
 const ADDRESS_MAX_CHARS = 300;
 
+const WEB_SCHEME = /^https?:\/\//iu;
+
 function addressOf(href: string): string {
-  return cutText(href, ADDRESS_MAX_CHARS);
+  return cutText(href.replace(WEB_SCHEME, ""), ADDRESS_MAX_CHARS);
 }
 
 function AddressRow({ href }: { href: string }): React.JSX.Element {
@@ -48,19 +48,13 @@ function dataUrlOf(picture: LinkPreviewPicture): string {
   return `data:${picture.type};base64,${picture.base64}`;
 }
 
-function subOf(host: string, site: string | undefined): string {
-  if (site === undefined || site.toLowerCase() === host.toLowerCase()) return host;
-
-  return `${site}${SEPARATOR}${host}`;
-}
-
 export function LinkPreviewCard({ href }: { href: string }): React.JSX.Element {
   const host = siteName(href) ?? href;
   const { data, isPending } = useQuery(linkPreviewQuery(href));
   const globe = <GLYPH.WEBSITE />;
 
   if (isPending) {
-    return <HoverCardSkeleton glyph={globe} name={host} sub notes={2} data-link-preview="" />;
+    return <HoverCardSkeleton glyph={globe} name={host} notes={2} data-link-preview="" />;
   }
 
   if (data === undefined || !("preview" in data)) {
@@ -83,11 +77,7 @@ export function LinkPreviewCard({ href }: { href: string }): React.JSX.Element {
 
   return (
     <HoverCard data-link-preview="" data-link-preview-state="read">
-      <HoverCardHead
-        glyph={icon}
-        name={preview.title ?? host}
-        sub={subOf(host, preview.siteName)}
-      />
+      <HoverCardHead glyph={icon} name={preview.title ?? host} />
       <AddressRow href={href} />
       {preview.description === undefined ? null : (
         <HoverCardNote>{preview.description}</HoverCardNote>
