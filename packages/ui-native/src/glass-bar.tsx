@@ -227,7 +227,6 @@ export function GlassBar({
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    ...motion,
   ];
 
   const alone = !heads && head === undefined && foot === undefined;
@@ -251,21 +250,23 @@ export function GlassBar({
       ignoreSafeArea="all"
       style={[styles.content, styles.bar]}
     >
-      {alone ? (
-        row
-      ) : (
-        <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
-          {head === undefined ? null : <BarHead>{head}</BarHead>}
-          {foot === undefined ? (
-            row
-          ) : (
-            <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
-              {row}
-              {foot}
-            </VStack>
-          )}
-        </VStack>
-      )}
+      <VStack alignment="leading" spacing={0} modifiers={motion}>
+        {alone ? (
+          row
+        ) : (
+          <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
+            {head === undefined ? null : <BarHead>{head}</BarHead>}
+            {foot === undefined ? (
+              row
+            ) : (
+              <VStack alignment="leading" spacing={BAR_FOOT_GAP}>
+                {row}
+                {foot}
+              </VStack>
+            )}
+          </VStack>
+        )}
+      </VStack>
     </Host>
   );
 
