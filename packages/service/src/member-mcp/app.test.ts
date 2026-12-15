@@ -80,6 +80,7 @@ import {
 import { MEMBER_MCP_PATH, MEMBER_MCP_SCOPE } from "./resource.js";
 import { SHOWN_PICTURE_BOUNDS } from "./shown-results.js";
 import { MEMBER_MCP_TOOL } from "./tools.js";
+import { AGENT_WAIT_OUTCOME } from "./wait.js";
 
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
 
@@ -110,6 +111,13 @@ const decodeInbox = Schema.decodeUnknownSync(
 );
 
 const decodeAgents = Schema.decodeUnknownSync(Schema.Struct({ agents: IdsSchema }));
+
+const decodeWait = Schema.decodeUnknownSync(
+  Schema.Struct({
+    outcome: Schema.String,
+    asks: Schema.Array(Schema.Struct({ threadId: Schema.String, askId: Schema.String })),
+  }),
+);
 
 const WEEKLY = {
   kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -339,6 +347,7 @@ it.effect(
           [MEMBER_MCP_TOOL.READ_AGENT, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.READ_AGENT_CHANGES, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT, { agentId: rows.strangerAgent }],
+          [MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: rows.strangerAgent }],
           [MEMBER_MCP_TOOL.READ_INBOX, { workspace: slugOf(rows.elsewhere) }],
           [
             MEMBER_MCP_TOOL.ANSWER_ASK,
@@ -401,6 +410,13 @@ it.effect(
         Effect.map((stored) => openAskOf(Option.getOrThrow(stored).item)),
         Effect.provide(services),
       );
+
+      const waited = yield* call(MEMBER_MCP_TOOL.WAIT_FOR_AGENT, { agentId: rows.ownAgent });
+
+      const waitedAgain = yield* call(MEMBER_MCP_TOOL.WAIT_FOR_AGENT, {
+        agentId: rows.ownAgent,
+        cursor: "unseen.unseen",
+      });
 
       const ownMessage = { threadId: rows.ownItem, messageId: ownAsk };
       const at = "2030-01-07T09:00-08:00";
@@ -469,6 +485,15 @@ it.effect(
       }
 
       for (const read of owns) assert.equal(read.refused, false, read.text);
+
+      for (const wait of [waited, waitedAgain]) {
+        assert.deepEqual(
+          decodeWait(JSON.parse(wait.text)).asks.map(({ threadId, askId }) => [threadId, askId]),
+          [[rows.ownItem, ownAsk]],
+          "a wait on an agent holding an open ask the cursor has not seen answers at once with it",
+        );
+        assert.equal(decodeWait(JSON.parse(wait.text)).outcome, AGENT_WAIT_OUTCOME.ASKED);
+      }
 
       const after = yield* readInboxItem(stranger.userId, rows.strangerItem).pipe(
         Effect.map((stored) => Option.getOrThrow(stored).item),

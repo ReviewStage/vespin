@@ -18,6 +18,7 @@ export const MEMBER_MCP_TOOL = {
   READ_AGENT: AGENT_TOOL.READ_AGENT,
   READ_AGENT_CHANGES: "read_agent_changes",
   READ_AGENT_TRANSCRIPT: "read_agent_transcript",
+  WAIT_FOR_AGENT: "wait_for_agent",
   LIST_MODELS: AGENT_TOOL.LIST_MODELS,
   LIST_MACHINES: AGENT_TOOL.LIST_MACHINES,
   UPDATE_PREFERENCES: "update_preferences",
