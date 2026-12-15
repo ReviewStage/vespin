@@ -816,7 +816,7 @@ export function useManagerRepository(
   return useMemo(() => mostUsedRepository(data, own), [data, own]);
 }
 
-export function mostUsedRepository(
+function mostUsedRepository(
   tasks: readonly { readonly repository: string | null | undefined }[],
   own: string | null,
 ): string | null {
