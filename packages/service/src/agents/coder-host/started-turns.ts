@@ -3,7 +3,7 @@ import { Effect, Layer, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { ApnsSender } from "../../push/apns.js";
 import { refreshLiveActivitiesOfTurn } from "../../push/live-activities.js";
-import { outsideTransaction } from "./settled-turns.js";
+import { outsideTransaction } from "./outside-transaction.js";
 
 export const startedTurnListener: Layer.Layer<StartedTurnListener> = Layer.effect(
   StartedTurnListener,

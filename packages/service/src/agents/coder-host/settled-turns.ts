@@ -1,123 +1,81 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
-import type { SandboxRegistry } from "@repo/sandbox";
-import { Context, Effect, Layer, Option } from "effect";
-import type { HttpClient } from "effect/http";
-import { SqlClient } from "effect/sql";
-import { reconsiderRunArchiveAfterTurn } from "../../automations/run-archive.js";
-import type { HostedEnvironment } from "../../environment.js";
-import { turnEndCounted } from "../../events/server-events.js";
-import type { GitHubApp } from "../../github/github-app.js";
-import { postTurnToGitHub } from "../../github/github-mentions.js";
+import { Effect, Layer, type Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { ApnsSender } from "../../push/apns.js";
-import { pushSettledTurn } from "../../push/inbox-pushes.js";
-import { refreshLiveActivitiesOfTurn } from "../../push/live-activities.js";
-import { postTurnToSlack } from "../../slack/slack-agent-starts.js";
-import type { SlackBot } from "../../slack/slack-bot.js";
-import { queueAfterSettle } from "./agent-queue.js";
-import { routedSessions } from "./runtime-sessions.js";
-import { reportToStarter } from "./starter-report.js";
-import { agentAfterPendingSwitch } from "./switch.js";
-
-export const outsideTransaction = <A, E>(
-  work: Effect.Effect<A, E, DatabaseServices>,
-): Effect.Effect<A, E, DatabaseServices> =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
-
-export type SettledTurnAgentRead = (
-  turn: SettledAgentTurn,
-) => Effect.Effect<Option.Option<Agent>, StoreFailure, DatabaseServices>;
-
-const agentOfConversation: SettledTurnAgentRead = (turn) =>
-  readAgentOfConversation(turn.userId, turn.conversationId);
+import {
+  agentOfConversation,
+  type SettledTurnAgentRead,
+  type SettledTurnReach,
+  settledTurnChain,
+} from "../durable-agent/vespin-post-turn-steps.js";
+import { outsideTransaction } from "./outside-transaction.js";
 
 export const settledTurnListenerReading = (
   agentOf: SettledTurnAgentRead,
-): Layer.Layer<
-  SettledTurnListener,
-  never,
-  HttpClient.HttpClient | GitHubApp | HostedEnvironment | SlackBot | SandboxRegistry
-> =>
+): Layer.Layer<SettledTurnListener, never, SettledTurnReach> =>
   Layer.effect(
     SettledTurnListener,
     Effect.gen(function* () {
-      const reach = yield* Effect.context<
-        HttpClient.HttpClient | GitHubApp | HostedEnvironment | SlackBot | SandboxRegistry
-      >();
+      const reach = yield* Effect.context<SettledTurnReach>();
 
       const apns = yield* Effect.serviceOption(ApnsSender);
 
       const reported = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
         afterResponse(
           "a started agent's final message",
-          reportToStarter(routedSessions, turn, agent).pipe(
-            Effect.provideContext(reach),
-            outsideTransaction,
-          ),
+          settledTurnChain
+            .starterReport(turn, agent)
+            .pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
       const posted = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
         afterResponse(
           "an agent's turn on Slack",
-          postTurnToSlack(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
+          settledTurnChain
+            .slackPost(turn, agent)
+            .pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
       const postedOnGitHub = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
         afterResponse(
           "an agent's turn on GitHub",
-          postTurnToGitHub(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
+          settledTurnChain
+            .gitHubPost(turn, agent)
+            .pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
       const pushed = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
         afterResponse(
           "a settled turn's push",
-          Option.match(apns, {
-            onNone: () => Effect.void,
-            onSome: (sender) =>
-              outsideTransaction(
-                pushSettledTurn(turn, agent).pipe(Effect.provideService(ApnsSender, sender)),
-              ),
-          }),
+          outsideTransaction(settledTurnChain.push(turn, agent, apns)),
         );
 
       const refreshed = (turn: SettledAgentTurn) =>
         afterResponse(
           "a settled turn's live activity",
-          Option.match(apns, {
-            onNone: () => Effect.void,
-            onSome: (sender) =>
-              outsideTransaction(
-                refreshLiveActivitiesOfTurn(turn).pipe(Effect.provideService(ApnsSender, sender)),
-              ),
-          }),
+          outsideTransaction(settledTurnChain.liveActivity(turn, apns)),
         );
 
-      const archived = (agent: Option.Option<Agent>) =>
+      const archived = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
         afterResponse(
           "a finished automation run's archive",
-          outsideTransaction(reconsiderRunArchiveAfterTurn(agent)),
+          outsideTransaction(settledTurnChain.archiveReconsider(turn, agent)),
         );
 
       const handedOnReadingAfterArchive = (turn: SettledAgentTurn) =>
         afterResponse(
           "a coding agent's queue",
-          queueAfterSettle(turn, agentAfterPendingSwitch).pipe(
-            Effect.provideContext(reach),
-            outsideTransaction,
-          ),
+          settledTurnChain
+            .queueAfterSettle(turn)
+            .pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
       return {
         heard: (turn) =>
           Effect.all(
             [
-              turnEndCounted(turn),
+              settledTurnChain.count(turn),
               refreshed(turn),
               afterResponse(
                 "a settled turn's agent read",
@@ -129,7 +87,7 @@ export const settledTurnListenerReading = (
                         posted(turn, agent),
                         postedOnGitHub(turn, agent),
                         pushed(turn, agent),
-                        archived(agent),
+                        archived(turn, agent),
                       ],
                       { discard: true },
                     ),
