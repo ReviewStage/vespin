@@ -25,7 +25,7 @@ function setupAsk(setup: GitHubCredentialSetup, user: string | undefined) {
     : { command: "sudo", args: ["-n", "-u", user, "-H", ...script] };
 }
 
-export const githubSetupSettled = (ran: CommandRun) =>
+const githubSetupSettled = (ran: CommandRun) =>
   Effect.gen(function* () {
     if (ran.exitCode === 0) return;
 

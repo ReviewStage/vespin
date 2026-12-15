@@ -514,10 +514,7 @@ function copyMachineSignIn(machineHome: string, home: string): void {
   }
 }
 
-export function writePlanSignIn(
-  env: Readonly<Record<string, string | undefined>>,
-  home: string,
-): void {
+function writePlanSignIn(env: Readonly<Record<string, string | undefined>>, home: string): void {
   for (const [variable, file] of Object.entries(PLAN_SIGN_IN)) {
     const contents = env[variable];
     const to = join(home, AGY_FOLDER.IN_HOME, file);
