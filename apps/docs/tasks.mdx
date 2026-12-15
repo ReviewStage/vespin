@@ -1,6 +1,6 @@
 ---
 title: "Tasks"
-description: "A task's Overview, description, sub-tasks, agents, pages, and each agent's browser"
+description: "A task's Overview, description, sub-tasks, agents, pages, and each agent's browser and desktop"
 ---
 
 A task is one piece of work, from the sentence that starts it to its merged pull requests. It holds the work's agents and their pull requests, its sub-tasks, its pages, and its Inbox threads.
@@ -50,3 +50,9 @@ A cloud agent has its own browser, a Chromium in its sandbox, which it uses to c
 To sign in for the agent, open a **New browser tab**, sign in, and hand it back. The cookies stay in that agent's sandbox for as long as it lasts.
 
 Screenshots and recordings the agent takes appear in its conversation, which every member who can open the task can see.
+
+## The agent's desktop {#the-agents-desktop}
+
+A cloud agent also has a Linux desktop in its sandbox. It uses it to try apps it can't reach through a browser, such as an Electron app it built. Open it as **Desktop** from **+** in the task's side panel.
+
+**Take control** to click and type on it yourself, and use the taskbar to open a terminal or a browser. While you drive, the agent can't click or type on the desktop. It gets it back when you **Hand back**, or 60 seconds after your last input. One member drives at a time.
