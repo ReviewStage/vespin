@@ -820,7 +820,9 @@ still honors an app's denials; Through your agent answers the agent
 `approval-required` with a request id, which Executor gives the developer no
 button for, so the agent asks them in its reply and calls Executor's `resume`
 with their answer within the request's 15 minutes; In your browser adds an
-`approvalUrl` the developer opens. In your client asks over an MCP
+`approvalUrl` on `https://app.executor.sh` the developer opens. A call that
+needs input answers `input-required` in every mode, and the agent resumes it
+with the value the developer gives. In your client asks over an MCP
 elicitation, which Vespin's session to Executor does not answer, so the
 connection stays on the plain URL, and the Executor row in Settings › Integrations tells
 the developer to choose Automatic. A connection belongs to the account, so it reaches every task and
