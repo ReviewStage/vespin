@@ -91,7 +91,9 @@ output and screenshots of an allowed app's window are sent to the agent's
 model and stored in its transcript, unredacted**; recordings of an app are
 stored in the transcript only. Agents running on your own
 machines use that machine's existing logins, including its GitHub sign-in, and
-act with everything that sign-in can reach.
+act with everything that sign-in can reach. A machine that runs agents in VMs
+tells Vespin the names of its VMs and whether each is running, and Vespin
+answers which of them to remove.
 
 ### Usage data and session replays
 

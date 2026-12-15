@@ -40,7 +40,7 @@ import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
 import type { GatewayDecider } from "./daemon/gateway-decider.js";
-import { HOST_VM_REPORT, hostVmsReported } from "./daemon/host-vm-report.js";
+import { HOST_VM_REPORT, type HostVmGuard, hostVmsReported } from "./daemon/host-vm-report.js";
 import {
   HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
@@ -1308,11 +1308,16 @@ export function composeSandboxRequests(
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
 
-    const asking = Stream.zipLatest(
+    const askingNow = Stream.zipLatest(
       SubscriptionRef.changes(gate),
       SubscriptionRef.changes(serving),
     ).pipe(
-      Stream.filter(([on, up]) => on && up),
+      Stream.map(([on, up]) => on && up),
+      Stream.changes,
+    );
+
+    const asking = askingNow.pipe(
+      Stream.filter((now) => now),
       Stream.runHead,
     );
 
@@ -1338,11 +1343,18 @@ export function composeSandboxRequests(
       touched.set(name, touches);
     };
 
-    const guard = {
-      mark: () => touches,
-      untouchedSince: (name: string, mark: number) =>
-        !lanes.has(name) && (touched.get(name) ?? 0) <= mark,
+    const active = new Map<string, number>();
+    const reserved = new Set<string>();
+
+    const activeMoved = (name: string, by: number) => {
+      const now = (active.get(name) ?? 0) + by;
+
+      if (now > 0) active.set(name, now);
+      else active.delete(name);
     };
+
+    const untouchedSince = (name: string, mark: number) =>
+      !lanes.has(name) && !active.has(name) && (touched.get(name) ?? 0) <= mark;
 
     const delivered = (id: string, outcome: SandboxOutcome) =>
       client.answerSandboxRequest(deviceId, id, outcome).pipe(
@@ -1376,6 +1388,7 @@ export function composeSandboxRequests(
           Effect.ensuring(
             Effect.sync(() => {
               inFlight.delete(waiting.id);
+              activeMoved(waiting.sandboxName, -1);
               touch(waiting.sandboxName);
             }),
           ),
@@ -1399,13 +1412,14 @@ export function composeSandboxRequests(
       const queued = (request: WaitingSandboxRequest) =>
         Effect.suspend(() => {
           inFlight.add(request.id);
+          activeMoved(request.sandboxName, 1);
           touch(request.sandboxName);
 
-          if (!LANED_KINDS.has(request.kind)) {
+          const lane = lanes.get(request.sandboxName);
+
+          if (!LANED_KINDS.has(request.kind) && !reserved.has(request.sandboxName)) {
             return Effect.asVoid(FiberSet.run(answering, answered(request)));
           }
-
-          const lane = lanes.get(request.sandboxName);
 
           if (lane !== undefined) return Effect.sync(() => lane.push(request));
           lanes.set(request.sandboxName, [request]);
@@ -1413,7 +1427,38 @@ export function composeSandboxRequests(
           return Effect.asVoid(FiberSet.run(answering, laneRun(request.sandboxName)));
         });
 
-      return Effect.forever(
+      const lanesResumed = (name: string) =>
+        Effect.suspend(() =>
+          lanes.get(name)?.length === 0
+            ? Effect.sync(() => lanes.delete(name))
+            : Effect.asVoid(FiberSet.run(answering, laneRun(name))),
+        );
+
+      const guard: HostVmGuard = {
+        mark: () => touches,
+        untouchedSince,
+        held: (name, mark, work) =>
+          Effect.suspend(() => {
+            if (!untouchedSince(name, mark)) return Effect.succeed(false);
+            lanes.set(name, []);
+            reserved.add(name);
+
+            return Effect.ensuring(
+              work,
+              Effect.andThen(
+                Effect.sync(() => reserved.delete(name)),
+                lanesResumed(name),
+              ),
+            );
+          }),
+        settled: (mark) => {
+          for (const [name, at] of touched) {
+            if (at <= mark) touched.delete(name);
+          }
+        },
+      };
+
+      const loop = Effect.forever(
         Effect.gen(function* () {
           yield* asking;
           const requests = yield* client.sandboxRequests(deviceId);
@@ -1424,6 +1469,8 @@ export function composeSandboxRequests(
           yield* Effect.forEach(fresh, queued, { discard: true });
         }),
       );
+
+      return { loop, guard };
     };
 
     const lifetime = Effect.gen(function* () {
@@ -1444,7 +1491,8 @@ export function composeSandboxRequests(
         seedFilesIn(fileSystem, seeds),
       );
 
-      yield* Effect.forkScoped(followed(answering, outcomeOf));
+      const { loop, guard } = followed(answering, outcomeOf);
+      yield* Effect.forkScoped(loop);
 
       if (reporting !== undefined) {
         const reportedNow = hostVmsReported({
@@ -1456,11 +1504,17 @@ export function composeSandboxRequests(
           forget: decider.forget,
         }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
 
+        const reconnected = askingNow.pipe(
+          Stream.filter((now) => !now),
+          Stream.runHead,
+          Effect.andThen(asking),
+        );
+
         yield* Effect.forkScoped(
           Effect.forever(
             asking.pipe(
               Effect.andThen(reportedNow),
-              Effect.andThen(Effect.sleep(HOST_VM_REPORT.EVERY)),
+              Effect.andThen(Effect.raceFirst(Effect.sleep(HOST_VM_REPORT.EVERY), reconnected)),
             ),
           ),
         );

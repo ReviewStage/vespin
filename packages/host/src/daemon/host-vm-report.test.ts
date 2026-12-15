@@ -63,10 +63,22 @@ const listedSmolvm = (socket: string, machines: Map<string, MachineState>) =>
   );
 
 const decodeUnknownKept = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number)),
+  Schema.fromJsonString(
+    Schema.Struct({
+      deviceId: Schema.String,
+      seen: Schema.Record(Schema.String, Schema.Number),
+    }),
+  ),
 );
 
-const EVERYTHING_UNTOUCHED: HostVmGuard = { mark: () => 0, untouchedSince: () => true };
+const guardOf = (untouched: (name: string) => boolean): HostVmGuard => ({
+  mark: () => 0,
+  untouchedSince: untouched,
+  held: (name, _mark, work) => (untouched(name) ? work : Effect.succeed(false)),
+  settled: () => undefined,
+});
+
+const EVERYTHING_UNTOUCHED = guardOf(() => true);
 
 interface Reporting {
   readonly answer: (vms: readonly HeldVm[]) => readonly WantedVm[] | undefined;
@@ -100,12 +112,19 @@ const hostWith = (machines: Map<string, MachineState>) =>
       });
 
     const unknownKept = Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
-      Effect.flatMap(fileSystem.readFileString(unknownFile), decodeUnknownKept),
+      Effect.flatMap(fileSystem.readFileString(unknownFile), decodeUnknownKept).pipe(
+        Effect.map((kept) => (kept.deviceId === DEVICE_ID ? kept.seen : { otherDevice: 0 })),
+      ),
     );
+
+    const keptFor = (deviceId: string, seen: Readonly<Record<string, number>>) =>
+      Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+        fileSystem.writeFileString(unknownFile, JSON.stringify({ deviceId, seen })),
+      );
 
     const changes = () => smolvm.asked.filter((ask) => ask.method !== "GET");
 
-    return { report, reported, forgotten, unknownKept, changes };
+    return { report, reported, forgotten, unknownKept, keptFor, changes };
   });
 
 const hostLayer = Layer.mergeAll(
@@ -118,7 +137,7 @@ const allWanted =
   (wanted: Readonly<Record<string, WantedVm["state"]>>) =>
   (vms: readonly HeldVm[]): readonly WantedVm[] =>
     vms.flatMap((vm) => {
-      const state = wanted[vm.name];
+      const state = Object.hasOwn(wanted, vm.name) ? wanted[vm.name] : undefined;
 
       return state === undefined ? [] : [{ name: vm.name, state }];
     });
@@ -247,10 +266,9 @@ describe("hostVmsReported", () => {
       const host = yield* hostWith(machines);
       let creating = false;
 
-      const guard: HostVmGuard = {
-        mark: () => 0,
-        untouchedSince: (name) => name !== "agent-busy" && !(name === "agent-creating" && creating),
-      };
+      const guard = guardOf(
+        (name) => name !== "agent-busy" && !(name === "agent-creating" && creating),
+      );
 
       yield* host.report({
         guard,
@@ -284,6 +302,97 @@ describe("hostVmsReported", () => {
 
       expect(host.changes()).toEqual([]);
       expect(yield* host.unknownKept).toEqual({ "agent-orphan": 0 });
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+  it.effect("never deletes an unknown VM while it runs, however long it has been seen", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, MachineState>([
+        ["agent-running", SMOLVM_MACHINE_STATE.RUNNING],
+        ["agent-paused", SMOLVM_MACHINE_STATE.PAUSED],
+      ]);
+
+      const host = yield* hostWith(machines);
+      yield* host.report({ answer: allWanted({}) });
+      yield* TestClock.adjust(Duration.sum(HOST_VM_REPORT.UNKNOWN_GRACE, Duration.days(1)));
+      yield* host.report({ answer: allWanted({}) });
+
+      expect(host.changes()).toEqual([]);
+      expect(yield* host.unknownKept).toEqual({ "agent-running": 0, "agent-paused": 0 });
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("keeps the first sighting of an unknown VM a request is busy with", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, MachineState>([
+        ["agent-orphan", SMOLVM_MACHINE_STATE.STOPPED],
+      ]);
+
+      const host = yield* hostWith(machines);
+      yield* host.report({ answer: allWanted({}) });
+      yield* TestClock.adjust(HOST_VM_REPORT.UNKNOWN_GRACE);
+      yield* host.report({ answer: allWanted({}), guard: guardOf(() => false) });
+
+      expect(yield* host.unknownKept).toEqual({ "agent-orphan": 0 });
+
+      yield* host.report({ answer: allWanted({}) });
+
+      expect(host.changes()).toEqual([
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-orphan` },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("starts an unknown VM's wait afresh for a host enrolled again", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, MachineState>([
+        ["agent-orphan", SMOLVM_MACHINE_STATE.STOPPED],
+      ]);
+
+      const host = yield* hostWith(machines);
+      yield* host.keptFor("1f0e9d8c-7b6a-4c5d-9e4f-3a2b1c0d9e8f", { "agent-orphan": 0 });
+      yield* TestClock.adjust(HOST_VM_REPORT.UNKNOWN_GRACE);
+      yield* host.report({ answer: allWanted({}) });
+
+      expect(host.changes()).toEqual([]);
+      expect(yield* host.unknownKept).toEqual({
+        "agent-orphan": Duration.toMillis(HOST_VM_REPORT.UNKNOWN_GRACE),
+      });
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("reports a host's VMs past the wire's limit in further batches", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, MachineState>(
+        Array.from({ length: 1_001 }, (_, index) => [
+          `agent-${String(index).padStart(4, "0")}`,
+          SMOLVM_MACHINE_STATE.STOPPED,
+        ]),
+      );
+
+      const host = yield* hostWith(machines);
+      yield* host.report({ answer: allWanted({ "agent-1000": SANDBOX_VM_WANTED.DELETED }) });
+
+      expect(host.reported.map((batch) => batch.length)).toEqual([1_000, 1]);
+      expect(host.changes()).toEqual([{ method: "DELETE", url: `${SMOLVM_MACHINES}/agent-1000` }]);
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("keeps a VM named like an object's own property among the unknown", () =>
+    Effect.gen(function* () {
+      const machines = new Map<string, MachineState>([
+        ["constructor", SMOLVM_MACHINE_STATE.STOPPED],
+        ["agent-orphan", SMOLVM_MACHINE_STATE.STOPPED],
+      ]);
+
+      const host = yield* hostWith(machines);
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* host.report({ answer: allWanted({}) });
+      yield* host.report({ answer: allWanted({}) });
+
+      expect(yield* host.unknownKept).toEqual({
+        constructor: Duration.toMillis(Duration.hours(1)),
+        "agent-orphan": Duration.toMillis(Duration.hours(1)),
+      });
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 });

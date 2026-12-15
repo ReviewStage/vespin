@@ -6,7 +6,7 @@ import {
   SANDBOX_VM_WANTED,
   type SandboxVmWanted,
 } from "@repo/features/sandbox-request-wire";
-import { Clock, Duration, Effect, Schema } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import { Reporter } from "../effect/seams.js";
@@ -25,15 +25,29 @@ export const HOST_VM_REPORT = {
   UNKNOWN_FILE: "unknown-vms.json",
 } as const;
 
-const UnknownVmsSchema = Schema.Record(Schema.String, Schema.Number);
+const UnknownVmsSchema = Schema.Struct({
+  deviceId: Schema.String,
+  seen: Schema.Record(Schema.String, Schema.Number),
+});
 
-type UnknownVms = typeof UnknownVmsSchema.Type;
+type UnknownSeen = Readonly<Record<string, number>>;
 
 const decodeUnknownVms = Schema.decodeUnknownEffect(Schema.fromJsonString(UnknownVmsSchema));
+
+const encodeUnknownVms = Schema.encodeEffect(Schema.fromJsonString(UnknownVmsSchema));
+
+const seenOf = (seen: UnknownSeen, name: string) =>
+  Object.hasOwn(seen, name) ? seen[name] : undefined;
 
 export interface HostVmGuard {
   readonly mark: () => number;
   readonly untouchedSince: (name: string, mark: number) => boolean;
+  readonly held: <R>(
+    name: string,
+    mark: number,
+    work: Effect.Effect<boolean, never, R>,
+  ) => Effect.Effect<boolean, never, R | Reporter | HttpClient.HttpClient>;
+  readonly settled: (mark: number) => void;
 }
 
 export interface HostVmReportDependencies {
@@ -54,21 +68,39 @@ const heldStateOf = (machine: SmolvmListed): HeldVm["state"] => {
     : SANDBOX_VM_STATE.STOPPED;
 };
 
-const unknownVmsRead = (file: string) =>
+const NOTHING_SEEN: UnknownSeen = {};
+
+const unknownSeenRead = (file: string, deviceId: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const text = yield* fileSystem.readFileString(file);
 
-    return yield* decodeUnknownVms(text);
-  }).pipe(Effect.orElseSucceed((): UnknownVms => ({})));
+    if (!(yield* fileSystem.exists(file))) return NOTHING_SEEN;
+    const kept = yield* decodeUnknownVms(yield* fileSystem.readFileString(file));
 
-const unknownVmsWritten = (file: string, unknown: UnknownVms) =>
+    return kept.deviceId === deviceId ? kept.seen : NOTHING_SEEN;
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`the unknown VMs' first sightings were not read: ${String(failure)}`),
+        NOTHING_SEEN,
+      ),
+    ),
+  );
+
+const unknownSeenWritten = (file: string, deviceId: string, seen: UnknownSeen) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const writing = `${file}.writing`;
-    yield* fileSystem.writeFileString(writing, `${JSON.stringify(unknown)}\n`, { mode: 0o600 });
+    const encoded = yield* encodeUnknownVms({ deviceId, seen });
+    yield* fileSystem.writeFileString(writing, `${encoded}\n`, {
+      mode: 0o600,
+    });
     yield* fileSystem.rename(writing, file);
-  });
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`the unknown VMs' first sightings were not kept: ${String(failure)}`),
+    ),
+  );
 
 const reported = (message: string, failure: SmolvmFailure) =>
   Effect.flatMap(Reporter, ({ report }) =>
@@ -82,20 +114,16 @@ export const hostVmsReported = (
     const { deviceId, client, socket, unknownFile, guard, forget } = dependencies;
     const mark = guard.mark();
     const listed = yield* smolvmMachinesListed(socket);
-
-    const held = listed
-      .filter((machine) => guard.untouchedSince(machine.name, mark))
-      .slice(0, SANDBOX_REQUEST_BOUNDS.MAX_LISTED)
-      .map((machine): HeldVm => ({ name: machine.name, state: heldStateOf(machine) }));
-
-    const answered = yield* client.reportSandboxes(deviceId, held);
-
-    if (answered === undefined) return;
-    const wanted = new Map<string, SandboxVmWanted>(answered.map((vm) => [vm.name, vm.state]));
-    const seen = yield* unknownVmsRead(unknownFile);
+    const kept = yield* unknownSeenRead(unknownFile, deviceId);
     const now = yield* Clock.currentTimeMillis;
     const grace = Duration.toMillis(HOST_VM_REPORT.UNKNOWN_GRACE);
-    const unknown: Record<string, number> = {};
+    const unknown = new Map<string, number>();
+
+    const keptAsSeen = (name: string) => {
+      const seen = seenOf(kept, name);
+
+      if (seen !== undefined) unknown.set(name, seen);
+    };
 
     const deletedNow = (name: string, forced: boolean, failed: string) =>
       (forced ? smolvmDeleteForcedOnConflict(socket, name) : smolvmDelete(socket, name)).pipe(
@@ -104,28 +132,64 @@ export const hostVmsReported = (
         Effect.catch((failure) => Effect.as(reported(failed, failure), false)),
       );
 
-    for (const { name } of held) {
-      const state = wanted.get(name);
+    const eligible = listed
+      .filter((machine) => guard.untouchedSince(machine.name, mark))
+      .map((machine): HeldVm => ({ name: machine.name, state: heldStateOf(machine) }));
 
-      if (!guard.untouchedSince(name, mark)) continue;
+    const reportedNames = new Set(eligible.map((vm) => vm.name));
 
-      if (state === SANDBOX_VM_WANTED.DELETED) {
-        yield* deletedNow(name, true, "a VM the service deleted was not deleted");
+    for (const { name } of listed) {
+      if (!reportedNames.has(name)) keptAsSeen(name);
+    }
+
+    const batches = Arr.chunksOf(eligible, SANDBOX_REQUEST_BOUNDS.MAX_LISTED);
+    let answering = true;
+
+    for (const batch of batches) {
+      const answered = answering ? yield* client.reportSandboxes(deviceId, batch) : undefined;
+
+      if (answered === undefined) {
+        answering = false;
+
+        for (const vm of batch) keptAsSeen(vm.name);
         continue;
       }
 
-      if (state !== undefined) continue;
-      const firstSeen = seen[name] ?? now;
+      const wanted = new Map<string, SandboxVmWanted>(answered.map((vm) => [vm.name, vm.state]));
 
-      const gone =
-        now - firstSeen >= grace &&
-        (yield* deletedNow(name, false, "a VM the service does not know was not deleted"));
+      for (const vm of batch) {
+        const state = wanted.get(vm.name);
 
-      if (!gone) unknown[name] = firstSeen;
+        if (state === SANDBOX_VM_WANTED.DELETED) {
+          yield* guard.held(
+            vm.name,
+            mark,
+            deletedNow(vm.name, true, "a VM the service deleted was not deleted"),
+          );
+          continue;
+        }
+
+        if (state !== undefined) continue;
+        const firstSeen = seenOf(kept, vm.name) ?? now;
+        const due = now - firstSeen >= grace && vm.state === SANDBOX_VM_STATE.STOPPED;
+
+        const gone =
+          due &&
+          (yield* guard.held(
+            vm.name,
+            mark,
+            deletedNow(vm.name, false, "a VM the service does not know was not deleted"),
+          ));
+
+        if (!gone) unknown.set(vm.name, firstSeen);
+      }
     }
 
-    yield* unknownVmsWritten(unknownFile, unknown);
+    yield* unknownSeenWritten(unknownFile, deviceId, Object.fromEntries(unknown));
+    guard.settled(mark);
   }).pipe(
-    Effect.catch(() => Effect.void),
+    Effect.catch((failure) =>
+      Effect.logWarning(`this host's VMs were not reported: ${String(failure)}`),
+    ),
     Effect.withSpan("hostVmsReported"),
   );
