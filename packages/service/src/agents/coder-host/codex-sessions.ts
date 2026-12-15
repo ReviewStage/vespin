@@ -11,6 +11,7 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import { readWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
@@ -87,16 +88,25 @@ function persistentFallbackOf(agent: Agent): CodexEffort | undefined {
   return model?.defaultEffort === undefined ? undefined : effortOf(model.defaultEffort);
 }
 
+const persistentOn = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    if (!(yield* readWorkspacePersistentReasoning(agent.organizationId))) {
+      return persistentFallbackOf(agent);
+    }
+
+    if (runsInSandbox(agent)) return CODEX_EFFORT.PERSISTENT;
+
+    const meets = yield* hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR);
+
+    return meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent);
+  });
+
 const effortOn = (userId: string, agent: Agent) => {
   const effort = effortOf(agent.effort);
 
-  if (runsInSandbox(agent)) return Effect.succeed(effort);
+  if (effort === CODEX_EFFORT.PERSISTENT) return persistentOn(userId, agent);
 
-  if (effort === CODEX_EFFORT.PERSISTENT) {
-    return Effect.map(hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR), (meets) =>
-      meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent),
-    );
-  }
+  if (runsInSandbox(agent)) return Effect.succeed(effort);
 
   if (effort !== CODEX_EFFORT.MAX) return Effect.succeed(effort);
 
