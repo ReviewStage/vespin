@@ -1,0 +1,56 @@
+---
+title: "Managers"
+description: "vespin manager"
+---
+
+Find and make Managers. Message a Manager with `vespin agent send`, wait on it with `vespin agent wait`, and read its chat with `vespin agent chat` ([Agents](/cli/agents)). Every command also takes the global flags `--json`, `-q`, `-w`, and `--url`, described in [CLI](/cli#scripts-and-coding-agents).
+
+## vespin manager list
+
+Find the workspace's Managers before you make one: those not archived, newest first, a page at a time, each with what it owns (the first line of its instructions)
+
+```sh
+vespin manager list [flags] [<words>]
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `words string` | Only the Managers whose name or instructions hold each of these words, such as a project's name (optional) |
+| `--repo, -R string` | Only the agents working in this repository, owner/name |
+| `--started-by string` | Only the agents this member started: me, or their email, name, or id |
+| `--archived` | Count archived agents in as well |
+| `--offset integer` | How many matching agents to pass over: the nextOffset a list printed |
+
+```sh
+# The Managers that own billing
+vespin manager list billing
+
+# The Managers you made
+vespin manager list --started-by me
+```
+
+## vespin manager create
+
+Make a Vespin Manager in the workspace, owned by you, as the app's New Manager does; it introduces itself in its chat. Run `vespin manager list` first and reuse one that owns the area. Each call makes another
+
+```sh
+vespin manager create [flags] [<name>]
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `name string` | Its name, its title from the start (default: the template's) |
+| `--template choice` | A starter template (backend, frontend, mobile, devops, qa, security), which fills in its name, face, and instructions where you name none |
+| `--instructions, -F string` | Its standing instructions, from a file or - for stdin: what it owns and how it works, its first line saying what it owns |
+| `--model string` | The model it runs on, with `--effort` (default: your default) |
+| `--effort string` | The reasoning effort, with `--model` |
+| `--cloud` | Run in the cloud (the default) |
+| `--on string` | Run on one of your devices, by its name or id |
+
+```sh
+# A Manager from a name and its instructions
+echo "You own billing: invoices, Stripe, and the plans page." | vespin manager create Billing -F -
+
+# A Manager from a starter template
+vespin manager create --template backend
+```
