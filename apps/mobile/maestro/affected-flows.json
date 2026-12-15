@@ -314,7 +314,7 @@
         "packages/features/src/drafts-sent-model.ts",
         "packages/ui-native/src/drafts-sent-row.tsx"
       ],
-      "flows": ["drafts-sent", "tasks"]
+      "flows": ["drafts-sent", "unsent-sends", "tasks"]
     },
     {
       "paths": ["apps/mobile/src/later/", "packages/ui-native/src/later-row.tsx"],

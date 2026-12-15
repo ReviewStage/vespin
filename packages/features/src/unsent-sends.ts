@@ -8,7 +8,7 @@ export const UNSENT_SEND_STATE = {
   FAILED: "failed",
 } as const;
 
-type UnsentSendState = (typeof UNSENT_SEND_STATE)[keyof typeof UNSENT_SEND_STATE];
+export type UnsentSendState = (typeof UNSENT_SEND_STATE)[keyof typeof UNSENT_SEND_STATE];
 
 export const UNSENT_SEND_KIND = {
   INBOX_MESSAGE: "inbox-message",
@@ -52,7 +52,7 @@ interface UnsentSendBase {
   readonly failed?: UndeliveredFailure | undefined;
 }
 
-interface UnsentInboxSend extends UnsentSendBase {
+export interface UnsentInboxSend extends UnsentSendBase {
   readonly kind: typeof UNSENT_SEND_KIND.INBOX_MESSAGE;
   readonly itemId: string;
   readonly taskId: string | null;
@@ -63,14 +63,14 @@ interface UnsentInboxSend extends UnsentSendBase {
   readonly startsThread?: true | undefined;
 }
 
-interface UnsentChatSend extends UnsentSendBase {
+export interface UnsentChatSend extends UnsentSendBase {
   readonly kind: typeof UNSENT_SEND_KIND.CHAT_SEND;
   readonly agentId: string;
   readonly threadRoot?: string | undefined;
   readonly broadcast?: boolean | undefined;
 }
 
-type UnsentSend = UnsentInboxSend | UnsentChatSend;
+export type UnsentSend = UnsentInboxSend | UnsentChatSend;
 
 export interface UnsentSendsInput {
   readonly queued: readonly QueuedSendInput[];

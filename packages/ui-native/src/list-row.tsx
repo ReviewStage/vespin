@@ -238,6 +238,7 @@ export const ROW_TEST_ID = {
   PLACE: "place-row",
   LATER: "later-row",
   DRAFT: "draft-row",
+  UNSENT: "unsent-row",
   SENT: "sent-row",
 } as const;
 

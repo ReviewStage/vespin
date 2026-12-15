@@ -411,6 +411,112 @@ const TURN_CHANGES_ON = new WeakSet<object>();
 
 const INBOX_PRIORITY = new WeakSet<object>();
 
+const UNSENT_SENDS = new WeakSet<object>();
+
+const CLEARED_UNSENT = new WeakMap<object, ReadonlySet<string>>();
+
+const FIXTURE_UNSENT_KEYS = {
+  FAILED_CHAT: "fixture-unsent-failed-chat",
+  FAILED_INBOX: "fixture-unsent-failed-inbox",
+  QUEUED_CHAT: "fixture-unsent-queued-chat",
+} as const;
+
+function firstFixtureInboxItem(held: AppStateSnapshot) {
+  const rows = held[LIVE_READ.INBOX_ITEMS].rows;
+
+  if (rows === undefined || rows === null) return undefined;
+
+  for (const [taskId, items] of Object.entries(rows.task)) {
+    const first = items[0];
+
+    if (first !== undefined) return { item: first, taskId };
+  }
+
+  for (const items of Object.values(rows.agents ?? {})) {
+    const first = items[0];
+
+    if (first !== undefined) return { item: first, taskId: null };
+  }
+
+  return undefined;
+}
+
+function withUnsentSends(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+): AppStateSnapshot {
+  if (!UNSENT_SENDS.has(state)) return held;
+  const cleared = CLEARED_UNSENT.get(state);
+  const kept = (key: string) => cleared?.has(key) !== true;
+  const found = firstFixtureInboxItem(held);
+  const now = Date.now();
+
+  const queued: AppMessageSends["queued"] = [
+    ...(kept(FIXTURE_UNSENT_KEYS.QUEUED_CHAT)
+      ? [
+          {
+            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+            key: FIXTURE_UNSENT_KEYS.QUEUED_CHAT,
+            agentId: FIXTURE_IDS.AGENT,
+            text: "Hold off on the rollout until the train is out of the tunnel.",
+            at: now - 45_000,
+          },
+        ]
+      : []),
+  ];
+
+  const refused: NonNullable<AppMessageSends["refused"]> = [
+    ...(kept(FIXTURE_UNSENT_KEYS.FAILED_CHAT)
+      ? [
+          {
+            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+            key: FIXTURE_UNSENT_KEYS.FAILED_CHAT,
+            agentId: FIXTURE_IDS.AGENT,
+            text: "Please post the release notes once the checks are green.",
+            at: now - 120_000,
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+          },
+        ]
+      : []),
+    ...(found !== undefined && kept(FIXTURE_UNSENT_KEYS.FAILED_INBOX)
+      ? [
+          {
+            kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+            key: FIXTURE_UNSENT_KEYS.FAILED_INBOX,
+            itemId: found.item.id,
+            taskId: found.taskId,
+            text: "Approved — go ahead and ship the patch.",
+            at: now - 180_000,
+            failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+          },
+        ]
+      : []),
+  ];
+
+  return {
+    ...held,
+    messageSends: {
+      queued,
+      ...(refused.length === 0 ? undefined : { refused }),
+    },
+  };
+}
+
+function clearFixtureUnsent(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  key: string,
+): boolean {
+  if (!UNSENT_SENDS.has(state)) return false;
+
+  if (!Object.values(FIXTURE_UNSENT_KEYS).some((fixtureKey) => fixtureKey === key)) return false;
+  const next = new Set(CLEARED_UNSENT.get(state));
+  next.add(key);
+  CLEARED_UNSENT.set(state, next);
+  stageFixture(state);
+
+  return true;
+}
+
 const PRIORITY_INBOX_ON = {
   [EXPERIMENT.INBOX_VIEWS]: true,
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
@@ -795,6 +901,7 @@ export function stageFixture(
   turnChanges = false,
   inboxPriority = false,
   queuedAnswers = false,
+  unsentSends = false,
 ): void {
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
@@ -807,6 +914,8 @@ export function stageFixture(
   if (turnChanges) TURN_CHANGES_ON.add(state);
 
   if (inboxPriority) INBOX_PRIORITY.add(state);
+
+  if (unsentSends) UNSENT_SENDS.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -932,7 +1041,9 @@ export function stageFixture(
 
   const turned = TURN_CHANGES_ON.has(state) ? turnChangesAppState(laid) : laid;
 
-  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(turned) : turned;
+  const withUnsent = withUnsentSends(state, turned);
+
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(withUnsent) : withUnsent;
 
   const landed = heldReadManagers(
     flippedMarksList(landedTasksList(listed.lists, landedRows), FLIPPED_MARKS.get(state) ?? 0),
@@ -1728,9 +1839,22 @@ export function fixtureActs(
 
         if (reranked !== undefined) return Promise.resolve(reranked);
 
+        if (act.kind === ACT_KIND.AGENTS_INBOX_UNSEND || act.kind === ACT_KIND.AGENTS_CHAT_UNSEND) {
+          if (clearFixtureUnsent(state, act.payload.clientKey)) return Promise.resolve(undefined);
+        }
+
         const staged = inboxActAnswer(profile, act.kind, act.payload);
 
         if (staged === undefined) return sent.call(target, payload, ...rest);
+
+        if (
+          (act.kind === ACT_KIND.AGENTS_INBOX_MESSAGE || act.kind === ACT_KIND.AGENTS_CHAT_SEND) &&
+          act.payload.clientKey !== undefined &&
+          !(Predicate.isObject(staged.answer) && "failure" in staged.answer)
+        ) {
+          clearFixtureUnsent(state, act.payload.clientKey);
+        }
+
         keepMove(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);

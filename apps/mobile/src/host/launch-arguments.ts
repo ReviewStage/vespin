@@ -14,6 +14,7 @@ const LAUNCH_ARGUMENT = {
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
   INBOX_VIEW: "inboxView",
+  UNSENT_SENDS: "unsentSends",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -189,6 +190,10 @@ export function launchInboxPriority(): boolean {
     launchFixtureProfile() !== undefined &&
     LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
   );
+}
+
+export function launchUnsentSends(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS);
 }
 
 export function launchEmptyTasks(): boolean {

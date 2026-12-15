@@ -10,9 +10,11 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { plainWords } from "@repo/features/plain-words";
 import { sinceHeard } from "@repo/features/time-format";
+import { UNSENT_SEND_STATE, type UnsentSendState } from "@repo/features/unsent-sends";
 import { countWords } from "@repo/features/words";
 import type { ReactElement } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -29,7 +31,7 @@ import { AgentTile } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const PREVIEW_LINES = { STANDARD: 2, ACCESSIBILITY: 5 } as const;
@@ -68,6 +70,23 @@ export type SentMessageRowProps = RowActs & {
   readonly onOpenAgent?: (() => void) | undefined;
 };
 
+export type UnsentMessageRowProps = RowActs & {
+  readonly id: string;
+  readonly state: UnsentSendState;
+  readonly place: string;
+  readonly context?: string | undefined;
+  readonly body: string;
+  readonly status: string;
+  readonly at: number;
+  readonly attachmentCount?: number | undefined;
+  readonly agent?: DraftsSentAgentLook | undefined;
+  readonly retrying?: boolean | undefined;
+  readonly onOpen?: (() => void) | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onDiscard?: (() => void) | undefined;
+  readonly onOpenAgent?: (() => void) | undefined;
+};
+
 function MessageListRowBody({
   place,
   context,
@@ -76,6 +95,8 @@ function MessageListRowBody({
   attachmentCount = 0,
   agent,
   end,
+  dimmed = false,
+  foot,
 }: {
   readonly place: string;
   readonly context: string | undefined;
@@ -84,6 +105,8 @@ function MessageListRowBody({
   readonly attachmentCount?: number | undefined;
   readonly agent: DraftsSentAgentLook | undefined;
   readonly end: ReactElement;
+  readonly dimmed?: boolean | undefined;
+  readonly foot?: ReactElement | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
@@ -91,6 +114,7 @@ function MessageListRowBody({
   const plain = plainWords(body).trim();
   const pickLine = picks !== undefined && picks.length > 0 ? picks.join(PLACE_PART) : undefined;
   const fileWords = attachmentCount > 0 ? countWords(attachmentCount, FILE_NOUN) : undefined;
+  const bodyInk = dimmed ? colors.TEXT_MUTED : colors.TEXT_BODY;
 
   const heading = (
     <Text
@@ -141,7 +165,7 @@ function MessageListRowBody({
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT_BODY),
+              foregroundStyle(bodyInk),
               lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
             ]}
@@ -159,6 +183,7 @@ function MessageListRowBody({
             </Text>
           </HStack>
         )}
+        {foot ?? null}
       </VStack>
     </HStack>
   );
@@ -350,6 +375,206 @@ export function SentMessageRow(props: SentMessageRowProps) {
         />
       }
       heard={props.heard ?? sentHeard(props, now)}
+      vertical={ROW_INSET.ACTIVITY_VERTICAL}
+      rule={false}
+    />
+  );
+}
+
+function unsentHeard(props: UnsentMessageRowProps, now: number): RowHeard {
+  const plain = plainWords(props.body).trim();
+
+  return {
+    label: plain !== "" ? plain : props.place,
+    value: [props.place, props.context, props.status, sinceHeard(props.at, now)],
+  };
+}
+
+function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | undefined {
+  if (props.menu !== undefined) return props.menu;
+
+  const primary = [
+    ...(props.onRetry === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.RETRY,
+            symbol: GLYPH.RETRY,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onRetry,
+          },
+        ]),
+    ...(props.onOpen === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN,
+            symbol: GLYPH.OPEN,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpen,
+          },
+        ]),
+    ...(props.onOpenAgent === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN_AGENT,
+            symbol: GLYPH.AGENT,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpenAgent,
+          },
+        ]),
+  ];
+
+  const destructive =
+    props.onDiscard === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.DISCARD,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: props.onDiscard,
+          },
+        ];
+
+  const groups: LongPressGroup[] = [
+    ...(primary.length > 0 ? [primary] : []),
+    ...(destructive.length > 0 ? [destructive] : []),
+  ];
+
+  return groups.length > 0 ? groups : undefined;
+}
+
+function UnsentFoot({
+  state,
+  status,
+  retrying,
+  onRetry,
+  onDiscard,
+}: Pick<UnsentMessageRowProps, "state" | "status" | "retrying" | "onRetry" | "onDiscard">) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const failed = state === UNSENT_SEND_STATE.FAILED;
+  const statusInk = failed ? colors.DANGER_TEXT : colors.TEXT_MUTED;
+  const statusGlyph = failed ? GLYPH.FAILED : GLYPH.TIME;
+  const hasActions = failed && (onRetry !== undefined || onDiscard !== undefined);
+
+  const actions = !hasActions ? null : large ? (
+    <VStack alignment="leading" spacing={SPACE.S1}>
+      {onRetry === undefined ? null : (
+        <Button
+          label={DRAFTS_SENT_WORDS.RETRY}
+          symbol={GLYPH.RETRY}
+          look={BUTTON_LOOK.BORDERED}
+          size={BUTTON_SIZE.SMALL}
+          disabled={retrying}
+          onPress={onRetry}
+        />
+      )}
+      {onDiscard === undefined ? null : (
+        <Button
+          label={DRAFTS_SENT_WORDS.DISCARD}
+          symbol={GLYPH.DELETE}
+          look={BUTTON_LOOK.PLAIN}
+          size={BUTTON_SIZE.SMALL}
+          destructive
+          disabled={retrying}
+          onPress={onDiscard}
+        />
+      )}
+    </VStack>
+  ) : (
+    <HStack spacing={SPACE.S2}>
+      {onRetry === undefined ? null : (
+        <Button
+          label={DRAFTS_SENT_WORDS.RETRY}
+          symbol={GLYPH.RETRY}
+          look={BUTTON_LOOK.BORDERED}
+          size={BUTTON_SIZE.SMALL}
+          disabled={retrying}
+          onPress={onRetry}
+        />
+      )}
+      {onDiscard === undefined ? null : (
+        <Button
+          label={DRAFTS_SENT_WORDS.DISCARD}
+          symbol={GLYPH.DELETE}
+          look={BUTTON_LOOK.PLAIN}
+          size={BUTTON_SIZE.SMALL}
+          destructive
+          disabled={retrying}
+          onPress={onDiscard}
+        />
+      )}
+    </HStack>
+  );
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.S2}>
+      <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.COMPACT}>
+        <GlyphImage glyph={statusGlyph} textStyle={TYPE_ROLE.TIME} color={statusInk} />
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.TIME }),
+            foregroundStyle(statusInk),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          ]}
+        >
+          {status}
+        </Text>
+      </HStack>
+      {actions}
+    </VStack>
+  );
+}
+
+export function UnsentMessageRow(props: UnsentMessageRowProps) {
+  const now = useMinute();
+  const failed = props.state === UNSENT_SEND_STATE.FAILED;
+  const hasInlineActions = failed && (props.onRetry !== undefined || props.onDiscard !== undefined);
+
+  const trailingActions =
+    props.trailingActions ??
+    (props.onDiscard === undefined
+      ? undefined
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.DISCARD,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: props.onDiscard,
+          },
+        ]);
+
+  return (
+    <RowFrame
+      {...props}
+      id={props.id}
+      testId={ROW_TEST_ID.UNSENT}
+      menu={unsentMenu(props)}
+      trailingActions={trailingActions}
+      row={
+        <MessageListRowBody
+          place={props.place}
+          context={props.context}
+          body={props.body}
+          attachmentCount={props.attachmentCount}
+          agent={props.agent}
+          dimmed={!failed}
+          end={<RowTime at={props.at} />}
+          foot={
+            <UnsentFoot
+              state={props.state}
+              status={props.status}
+              retrying={props.retrying}
+              onRetry={props.onRetry}
+              onDiscard={props.onDiscard}
+            />
+          }
+        />
+      }
+      heard={hasInlineActions ? undefined : (props.heard ?? unsentHeard(props, now))}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />

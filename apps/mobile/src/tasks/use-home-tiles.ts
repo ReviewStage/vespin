@@ -13,7 +13,11 @@ import { useMemo } from "react";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
-import { useWorkspaceDrafts } from "../drafts/use-drafts-sent.js";
+import {
+  useDraftsSentInboxItems,
+  useWorkspaceDrafts,
+  useWorkspaceUnsentSends,
+} from "../drafts/use-drafts-sent.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useCatchUpCount } from "../inbox/use-inbox-feed.js";
 import { SPLIT_TAB } from "../split-route.js";
@@ -47,6 +51,7 @@ function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown | undefined 
         glyph: GLYPH.DRAFTS_AND_SENT,
         label: DRAFTS_AND_SENT_WORDS,
         count: tile.count,
+        failed: tile.failed,
         onPress: opens.drafts,
       };
     case HOME_TILE.AUTOMATIONS:
@@ -75,6 +80,8 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
   const catchUp = useCatchUpCount();
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const drafts = useWorkspaceDrafts(workspaceId).length;
+  const inboxItems = useDraftsSentInboxItems();
+  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
   const tasksRead = useListRead();
 
   const tasks = useTaskWindow(
@@ -104,10 +111,28 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
         ? undefined
         : tasks.filter((task) => !taskFinished(task)).length;
 
-    return homeTiles({ catchUp, drafts, automations, tasks: openTasks }).flatMap((tile) => {
+    return homeTiles({
+      catchUp,
+      drafts,
+      unsentFailed: unsent.failedCount,
+      unsentQueued: unsent.queuedCount,
+      automations,
+      tasks: openTasks,
+    }).flatMap((tile) => {
       const shown = tileShown(tile, opens);
 
       return shown === undefined ? [] : [shown];
     });
-  }, [router, own, activityShown, catchUp, drafts, automations, tasks, tasksRead]);
+  }, [
+    router,
+    own,
+    activityShown,
+    catchUp,
+    drafts,
+    unsent.failedCount,
+    unsent.queuedCount,
+    automations,
+    tasks,
+    tasksRead,
+  ]);
 }
