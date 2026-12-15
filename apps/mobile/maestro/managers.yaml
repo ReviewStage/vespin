@@ -111,15 +111,25 @@ env:
 - extendedWaitUntil:
     visible: "Speech bubble"
     timeout: 10000
+- assertVisible: "Edit Manager"
+- assertVisible:
+    id: "manager-face-name"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-change-face
-- tapOn: "Color, .*"
-- extendedWaitUntil:
-    visible: "Pink"
-    timeout: 10000
+- tapOn:
+    id: "manager-face-name"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-change-face-name-focused
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn: "Pink"
 - tapOn: "Cat"
+- assertVisible: "Pink cat"
+- tapOn:
+    id: "manager-face-save"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-list-face
@@ -158,6 +168,18 @@ env:
     visible: "Repositories"
     timeout: 10000
 - inputText: "Launch captain"
+- tapOn:
+    id: "manager-face"
+- extendedWaitUntil:
+    visible: "Speech bubble"
+    timeout: 10000
+- assertNotVisible:
+    id: "manager-face-name"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-new-face
+- tapOn:
+    id: "manager-face-cancel"
 - scrollUntilVisible:
     element: "Machine"
 - waitForAnimationToEnd:
@@ -256,6 +278,8 @@ env:
     timeout: 5000
 - takeScreenshot: managers-page-face
 - tapOn: "Pink cat"
+- tapOn:
+    id: "manager-face-save"
 - extendedWaitUntil:
     notVisible: "Speech bubble"
     timeout: 5000
@@ -282,13 +306,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
-- tapOn: "Color, .*"
-- extendedWaitUntil:
-    visible: "Teal"
-    timeout: 10000
-- takeScreenshot: managers-face-colors
 - tapOn: "Teal"
-- tapOn: "Teal cat"
+- assertVisible: "Teal cat"
+- tapOn:
+    id: "manager-face-save"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
@@ -327,18 +348,37 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-emoji
-- tapOn: "Color, .*"
-- extendedWaitUntil:
-    visible: "Orange"
-    timeout: 10000
 - tapOn: "Orange"
-- tapOn: "Filter…"
+- tapOn:
+    id: "manager-face-search"
+- inputText: "cat"
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "🐱"
+    timeout: 10000
+- assertVisible: "Characters"
+- assertVisible: "Icons"
+- assertVisible: "Emoji"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-face-search-unified
+- tapOn:
+    id: "manager-face-search-clear"
+- tapOn:
+    id: "manager-face-search"
 - inputText: "fox"
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 5000
 - extendedWaitUntil:
     visible: "🦊"
     timeout: 10000
 - takeScreenshot: managers-face-search
 - tapOn: "🦊"
+- tapOn:
+    id: "manager-face-save"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji
@@ -348,15 +388,13 @@ env:
 - extendedWaitUntil:
     visible: "Suggested"
     timeout: 10000
-- tapOn: "Color, .*"
-- extendedWaitUntil:
-    visible: "Blue"
-    timeout: 10000
 - tapOn: "Blue"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-icons
 - tapOn: "Rocket"
+- tapOn:
+    id: "manager-face-save"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-icon

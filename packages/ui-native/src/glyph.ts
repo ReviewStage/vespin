@@ -286,6 +286,7 @@ export const GLYPH = {
   SHARE: system("square.and.arrow.up"),
   SELECT_TEXT: system("selection.pin.in.out"),
   CLOSE: system("xmark"),
+  CLEAR_FIELD: system("xmark.circle.fill"),
   EXPAND: system("arrow.up.left.and.arrow.down.right"),
   COLLAPSE: system("arrow.down.right.and.arrow.up.left"),
   FILTER: system("line.3.horizontal.decrease"),
