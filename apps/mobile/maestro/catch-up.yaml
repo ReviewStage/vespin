@@ -261,7 +261,7 @@ appId: dev.vespin.ios
 - tapOn:
     text: "Couldn't do it"
     below: "Open thread"
-    index: -1
+    index: 0
 - extendedWaitUntil:
     notVisible: ".*The digest sends from.*"
     timeout: 10000
