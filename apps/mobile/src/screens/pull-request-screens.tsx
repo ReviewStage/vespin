@@ -576,7 +576,7 @@ function headPickersOf(
   options: ReviewOptions,
   write: (request: PullRequestActionRequest) => void,
   busy: boolean,
-): readonly HeadPicker[] {
+): { readonly reviewer?: HeadPicker | undefined; readonly label: HeadPicker } {
   const offered = heldValue(options.read);
   const labels = offered?.labels ?? [];
   const users = (offered?.users ?? []).filter((user) => user.login !== pullRequest.author?.login);
@@ -598,48 +598,54 @@ function headPickersOf(
 
   const reviewer: HeadPicker = {
     label: REVIEW_PICKER_WORDS.REVIEWER,
-    menu: {
-      label: REVIEW_PICKER_WORDS.REVIEWERS_MENU,
-      choices: [
-        ...users.map((user) => ({
-          label: user.login,
-          on: requested.has(user.login),
-          onPress: () => review(!requested.has(user.login), REVIEWER_KIND.USER, user.login),
-        })),
-        ...teams.map((team) => ({
-          label: team.name,
-          id: team.slug,
-          detail: REVIEW_PICKER_WORDS.TEAM,
-          symbol: GLYPH.PEOPLE,
-          on: requestedTeams.has(team.slug),
-          onPress: () => review(!requestedTeams.has(team.slug), REVIEWER_KIND.TEAM, team.slug),
-        })),
-      ],
-      actions: pickerNote(options, users.length + teams.length, REVIEW_PICKER_WORDS.NO_REVIEWERS),
-    },
+    menu: busy
+      ? undefined
+      : {
+          label: REVIEW_PICKER_WORDS.REVIEWERS_MENU,
+          choices: [
+            ...users.map((user) => ({
+              label: user.login,
+              on: requested.has(user.login),
+              onPress: () => review(!requested.has(user.login), REVIEWER_KIND.USER, user.login),
+            })),
+            ...teams.map((team) => ({
+              label: team.name,
+              id: team.slug,
+              detail: REVIEW_PICKER_WORDS.TEAM,
+              symbol: GLYPH.PEOPLE,
+              on: requestedTeams.has(team.slug),
+              onPress: () => review(!requestedTeams.has(team.slug), REVIEWER_KIND.TEAM, team.slug),
+            })),
+          ],
+          actions: pickerNote(
+            options,
+            users.length + teams.length,
+            REVIEW_PICKER_WORDS.NO_REVIEWERS,
+          ),
+        },
   };
 
   const label: HeadPicker = {
     label: REVIEW_PICKER_WORDS.LABEL,
-    menu: {
-      label: REVIEW_PICKER_WORDS.LABELS_MENU,
-      choices: labels.map((each) => ({
-        label: each.name,
-        on: labeled.has(each.name),
-        onPress: () =>
-          write(
-            labeled.has(each.name)
-              ? { action: PULL_REQUEST_ACTION.REMOVE_LABEL, label: each.name }
-              : { action: PULL_REQUEST_ACTION.ADD_LABEL, label: each.name },
-          ),
-      })),
-      actions: pickerNote(options, labels.length, REVIEW_PICKER_WORDS.NO_LABELS),
-    },
+    menu: busy
+      ? undefined
+      : {
+          label: REVIEW_PICKER_WORDS.LABELS_MENU,
+          choices: labels.map((each) => ({
+            label: each.name,
+            on: labeled.has(each.name),
+            onPress: () =>
+              write(
+                labeled.has(each.name)
+                  ? { action: PULL_REQUEST_ACTION.REMOVE_LABEL, label: each.name }
+                  : { action: PULL_REQUEST_ACTION.ADD_LABEL, label: each.name },
+              ),
+          })),
+          actions: pickerNote(options, labels.length, REVIEW_PICKER_WORDS.NO_LABELS),
+        },
   };
 
-  const shown = isLivePullRequest(pullRequest) ? [reviewer, label] : [label];
-
-  return busy ? shown.map((picker) => ({ ...picker, menu: undefined })) : shown;
+  return isLivePullRequest(pullRequest) ? { reviewer, label } : { label };
 }
 
 function headStackOf(
@@ -716,7 +722,7 @@ function ReviewBar({
   readonly onWords: (event: WordedReview) => void;
   readonly onDiscard: (() => void) | undefined;
 }) {
-  const look = barPress(BAR_PRESS_LOOK.PROMINENT, useColors());
+  const look = barPress(pending > 0 ? BAR_PRESS_LOOK.PROMINENT : BAR_PRESS_LOOK.PLAIN, useColors());
 
   const label =
     pending === 0 ? REVIEW_SUBMIT_WORDS.REVIEW : `${REVIEW_SUBMIT_WORDS.REVIEW} · ${pending}`;
@@ -1213,6 +1219,16 @@ function PullRequestPage({
     ];
   };
 
+  const headPickers =
+    pullRequest === undefined
+      ? undefined
+      : headPickersOf(
+          pullRequest,
+          reviewOptions,
+          (request) => void writes.write(request),
+          writes.pending !== undefined,
+        );
+
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
@@ -1249,7 +1265,6 @@ function PullRequestPage({
                 ? undefined
                 : { heard: PULL_REQUEST_TITLE_WORDS.EDIT, onPress: editTitle.onPress }
             }
-            number={key.number}
             state={state}
             queued={queued !== null || (pullRequest === undefined && listed?.queued === true)}
             stateLabel={
@@ -1289,16 +1304,8 @@ function PullRequestPage({
                 ? undefined
                 : { additions: listed.additions, deletions: listed.deletions }
             }
-            pickers={
-              pullRequest === undefined
-                ? undefined
-                : headPickersOf(
-                    pullRequest,
-                    reviewOptions,
-                    (request) => void writes.write(request),
-                    writes.pending !== undefined,
-                  )
-            }
+            reviewerPicker={headPickers?.reviewer}
+            labelPicker={headPickers?.label}
             reviewers={reviewers.map((reviewer) => ({
               by: githubFace(reviewer.by),
               state: reviewer.state,
