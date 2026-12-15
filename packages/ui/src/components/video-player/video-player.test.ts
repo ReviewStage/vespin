@@ -19,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function drawWithComposer(): HTMLTextAreaElement {
+function drawWithComposer(): { composer: HTMLTextAreaElement; scrubber: HTMLInputElement } {
   Object.assign(URL, { createObjectURL: () => "blob:video", revokeObjectURL: () => undefined });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
@@ -38,25 +38,34 @@ function drawWithComposer(): HTMLTextAreaElement {
     ),
   );
 
+  act(() => {
+    host.querySelector("video")?.dispatchEvent(new Event("loadedmetadata"));
+  });
+
   const composer = host.querySelector("textarea");
+  const scrubber = host.querySelector<HTMLInputElement>('input[type="range"]');
 
-  if (composer === null) throw new Error("the comment composer was not drawn");
+  if (composer === null || scrubber === null)
+    throw new Error("the composer or scrubber was not drawn");
 
-  return composer;
+  return { composer, scrubber };
 }
 
-test("keys typed into a composer over the video reach it, never the player's shortcuts", () => {
-  const composer = drawWithComposer();
-  const keys = [" ", "k", "ArrowLeft", "ArrowRight", ",", ".", "<", ">", "Home", "End"];
-
-  const claimed = keys.filter((key) => {
+function claimedOn(target: HTMLElement, keys: readonly string[]): string[] {
+  return keys.filter((key) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
     act(() => {
-      composer.dispatchEvent(event);
+      target.dispatchEvent(event);
     });
 
     return event.defaultPrevented;
   });
+}
 
-  expect(claimed).toEqual([]);
+test("keys typed into a composer over the video reach it, while the focused scrubber still answers the player's shortcuts", () => {
+  const { composer, scrubber } = drawWithComposer();
+  const keys = [" ", "k", "ArrowLeft", "ArrowRight", ",", ".", "<", ">", "Home", "End"];
+
+  expect(claimedOn(composer, keys)).toEqual([]);
+  expect(claimedOn(scrubber, ["k", ",", "<"])).toEqual(["k", ",", "<"]);
 });
