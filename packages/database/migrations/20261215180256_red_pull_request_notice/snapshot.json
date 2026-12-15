@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "f325564b-7995-4ba5-a316-47412bf9c2d4",
-  "prevIds": ["5dbedb54-17be-4e7f-9411-557305c14993", "d037a2ae-aa0c-4c8d-89b2-a64c67f06be5"],
+  "id": "0ab79c26-eee6-4d9e-800e-0b5dae76410a",
+  "prevIds": ["81cd037e-baa0-4c38-9024-a489b6572abc"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -17876,6 +17876,19 @@
       "generated": null,
       "identity": null,
       "name": "files",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "turns"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "payer",
       "entityType": "columns",
       "schema": "public",
       "table": "turns"

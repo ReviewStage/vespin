@@ -2,7 +2,7 @@ import type { RedPullRequestCandidate } from "@repo/database/models/red-pull-req
 import { CHECK_STATE, PULL_REQUEST_STATE, type PullRequestState } from "@repo/features/agent-wire";
 import { Duration } from "effect";
 
-export const RED_PULL_REQUEST = {
+const RED_PULL_REQUEST = {
   RED_FOR: Duration.hours(24),
   CHECKS_NAMED: 3,
 } as const;

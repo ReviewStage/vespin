@@ -132,34 +132,32 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
     Effect.annotateLogs({ agentId: batch.managerAgentId }),
   );
 
-export const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests")(
-  function* () {
-    const now = yield* Clock.currentTimeMillis;
-    const at = new Date(now);
+const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests")(function* () {
+  const now = yield* Clock.currentTimeMillis;
+  const at = new Date(now);
 
-    yield* prunedRedPullRequestNotices(
-      new Date(now - Duration.toMillis(RED_PULL_REQUEST_SWEEP.KEEP_NOTICES_FOR)),
-    );
+  yield* prunedRedPullRequestNotices(
+    new Date(now - Duration.toMillis(RED_PULL_REQUEST_SWEEP.KEEP_NOTICES_FOR)),
+  );
 
-    const candidates = onePerPullRequest(
-      yield* redPullRequestCandidates(RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN),
-    );
+  const candidates = onePerPullRequest(
+    yield* redPullRequestCandidates(RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN),
+  );
 
-    const reads = yield* Effect.forEach(candidates, readOnGitHub, {
-      concurrency: RED_PULL_REQUEST_SWEEP.READ_CONCURRENCY,
-    });
+  const reads = yield* Effect.forEach(candidates, readOnGitHub, {
+    concurrency: RED_PULL_REQUEST_SWEEP.READ_CONCURRENCY,
+  });
 
-    const batches = redPullRequestsByManager(reads.flat(), now);
-    const noticed = yield* Effect.forEach(batches, (batch) => told(batch, at));
-    const pullRequestsTold = noticed.reduce((sum, each) => sum + each, 0);
+  const batches = redPullRequestsByManager(reads.flat(), now);
+  const noticed = yield* Effect.forEach(batches, (batch) => told(batch, at));
+  const pullRequestsTold = noticed.reduce((sum, each) => sum + each, 0);
 
-    yield* Effect.logInfo(
-      `red pull requests: ${candidates.length} read, ${pullRequestsTold} told to ${batches.length} Managers`,
-    );
+  yield* Effect.logInfo(
+    `red pull requests: ${candidates.length} read, ${pullRequestsTold} told to ${batches.length} Managers`,
+  );
 
-    return { read: candidates.length, managers: batches.length, told: pullRequestsTold };
-  },
-);
+  return { read: candidates.length, managers: batches.length, told: pullRequestsTold };
+});
 
 export function redPullRequestSweepApp(): WebRoutes<
   DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
