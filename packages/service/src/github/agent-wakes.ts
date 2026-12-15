@@ -21,6 +21,10 @@ import {
   type GitHubPullRequestWakeRow,
   listGitHubPullRequestWakes,
 } from "@repo/database/models/message-reads";
+import {
+  claimedRedPullRequestNotice,
+  releasedRedPullRequestNotice,
+} from "@repo/database/models/red-pull-requests";
 import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task-store";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -46,7 +50,7 @@ import { Clock, Duration, Effect, Option, Predicate, Result, Schema } from "effe
 import type * as HttpClient from "effect/http/HttpClient";
 import { agentPullRequestReach } from "../agents/coder-host/published.js";
 import { statusOfStanding } from "../agents/coder-host/status.js";
-import { steerAgent } from "../agents/coder-host/steer.js";
+import { STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
 import type { SessionsForAccount } from "../automations/automation-runs.js";
@@ -1251,7 +1255,7 @@ function openPullRequestOn(
   return Effect.map(readAgentPullRequests(owned.userId, owned.agent.id), (rows) => {
     const repo = wake.repository.toLowerCase();
 
-    const row = rows.find(
+    const candidates = rows.filter(
       ({ repository, headBranch, pullRequest }) =>
         repository.toLowerCase() === repo &&
         wake.branches.includes(headBranch) &&
@@ -1259,6 +1263,10 @@ function openPullRequestOn(
         (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
           pullRequest.state === PULL_REQUEST_STATE.DRAFT),
     );
+
+    const row =
+      candidates.find(({ pullRequest }) => pullRequest.number === wake.pullRequest) ??
+      candidates[0];
 
     return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
       number: pullRequest.number,
@@ -1289,13 +1297,22 @@ function redPullRequestText(
     .join("\n\n");
 }
 
-function redPullRequestClientKey(agentId: string, wake: AgentWake): string {
+function redPullRequestClientKey(agentId: string, wake: AgentWake, number: number): string {
   return JSON.stringify([
     "red-pr-archived-agent",
     agentId,
     wake.repository.toLowerCase(),
+    number,
     wake.sha ?? null,
   ]);
+}
+
+function recoveredChecks(read: HeadChecks): boolean {
+  return (
+    read.checks.some((check) => check.kind === HEAD_CHECK_KIND.RUN) &&
+    !read.pending &&
+    !read.checks.some(headCheckFailed)
+  );
 }
 
 const notifyManagerOfRedPullRequest = (
@@ -1318,11 +1335,47 @@ const notifyManagerOfRedPullRequest = (
     if (Option.isNone(found)) return 0;
     const { manager, task } = found.value;
     const read = yield* Effect.timeoutOption(headChecksFor(owned, wake.sha), FAILED_CHECKS_GRACE);
+
+    if (Option.isNone(read)) {
+      yield* Effect.logWarning("github webhook: a head's checks were not read in time");
+    }
+
     const checks = Option.flatten(read);
 
-    if (Option.exists(checks, (current) => !current.checks.some(headCheckFailed))) return 0;
+    if (Option.exists(checks, recoveredChecks)) return 0;
+
+    const claim = {
+      organizationId: owned.agent.organizationId,
+      repository: wake.repository,
+      number: pr.value.number,
+      managerAgentId: manager.id,
+      at: new Date(yield* Clock.currentTimeMillis),
+    };
+
+    const claimed = yield* claimedRedPullRequestNotice(claim).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning("github webhook: a red pull request notice could not be claimed", {
+            failure: failure._tag,
+          }),
+          false,
+        ),
+      ),
+    );
+
+    const release = claimed
+      ? releasedRedPullRequestNotice(claim).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning("github webhook: a red pull request notice was not released", {
+              failure: failure._tag,
+            }),
+          ),
+        )
+      : Effect.void;
+
     const managerSessions = yield* sessionsFor(manager.userId);
-    yield* steerAgent(
+
+    const outcome = yield* steerAgent(
       managerSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
       manager.userId,
@@ -1336,13 +1389,15 @@ const notifyManagerOfRedPullRequest = (
           checks,
           GITHUB_READER[manager.githubAccess],
         ),
-        clientKey: redPullRequestClientKey(owned.agent.id, wake),
+        clientKey: redPullRequestClientKey(owned.agent.id, wake, pr.value.number),
         sender: { kind: MESSAGE_SENDER.APP },
         metadata: APP_LINE_METADATA,
         serverWords: "",
         mentionWords: "",
       },
-    );
+    ).pipe(Effect.tapError(() => release));
+
+    if (outcome === STEER_OUTCOME.REPEATED) yield* release;
 
     return 1;
   }).pipe(
