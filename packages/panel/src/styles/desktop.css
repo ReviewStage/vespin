@@ -1525,8 +1525,12 @@ body,
   top: calc(var(--frame-bar-height) + var(--frame-row-height) / 2 - var(--ui-control-height) / 2);
 }
 
+:where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-section {
+  margin-top: 1px;
+}
+
 :where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-places {
-  margin-top: var(--ui-space-8);
+  margin-top: calc(var(--ui-space-8) - var(--ui-focus-ring-reach) - 1px);
   margin-bottom: 0;
 }
 
