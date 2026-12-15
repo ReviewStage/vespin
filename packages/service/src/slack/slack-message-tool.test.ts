@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { managerChatIdsOf, readManagerChatPage } from "@repo/database/models/manager-chat-messages";
@@ -13,17 +13,22 @@ import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
+import {
+  RECORDING_MARK_KIND,
+  type RecordingComparisonWire,
+  type RecordingMark,
+} from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
 import { mp4Bytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Option, Predicate } from "effect";
+import { DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { CODER } from "../agents/coder-host/bounds.js";
@@ -117,19 +122,8 @@ const recordingSandbox =
       },
     });
 
-const openAgent = (kind: AgentKind) =>
+const agentIn = (member: string, organizationId: string, kind: AgentKind) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    const member = `user-${randomUUID()}`;
-    yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
-    yield* connectAgentApiKeys(member);
-    const organizationId = yield* openWorkspace(member);
-    yield* linkSlackInstallation({
-      organizationId,
-      teamId: TEAM,
-      teamName: "Team",
-      userId: member,
-    });
     const { id: taskId } = yield* createTask(member, { organizationId, name: "Release" });
 
     return Option.getOrThrow(
@@ -146,6 +140,23 @@ const openAgent = (kind: AgentKind) =>
         kind,
       }),
     ).agent;
+  });
+
+const openAgent = (kind: AgentKind) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const member = `user-${randomUUID()}`;
+    yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
+    yield* connectAgentApiKeys(member);
+    const organizationId = yield* openWorkspace(member);
+    yield* linkSlackInstallation({
+      organizationId,
+      teamId: TEAM,
+      teamName: "Team",
+      userId: member,
+    });
+
+    return yield* agentIn(member, organizationId, kind);
   });
 
 const streamed = (body: SlackFileBody) =>
@@ -617,5 +628,230 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
           },
         );
       }),
+  );
+});
+
+const KEPT_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 800, text: "Send the invite" },
+];
+
+const BEFORE_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 500, text: "Invite fails" },
+];
+
+const keptRecording = (
+  store: MemoryBlobStore,
+  worker: Agent,
+  bytes: Uint8Array,
+  marks: readonly RecordingMark[],
+) =>
+  Effect.gen(function* () {
+    const blobKey = `kept/${randomUUID()}.webm`;
+    store.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
+
+    const kept = yield* keepStoredPictures(
+      { userId: worker.userId, conversationId: worker.conversationId },
+      [
+        {
+          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
+          sha256: sha256Hex(bytes),
+          contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+          width: 16,
+          height: 12,
+          marks,
+        },
+      ],
+    );
+
+    return Option.getOrThrow(kept)[0]?.id ?? "";
+  });
+
+interface ShownPicture {
+  readonly id: string;
+  readonly comparison?: RecordingComparisonWire;
+}
+
+const shownBy = (worker: Agent, pictures: readonly ShownPicture[]) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    yield* db.insert(messages).values({
+      id: randomUUID(),
+      userId: worker.userId,
+      conversationId: worker.conversationId,
+      seq: 1,
+      clientId: randomUUID(),
+      placedAt: yield* DateTime.nowAsDate,
+      role: "assistant",
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: `call-${randomUUID()}`,
+          state: "output-available",
+          input: { images: [] },
+          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures },
+        },
+      ],
+    });
+  });
+
+interface KeptBurn {
+  readonly written: Map<string, Uint8Array>;
+  readonly single: { path: string; marks: readonly RecordingMark[] }[];
+  readonly pairs: {
+    beforePath: string;
+    afterPath: string;
+    beforeMarks: readonly RecordingMark[];
+    afterMarks: readonly RecordingMark[];
+    beforeLabel?: string | undefined;
+    afterLabel?: string | undefined;
+  }[];
+}
+
+const BURNED = mp4Bytes(20, 14);
+
+const keptBurnSandbox = (seen: KeptBurn): InboxSandboxDoor => {
+  const read = (path: string) => seen.written.get(path);
+
+  return () =>
+    Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: () => Promise.reject(new Error("a sandbox path was read")),
+      writeFile: ({ name, contents }) => {
+        const path = `/attachments/${name}`;
+        seen.written.set(path, contents);
+
+        return Promise.resolve(path);
+      },
+      burnedVideo: ({ path, marks }) => {
+        seen.single.push({ path, marks });
+
+        return Promise.resolve(read(path) === undefined ? null : BURNED);
+      },
+      burnedComparisonVideo: (options) => {
+        seen.pairs.push({ ...options });
+
+        return Promise.resolve(BURNED);
+      },
+    });
+};
+
+interface KeptInput {
+  readonly files?: readonly string[];
+  readonly comparisons?: readonly { readonly before: string; readonly after: string }[];
+}
+
+const sentKept = (caller: Agent, store: MemoryBlobStore, input: KeptInput) =>
+  Effect.gen(function* () {
+    const seen: KeptBurn = { written: new Map(), single: [], pairs: [] };
+    const names: string[] = [];
+    const sent: Uint8Array[] = [];
+
+    const slack: SlackWebApi = (method, args) => {
+      if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
+        names.push(args.filename);
+      }
+
+      return slackWithChannel(method, args);
+    };
+
+    const transfer: SlackFileTransfer = {
+      ...slackFileTransferFake(),
+      send: (url, body) =>
+        Effect.map(streamed(body), (bytes) => {
+          if (url === UPLOAD_URL) sent.push(bytes);
+        }),
+      read: () => Effect.die("Slack's files were read"),
+    };
+
+    const answer = yield* runSendSlackMessage(
+      { caller: { kind: AGENT_CALLER.AGENT, agent: caller }, clientKey: randomUUID() },
+      unparsedWire({ text: "The invite flow.", channel: CHANNEL, ...input }),
+      keptBurnSandbox(seen),
+    ).pipe(
+      Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
+      Effect.provide(store.layer),
+    );
+
+    return { answer, seen, names, sent };
+  });
+
+it.layer(getTestDB())("send_slack_message's show_media ids", (it) => {
+  it.effect("burns a worker's kept recording with its own marks for its Manager", () =>
+    Effect.gen(function* () {
+      const store = memoryBlobStore();
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      const worker = yield* agentIn(manager.userId, manager.organizationId, AGENT_KIND.CODER);
+      const recording = webmBytes(16, 12);
+      const id = yield* keptRecording(store, worker, recording, KEPT_MARKS);
+      yield* shownBy(worker, [{ id }]);
+
+      const { answer, seen, names, sent } = yield* sentKept(manager, store, { files: [id] });
+
+      expect(answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+      expect([...seen.written.values()]).toEqual([recording]);
+      expect(seen.single.map((each) => each.marks)).toEqual([KEPT_MARKS]);
+      expect(names).toEqual([`${id}.mp4`]);
+      expect(sent).toEqual([BURNED]);
+    }),
+  );
+
+  it.effect("burns a kept recording shown as a comparison side by side with its before", () =>
+    Effect.gen(function* () {
+      const store = memoryBlobStore();
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      const worker = yield* agentIn(manager.userId, manager.organizationId, AGENT_KIND.CODER);
+      const beforeId = yield* keptRecording(store, worker, webmBytes(16, 12), BEFORE_MARKS);
+      const afterId = yield* keptRecording(store, worker, webmBytes(24, 12), KEPT_MARKS);
+
+      yield* shownBy(worker, [
+        {
+          id: afterId,
+          comparison: { beforeId, beforeLabel: "main", afterLabel: "this PR" },
+        },
+        { id: beforeId },
+      ]);
+
+      const { answer, seen, sent } = yield* sentKept(manager, store, { files: [afterId] });
+
+      expect(answer.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+      expect(
+        seen.pairs.map(({ beforeMarks, afterMarks, beforeLabel, afterLabel }) => ({
+          beforeMarks,
+          afterMarks,
+          beforeLabel,
+          afterLabel,
+        })),
+      ).toEqual([
+        {
+          beforeMarks: BEFORE_MARKS,
+          afterMarks: KEPT_MARKS,
+          beforeLabel: "main",
+          afterLabel: "this PR",
+        },
+      ]);
+
+      expect(sent).toEqual([BURNED]);
+    }),
+  );
+
+  it.effect("refuses an id another workspace's agent showed, and sends nothing", () =>
+    Effect.gen(function* () {
+      const store = memoryBlobStore();
+      const manager = yield* openAgent(AGENT_KIND.MANAGER);
+      const stranger = yield* openAgent(AGENT_KIND.CODER);
+      const id = yield* keptRecording(store, stranger, webmBytes(16, 12), KEPT_MARKS);
+      yield* shownBy(stranger, [{ id }]);
+
+      const files = yield* sentKept(manager, store, { files: [id] });
+      const pair = yield* sentKept(manager, store, { comparisons: [{ before: id, after: id }] });
+
+      for (const { answer, seen, sent } of [files, pair]) {
+        expect(answer.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(seen.written.size).toBe(0);
+        expect(sent).toEqual([]);
+      }
+    }),
   );
 });
