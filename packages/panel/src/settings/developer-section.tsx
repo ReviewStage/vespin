@@ -8,21 +8,13 @@ import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 export function DeveloperSection({ view }: { view: SettingsRowsInput }): React.JSX.Element {
-  const head = settingsSectionHead(SECTION.ABOUT_DEVELOPER);
-
   return (
-    <SettingsSection
-      {...head}
-      title={
-        <>
-          {head.title} <DeveloperMark />
-        </>
-      }
-    >
+    <SettingsSection {...settingsSectionHead(SECTION.ABOUT_DEVELOPER)}>
       <SchemaSettingRows
         page={SCHEMA_SETTINGS_PAGE.ABOUT}
         section={SETTING_SECTION.DEVELOPER}
         view={view}
+        marks={() => <DeveloperMark />}
       />
     </SettingsSection>
   );
