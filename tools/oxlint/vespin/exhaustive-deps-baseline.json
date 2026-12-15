@@ -49,7 +49,6 @@
   "packages/panel/src/tasks/edit-ref.tsx": 1,
   "packages/panel/src/tasks/file-tree-pane.tsx": 2,
   "packages/panel/src/tasks/inbox-feed.tsx": 4,
-  "packages/panel/src/tasks/manager-chat-ask.tsx": 1,
   "packages/panel/src/tasks/manager-chat-tab.tsx": 1,
   "packages/panel/src/tasks/mention-picker.tsx": 1,
   "packages/panel/src/tasks/message-box.tsx": 1,

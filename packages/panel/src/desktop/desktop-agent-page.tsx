@@ -524,21 +524,22 @@ function OwnAgentPage({
   const chosenThread = useSelector(held.inboxThread);
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 
-  const landInChatThread = (item: Pick<InboxItem, "key">): boolean => {
+  const landOnChatAsk = (item: Pick<InboxItem, "key">): boolean => {
     const message = managerAskMessage(item, agent.kind);
 
     if (message !== undefined) {
-      tasks.onRevealMessage(
-        { kind: LINK_DESTINATION.MESSAGE, agentId: agent.id, messageId: message },
-        true,
-      );
+      tasks.onRevealMessage({
+        kind: LINK_DESTINATION.MESSAGE,
+        agentId: agent.id,
+        messageId: message,
+      });
     }
 
     return message !== undefined;
   };
 
   const openThreadHere = (item: InboxItem): boolean => {
-    if (landInChatThread(item)) return true;
+    if (landOnChatAsk(item)) return true;
 
     if (!tabbed) return false;
     setChosenThread(item.id);

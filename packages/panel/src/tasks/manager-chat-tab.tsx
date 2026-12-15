@@ -1057,8 +1057,6 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_ROWS: readonly ChatRow[] = [];
 
-const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
-
 const NOTHING = (): void => {};
 
 const NO_LINES: readonly ManagerChatLine[] = [];
@@ -2035,7 +2033,6 @@ function ManagerThreadTabBody({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   const chatAsks = useChatAsks();
   const threadAsks = threadPage?.asks;
 
@@ -2203,7 +2200,6 @@ function ManagerThreadTabBody({
   };
 
   const logDrawn = ready && rootLine !== undefined;
-  const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
     failure !== undefined ? (
@@ -2243,7 +2239,6 @@ function ManagerThreadTabBody({
               return row === undefined ? null : drawRow(row);
             }}
           </ConversationRows>
-          <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
@@ -2259,11 +2254,6 @@ function ManagerThreadTabBody({
               <ChatThreadBox
                 messages={threadIds}
                 shown={shown}
-                agent={agent}
-                replyScope={askScope}
-                inThread={composer.sendWords}
-                askAt={logDrawn ? askAt : undefined}
-                takesFocus={takesFocus}
                 chatBox={chatBox.dock({
                   box: threadReplyBox(box),
                   approvalsWaiting: chatBox.approvals.waiting,
@@ -2334,9 +2324,6 @@ export function ManagerThreadBox({
           <ChatThreadBox
             messages={messages}
             shown={false}
-            agent={agent}
-            replyScope={replyScope}
-            inThread={chatBox.composer.sendWords}
             chatBox={chatBox.dock({
               box: threadReplyBox(chatBox.box),
               approvalsWaiting: chatBox.approvals.waiting,
