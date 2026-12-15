@@ -1756,29 +1756,13 @@ svg.lucide {
   margin: 0;
 }
 
+.transcript-pictures > .picture-block:not(:only-child) {
+  --picture-chat-tall: var(--spacing-picture-pair-tall);
+}
+
 .transcript-pictures > .picture-block:not([data-video], :only-child) {
-  width: auto;
-  container-type: inline-size;
-}
-
-.transcript-pictures
-  > .picture-block:not([data-video], :only-child)
-  :is(.ui-picture-tile, .picture-frame) {
-  width: 100%;
-}
-
-.transcript-pictures
-  > .picture-block:not(:only-child)
-  .picture-frame:is(:has(> .picture-image), .picture-pending) {
-  max-height: min(calc(100cqw * 4 / 3), var(--spacing-picture-pair-tall));
-  overflow: clip;
-}
-
-.transcript-pictures > .picture-block:not(:only-child) :is(.picture-image, .picture-pending) {
-  width: 100%;
-  min-height: min(calc(100cqw / 2), var(--spacing-picture-pair-tall));
-  object-fit: cover;
-  object-position: top;
+  flex: 1 1 var(--spacing-picture-pair-least);
+  max-width: max-content;
 }
 
 .editor-picture-drawn > .picture-block {

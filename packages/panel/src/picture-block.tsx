@@ -48,7 +48,7 @@ export const PICTURE_IMAGE_CLASS =
   "picture-image block h-auto max-h-picture-most max-w-full object-contain";
 
 const PICTURE_CHAT_IMAGE_CLASS =
-  "picture-image block h-auto max-h-picture-chat-tall max-w-full object-contain";
+  "picture-image block h-auto max-h-picture-chat-most max-w-full object-contain";
 
 const PICTURE_FRAME_FIT_CLASS = {
   [PICTURE_FIT.DOCUMENT]: PICTURE_FRAME_CLASS,
