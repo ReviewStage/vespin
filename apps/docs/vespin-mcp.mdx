@@ -44,7 +44,17 @@ Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app
   </Tab>
 </Tabs>
 
-Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install claude-code`, `codex`, `cursor`, or `vscode` runs the first step for you.
+Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vscode` runs the first step for you.
+
+## Install the Vespin plugin
+
+In Claude Code, Codex, and GitHub Copilot CLI, the CLI installs the Vespin plugin instead. It's an [Agent Plugin](https://agent-plugins.org/specification) that adds the server along with a `vespin` skill, which teaches the agent the server's tools and how to link the tasks, agents, and pages it names:
+
+```sh
+npx vespin mcp install claude-code   # or codex, or copilot
+```
+
+Claude Code needs version 2.1.292 or later. The plugin holds no key, so sign in as below once it's installed. In Claude Code, type `/mcp` and choose **plugin:vespin:vespin**. In Codex, run `codex mcp login vespin`. Copilot CLI asks when it first connects. To add only the server, as in the steps above, add `--mcp-only`.
 
 ## Sign in
 
