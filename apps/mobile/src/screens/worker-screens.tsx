@@ -1,9 +1,11 @@
 import { agentAtWork } from "@repo/features/agent-status";
 import { agentStateWords } from "@repo/features/glyph-state";
+import { providerOf } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
+  agentTitleMark,
   BAR_TITLE,
   BUTTON_LOOK,
   delegatedWorker,
@@ -12,6 +14,7 @@ import {
   LatestFoot,
   NO_TOGGLES,
   openCuts,
+  PictureOriginProvider,
   StackSubtitle,
   sentByAgentIds,
   shownMediaIds,
@@ -123,35 +126,45 @@ export function WorkerScreen() {
       />
       <StackSubtitle words={subtitle} leading={regular} />
       <GlassDock bar={<LatestFoot />}>
-        <AgentTranscript
-          items={items}
-          bar={barRoom}
-          look={TRANSCRIPT_LOOK.BUBBLES}
-          writers={writers}
-          head={null}
-          empty={{
-            title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,
-            symbol: failed ? GLYPH.FAILED : GLYPH.AGENT,
-            loading: !failed,
-            action: failed
-              ? { label: WORKER_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-              : undefined,
+        <PictureOriginProvider
+          origin={{
+            mark: agentTitleMark({
+              harness: agent === undefined ? undefined : providerOf(agent.model),
+              working: false,
+              fallbackAgent: true,
+            }),
           }}
-          older={older}
-          gaps={gaps}
-          repository={agent?.repository}
-          onOpenLink={openLink}
-          onToggle={(item) => setToggles((was) => toggledAt(was, item))}
-          onOpenPage={(item) =>
-            router.push({
-              pathname: onOwnTab("/agents/[id]/page"),
-              params: { id, page: item.page, version: String(item.version), title: item.title },
-            })
-          }
-          mediaSource={(mediaId) => media.sources.get(mediaId)}
-          onRetryMedia={media.retry}
-          onOpenAddress={openInSafari}
-        />
+        >
+          <AgentTranscript
+            items={items}
+            bar={barRoom}
+            look={TRANSCRIPT_LOOK.BUBBLES}
+            writers={writers}
+            head={null}
+            empty={{
+              title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,
+              symbol: failed ? GLYPH.FAILED : GLYPH.AGENT,
+              loading: !failed,
+              action: failed
+                ? { label: WORKER_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+                : undefined,
+            }}
+            older={older}
+            gaps={gaps}
+            repository={agent?.repository}
+            onOpenLink={openLink}
+            onToggle={(item) => setToggles((was) => toggledAt(was, item))}
+            onOpenPage={(item) =>
+              router.push({
+                pathname: onOwnTab("/agents/[id]/page"),
+                params: { id, page: item.page, version: String(item.version), title: item.title },
+              })
+            }
+            mediaSource={(mediaId) => media.sources.get(mediaId)}
+            onRetryMedia={media.retry}
+            onOpenAddress={openInSafari}
+          />
+        </PictureOriginProvider>
       </GlassDock>
     </>
   );

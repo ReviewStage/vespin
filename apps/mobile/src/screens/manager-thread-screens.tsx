@@ -20,6 +20,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
   ARCHIVED_SEND_LABEL,
+  agentTitleMark,
   archivedChip,
   BAR_TITLE,
   BUTTON_LOOK,
@@ -35,6 +36,7 @@ import {
   NO_TOGGLES,
   openCuts,
   ownLinesSince,
+  PictureOriginProvider,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -759,50 +761,54 @@ export function ManagerThread({
       }
     >
       <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-        <AgentTranscript
-          items={rows}
-          bar={barRoom}
-          head={null}
-          empty={empty}
-          reveal={reveal}
-          gaps={gapReads}
-          sending={ownSending}
-          repository={agent?.repository}
-          onOpenLink={openLink}
-          onToggle={(item) => setToggles((was) => toggledAt(was, item))}
-          onOpenPage={(item) =>
-            router.push({
-              pathname: onOwnTab("/agents/[id]/page"),
-              params: { id, page: item.page, version: String(item.version), title: item.title },
-            })
-          }
-          mediaSource={(mediaId) =>
-            pictureSet.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-          }
-          fileSource={sentFiles.source}
-          onRetryFile={sentFiles.retry}
-          onRetryMedia={(mediaId) =>
-            pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-          }
-          onOpenAddress={openInSafari}
-          messageLink={messageLink}
-          messageMore={messageActs.more}
-          messageGroups={reminders.groups}
-          messageReminded={reminders.reminded}
-          messageMade={messageMade}
-          workspaceStepOf={workspaceStepOf}
-          look={TRANSCRIPT_LOOK.CHANNEL}
-          channel={chatFaces?.faces}
-          onReact={onReact}
-          onOpenEditHistory={editHistory.open}
-          undelivered={undelivered}
-          inboxReply={askDrawing.inboxReply}
-          chatAsk={chatAsk}
-          chatAskMedia={askDrawing.chatAskMedia}
-          setupResult={drawSetupResult}
-          asking={transcriptAsking}
-          chatAskWaiting={askDrawing.chatAskWaiting}
-        />
+        <PictureOriginProvider
+          origin={{ mark: agentTitleMark({ face: chatFaces?.faces.manager, working: false }) }}
+        >
+          <AgentTranscript
+            items={rows}
+            bar={barRoom}
+            head={null}
+            empty={empty}
+            reveal={reveal}
+            gaps={gapReads}
+            sending={ownSending}
+            repository={agent?.repository}
+            onOpenLink={openLink}
+            onToggle={(item) => setToggles((was) => toggledAt(was, item))}
+            onOpenPage={(item) =>
+              router.push({
+                pathname: onOwnTab("/agents/[id]/page"),
+                params: { id, page: item.page, version: String(item.version), title: item.title },
+              })
+            }
+            mediaSource={(mediaId) =>
+              pictureSet.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
+            }
+            fileSource={sentFiles.source}
+            onRetryFile={sentFiles.retry}
+            onRetryMedia={(mediaId) =>
+              pictureSet.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+            }
+            onOpenAddress={openInSafari}
+            messageLink={messageLink}
+            messageMore={messageActs.more}
+            messageGroups={reminders.groups}
+            messageReminded={reminders.reminded}
+            messageMade={messageMade}
+            workspaceStepOf={workspaceStepOf}
+            look={TRANSCRIPT_LOOK.CHANNEL}
+            channel={chatFaces?.faces}
+            onReact={onReact}
+            onOpenEditHistory={editHistory.open}
+            undelivered={undelivered}
+            inboxReply={askDrawing.inboxReply}
+            chatAsk={chatAsk}
+            chatAskMedia={askDrawing.chatAskMedia}
+            setupResult={drawSetupResult}
+            asking={transcriptAsking}
+            chatAskWaiting={askDrawing.chatAskWaiting}
+          />
+        </PictureOriginProvider>
       </PicturesProvider>
       {reminders.sheet}
       {editHistory.sheet}

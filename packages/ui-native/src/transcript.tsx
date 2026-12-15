@@ -52,6 +52,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
+import { agentTitleMark } from "./bar-title-model.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
 import { Card, useCardStyle } from "./card.js";
@@ -82,6 +83,7 @@ import {
   HeldMenu,
   MessageMenu,
   MessageWords,
+  type PictureOrigin,
   PictureOriginProvider,
   PictureSetProvider,
   TurnActs,
@@ -580,6 +582,15 @@ function ChannelSaid({
 
   const threadAct = [...replyAct, ...turnWorkActs(item, drawing)];
 
+  const origin: PictureOrigin = {
+    by: sender.name,
+    at: item.at,
+    mark:
+      sender.manager && faces.manager !== undefined
+        ? agentTitleMark({ face: faces.manager, working: false })
+        : undefined,
+  };
+
   const message = (
     <MessageRow
       name={sender.name}
@@ -615,7 +626,7 @@ function ChannelSaid({
             return media?.scope === undefined ? answered : media.scope(answered);
           })()}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
-        <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+        <PictureOriginProvider origin={origin}>
           {item.shown === undefined ? null : <ShownRun media={item.shown} drawing={drawing} />}
           <PictureSet
             atEnd={false}
@@ -656,7 +667,7 @@ function ChannelSaid({
         : (item.placed ?? [{ kind: CHAT_PIECE.WORDS, text: words }]).map((piece, index, pieces) =>
             piece.kind === CHAT_PIECE.PICTURES ? (
               <HeldLeadProvider key={index} acts={threadAct} groups={reacting}>
-                <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                <PictureOriginProvider origin={origin}>
                   <ShownRun media={piece.pictures} drawing={drawing} />
                 </PictureOriginProvider>
               </HeldLeadProvider>
@@ -672,7 +683,7 @@ function ChannelSaid({
               >
                 <View>
                   <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
-                    <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                    <PictureOriginProvider origin={origin}>
                       <Markdown
                         words={piece.text}
                         look={MARKDOWN_LOOK.CONVERSATION}
@@ -2052,6 +2063,20 @@ const NO_FACES: MessageFaces = { manager: undefined };
 
 type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 
+function saidOrigin(item: SaidItem, writers: TranscriptWriters | undefined): PictureOrigin {
+  const agent = item.received ? item.agent : undefined;
+  const face = agent?.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
+
+  return {
+    by: item.sender ?? SENT_BY_YOU,
+    at: item.at,
+    mark:
+      agent === undefined
+        ? undefined
+        : agentTitleMark({ face, harness: agent.harness, working: false, fallbackAgent: true }),
+  };
+}
+
 function SaidCarried({
   item,
   atEnd,
@@ -2063,7 +2088,7 @@ function SaidCarried({
 }) {
   return (
     <>
-      <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+      <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
         <PictureSet
           atEnd={atEnd}
           pictures={(item.pictures ?? []).map((picture) => ({
@@ -2155,7 +2180,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
             run={chatRunOf(item.joinsAbove, item.joinsBelow)}
           >
             <MessageWords>
-              <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+              <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
                 <Markdown
                   words={words}
                   typed
@@ -2243,7 +2268,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
           >
             <View>
               <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
-                <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+                <PictureOriginProvider origin={saidOrigin(item, drawing.writers)}>
                   <Markdown
                     words={item.drawn ?? item.words}
                     look={MARKDOWN_LOOK.CONVERSATION}

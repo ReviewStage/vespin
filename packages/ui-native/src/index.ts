@@ -42,6 +42,8 @@ export { AuthPage } from "./auth-page.js";
 
 export { StackSubtitle } from "./bar-title.js";
 
+export { agentTitleMark, type TitleMark } from "./bar-title-model.js";
+
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
 export {
@@ -292,6 +294,8 @@ export {
   type HeldAct,
   type Keeping,
   KeepingProvider,
+  type PictureOrigin,
+  PictureOriginProvider,
   usePicturesView,
   type ViewedPicture,
 } from "./held-menu.js";

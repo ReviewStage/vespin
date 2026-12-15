@@ -81,6 +81,7 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
   ARCHIVED_SEND_LABEL,
+  agentTitleMark,
   askForName,
   BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
@@ -116,6 +117,7 @@ import {
   NO_TOGGLES,
   OriginTrailStrip,
   openCuts,
+  PictureOriginProvider,
   PlaceholderScope,
   PULL_REQUEST_LOOK,
   rowsNear,
@@ -1636,13 +1638,29 @@ const AgentConversation = memo(function AgentConversation({
     settled ? shown?.workspaceId : undefined,
   );
 
+  const agentHarness = agent === undefined ? undefined : providerOf(agent.model);
+
+  const pictureOrigin = useMemo(
+    () => ({
+      mark: agentTitleMark({
+        face: shown?.face,
+        harness: agentHarness,
+        working: false,
+        fallbackAgent: true,
+      }),
+    }),
+    [shown?.face, agentHarness],
+  );
+
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : (
     <AgentComposerArea
       id={id}
       apps={
-        inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
+        inUse === undefined
+          ? undefined
+          : { inUse, source: (pictureId) => dockFiles.get(pictureId), mark: pictureOrigin.mark }
       }
       pullRequest={pullRequests[0]}
       onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
@@ -2130,7 +2148,9 @@ const AgentConversation = memo(function AgentConversation({
         failed={readyFailed}
       />
       <Stack.Screen options={barOptions} />
-      <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
+      <GlassDock bar={composerBar}>
+        <PictureOriginProvider origin={pictureOrigin}>{transcriptView}</PictureOriginProvider>
+      </GlassDock>
       {asks}
     </>
   );

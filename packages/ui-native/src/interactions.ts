@@ -4,6 +4,7 @@ import {
   type ModifierConfig,
 } from "@expo/ui/swift-ui/modifiers";
 import { flow, Option, Schema } from "effect";
+import type { TitleMark } from "./bar-title-model.js";
 import { ROW_INSET } from "./tokens/space.js";
 
 const MODIFIER = {
@@ -102,18 +103,8 @@ export function barSubtitle(
 
 export type InkedWords = { readonly words: string; readonly ink?: string | undefined };
 
-export type BarTitleMark = {
+export type BarTitleMark = TitleMark & {
   readonly title: string;
-  readonly asset: string;
-  readonly ink?: { readonly light: string; readonly dark: string } | undefined;
-  readonly emoji?:
-    | {
-        readonly emoji: string;
-        readonly fill: string;
-        readonly fillDark: string;
-        readonly edge: string;
-      }
-    | undefined;
 };
 
 export function stackScrollEdge({
