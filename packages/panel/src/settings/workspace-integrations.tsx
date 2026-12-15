@@ -1,6 +1,10 @@
 import { activeGitHubAccounts } from "@repo/features/github-held-elsewhere";
 import { githubHoldsWords } from "@repo/features/github-holds-words";
 import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import type {
+  WorkspaceLinear,
+  WorkspaceLinearOrganization,
+} from "@repo/features/linear-install-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type {
   WorkspaceSentry,
@@ -9,9 +13,10 @@ import type {
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
-import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
+import { linearReachable, type WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
+  LINEAR_STARTS,
   slackChannelsFailedWords,
   unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
@@ -69,6 +74,7 @@ const WORKSPACE_SERVICES = [
   INTEGRATION_PROVIDER.GITHUB,
   INTEGRATION_PROVIDER.SLACK,
   INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.LINEAR,
 ] as const satisfies readonly SettingsSubPage[];
 
 type WorkspaceService = (typeof WORKSPACE_SERVICES)[number];
@@ -91,6 +97,11 @@ const MARK = {
   [INTEGRATION_PROVIDER.SENTRY]: (
     <SettingsRowMark>
       <ProviderMark provider={INTEGRATION_PROVIDER.SENTRY} />
+    </SettingsRowMark>
+  ),
+  [INTEGRATION_PROVIDER.LINEAR]: (
+    <SettingsRowMark>
+      <ProviderMark provider={INTEGRATION_PROVIDER.LINEAR} />
     </SettingsRowMark>
   ),
 } as const satisfies Record<WorkspaceService, ReactNode>;
@@ -698,6 +709,198 @@ function SentryPage({
   );
 }
 
+function useLinearConnect(workspaceId: string) {
+  const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_LINEAR_INSTALL));
+
+  return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
+}
+
+function linearLine(linear: WorkspaceLinear): ReactNode {
+  const names = linear.organizations.flatMap((one) => (one.name === undefined ? [] : [one.name]));
+
+  if (names.length === 0) return `Its ${LINEAR_STARTS}`;
+
+  return (
+    <>
+      <ReplayMask>{andList(names)}</ReplayMask>'s {LINEAR_STARTS}
+    </>
+  );
+}
+
+function LinearConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
+  const installing = useLinearConnect(workspace.id);
+  const manages = managesWorkspace(workspace);
+
+  return (
+    <SettingsRow
+      leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
+      label={INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]}
+      description={unconnectedServiceWords(INTEGRATION_PROVIDER.LINEAR, manages)}
+      error={replayMaskedError(refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_LINEAR))}
+    >
+      {() =>
+        manages ? (
+          <ConnectButton
+            running={installing.running}
+            busyLabel="Opening Linear"
+            onConnect={installing.connect}
+          />
+        ) : null
+      }
+    </SettingsRow>
+  );
+}
+
+function LinearLinkRow({
+  workspace,
+  linear,
+  onOpen,
+}: {
+  workspace: Workspace;
+  linear: WorkspaceLinear;
+  onOpen: () => void;
+}): React.JSX.Element {
+  if (linear.organizations.length === 0) return <LinearConnectRow workspace={workspace} />;
+
+  return (
+    <SettingsLinkRow
+      leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
+      label={INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]}
+      description={linearLine(linear)}
+      onOpen={onOpen}
+    />
+  );
+}
+
+function LinearDisconnects({
+  workspace,
+  linear,
+}: {
+  workspace: Workspace;
+  linear: WorkspaceLinear;
+}): React.JSX.Element {
+  const { mutateAsync: sendWorkspaceLinearDisconnect, ...linearLeaving } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_LINEAR_DISCONNECT),
+  );
+
+  const workspaceId = workspace.id;
+  const [leaving, setLeaving] = useState<WorkspaceLinearOrganization>();
+
+  const stillListed =
+    leaving !== undefined &&
+    linear.organizations.some((one) => one.organizationId === leaving.organizationId);
+
+  const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT);
+
+  const disconnectAct = useConfirmAct(
+    linearLeaving,
+    {
+      send: () =>
+        leaving === undefined
+          ? Promise.resolve()
+          : sendWorkspaceLinearDisconnect({ workspaceId, organizationId: leaving.organizationId }),
+      answered: () => ANSWER_ACCEPTED,
+      failed: refusedWith,
+    },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+  );
+
+  const disconnect = useConfirmDialog(
+    { subject: stillListed, surfaceOpen: true },
+    disconnectAct,
+    confirmFailure(FAILURE_SURFACE.WORKSPACE_LINEAR_DISCONNECT),
+  );
+
+  const lone = linear.organizations.length === 1;
+
+  return (
+    <SettingsSection>
+      {linear.organizations.map((organization) => (
+        <SettingsRow
+          key={organization.organizationId}
+          label={
+            lone || organization.name === undefined ? (
+              "Disconnect Linear"
+            ) : (
+              <>
+                Disconnect <ReplayMask>{organization.name}</ReplayMask>
+              </>
+            )
+          }
+          description="Its issues and comments stop triggering this workspace's automations."
+        >
+          {() => (
+            <Button
+              variant={BUTTON_VARIANT.DANGER_OUTLINE}
+              busy={disconnect.busy && leaving?.organizationId === organization.organizationId}
+              busyLabel={DISCONNECT.RUNNING}
+              onClick={() => {
+                setLeaving(organization);
+                disconnect.ask();
+              }}
+            >
+              {DISCONNECT.PRESS}
+            </Button>
+          )}
+        </SettingsRow>
+      ))}
+      <ConfirmDialog
+        open
+        confirm={disconnect}
+        question={{
+          title: `Disconnect Linear from ${workspace.name}?`,
+          replayUnmasked: true,
+          titleReplayMasked: true,
+          body: `Its issues and comments stop triggering this workspace's automations. Uninstall ${PRODUCT_NAME} in Linear's settings to remove it there too.`,
+          verb: "Disconnect Linear",
+          running: DISCONNECT.RUNNING,
+          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
+        }}
+      />
+    </SettingsSection>
+  );
+}
+
+function LinearPage({
+  workspace,
+  linear,
+}: {
+  workspace: Workspace;
+  linear: WorkspaceLinear;
+}): React.JSX.Element {
+  if (linear.organizations.length === 0) {
+    return (
+      <SettingsSection>
+        <LinearConnectRow workspace={workspace} />
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <>
+      <SettingsSection>
+        {linear.organizations.map((organization) => (
+          <SettingsRow
+            key={organization.organizationId}
+            leading={MARK[INTEGRATION_PROVIDER.LINEAR]}
+            label={
+              organization.name === undefined ? (
+                INTEGRATION_NAME[INTEGRATION_PROVIDER.LINEAR]
+              ) : (
+                <ReplayMask>{organization.name}</ReplayMask>
+              )
+            }
+            description="Its issues and comments start this workspace's automations"
+          />
+        ))}
+      </SettingsSection>
+      {managesWorkspace(workspace) ? (
+        <LinearDisconnects workspace={workspace} linear={linear} />
+      ) : null}
+    </>
+  );
+}
+
 function UnavailableRow({ service }: { service: WorkspaceService }): React.JSX.Element {
   return (
     <SettingsSection>
@@ -720,6 +923,7 @@ function IntegrationsRead({
   failedLine: string;
   failedSurface: FailureSurface;
   children: (integrations: {
+    linear: WorkspaceLinear;
     slack: WorkspaceSlack;
     sentry: WorkspaceSentry;
   }) => React.JSX.Element | null;
@@ -780,6 +984,21 @@ export function WorkspaceConnectionRows({
           ) : null
         }
       </IntegrationsRead>
+      <IntegrationsRead
+        workspace={workspace}
+        failedLine={WORKSPACE_READ_FAILED.LINEAR}
+        failedSurface={FAILURE_SURFACE.WORKSPACE_LINEAR_READ}
+      >
+        {({ linear }) =>
+          linearReachable(linear) ? (
+            <LinearLinkRow
+              workspace={workspace}
+              linear={linear}
+              onOpen={() => onOpen(INTEGRATION_PROVIDER.LINEAR)}
+            />
+          ) : null
+        }
+      </IntegrationsRead>
     </>
   );
 }
@@ -822,6 +1041,22 @@ export function WorkspaceIntegrationPage({
               <SentryPage workspace={workspace} sentry={sentry} />
             ) : (
               <UnavailableRow service={INTEGRATION_PROVIDER.SENTRY} />
+            )
+          }
+        </IntegrationsRead>
+      );
+    case INTEGRATION_PROVIDER.LINEAR:
+      return (
+        <IntegrationsRead
+          workspace={workspace}
+          failedLine={WORKSPACE_READ_FAILED.LINEAR}
+          failedSurface={FAILURE_SURFACE.WORKSPACE_LINEAR_READ}
+        >
+          {({ linear }) =>
+            linearReachable(linear) ? (
+              <LinearPage workspace={workspace} linear={linear} />
+            ) : (
+              <UnavailableRow service={INTEGRATION_PROVIDER.LINEAR} />
             )
           }
         </IntegrationsRead>

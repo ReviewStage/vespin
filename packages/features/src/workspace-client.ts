@@ -29,6 +29,11 @@ import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
+import {
+  type WorkspaceLinear,
+  workspaceLinearDisconnectRequestSchema,
+  workspaceLinearRequestSchema,
+} from "./linear-install-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import {
   type WorkspaceSentry,
@@ -292,6 +297,37 @@ export class HostedWorkspaceClient {
     return resultOf(
       hostedCall(this.#hosted.workspaceGithub.disconnect, admitted),
       (answer) => answer.workspace,
+    );
+  }
+
+  linearInstall(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceLinearRequestSchema)({ workspaceId }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaceLinear.install, admitted),
+      (answer) => answer.url,
+    );
+  }
+
+  linearDisconnect(
+    workspaceId: string,
+    organizationId: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceLinear>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceLinearDisconnectRequestSchema)({ workspaceId, organizationId }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaceLinear.disconnect, admitted),
+      (answer) => answer,
     );
   }
 

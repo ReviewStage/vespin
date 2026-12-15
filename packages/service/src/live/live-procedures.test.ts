@@ -308,6 +308,7 @@ import {
   firstIntegrationAccount,
   integrationConnectOf,
 } from "../testing/integration-connect.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { liveProcedures } from "./live-procedures.js";
@@ -353,6 +354,7 @@ const SENTRY_HELD_SLACK_NOT = Layer.mergeAll(
     ),
   ),
   Layer.succeed(SlackBot, slackBotOver(undefined)),
+  Layer.succeed(LinearApp, linearAppService(undefined, ["LINEAR_APP_CLIENT_ID"])),
 );
 
 const ask = (options: {
@@ -1991,7 +1993,7 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
 
 it.layer(getTestDB())("a workspace's integrations live read", (it) => {
   it.effect(
-    "a member is answered their workspace's active Sentry installations, its Slack bot's team, default repository, and channels' repositories, and whether the deployment holds each integration; another workspace's never appear, an outsider is not found, and a read named for another account is signed out",
+    "a member is answered their workspace's active Sentry installations and Linear organizations, its Slack bot's team, default repository, and channels' repositories, and whether the deployment holds each integration; another workspace's never appear, an outsider is not found, and a read named for another account is signed out",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -2024,6 +2026,21 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
         yield* sentry(uninstalled, workspaceId, owner);
         yield* markIntegrationInstallationDeleted(TRIGGER_PROVIDER.SENTRY, uninstalled);
         yield* sentry(theirs, elsewhere, outsider);
+        const [linearOrganization, theirLinear] = [randomUUID(), randomUUID()];
+
+        for (const [externalId, organizationId, userId] of [
+          [linearOrganization, workspaceId, owner],
+          [theirLinear, elsewhere, outsider],
+        ] as const) {
+          yield* linkIntegrationInstallation({
+            provider: TRIGGER_PROVIDER.LINEAR,
+            externalId,
+            organizationId,
+            userId,
+            accountLabel: "Acme",
+          });
+        }
+
         yield* linkSlackInstallation({
           organizationId: workspaceId,
           teamId: "T0001",
@@ -2053,6 +2070,7 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
             assert.equal(answer.url, LIVE_POLL_URL);
 
             const rows = Schema.decodeUnknownSync(WORKSPACE_INTEGRATIONS_READ.rows)({
+              linearOrganizations: answer.queries.linearOrganizations.rows,
               sentryInstallations: answer.queries.sentryInstallations.rows,
               slackInstallation: answer.queries.slackInstallation.rows,
               slackChannelRepositories: answer.queries.slackChannelRepositories.rows,
@@ -2062,6 +2080,10 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           });
 
         const expected = {
+          linear: {
+            configured: false,
+            organizations: [{ organizationId: linearOrganization, name: "Acme" }],
+          },
           sentry: {
             configured: true,
             installations: [{ installationId: active, account: "acme" }],

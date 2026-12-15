@@ -35,6 +35,7 @@ function mountRow(): HTMLElement {
       [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
         [WORKSPACE_ID]: {
           rows: {
+            linear: { configured: false, organizations: [] },
             slack: {
               configured: true,
               team: { id: "T0ACME", name: "Acme" },

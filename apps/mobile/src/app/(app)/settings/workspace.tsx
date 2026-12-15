@@ -3,7 +3,10 @@ import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integrati
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
-import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
+import {
+  linearReachable,
+  type WorkspaceIntegrations,
+} from "@repo/features/workspace-integrations-live";
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
@@ -98,14 +101,23 @@ function leaveMessage(workspace: Workspace): string {
   ].join(" ");
 }
 
-const OUTSIDE_SERVICES = [INTEGRATION_PROVIDER.SLACK, INTEGRATION_PROVIDER.SENTRY] as const;
+const OUTSIDE_SERVICES = [
+  INTEGRATION_PROVIDER.SLACK,
+  INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.LINEAR,
+] as const;
 
 type OutsideService = (typeof OUTSIDE_SERVICES)[number];
 
 function serviceConfigured(service: OutsideService, integrations: WorkspaceIntegrations) {
-  return service === INTEGRATION_PROVIDER.SLACK
-    ? integrations.slack.configured
-    : integrations.sentry.configured;
+  switch (service) {
+    case INTEGRATION_PROVIDER.SLACK:
+      return integrations.slack.configured;
+    case INTEGRATION_PROVIDER.SENTRY:
+      return integrations.sentry.configured;
+    case INTEGRATION_PROVIDER.LINEAR:
+      return linearReachable(integrations.linear);
+  }
 }
 
 function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) {

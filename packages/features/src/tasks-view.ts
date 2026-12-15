@@ -33,6 +33,10 @@ import {
 } from "./github-repositories-wire.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
+  workspaceLinearAnswerSchema,
+  workspaceLinearDisconnectRequestSchema,
+} from "./linear-install-wire.js";
+import {
   pagePlaceSchema,
   pageVersionNumberSchema,
   taskPageVersionAnswerSchema,
@@ -837,6 +841,18 @@ const tasksWorkspaceAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TasksWorkspaceAnswer = typeof tasksWorkspaceAnswerSchema.Type;
+
+export const tasksWorkspaceLinearDisconnectParamsSchema = workspaceLinearDisconnectRequestSchema;
+
+export type TasksWorkspaceLinearDisconnectParams =
+  typeof tasksWorkspaceLinearDisconnectParamsSchema.Type;
+
+const tasksWorkspaceLinearAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ linear: workspaceLinearAnswerSchema }),
+  workspaceCallFailureSchema,
+]);
+
+export type TasksWorkspaceLinearAnswer = typeof tasksWorkspaceLinearAnswerSchema.Type;
 
 export const tasksWorkspaceSentryDisconnectParamsSchema = workspaceSentryDisconnectRequestSchema;
 
