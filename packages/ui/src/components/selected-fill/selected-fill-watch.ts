@@ -110,8 +110,12 @@ function partOf(element: HTMLElement): Part | undefined {
   const words = [...inside.getClientRects()].filter((rect) => rect.width > 0);
 
   if (words.length === 0) return undefined;
-  const from = startsInside ? Math.min(...words.map((rect) => rect.left)) : box.left;
-  const to = startsInside ? box.right : Math.max(...words.map((rect) => rect.right));
+  const wordsFrom = Math.max(box.left, Math.min(...words.map((rect) => rect.left)));
+  const wordsTo = Math.min(box.right, Math.max(...words.map((rect) => rect.right)));
+  const from = startsInside ? wordsFrom : box.left;
+  const to = startsInside ? box.right : wordsTo;
+
+  if (to <= from) return undefined;
   const paddingLeft = box.left + Number.parseFloat(style.borderLeftWidth);
   const paddingTop = box.top + Number.parseFloat(style.borderTopWidth);
   const paddingBottom = box.bottom - Number.parseFloat(style.borderBottomWidth);
