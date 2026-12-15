@@ -39,6 +39,8 @@ const AUTHOR = { name: PRODUCT_NAME, url: LINK_ORIGIN } as const;
 
 const FIRST_CLAUSE = /(?<=\.)\s+(?=[A-Z])|:\s|;\s/u;
 
+const NOT_A_FILE = "not a regular file";
+
 type PluginFiles = ReadonlyMap<string, string>;
 
 interface Author {
@@ -231,9 +233,9 @@ async function filesOnDisk(folder: string): Promise<Map<string, string>> {
   const files = new Map<string, string>();
 
   for (const entry of entries) {
-    if (!entry.isFile()) continue;
+    if (entry.isDirectory()) continue;
     const path = join(entry.parentPath, entry.name);
-    files.set(relative(folder, path), await readFile(path, "utf8"));
+    files.set(relative(folder, path), entry.isFile() ? await readFile(path, "utf8") : NOT_A_FILE);
   }
 
   return files;
