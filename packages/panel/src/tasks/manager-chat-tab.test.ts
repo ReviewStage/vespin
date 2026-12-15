@@ -11,6 +11,7 @@ import {
   AGENT_STATUS,
   type AgentSummary,
   type AgentTurn,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -36,7 +37,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
-import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
+import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
 import { installEditorLayout, pressInComposer, typeInComposer } from "../testing/composer.js";
@@ -1316,4 +1317,62 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
   await renderWith([refused, root]);
   expect(container.querySelector(".ui-thread-replies")).toBeNull();
   expect(container.querySelector(".ui-thread-rule")).toBeNull();
+});
+
+const READER = "f3a0c6d2-0b1e-4c2d-9a8b-7c6d5e4f3a21";
+
+async function chiefOlderReads(
+  gaps: readonly { readonly above: number; readonly below: number }[],
+): Promise<readonly unknown[]> {
+  installScrollIntoView();
+
+  handState(
+    {},
+    {
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER]: { rows: { messages: [SAID], before: SAID.seq, gaps } },
+      },
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    },
+  );
+  pushedTranscripts(() => []);
+
+  const chief: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    startedBy: { userId: READER, name: "Ada" },
+  };
+
+  const older = vi.fn<FakeActPort[typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]>(
+    () => new Promise(() => undefined),
+  );
+
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: older });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: chief,
+          control: agentsControl({ agents: [chief], me: READER }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  return older.mock.calls.map(([ask]) => ask);
+}
+
+test("the member's own Chief of Staff they never wrote to reads its older pages by itself, so its welcome card never waits on a scroll to the top", async () => {
+  expect(await chiefOlderReads([])).toEqual([{ agentId: MANAGER, before: SAID.seq }]);
+});
+
+test("a Chief of Staff chat with a gap in its held messages reads no older page by itself, since the gap may hold the member's own words", async () => {
+  expect(await chiefOlderReads([{ above: 1, below: SAID.seq }])).toEqual([]);
 });

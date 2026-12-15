@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CHIEF_START_SHOWN,
-  chiefAsks,
-  chiefChatFresh,
-  chiefStartShown,
-  setupDoneCount,
-} from "./chief-welcome.js";
+import { CHIEF_START_SHOWN, chiefAsks, chiefChatFresh, chiefStartShown } from "./chief-welcome.js";
 import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 
 const said = (authorKind: (typeof MANAGER_CHAT_AUTHOR)[keyof typeof MANAGER_CHAT_AUTHOR]) => ({
@@ -35,7 +29,6 @@ describe("chiefStartShown", () => {
     const left = { agentLeft: false, repositoryLeft: true, written: true };
 
     expect(chiefStartShown(left)).toBe(CHIEF_START_SHOWN.CHECKLIST);
-    expect(setupDoneCount(left)).toBe(2);
   });
 
   it("offers the asks once set up, until the member writes", () => {

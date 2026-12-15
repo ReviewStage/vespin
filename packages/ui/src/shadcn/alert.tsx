@@ -9,11 +9,16 @@ const alertVariants = cva("ui-banner flex-none @container/ui-banner", {
     look: {
       strip:
         "box-border min-h-pane-bar border-b border-banner-strip-edge bg-banner-strip py-tight-gap pr-banner-strip-end pl-banner-strip-start",
-      card: "box-border p-banner-card pl-banner-card-start",
+      card: "box-border p-banner-card",
       row: "",
       inset: "py-banner-strip-block pr-banner-strip-end pl-banner-strip-start",
     },
+    glyphed: {
+      true: "",
+      false: "",
+    },
   },
+  compoundVariants: [{ look: "card", glyphed: true, class: "pl-banner-card-start" }],
 });
 
 type AlertLook = NonNullable<VariantProps<typeof alertVariants>["look"]>;
@@ -86,8 +91,9 @@ function Alert({
   className,
   look,
   tone,
+  glyphed = true,
   ...props
-}: React.ComponentProps<"section"> & { look: AlertLook; tone: AlertTone }) {
+}: React.ComponentProps<"section"> & { look: AlertLook; tone: AlertTone; glyphed?: boolean }) {
   if (look === "card") {
     return (
       <Card
@@ -95,7 +101,7 @@ function Alert({
         as={CARD_ELEMENT.SECTION}
         corner={CARD_CORNER.DIALOG}
         padding={CARD_PADDING.NONE}
-        className={cn(alertVariants({ look }), className)}
+        className={cn(alertVariants({ look, glyphed }), className)}
         data-slot="alert"
         data-tone={tone}
         data-banner-look={look}
@@ -110,7 +116,7 @@ function Alert({
       data-slot="alert"
       data-look={look}
       data-tone={tone}
-      className={cn(alertVariants({ look }), className)}
+      className={cn(alertVariants({ look, glyphed }), className)}
       {...props}
     />
   );

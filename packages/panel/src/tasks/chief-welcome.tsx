@@ -3,31 +3,29 @@ import {
   CHIEF_ASK_KIND,
   CHIEF_START,
   CHIEF_START_SHOWN,
-  CHIEF_STEP_COUNT,
   type ChiefAsk,
   type ChiefStartShown,
   chiefAsks,
   chiefStartShown,
   firstTaskAsk,
-  setupDoneCount,
 } from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
-  BANNER_GLYPH,
   BANNER_LOOK,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CircleCheckIcon,
+  GLYPH_INK,
+  GlyphSlot,
   LIST_VARIANT,
   List,
   ListRow,
   MARK_PROVIDER,
   NoticeCard,
   ProviderMark,
-  RunAgentsIcon,
   STATUS_TONE,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -41,7 +39,7 @@ import { useTaskListCollections, useTaskListRowAs } from "../task-list-collectio
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
-import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import { ConnectAgentMenu, NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -61,7 +59,6 @@ const ASK_GLYPH = {
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
-  readonly done: number;
   readonly written: boolean;
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
@@ -110,7 +107,6 @@ export function useChiefStart(
 
   return {
     shown: hears ? chiefStartShown(state) : CHIEF_START_SHOWN.NONE,
-    done: setupDoneCount(state),
     written,
     unpaid,
     models,
@@ -175,14 +171,22 @@ function AgentStep({
       leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
       title={<ReplayUnmask>{CHIEF_START.AGENT}</ReplayUnmask>}
       description={<ReplayUnmask>{connect.line}</ReplayUnmask>}
-      actions={connect.actions(BUTTON_SIZE.COMPACT)}
+      actions={<ConnectAgentMenu connect={connect} size={BUTTON_SIZE.COMPACT} />}
     />
   );
 }
 
 function DoneStep({ title }: { title: string }): React.JSX.Element {
   return (
-    <ListRow leading={<CircleCheckIcon />} title={<ReplayUnmask>{title}</ReplayUnmask>} muted />
+    <ListRow
+      leading={
+        <GlyphSlot ink={GLYPH_INK.COMPLETE}>
+          <CircleCheckIcon />
+        </GlyphSlot>
+      }
+      title={<ReplayUnmask>{title}</ReplayUnmask>}
+      muted
+    />
   );
 }
 
@@ -194,7 +198,6 @@ function Checklist({
   fill: (words: string) => void;
 }): React.JSX.Element {
   const { unpaid, models, mend, written } = start;
-  const ready = unpaid === undefined && mend === undefined;
   const first = firstTaskAsk(start.repositories);
 
   return (
@@ -230,15 +233,8 @@ function Checklist({
           leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
           title={<ReplayUnmask>{CHIEF_START.FIRST_TASK}</ReplayUnmask>}
           description={<AskTitle ask={first} />}
-          actions={
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={ready ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
-              onClick={() => fill(first.words)}
-            >
-              {CHIEF_START.ASK}
-            </Button>
-          }
+          chevron
+          onPress={() => fill(first.words)}
         />
       )}
     </List>
@@ -259,26 +255,25 @@ export function ChiefStartCard({
   if (start.shown === CHIEF_START_SHOWN.NONE) return null;
   const checklist = start.shown === CHIEF_START_SHOWN.CHECKLIST;
 
-  const title = checklist
-    ? `${CHIEF_START.SETUP_TITLE} · ${start.done} of ${CHIEF_STEP_COUNT} done`
-    : CHIEF_START.ASKS_TITLE;
-
   return (
-    <NoticeCard
-      look={BANNER_LOOK.CARD}
-      tone={STATUS_TONE.WORKING}
-      glyph={<RunAgentsIcon />}
-      glyphLook={BANNER_GLYPH.MARK}
-      title={<ReplayUnmask>{title}</ReplayUnmask>}
-      line={<ReplayUnmask>{CHIEF_START.LINE}</ReplayUnmask>}
-    >
-      <div className="flex min-w-0 flex-col pt-control-gap">
-        {checklist ? (
-          <Checklist start={start} fill={fill} />
-        ) : (
-          <Asks repositories={start.repositories} fill={fill} />
-        )}
-      </div>
-    </NoticeCard>
+    <div className="chief-setup">
+      <NoticeCard
+        look={BANNER_LOOK.CARD}
+        tone={STATUS_TONE.WORKING}
+        title={
+          <ReplayUnmask>
+            {checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}
+          </ReplayUnmask>
+        }
+      >
+        <div className="flex min-w-0 flex-col pt-control-gap">
+          {checklist ? (
+            <Checklist start={start} fill={fill} />
+          ) : (
+            <Asks repositories={start.repositories} fill={fill} />
+          )}
+        </div>
+      </NoticeCard>
+    </div>
   );
 }
