@@ -17,7 +17,10 @@ import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
+import {
+  claimGitHubMentionTurn,
+  recordGitHubMentionAgent,
+} from "@repo/database/models/github-mention-store";
 import type { HostWorkspaceSeedKey } from "@repo/database/models/host-workspace-seeds";
 import {
   claimedRedPullRequestNotice,
@@ -1076,7 +1079,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
       }),
   );
   it.effect(
-    "a settled turn's GitHub comment GitHub refuses for a while is posted once when tried again, never twice, and one GitHub refuses outright is not tried again",
+    "a settled turn's GitHub comment GitHub refuses for a while is posted once when tried again, never twice, and one GitHub refuses outright is not tried again, while another member's claim stays theirs",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -1104,10 +1107,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             : Response.json({ message: "Service Unavailable" }, { status });
         });
 
-        const mentioned = (number: number) =>
+        const mentionedAgent = (userId: string, taskId: string, number: number) =>
           Effect.gen(function* () {
-            const started = yield* createAgent(owner, {
-              taskId: task.id,
+            const started = yield* createAgent(userId, {
+              taskId,
               idempotencyKey: randomUUID(),
               model: "anthropic/claude-opus-5.5",
               effort: "high",
@@ -1124,15 +1127,22 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
             yield* recordGitHubMentionAgent({
               agentId: agent.id,
-              userId: owner,
+              userId,
               repository: RELAY_FULL_NAME,
               number,
             });
 
+            return agent;
+          });
+
+        const mentioned = (number: number, turnId: string = randomUUID()) =>
+          Effect.gen(function* () {
+            const agent = yield* mentionedAgent(owner, task.id, number);
+
             const turn = {
               userId: owner,
               conversationId: agent.conversationId,
-              turnId: randomUUID(),
+              turnId,
               status: TURN_STATUS.FAILED,
               failure: null,
               failureDetail: null,
@@ -1145,13 +1155,21 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const tries = (number: number) =>
           appWrites(github).filter((write) => write.path === `/${number}/comments`).length;
 
-        const flaky = yield* mentioned(9);
+        const other = yield* openGithubUser();
+        const otherTask = yield* startTask(other, { name: "Teammate invitations" });
+        yield* connectAgentApiKeys(other);
+        const theirs = yield* mentionedAgent(other, otherTask.id, 11);
+        const turnId = randomUUID();
+        assert.ok(Option.isSome(yield* claimGitHubMentionTurn(theirs.id, turnId)));
+
+        const flaky = yield* mentioned(9, turnId);
         const unavailable = yield* Effect.flip(flaky);
         yield* flaky;
         yield* flaky;
 
         expect(unavailable).toBeInstanceOf(RetryableError);
         expect(tries(9)).toBe(2);
+        expect(Option.isNone(yield* claimGitHubMentionTurn(theirs.id, turnId))).toBe(true);
 
         const gone = yield* mentioned(10);
         const notFound = yield* Effect.flip(gone);

@@ -19,6 +19,7 @@ import { makeManagerPrivate } from "@repo/database/models/manager-member-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
+  claimSlackThreadTurn,
   linkSlackInstallation,
   recordSlackAgentThread,
   recordSlackMemberLookup,
@@ -2663,7 +2664,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a settled turn's Slack post refused for a while is posted once when tried again, never twice, and one Slack refuses outright is not tried again",
+    "a settled turn's Slack post refused for a while is posted once when tried again, never twice, and one Slack refuses outright is not tried again, while another member's claim stays theirs",
     () => {
       const calls: SlackCall[] = [];
       const refusals: string[] = [];
@@ -2685,8 +2686,11 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       return Effect.gen(function* () {
         const owner = yield* openGithubUser();
+        const other = yield* openGithubUser();
         const task = yield* startTask(owner, { name: "Teammate invitations" });
+        const otherTask = yield* startTask(other, { name: "Teammate invitations" });
         yield* connectAgentApiKeys(owner);
+        yield* connectAgentApiKeys(other);
         yield* linkSlackInstallation({
           organizationId: task.workspaceId,
           teamId: "T0001",
@@ -2694,30 +2698,47 @@ it.layer(SUITE)("our Slack route", (it) => {
           teamUrl: "https://team.slack.com/",
           userId: owner,
         });
-
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          descriptionSnapshot: "# Teammate invitations\n",
-          prompt: null,
-          repository: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          payer: AGENT_PAYER.API_KEY,
+        yield* linkSlackInstallation({
+          organizationId: otherTask.workspaceId,
+          teamId: "T0002",
+          teamName: "Other team",
+          teamUrl: "https://other-team.slack.com/",
+          userId: other,
         });
 
-        assert.ok(Option.isSome(started));
-        const agent = started.value.agent;
+        const threadedAgent = (
+          userId: string,
+          { id: taskId, workspaceId }: { readonly id: string; readonly workspaceId: string },
+        ) =>
+          Effect.gen(function* () {
+            const started = yield* createAgent(userId, {
+              taskId,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: null,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.API_KEY,
+            });
+
+            assert.ok(Option.isSome(started));
+            yield* recordSlackAgentThread({
+              organizationId: workspaceId,
+              channelId: "C0001",
+              threadTs: "1700000031.000100",
+              agentId: started.value.agent.id,
+              userId,
+              origin: SLACK_THREAD_ORIGIN.START,
+            });
+
+            return started.value.agent;
+          });
+
         yield* TestClock.adjust("1 minute");
-        yield* recordSlackAgentThread({
-          organizationId: task.workspaceId,
-          channelId: "C0001",
-          threadTs: "1700000031.000100",
-          agentId: agent.id,
-          userId: owner,
-          origin: SLACK_THREAD_ORIGIN.START,
-        });
+        const agent = yield* threadedAgent(owner, task);
+        const theirs = yield* threadedAgent(other, otherTask);
 
         const failedTurn = () => ({
           userId: owner,
@@ -2733,6 +2754,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const post = (turn: SettledAgentTurn) => postedOnSlack(turn).pipe(Effect.provide(bot));
 
         const flaky = failedTurn();
+        assert.ok(Option.isSome(yield* claimSlackThreadTurn(theirs.id, flaky.turnId)));
         refusals.push("ratelimited");
         const limited = yield* Effect.flip(post(flaky));
         yield* post(flaky);
@@ -2740,6 +2762,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         expect(limited).toBeInstanceOf(RetryableError);
         expect(tries()).toBe(2);
+        expect(Option.isNone(yield* claimSlackThreadTurn(theirs.id, flaky.turnId))).toBe(true);
 
         const refused = failedTurn();
         refusals.push("channel_not_found");
