@@ -63,6 +63,7 @@ import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
   agentLastMovedAt,
@@ -291,7 +292,11 @@ import {
   useSectionIconAsk,
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
-import { useAgentPullRequestsOf, useAgentWindow } from "../tasks/task-windows.js";
+import {
+  useAgentPullRequestRow,
+  useAgentPullRequestsOf,
+  useAgentWindow,
+} from "../tasks/task-windows.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
@@ -413,6 +418,7 @@ const WORDS = {
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
   ARCHIVED: "Archived",
+  OPEN_PULL_REQUEST: "Open pull request",
 } as const;
 
 const LINE_PART = " · ";
@@ -2792,13 +2798,42 @@ function AgentLineRow({
   readonly asking: AgentAsking;
 }) {
   const { agent, needsYou, unread } = line;
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const name = agentName(agent);
   const harness = providerOf(agent.model);
   const state = agentGlyphState(agent.status);
   const step = useHeldAgentStep(agent.id, agent.status);
+  const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
   const { link, acts } = useAgentRowParts(agent, name, asking);
   const platform = useDevicePlatform(agent.mac?.deviceId);
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
+
+  const pullRequestMenu: readonly LongPressGroup[] =
+    pullRequest === undefined
+      ? []
+      : [
+          [
+            {
+              label: WORDS.OPEN_PULL_REQUEST,
+              symbol: GLYPH.PULL_REQUEST,
+              detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: () => {
+                const named = pullRequestAddressOf(pullRequest.url);
+
+                if (named === undefined) {
+                  openInSafari(pullRequest.url);
+
+                  return;
+                }
+
+                const key = { workspaceId: agent.workspaceId, ...named };
+                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
+              },
+            },
+          ],
+        ];
 
   return (
     <TaskRow
@@ -2812,9 +2847,11 @@ function AgentLineRow({
       }}
       unread={unread}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
+      pullRequest={pullRequest}
       at={agentLastMovedAt(agent)}
       link={link}
       {...acts}
+      menu={[...pullRequestMenu, ...acts.menu]}
       preview={agentPreview({
         name,
         harness,
@@ -2826,7 +2863,7 @@ function AgentLineRow({
         runsOnGlyph: placeGlyph,
         step,
         waiting: needsYou,
-        pullRequest: undefined,
+        pullRequest,
       })}
     />
   );

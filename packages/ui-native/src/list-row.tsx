@@ -54,7 +54,6 @@ import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inb
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
@@ -75,7 +74,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HeldForMenu } from "./hosted-views.js";
-import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
   dragLink,
@@ -139,6 +138,12 @@ import {
 import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
+import {
+  pullRequestRowMark,
+  type TaskRowPullRequest,
+  taskRowAgentsHeard,
+  taskRowHasAgentMarks,
+} from "./task-row-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
@@ -257,7 +262,6 @@ function heardValue(value: RowHeard["value"]): string {
 }
 
 const UNREAD_WORDS = "Unread";
-const PULL_REQUEST_HEARD = "Pull request";
 const SUB_TASKS_SHOWN = "Sub-tasks shown";
 const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
 
@@ -362,6 +366,7 @@ type TaskRowProps = RowActs &
     readonly finished?: boolean | undefined;
     readonly needsYou?: number | undefined;
     readonly agents?: TaskAgentsStatus | undefined;
+    readonly pullRequest?: TaskRowPullRequest | undefined;
     readonly blocked?: boolean | undefined;
     readonly subTasks?: { readonly finished: number; readonly total: number } | undefined;
     readonly assignee?: Face | undefined;
@@ -1386,26 +1391,6 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
   };
 }
 
-function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
-  switch (agents?.kind) {
-    case TASK_AGENTS_STATUS.FAILED:
-      return GLYPH_STATE_WORDS[GLYPH_STATE.FAILED];
-    case TASK_AGENTS_STATUS.WORKING:
-      return GLYPH_STATE_WORDS[GLYPH_STATE.WORKING];
-    case TASK_AGENTS_STATUS.PULL_REQUEST:
-      return `${PULL_REQUEST_HEARD} ${pullRequestMarkLabel(agents.pullRequest)}`;
-    case TASK_AGENTS_STATUS.NONE:
-    case undefined:
-      return undefined;
-    default: {
-      const unhandled: never = agents;
-      throw new Error(
-        `A task's agents stand in no status a row says: ${JSON.stringify(unhandled)}`,
-      );
-    }
-  }
-}
-
 function taskHeard(props: TaskRowProps, moment: number): RowHeard {
   const {
     name,
@@ -1415,6 +1400,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     needsYou = 0,
     blocked = false,
     agents,
+    pullRequest,
     taskKey,
     fold,
     subTasks,
@@ -1433,7 +1419,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
       blocked && BLOCKED_WORDS,
       needsYou > 0 && needsYouWords(needsYou),
       subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
-      agentsHeard(agents),
+      ...taskRowAgentsHeard(agents, pullRequest),
       assignee?.name,
       unassigned && NO_ASSIGNEE_HEARD,
       at === undefined ? undefined : sinceHeard(at, moment),
@@ -1462,17 +1448,20 @@ function sparedAside(
   return [new Set(), ...spared.map((_, at) => new Set(spared.slice(0, at + 1)))];
 }
 
+function PullRequestStateMark({ pullRequest }: { readonly pullRequest: TaskRowPullRequest }) {
+  const pull = pullRequestRowMark(pullRequest);
+
+  return <ToneGlyph glyph={pull.symbol} tone={pull.tone} hidden />;
+}
+
 function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
   switch (agents?.kind) {
     case TASK_AGENTS_STATUS.FAILED:
       return <FailedMark />;
     case TASK_AGENTS_STATUS.WORKING:
       return <WorkingMark />;
-    case TASK_AGENTS_STATUS.PULL_REQUEST: {
-      const pull = PULL_REQUEST_LOOK[pullRequestMarkState(agents.pullRequest)];
-
-      return <ToneGlyph glyph={pull.symbol} tone={pull.tone} />;
-    }
+    case TASK_AGENTS_STATUS.PULL_REQUEST:
+      return <PullRequestStateMark pullRequest={agents.pullRequest} />;
 
     case TASK_AGENTS_STATUS.NONE:
     case undefined:
@@ -1676,7 +1665,7 @@ export function TaskRow(props: TaskRowProps) {
     ? depth * column
     : depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
-  const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
+  const agentsMarked = taskRowHasAgentMarks(props.agents, props.pullRequest);
 
   const system = useContext(RowSystemLookContext);
 
@@ -1700,12 +1689,19 @@ export function TaskRow(props: TaskRowProps) {
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
   const spareOf = (aside: ReadonlySet<SparedMark>) => {
-    const agents =
-      !agentsMarked || aside.has(SPARED_MARK.AGENTS) ? null : (
-        <TaskAgentsMark agents={props.agents} />
+    const hideAgents = !agentsMarked || aside.has(SPARED_MARK.AGENTS);
+
+    const pullRequestMark =
+      hideAgents || props.pullRequest === undefined ? null : (
+        <PullRequestStateMark pullRequest={props.pullRequest} />
       );
 
-    const marks = [blockedMark, needsYouMark, subTasksMark, agents].some(Predicate.isNotNull);
+    const agents =
+      hideAgents || props.agents === undefined ? null : <TaskAgentsMark agents={props.agents} />;
+
+    const marks = [blockedMark, needsYouMark, subTasksMark, pullRequestMark, agents].some(
+      Predicate.isNotNull,
+    );
 
     return {
       after:
@@ -1720,6 +1716,7 @@ export function TaskRow(props: TaskRowProps) {
           {blockedMark}
           {needsYouMark}
           {subTasksMark}
+          {pullRequestMark}
           {agents}
         </HStack>
       ) : undefined,
