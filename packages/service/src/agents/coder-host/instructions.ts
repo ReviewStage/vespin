@@ -50,6 +50,9 @@ const BRIEF_JOB = {
   [AGENT_BRIEF.BLANK]: "do what the developer asks of you in this conversation",
 } as const satisfies Record<AgentBrief, string>;
 
+const NO_GITHUB_CREDENTIAL_LINE =
+  "No GitHub credential stands on your machine, since you work in no repository, so `gh` and `git` reach no private repository. Never ask anyone for a GitHub token, to paste one or to save one: where the work needs a repository, say which, since it is done by an agent started on a task in that repository.";
+
 const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
@@ -538,7 +541,14 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     workingStyle,
   );
 
-  const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
+  const uncredentialed =
+    agent.kind !== AGENT_KIND.MANAGER && agent.repository === null && runsInSandbox(agent);
+
+  const told = [
+    coder,
+    ...(uncredentialed ? [NO_GITHUB_CREDENTIAL_LINE] : []),
+    ...unconnectedLines(context.standing, context.unconnected ?? []),
+  ].join("\n");
 
   if (agent.kind !== AGENT_KIND.MANAGER) return told;
 

@@ -33,6 +33,36 @@ import { agentCoderInstructions, managerInstructions } from "./instructions.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
 
+const NEVER_ASK_FOR_A_TOKEN = "Never ask anyone for a GitHub token";
+
+const cloudCoderInstructions = (repository: string | null) =>
+  Effect.gen(function* () {
+    const userId = yield* openAccount;
+    const task = yield* startTask(userId, { name: "Landing page" });
+
+    const started = yield* createAgent(userId, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: "# Landing page\n",
+      prompt: null,
+      repository,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      machine: AGENT_MACHINE.VERCEL,
+    });
+
+    const agent = Option.getOrThrow(started).agent;
+
+    return agentCoderInstructions(agent, {
+      authorship: undefined,
+      workspace: "acme",
+      developerName: undefined,
+      standing: yield* standingOfAgent(Option.some(agent)),
+      harness: RUNNER_HARNESS.CLAUDE_CODE,
+    });
+  });
+
 const instructionsOn = (onHostVm: boolean) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -81,6 +111,15 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
       Effect.gen(function* () {
         assert.ok(!(yield* instructionsOn(true)).includes(ON_THE_MAC));
         assert.ok((yield* instructionsOn(false)).includes(ON_THE_MAC));
+      }),
+  );
+
+  it.effect(
+    "a cloud agent in no repository, which holds no GitHub credential, is told never to ask for a GitHub token, and one in a repository is not",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* cloudCoderInstructions(null)).toContain(NEVER_ASK_FOR_A_TOKEN);
+        expect(yield* cloudCoderInstructions("acme/relay")).not.toContain(NEVER_ASK_FOR_A_TOKEN);
       }),
   );
 
