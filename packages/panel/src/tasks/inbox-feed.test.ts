@@ -490,11 +490,13 @@ test("a Manager's Inbox tab offers the Inbox views over its own items, and the v
     saidAt: 5_000,
     readThrough: 5_000,
   };
+
   const other = {
     ...manager,
     id: "0e3c8c61-5f4a-4fad-8d88-8b6e9c4f5d43",
     title: "Support manager",
   };
+
   const asked = "Ship the release notes tonight?";
   const elsewhere = "Close the stale support tickets?";
   const otherThread = managerThread(2, elsewhere, APART);

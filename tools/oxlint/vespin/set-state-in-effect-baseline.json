@@ -36,7 +36,6 @@
   "apps/mobile/src/use-settled-focus.ts": 1,
   "apps/mobile/src/voice-sample.ts": 1,
   "packages/panel/src/desktop/desktop-agent-page.tsx": 1,
-  "packages/panel/src/desktop/desktop-inbox.tsx": 1,
   "packages/panel/src/desktop/person-page.tsx": 1,
   "packages/panel/src/desktop/row-moves.tsx": 1,
   "packages/panel/src/desktop/sidebar-collapse.ts": 1,
