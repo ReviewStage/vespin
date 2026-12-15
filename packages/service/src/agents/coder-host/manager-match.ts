@@ -16,7 +16,8 @@ export const FIND_FIRST_WORDS =
   `it: ${AGENT_TOOL.LIST_AGENTS} with a word of the project's or repository's name, manager ` +
   `true and archived false for the Managers, and ${AGENT_TOOL.LIST_TASKS} with the same word, ` +
   "whose tasks name the Manager they are under. Reuse a match that can take work, never one " +
-  "failed for good: message its Manager or start on its task. Make a new one only where none " +
+  `archived or failed for good, which ${AGENT_TOOL.READ_AGENT} tells of a Manager a task ` +
+  "names: message its Manager or start on its task. Make a new one only where none " +
   "fits or the member asked for a new one.";
 
 export const REUSE_FIRST_WORDS =

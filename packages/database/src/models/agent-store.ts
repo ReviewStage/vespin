@@ -37,7 +37,11 @@ import {
   type ManagerFace,
   managerFaceSchema,
 } from "@repo/features/manager-face";
-import { MANAGER_TEMPLATES, type ManagerTemplate } from "@repo/features/manager-templates";
+import {
+  MANAGER_TEMPLATE_DRAFT,
+  MANAGER_TEMPLATES,
+  type ManagerTemplate,
+} from "@repo/features/manager-templates";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
 import {
@@ -1579,9 +1583,26 @@ export const AGENT_SHOWN_NAME = sql<string>`coalesce(
   replace(regexp_replace(${agentTable.model}, '^[^/]*/', ''), '-', ' ')
 )`;
 
+function ofTemplatesHolding(word: string): SQL | undefined {
+  const lowered = word.toLowerCase();
+
+  const holding = MANAGER_TEMPLATES.filter((template) =>
+    MANAGER_TEMPLATE_DRAFT[template].instructions.toLowerCase().includes(lowered),
+  );
+
+  return holding.length === 0
+    ? undefined
+    : and(
+        eq(agentTable.kind, AGENT_KIND.MANAGER),
+        isNull(agentTable.instructions),
+        inArray(agentTable.managerTemplate, holding),
+      );
+}
+
 function agentNamed(query: string): SQL | undefined {
-  const split = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const words = split.length === 0 ? [query.trim()].filter(Boolean) : split;
+  const clean = query.replaceAll("\u0000", "");
+  const split = clean.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = split.length === 0 ? [clean.trim()].filter(Boolean) : split;
 
   if (words.length === 0) return undefined;
 
@@ -1593,6 +1614,7 @@ function agentNamed(query: string): SQL | undefined {
         ilike(AGENT_SHOWN_NAME, pattern),
         ilike(agentTable.repository, pattern),
         and(eq(agentTable.kind, AGENT_KIND.MANAGER), ilike(agentTable.instructions, pattern)),
+        ofTemplatesHolding(word),
         exists(
           queryBuilder
             .select({ one: task.id })
