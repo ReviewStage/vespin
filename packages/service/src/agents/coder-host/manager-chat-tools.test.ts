@@ -196,7 +196,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
   );
 
   it.effect(
-    "a Manager edits the words of its message while its ask is open, and not once it is answered",
+    "a Manager edits the words of its message while its ask is open and once it is answered, leaving the ask as sent",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -218,13 +218,19 @@ it.layer(getTestDB())("chat_edit", (it) => {
         const whileOpen = yield* edited(manager, "a1a1a1a1");
         const inInbox = yield* openAsksInThread({ userId: owner, agentId: manager.id }, "a1a1a1a1");
 
+        const settled = { ...ASK, status: INBOX_ASK_STATUS.ANSWERED };
         yield* db
           .update(inboxMessage)
-          .set({ ask: { ...ASK, status: INBOX_ASK_STATUS.ANSWERED } })
+          .set({ ask: settled })
           .where(eq(inboxMessage.id, asking?.id ?? ""));
 
         const onceAnswered = yield* edited(manager, "a1a1a1a1", undefined, "Shipping it");
         const message = yield* readManagerChatMessage(owner, manager.id, "a1a1a1a1");
+
+        const [stood] = yield* db
+          .select({ ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.id, asking?.id ?? ""));
 
         assert.deepEqual(
           {
@@ -232,18 +238,20 @@ it.layer(getTestDB())("chat_edit", (it) => {
             inInbox: inInbox.map((each) => each.text),
             onceAnswered: onceAnswered.status,
             words: Option.map(message, (each) => each.text),
+            ask: stood?.ask,
           },
           {
             whileOpen: ACTION_RESULT_STATUS.ACCEPTED,
             inInbox: ["On it now"],
-            onceAnswered: ACTION_RESULT_STATUS.REJECTED,
-            words: Option.some("On it now"),
+            onceAnswered: ACTION_RESULT_STATUS.ACCEPTED,
+            words: Option.some("Shipping it"),
+            ask: settled,
           },
         );
       }),
   );
 
-  it.effect("a Manager cannot edit its message that has replies or was spoken on a call", () =>
+  it.effect("a Manager edits its message that has replies, but not a line spoken on a call", () =>
     Effect.gen(function* () {
       const { owner, manager } = yield* openChat;
       yield* written(manager, "b2b2b2b2", undefined);
@@ -275,9 +283,9 @@ it.layer(getTestDB())("chat_edit", (it) => {
       assert.deepEqual(
         { replied: replied.status, spoken: spoken.status, words },
         {
-          replied: ACTION_RESULT_STATUS.REJECTED,
+          replied: ACTION_RESULT_STATUS.ACCEPTED,
           spoken: ACTION_RESULT_STATUS.REJECTED,
-          words: [Option.some("On it"), Option.some("On it")],
+          words: [Option.some("On it now"), Option.some("On it")],
         },
       );
     }),
@@ -411,7 +419,7 @@ it.layer(getTestDB())("chat_edit", (it) => {
         const posted = calls.length;
         yield* (yield* Database)
           .update(inboxMessage)
-          .set({ ask: { ...ASK, status: INBOX_ASK_STATUS.ANSWERED } })
+          .set({ growing: true })
           .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "e5f6a7b8")));
 
         const accepted = yield* edited(manager, "a1b2c3d4", slack);

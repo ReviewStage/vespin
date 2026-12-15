@@ -71,9 +71,7 @@ const CHAT_REFUSAL = {
     `No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNEDITED: "Not edited: your chat could not be written; try again.",
   NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
-  ANSWERED: `Not edited: that message's ask was answered, so its words stay as they were answered; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
   GROWING: "Not edited: that message is still being written; try again once it is done.",
-  REPLIED: `Not edited: that message has replies; reply in its thread with ${AGENT_TOOL.SEND_TO_USER} instead.`,
   SPOKEN: `Not edited: that message is a line spoken on a voice call, which stays as it was said; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
 } as const;
 
@@ -217,8 +215,8 @@ export const EDIT_CHAT_TOOL = {
     `Correct a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE} by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. ` +
     `An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in ${PRODUCT_NAME} or Slack. ` +
     `Never edit an acknowledgment into an outcome: a status outcome or result goes in a new ${AGENT_TOOL.SEND_TO_USER} message, with an ask where they must act. ` +
-    `An edit changes only the words: a message whose ask is still open keeps its ask as sent, and changing the ask itself is a new ask with \`replaces\`. ` +
-    "You edit only your own messages, and never one whose ask was answered, with replies, or spoken on a voice call.",
+    `An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask with \`replaces\`. ` +
+    "You edit only your own messages, and never a line spoken on a voice call.",
   inputSchema: EDIT_CHAT_INPUT,
 } as const;
 
@@ -617,10 +615,6 @@ export function runEditChat(
 
         case MANAGER_SAID_EDIT.NOT_OWN:
           return agentToolRejected(CHAT_REFUSAL.NOT_YOURS);
-        case MANAGER_SAID_EDIT.ANSWERED:
-          return agentToolRejected(CHAT_REFUSAL.ANSWERED);
-        case MANAGER_SAID_EDIT.REPLIED:
-          return agentToolRejected(CHAT_REFUSAL.REPLIED);
         case MANAGER_SAID_EDIT.SPOKEN:
           return agentToolRejected(CHAT_REFUSAL.SPOKEN);
         case MANAGER_SAID_EDIT.GROWING:
