@@ -271,6 +271,7 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
     }
 
     environment[row.name] = Redacted.value(opened.success);
+
     if (row.secret) secrets.push(row.name);
   }
 
@@ -280,5 +281,5 @@ export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUn
 export const openWorkspaceEnvironment = (ring: KeyRing, organizationId: string) =>
   Effect.map(
     openWorkspaceEnvironmentNamingSecrets(ring, organizationId),
-    (opened): Record<string, string> => ({ ...opened.environment }),
+    (opened) => opened.environment,
   );
