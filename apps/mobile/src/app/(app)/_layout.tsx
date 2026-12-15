@@ -39,6 +39,7 @@ import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding } from "../../split-columns.js";
+import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
@@ -163,6 +164,7 @@ export default function GuardedScreens() {
       <SpotlightIndex signedIn={signedIn} />
       <MachineAsks signedIn={signedIn && !updateNeeded} />
       <Stack
+        UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
           headerTintColor: colors.TEXT,

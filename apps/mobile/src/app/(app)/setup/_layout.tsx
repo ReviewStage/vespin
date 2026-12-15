@@ -1,6 +1,7 @@
 import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import { SetupPlaceProvider } from "../../../setup/setup-place.js";
+import { deduplicatePushRouter } from "../../../stack-router.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -11,6 +12,7 @@ export default function SetupLayout() {
   return (
     <SetupPlaceProvider>
       <Stack
+        UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           title: "",
           headerUserInterfaceStyle: scheme,

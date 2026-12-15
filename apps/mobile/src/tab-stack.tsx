@@ -19,6 +19,7 @@ import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { useShowSidebarAct } from "./split-columns.js";
+import { deduplicatePushRouter } from "./stack-router.js";
 
 const COVERED_SCREENS_REST = 2;
 
@@ -105,6 +106,7 @@ export function TabStack() {
 
   const stack = (
     <Stack
+      UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
