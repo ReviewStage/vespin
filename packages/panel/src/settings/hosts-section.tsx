@@ -204,6 +204,16 @@ type DeleteFoldersWordsResult = { readonly label: string; readonly detail: strin
 const KEPT_VMS_WORDS =
   "Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.";
 
+const KEPT_DEVICE_VMS_WORDS =
+  "Its VMs are deleted either way, and work in them that wasn't pushed goes with them.";
+
+function keptDeviceFoldersWords(count: number): DeleteFoldersWordsResult {
+  return {
+    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents`,
+    detail: KEPT_DEVICE_VMS_WORDS,
+  };
+}
+
 function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
   if (count === 0) {
     return {
@@ -598,24 +608,50 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   const [deleteFolders, setDeleteFolders] = useState(true);
   const agentFolders = thisMac?.agentFolders ?? 0;
 
+  const listedMac =
+    thisMac === undefined
+      ? undefined
+      : hosts?.find((host) =>
+          thisMac.deviceId === undefined
+            ? isThisMac(machineOf(host), thisMac)
+            : host.id === thisMac.deviceId,
+        );
+
+  const keptMac = thisMac?.enrolled === true ? undefined : listedMac;
+
+  const foldersWords =
+    keptMac === undefined ? deleteFoldersWords(agentFolders) : keptDeviceFoldersWords(agentFolders);
+
+  const stillListedSaid = () =>
+    showToast({
+      words: THIS_MAC_WORDS.STILL_LISTED,
+      replayUnmasked: true,
+      tone: STATUS_TONE.ATTENTION,
+    });
+
+  const keptRemoved = (kept: HostLine | undefined, answer: ThisMacHostSetAnswerView) =>
+    kept === undefined || "failure" in answer
+      ? Promise.resolve()
+      : sendHostsRemove({ id: kept.id }).then(
+          (removed) => ("failure" in removed ? stillListedSaid() : undefined),
+          stillListedSaid,
+        );
+
   const turningOffAct = useConfirmAct(offWriting, {
-    send: () =>
-      turnThisMacOff({
+    send: () => {
+      const kept = keptMac;
+
+      return turnThisMacOff({
         on: false,
         deleteFolders,
-      }),
+      }).then((answer) => keptRemoved(kept, answer));
+    },
     answered: (answer) => {
       if ("failure" in answer) {
         return answer.anotherAccount === true ? ANOTHER_ACCOUNTS : TURN_OFF_REFUSED;
       }
 
-      if (answer.stillListed === true) {
-        showToast({
-          words: THIS_MAC_WORDS.STILL_LISTED,
-          replayUnmasked: true,
-          tone: STATUS_TONE.ATTENTION,
-        });
-      }
+      if (answer.stillListed === true) stillListedSaid();
 
       if (answer.folderLeft !== undefined) {
         showToast({
@@ -632,7 +668,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   });
 
   const turningOff = useConfirmDialog(
-    { subject: thisMac?.enrolled === true, surfaceOpen: true },
+    { subject: thisMac?.enrolled === true || keptMac !== undefined, surfaceOpen: true },
     turningOffAct,
     confirmFailure(FAILURE_SURFACE.THIS_MAC_SET),
   );
@@ -649,15 +685,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
 
   const machineRemove = useMachineRemove();
   const naming = thisMac?.enrolled === true ? thisMac : undefined;
-
-  const listedMac =
-    naming === undefined
-      ? undefined
-      : hosts?.find((host) =>
-          naming.deviceId === undefined
-            ? isThisMac(machineOf(host), naming)
-            : host.id === naming.deviceId,
-        );
 
   const loaded = signedIn && hosts !== undefined && installScriptUrl !== undefined;
   const others = hosts?.filter((host) => host !== listedMac) ?? [];
@@ -715,7 +742,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       : machineAgentFacts(machine, machineSettings.appsOf(machine.id));
   };
 
-  const thisMacId = thisMac?.deviceId ?? thisMacMachine?.id;
+  const thisMacId = thisMac?.deviceId ?? listedMac?.id ?? thisMacMachine?.id;
 
   const thisMacHosts =
     thisMac?.enrolled === true && !turningOn.isPending && thisMacMachine?.host === true;
@@ -752,7 +779,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                       <ThisMacAgentsRow on={thisMacOn} onChange={switchThisMac} />
                     )}
                     {agentRows(thisMacMachine?.id)}
-                    {thisMac.enrolled === true ? (
+                    {thisMac.enrolled === true || keptMac !== undefined ? (
                       <MachineRemoveRow onRemove={askRemoveThisMac} locked={turningOff.busy} />
                     ) : null}
                   </>
@@ -888,13 +915,17 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         confirm={turningOff}
         question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
       >
-        <Checkbox
-          checked={deleteFolders}
-          onChange={setDeleteFolders}
-          detail={deleteFoldersWords(agentFolders).detail}
-        >
-          {deleteFoldersWords(agentFolders).label}
-        </Checkbox>
+        {keptMac !== undefined && agentFolders === 0 ? (
+          <Text tone={TEXT_TONE.MUTED}>{KEPT_DEVICE_VMS_WORDS}</Text>
+        ) : (
+          <Checkbox
+            checked={deleteFolders}
+            onChange={setDeleteFolders}
+            detail={foldersWords.detail}
+          >
+            {foldersWords.label}
+          </Checkbox>
+        )}
       </ConfirmDialog>
       {connecting === undefined || !signedIn ? null : (
         <HostConnectDialog key={connecting} code={connecting} onClose={closeConnect} />

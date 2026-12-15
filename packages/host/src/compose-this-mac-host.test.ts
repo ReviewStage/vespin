@@ -455,7 +455,7 @@ const withVm = (record: HostDevice) =>
   });
 
 it.effect(
-  "turning the host off keeping its agents stops its VMs and keeps the state they live in, its record gone",
+  "turning the host off keeping its agents stops its VMs and keeps the state they live in, its record gone and the service not told it left",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -468,15 +468,9 @@ it.effect(
         });
 
         yield* until(() => mac.held() !== undefined);
-        yield* mac.turn(false, false);
 
-        assert.deepEqual(mac.asked, [
-          "unregister",
-          "stop-vms",
-          "check-vms",
-          "unregister smolvm",
-          "leave",
-        ]);
+        assert.deepEqual(yield* mac.turn(false, false), { done: true });
+        assert.deepEqual(mac.asked, ["unregister", "stop-vms", "check-vms", "unregister smolvm"]);
         assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
         assert.equal(yield* (yield* FileSystem.FileSystem).exists(vmDisk(stateRoot)), true);
       }).pipe(Effect.provide(FILES)),
@@ -518,6 +512,97 @@ it.effect("turning the host off keeps its state while smolVM still lists a VM", 
       assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm", "leave"]);
       assert.equal(Option.isNone(yield* readHostDevice(stateRoot)), true);
       assert.equal(yield* (yield* FileSystem.FileSystem).exists(vmDisk(stateRoot)), true);
+    }).pipe(Effect.provide(FILES)),
+  ),
+);
+
+it.effect(
+  "turning the host off keeping its agents, then on again, enrolls a fresh device the service folds the kept one into",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* withVm(STANDING);
+
+        const mac = yield* thisMac(stateRoot, {
+          listed: [KEPT_ID],
+          status: THIS_MAC_AGENT_STATUS.ENABLED,
+          vmsStillListed: true,
+        });
+
+        yield* until(() => mac.held() !== undefined);
+        yield* mac.turn(false, false);
+        yield* nudged(Duration.seconds(1));
+
+        assert.equal(mac.asked.includes("register"), false, "turned off stays off");
+
+        assert.deepEqual(yield* mac.turn(true), { done: true });
+        assert.deepEqual(
+          mac.enrolled.map((enroll) => enroll.deviceId),
+          [MINTED_ID],
+        );
+        assert.equal(mac.asked.includes("leave"), false);
+        assert.equal(yield* (yield* FileSystem.FileSystem).exists(vmDisk(stateRoot)), true);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
+it.effect("removing the host with its agents tells the service it left and deletes its VMs", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const stateRoot = yield* withVm(STANDING);
+
+      const mac = yield* thisMac(stateRoot, {
+        listed: [KEPT_ID],
+        status: THIS_MAC_AGENT_STATUS.ENABLED,
+      });
+
+      yield* until(() => mac.held() !== undefined);
+
+      assert.deepEqual(yield* mac.turn(false, true), { done: true });
+      assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm", "leave"]);
+      assert.equal(yield* (yield* FileSystem.FileSystem).exists(stateRoot), false);
+    }).pipe(Effect.provide(FILES)),
+  ),
+);
+
+it.effect(
+  "removing a host already turned off deletes the VMs it kept, though it keeps its agents' folders",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* freshState;
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.makeDirectory(dirname(vmDisk(stateRoot)), { recursive: true });
+        yield* fileSystem.writeFileString(vmDisk(stateRoot), "");
+
+        const mac = yield* thisMac(stateRoot);
+
+        yield* until(() => mac.held() !== undefined);
+
+        assert.deepEqual(yield* mac.turn(false, false), { done: true });
+        assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm"]);
+        assert.equal(yield* fileSystem.exists(stateRoot), false);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
+it.effect("a corrupt record reads as no host, so turning on enrolls a fresh device", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const stateRoot = yield* freshState;
+      yield* (yield* FileSystem.FileSystem).writeFileString(join(stateRoot, "device.json"), "{");
+
+      const mac = yield* thisMac(stateRoot, { listed: [KEPT_ID] });
+
+      yield* until(() => mac.held() !== undefined);
+      assert.equal(mac.held()?.enrolled, false);
+
+      assert.deepEqual(yield* mac.turn(true), { done: true });
+      assert.deepEqual(
+        mac.enrolled.map((enroll) => enroll.deviceId),
+        [MINTED_ID],
+      );
+      assert.equal(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.deviceId, MINTED_ID);
     }).pipe(Effect.provide(FILES)),
   ),
 );

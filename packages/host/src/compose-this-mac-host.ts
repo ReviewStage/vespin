@@ -319,12 +319,15 @@ export function composeThisMacHost(
         if (Result.isFailure(done)) return yield* Effect.fail(new Error(done.failure));
         yield* removeHostDevice(host.stateRoot);
 
-        return HOST_LEAVE_OUTCOME.LEFT;
+        return Option.some(HOST_LEAVE_OUTCOME.LEFT);
       });
 
-    const removed = (removeAgentFolders: boolean, vms: HostVmsCommand) =>
+    const removed = (removeAgentFolders: boolean, removesDevice: boolean) =>
       host.registers
-        ? Effect.andThen(unregistered, vmsGoneAfter(vms)).pipe(
+        ? Effect.andThen(
+            unregistered,
+            vmsGoneAfter(removesDevice ? HOST_VMS_COMMAND.DELETE : HOST_VMS_COMMAND.STOP),
+          ).pipe(
             Effect.flatMap((vmsGone) =>
               Effect.exit(
                 uninstallBundledHost({
@@ -333,6 +336,7 @@ export function composeThisMacHost(
                   version: HOST_RELEASE?.VERSION ?? "0.0.0",
                   removeAgentFolders,
                   vmsGone,
+                  leaves: removesDevice,
                 }),
               ),
             ),
@@ -340,7 +344,7 @@ export function composeThisMacHost(
         : Effect.exit(uninstalled(removeAgentFolders));
 
     const removedRefused = Effect.gen(function* () {
-      const exit = yield* removed(false, HOST_VMS_COMMAND.DELETE);
+      const exit = yield* removed(false, true);
 
       if (Exit.isFailure(exit)) {
         return yield* Effect.fail<FailedStep>({
@@ -480,13 +484,16 @@ export function composeThisMacHost(
 
           if (Option.isSome(record) && !(yield* accountOwns(record.value))) return ANOTHER_ACCOUNTS;
           const refused = Option.exists(device, (kept) => kept.refused === true);
-          const vms = deleteFolders || refused ? HOST_VMS_COMMAND.DELETE : HOST_VMS_COMMAND.STOP;
-          const exit = yield* removed(deleteFolders, vms);
+
+          const exit = yield* removed(
+            deleteFolders,
+            deleteFolders || refused || Option.isNone(device),
+          );
 
           if (Exit.isSuccess(exit)) {
             report("this Mac's host was removed");
 
-            return exit.value === HOST_LEAVE_OUTCOME.UNANSWERED
+            return Option.contains(exit.value, HOST_LEAVE_OUTCOME.UNANSWERED)
               ? { ...DONE, stillListed: true as const }
               : DONE;
           }
