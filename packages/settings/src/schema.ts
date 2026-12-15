@@ -784,8 +784,6 @@ export const APP_SETTING_SCHEMA = {
     field: "developerMode",
     id: APP_SETTING_ID.DEVELOPER_MODE,
     label: "Developer mode",
-    detail:
-      "Adds View raw text to a message's menu: its text, ask, and earlier versions as stored.",
     default: false,
     page: SETTINGS_PAGE.ABOUT,
     section: SETTING_SECTION.DEVELOPER,
