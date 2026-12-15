@@ -1194,13 +1194,10 @@ function PillEnd({
 
 function useOneLine(props: ComposerProps): boolean {
   const { height } = useWindowDimensions();
+  const box = props.look === COMPOSER_LOOK.BOX;
+  const keyboard = useKeyboardHeight(box) > 0;
 
-  const compactBox =
-    props.look === COMPOSER_LOOK.BOX && heightClass(height) === WINDOW_SIZE_CLASS.COMPACT;
-
-  const keyboard = useKeyboardHeight(compactBox) > 0;
-
-  return compactBox && keyboard;
+  return box && keyboard && heightClass(height) === WINDOW_SIZE_CLASS.COMPACT;
 }
 
 function FieldLine({
