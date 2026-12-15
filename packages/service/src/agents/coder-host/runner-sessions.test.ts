@@ -9,6 +9,7 @@ import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { AGENT_KEY_RING } from "../../testing/agent-credentials.js";
@@ -93,6 +94,45 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, NO_KEYS), 
             Object.keys(environment).filter((name) => name !== "VESPIN_PREVIEW_ORIGIN"),
             ["OPENAI_BASE_URL"],
           );
+        }),
+    );
+
+    it.effect(
+      "names the secret variables it hands, and never a config one, for the runner to take out of every event",
+      () =>
+        Effect.gen(function* () {
+          const userId = `user-${randomUUID()}`;
+          yield* Effect.flatMap(Database, (db) =>
+            db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+          );
+          const task = yield* startTask(userId, { name: "Deploy the site" });
+          const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+          const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+          const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+
+          yield* saveWorkspaceVariables(ring, userId, {
+            workspaceId: task.workspaceId,
+            secret: true,
+            variables: [
+              { name: "CLOUDFLARE_API_TOKEN", value: "synthetic-deploy-value-0000" },
+              { name: "APP_RUNNER_SECRET_NAMES", value: "NOTHING" },
+            ],
+          });
+          yield* saveWorkspaceVariables(ring, userId, {
+            workspaceId: task.workspaceId,
+            secret: false,
+            variables: [{ name: "DEPLOY_TARGET", value: "production" }],
+          });
+
+          const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
+            Effect.provideService(HostedEnvironment, {
+              ...NO_KEYS,
+              providerKeyEncryptionKeys: AGENT_KEY_RING,
+            }),
+          );
+
+          expect(environment.APP_RUNNER_SECRET_NAMES).toBe("CLOUDFLARE_API_TOKEN");
+          expect(environment.DEPLOY_TARGET).toBe("production");
         }),
     );
   },

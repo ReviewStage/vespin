@@ -217,11 +217,13 @@ const eventText = Effect.fnUntraced(function* (
   secrets: readonly Redacted.Redacted[],
   keep: KeepPicture,
 ): Effect.fn.Return<string> {
-  const values = secrets.flatMap((secret) => {
-    const value = Redacted.value(secret);
+  const values = secrets
+    .flatMap((secret) => {
+      const value = Redacted.value(secret);
 
-    return value === "" ? [] : [value];
-  });
+      return value === "" ? [] : [value];
+    })
+    .sort((one, other) => other.length - one.length);
 
   const json: Json = JSON.parse(JSON.stringify(event));
 

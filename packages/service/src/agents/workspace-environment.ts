@@ -1,8 +1,8 @@
-import { RUNNER_ENV } from "@repo/agent-runner/protocol";
+import { RUNNER_ENV, SECRET_NAMES_SEPARATOR } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
-import { openWorkspaceEnvironment } from "@repo/database/models/workspace-environment-store";
+import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -23,8 +23,22 @@ function sealedEnvironmentOf(agent: Agent) {
 
     if (ring === undefined || Result.isFailure(ring)) return {};
 
-    return yield* openWorkspaceEnvironment(ring.success, agent.organizationId);
+    const opened = yield* openWorkspaceEnvironmentNamingSecrets(ring.success, agent.organizationId);
+
+    return withSecretNames(opened.environment, opened.secrets);
   });
+}
+
+function withSecretNames(
+  environment: Readonly<Record<string, string>>,
+  secrets: readonly string[],
+): Readonly<Record<string, string>> {
+  const { [RUNNER_ENV.SECRET_NAMES]: _posed, ...rest } = environment;
+  const named = secrets.filter((name) => Object.hasOwn(rest, name));
+
+  return named.length === 0
+    ? rest
+    : { ...rest, [RUNNER_ENV.SECRET_NAMES]: named.join(SECRET_NAMES_SEPARATOR) };
 }
 
 function previewEnvironmentOf(agent: Agent) {

@@ -95,6 +95,7 @@ import {
   type RunnerEnd,
   type RunnerEndEvent,
   type RunnerWaiting,
+  SECRET_NAMES_SEPARATOR,
   type TurnFilesSummary,
 } from "./protocol.js";
 import {
@@ -130,6 +131,8 @@ const HEADER_LINE = /\r?\n/;
 const HEADER_COLON = ":";
 
 const HEADER_SECRET_MIN_LENGTH = 16;
+const NAMED_SECRET_MIN_LENGTH = 8;
+const PROTOCOL_WORD = /^[A-Za-z_]+$/u;
 
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(Object.values(EFFORT));
 
@@ -1024,6 +1027,16 @@ function valuesOf(
   });
 }
 
+function namedSecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
+  const names = env[RUNNER_ENV.SECRET_NAMES]?.split(SECRET_NAMES_SEPARATOR) ?? [];
+
+  return valuesOf(env, names).filter((secret) => {
+    const value = Redacted.value(secret);
+
+    return value.length >= NAMED_SECRET_MIN_LENGTH && !PROTOCOL_WORD.test(value);
+  });
+}
+
 const GIT_BEARER = "Authorization: Bearer ";
 
 function gitProxySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
@@ -1092,7 +1105,12 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
     RUNNER_ENV.AGY_AUTH_STATE,
   ]);
 
-  const secrets = [bearer, ...tokens, ...gitProxySecretsOf(input.env)];
+  const secrets = [
+    bearer,
+    ...tokens,
+    ...gitProxySecretsOf(input.env),
+    ...namedSecretsOf(input.env),
+  ];
 
   const incoming = yield* Queue.unbounded<string, Cause.Done>();
   const refused = yield* Deferred.make<string>();
