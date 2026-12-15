@@ -101,6 +101,7 @@ import {
 import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, type ProviderKeyKind } from "@repo/features/provider-key-wire";
+import { taskHoldsEachWord, taskSearchWordsOf } from "@repo/features/task-search";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BOUNDS,
@@ -172,7 +173,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
-import { firstLineOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
+import { ownsOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
 import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
@@ -1524,10 +1525,7 @@ const readAgentReading = (
           .map((entry) => cut(entry, AGENT_TOOL_BOUNDS.ACTIVITY_CHARS))
           .at(-1);
 
-  const owns =
-    agent.kind === AGENT_KIND.MANAGER
-      ? firstLineOf(resolvedManagerInstructions(agent), AGENT_TOOL_BOUNDS.ACTIVITY_CHARS)
-      : null;
+  const owns = agent.kind === AGENT_KIND.MANAGER ? ownsOf(agent) : null;
 
   return {
     id: agent.id,
@@ -3405,14 +3403,6 @@ export function runUpdateAgent(
   );
 }
 
-function searchWordsOf(asked: string | undefined): readonly string[] | undefined {
-  if (asked === undefined) return undefined;
-  const lowered = asked.toLowerCase();
-  const words = lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-
-  return words.length === 0 ? [lowered.trim()] : words;
-}
-
 const isUuid = Schema.is(wireUuidSchema);
 
 function managerFilterIdOf(asked: string): string | undefined {
@@ -3432,7 +3422,8 @@ export function runListTasks(
     return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
   }
 
-  const words = searchWordsOf(asked.success.nameContains);
+  const asksWords = asked.success.nameContains;
+  const words = asksWords === undefined ? undefined : taskSearchWordsOf(asksWords);
 
   const repository = asked.success.repository?.toLowerCase();
   const managerAsked = asked.success.manager;
@@ -3478,12 +3469,7 @@ export function runListTasks(
       const matching = listed.filter(
         (task) =>
           answerable.has(task.id) &&
-          (words === undefined ||
-            words.every(
-              (word) =>
-                task.name.toLowerCase().includes(word) ||
-                (task.repository?.toLowerCase().includes(word) ?? false),
-            )) &&
+          (words === undefined || taskHoldsEachWord(task, words)) &&
           (repository === undefined || task.repository?.toLowerCase() === repository) &&
           (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
           (asked.success.status === undefined || task.status === asked.success.status) &&

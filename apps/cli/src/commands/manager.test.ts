@@ -36,6 +36,34 @@ const MANAGER = {
   turnId: null,
 };
 
+const LISTED = { ...MANAGER, owns: "You own billing\u001b[2J and \u009b31m invoices" };
+
+const TASK = {
+  workspaceId: WORKSPACE.id,
+  createdAt: 1,
+  updatedAt: 1,
+  repository: "acme/app",
+};
+
+const UNDER_BILLING = {
+  ...TASK,
+  id: "1e2d3c4b-5a69-4788-9a0b-1c2d3e4f5a6b",
+  name: "Prorate plan changes",
+  manager: { agentId: MANAGER.id, name: "Billing", face: MANAGER_TEMPLATE_DRAFT.backend.face },
+};
+
+const UNDER_NONE = {
+  ...TASK,
+  id: "2f3e4d5c-6b7a-4899-8a1b-2c3d4e5f6a7b",
+  name: "Billing page copy",
+};
+
+const ELSEWHERE = {
+  ...TASK,
+  id: "3a4f5e6d-7c8b-49aa-8b2c-3d4e5f6a7b8c",
+  name: "Fix the login redirect",
+};
+
 interface Sent {
   readonly method: string;
   readonly path: string;
@@ -55,7 +83,9 @@ function answerOf(path: string): Response {
         agent: { model: "openai/gpt-5.5", effort: "medium" },
       });
     case "/api/agents":
-      return Response.json({ agents: [MANAGER] });
+      return Response.json({ agents: [LISTED] });
+    case "/api/tasks":
+      return Response.json({ tasks: [UNDER_BILLING, UNDER_NONE, ELSEWHERE] });
     case "/api/managers":
       return Response.json({ agent: MANAGER }, { status: 201 });
     default:
@@ -67,7 +97,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const runVespin = (args: readonly string[]) =>
+const runVespin = (args: readonly string[], onTerminal = false) =>
   Effect.gen(function* () {
     const config = yield* temporaryDirectoryScoped("vespin-cli-");
     vi.stubEnv("XDG_CONFIG_HOME", config);
@@ -95,7 +125,13 @@ const runVespin = (args: readonly string[]) =>
     );
 
     yield* Command.runWith(vespin, { version: "0.0.0" })([...args, "-w", "acme"]).pipe(
-      Effect.provide(Layer.mergeAll(service, CliConfig.layer({}), Stdio.layerTest({}))),
+      Effect.provide(
+        Layer.mergeAll(
+          service,
+          CliConfig.layer({}),
+          Stdio.layerTest(onTerminal ? { stdoutIsTerminal: Effect.succeed(true) } : {}),
+        ),
+      ),
     );
 
     const printed = (yield* TestConsole.logLines).join("\n");
@@ -139,7 +175,7 @@ it.effect("agent list narrows the workspace's agents by each filter it is given"
       },
       body: undefined,
     });
-    expect(JSON.parse(printed)).toEqual({ agents: [MANAGER], nextOffset: null });
+    expect(JSON.parse(printed)).toEqual({ agents: [LISTED], nextOffset: null });
   }),
 );
 
@@ -158,6 +194,15 @@ it.effect(
         },
       ]);
     }),
+);
+
+it.effect("manager list prints what each Manager owns with its control characters escaped", () =>
+  Effect.gen(function* () {
+    const { printed } = yield* runVespin(["manager", "list"], true);
+
+    expect(printed).toContain("You own billing\\u001b[2J and \\u009b31m invoices");
+    expect(printed).not.toMatch(/\p{Cc}/u);
+  }),
 );
 
 it.effect(
@@ -200,4 +245,39 @@ it.effect("manager create refuses a model named without its effort", () =>
 
     expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
   }),
+);
+
+const listedTasks = (args: readonly string[]) =>
+  Effect.map(runVespin(["task", "list", ...args]), ({ printed }) =>
+    JSON.parse(printed).map((task: { readonly name: string; readonly manager: unknown }) => [
+      task.name,
+      task.manager,
+    ]),
+  );
+
+const BILLING = { agentId: MANAGER.id, name: "Billing" };
+
+it.effect.each([
+  { flags: ["--words", "billing"], found: [["Billing page copy", null]] },
+  { flags: ["--manager", MANAGER.id], found: [["Prorate plan changes", BILLING]] },
+  {
+    flags: ["--manager", "none", "--words", "login, redirect"],
+    found: [["Fix the login redirect", null]],
+  },
+])(
+  "task list $flags narrows by words of a task's name or the Manager it is under, answering each task's Manager",
+  ({ flags, found }) =>
+    Effect.gen(function* () {
+      expect(yield* listedTasks(flags)).toEqual(found);
+    }),
+);
+
+it.effect.each([{ flags: ["--manager", "Billing"] }, { flags: ["--words", "  "] }])(
+  "task list refuses $flags",
+  ({ flags }) =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(runVespin(["task", "list", ...flags]));
+
+      expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+    }),
 );

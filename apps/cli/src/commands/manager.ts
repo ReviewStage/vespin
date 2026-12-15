@@ -42,15 +42,12 @@ const listCommand = Command.make(
     ...managerListFlags,
   },
   (filters) =>
-    listWorkspaceAgents(
-      {
-        ...filters,
-        kind: Option.some(AGENT_LIST_KIND.MANAGER),
-        taskStatus: Option.none(),
-        pr: Option.none(),
-      },
-      "vespin manager list",
-    ),
+    listWorkspaceAgents({
+      ...filters,
+      kind: Option.some(AGENT_LIST_KIND.MANAGER),
+      taskStatus: Option.none(),
+      pr: Option.none(),
+    }),
 ).pipe(
   Command.withDescription(
     "Find the workspace's Managers before you make one: those not archived, newest first, a page at a time",

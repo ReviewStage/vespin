@@ -64,6 +64,7 @@ export const AGENT_BOUNDS = {
   MAX_ARCHIVE_REASON_CHARS: 500,
   MAX_SEARCH_CHARS: 200,
   MAX_WORKSPACE_AGENTS: 50,
+  MAX_PULL_REQUEST_NUMBER: 2_147_483_647,
   MAX_SERVERS: 32,
   MAX_SERVER_CHARS: 64,
   MESSAGES_PAGE: 200,
@@ -1178,8 +1179,15 @@ export const agentListAnswerSchema = EffectSchema.Struct({
   agents: EffectSchema.Array(agentSummarySchema),
 });
 
+export const agentListedSchema = EffectSchema.Struct({
+  ...agentSummarySchema.fields,
+  owns: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type AgentListed = typeof agentListedSchema.Type;
+
 export const agentWorkspaceListAnswerSchema = EffectSchema.Struct({
-  ...agentListAnswerSchema.fields,
+  agents: EffectSchema.Array(agentListedSchema),
   nextOffset: EffectSchema.optionalKey(EffectSchema.Int),
 });
 
