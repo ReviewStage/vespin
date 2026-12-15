@@ -100,7 +100,7 @@ function buildLocalAgentDrafts(): LocalDraftsSnapshot {
   return { drafts: entries, cleared: new Map(clearedLocalAt) };
 }
 
-type RemoteDraftListener = (words: string) => void;
+type RemoteDraftListener = (words: string, pictures: readonly HeldPicture[] | undefined) => void;
 
 const agentListeners = new Map<string, Set<RemoteDraftListener>>();
 
@@ -175,13 +175,45 @@ export function useLocalAgentDrafts(): LocalDraftsSnapshot {
   return useSyncExternalStore(heardDrafts, localAgentDrafts);
 }
 
-function notifyRemote(agentId: string, thread: string | undefined, words: string): void {
+function notifyRemote(
+  agentId: string,
+  thread: string | undefined,
+  words: string,
+  pictures?: readonly HeldPicture[],
+): void {
   const listeners =
     thread === undefined ? agentListeners.get(agentId) : replyListeners.get(agentId)?.get(thread);
 
   if (listeners === undefined) return;
 
-  for (const listener of listeners) listener(words);
+  for (const listener of listeners) listener(words, pictures);
+}
+
+function samePictures(one: readonly HeldPicture[], other: readonly HeldPicture[]): boolean {
+  return one.length === other.length && one.every((picture, at) => picture === other[at]);
+}
+
+function remotePictures(
+  agentId: string,
+  thread: string | undefined,
+  arrived: readonly HeldPicture[],
+): readonly HeldPicture[] | undefined {
+  const was = keptPictures(agentId, thread);
+
+  const pictures = arrived.map(
+    (picture) => was.find((held) => held.file === picture.file) ?? picture,
+  );
+
+  if (samePictures(was, pictures)) return undefined;
+
+  keepDraftFiles(
+    agentDraftPlace(agentId, thread),
+    pictures.map((picture) => picture.file),
+    Date.now(),
+  );
+  holdPictures(agentId, thread, pictures, agentDraftKey(agentId, thread));
+
+  return pictures;
 }
 
 export function subscribeRemoteAgentDraft(
@@ -216,12 +248,23 @@ export function subscribeRemoteAgentDraft(
   };
 }
 
-export function applyRemoteDraft(agentId: string, thread: string | undefined, words: string): void {
+export function applyRemoteDraft(
+  agentId: string,
+  thread: string | undefined,
+  words: string,
+  arrived?: readonly HeldPicture[],
+): void {
+  const pictures = arrived === undefined ? undefined : remotePictures(agentId, thread, arrived);
   const existing = keptDraft(agentId, thread);
   const pictureNames = keptPictures(agentId, thread).map((picture) => picture.file.name);
   const merged = withLocalAttachmentMarkers(words, pictureNames);
 
-  if (existing?.words === merged) return;
+  if (existing?.words === merged) {
+    if (pictures !== undefined) notifyRemote(agentId, thread, merged, pictures);
+
+    return;
+  }
+
   keepDraftInternal(
     agentId,
     thread,
@@ -230,11 +273,11 @@ export function applyRemoteDraft(agentId: string, thread: string | undefined, wo
       : { words: merged, laidFor: existing?.laidFor },
     false,
   );
-  notifyRemote(agentId, thread, merged);
+  notifyRemote(agentId, thread, merged, pictures);
 }
 
 export function clearRemoteDraft(agentId: string, thread: string | undefined): void {
-  applyRemoteDraft(agentId, thread, "");
+  applyRemoteDraft(agentId, thread, "", []);
 }
 
 export function keptDraft(agentId: string, thread: string | undefined): UnsentDraft | undefined {

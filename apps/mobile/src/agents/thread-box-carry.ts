@@ -57,7 +57,7 @@ function keptReplyEnd(
     keepPictures(agentId, root, draft.files.map(heldPictureOf));
 
     if (workspaceId !== undefined)
-      composerDraftSync.noteAgentDraft(workspaceId, place, draft.words);
+      composerDraftSync.noteAgentDraft(workspaceId, place, draft.words, draft.files);
   };
 
   return { room, take, lay };

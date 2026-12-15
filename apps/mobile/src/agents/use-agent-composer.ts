@@ -70,7 +70,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -277,7 +277,15 @@ export function useAgentComposer(
     [agentTaskId, agentId, draftAs],
   );
 
+  const ownWordsNow = useRef(words);
+
+  useEffect(() => {
+    ownWordsNow.current = words;
+  }, [words]);
+
   const noteOwnDraft = (nextWords: string) => {
+    ownWordsNow.current = nextWords;
+
     if (
       workspaceId === undefined ||
       editingNow.current !== undefined ||
@@ -286,18 +294,13 @@ export function useAgentComposer(
       return;
     }
 
-    composerDraftSync.noteAgentDraft(workspaceId, agentPlace, nextWords);
+    composerDraftSync.noteAgentDraft(
+      workspaceId,
+      agentPlace,
+      nextWords,
+      keptPictures(agentId, draftAs).map((picture) => picture.file),
+    );
   };
-
-  useEffect(
-    () =>
-      subscribeRemoteAgentDraft(agentId, draftAs, (remoteWords) => {
-        if (editingNow.current === undefined && rewritingNow.current === undefined) {
-          setWords(remoteWords);
-        }
-      }),
-    [agentId, draftAs],
-  );
 
   useEffect(() => () => composerDraftSync.flushAgentDraft(agentId, draftAs), [agentId, draftAs]);
 
@@ -305,8 +308,43 @@ export function useAgentComposer(
 
   const pictures = useAttachedPictures(setNote, undefined, undefined, {
     held: keptPictures(agentId, draftAs),
-    keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
+    keep: (held) => {
+      const was = keptPictures(agentId, draftAs);
+      const now = stashed?.pictures ?? held;
+      keepPictures(agentId, draftAs, now);
+
+      const moved =
+        was.length !== now.length || was.some((picture, at) => picture.file !== now[at]?.file);
+
+      if (stashed === undefined && moved) noteOwnDraft(ownWordsNow.current);
+    },
   });
+
+  const replacePictures = useEffectEvent((remote: readonly HeldPicture[]) =>
+    pictures.replace(remote),
+  );
+
+  useEffect(
+    () =>
+      subscribeRemoteAgentDraft(agentId, draftAs, (remoteWords, remotePictures) => {
+        if (editingNow.current === undefined && rewritingNow.current === undefined) {
+          setWords(remoteWords);
+
+          if (remotePictures !== undefined) replacePictures(remotePictures);
+
+          return;
+        }
+
+        const laid = <Stash extends EditStash | Rewriting>(stash: Stash | undefined) =>
+          stash === undefined
+            ? stash
+            : { ...stash, words: remoteWords, pictures: remotePictures ?? stash.pictures };
+
+        setEditing(laid);
+        setRewriting(laid);
+      }),
+    [agentId, draftAs],
+  );
 
   const ownDraftShown = editing === undefined && rewriting === undefined;
 
