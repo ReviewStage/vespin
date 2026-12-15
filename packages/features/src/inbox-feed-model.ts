@@ -656,7 +656,7 @@ function wroteLast(writes: readonly NewLineMessage[]): boolean {
 
   const wrote = newest(true);
 
-  return wrote > -Infinity && wrote >= newest(false);
+  return wrote > -Infinity && wrote > newest(false);
 }
 
 function readerWroteLast(

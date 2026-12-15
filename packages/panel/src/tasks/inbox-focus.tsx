@@ -140,8 +140,12 @@ function FocusDeck({
   const [place, setPlace] = useState<DeckPlace>(DECK_START);
   const [trail, setTrail] = useState<DeckTrail<InboxAnyHolder, InboxRow>>(deckTrailStart);
   const [letGo, setLetGo] = useState<string | undefined>(undefined);
-  const onLive = trail.viewing === undefined || trail.viewing === place.key;
-  const holding = shown && onLive && place.key !== letGo ? place.key : undefined;
+
+  if (letGo !== undefined && place.key !== letGo) setLetGo(undefined);
+
+  if (!tasks.shown && place.key !== undefined && letGo !== place.key) setLetGo(place.key);
+
+  const holding = tasks.shown && place.key !== letGo ? place.key : undefined;
   const view = deckView(deck, cards, place, now, holding);
 
   if (view.deck !== deck) setDeck(view.deck);
@@ -149,8 +153,6 @@ function FocusDeck({
   if (view.place !== place) setPlace(view.place);
 
   const { remaining, current, pass } = view;
-
-  if (letGo !== undefined && current?.key !== letGo) setLetGo(undefined);
 
   const trailed = deckTrailed(trail, current);
 
@@ -191,13 +193,22 @@ function FocusDeck({
   const keyed = (run: (() => void) | undefined) =>
     shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined;
 
-  const back = backTo === undefined ? undefined : () => setTrail(backTo);
+  const back =
+    backTo === undefined
+      ? undefined
+      : () => {
+          setLetGo(place.key);
+          setTrail(backTo);
+        };
 
   const forward =
     forwardTo !== undefined
       ? () => setTrail(forwardTo)
       : current !== undefined
-        ? () => skipPast(current)
+        ? () => {
+            setLetGo(current.key);
+            skipPast(current);
+          }
         : undefined;
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);

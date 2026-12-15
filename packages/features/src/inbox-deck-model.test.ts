@@ -278,6 +278,39 @@ test("a Manager card the reader answers stays on show until they move on, and co
   ).toEqual(["other", "1"]);
 });
 
+test("a card read on its own leaves once let go, though put off or done before, and comes back on a new reply", () => {
+  const read = item("read", [said("r1", 10)], { status: INBOX_STATUS.ANSWERED, unread: true });
+  const first = deckView(EMPTY_INBOX_DECK, cardsOf([read]), DECK_START, NOW, "read");
+  const card = first.current;
+
+  if (card === undefined) throw new Error("the read card was not admitted");
+  const done = deckHandled(first.deck, card);
+  const quiet = item("read", [said("r1", 10)], { status: INBOX_STATUS.ANSWERED, unread: false });
+
+  expect(deckView(done, cardsOf([quiet]), first.place, NOW).remaining).toEqual([]);
+
+  const replied = item("read", [said("r1", 10), said("r2", 40)], {
+    status: INBOX_STATUS.ANSWERED,
+    unread: true,
+  });
+
+  expect(
+    deckView(done, cardsOf([replied]), first.place, NOW).remaining.map((each) => each.key),
+    "a reply after Done brings it back",
+  ).toEqual(["read"]);
+
+  const putOff = item("read", [said("r1", 10)], {
+    status: INBOX_STATUS.ANSWERED,
+    unread: false,
+    remindAt: NOW + 60_000,
+  });
+
+  expect(
+    deckView(first.deck, cardsOf([putOff]), first.place, NOW).pass.done,
+    "a card put off is not counted done",
+  ).toBe(0);
+});
+
 test("the place stays on its card as a card ahead of it leaves, and a step wraps around the deck", () => {
   const rows = ["one", "two", "three"].map((id, at) => item(id, [asked(`${id}-ask`, at + 10)]));
   const first = deckView(EMPTY_INBOX_DECK, cardsOf(rows), DECK_START, NOW);
