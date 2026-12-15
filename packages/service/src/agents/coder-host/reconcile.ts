@@ -529,6 +529,8 @@ export type BootFailureReport = (
 
 const failedLapsedBoot = (boot: AgentBootRow, now: Date, reported: BootFailureReport) =>
   Effect.gen(function* () {
+    const agent = yield* agentOfBoot(boot.agentId);
+
     if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
       return false;
     }
@@ -538,7 +540,6 @@ const failedLapsedBoot = (boot: AgentBootRow, now: Date, reported: BootFailureRe
     yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
       Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase, ...runner }),
     );
-    const agent = yield* agentOfBoot(boot.agentId);
 
     if (Option.isSome(agent)) {
       yield* reported(agent.value, {

@@ -191,6 +191,18 @@ export function settledDeviceAgentLine(
     const now = yield* DateTime.nowAsDate;
     const bootFailed = yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, now);
 
+    const turnReports =
+      turn !== undefined &&
+      turn.cancelRequestedAt === null &&
+      RUNNING_TURN_STATUSES.has(turn.status);
+
+    if (Option.isSome(bootFailed) && !turnReports) {
+      yield* bootFailureReported(agent.value, {
+        attempt: bootFailed.value.attempt,
+        failure: BOOT_FAILURE.MAC_UNSTARTED,
+      });
+    }
+
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;
     const detail = unopened ? launchStoppedDetail(newest.value.step, unstarted) : undefined;
@@ -204,13 +216,6 @@ export function settledDeviceAgentLine(
       undefined,
       failure,
     );
-
-    if (Option.isSome(bootFailed) && failed.length === 0) {
-      yield* bootFailureReported(agent.value, {
-        attempt: bootFailed.value.attempt,
-        failure: BOOT_FAILURE.MAC_UNSTARTED,
-      });
-    }
 
     if (failure === TURN_FAILURE.RUNNER_LOST) {
       yield* reportedLostTurns(
