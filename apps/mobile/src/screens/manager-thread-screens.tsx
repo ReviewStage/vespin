@@ -527,6 +527,7 @@ export function ManagerThread({
   const askDrawing = useChatAskDrawing({
     agentId: id,
     thread: threadIds,
+    threadAsks: threadRead?.asks,
     readerId,
     managerName,
     links: askLinks,

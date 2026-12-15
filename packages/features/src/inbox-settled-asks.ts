@@ -1,4 +1,5 @@
 import { Equal, Predicate } from "effect";
+import type { InboxDigest } from "./inbox-digest.js";
 import {
   answeredDraft,
   answerOf,
@@ -112,18 +113,35 @@ function answeredAskOf(
   return { ask, draft: answeredDraft(ask, answers) };
 }
 
+export function digestAskedBefore(
+  digest: Pick<InboxDigest, "tail" | "answeredAsk"> | undefined,
+): ReadonlyMap<string, InboxReadAsk> | undefined {
+  const askedId = digest?.tail.at(-1)?.answers?.ask;
+  const answeredAsk = digest?.answeredAsk;
+
+  return askedId === undefined || answeredAsk === undefined
+    ? undefined
+    : new Map([[askedId, answeredAsk]]);
+}
+
 export function threadAnsweredAsk(
   thread: readonly InboxMessage[],
   answers: InboxAnswers,
+  askedBefore?: ReadonlyMap<string, InboxReadAsk>,
 ): InboxAnsweredAsk | undefined {
-  return answeredAskOf(thread.find((message) => message.id === answers.ask)?.ask, answers);
+  return answeredAskOf(
+    thread.find((message) => message.id === answers.ask)?.ask ?? askedBefore?.get(answers.ask),
+    answers,
+  );
 }
 
 export function threadAnsweredInWords(
   thread: readonly InboxMessage[],
   answers: InboxAnswers,
+  askedBefore?: ReadonlyMap<string, InboxReadAsk>,
 ): InboxAnsweredAsk | undefined {
-  const ask = thread.find((message) => message.id === answers.ask)?.ask;
+  const ask =
+    thread.find((message) => message.id === answers.ask)?.ask ?? askedBefore?.get(answers.ask);
 
   if (ask === undefined || !knownAsk(ask) || !askHasControls(ask) || !answerPicksNothing(answers)) {
     return undefined;

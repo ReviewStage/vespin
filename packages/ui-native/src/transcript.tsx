@@ -90,6 +90,7 @@ import {
   useCopyWords,
   useMessageGround,
 } from "./held-menu.js";
+import { HostedRoom } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import { useKept } from "./kept.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
@@ -475,7 +476,9 @@ function InboxReplyBody({
       reply.answered === undefined &&
       reply.values === undefined ? null : (
         <InlineHost matchContents={{ vertical: true }}>
-          <MessageAnswer message={reply} />
+          <HostedRoom width={width}>
+            <MessageAnswer message={reply} />
+          </HostedRoom>
         </InlineHost>
       )}
       <MessageMenu
@@ -613,13 +616,15 @@ function ChannelSaid({
 
             const answered = (
               <InlineHost matchContents={{ vertical: true }}>
-                <MessageAnswer
-                  message={chatAnswerParts(
-                    item.answer,
-                    { repository: drawing.repository, openLink: drawing.onOpenLink },
-                    media?.doors,
-                  )}
-                />
+                <HostedRoom width={width}>
+                  <MessageAnswer
+                    message={chatAnswerParts(
+                      item.answer,
+                      { repository: drawing.repository, openLink: drawing.onOpenLink },
+                      media?.doors,
+                    )}
+                  />
+                </HostedRoom>
               </InlineHost>
             );
 

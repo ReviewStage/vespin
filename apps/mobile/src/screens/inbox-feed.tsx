@@ -4,7 +4,8 @@ import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { ANSWER_IN_THREAD, askSummaryWords } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
-import { type InboxRow, inboxDigestThread, inboxThreadOfRow } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxDigestThread, inboxRowThread } from "@repo/features/inbox-digest";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   FEED_NEED,
@@ -37,11 +38,13 @@ import {
   readersItem,
   SETTLED_SAID,
 } from "@repo/features/inbox-list-model";
+import { threadResolvedAsk } from "@repo/features/inbox-settled-asks";
 import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import {
   CHAT_THREAD_LINE,
   type ChatAnswerShown,
+  type ChatAskResolve,
   chatAnswerShown,
   chatAskMessage,
   chatLineAnswer,
@@ -49,6 +52,8 @@ import {
   chatResolveShown,
   chatThreadAsk,
   feedThreadLines,
+  inboxNoteSaid,
+  mergedChatThreadAsks,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -172,7 +177,14 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { askCardMedia, REPLY_WORDS, type RowMessageLinks, rowMessageParts } from "./inbox-ask.js";
+import {
+  answeredParts,
+  askCardMedia,
+  REPLY_WORDS,
+  type RowMessageLinks,
+  rowItem,
+  rowMessageParts,
+} from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
@@ -415,6 +427,7 @@ function itemCardMessage(
   files: ThreadFiles,
   openElsewhere: () => void,
   answer: FeedCardAnswer | undefined,
+  settles?: FeedCardMessage["settles"],
 ): FeedCardMessage {
   const { writer } = shown;
   const onOpen = writerOpen(agentId, writer);
@@ -447,6 +460,7 @@ function itemCardMessage(
     stamp: answer?.stamp,
     answered: answer?.answered,
     values: answer?.values,
+    settles,
     continues,
   };
 }
@@ -472,7 +486,7 @@ function TaskThreadCard({
   const wholeMessages = useChosenInboxItemThread(stored ? undefined : item.id);
 
   const baseThread = useMemo(
-    () => inboxThreadOfRow(item.digest, stored ? storedMessages : wholeMessages),
+    () => inboxRowThread(item.digest, stored ? storedMessages : wholeMessages),
     [item.digest, stored, storedMessages, wholeMessages],
   );
 
@@ -599,6 +613,33 @@ function TaskThreadCard({
   );
 
   const openOptionPage = useOpenOptionPage(holderWorkspaceId(holder), onOpenLink);
+  const memberOf = useMemberFaces(holderWorkspaceId(holder));
+
+  const itemWithThread = useMemo(() => rowItem(item, thread), [item, thread]);
+
+  const resolves = useMemo(
+    () => chatThreadAsk(itemWithThread, thread).resolves,
+    [itemWithThread, thread],
+  );
+
+  const noteSaid = useMemo(() => inboxNoteSaid(itemWithThread), [itemWithThread]);
+
+  const answerLinks = useMemo(
+    () => ({ repository: holderRepository(holder), openLink: onOpenLink }),
+    [holder, onOpenLink],
+  );
+
+  const answerDoors = useMemo<OptionMediaDoors>(
+    () => ({
+      source: sourceOf,
+      retry,
+      openPage: openOptionPage,
+      openLink: onOpenLink,
+      openVideoElsewhere: openOnWeb,
+      repository: holderRepository(holder),
+    }),
+    [sourceOf, retry, openOptionPage, onOpenLink, openOnWeb, holder],
+  );
 
   const answers = useMemo(
     () =>
@@ -606,12 +647,12 @@ function TaskThreadCard({
         rowMessageParts(
           item,
           shownMessages,
-          { repository: holderRepository(holder), openLink: onOpenLink },
+          answerLinks,
           { files: threadFiles, openElsewhere: openOnWeb, openPage: openOptionPage },
           thread,
         ).map(({ message, parts }) => [message.id, parts] as const),
       ),
-    [item, shownMessages, holder, onOpenLink, threadFiles, openOnWeb, openOptionPage, thread],
+    [item, shownMessages, answerLinks, threadFiles, openOnWeb, openOptionPage, thread],
   );
 
   const pictureSource = useCallback(
@@ -667,6 +708,48 @@ function TaskThreadCard({
   const drawn = useMemo(() => {
     const byId = new Map(formatted.map((each) => [each.id, each] as const));
     const writer: FeedAgentWriter = { name: agentName, harness, face: managerFace };
+    const newAtId = slice.newAt === undefined ? undefined : slice.shown[slice.newAt]?.id;
+
+    const bareResolvesAfter = new Map<string, ChatAskResolve[]>();
+
+    for (const resolve of resolves) {
+      if (resolve.note !== undefined) continue;
+      const stands = thread.findLast((each) => each.createdAt <= resolve.at) ?? thread[0];
+
+      if (stands !== undefined) {
+        bareResolvesAfter.set(stands.id, [...(bareResolvesAfter.get(stands.id) ?? []), resolve]);
+      }
+    }
+
+    const resolveRow = (resolve: ChatAskResolve): FeedCardMessage => {
+      const userId = resolve.closer?.userId;
+      const resolvedAsk = threadResolvedAsk(thread, resolve.key);
+
+      return {
+        id: resolve.id,
+        writer: {
+          name: chatResolveShown(resolve, {
+            agentName,
+            readerId,
+            memberName: (id) => memberOf(id)?.name,
+          }).who.name,
+          agent: false,
+          id: userId,
+          picture: pictureOf(userId),
+          onOpen: writerOpen(item.agentId, { agent: false, userId }),
+        },
+        at: resolve.at,
+        words: "",
+        ...answeredParts(
+          { stamp: undefined, values: undefined },
+          resolvedAsk === undefined
+            ? undefined
+            : { ask: resolvedAsk, draft: EMPTY_INBOX_DRAFT, folded: true },
+          { title: storedTitle(item.title), links: answerLinks, doors: answerDoors },
+        ),
+        settles: SETTLED_SAID.RESOLVED,
+      };
+    };
 
     const hasEarlier =
       slice.skipped > 0 ||
@@ -679,7 +762,10 @@ function TaskThreadCard({
       ...(hasEarlier ? [undefined] : []),
       ...slice.shown.flatMap((each, at) => [
         ...(at === slice.newAt ? [undefined] : []),
-        { key: each.id, mark: inboxRunMark(each) },
+        ...(noteSaid.has(each.id)
+          ? [undefined, { key: each.id, mark: inboxRunMark(each) }, undefined]
+          : [{ key: each.id, mark: inboxRunMark(each) }]),
+        ...((bareResolvesAfter.get(each.id)?.length ?? 0) > 0 ? [undefined] : []),
       ]),
     ];
 
@@ -690,6 +776,39 @@ function TaskThreadCard({
     );
 
     const rootShown = rootMessage === undefined ? undefined : byId.get(rootMessage.id);
+
+    const rootResolves =
+      rootMessage === undefined
+        ? []
+        : (bareResolvesAfter.get(rootMessage.id) ?? []).map(resolveRow);
+
+    const replies: FeedCardMessage[] = [
+      ...(hasEarlier ? [] : rootResolves),
+      ...slice.shown.flatMap((each): FeedCardMessage[] => {
+        const shown = byId.get(each.id);
+        const after = (bareResolvesAfter.get(each.id) ?? []).map(resolveRow);
+
+        return shown === undefined
+          ? after
+          : [
+              itemCardMessage(
+                shown,
+                item.agentId,
+                writer,
+                pictureOf,
+                writerOpen,
+                continuing.has(each.id),
+                threadFiles,
+                openOnWeb,
+                answers.get(shown.id),
+                noteSaid.get(shown.id),
+              ),
+              ...after,
+            ];
+      }),
+    ];
+
+    const at = newAtId === undefined ? -1 : replies.findIndex((each) => each.id === newAtId);
 
     return {
       root:
@@ -705,37 +824,29 @@ function TaskThreadCard({
               threadFiles,
               openOnWeb,
               answers.get(rootShown.id),
+              noteSaid.get(rootShown.id),
             ),
-      replies: slice.shown.flatMap((each) => {
-        const shown = byId.get(each.id);
-
-        return shown === undefined
-          ? []
-          : [
-              itemCardMessage(
-                shown,
-                item.agentId,
-                writer,
-                pictureOf,
-                writerOpen,
-                continuing.has(each.id),
-                threadFiles,
-                openOnWeb,
-                answers.get(shown.id),
-              ),
-            ];
-      }),
+      replies,
+      newAt: at < 0 ? undefined : at,
     };
   }, [
     formatted,
     item.agentId,
+    item.title,
     agentName,
+    readerId,
+    memberOf,
     harness,
     managerFace,
     pictureOf,
     writerOpen,
     rootMessage,
     slice,
+    resolves,
+    noteSaid,
+    thread,
+    answerLinks,
+    answerDoors,
     earlierOpen,
     older.load,
     older.loading,
@@ -797,7 +908,7 @@ function TaskThreadCard({
         root={drawn.root}
         replies={drawn.replies}
         newAboveRoot={slice.newAboveRoot}
-        newAt={slice.newAt}
+        newAt={drawn.newAt}
         earlier={earlier}
         repository={holderRepository(holder)}
         onOpenLink={onOpenLink}
@@ -1243,21 +1354,32 @@ function ManagerThreadCard({
   );
 
   const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
-  const askIds = useMemo(() => asks.map(({ item }) => item.id), [asks]);
+
+  const entryAskRows = useMemo(
+    () =>
+      new Map(
+        asks.flatMap(({ item }) => {
+          const messageId = chatAskMessage(item);
+
+          return messageId === undefined ? [] : [[messageId, item] as const];
+        }),
+      ),
+    [asks],
+  );
+
+  const askIds = useMemo(() => [...entryAskRows.values()].map(({ id }) => id), [entryAskRows]);
   const askKept = useThreadsMessages(askIds);
 
   const askThreads = useMemo(
     () =>
-      asks.map(({ item }) => {
-        const thread = inboxThreadOfRow(item.digest, askKept.get(item.id));
-
-        return {
-          item,
-          thread,
-          shown: inboxThreadMessages({ ...item, thread }, name, readerId),
-        };
-      }),
-    [asks, askKept, name, readerId],
+      mergedChatThreadAsks(entryAskRows, threadRead?.asks, agentId, (itemId) =>
+        askKept.get(itemId),
+      ).map(({ row: item, messages: thread }) => ({
+        item,
+        thread,
+        shown: inboxThreadMessages({ ...item, thread }, name, readerId),
+      })),
+    [entryAskRows, threadRead?.asks, agentId, askKept, name, readerId],
   );
 
   const askMedia = useMemo(

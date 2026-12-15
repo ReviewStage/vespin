@@ -3,6 +3,7 @@ import { picksNone, withPicks } from "./inbox-draft.js";
 import {
   answerEdited,
   answerEditOf,
+  digestAskedBefore,
   inboxAnsweredInWords,
   inboxAskCardFiles,
   inboxResolvedNoteAsks,
@@ -346,5 +347,34 @@ describe("shownSettledAnswer", () => {
       folded: true,
     });
     expect(shownSettledAnswer(undefined, undefined, undefined)).toBe(undefined);
+  });
+});
+
+describe("digestAskedBefore", () => {
+  it("supplies the original ask to threadAnsweredAsk and threadAnsweredInWords when the tail truncated it", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+
+    const reply: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000002",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "Let's revisit tomorrow",
+      answers,
+      createdAt: 2,
+    };
+
+    const askedBefore = digestAskedBefore({ tail: [reply], answeredAsk: DECIDE_ASK });
+
+    expect(threadAnsweredInWords([reply], answers, askedBefore)?.ask).toEqual(DECIDE_ASK);
+
+    const picked: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+
+    const pickedBefore = digestAskedBefore({
+      tail: [{ ...reply, answers: picked }],
+      answeredAsk: DECIDE_ASK,
+    });
+
+    expect(threadAnsweredAsk([{ ...reply, answers: picked }], picked, pickedBefore)?.ask).toEqual(
+      DECIDE_ASK,
+    );
   });
 });

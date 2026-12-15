@@ -9,6 +9,7 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
+import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
 
 function asksReader(row: InboxRow, readerId: string | undefined): boolean {
   const asking = openAskOf(row.digest.openAsks);
@@ -38,7 +39,8 @@ function useManagerAskRowsRead(agentId: string | undefined): ManagerAskRowsRead 
     [agentId],
   );
 
-  const { groups, read } = useInboxGroupsRead(undefined, reach);
+  const { groups: rawGroups, read } = useInboxGroupsRead(undefined, reach);
+  const groups = useSendsDrawnOnRows(rawGroups);
 
   const rows = useMemo(() => {
     const byMessage = new Map<string, InboxRow>();
@@ -67,7 +69,8 @@ export function useAskingRows(
     [agentId],
   );
 
-  const { groups } = useInboxGroupsRead(undefined, reach);
+  const { groups: rawGroups } = useInboxGroupsRead(undefined, reach);
+  const groups = useSendsDrawnOnRows(rawGroups);
 
   return useMemo(
     () =>

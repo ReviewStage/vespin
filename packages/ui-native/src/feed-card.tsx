@@ -889,9 +889,11 @@ function FeedMessageRow({
       modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
       {head ? writerHead : null}
-      <MessageAnswer
-        message={{ stamp: message.stamp, answered: message.answered, values: message.values }}
-      />
+      <HostedRoom width={room}>
+        <MessageAnswer
+          message={{ stamp: message.stamp, answered: message.answered, values: message.values }}
+        />
+      </HostedRoom>
       {richBody ? (
         <HostedRoom width={room}>
           <HostedViews matchContents={{ vertical: true }}>

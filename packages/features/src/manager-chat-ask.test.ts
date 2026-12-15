@@ -27,6 +27,7 @@ import {
   chatThreadSummaryReplies,
   chatWordsSent,
   feedThreadLines,
+  mergedChatThreadAsks,
 } from "./manager-chat-ask.js";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -671,5 +672,138 @@ describe("the words a thread box leaves at an ask", () => {
     const item: InboxItem = { ...WITHDRAWN_ITEM, thread: [ASK] };
 
     expect(chatWordsSent(item, ASK.text)).toBe(false);
+  });
+});
+
+describe("mergedChatThreadAsks and digest answeredAsk fallback", () => {
+  const multiAsk: InboxMessage = {
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Alpha" }, { label: "Beta" }, { label: "Gamma" }],
+      multiple: true,
+      status: INBOX_ASK_STATUS.ANSWERED,
+    },
+  };
+
+  const multiAnswers = { ask: ASK.id, reply: INBOX_REPLY.CHOSE, choices: ["Alpha"] };
+  const replyMessage: InboxMessage = { ...SAID, answers: multiAnswers };
+
+  it("includes settled asks that arrive only in threadAsks so all original options stay shown", () => {
+    const settledItem: InboxItem = {
+      ...WITHDRAWN_ITEM,
+      status: INBOX_STATUS.ANSWERED,
+      revision: 2,
+      thread: [multiAsk, replyMessage],
+    };
+
+    const merged = mergedChatThreadAsks(
+      new Map(),
+      [settledItem],
+      WITHDRAWN_ITEM.agentId,
+      () => undefined,
+    );
+
+    expect(merged).toHaveLength(1);
+    const first = merged[0];
+
+    expect(first?.messageId).toBe(ASK_ROW);
+    expect(first?.messages).toEqual([multiAsk, replyMessage]);
+
+    const shown =
+      first === undefined
+        ? undefined
+        : chatAnswerShown({
+            askItem: first.row,
+            askThread: first.messages,
+            message: { answers: multiAnswers },
+          });
+
+    expect(shown?.ask?.ask).toEqual(multiAsk.ask);
+    expect(shown?.ask?.draft.choices).toEqual(["Alpha"]);
+  });
+
+  it("overlays newer optimistic row digest updates onto full threadAsks history", () => {
+    const openAsk: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Alpha" }, { label: "Beta" }],
+        multiple: true,
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const fullItem: InboxItem = {
+      ...WITHDRAWN_ITEM,
+      status: INBOX_STATUS.OPEN,
+      revision: 1,
+      thread: [openAsk],
+    };
+
+    const optimisticRow = inboxRowOf({
+      ...fullItem,
+      status: INBOX_STATUS.CLOSED,
+      closedBy: ADA,
+      settledAt: 3_000,
+      thread: [
+        {
+          ...openAsk,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Alpha" }, { label: "Beta" }],
+            multiple: true,
+            status: INBOX_ASK_STATUS.WITHDRAWN,
+            withdrawnBy: ADA.userId,
+            withdrawnAt: 3_000,
+          },
+        },
+      ],
+    });
+
+    const merged = mergedChatThreadAsks(
+      new Map([[ASK_ROW, optimisticRow]]),
+      [fullItem],
+      WITHDRAWN_ITEM.agentId,
+      () => undefined,
+    );
+
+    expect(merged[0]?.row.status).toBe(INBOX_STATUS.CLOSED);
+    expect(merged[0]?.messages[0]?.ask?.status).toBe(INBOX_ASK_STATUS.WITHDRAWN);
+  });
+
+  it("recovers the full original ask from digest.answeredAsk when askThread is a truncated tail", () => {
+    const truncatedTail: readonly InboxMessage[] = [replyMessage];
+
+    const row = inboxRowOf({
+      ...WITHDRAWN_ITEM,
+      status: INBOX_STATUS.ANSWERED,
+      thread: [multiAsk, replyMessage],
+    });
+
+    const picked = chatAnswerShown({
+      askItem: { id: row.id, title: row.title, digest: row.digest },
+      askThread: truncatedTail,
+      message: { answers: multiAnswers },
+    });
+
+    expect(picked?.ask?.ask).toEqual(multiAsk.ask);
+    expect(picked?.ask?.draft.choices).toEqual(["Alpha"]);
+
+    const wordsOnly = { ask: ASK.id, reply: INBOX_REPLY.ANSWERED };
+
+    const wordsRow = inboxRowOf({
+      ...WITHDRAWN_ITEM,
+      status: INBOX_STATUS.ANSWERED,
+      thread: [multiAsk, { ...SAID, answers: wordsOnly }],
+    });
+
+    const folded = chatAnswerShown({
+      askItem: { id: wordsRow.id, title: wordsRow.title, digest: wordsRow.digest },
+      askThread: [{ ...SAID, answers: wordsOnly }],
+      message: { answers: wordsOnly },
+    });
+
+    expect(folded?.ask).toMatchObject({ ask: multiAsk.ask, folded: true });
   });
 });

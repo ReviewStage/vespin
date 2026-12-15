@@ -3,6 +3,7 @@ import {
   type InboxDigest,
   type InboxRow,
   inboxAskingThread,
+  inboxDigestThread,
   inboxRowOf,
   inboxRowThread,
 } from "./inbox-digest.js";
@@ -30,6 +31,7 @@ import {
 import {
   type AnswerEdit,
   answerEditOf,
+  digestAskedBefore,
   type InboxAnsweredAsk,
   inboxSetAsideAsks,
   threadAnsweredAsk,
@@ -485,9 +487,64 @@ export function chatThreadLinesWithQuiet<
   return laidThreadLines(messages, asks, held, true);
 }
 
+export interface MergedChatThreadAsk {
+  readonly messageId: string;
+  readonly row: InboxRow;
+  readonly messages: readonly InboxMessage[];
+}
+
+export function mergedChatThreadAsks(
+  rows: ReadonlyMap<string, InboxRow>,
+  threadAsks: readonly InboxItem[] | undefined,
+  managerId: string,
+  keptOf: (itemId: string) => readonly InboxMessage[] | undefined,
+): readonly MergedChatThreadAsk[] {
+  const fullByMessage =
+    threadAsks === undefined || threadAsks.length === 0
+      ? undefined
+      : chatAsksByMessage(threadAsks, managerId);
+
+  const messageIds = new Set([
+    ...rows.keys(),
+    ...(fullByMessage === undefined ? [] : fullByMessage.keys()),
+  ]);
+
+  return [...messageIds].flatMap((messageId): MergedChatThreadAsk[] => {
+    const row = rows.get(messageId);
+    const full = fullByMessage?.get(messageId);
+
+    if (full === undefined) {
+      if (row === undefined) return [];
+
+      return [{ messageId, row, messages: inboxRowThread(row.digest, keptOf(row.id)) }];
+    }
+
+    if (row === undefined || full.revision > row.revision) {
+      const fullRow = inboxRowOf(full);
+
+      return [
+        {
+          messageId,
+          row: fullRow,
+          messages: full.thread ?? inboxDigestThread(fullRow.digest),
+        },
+      ];
+    }
+
+    return [
+      {
+        messageId,
+        row,
+        messages: inboxRowThread(row.digest, keptOf(row.id) ?? full.thread),
+      },
+    ];
+  });
+}
+
 interface ChatAskedItem {
   readonly id: string;
   readonly title?: string;
+  readonly digest?: Pick<InboxDigest, "tail" | "answeredAsk"> | undefined;
 }
 
 export interface ChatLineAnswer {
@@ -573,9 +630,11 @@ export function chatAnswerShown(
         };
   }
 
+  const askedBefore = digestAskedBefore(line.askItem?.digest);
+
   if (answerPicksNothing(answers)) {
     const edit = answerEditOf(thread, answers);
-    const inWords = threadAnsweredInWords(thread, answers);
+    const inWords = threadAnsweredInWords(thread, answers, askedBefore);
     const title = line.askItem?.title ?? "";
 
     if (edit === undefined && inWords === undefined) return undefined;
@@ -595,9 +654,13 @@ export function chatAnswerShown(
     };
   }
 
-  const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
+  const sent = sentStamp(
+    answers,
+    thread.find((message) => message.id === answers.ask)?.ask ?? askedBefore?.get(answers.ask),
+  );
+
   const stamp = { words: sent.words, ahead: sent.tone === ANSWER_TONE.AHEAD };
-  const answered = threadAnsweredAsk(thread, answers);
+  const answered = threadAnsweredAsk(thread, answers, askedBefore);
   const edit = answerEditOf(thread, answers);
 
   const changes = edit === undefined ? undefined : { edit, title: line.askItem?.title ?? "" };
