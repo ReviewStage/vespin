@@ -19,6 +19,7 @@ import {
   Switch,
   TextArea,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
@@ -165,9 +166,6 @@ function SettingsSections(): React.JSX.Element {
             </SettingsLine>
             <SwitchRow label="acme/ledger" />
           </SettingsSection>
-          <SettingsSection title="Invitations">
-            <SettingsLine>Nobody is invited yet.</SettingsLine>
-          </SettingsSection>
           <SettingsSection title="Members">
             <SettingsLine>
               <ErrorState failure={CATALOG_FAILURE} onRetry={() => undefined}>
@@ -175,6 +173,20 @@ function SettingsSections(): React.JSX.Element {
               </ErrorState>
             </SettingsLine>
           </SettingsSection>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="settings-section-empty" title="Nothing to list yet">
+        <div className="catalog-settings">
+          <SettingsSection
+            title="Invitations"
+            empty="No invitations yet"
+            action={
+              <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.ADD />}>
+                Invite
+              </Button>
+            }
+          />
+          <SettingsSection title="Lines" frame={SETTINGS_SECTION_FRAME.ROWS} empty="No lines yet" />
         </div>
       </CatalogSection>
       <CatalogSection id="settings-section-reading" title="Placeholders while a read is out">

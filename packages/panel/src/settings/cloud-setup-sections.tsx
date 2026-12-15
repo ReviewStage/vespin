@@ -3,7 +3,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
-import { loadingWords } from "@repo/features/words";
+import { loadingWords, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   type CloudSetupScriptRun,
@@ -48,7 +48,6 @@ import {
   SETTINGS_ROW_CONTROLS,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
-  SettingsLine,
   SettingsOrderedRows,
   SettingsRowControlHold,
   SettingsRowMark,
@@ -474,6 +473,7 @@ function RepositoryScriptsSection({
     <SettingsSection
       {...settingsSectionHead(SECTION.ENVIRONMENT_SETUP)}
       caption={CLOUD_SCRIPT_WORDS.SETUP_CAPTION}
+      empty={read === undefined && rows.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined}
       action={
         manages ? (
           <AddRepositoryButton
@@ -485,24 +485,20 @@ function RepositoryScriptsSection({
         ) : undefined
       }
     >
-      {read ?? (
-        <>
-          {rows.length === 0 ? <SettingsLine>{CLOUD_SCRIPT_WORDS.SETUP_NONE}</SettingsLine> : null}
-          {rows.map((each) => (
-            <ScriptRow
-              key={each.repository.toLowerCase()}
-              workspaceId={workspaceId}
-              name={each.repository}
-              target={{ repository: each.repository }}
-              script={each.script}
-              manages={manages}
-              pictures={pictures}
-              added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
-              saved={"added" in each ? undefined : each}
-            />
-          ))}
-        </>
-      )}
+      {read ??
+        rows.map((each) => (
+          <ScriptRow
+            key={each.repository.toLowerCase()}
+            workspaceId={workspaceId}
+            name={each.repository}
+            target={{ repository: each.repository }}
+            script={each.script}
+            manages={manages}
+            pictures={pictures}
+            added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
+            saved={"added" in each ? undefined : each}
+          />
+        ))}
     </SettingsSection>
   );
 }
@@ -1106,8 +1102,14 @@ function RunActionsSection({
       frame={SETTINGS_SECTION_FRAME.NONE}
     >
       {read !== undefined || repositories.length === 0 ? (
-        <SettingsSection>
-          {read ?? <SettingsLine>No run actions yet.</SettingsLine>}
+        <SettingsSection
+          empty={
+            read === undefined
+              ? noneYetWords({ one: "run action", many: "run actions" })
+              : undefined
+          }
+        >
+          {read}
         </SettingsSection>
       ) : (
         <Stack gap={GAP.SECTION}>
@@ -1329,16 +1331,17 @@ export function CloudSetupSections({
     <SettingsRowsSkeleton label={loadingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />
   ) : undefined;
 
+  const uninstalled = read === undefined && answer?.install == null && !manages;
+
   return (
     <>
       <SettingsSection
         {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
         caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
+        empty={uninstalled ? CLOUD_SCRIPT_WORDS.INSTALL_NONE : undefined}
       >
         {read ??
-          (answer?.install == null && !manages ? (
-            <SettingsLine>{CLOUD_SCRIPT_WORDS.INSTALL_NONE}</SettingsLine>
-          ) : (
+          (uninstalled ? null : (
             <ScriptRow
               workspaceId={workspace.id}
               name={CLOUD_SCRIPT_WORDS.INSTALL_NAME}

@@ -28,7 +28,6 @@ import {
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
-  SettingsLine,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -297,11 +296,12 @@ function ShownSkills({
 
   const groups = skills === undefined ? undefined : skillGroups(skills, readerId, members);
 
-  const rows = (shown: readonly SkillRow[] | undefined, none: string = SKILLS_LINE.NONE) =>
+  const emptyOf = (shown: readonly SkillRow[] | undefined) =>
+    shown?.length === 0 ? SKILLS_LINE.NONE : undefined;
+
+  const rows = (shown: readonly SkillRow[] | undefined) =>
     shown === undefined ? (
       <SettingsRowsSkeleton label={loadingWords("your skills")} rows={SKILL_GROUP_SKELETON.rows} />
-    ) : shown.length === 0 ? (
-      <SettingsLine>{none}</SettingsLine>
     ) : (
       shown.map((row) =>
         isPendingSkill(row.skill) ? (
@@ -354,6 +354,7 @@ function ShownSkills({
             <SettingsSection
               {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
               action={addTo(INSTALLED_SKILL_SCOPE.WORKSPACE)}
+              empty={emptyOf(groups?.workspace)}
             >
               {rows(groups?.workspace)}
             </SettingsSection>
@@ -363,6 +364,7 @@ function ShownSkills({
               ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
               : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
             action={addTo(INSTALLED_SKILL_SCOPE.PERSONAL)}
+            empty={emptyOf(groups?.personal)}
           >
             {rows(groups?.personal)}
           </SettingsSection>
