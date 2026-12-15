@@ -36,6 +36,8 @@ const MANAGER = {
   turnId: null,
 };
 
+const LISTED = { ...MANAGER, owns: "You own billing\u001b[2J and \u009b31m invoices" };
+
 const TASK = {
   workspaceId: WORKSPACE.id,
   createdAt: 1,
@@ -81,7 +83,7 @@ function answerOf(path: string): Response {
         agent: { model: "openai/gpt-5.5", effort: "medium" },
       });
     case "/api/agents":
-      return Response.json({ agents: [MANAGER] });
+      return Response.json({ agents: [LISTED] });
     case "/api/tasks":
       return Response.json({ tasks: [UNDER_BILLING, UNDER_NONE, ELSEWHERE] });
     case "/api/managers":
@@ -95,7 +97,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const runVespin = (args: readonly string[]) =>
+const runVespin = (args: readonly string[], onTerminal = false) =>
   Effect.gen(function* () {
     const config = yield* temporaryDirectoryScoped("vespin-cli-");
     vi.stubEnv("XDG_CONFIG_HOME", config);
@@ -123,7 +125,13 @@ const runVespin = (args: readonly string[]) =>
     );
 
     yield* Command.runWith(vespin, { version: "0.0.0" })([...args, "-w", "acme"]).pipe(
-      Effect.provide(Layer.mergeAll(service, CliConfig.layer({}), Stdio.layerTest({}))),
+      Effect.provide(
+        Layer.mergeAll(
+          service,
+          CliConfig.layer({}),
+          Stdio.layerTest(onTerminal ? { stdoutIsTerminal: Effect.succeed(true) } : {}),
+        ),
+      ),
     );
 
     const printed = (yield* TestConsole.logLines).join("\n");
@@ -167,7 +175,7 @@ it.effect("agent list narrows the workspace's agents by each filter it is given"
       },
       body: undefined,
     });
-    expect(JSON.parse(printed)).toEqual({ agents: [MANAGER], nextOffset: null });
+    expect(JSON.parse(printed)).toEqual({ agents: [LISTED], nextOffset: null });
   }),
 );
 
@@ -186,6 +194,15 @@ it.effect(
         },
       ]);
     }),
+);
+
+it.effect("manager list prints what each Manager owns with its control characters escaped", () =>
+  Effect.gen(function* () {
+    const { printed } = yield* runVespin(["manager", "list"], true);
+
+    expect(printed).toContain("You own billing\\u001b[2J and \\u009b31m invoices");
+    expect(printed).not.toMatch(/\p{Cc}/u);
+  }),
 );
 
 it.effect(
@@ -255,10 +272,12 @@ it.effect.each([
     }),
 );
 
-it.effect("task list refuses a --manager that names no Manager by id", () =>
-  Effect.gen(function* () {
-    const refused = yield* Effect.flip(runVespin(["task", "list", "--manager", "Billing"]));
+it.effect.each([{ flags: ["--manager", "Billing"] }, { flags: ["--words", "  "] }])(
+  "task list refuses $flags",
+  ({ flags }) =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(runVespin(["task", "list", ...flags]));
 
-    expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
-  }),
+      expect(refused).toMatchObject({ exit: CLI_EXIT.USAGE });
+    }),
 );

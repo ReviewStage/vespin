@@ -349,6 +349,7 @@
     "./description-notes": "./src/description-notes.js",
     "./task-section-wire": "./src/task-section-wire.js",
     "./task-section-writes": "./src/task-section-writes.js",
+    "./task-search": "./src/task-search.js",
     "./task-wire": "./src/task-wire.js",
     "./task-writes-drawn": "./src/task-writes-drawn.js",
     "./tasks-view": "./src/tasks-view.js",

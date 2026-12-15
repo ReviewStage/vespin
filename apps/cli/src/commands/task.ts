@@ -4,6 +4,7 @@ import { TASK_FILE_QUERY_FLAG } from "@repo/features/contract";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { INBOX_STATUS, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { taskHoldsEachWord, taskSearchWordsOf } from "@repo/features/task-search";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BLOCK_CHANGE,
@@ -85,23 +86,19 @@ function workspaceNamed(workspaces: readonly Workspace[], id: string): string | 
   return workspaces.find((workspace) => workspace.id === id)?.name;
 }
 
-function searchWordsOf(asked: string): readonly string[] {
-  const lowered = asked.toLowerCase();
-  const words = lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const searchWordsFilterOf = Effect.fnUntraced(function* (asked: Option.Option<string>) {
+  if (Option.isNone(asked)) return undefined;
+  const words = taskSearchWordsOf(asked.value);
 
-  return words.length === 0 ? [lowered.trim()] : words;
-}
+  if (words === undefined) {
+    return yield* new CommandFailed({
+      exit: CLI_EXIT.USAGE,
+      message: "Give --words a word to look for, or leave it out to list every task.",
+    });
+  }
 
-function holdsEachWord(
-  task: { readonly name: string; readonly repository: string | null },
-  words: readonly string[],
-): boolean {
-  return words.every(
-    (word) =>
-      task.name.toLowerCase().includes(word) ||
-      (task.repository?.toLowerCase().includes(word) ?? false),
-  );
-}
+  return words;
+});
 
 const managerFilterOf = Effect.fnUntraced(function* (named: Option.Option<string>) {
   if (Option.isNone(named)) return undefined;
@@ -144,7 +141,7 @@ const listCommand = Command.make(
   ({ mine, status, manager, words }) =>
     Effect.gen(function* () {
       const managerId = yield* managerFilterOf(manager);
-      const searched = Option.map(words, searchWordsOf);
+      const searched = yield* searchWordsFilterOf(words);
       const { workspace } = yield* resolveWorkspace;
       const { hosted } = yield* session;
       const me = mine ? yield* signedInMemberId : undefined;
@@ -156,7 +153,7 @@ const listCommand = Command.make(
           (Option.isNone(status) || task.status === status.value) &&
           (me === undefined || task.assignee?.userId === me) &&
           (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
-          (Option.isNone(searched) || holdsEachWord(task, searched.value)),
+          (searched === undefined || taskHoldsEachWord(task, searched)),
       );
 
       const found = listed.map((task) => ({
