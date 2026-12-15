@@ -372,7 +372,11 @@ function drawConnect(sent: AnyAct[]): HTMLElement {
   return container;
 }
 
-async function chooseAdd(container: HTMLElement, harness: string, item: string): Promise<void> {
+async function chooseAdd(
+  container: HTMLElement,
+  harness: string,
+  ...path: readonly string[]
+): Promise<void> {
   const add = await vi.waitFor(() =>
     requireElement(
       container.querySelector<HTMLButtonElement>(`button[aria-label="Add to ${harness}"]`),
@@ -382,23 +386,25 @@ async function chooseAdd(container: HTMLElement, harness: string, item: string):
 
   act(() => add.click());
 
-  const choice = await vi.waitFor(() =>
-    requireElement(
-      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
-        (each) => each.textContent === item,
+  for (const item of path) {
+    const choice = await vi.waitFor(() =>
+      requireElement(
+        [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+          (each) => each.textContent === item,
+        ),
+        item,
       ),
-      item,
-    ),
-  );
+    );
 
-  act(() => choice.click());
+    act(() => choice.click());
+  }
 }
 
 test("a custom endpoint asks for its base URL first and saves the auth token through it", async () => {
   const sent: AnyAct[] = [];
   const container = drawConnect(sent);
 
-  await chooseAdd(container, "Claude", "Custom endpoint");
+  await chooseAdd(container, "Claude", "More options", "Custom endpoint");
 
   const baseUrl = await vi.waitFor(() =>
     requireElement(

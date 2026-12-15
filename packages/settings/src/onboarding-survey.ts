@@ -1,6 +1,6 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { UnparsedWireValue } from "@repo/wire";
-import { Record as EffectRecord, Option, Schema, SchemaTransformation } from "effect";
+import { Option, Schema, SchemaTransformation } from "effect";
 
 export const SURVEY_OTHER = "other";
 
@@ -48,7 +48,7 @@ export const SURVEY_REFERRAL_LABEL = {
 } as const satisfies Record<SurveyReferral, string>;
 
 export const SURVEY_ROLE_LABEL = {
-  [SURVEY_ROLE.ENGINEER]: "Software engineer",
+  [SURVEY_ROLE.ENGINEER]: "Engineer",
   [SURVEY_ROLE.ENGINEERING_MANAGER]: "Engineering manager",
   [SURVEY_ROLE.FOUNDER]: "Founder",
   [SURVEY_ROLE.PRODUCT_MANAGER]: "Product manager",
@@ -56,10 +56,10 @@ export const SURVEY_ROLE_LABEL = {
 } as const satisfies Record<SurveyRole, string>;
 
 export const SURVEY_INTENT_LABEL = {
-  [SURVEY_INTENT.PARALLEL_AGENTS]: "Running many agents at once",
+  [SURVEY_INTENT.PARALLEL_AGENTS]: "Automate coding work",
   [SURVEY_INTENT.AGENT_INBOX]: "Inbox for agents",
-  [SURVEY_INTENT.CLOUD_AGENTS]: "Cloud agents",
-  [SURVEY_INTENT.TEAM_AGENTS]: "Working with my team's agents",
+  [SURVEY_INTENT.CLOUD_AGENTS]: "Work from anywhere",
+  [SURVEY_INTENT.TEAM_AGENTS]: "Collaborate with my team",
   [SURVEY_INTENT.EXPLORING]: "Just exploring",
   [SURVEY_INTENT.OTHER]: "Other",
 } as const satisfies Record<SurveyIntent, string>;
@@ -148,14 +148,33 @@ export interface SurveyOption<Value extends string> {
 
 function optionsOf<Value extends string>(
   labels: Readonly<Record<Value, string>>,
+  offered: readonly Value[],
 ): readonly SurveyOption<Value>[] {
-  return EffectRecord.keys(labels).map((value) => ({ value, label: labels[value] }));
+  return offered.map((value) => ({ value, label: labels[value] }));
 }
 
 export const SURVEY_OPTIONS = {
-  REFERRAL: optionsOf<SurveyReferral>(SURVEY_REFERRAL_LABEL),
-  ROLE: optionsOf<SurveyRole>(SURVEY_ROLE_LABEL),
-  INTENT: optionsOf<SurveyIntent>(SURVEY_INTENT_LABEL),
+  REFERRAL: optionsOf<SurveyReferral>(SURVEY_REFERRAL_LABEL, [
+    SURVEY_REFERRAL.FRIEND_OR_COLLEAGUE,
+    SURVEY_REFERRAL.X,
+    SURVEY_REFERRAL.HACKER_NEWS,
+    SURVEY_REFERRAL.GITHUB,
+    SURVEY_REFERRAL.SEARCH_ENGINE,
+    SURVEY_REFERRAL.OTHER,
+  ]),
+  ROLE: optionsOf<SurveyRole>(SURVEY_ROLE_LABEL, [
+    SURVEY_ROLE.ENGINEER,
+    SURVEY_ROLE.ENGINEERING_MANAGER,
+    SURVEY_ROLE.FOUNDER,
+    SURVEY_ROLE.OTHER,
+  ]),
+  INTENT: optionsOf<SurveyIntent>(SURVEY_INTENT_LABEL, [
+    SURVEY_INTENT.PARALLEL_AGENTS,
+    SURVEY_INTENT.CLOUD_AGENTS,
+    SURVEY_INTENT.TEAM_AGENTS,
+    SURVEY_INTENT.EXPLORING,
+    SURVEY_INTENT.OTHER,
+  ]),
 } as const;
 
 export type SurveyDraft = {
@@ -166,9 +185,12 @@ export function surveyInOfferedOrder<Value extends string>(
   options: readonly SurveyOption<Value>[],
   picked: readonly Value[],
 ): readonly [Value, ...Value[]] | undefined {
-  const [first, ...rest] = options.flatMap((option) =>
-    picked.includes(option.value) ? [option.value] : [],
-  );
+  const offered = options.map((option) => option.value);
+
+  const [first, ...rest] = [
+    ...offered.filter((value) => picked.includes(value)),
+    ...picked.filter((value) => !offered.includes(value)),
+  ];
 
   return first === undefined ? undefined : [first, ...rest];
 }
