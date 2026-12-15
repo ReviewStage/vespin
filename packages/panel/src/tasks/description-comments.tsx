@@ -71,6 +71,7 @@ import {
   HoverCard,
   HoverCardScroll,
   IconButton,
+  isBoxRegion,
   MENU_SURFACE_FLOW,
   MediaCommentSurface,
   type MediaRegionBox,
@@ -4084,6 +4085,12 @@ export function MediaCommentLayer({
   const full = { ...doors, control };
   const starting = useRef<HTMLDivElement>(null);
   const [pointed, setPointed] = useState<string | undefined>(undefined);
+  const pins = useRef(new Map<string, HTMLElement>());
+
+  const regionAnchor = (threadId: string, region: MediaRegionBox) =>
+    (isBoxRegion(region) ? undefined : pinBox(pins.current, threadId)) ??
+    mediaRegionViewportBox(media, region);
+
   const openThreads = control.threads.filter((thread) => openThread(thread));
   const opened = control.threads.find((thread) => thread.id === open);
 
@@ -4120,15 +4127,21 @@ export function MediaCommentLayer({
         dimmed,
         label: COMMENT_WORDS.OPEN_THREAD,
         pin: (
-          <PagePin
-            threads={[thread]}
-            doors={doors}
-            open={isOpen}
-            stands={COMMENT_PIN_STANDS.INSIDE}
-            onOpen={() => openThreadById(thread)}
-            onHint={(over) => setPointed(over ? thread.id : undefined)}
-            cardAt={() => mediaRegionViewportBox(media, region)}
-          />
+          <span
+            ref={keptPin(pins.current, thread.id)}
+            className="page-comment-pin"
+            data-stands={COMMENT_PIN_STANDS.INSIDE}
+          >
+            <PagePin
+              threads={[thread]}
+              doors={doors}
+              open={isOpen}
+              stands={COMMENT_PIN_STANDS.INSIDE}
+              onOpen={() => openThreadById(thread)}
+              onHint={(over) => setPointed(over ? thread.id : undefined)}
+              cardAt={() => regionAnchor(thread.id, region)}
+            />
+          </span>
         ),
       },
     ];
@@ -4138,7 +4151,11 @@ export function MediaCommentLayer({
     <>
       <RectFloat
         open={floats && opened !== undefined}
-        anchor={() => mediaRegionViewportBox(media, opened?.media?.region)}
+        anchor={() =>
+          opened?.media?.region === undefined
+            ? mediaRegionViewportBox(media, undefined)
+            : regionAnchor(opened.id, opened.media.region)
+        }
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
         onPressAway={() => onOpen(undefined)}

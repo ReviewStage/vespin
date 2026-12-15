@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Box } from "../anchored-popover/popover-place.js";
 
 const DRAG_THRESHOLD_PX = 6;
 
-const PIN_ANCHOR_HALF_PX = 14;
+const POINT_DOT_HALF_PX = 6;
 
 export interface MediaRegionBox {
   readonly x: number;
@@ -115,10 +115,10 @@ export function mediaRegionViewportBox(
 
   if (width <= 0 && height <= 0) {
     return {
-      left: left - PIN_ANCHOR_HALF_PX,
-      top: top - PIN_ANCHOR_HALF_PX,
-      right: left + PIN_ANCHOR_HALF_PX,
-      bottom: top + PIN_ANCHOR_HALF_PX,
+      left: left - POINT_DOT_HALF_PX,
+      top: top - POINT_DOT_HALF_PX,
+      right: left + POINT_DOT_HALF_PX,
+      bottom: top + POINT_DOT_HALF_PX,
     };
   }
 
@@ -127,6 +127,22 @@ export function mediaRegionViewportBox(
     top,
     right: left + width,
     bottom: top + height,
+  };
+}
+
+export function mediaFrameInSurface(
+  content: PixelRect,
+  drawn: PixelRect,
+  laid: { readonly width: number; readonly height: number },
+): PixelRect {
+  const scaleX = laid.width > 0 ? drawn.width / laid.width : 1;
+  const scaleY = laid.height > 0 ? drawn.height / laid.height : 1;
+
+  return {
+    left: (content.left - drawn.left) / scaleX,
+    top: (content.top - drawn.top) / scaleY,
+    width: content.width / scaleX,
+    height: content.height / scaleY,
   };
 }
 
@@ -166,7 +182,7 @@ export function normalizeDragRegion(
   };
 }
 
-function isBoxRegion(region: MediaRegionBox): boolean {
+export function isBoxRegion(region: MediaRegionBox): boolean {
   return region.width > 0 || region.height > 0;
 }
 
@@ -217,14 +233,10 @@ export function MediaCommentSurface({
         return;
       }
 
-      const own = surface.getBoundingClientRect();
-
-      const next: PixelRect = {
-        left: content.left - own.left,
-        top: content.top - own.top,
-        width: content.width,
-        height: content.height,
-      };
+      const next = mediaFrameInSurface(content, surface.getBoundingClientRect(), {
+        width: surface.offsetWidth,
+        height: surface.offsetHeight,
+      });
 
       setFrame((was) => (sameRect(was, next) ? was : next));
     };
@@ -238,6 +250,7 @@ export function MediaCommentSurface({
       observer.observe(media);
       media.addEventListener("load", measure);
       media.addEventListener("loadedmetadata", measure);
+      media.addEventListener("transitionend", measure);
     }
 
     window.addEventListener("resize", measure);
@@ -248,6 +261,7 @@ export function MediaCommentSurface({
       if (media !== null) {
         media.removeEventListener("load", measure);
         media.removeEventListener("loadedmetadata", measure);
+        media.removeEventListener("transitionend", measure);
       }
 
       window.removeEventListener("resize", measure);
@@ -290,36 +304,8 @@ export function MediaCommentSurface({
       {frame === undefined
         ? null
         : regions.map((item) => {
-            if (isBoxRegion(item.region)) {
-              return (
-                <div
-                  key={item.id}
-                  className="ui-media-comment-box"
-                  style={regionStyle(item.region)}
-                  data-open={item.open}
-                  data-pointed={item.pointed}
-                  data-dimmed={item.dimmed === true}
-                >
-                  <button
-                    type="button"
-                    className="absolute inset-0 cursor-press border-0 bg-transparent p-0"
-                    aria-label={item.label}
-                    aria-expanded={item.open}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onRegionPress(item.id);
-                    }}
-                    onPointerEnter={() => onRegionHover?.(item.id)}
-                    onPointerLeave={() => onRegionHover?.(undefined)}
-                  />
-                  <span className="ui-media-comment-box-pin">{item.pin}</span>
-                </div>
-              );
-            }
-
-            return (
+            const pinSlot = (
               <span
-                key={item.id}
                 className="ui-media-comment-pin-slot"
                 data-dimmed={item.dimmed === true}
                 style={{
@@ -329,6 +315,34 @@ export function MediaCommentSurface({
               >
                 {item.pin}
               </span>
+            );
+
+            return (
+              <Fragment key={item.id}>
+                {isBoxRegion(item.region) ? (
+                  <div
+                    className="ui-media-comment-box"
+                    style={regionStyle(item.region)}
+                    data-open={item.open}
+                    data-pointed={item.pointed}
+                    data-dimmed={item.dimmed === true}
+                  >
+                    <button
+                      type="button"
+                      className="absolute inset-0 cursor-press border-0 bg-transparent p-0"
+                      aria-label={item.label}
+                      aria-expanded={item.open}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRegionPress(item.id);
+                      }}
+                      onPointerEnter={() => onRegionHover?.(item.id)}
+                      onPointerLeave={() => onRegionHover?.(undefined)}
+                    />
+                  </div>
+                ) : null}
+                {pinSlot}
+              </Fragment>
             );
           })}
       {frame === undefined || pending === undefined ? null : isBoxRegion(pending) ? (
