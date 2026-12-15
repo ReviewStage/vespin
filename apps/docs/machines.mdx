@@ -68,6 +68,10 @@ A machine that can't run VMs runs its agents in folders instead. That includes a
 
 Agents still follow their [permission mode](/permissions) either way. If a machine goes offline, its agents can't take messages until it's back, and any unpushed changes stay on it.
 
+## Workspace machines
+
+**Settings › Workspace machines** lists the machines of everyone in the workspace, yours first. Each card shows whether the machine is online, its platform, and the agents working on it right now. An online machine also shows its **CPU** and **Memory** use, and a meter changes color at 90%. The list holds only agents you can open, up to 25 a machine. Click one to open it. The page refreshes every 30 seconds.
+
 ## Terminal commands
 
 Agents in the cloud or on another machine can run shell commands on your Mac with the `run_on_mac` tool. Commands run in your login shell, from your home folder. **Terminal commands** sets whether Vespin asks first:
