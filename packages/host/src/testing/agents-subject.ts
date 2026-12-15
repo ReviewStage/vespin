@@ -1085,6 +1085,7 @@ function fakeService() {
     removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     putComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     removeComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    readComposerDraftFile: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),

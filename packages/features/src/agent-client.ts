@@ -186,6 +186,8 @@ import {
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
 import type {
+  ComposerDraftFileParams,
+  ComposerDraftFileView,
   ComposerDraftPutParams,
   ComposerDraftRemovedView,
   ComposerDraftRemoveParams,
@@ -685,6 +687,18 @@ export class HostedAgentClient {
     key?: string,
   ): Effect.Effect<ComposerDraftWrittenView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.composerDrafts.put, params, keyed(key));
+  }
+
+  readComposerDraftFile({
+    workspaceId,
+    fileId,
+  }: ComposerDraftFileParams): Effect.Effect<ComposerDraftFileView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.composerDrafts.file, {
+      query: {
+        [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
+        [COMPOSER_DRAFT_QUERY.FILE_ID]: fileId,
+      },
+    });
   }
 
   removeComposerDraft(

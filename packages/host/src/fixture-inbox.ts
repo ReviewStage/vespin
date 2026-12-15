@@ -37,6 +37,7 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentAttachment,
   type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
@@ -62,7 +63,7 @@ import {
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
-import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { COMPOSER_DRAFT_PLACE, isKeptDraftFile } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -4542,6 +4543,14 @@ export function inboxAppState(
     : laid;
 }
 
+const FIXTURE_DRAFT_FILE_ID = "draft-file-phone";
+
+const FIXTURE_DRAFT_FILE_SUMMARY = {
+  name: "Picture 1",
+  mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+  byteCount: Math.floor((FIXTURE_PICTURE_PNG.length * 3) / 4),
+};
+
 const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
   {
     id: `agent:${AGENT.DOCS_MANAGER}`,
@@ -4552,12 +4561,13 @@ const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
       taskId: null,
       agentId: AGENT.DOCS_MANAGER,
     },
-    text: "Update the onboarding guide with the new workspace invite flow before Friday.",
+    text: "Update the onboarding guide with the new workspace invite flow before Friday. [Picture 1]",
     choices: null,
     values: null,
     steps: null,
     press: null,
     revision: null,
+    files: [{ id: FIXTURE_DRAFT_FILE_ID, ...FIXTURE_DRAFT_FILE_SUMMARY }],
     updatedAt: LANDED - 5 * MINUTE,
   },
   {
@@ -4580,6 +4590,42 @@ const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
 ];
 
 let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;
+
+const composerDraftFiles = new Map<
+  string,
+  {
+    readonly summary: {
+      readonly name: string;
+      readonly mediaType: string;
+      readonly byteCount: number;
+    };
+    readonly file: AgentAttachment;
+  }
+>([
+  [
+    FIXTURE_DRAFT_FILE_ID,
+    {
+      summary: FIXTURE_DRAFT_FILE_SUMMARY,
+      file: {
+        name: FIXTURE_DRAFT_FILE_SUMMARY.name,
+        mediaType: FIXTURE_DRAFT_FILE_SUMMARY.mediaType,
+        data: FIXTURE_PICTURE_PNG,
+      },
+    },
+  ],
+]);
+
+let composerDraftFilesMade = 0;
+
+function dropUnlistedDraftFiles(): void {
+  const listed = new Set(
+    composerDraftRows.flatMap((row) => (row.files ?? []).map((file) => file.id)),
+  );
+
+  for (const id of [...composerDraftFiles.keys()]) {
+    if (!listed.has(id)) composerDraftFiles.delete(id);
+  }
+}
 
 const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
   {
@@ -5972,8 +6018,43 @@ const ANSWERS: StagedAnswers = {
     steps,
     press,
     revision,
+    files,
     updatedAt,
   }) => {
+    const standing = composerDraftRows.find(
+      (each) => each.workspaceId === workspaceId && each.placeKey === placeKey,
+    );
+
+    const standingIds = new Set((standing?.files ?? []).map((file) => file.id));
+
+    if (files?.some((file) => isKeptDraftFile(file) && !standingIds.has(file.id))) {
+      return { failure: AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT };
+    }
+
+    const kept =
+      files === undefined
+        ? (standing?.files ?? null)
+        : files.flatMap((file) => {
+            if (isKeptDraftFile(file)) {
+              const known = composerDraftFiles.get(file.id);
+
+              return known === undefined ? [] : [{ id: file.id, ...known.summary }];
+            }
+
+            composerDraftFilesMade += 1;
+            const id = `draft-file-${composerDraftFilesMade}`;
+
+            const summary = {
+              name: file.name,
+              mediaType: file.mediaType,
+              byteCount: Math.floor((file.data.length * 3) / 4),
+            };
+
+            composerDraftFiles.set(id, { summary, file });
+
+            return [{ id, ...summary }];
+          });
+
     const draft: ComposerDraftLiveRow = {
       id: placeKey,
       workspaceId,
@@ -5985,6 +6066,7 @@ const ANSWERS: StagedAnswers = {
       steps: steps ?? null,
       press: press ?? null,
       revision: revision ?? null,
+      ...(kept === null || kept.length === 0 ? undefined : { files: kept }),
       updatedAt,
     };
 
@@ -5994,13 +6076,27 @@ const ANSWERS: StagedAnswers = {
       ),
       draft,
     ];
+    dropUnlistedDraftFiles();
 
     return { draft };
+  },
+  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ workspaceId, fileId }) => {
+    const listed = composerDraftRows.some(
+      (each) =>
+        each.workspaceId === workspaceId && (each.files ?? []).some((file) => file.id === fileId),
+    );
+
+    return (
+      (listed ? composerDraftFiles.get(fileId)?.file : undefined) ?? {
+        failure: AGENT_CALL_FAILURE.NOT_FOUND,
+      }
+    );
   },
   [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
     composerDraftRows = composerDraftRows.filter(
       (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
     );
+    dropUnlistedDraftFiles();
 
     return { workspaceId, placeKey };
   },

@@ -27,3 +27,14 @@ export type ComposerDraftWrittenView = typeof composerDraftWrittenViewSchema.Typ
 export const composerDraftRemovedViewSchema = answerView(composerDraftsContract.remove);
 
 export type ComposerDraftRemovedView = typeof composerDraftRemovedViewSchema.Type;
+
+export const composerDraftFileParamsSchema = EffectSchema.Struct({
+  workspaceId: workspaceIdSchema,
+  fileId: EffectSchema.NonEmptyString,
+});
+
+export type ComposerDraftFileParams = typeof composerDraftFileParamsSchema.Type;
+
+export const composerDraftFileViewSchema = answerView(composerDraftsContract.file);
+
+export type ComposerDraftFileView = typeof composerDraftFileViewSchema.Type;
