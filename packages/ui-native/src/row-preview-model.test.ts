@@ -1,18 +1,33 @@
-import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_STATUS, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MANAGER_CARD_WORDS } from "@repo/features/manager-overview-model";
 import { LINK_CHIP, linkChipOf, mentionWrittenTitle } from "@repo/features/mention-link";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { mentionPill } from "@repo/features/pill-words";
+import { TASK_STATUS } from "@repo/features/task-wire";
+import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { GLYPH } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
 import { nativePillLook } from "./pill-look.js";
-import { type PreviewLook, pullRequestChipPreview, suggestionMark } from "./row-preview-model.js";
+import {
+  agentPreview,
+  managerPreview,
+  type PreviewLook,
+  type PreviewNode,
+  previewTree,
+  pullRequestChipPreview,
+  suggestionMark,
+  taskPreview,
+  threadPreview,
+} from "./row-preview-model.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
+import { RADIUS } from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 
 const PAGE = "https://github.com/ada/relay/pull/131";
@@ -225,5 +240,179 @@ describe("suggestionMark and nativePillLook", () => {
       glyph: GLYPH.STATUS_IN_PROGRESS,
       tint: toneOf(STATUS_TONE.WORKING),
     });
+  });
+});
+
+function wordsOf(node: PreviewNode): readonly string[] {
+  if (node.kind === "text") {
+    if (Predicate.isString(node.words)) return [node.words];
+
+    const joined = node.words.flatMap((piece) => ("words" in piece ? [piece.words] : [])).join("");
+
+    return joined === "" ? [] : [joined];
+  }
+
+  if (node.kind === "column" || node.kind === "row" || node.kind === "wrap" || node.kind === "pill")
+    return node.nodes.flatMap(wordsOf);
+
+  return [];
+}
+
+function pillsIn(node: PreviewNode): readonly Extract<PreviewNode, { readonly kind: "pill" }>[] {
+  if (node.kind === "pill") return [node];
+
+  if (node.kind === "column" || node.kind === "row" || node.kind === "wrap")
+    return node.nodes.flatMap(pillsIn);
+
+  return [];
+}
+
+function hasSpacer(node: PreviewNode): boolean {
+  if (node.kind === "spacer") return true;
+
+  if (node.kind === "column" || node.kind === "row" || node.kind === "wrap" || node.kind === "pill")
+    return node.nodes.some(hasSpacer);
+
+  return false;
+}
+
+describe("previewTree hover card layout", () => {
+  it("matches desktop hover cards across task, agent, manager, thread, and pull request previews", () => {
+    const task = previewTree(
+      taskPreview({
+        name: "Teammate invitations",
+        status: TASK_STATUS.IN_PROGRESS,
+        taskKey: "STAG-42",
+        repository: "vespin",
+        needsYou: 2,
+        agents: [
+          {
+            id: "a-1",
+            name: "Build invites",
+            harness: MODEL_PROVIDER.ANTHROPIC,
+            status: AGENT_STATUS.RUNNING,
+          },
+        ],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(pillsIn(task.root)).toEqual([]);
+    expect(hasSpacer(task.root)).toBe(true);
+    expect(wordsOf(task.root)).toEqual([
+      "Teammate invitations",
+      "In progress · STAG-42 · vespin",
+      "2 need you",
+      "Build invites",
+    ]);
+
+    const agent = previewTree(
+      agentPreview({
+        name: "Build invites",
+        harness: MODEL_PROVIDER.ANTHROPIC,
+        status: AGENT_STATUS.RUNNING,
+        task: { name: "Teammate invitations", status: TASK_STATUS.IN_PROGRESS },
+        model: "Claude Opus",
+        runsOn: "Cloud",
+        runsOnGlyph: GLYPH.CLOUD,
+        waiting: 1,
+        step: "Running unit tests",
+        pullRequest: {
+          number: 131,
+          state: PULL_REQUEST_STATE.OPEN,
+          checks: CHECK_SUMMARY.FAILING,
+        },
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(pillsIn(agent.root)).toEqual([]);
+    expect(hasSpacer(agent.root)).toBe(true);
+    expect(wordsOf(agent.root)).toEqual([
+      "Build invites",
+      "Claude Opus",
+      "Working",
+      "Cloud",
+      "#131",
+      "Teammate invitations",
+      "1 needs you",
+      "Running unit tests",
+    ]);
+
+    const manager = previewTree(
+      managerPreview({
+        name: "iOS engineer",
+        face: {
+          character: MANAGER_FACE_CHARACTER.CAT,
+          color: MANAGER_FACE_COLOR.BLUE,
+          emoji: "📱",
+        },
+        status: AGENT_STATUS.COMPLETED,
+        archived: false,
+        movedAt: 1_000,
+        model: "Gemini 4",
+        counts: [
+          { count: 2, label: MANAGER_CARD_WORDS.WAITING },
+          { count: 3, label: MANAGER_CARD_WORDS.AT_WORK },
+        ],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(pillsIn(manager.root)).toEqual([]);
+    expect(hasSpacer(manager.root)).toBe(true);
+    expect(wordsOf(manager.root)).toEqual([
+      "iOS engineer",
+      "Gemini 4",
+      "Idle · ",
+      "Waiting on you",
+      "2",
+      "Agents at work",
+      "3",
+    ]);
+
+    const thread = previewTree(
+      threadPreview({
+        title: "Need sign-off on preview cards",
+        task: { name: "Teammate invitations", status: TASK_STATUS.IN_PROGRESS },
+        messages: [],
+      }),
+      PREVIEW_LOOK,
+    );
+
+    expect(pillsIn(thread.root)).toEqual([]);
+    expect(wordsOf(thread.root)).toEqual([
+      "Need sign-off on preview cards",
+      "Teammate invitations",
+    ]);
+
+    const pr = pullRequestChipPreview({ page: PAGE, standing: STANDING, synced: SYNCED });
+
+    expect(pr).toBeDefined();
+
+    if (pr !== undefined) {
+      const prTree = previewTree(pr, PREVIEW_LOOK);
+      const branchPills = pillsIn(prTree.root);
+
+      expect(branchPills.map((pill) => wordsOf(pill).join(" "))).toEqual(["main", "agent/resend"]);
+      expect(branchPills[0]).toMatchObject({
+        corner: RADIUS.S,
+        fill: LIGHT_COLORS.FILL_STRONG,
+      });
+      expect(hasSpacer(prTree.root)).toBe(true);
+      expect(wordsOf(prTree.root)).toEqual([
+        "Let an owner resend an expired invite",
+        "relay#131 · ",
+        "Open",
+        "Checks failing",
+        "main",
+        "←",
+        "agent/resend",
+        "+21",
+        "−4",
+        "across 3 files",
+        "Opened by octo-dev",
+      ]);
+    }
   });
 });
