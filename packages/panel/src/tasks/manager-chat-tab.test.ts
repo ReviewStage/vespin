@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentInboxMessageParams } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
   AGENT_FAILURE,
@@ -39,6 +39,7 @@ import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
+import { installEditorLayout, pressInComposer, typeInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
@@ -845,8 +846,9 @@ test("a connection's call a member answered stands while its turn works, a follo
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 });
 
-test("a thread's box stays the plain reply box, keeping the reader's focus, as an ask arrives and settles", async () => {
+test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask", async () => {
   installScrollIntoView();
+  installEditorLayout();
 
   const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
 
@@ -897,7 +899,17 @@ test("a thread's box stays the plain reply box, keeping the reader's focus, as a
   const container = document.body.appendChild(document.createElement("div"));
   const rendered = createRoot(container);
   roots.push(rendered);
-  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const sent: AgentInboxMessageParams[] = [];
+
+  const control = agentsControl({
+    agents: [manager],
+    me: "user-dana",
+    messageInbox: (params) => {
+      sent.push(params);
+
+      return new Promise(() => undefined);
+    },
+  });
 
   function WithAsks({
     byMessage,
@@ -970,6 +982,28 @@ test("a thread's box stays the plain reply box, keeping the reader's focus, as a
   await draw(new Map());
   assert.ok(field() === typing, container.innerHTML);
   assert.ok(document.activeElement === typing, String(document.activeElement?.outerHTML));
+
+  const answering: InboxItem = {
+    ...asked,
+    thread: [
+      {
+        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "When should the release go out?",
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+        createdAt: 2_000,
+      },
+    ],
+  };
+
+  await draw(new Map([[root.id, answering]]));
+  typeInComposer(container, "Hold it until Friday");
+  pressInComposer(container, "Enter");
+  await settleWindow();
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "Hold it until Friday" });
+  expect(sent[0]?.answers).toBeDefined();
 });
 
 test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {

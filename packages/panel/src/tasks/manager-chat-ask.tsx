@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@repo/features/agent-wire";
+import { type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
 import { INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
@@ -51,6 +51,7 @@ import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
+import type { AgentComposerControl } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKeptThread } from "./use-inbox-items.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -125,6 +126,61 @@ export function useThreadReplies(
   );
 
   return chatRowThreadReplies(messages, threadAsks, summary, sending);
+}
+
+function readerAskOf(
+  asks: ManagerAsks,
+  messages: readonly string[],
+): Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }> | undefined {
+  for (const id of messages.toReversed()) {
+    const item = asks.byMessage.get(id);
+    const ask = item === undefined ? undefined : chatAskOf(item, asks.readerId);
+
+    if (ask?.kind === CHAT_ASK.READER && ask.ask.type !== INBOX_ASK.SETUP) return ask;
+  }
+
+  return undefined;
+}
+
+export function answeringComposer<Composer extends AgentComposerControl>(
+  composer: Composer,
+  asks: ManagerAsks | undefined,
+  messages: readonly string[],
+): Composer {
+  const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
+
+  if (asks === undefined || asking === undefined) return composer;
+  const { item } = asking;
+
+  return {
+    ...composer,
+    send: () => {
+      const files = composer.held.attachments;
+      const attachments = files.flatMap((file) => (isUploadedAttachment(file) ? [] : [file]));
+
+      const draft: InboxDraft = {
+        ...asks.inbox.draftOf(item),
+        note: composer.held.words.get().trim(),
+        attachments,
+      };
+
+      const answers = inboxThreadSend(
+        inboxAskingThread(item),
+        draft,
+        readersItem(item, asks.readerId),
+        true,
+      )?.answers;
+
+      if (answers === undefined || attachments.length < files.length) {
+        composer.send();
+
+        return;
+      }
+
+      composer.updateHeld(() => ({ text: "", attachments: [] }));
+      asks.inbox.onMessage(item, draft);
+    },
+  };
 }
 
 function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem | undefined {

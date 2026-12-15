@@ -181,6 +181,7 @@ import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
+  answeringComposer,
   ChatMessageAsk,
   ChatThreadBox,
   type ManagerAsks,
@@ -232,6 +233,7 @@ import {
 } from "./undelivered-mark.js";
 import {
   fileUrl,
+  type HeldComposer,
   type MessageSender,
   type MessageUnsender,
   useAgentComposer,
@@ -1350,12 +1352,13 @@ function useManagerChatBox({
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
+    readonly composer?: HeldComposer | undefined;
   }) => (
     <>
       <AgentComposerDock
         agent={agent}
         box={wiring.box}
-        composer={composer}
+        composer={wiring.composer ?? composer}
         transcript={wiring.transcript}
         approvalsWaiting={wiring.approvalsWaiting}
         onStop={() => control.onStop(agent.id)}
@@ -2258,6 +2261,7 @@ function ManagerThreadTabBody({
                 shown={shown}
                 chatBox={chatBox.dock({
                   box: threadReplyBox(box),
+                  composer: answeringComposer(composer, asks, threadIds),
                   approvalsWaiting: chatBox.approvals.waiting,
                   transcript: THREAD_USAGE,
                   queue: undefined,
@@ -2303,6 +2307,8 @@ export function ManagerThreadBox({
     cards: undefined,
   });
 
+  const chatAsks = useChatAsks();
+
   const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
   const goingKeys = new Set(going.map((line) => line.clientKey));
 
@@ -2328,6 +2334,7 @@ export function ManagerThreadBox({
             shown={false}
             chatBox={chatBox.dock({
               box: threadReplyBox(chatBox.box),
+              composer: answeringComposer(chatBox.composer, chatAsks, messages),
               approvalsWaiting: chatBox.approvals.waiting,
               transcript: THREAD_USAGE,
               queue: undefined,
