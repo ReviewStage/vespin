@@ -169,7 +169,7 @@ const SUGGESTIONS_SHOWN = 4;
 
 const SUGGESTION_HEIGHT = LAYOUT_SIZE.SUGGESTION_ROW;
 
-function SuggestionMark({
+export function SuggestionMark({
   glyph,
   mark,
 }: {

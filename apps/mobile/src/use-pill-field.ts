@@ -11,6 +11,7 @@ import { filePill } from "@repo/features/pill-words";
 import {
   type AttachedPicture,
   type CaretAtWord,
+  type CaretBareContext,
   type ComposerPills,
   type PillFieldHandle,
   usePicturesView,
@@ -101,6 +102,7 @@ export function usePillField(
 ): PillFieldHeld {
   const field = useRef<PillFieldHandle>(null);
   const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
+  const [bareWord, setBareWord] = useState<CaretBareContext | undefined>(undefined);
   const [focused, setFocused] = useState(false);
   const { attached, pending, detach } = pictures;
 
@@ -137,6 +139,7 @@ export function usePillField(
     pills: {
       field,
       onAtWord: setAtWord,
+      onBareWord: setBareWord,
       files: held,
       onFocusChange: (next) => {
         setFocused(next);
@@ -153,8 +156,9 @@ export function usePillField(
     },
     mentions: {
       word: atWord,
+      bareWord,
       focused,
-      pick: (pill) => field.current?.pick(pill),
+      pick: (pill, word) => field.current?.pick(pill, word),
       rewrite: (words) => field.current?.rewrite(words),
     },
   };

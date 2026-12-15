@@ -58,7 +58,12 @@ function useOfferPills(
     });
   };
 
-  return { ...pills, offer: { trees, onPress } };
+  return {
+    ...pills,
+    bareOffer: mentions.bareSuggestion,
+    bareHighlight: mentions.bareHighlight,
+    offer: { trees, onPress },
+  };
 }
 
 export function useComposerPills(

@@ -20,18 +20,29 @@ import {
   useState,
 } from "react";
 import { type NativeSyntheticEvent, useColorScheme } from "react-native";
-import { type CaretAtWord, caretAtWord, drawnPill, sameAtWord, toldWord } from "./caret-at-word.js";
+import {
+  type CaretAtWord,
+  type CaretBareContext,
+  caretAtWord,
+  caretBareContext,
+  drawnPill,
+  sameAtWord,
+  sameBareContext,
+  toldWord,
+} from "./caret-at-word.js";
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
 import { FieldRowContext } from "./field-row.js";
 import { type KeyField, KeyHeardContext } from "./key-heard.js";
 import { type FieldOffer, offerPressOf } from "./offer-tree.js";
 import {
+  type NativeBareHighlight,
   NativePillField,
   type NativePillFieldDoors,
   type NativeRun,
   type NativeToldRun,
   type NativeValue,
+  type NativeWord,
   type NativeWords,
 } from "./pill-field-native.js";
 import { nativePillLook } from "./pill-look.js";
@@ -65,14 +76,22 @@ function mayHoldUnparsedPill(runs: readonly NativeToldRun[], hasFiles: boolean):
   return false;
 }
 
-const EMPTIED = { runs: [], before: "", after: "", caret: 0, selected: false } as const;
+const EMPTIED = {
+  runs: [],
+  before: "",
+  after: "",
+  bareBefore: "",
+  bareAfter: "",
+  caret: 0,
+  selected: false,
+} as const;
 
 function thumbnailOf(pill: Pill, thumbnails: ReadonlyMap<string, string>): string | undefined {
   return pill.kind === PILL_KIND.FILE ? thumbnails.get(pill.name) : undefined;
 }
 
 export interface PillFieldHandle {
-  readonly pick: (pill: Pill) => void;
+  readonly pick: (pill: Pill, word?: NativeWord | undefined) => void;
   readonly rewrite: (words: string) => void;
   readonly place: (pills: readonly Pill[]) => void;
   readonly take: () => Promise<TakenWords>;
@@ -94,6 +113,8 @@ interface PillFieldProps {
   readonly editable?: boolean | undefined;
   readonly autoFocus?: boolean | undefined;
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
+  readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
+  readonly bareHighlight?: NativeBareHighlight | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onHeight?: ((height: number) => void) | undefined;
   readonly offer?: FieldOffer | undefined;
@@ -115,6 +136,8 @@ export function PillField({
   editable,
   autoFocus,
   onAtWord,
+  onBareWord,
+  bareHighlight,
   onFocusChange,
   onHeight,
   offer,
@@ -128,6 +151,7 @@ export function PillField({
   const newest = useRef(0);
   const told = useRef<{ markdown: string | undefined }>({ markdown: value });
   const atWord = useRef<CaretAtWord | undefined>(undefined);
+  const bareWord = useRef<CaretBareContext | undefined>(undefined);
 
   const markOf = useChipMarkOf();
   const keyHeard = useContext(KeyHeardContext);
@@ -214,18 +238,26 @@ export function PillField({
 
     const word = caretAtWord(words);
 
-    if (sameAtWord(word, atWord.current)) return;
-    atWord.current = word;
-    onAtWord?.(word);
+    if (!sameAtWord(word, atWord.current)) {
+      atWord.current = word;
+      onAtWord?.(word);
+    }
+
+    const bare = word === undefined ? caretBareContext(words) : undefined;
+
+    if (!sameBareContext(bare, bareWord.current)) {
+      bareWord.current = bare;
+      onBareWord?.(bare);
+    }
   };
 
   useImperativeHandle(
     ref,
     () => ({
-      pick: (pill) => {
+      pick: (pill, word) => {
         void native.current?.insertPills(
           [drawnPill(pill, repository, (tone) => toneColor(colors, tone), dark, markOf)],
-          toldWord(atWord.current),
+          word ?? toldWord(atWord.current),
         );
       },
       rewrite: (words) => void native.current?.rewriteWord(words, toldWord(atWord.current)),
@@ -309,6 +341,7 @@ export function PillField({
       onPillPress={onPillPress}
       offer={offer?.trees.offer}
       offerBare={offer?.trees.bare}
+      bareHighlight={bareHighlight}
       onOffer={({ nativeEvent }) => {
         const press = offerPressOf(nativeEvent);
 
