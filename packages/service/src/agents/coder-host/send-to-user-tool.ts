@@ -474,7 +474,9 @@ function slackPicturesOf(
     const paired = new Set(drawn.flatMap(({ slack }) => slack?.before ?? []));
 
     return drawn
-      .flatMap(({ path, slack }) => (slack === undefined || paired.has(path) ? [] : [slack]))
+      .flatMap(({ path, slack }) =>
+        slack === undefined || (slack.before === undefined && paired.has(path)) ? [] : [slack],
+      )
       .map(
         ({ extension, title, body }, index): SlackUpload => ({
           name: `${SLACK_PICTURE_NAME}-${index + 1}.${extension}`,

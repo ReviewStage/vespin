@@ -42,7 +42,7 @@ import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wir
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
-import { sha256Hex, type WireBoundaryInput } from "@repo/wire";
+import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -314,7 +314,7 @@ const keptRecording = (worker: Agent, bytes: Uint8Array, marks: readonly Recordi
     return Option.getOrThrow(kept)[0]?.id ?? "";
   });
 
-const shownBy = (worker: Agent, id: string) =>
+const shownBy = (worker: Agent, pictures: readonly WireRecord[]) =>
   Effect.gen(function* () {
     const db = yield* Database;
     yield* db.insert(messages).values({
@@ -331,7 +331,7 @@ const shownBy = (worker: Agent, id: string) =>
           toolCallId: `call-${randomUUID()}`,
           state: "output-available",
           input: { images: [] },
-          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures: [{ id }] },
+          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures },
         },
       ],
     });
@@ -387,7 +387,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         const manager = yield* openManager;
         const worker = yield* workerOf(manager);
         const id = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
-        yield* shownBy(worker, id);
+        yield* shownBy(worker, [{ id }]);
         const slack = yield* mirroredSlackThread(manager);
         const burns: (readonly RecordingMark[])[] = [];
 
@@ -416,6 +416,43 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
         expect(burns).toEqual([KEPT_MARKS]);
         expect(slack.names).toEqual(["picture-1.mp4"]);
         expect(slack.sent).toEqual([BURNED]);
+      }),
+  );
+
+  it.effect(
+    "two kept recordings each shown as the other's comparison are both shared side by side",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const worker = yield* workerOf(manager);
+        const one = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        const other = yield* keptRecording(worker, webmBytes(24, 12), KEPT_MARKS);
+        yield* shownBy(worker, [
+          { id: one, comparison: { beforeId: other } },
+          { id: other, comparison: { beforeId: one } },
+        ]);
+        const slack = yield* mirroredSlackThread(manager);
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.resolve(null),
+            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+            burnedComparisonVideo: () => Promise.resolve(BURNED),
+          });
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: `Both flows.\n\n![One](${one})\n\n![Other](${other})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandbox,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+        expect(posted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(slack.names).toEqual(["picture-1.mp4", "picture-2.mp4"]);
+        expect(slack.sent).toEqual([BURNED, BURNED]);
       }),
   );
 
