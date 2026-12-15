@@ -1665,7 +1665,7 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly title?: string | undefined;
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly messages: readonly ThreadMessage[];
-  readonly replies?: ThreadReplies | undefined;
+  readonly replies?: Pick<ThreadReplies, "root"> | undefined;
   readonly earlier?: FeedCardEarlier | undefined;
   readonly newFrom?: string | undefined;
   readonly older?: ThreadOlderLine | undefined;
@@ -1878,7 +1878,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
               runs={shown}
               drawing={drawing}
               asking={undefined}
-              replies={replies}
+              replies={undefined}
               earlier={earlier}
               older={older}
               root={root}
