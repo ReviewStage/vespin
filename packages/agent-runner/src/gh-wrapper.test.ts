@@ -219,8 +219,10 @@ describe("lazy gh wrapper", () => {
       join(harness.fakeBin, "gh"),
       [
         "#!/usr/bin/env bash",
+        'if [ "$1 $2" = "auth git-credential" ]; then printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"; exit 0; fi',
         'printf "GH_TOKEN=%s\\n" "${GH_TOKEN:-}"',
         'printf "REMOTE=%s\\n" "$(git remote get-url origin)"',
+        'printf "GIT_%s\\n" "$(printf "protocol=https\\nhost=github.com\\n\\n" | GIT_TERMINAL_PROMPT=0 git credential fill | grep ^password=)"',
         'printf "HEADER=%s\\n" "$(git config --get http.https://app.test/api/sandbox/git-proxy/.extraHeader)"',
         "",
       ].join("\n"),
@@ -256,6 +258,7 @@ describe("lazy gh wrapper", () => {
       [
         `GH_TOKEN=${MINTED_GH_TOKEN}`,
         "REMOTE=https://github.com/Acme/Relay.git",
+        `GIT_password=${MINTED_GH_TOKEN}`,
         "HEADER=Authorization: Bearer proxy",
         "",
       ].join("\n"),
