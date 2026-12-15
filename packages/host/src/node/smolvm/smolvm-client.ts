@@ -437,6 +437,12 @@ export const smolvmMachineNames = (
 ): Effect.Effect<readonly string[], SmolvmFailure> =>
   Effect.map(machinesListed(socket), (machines) => machines.map((machine) => machine.name));
 
+export type SmolvmListed = (typeof SmolvmMachinesSchema.Type.machines)[number];
+
+export const smolvmMachinesListed = (
+  socket: string,
+): Effect.Effect<readonly SmolvmListed[], SmolvmFailure> => machinesListed(socket);
+
 export const smolvmAnyRunning = (socket: string): Effect.Effect<boolean, SmolvmFailure> =>
   Effect.map(machinesListed(socket), (machines) =>
     machines.some((machine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING),

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER, SANDBOX_RECORD_KIND } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { AGENT_SANDBOX_STATE } from "../../schemas/agent-sandbox.js";
 import { device } from "../../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox.js";
@@ -110,6 +111,53 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
       assert.equal(read.includes(releasingOnRemoved), false);
       assert.equal(read.includes(onStanding), true);
     }),
+  );
+
+  it.effect(
+    "reads an agent's host VM its Mac missed the archive-time delete of, once the Mac is back",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const host = yield* openHost(owner);
+        const agentId = yield* openAgentOnOwnTask(owner, host.organizationId);
+        const row = hostSandboxOn(host, { agentId });
+        const archivedAt = new Date("2026-12-08T18:30:00Z");
+        const bounds = { usedBy: new Date("2026-12-01T00:00:00Z"), archivedBy: DUE_AT };
+        const seenSince = new Date("2026-12-08T18:55:00Z");
+        yield* recordHostSandbox(row);
+        yield* recordAgentSandboxOpen(agentId, {
+          sandboxName: row.name,
+          at: USED,
+          writtenBefore: USED,
+        });
+
+        const seenAt = (at: Date) =>
+          Database.use((db) =>
+            db.update(device).set({ lastSeenAt: at }).where(eq(device.id, host.deviceId)),
+          );
+
+        const archived = (at: Date) =>
+          Database.use((db) =>
+            db.update(agentTable).set({ archivedAt: at }).where(eq(agentTable.id, agentId)),
+          );
+
+        const read = (within: typeof bounds) =>
+          Effect.map(releasableAgentSandboxes(PRODUCTION_SCOPE, within, LIMIT, seenSince), (rows) =>
+            rows.map((released) => released.sandboxName),
+          );
+
+        yield* archived(archivedAt);
+        yield* seenAt(new Date("2026-12-08T18:00:00Z"));
+
+        expect(yield* read(bounds)).not.toContain(row.name);
+
+        yield* seenAt(new Date("2026-12-08T19:00:00Z"));
+
+        expect(
+          yield* read({ ...bounds, archivedBy: new Date("2026-12-08T18:29:00Z") }),
+        ).not.toContain(row.name);
+        expect(yield* read(bounds)).toContain(row.name);
+      }),
   );
 
   it.effect("settles a host VM wanted deleted as released without asking its Mac", () =>

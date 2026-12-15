@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { Schema } from "effect";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import {
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
   SANDBOX_VM_WANTED,
+  SANDBOX_VM_WANTED_UNKNOWN,
   sandboxOutcomeSchema,
+  sandboxReportAnswerSchema,
   sandboxRequestSchema,
 } from "./sandbox-request-wire.js";
 
@@ -109,4 +111,22 @@ test("a stdin write over smolvm's 512 KiB frame is refused, and one at it is tak
 test("a file path with a lone surrogate, which no URL can carry, is refused", () => {
   assert.equal(decodeRequest(writeFiles([fileAt("/opt/\uD800.txt", 1)]))._tag, "Failure");
   assert.equal(decodeRequest(writeFiles([fileAt("/opt/😀.txt", 1)]))._tag, "Success");
+});
+
+test("a report's answer reads a wanted state a later service adds as unknown", () => {
+  const decodeReport = Schema.decodeUnknownSync(sandboxReportAnswerSchema);
+
+  expect(
+    decodeReport({
+      wanted: [
+        { name: "agent-1", state: SANDBOX_VM_WANTED.DELETED },
+        { name: "agent-2", state: "hibernating" },
+      ],
+    }),
+  ).toEqual({
+    wanted: [
+      { name: "agent-1", state: SANDBOX_VM_WANTED.DELETED },
+      { name: "agent-2", state: SANDBOX_VM_WANTED_UNKNOWN },
+    ],
+  });
 });

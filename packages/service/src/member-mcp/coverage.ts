@@ -405,6 +405,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     sandboxRequests: INTERNAL,
     claimSandboxRequest: INTERNAL,
     answerSandboxRequest: INTERNAL,
+    reportSandboxes: INTERNAL,
   },
   liveActivities: { startToken: INTERNAL, activityToken: INTERNAL, ended: INTERNAL },
   machineCommands: {

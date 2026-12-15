@@ -117,6 +117,7 @@ export const HOSTED_SERVICE_PATH = {
   DEVICE_AGENT_REQUEST_CLAIM: "/api/device-agents/requests/claim",
   DEVICE_AGENT_SANDBOX_REQUESTS: "/api/device-agents/sandbox-requests",
   DEVICE_AGENT_SANDBOX_REQUEST_CLAIM: "/api/device-agents/sandbox-requests/claim",
+  DEVICE_AGENT_SANDBOX_REPORT: "/api/device-agents/sandbox-report",
   DEVICE_AGENT_ENROLL_OWN: "/api/device-agents/devices/enroll",
   DEVICE_AGENT_LEAVE: "/api/device-agents/devices/leave",
   HOST_PAIRING_START: "/api/device-agents/pairing",
