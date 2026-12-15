@@ -1050,10 +1050,15 @@ const starterTakes = (wake: AgentWake, { agent }: OwnedAgent) =>
       !githubWakesOffFrom(row?.preferences.githubWakesOff).includes(PREFERENCE_OF_WAKE[wake.kind]),
   );
 
-function checksCompletedKey(wake: AgentWake, checks: HeadChecks): string {
+function checksCompletedKey(
+  wake: AgentWake,
+  checks: HeadChecks,
+  unresolvedThreads: number,
+): string {
   const outcomes = createHash("sha256").update(JSON.stringify(checks.outcomes)).digest("hex");
+  const key = [AGENT_WAKE.CHECKS_COMPLETED, wake.repository, wake.sha, outcomes];
 
-  return JSON.stringify([AGENT_WAKE.CHECKS_COMPLETED, wake.repository, wake.sha, outcomes]);
+  return JSON.stringify(unresolvedThreads === 0 ? key : [...key, unresolvedThreads]);
 }
 
 interface BotReviewWakeState {
@@ -1596,7 +1601,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
     const clientKey =
       checksCompleted && Option.isSome(checks)
-        ? checksCompletedKey(wake, checks.value)
+        ? checksCompletedKey(wake, checks.value, hold.unresolvedThreads)
         : deliveryId;
 
     return yield* Effect.forEach(toWake, ({ userId, agent, on }) =>

@@ -696,7 +696,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           state: "open",
           merged: false,
           conclusion: "success",
-          autoMerge: true,
+          autoMerge: false,
           unresolvedThreads: 2,
         };
 
@@ -725,15 +725,19 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
 
         if (wake === undefined) throw new Error("expected checks-completed wake");
 
-        expect(
-          yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+        const woken = () =>
+          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
             Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
-          ),
-        ).toBe(1);
+          );
 
-        const [told] = (yield* agentQueueNow(agent.id)).messages;
-        expect(told?.text).toContain("None failed, but 2 review threads are still open");
-        expect(told?.text).toContain("resolveReviewThread");
+        expect(yield* woken()).toBe(1);
+        pull.autoMerge = true;
+        expect(yield* woken()).toBe(1);
+
+        const [unarmed, held] = (yield* agentQueueNow(agent.id)).messages;
+        expect(unarmed?.text).not.toContain("review threads");
+        expect(held?.text).toContain("None failed, but 2 review threads are still open");
+        expect(held?.text).toContain("resolveReviewThread");
       }),
   );
   it.effect(
