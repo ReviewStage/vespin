@@ -198,7 +198,6 @@ function HeroPreview({ face }: { readonly face: ManagerFace }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const heroSide = useScaledSize(MARK_SIZE.FACE_HERO);
-  const charSide = useScaledSize(MARK_SIZE.HEAD_FACE);
   const glyphSide = useScaledSize(MARK_SIZE.FACE_HERO_GLYPH);
   const glyph = managerFaceGlyph(face);
   const edge = managerFaceEdge(dark);
@@ -254,13 +253,10 @@ function HeroPreview({ face }: { readonly face: ManagerFace }) {
           </Text>
         </ZStack>
       ) : (
-        <>
-          <Circle modifiers={[foregroundStyle(fill), opacity(HERO_HALO_OPACITY)]} />
-          <Image
-            assetName={managerFaceAsset(face, false)}
-            modifiers={[resizable(), frame({ width: charSide, height: charSide })]}
-          />
-        </>
+        <Image
+          assetName={managerFaceAsset(face, false)}
+          modifiers={[resizable(), frame({ width: heroSide, height: heroSide })]}
+        />
       )}
     </ZStack>
   );
