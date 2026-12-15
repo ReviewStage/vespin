@@ -34,6 +34,7 @@
     "@repo/brand": "workspace:*",
     "@repo/credentials": "workspace:*",
     "@repo/database": "workspace:*",
+    "@repo/durable-agent": "workspace:*",
     "@repo/features": "workspace:*",
     "@repo/host": "workspace:*",
     "@repo/panel": "workspace:*",

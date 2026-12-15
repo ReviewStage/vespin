@@ -10,7 +10,9 @@ import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.j
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
+import { settledTurnOutbox } from "./agents/durable-agent/due-check-outbox.js";
 import { durableTurnsGateFromEnvironment } from "./agents/durable-agent/rollout-gate.js";
+import { inProcessTurnSettledStarts } from "./agents/durable-agent/turn-settled-starts.js";
 import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
@@ -88,7 +90,7 @@ export const webServices = Layer.mergeAll(
   billingEnvironment,
   githubApp,
   signInRevocationFromEnvironment.pipe(Layer.provide(githubApp)),
-  settledTurnListener.pipe(
+  Layer.mergeAll(settledTurnListener, inProcessTurnSettledStarts).pipe(
     Layer.provide(
       Layer.mergeAll(
         FetchHttpClient.layer,
@@ -100,6 +102,7 @@ export const webServices = Layer.mergeAll(
       ),
     ),
   ),
+  settledTurnOutbox,
   sentryAppFromEnvironment,
   integrationConnectFromEnvironment,
   slackBot,
