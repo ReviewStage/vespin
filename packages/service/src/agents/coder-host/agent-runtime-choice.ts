@@ -489,7 +489,7 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
-const hostMeets = (userId: string, deviceId: string | null | undefined, floor: string) => {
+export const hostMeets = (userId: string, deviceId: string | null | undefined, floor: string) => {
   if (deviceId === null || deviceId === undefined) return Effect.succeed(false);
 
   return Effect.map(deviceLayout(userId, deviceId), (standing) => {

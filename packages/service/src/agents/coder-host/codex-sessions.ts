@@ -29,7 +29,7 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
-import type { SandboxedAgent } from "../machine/in-sandbox.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import {
   KEY_REFUSAL,
   PLAN_REFUSAL,
@@ -38,6 +38,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
+  hostMeets,
   keyReachOf,
   launchPayerOf,
   planStandsAhead,
@@ -71,9 +72,21 @@ const REFUSAL_OF_ACCESS = {
   [CHATGPT_ACCESS.INELIGIBLE]: PLAN_REFUSAL.INELIGIBLE,
 } as const satisfies Record<string, PlanRefusal>;
 
+const MAX_EFFORT_HOST_FLOOR = "0.26.0";
+
 function effortOf(effort: string): CodexEffort | undefined {
   return Object.values(CODEX_EFFORT).find((level) => level === effort);
 }
+
+const effortOn = (userId: string, agent: Agent) => {
+  const effort = effortOf(agent.effort);
+
+  if (effort !== CODEX_EFFORT.MAX || runsInSandbox(agent)) return Effect.succeed(effort);
+
+  return Effect.map(hostMeets(userId, agent.deviceId, MAX_EFFORT_HOST_FLOOR), (meets) =>
+    meets ? CODEX_EFFORT.MAX : CODEX_EFFORT.XHIGH,
+  );
+};
 
 type SpeedKeys = { readonly fast: boolean; readonly ultrafast?: true };
 
@@ -205,7 +218,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CODEX);
 
-      const effort = effortOf(agent.effort);
+      const effort = yield* effortOn(userId, agent);
       const speed = speedKeysOf(agent);
 
       const written: CodexConfig = {
@@ -234,20 +247,21 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return written;
     });
 
-  const ahead = (agent: Agent) => {
-    const model = codexModelOf(agent);
-    const effort = effortOf(agent.effort);
+  const ahead = (agent: Agent) =>
+    Effect.gen(function* () {
+      const model = codexModelOf(agent);
+      const effort = yield* effortOn(userId, agent);
 
-    const choice: InputLine = {
-      type: INPUT_LINE.MODEL,
-      ...(model === undefined ? undefined : { model, ...speedKeysOf(agent) }),
-      ...(effort === undefined ? undefined : { effort }),
-    };
+      const choice: InputLine = {
+        type: INPUT_LINE.MODEL,
+        ...(model === undefined ? undefined : { model, ...speedKeysOf(agent) }),
+        ...(effort === undefined ? undefined : { effort }),
+      };
 
-    const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
+      yield* planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
 
-    return Effect.as(asked, { lines: [choice] });
-  };
+      return { lines: [choice] };
+    });
 
   return {
     harness: RUNNER_HARNESS.CODEX,
