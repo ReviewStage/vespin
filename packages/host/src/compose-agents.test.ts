@@ -20,6 +20,8 @@ import {
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_SETTLED_REASON,
@@ -4140,5 +4142,294 @@ it.effect(
       yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
       yield* settled;
       assert.deepEqual(yield* keptTurns, []);
+    }),
+);
+
+const CATCH_UP_ASK_ID = "8b3a2f10-4c5d-4e6f-8a9b-0c1d2e3f4a5b";
+
+const CATCH_UP_ANSWERS = {
+  ask: CATCH_UP_ASK_ID,
+  reply: INBOX_REPLY.CHOSE,
+  choices: ["Approve"],
+} as const;
+
+const CATCH_UP_ITEM: InboxItem = { ...ITEM };
+
+function deliverCatchUpItem(live: { readonly items: ItemsLive }) {
+  live.items.set({
+    stamps: [stampOf(CATCH_UP_ITEM, TASK_ID, { messages: 1 })],
+    items: [{ ...ITEM_ROW, ...CATCH_UP_ITEM, openAskMessageId: CATCH_UP_ASK_ID }],
+    messages: [
+      {
+        ...messageRowOf(CATCH_UP_ITEM, CATCH_UP_ASK_ID, 1_800_000_000_000),
+        text: "Ready to deploy?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: INBOX_ASK_STATUS.OPEN,
+          options: [{ label: "Approve" }, { label: "Reject" }],
+        },
+      },
+    ],
+    files: [],
+  });
+}
+
+for (const messagesOn of [true, false]) {
+  it.effect(
+    `an offline Catch up answer is queued (not marked failed), stays settled across a cold restart, and drains cleanly on reconnect (messagesOn=${String(messagesOn)})`,
+    () =>
+      Effect.gen(function* () {
+        let minted = 0;
+
+        const before = yield* entityPool({
+          mintKey: () => {
+            minted += 1;
+
+            return `catch-up-write-${minted}`;
+          },
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+        });
+
+        const first = yield* subject({ pool: before, messagesOn: () => messagesOn });
+        yield* Effect.forkChild(Effect.scoped(Effect.andThen(first.lifetime, Effect.never)));
+        first.sealItems(LIVE_ANSWERED);
+        yield* first.open;
+        yield* settled;
+        deliverCatchUpItem(first.live);
+        yield* toldTimes(first.accountItems, 1);
+
+        first.leaveWritesUnanswered(true);
+
+        yield* Effect.forkChild(
+          first.acts.AGENTS_INBOX_MESSAGE({
+            itemId: CATCH_UP_ITEM.id,
+            text: "Ship it",
+            answers: CATCH_UP_ANSWERS,
+            revision: CATCH_UP_ITEM.revision,
+            clientKey: SENT_KEY,
+          }),
+        );
+
+        yield* settled;
+        expect(before.queued()).toHaveLength(1);
+        expect(heldItemTold(first.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
+
+        const beforeTold = first.messageSends().at(-1);
+
+        expect(beforeTold).toMatchObject({
+          queued: [
+            {
+              kind: "inbox-message",
+              key: SENT_KEY,
+              itemId: CATCH_UP_ITEM.id,
+              taskId: TASK_ID,
+              text: "Ship it",
+              answers: CATCH_UP_ANSWERS,
+            },
+          ],
+          refused: [],
+        });
+
+        const kept = before.queued();
+
+        const after = yield* entityPool({
+          mintKey: () => "catch-up-write-after",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+        });
+
+        const relaunched = yield* subject({ pool: after, messagesOn: () => messagesOn });
+        yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+        relaunched.sealItems(LIVE_ANSWERED);
+        yield* relaunched.open;
+        yield* settled;
+        deliverCatchUpItem(relaunched.live);
+        yield* toldTimes(relaunched.accountItems, 1);
+
+        relaunched.leaveWritesUnanswered(true);
+        yield* after.requeue(kept, relaunched.queueable);
+        yield* settled;
+
+        expect(after.queued()).toHaveLength(1);
+        expect(heldItemTold(relaunched.accountItems)?.status).toBe(INBOX_STATUS.ANSWERED);
+        expect(relaunched.messageSends().at(-1)).toMatchObject({
+          queued: [
+            {
+              kind: "inbox-message",
+              key: SENT_KEY,
+              itemId: CATCH_UP_ITEM.id,
+              text: "Ship it",
+              answers: CATCH_UP_ANSWERS,
+            },
+          ],
+          refused: [],
+        });
+
+        relaunched.leaveWritesUnanswered(false);
+        yield* after.resend;
+        yield* settled;
+
+        expect(after.queued()).toEqual([]);
+        expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+        expect(
+          relaunched.asked.filter((each) => each.startsWith(`inbox-message:${CATCH_UP_ITEM.id}:`)),
+        ).toEqual([
+          `inbox-message:${CATCH_UP_ITEM.id}:Ship it::${SENT_KEY}:answers ${CATCH_UP_ASK_ID} chose Approve`,
+        ]);
+      }),
+  );
+
+  it.effect(
+    `a queued Catch up answer permanently refused on reconnect after a cold restart transitions to refused without losing answers or text, and unsend clears it (messagesOn=${String(messagesOn)})`,
+    () =>
+      Effect.gen(function* () {
+        const before = yield* entityPool({
+          mintKey: () => "refused-write-1",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+        });
+
+        const first = yield* subject({ pool: before, messagesOn: () => messagesOn });
+        first.sealItems(LIVE_ANSWERED);
+        yield* first.open;
+        yield* settled;
+        deliverCatchUpItem(first.live);
+        yield* toldTimes(first.accountItems, 1);
+
+        first.leaveWritesUnanswered(true);
+        yield* Effect.forkChild(
+          first.acts.AGENTS_INBOX_MESSAGE({
+            itemId: CATCH_UP_ITEM.id,
+            text: "Ship it",
+            answers: CATCH_UP_ANSWERS,
+            revision: CATCH_UP_ITEM.revision,
+            clientKey: SENT_KEY,
+          }),
+        );
+        yield* settled;
+
+        const kept = before.queued();
+
+        const after = yield* entityPool({
+          mintKey: () => "refused-write-after",
+          replayedForMs: Number.POSITIVE_INFINITY,
+          replayRefused: Effect.void,
+        });
+
+        const relaunched = yield* subject({ pool: after, messagesOn: () => messagesOn });
+
+        vi.spyOn(relaunched.client, "messageInbox").mockReturnValue(
+          Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }),
+        );
+
+        yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+        relaunched.sealItems(LIVE_ANSWERED);
+        yield* relaunched.open;
+        yield* settled;
+        deliverCatchUpItem(relaunched.live);
+        yield* toldTimes(relaunched.accountItems, 1);
+
+        yield* after.requeue(kept, relaunched.queueable);
+        yield* after.resend;
+        yield* settled;
+
+        expect(after.queued()).toEqual([]);
+        expect(heldItemTold(relaunched.accountItems)?.status).toBe(INBOX_STATUS.OPEN);
+        expect(relaunched.messageSends().at(-1)).toMatchObject({
+          queued: [],
+          refused: [
+            {
+              kind: "inbox-message",
+              key: SENT_KEY,
+              itemId: CATCH_UP_ITEM.id,
+              taskId: TASK_ID,
+              text: "Ship it",
+              answers: CATCH_UP_ANSWERS,
+              revision: CATCH_UP_ITEM.revision,
+              failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+            },
+          ],
+        });
+
+        yield* relaunched.acts.AGENTS_INBOX_UNSEND({
+          itemId: CATCH_UP_ITEM.id,
+          clientKey: SENT_KEY,
+        });
+        yield* settled;
+        expect(relaunched.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
+      }),
+  );
+}
+
+it.effect(
+  "an offline Manager chat send is queued in messageSends, drains cleanly on reconnect, and permanent refusal transitions it to refused until unsent",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({
+        mintKey: () => "chat-write-1",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
+      const harness = yield* subject({ pool, messagesOn: () => true });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(harness.lifetime, Effect.never)));
+      yield* settled;
+
+      const chatSend = vi.spyOn(harness.client, "chatSend");
+
+      chatSend.mockReturnValueOnce(
+        Effect.succeed({
+          failure: AGENT_CALL_FAILURE.UNANSWERED,
+          cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+        }),
+      );
+
+      const sending = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Status update?",
+          clientKey: SENT_KEY,
+        }),
+      );
+
+      yield* settled;
+      expect(pool.queued()).toHaveLength(1);
+      expect(harness.messageSends().at(-1)).toMatchObject({
+        queued: [
+          {
+            kind: "chat-send",
+            key: SENT_KEY,
+            agentId: AGENT_ID,
+            text: "Status update?",
+          },
+        ],
+        refused: [],
+      });
+
+      chatSend.mockReturnValueOnce(Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }));
+
+      yield* pool.resend;
+      const answer = yield* Fiber.join(sending);
+      yield* settled;
+
+      expect(answer).toEqual({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      expect(pool.queued()).toEqual([]);
+      expect(harness.messageSends().at(-1)).toMatchObject({
+        queued: [],
+        refused: [
+          {
+            kind: "chat-send",
+            key: SENT_KEY,
+            agentId: AGENT_ID,
+            text: "Status update?",
+            failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+          },
+        ],
+      });
+
+      yield* harness.acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: SENT_KEY });
+      yield* settled;
+      expect(harness.messageSends().at(-1)).toEqual({ queued: [], refused: [] });
     }),
 );

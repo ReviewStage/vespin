@@ -45,7 +45,7 @@ import type {
 import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
+import type { InboxAnswers, InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -259,6 +259,49 @@ export interface AppInboxStarts {
 }
 
 export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
+
+export const QUEUED_MESSAGE_SEND_KIND = {
+  INBOX_MESSAGE: "inbox-message",
+  CHAT_SEND: "chat-send",
+} as const;
+
+export type QueuedMessageSendKind =
+  (typeof QUEUED_MESSAGE_SEND_KIND)[keyof typeof QUEUED_MESSAGE_SEND_KIND];
+
+export interface AppQueuedInboxMessageSend {
+  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE;
+  readonly key: string;
+  readonly itemId: string;
+  readonly taskId: string | null;
+  readonly text: string;
+  readonly answers?: InboxAnswers | undefined;
+  readonly revision?: number | undefined;
+  readonly at: number;
+}
+
+export interface AppQueuedChatSend {
+  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.CHAT_SEND;
+  readonly key: string;
+  readonly agentId: string;
+  readonly text: string;
+  readonly threadRoot?: string | undefined;
+  readonly broadcast?: boolean | undefined;
+  readonly at: number;
+}
+
+export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
+
+export type AppRefusedMessageSend = AppQueuedMessageSend & {
+  readonly failure: AgentCallFailure;
+  readonly cause?: FailureFacts | undefined;
+};
+
+export interface AppMessageSends {
+  readonly queued: readonly AppQueuedMessageSend[];
+  readonly refused?: readonly AppRefusedMessageSend[];
+}
+
+export const NO_MESSAGE_SENDS: AppMessageSends = { queued: [] };
 
 export interface AppHostRead<Rows> {
   rows?: Rows;
@@ -800,6 +843,7 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
+  messageSends?: AppMessageSends;
   syncApplied: readonly SyncSwitch[];
   inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;

@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
-import type { AppState } from "./app-state.js";
-import { answerKeeper, inboxAttentionSelect, selectItemMarks } from "./app-state-reads.js";
+import { expect } from "vitest";
+import { type AppState, NO_MESSAGE_SENDS, QUEUED_MESSAGE_SEND_KIND } from "./app-state.js";
+import {
+  answerKeeper,
+  inboxAttentionSelect,
+  selectItemMarks,
+  selectMessageSends,
+  selectQueuedMessageSends,
+  selectRefusedMessageSends,
+} from "./app-state-reads.js";
 import { initialAppState } from "./client/app-state-store.js";
 import { placedRow } from "./inbox-collections.js";
 import type { PooledMessage } from "./messages-pool.js";
@@ -231,4 +239,39 @@ it("an Inbox item's marks are read only from its sequenced rows, and only once t
       notKept: [],
     },
   );
+});
+
+it("selectMessageSends returns empty defaults when unset and exposes queued and refused sends when present", () => {
+  const empty = { ...initialAppState(RUN, true, []), version: 1, window: { fullScreen: false } };
+
+  expect(selectMessageSends(empty)).toBe(NO_MESSAGE_SENDS);
+  expect(selectQueuedMessageSends(empty)).toEqual([]);
+  expect(selectRefusedMessageSends(empty)).toEqual([]);
+
+  const queued = [
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "k-1",
+      itemId: ITEM.id,
+      taskId: null,
+      text: "On the subway",
+      at: 1_000,
+    },
+  ] as const;
+
+  const refused = [
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+      key: "k-2",
+      agentId: "agent-1",
+      text: "Blocked",
+      at: 2_000,
+      failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+    },
+  ] as const;
+
+  const populated = { ...empty, messageSends: { queued, refused } };
+
+  expect(selectQueuedMessageSends(populated)).toEqual(queued);
+  expect(selectRefusedMessageSends(populated)).toEqual(refused);
 });

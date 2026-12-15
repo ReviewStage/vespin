@@ -46,6 +46,7 @@ import {
   type AgentTurnChangesAnswerView,
   agentInboxAnswerParamsSchema,
   agentInboxCloseParamsSchema,
+  agentInboxMessageParamsSchema,
   agentInboxReadAllParamsSchema,
   agentInboxReadStateParamsSchema,
   agentInboxRemindParamsSchema,
@@ -318,7 +319,7 @@ import {
   threadMarkChange,
   threadReminderChange,
 } from "./manager-threads-follow.js";
-import { messageWrites } from "./message-writes.js";
+import { MESSAGE_QUEUED_WRITE, messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import type { InboxAnswers } from "./outbox-landed.js";
 import {
@@ -2077,6 +2078,7 @@ function composed(
         readonly name: string;
         readonly input: Schema.Codec<Input, unknown>;
         readonly queued: (input: Input) => Answer;
+        readonly holds?: (input: Input) => boolean;
       },
     ): WriteDeclaration<Row, InboxChange, Input, Answer> => ({
       kind,
@@ -2200,6 +2202,33 @@ function composed(
       messageOnce,
     );
 
+    const queuedMessaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
+      ({ itemId }) => [itemId],
+      messageChange,
+      (params) =>
+        Effect.tap(messageOnce(params), (answer) =>
+          Effect.sync(() => {
+            if (!("failure" in answer)) {
+              messageWritten.clearRefused(params.clientKey);
+            } else if (writeUntakenOf(answer.cause) !== WRITE_UNTAKEN.UNANSWERED) {
+              messageWritten.refusedInbox(params, answer, kernel.now());
+            }
+          }),
+        ),
+      {
+        name: MESSAGE_QUEUED_WRITE.INBOX_MESSAGE_OUT,
+        input: agentInboxMessageParamsSchema,
+        queued: () => ({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+        holds: () => true,
+      },
+    );
+
+    const message = declaredEither(
+      (params: AgentInboxMessageParams) => (params.attachments ?? []).length === 0,
+      declaredWrite(dependencies.pool, queuedMessaged),
+      declaredWrite(dependencies.pool, messaged),
+    );
+
     const messageBeside = (_params: AgentInboxMessageParams) => [
       anyBeside({
         kind,
@@ -2267,7 +2296,7 @@ function composed(
       close: declaredWrite(dependencies.pool, closed),
       takeBack: declaredWrite(dependencies.pool, tookBack),
       handOff: declaredWrite(dependencies.pool, handedOff),
-      message: declaredWrite(dependencies.pool, messaged),
+      message,
       messageOnce,
       messageBeside,
       readState: declaredWrite(dependencies.pool, marked),
@@ -2276,6 +2305,7 @@ function composed(
       queueable: [
         anyWrite(nodded),
         anyWrite(closed),
+        anyWrite(queuedMessaged),
         anyWrite(marked),
         anyWrite(reminded),
         anyWrite(markedAll),
@@ -2321,6 +2351,11 @@ function composed(
     sender: () => dependencies.reader?.(),
     now: kernel.now,
     stood: messagesStood,
+    tell: (told) => kernel.emit(GATEWAY_EVENT.MESSAGE_SENDS_CHANGED, carried(told)),
+    taskIdOf: (itemId) =>
+      dependencies.pool.row(INBOX_THREAD, itemId)?.taskId ??
+      dependencies.pool.row(INBOX_ITEM, itemId)?.taskId ??
+      null,
   });
 
   const acts: AgentsActs = {
@@ -2718,6 +2753,7 @@ function composed(
 
   const reset = Effect.gen(function* () {
     yield* threadStarts.reset;
+    yield* messageWritten.reset;
     yield* transcriptSlice.end;
     yield* holders.end;
     yield* repositoryChapters.end;
@@ -2783,7 +2819,7 @@ function composed(
     methods,
     acts,
     modelsMoved: models.wake(() => true),
-    lifetime: threadStarts.watch,
+    lifetime: Effect.andThen(threadStarts.watch, messageWritten.watch),
     open,
     openInbox,
     reset,

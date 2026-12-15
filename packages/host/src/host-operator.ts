@@ -60,6 +60,7 @@ import type {
   AppInboxItems,
   AppInboxRead,
   AppInboxStarts,
+  AppMessageSends,
   AppThisMacHosts,
   AppWorkspacePhotos,
   SessionReplayState,
@@ -109,6 +110,7 @@ export interface HostOperator {
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
   onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
   onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
+  onMessageSendsChanged(listener: (sends: AppMessageSends) => void): () => void;
   onInboxWordsMoved(listener: (moved: number) => void): () => void;
   onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
   onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
@@ -302,6 +304,15 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
         (payload) =>
           isRecord(payload) && isWireArray(payload.starts)
             ? answered<AppInboxStarts>(payload)
+            : undefined,
+        listener,
+      ),
+    onMessageSendsChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.MESSAGE_SENDS_CHANGED,
+        (payload) =>
+          isRecord(payload) && isWireArray(payload.queued)
+            ? answered<AppMessageSends>(payload)
             : undefined,
         listener,
       ),

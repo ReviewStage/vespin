@@ -1904,6 +1904,10 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_STARTS_CHANGED ? [event.payload] : [],
         ),
+      messageSends: () =>
+        events.flatMap((event) =>
+          event.kind === GATEWAY_EVENT.MESSAGE_SENDS_CHANGED ? [event.payload] : [],
+        ),
       lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
