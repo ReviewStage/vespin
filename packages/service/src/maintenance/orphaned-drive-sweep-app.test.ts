@@ -1,9 +1,9 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
+import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
@@ -39,11 +39,37 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 
 const decodeSweep = Schema.decodeUnknownSync(
   Schema.Struct({
+    kept: Schema.Number,
     orphaned: Schema.Array(Schema.String),
     unknown: Schema.Array(Schema.String),
     deleted: Schema.Number,
   }),
 );
+
+const setAgentSession = (agentId: string, sessionId: string) =>
+  Effect.gen(function* () {
+    const [agent] = yield* Database.use((db) =>
+      db
+        .select({ conversationId: agentTable.conversationId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    );
+
+    expect(agent).toBeDefined();
+
+    if (agent === undefined) return;
+    yield* Database.use((db) =>
+      db
+        .update(conversations)
+        .set({ runtimeSessionId: sessionId })
+        .where(eq(conversations.id, agent.conversationId)),
+    );
+  });
+
+const archiveAgentRow = (agentId: string) =>
+  Database.use((db) =>
+    db.update(agentTable).set({ archivedAt: AT }).where(eq(agentTable.id, agentId)),
+  );
 
 const sweepOver = (sandboxes: MemorySandbox, deployment: Record<string, string>) =>
   Effect.gen(function* () {
@@ -79,51 +105,165 @@ const PRODUCTION = {
 
 it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
   it.effect(
-    "lists only drive-era drives no standing workspace or recorded sandbox owns, deletes them only when asked to, and leaves the rest",
+    "keeps only drives of active unmigrated Vercel sandboxes, deletes orphaned drive-era drives only when asked to, and leaves unknown volumes untouched",
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const workspaceId = yield* openWorkspace(userId);
-        const agentId = yield* openAgentOnOwnTask(userId, workspaceId);
+
+        const activeUnmigratedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const activeUnmigratedSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(activeUnmigratedAgent, activeUnmigratedSession);
         yield* Database.use((db) =>
           db.insert(agentSessionSandboxTable).values({
-            sessionId: `wrun_${randomUUID()}`,
-            agentId,
+            sessionId: activeUnmigratedSession,
+            agentId: activeUnmigratedAgent,
             provider: SANDBOX_PROVIDER.VERCEL,
             namespace: "",
-            instanceId: "agent-sandbox-recorded",
+            instanceId: "agent-sandbox-active-unmigrated",
             recordedAt: AT,
           }),
         );
-        yield* recordAgentSandboxBooting(agentId, "agent-sandbox-booting", AT);
-        const unrecorded = `wrun_${randomUUID()}`;
 
-        const [agent] = yield* Database.use((db) =>
-          db
-            .select({ conversationId: agentTable.conversationId })
-            .from(agentTable)
-            .where(eq(agentTable.id, agentId)),
-        );
-
-        assert.ok(agent !== undefined);
+        const activeStoppedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const activeStoppedSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(activeStoppedAgent, activeStoppedSession);
         yield* Database.use((db) =>
-          db
-            .update(conversations)
-            .set({ runtimeSessionId: unrecorded })
-            .where(eq(conversations.id, agent.conversationId)),
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: activeStoppedSession,
+            agentId: activeStoppedAgent,
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            instanceId: "agent-sandbox-active-stopped",
+            recordedAt: AT,
+          }),
         );
-        const gone = randomUUID();
+        yield* Database.use((db) =>
+          db.insert(agentSandboxTable).values({
+            sandboxName: "agent-sandbox-active-stopped",
+            agentId: activeStoppedAgent,
+            usedAt: AT,
+            state: AGENT_SANDBOX_STATE.RELEASED,
+          }),
+        );
+
+        yield* recordAgentSandboxBooting(activeUnmigratedAgent, "agent-sandbox-booting", AT);
+
+        const unrecordedActiveAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const unrecordedActiveSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(unrecordedActiveAgent, unrecordedActiveSession);
+
+        const migratedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const migratedSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(migratedAgent, migratedSession);
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: migratedSession,
+            agentId: migratedAgent,
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            instanceId: "agent-sandbox-migrated",
+            snapshotId: "snap_migrated_1",
+            snapshotAt: AT,
+            recordedAt: AT,
+          }),
+        );
+
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: `wrun_${randomUUID()}`,
+            agentId: activeUnmigratedAgent,
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            instanceId: "agent-sandbox-stale-session",
+            recordedAt: AT,
+          }),
+        );
+
+        yield* Database.use((db) =>
+          db.insert(agentSandboxTable).values({
+            sandboxName: "agent-sandbox-replaced",
+            agentId: activeUnmigratedAgent,
+            usedAt: AT,
+          }),
+        );
+
+        const deletePendingAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const deletePendingSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(deletePendingAgent, deletePendingSession);
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: deletePendingSession,
+            agentId: deletePendingAgent,
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            instanceId: "agent-sandbox-delete-pending",
+            recordedAt: AT,
+          }),
+        );
+        yield* Database.use((db) =>
+          db.insert(agentSandboxTable).values({
+            sandboxName: "agent-sandbox-delete-pending",
+            agentId: deletePendingAgent,
+            usedAt: AT,
+            deletePendingSince: AT,
+          }),
+        );
+
+        const archivedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const archivedSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(archivedAgent, archivedSession);
+        yield* archiveAgentRow(archivedAgent);
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: archivedSession,
+            agentId: archivedAgent,
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            instanceId: "agent-sandbox-archived",
+            recordedAt: AT,
+          }),
+        );
+
+        const archivedUnrecordedAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const archivedUnrecordedSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(archivedUnrecordedAgent, archivedUnrecordedSession);
+        yield* archiveAgentRow(archivedUnrecordedAgent);
+
+        const otherProviderAgent = yield* openAgentOnOwnTask(userId, workspaceId);
+        const otherProviderSession = `wrun_${randomUUID()}`;
+        yield* setAgentSession(otherProviderAgent, otherProviderSession);
+        yield* Database.use((db) =>
+          db.insert(agentSessionSandboxTable).values({
+            sessionId: otherProviderSession,
+            agentId: otherProviderAgent,
+            provider: SANDBOX_PROVIDER.HOST,
+            namespace: "",
+            instanceId: "agent-sandbox-other-provider",
+            recordedAt: AT,
+          }),
+        );
+
+        const goneWorkspaceId = randomUUID();
 
         const standing = [
-          ...workspaceDrivesOf("", workspaceId, []),
-          ownDriveOf("agent-sandbox-recorded"),
+          ownDriveOf("agent-sandbox-active-unmigrated"),
+          ownDriveOf("agent-sandbox-active-stopped"),
           ownDriveOf("agent-sandbox-booting"),
-          ownDriveOf(nameBeforeRecorded(unrecorded)),
+          ownDriveOf(nameBeforeRecorded(unrecordedActiveSession)),
         ];
 
         const orphaned = [
-          ...workspaceDrivesOf("", gone, ["acme/relay"]),
-          ...workspaceDrivesOf("", workspaceId, ["acme/relay"]).slice(1),
+          ...workspaceDrivesOf("", workspaceId, ["acme/relay"]),
+          ...workspaceDrivesOf("", goneWorkspaceId, ["acme/relay"]),
+          ownDriveOf("agent-sandbox-migrated"),
+          ownDriveOf(nameBeforeRecorded(migratedSession)),
+          ownDriveOf("agent-sandbox-stale-session"),
+          ownDriveOf("agent-sandbox-replaced"),
+          ownDriveOf("agent-sandbox-delete-pending"),
+          ownDriveOf("agent-sandbox-archived"),
+          ownDriveOf(nameBeforeRecorded(archivedUnrecordedSession)),
+          ownDriveOf("agent-sandbox-other-provider"),
           ownDriveOf("agent-sandbox-forgotten"),
         ];
 
@@ -142,17 +282,17 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
 
         const dry = yield* swept("");
 
-        assert.deepEqual(
-          [dry.orphaned.toSorted(), dry.unknown, dry.deleted, sandboxes.state.deletedVolumes],
-          [orphaned.toSorted(), unknown, 0, []],
-        );
+        expect(dry.kept).toBe(standing.length);
+        expect(dry.orphaned.toSorted()).toEqual(orphaned.toSorted());
+        expect(dry.unknown).toEqual(unknown);
+        expect(dry.deleted).toBe(0);
+        expect(sandboxes.state.deletedVolumes).toEqual([]);
 
         const deleting = yield* swept("?delete=true");
 
-        assert.equal(deleting.deleted, orphaned.length);
-        assert.deepEqual(sandboxes.state.deletedVolumes.toSorted(), orphaned.toSorted());
-        assert.deepEqual(
-          [...sandboxes.state.volumes].toSorted(),
+        expect(deleting.deleted).toBe(orphaned.length);
+        expect(sandboxes.state.deletedVolumes.toSorted()).toEqual(orphaned.toSorted());
+        expect([...sandboxes.state.volumes].toSorted()).toEqual(
           [...standing, ...unknown].toSorted(),
         );
       }).pipe(Effect.scoped),
@@ -175,10 +315,9 @@ it.layer(getTestDB())("the one-off sweep of orphaned drives", (it) => {
 
       const refused = yield* (yield* sweepOver(sandboxes, deployment))("?delete=true");
 
-      assert.deepEqual(
-        [refused.status, [...sandboxes.state.volumes], sandboxes.state.deletedVolumes],
-        [503, [drive], []],
-      );
+      expect(refused.status).toBe(503);
+      expect([...sandboxes.state.volumes]).toEqual([drive]);
+      expect(sandboxes.state.deletedVolumes).toEqual([]);
     }).pipe(Effect.scoped),
   );
 });

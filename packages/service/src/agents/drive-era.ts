@@ -120,7 +120,6 @@ export function workspaceDrivesOf(
 
 export interface DriveSweepKnown {
   readonly namespace: string;
-  readonly workspaceIds: readonly string[];
   readonly sandboxNames: readonly string[];
 }
 
@@ -131,12 +130,7 @@ export interface DriveSweepSorted {
 }
 
 export function drivesSorted(listed: readonly string[], known: DriveSweepKnown): DriveSweepSorted {
-  const standing = new Set([
-    ...known.workspaceIds.flatMap((workspaceId) =>
-      workspaceDrivesOf(known.namespace, workspaceId, []),
-    ),
-    ...known.sandboxNames.map(ownDriveOf),
-  ]);
+  const standing = new Set(known.sandboxNames.map(ownDriveOf));
 
   const driveEra = (name: string) =>
     name.startsWith(`${known.namespace}${DRIVE_NAME.BASE_PREFIX}`) ||
