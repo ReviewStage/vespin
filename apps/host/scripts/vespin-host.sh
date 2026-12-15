@@ -77,6 +77,7 @@ vms_listed() {
 uninstall_account() {
   home="$1"
   keep_agents="$2"
+  remove="$3"
   if [ "$(readlink -f "${HOME:-/}")" != "$home" ]; then
     printf 'This Vespin host is installed in the account whose home is %s. Run ~/%s uninstall as that account, without sudo.\n' "$home" "$ACCOUNT_LINK" >&2
     exit 1
@@ -121,7 +122,7 @@ uninstall_account() {
     *) remove_user_unit "$ACCOUNT_SMOLVM_UNIT" ;;
   esac
   left=no
-  if host_command leave; then
+  if [ "$remove" = yes ] && host_command leave; then
     left=yes
   fi
   for owned in "$HOME/$ACCOUNT_STATE/$OWNED_AGENTS"/*; do
@@ -138,17 +139,20 @@ uninstall_account() {
   state="${HOME:?}/$ACCOUNT_STATE"
   case "$vms_left" in
     0)
-      if [ -e "$state" ]; then
+      if [ "$remove" = yes ] && [ -e "$state" ]; then
         rm -rf "$state"
         printf 'Removed %s.\n' "$state"
+      elif [ -e "$state" ]; then
+        find "$state" -mindepth 1 -maxdepth 1 ! -name "$DEVICE_RECORD" -exec rm -rf {} +
+        printf 'Removed %s, all but its record %s.\n' "$state" "$DEVICE_RECORD"
       fi
       ;;
     unknown)
-      rm -f "$state/$DEVICE_RECORD"
+      [ "$remove" = no ] || rm -f "$state/$DEVICE_RECORD"
       printf 'smolVM did not answer, so %s stays with any VM Vespin host ran agents in. Install Vespin host again and run vespin-host uninstall to delete them.\n' "$state"
       ;;
     *)
-      rm -f "$state/$DEVICE_RECORD"
+      [ "$remove" = no ] || rm -f "$state/$DEVICE_RECORD"
       if [ "$keep_agents" = yes ] && [ "$stopped" = no ]; then
         printf 'Kept the VMs Vespin host ran agents in (%s) in %s, but not every one stopped, and one still running keeps running.\n' "$vms_left" "$state"
       elif [ "$keep_agents" = yes ]; then
@@ -175,7 +179,10 @@ uninstall_account() {
   if [ "$kernel" != Darwin ] && [ "$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null)" = yes ]; then
     printf 'Left lingering on for %s, since other services of this account may need it. Turn it off with: loginctl disable-linger\n' "$(id -un)"
   fi
-  if [ "$left" = yes ]; then
+  if [ "$remove" = no ]; then
+    printf 'Vespin host is removed from this account. This machine stays in Vespin as away, with its agents, and reconnects as the same machine when you install Vespin host here again.\n'
+    printf 'To remove it from Vespin, or to connect this machine to another account or service, install Vespin host again and run: vespin-host uninstall --remove\n'
+  elif [ "$left" = yes ]; then
     printf 'Vespin host is removed from this account and from Vespin.\n'
   else
     printf 'Vespin host is removed from this account. Remove it in Settings › Your machines too, if it is still listed.\n'
@@ -183,19 +190,23 @@ uninstall_account() {
 }
 
 uninstall() {
-  case "${1:-}" in
-    "") keep_agents=no ;;
-    --keep-agents) keep_agents=yes ;;
-    *)
-      printf 'usage: vespin-host uninstall [--keep-agents]\n' >&2
-      exit 64
-      ;;
-  esac
+  keep_agents=no
+  remove=no
+  for flag in "$@"; do
+    case "$flag" in
+      --keep-agents) keep_agents=yes ;;
+      --remove) remove=yes ;;
+      *)
+        printf 'usage: vespin-host uninstall [--keep-agents] [--remove]\n' >&2
+        exit 64
+        ;;
+    esac
+  done
   if ! home="$(account_home)"; then
     printf 'vespin-host uninstall removes an install the install script made, under ~/%s.\n' "$ACCOUNT_RELEASES" >&2
     exit 1
   fi
-  uninstall_account "$home" "$keep_agents"
+  uninstall_account "$home" "$keep_agents" "$remove"
 }
 
 if [ "${1:-}" = "uninstall" ]; then

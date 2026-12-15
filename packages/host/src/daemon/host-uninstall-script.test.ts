@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -89,27 +90,27 @@ const installed = () => {
 };
 
 describe("the host's uninstall", () => {
-  it("keeps its state, but not its record, while smolVM still lists a VM it could not delete", () => {
+  it("keeps its record and state, and does not leave, while smolVM still lists a VM it could not delete", () => {
     const host = installed();
 
     const ran = host.uninstall([], { listed: 1, deleteExit: 1 });
 
     expect(ran.status).toBe(0);
-    expect(ran.calls).toEqual(["count-vms", "delete-vms", "count-vms", "leave"]);
-    expect(existsSync(host.state)).toBe(true);
-    expect(existsSync(join(host.state, "device.json"))).toBe(false);
+    expect(ran.calls).toEqual(["count-vms", "delete-vms", "count-vms"]);
+    expect(existsSync(join(host.state, "device.json"))).toBe(true);
     expect(existsSync(host.release)).toBe(false);
     expect(ran.stdout).toContain("smolVM still lists VMs Vespin host ran agents in (1)");
+    expect(ran.stdout).toContain("vespin-host uninstall --remove");
   });
 
-  it("stops its VMs, deleting none, and keeps the state they live in when its agents are kept", () => {
+  it("stops its VMs, deleting none, and keeps its record and the state they live in when its agents are kept", () => {
     const host = installed();
 
     const ran = host.uninstall(["--keep-agents"], { listed: 2, deleteExit: 0 });
 
     expect(ran.status).toBe(0);
-    expect(ran.calls).toEqual(["count-vms", "stop-vms", "count-vms", "leave"]);
-    expect(existsSync(host.state)).toBe(true);
+    expect(ran.calls).toEqual(["count-vms", "stop-vms", "count-vms"]);
+    expect(existsSync(join(host.state, "device.json"))).toBe(true);
     expect(ran.stdout).toContain("A paused one stays paused");
   });
 
@@ -122,12 +123,35 @@ describe("the host's uninstall", () => {
     expect(ran.stdout).toContain("not every one stopped");
   });
 
-  it("removes its state once smolVM lists no VM", () => {
+  it("removes its state but its record once smolVM lists no VM, so installing again reconnects as the same machine", () => {
     const host = installed();
+    writeFileSync(join(host.state, "status.json"), "{}");
 
     const ran = host.uninstall([], { listed: 0, deleteExit: 0 });
 
     expect(ran.status).toBe(0);
+    expect(ran.calls).not.toContain("leave");
+    expect(readdirSync(host.state)).toEqual(["device.json"]);
+  });
+
+  it("leaves the service and removes its whole state once smolVM lists no VM when asked to remove", () => {
+    const host = installed();
+
+    const ran = host.uninstall(["--keep-agents", "--remove"], { listed: 0, deleteExit: 0 });
+
+    expect(ran.status).toBe(0);
+    expect(ran.calls).toEqual(["count-vms", "stop-vms", "count-vms", "leave"]);
     expect(existsSync(host.state)).toBe(false);
+    expect(ran.stdout).toContain("removed from this account and from Vespin");
+  });
+
+  it("leaves the service and drops its record, keeping the state of a VM it could not delete, when asked to remove", () => {
+    const host = installed();
+
+    const ran = host.uninstall(["--remove"], { listed: 1, deleteExit: 1 });
+
+    expect(ran.calls).toEqual(["count-vms", "delete-vms", "count-vms", "leave"]);
+    expect(existsSync(host.state)).toBe(true);
+    expect(existsSync(join(host.state, "device.json"))).toBe(false);
   });
 });

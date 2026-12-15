@@ -98,6 +98,7 @@ const CONNECT_EXIT = {
   EXPIRED: 3,
   UPGRADE_NEEDED: 4,
   BRAKED: 5,
+  CONNECTED_ELSEWHERE: 6,
   USAGE: 64,
 } as const;
 
@@ -105,7 +106,7 @@ const LEAVE_EXIT = { LEFT: 0, UNANSWERED: 1 } as const;
 
 const RELEASE_COMMAND = "bin/vespin-host";
 
-const UNINSTALL_KEEPING_AGENTS = ["uninstall", "--keep-agents"] as const;
+const UNINSTALL_KEEPING_AGENTS = ["uninstall", "--keep-agents", "--remove"] as const;
 
 const UNINSTALL_UNIT = "vespin-host-uninstall";
 
@@ -411,7 +412,7 @@ const removeItself = (runtime: HostRuntime, service: HostService | undefined) =>
 
     if (!(yield* uninstallApart(service))) {
       reportToStderr(
-        `${PRODUCT_NAME} host: could not start its uninstall. Run ${HOST_COMMAND} uninstall --keep-agents to remove it.`,
+        `${PRODUCT_NAME} host: could not start its uninstall. Run ${HOST_COMMAND} uninstall --keep-agents --remove to remove it.`,
       );
     }
   });
@@ -489,10 +490,16 @@ const connect = (runtime: HostRuntime, name: string, origin: string) =>
         return CONNECT_EXIT.CONNECTED;
       case HOST_CONNECT_OUTCOME.ALREADY_CONNECTED:
         process.stdout.write(
-          `This box is already connected to ${outcome.serviceOrigin}, so nothing was changed.\n`,
+          `This box is already connected to ${outcome.serviceOrigin}, so nothing was changed. To connect it to another account instead, run ${HOST_COMMAND} uninstall --remove, then install again.\n`,
         );
 
         return CONNECT_EXIT.CONNECTED;
+      case HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE:
+        process.stderr.write(
+          `This box is connected to ${outcome.serviceOrigin}, not ${origin}, so nothing was changed. To connect it to ${origin} instead, run ${HOST_COMMAND} uninstall --remove, then install again.\n`,
+        );
+
+        return CONNECT_EXIT.CONNECTED_ELSEWHERE;
       case HOST_CONNECT_OUTCOME.DENIED:
         process.stderr.write(
           `The code was denied in ${PRODUCT_NAME}, so this box was not connected. Run ${connectCommand(origin)} again for a new code.\n`,
@@ -673,7 +680,7 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
 
   return Effect.sync(() =>
     process.stderr.write(
-      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | check-vms | count-vms | version | uninstall [--keep-agents]\n",
+      "usage: vespin-host run [--bundled] | connect [--origin <url>] [--name <name>] | status [--wait] | cursor-login [--again] | stop-vms | delete-vms | check-vms | count-vms | version | uninstall [--keep-agents] [--remove]\n",
     ),
   ).pipe(Effect.as(CONNECT_EXIT.USAGE));
 }
