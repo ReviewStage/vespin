@@ -565,6 +565,27 @@ it.effect("removing the host with its agents tells the service it left and delet
   ),
 );
 
+it.effect(
+  "removing a host already turned off deletes the VMs it kept, though it keeps its agents' folders",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const stateRoot = yield* freshState;
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.makeDirectory(dirname(vmDisk(stateRoot)), { recursive: true });
+        yield* fileSystem.writeFileString(vmDisk(stateRoot), "");
+
+        const mac = yield* thisMac(stateRoot);
+
+        yield* until(() => mac.held() !== undefined);
+
+        assert.deepEqual(yield* mac.turn(false, false), { done: true });
+        assert.deepEqual(mac.asked, ["unregister", "delete-vms", "unregister smolvm"]);
+        assert.equal(yield* fileSystem.exists(stateRoot), false);
+      }).pipe(Effect.provide(FILES)),
+    ),
+);
+
 it.effect("a corrupt record reads as no host, so turning on enrolls a fresh device", () =>
   Effect.scoped(
     Effect.gen(function* () {
