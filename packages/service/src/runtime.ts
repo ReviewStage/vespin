@@ -10,6 +10,7 @@ import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.j
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
+import { durableTurnsGateFromEnvironment } from "./agents/durable-agent/rollout-gate.js";
 import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
@@ -115,6 +116,7 @@ export const webServices = Layer.mergeAll(
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,
   agentWakeupsFromEnvironment,
+  durableTurnsGateFromEnvironment,
   dueChecksFromEnvironment,
   dueCheckListener.pipe(
     Layer.provide(
