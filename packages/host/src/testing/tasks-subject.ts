@@ -280,7 +280,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     >;
     readonly invitations: PolledLive<"invitations">;
     readonly integrations: PolledLive<
-      "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
+      | "linearOrganizations"
+      | "sentryInstallations"
+      | "slackInstallation"
+      | "slackChannelRepositories"
     >;
     readonly environment: PolledLive<"variables">;
     readonly list: PolledLive<
@@ -644,8 +647,16 @@ export function fakeService(tasks: Task[]): FakeService {
     >(["members", "former"]),
     invitations: polledLive<"invitations">(["invitations"]),
     integrations: polledLive<
-      "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
-    >(["sentryInstallations", "slackInstallation", "slackChannelRepositories"]),
+      | "linearOrganizations"
+      | "sentryInstallations"
+      | "slackInstallation"
+      | "slackChannelRepositories"
+    >([
+      "linearOrganizations",
+      "sentryInstallations",
+      "slackInstallation",
+      "slackChannelRepositories",
+    ]),
     environment: polledLive<"variables">(["variables"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
@@ -1070,6 +1081,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
               return Effect.map(asked(live.integrations, polled, after), (answer) => ({
                 ...answer,
+                linearConfigured: true,
                 sentryConfigured: true,
                 slackConfigured: true,
               }));
@@ -1186,6 +1198,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: now } as const;
         }),
+      linearInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      linearDisconnect: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sentryInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sentryDisconnect: (workspaceId, installationId) =>
         Effect.suspend(() => {

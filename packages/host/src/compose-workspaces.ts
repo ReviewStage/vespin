@@ -42,6 +42,7 @@ import {
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
   type TasksWorkspaceInviteParams,
+  type TasksWorkspaceLinearAnswer,
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
@@ -143,6 +144,7 @@ import {
 } from "./workspace-environment-follow.js";
 import {
   heldWorkspaceIntegrations,
+  linearDisconnect,
   sentryDisconnect,
   slackBotChannel,
   slackBotDisconnect,
@@ -203,6 +205,8 @@ export interface WorkspacesClient {
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
+    | "linearInstall"
+    | "linearDisconnect"
     | "sentryInstall"
     | "sentryDisconnect"
     | "slackBot"
@@ -1300,6 +1304,8 @@ function workspaceConnectionActs({
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
+  | "WORKSPACE_LINEAR_INSTALL"
+  | "WORKSPACE_LINEAR_DISCONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SENTRY_DISCONNECT"
   | "WORKSPACE_SLACK_BOT_INSTALL"
@@ -1324,6 +1330,28 @@ function workspaceConnectionActs({
 
         if (!disconnected.ok) return yield* workspaceRefused(disconnected.failure);
       }),
+    WORKSPACE_LINEAR_INSTALL: ({ workspaceId }) =>
+      Effect.gen(function* () {
+        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
+        const begun = yield* served(client.workspaces.linearInstall(workspaceId));
+
+        if (!begun.ok) return yield* workspaceRefused(begun.failure);
+
+        return begun.answer;
+      }),
+    WORKSPACE_LINEAR_DISCONNECT: declaredWrite(
+      dependencies.pool,
+      linearDisconnect(({ workspaceId, organizationId }) =>
+        gate()
+          ? Effect.map(
+              served(client.workspaces.linearDisconnect(workspaceId, organizationId)),
+              (linear): TasksWorkspaceLinearAnswer =>
+                linear.ok ? { linear: linear.answer } : { failure: linear.failure },
+            )
+          : Effect.succeed(WORKSPACE_UNANSWERED),
+      ),
+      { answered: workspaceAnswered("linear") },
+    ),
     WORKSPACE_SENTRY_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);

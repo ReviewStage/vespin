@@ -18,6 +18,7 @@ import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integratio
 import { and, eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { slackBotConfigured } from "../../slack/slack-bot.js";
+import { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
@@ -37,6 +38,29 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
     const reached = workspaceReachableBy(userId, workspaceId);
 
     return {
+      linearOrganizations: liveRowsStatement(
+        WORKSPACE_INTEGRATIONS_READ.parts.linearOrganizations,
+        {
+          ordered: false,
+          columns: {
+            organizationId: integrationInstallation.externalId,
+            name: integrationInstallation.accountLabel,
+          },
+          instants: { createdAt: integrationInstallation.createdAt },
+        },
+        (selection) =>
+          queryBuilder
+            .select(selection)
+            .from(integrationInstallation)
+            .where(
+              and(
+                eq(integrationInstallation.organizationId, workspaceId),
+                eq(integrationInstallation.provider, TRIGGER_PROVIDER.LINEAR),
+                eq(integrationInstallation.status, INTEGRATION_INSTALLATION_STATUS.ACTIVE),
+                reached,
+              ),
+            ),
+      ),
       sentryInstallations: liveRowsStatement(
         WORKSPACE_INTEGRATIONS_READ.parts.sentryInstallations,
         {
@@ -98,8 +122,12 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
   beside: ({ params }) =>
     Effect.gen(function* () {
       const sentry = yield* SentryApp;
+      const linear = yield* LinearApp;
 
       return {
+        linearConfigured: Result.isSuccess(
+          yield* Effect.result(linear.workspaceSettings(params.workspaceId)),
+        ),
         sentryConfigured: Result.isSuccess(
           yield* Effect.result(sentry.workspaceSettings(params.workspaceId)),
         ),

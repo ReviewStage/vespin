@@ -206,6 +206,9 @@ export const FAILURE_SURFACE = {
   WORKSPACE_BILLING: "workspace.billing",
   WORKSPACE_BILLING_READ: "workspace_billing.read",
   WORKSPACE_SANDBOX_SIZE_READ: "workspace_sandbox_size.read",
+  WORKSPACE_LINEAR: "workspace.linear",
+  WORKSPACE_LINEAR_DISCONNECT: "workspace_linear.disconnect",
+  WORKSPACE_LINEAR_READ: "workspace_linear.read",
   WORKSPACE_SENTRY: "workspace.sentry",
   WORKSPACE_SENTRY_DISCONNECT: "workspace_sentry.disconnect",
   WORKSPACE_SENTRY_READ: "workspace_sentry.read",
@@ -294,6 +297,7 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ,
   FAILURE_SURFACE.WORKSPACE_BILLING_READ,
   FAILURE_SURFACE.WORKSPACE_SANDBOX_SIZE_READ,
+  FAILURE_SURFACE.WORKSPACE_LINEAR_READ,
   FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
   FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ,
 ]);

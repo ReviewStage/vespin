@@ -207,7 +207,11 @@ function layIntegrations(workspaceId: string): void {
     world.sentryRefusals > 0
       ? { failed: true as const }
       : {
-          rows: { sentry: world.sentryRead, slack: { configured: true, channelRepositories: {} } },
+          rows: {
+            linear: { configured: false, organizations: [] },
+            sentry: world.sentryRead,
+            slack: { configured: true, channelRepositories: {} },
+          },
         };
 
   if (world.sentryRefusals > 0) world.sentryRefusals -= 1;

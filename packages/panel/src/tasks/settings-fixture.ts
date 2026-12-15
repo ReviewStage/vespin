@@ -1985,6 +1985,10 @@ const STAGED_SKILLS: AppInstalledSkills = { [WORKSPACE.ACME]: { rows: skills(WOR
 const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   [WORKSPACE.ACME]: {
     rows: {
+      linear: {
+        configured: true,
+        organizations: [{ organizationId: "linear-acme", name: "Acme" }],
+      },
       sentry: {
         configured: true,
         installations: [{ installationId: "sentry-acme", account: "acme" }],
@@ -2005,6 +2009,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   },
   [WORKSPACE.PERSONAL]: {
     rows: {
+      linear: { configured: true, organizations: [] },
       sentry: { configured: true, installations: [] },
       slack: { configured: true, channelRepositories: {} },
     },

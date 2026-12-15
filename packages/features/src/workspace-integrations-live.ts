@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { refuses } from "./contract/base.js";
+import type { WorkspaceLinear } from "./linear-install-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -22,6 +23,18 @@ export const WORKSPACE_INTEGRATIONS_READ = liveRead({
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, workspaceId: LIVE_PARAM.TEXT },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
+    linearOrganizations: liveRows({
+      row: Schema.Struct({
+        organizationId: Schema.String,
+        name: Schema.NullOr(Schema.String),
+        createdAt: countedNumber,
+      }),
+      key: "organizationId",
+      order: [
+        ["createdAt", ORDER.ASC],
+        ["organizationId", ORDER.ASC],
+      ],
+    }),
     sentryInstallations: liveRows({
       row: Schema.Struct({
         installationId: Schema.String,
@@ -50,11 +63,19 @@ export const WORKSPACE_INTEGRATIONS_READ = liveRead({
       order: [["channelId", ORDER.ASC]],
     }),
   },
-  beside: { sentryConfigured: Schema.Boolean, slackConfigured: Schema.Boolean },
+  beside: {
+    linearConfigured: Schema.Boolean,
+    sentryConfigured: Schema.Boolean,
+    slackConfigured: Schema.Boolean,
+  },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
 export type WorkspaceIntegrationsLiveAnswer = LiveReadAnswer<typeof WORKSPACE_INTEGRATIONS_READ>;
+
+export type LinearOrganizationLiveRow = LiveRowOf<
+  typeof WORKSPACE_INTEGRATIONS_READ.parts.linearOrganizations
+>;
 
 export type SentryInstallationLiveRow = LiveRowOf<
   typeof WORKSPACE_INTEGRATIONS_READ.parts.sentryInstallations
@@ -78,13 +99,30 @@ export interface WorkspaceSlack {
 }
 
 export interface WorkspaceIntegrations {
+  readonly linear: WorkspaceLinear;
   readonly sentry: WorkspaceSentry;
   readonly slack: WorkspaceSlack;
 }
 
 export interface IntegrationsConfigured {
+  readonly linearConfigured: boolean;
   readonly sentryConfigured: boolean;
   readonly slackConfigured: boolean;
+}
+
+function linearOfLiveRows(
+  configured: boolean,
+  rows: readonly LinearOrganizationLiveRow[],
+): WorkspaceLinear {
+  return {
+    configured,
+    organizations: orderedLiveRows(WORKSPACE_INTEGRATIONS_READ.parts.linearOrganizations, rows).map(
+      (row) =>
+        row.name === null
+          ? { organizationId: row.organizationId }
+          : { organizationId: row.organizationId, name: row.name },
+    ),
+  };
 }
 
 function sentryOfLiveRows(
@@ -126,6 +164,7 @@ export function workspaceIntegrationsOfLive(
   rows: WorkspaceIntegrationsLiveRows,
 ): WorkspaceIntegrations {
   return {
+    linear: linearOfLiveRows(configured.linearConfigured, rows.linearOrganizations),
     sentry: sentryOfLiveRows(configured.sentryConfigured, rows.sentryInstallations),
     slack: slackOfLiveRows(
       configured.slackConfigured,

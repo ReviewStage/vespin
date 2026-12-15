@@ -28,6 +28,8 @@ const workspaceLinearOrganizationSchema = EffectSchema.Struct({
   name: EffectSchema.optionalKey(EffectSchema.String),
 });
 
+export type WorkspaceLinearOrganization = typeof workspaceLinearOrganizationSchema.Type;
+
 export const workspaceLinearAnswerSchema = EffectSchema.Struct({
   configured: EffectSchema.Boolean,
   organizations: EffectSchema.Array(workspaceLinearOrganizationSchema),

@@ -54,6 +54,7 @@ export const WORKSPACE_READ_FAILED = {
   CONNECTIONS: "The workspace's Slack and Sentry could not be read.",
   MEMBERS: "The members could not be read.",
   INVITATIONS: "The invitations could not be read.",
+  LINEAR: "The workspace's Linear could not be read.",
   SENTRY: "The workspace's Sentry could not be read.",
   SLACK_BOT: "The workspace's Slack bot could not be read.",
 } as const;
@@ -142,6 +143,7 @@ const WORKSPACE_CONNECTION_DOES = {
   [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",
   [INTEGRATION_PROVIDER.SLACK]: "Start agents from Slack and hear back there",
   [INTEGRATION_PROVIDER.SENTRY]: "Alerts and new issues start automations",
+  [INTEGRATION_PROVIDER.LINEAR]: "Issues and comments start automations",
 } as const;
 
 const ASK_TO_CONNECT = "Ask an owner or admin to connect it.";
