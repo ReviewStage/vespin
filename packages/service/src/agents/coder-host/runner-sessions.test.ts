@@ -9,6 +9,7 @@ import { getTestDB, openTaskAgent, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { expect } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { AGENT_KEY_RING } from "../../testing/agent-credentials.js";
@@ -130,8 +131,8 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, NO_KEYS), 
             }),
           );
 
-          assert.equal(environment.APP_RUNNER_SECRET_NAMES, "CLOUDFLARE_API_TOKEN");
-          assert.equal(environment.DEPLOY_TARGET, "production");
+          expect(environment.APP_RUNNER_SECRET_NAMES).toBe("CLOUDFLARE_API_TOKEN");
+          expect(environment.DEPLOY_TARGET).toBe("production");
         }),
     );
   },

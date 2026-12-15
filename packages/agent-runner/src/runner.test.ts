@@ -344,6 +344,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     const planToken = "agy-plan-token-fixture";
     const proxyBearer = "git-proxy-bearer-fixture";
     const workspaceSecret = "workspace-secret-variable-fixture";
+    const longerSecret = `${workspaceSecret}-and-more`;
 
     const leak: Step = {
       emit: {
@@ -353,6 +354,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
             { type: "text", text: `${CLAUDE_TOKEN} ${BEARER}` },
             { type: "text", text: `${planToken} Authorization: Bearer ${proxyBearer}` },
             { type: "text", text: `deploy with ${workspaceSecret} to production` },
+            { type: "text", text: `then ${longerSecret}` },
             { type: "text", text: "a literal \\n stays" },
           ],
         },
@@ -367,8 +369,10 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
       GIT_CONFIG_KEY_0: "http.https://app.test/api/sandbox/git-proxy/.extraHeader",
       GIT_CONFIG_VALUE_0: `Authorization: Bearer ${proxyBearer}`,
       CLOUDFLARE_API_TOKEN: workspaceSecret,
+      CLOUDFLARE_API_TOKEN_LONGER: longerSecret,
       DEPLOY_TARGET: "production",
-      [RUNNER_ENV.SECRET_NAMES]: "CLOUDFLARE_API_TOKEN",
+      WORD_SECRET: "assistant",
+      [RUNNER_ENV.SECRET_NAMES]: "CLOUDFLARE_API_TOKEN,CLOUDFLARE_API_TOKEN_LONGER,WORD_SECRET",
     });
 
     yield* write(CONFIG);
@@ -382,6 +386,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
           { type: "text", text: "[redacted] [redacted]" },
           { type: "text", text: "[redacted] Authorization: Bearer [redacted]" },
           { type: "text", text: "deploy with [redacted] to production" },
+          { type: "text", text: "then [redacted]" },
           { type: "text", text: "a literal \\n stays" },
         ],
       },
@@ -389,7 +394,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     });
     const posted = JSON.stringify(service.applied);
 
-    for (const secret of [CLAUDE_TOKEN, BEARER, planToken, proxyBearer, workspaceSecret]) {
+    for (const secret of [CLAUDE_TOKEN, BEARER, planToken, proxyBearer, longerSecret]) {
       assert.ok(!posted.includes(JSON.stringify(secret).slice(1, -1)));
     }
   }),

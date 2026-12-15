@@ -2,10 +2,7 @@ import { RUNNER_ENV, SECRET_NAMES_SEPARATOR } from "@repo/agent-runner/protocol"
 import type { Agent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
-import {
-  listWorkspaceVariables,
-  openWorkspaceEnvironment,
-} from "@repo/database/models/workspace-environment-store";
+import { openWorkspaceEnvironmentNamingSecrets } from "@repo/database/models/workspace-environment-store";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import { Effect, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
@@ -26,18 +23,9 @@ function sealedEnvironmentOf(agent: Agent) {
 
     if (ring === undefined || Result.isFailure(ring)) return {};
 
-    const [opened, listed] = yield* Effect.all(
-      [
-        openWorkspaceEnvironment(ring.success, agent.organizationId),
-        listWorkspaceVariables(agent.organizationId),
-      ],
-      { concurrency: "unbounded" },
-    );
+    const opened = yield* openWorkspaceEnvironmentNamingSecrets(ring.success, agent.organizationId);
 
-    return withSecretNames(
-      opened,
-      listed.filter((variable) => variable.secret).map((variable) => variable.name),
-    );
+    return withSecretNames(opened.environment, opened.secrets);
   });
 }
 
