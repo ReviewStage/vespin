@@ -53,6 +53,7 @@ import {
   DUE_CHECK_SETTLED,
   type DueCheckAnswer,
   type DueCheckHandler,
+  type DueCheckServices,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
@@ -65,7 +66,7 @@ import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
-import { bootFailureReported } from "./boot.js";
+import type { FailedBoot } from "./boot-failure-report.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
 import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
@@ -521,7 +522,12 @@ const bootRunnerFacts = (agentId: string) =>
     ),
   );
 
-const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
+export type BootFailureReport = (
+  agent: Agent,
+  boot: FailedBoot,
+) => Effect.Effect<void, never, DueCheckServices>;
+
+const failedLapsedBoot = (boot: AgentBootRow, now: Date, reported: BootFailureReport) =>
   Effect.gen(function* () {
     if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
       return false;
@@ -535,7 +541,7 @@ const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
     const agent = yield* agentOfBoot(boot.agentId);
 
     if (Option.isSome(agent)) {
-      yield* bootFailureReported(agent.value, {
+      yield* reported(agent.value, {
         attempt: boot.attempt,
         failure: BOOT_FAILURE.NO_RESPONSE,
       });
@@ -605,14 +611,17 @@ export const turnDeadlineChecks: DueCheckHandler = {
   overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
 };
 
-export const agentBootChecks: DueCheckHandler = {
+export const agentBootChecks = (reported: BootFailureReport): DueCheckHandler => ({
   handle: (agentId) =>
     Effect.gen(function* () {
       const before = yield* bootStanding(agentId);
 
       if ("answer" in before) return before.answer;
 
-      if (yield* failedLapsedBoot(before.lapsed, new Date(before.now))) return DUE_CHECK_ACTED;
+      if (yield* failedLapsedBoot(before.lapsed, new Date(before.now), reported)) {
+        return DUE_CHECK_ACTED;
+      }
+
       const after = yield* bootStanding(agentId);
 
       if ("answer" in after) return after.answer;
@@ -623,7 +632,7 @@ export const agentBootChecks: DueCheckHandler = {
     Effect.map(lapsedAgentBoots(new Date(now - graceMs), limit), (boots) =>
       boots.map((boot) => ({ id: boot.agentId, dueAt: boot.deadlineAt.getTime() })),
     ),
-};
+});
 
 export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
   function* (now: number, late?: LateCatches) {

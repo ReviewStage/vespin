@@ -24,9 +24,9 @@ import {
 } from "../sessions/agent-sessions.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
+import { type FailedBoot, reportBootFailureToStarter } from "./boot-failure-report.js";
+import { outsideTransaction } from "./outside-transaction.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
-import { outsideTransaction } from "./settled-turns.js";
-import { type FailedBoot, reportBootFailureToStarter } from "./starter-report.js";
 
 const FIRST_ATTEMPT = 1;
 

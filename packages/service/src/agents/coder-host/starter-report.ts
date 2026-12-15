@@ -1,13 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
   type StoredMessageRecord,
 } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
-import type { BootFailure } from "@repo/features/agent-boot";
-import { bootFailedWords } from "@repo/features/agent-boot-words";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
@@ -33,6 +31,7 @@ import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
+import { starterOf } from "./starter-of.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -129,17 +128,6 @@ function reportLine(
   );
 }
 
-const starterOf = (agent: Agent) =>
-  Effect.gen(function* () {
-    if (agent.startedByAgentId === null) return Option.none<Agent>();
-    const starter = yield* readAgent(agent.userId, agent.startedByAgentId);
-
-    return Option.filter(
-      starter,
-      (found) => found.archivedAt === null && found.organizationId === agent.organizationId,
-    );
-  });
-
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
@@ -202,52 +190,6 @@ export function reportToStarter(
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("a started agent's final message was not handed to its starter", {
-        failure: causeKind(cause),
-      }),
-    ),
-  );
-}
-
-export interface FailedBoot {
-  readonly attempt: number;
-  readonly failure: BootFailure;
-}
-
-export function reportBootFailureToStarter(
-  sessionsFor: SessionsForAccount,
-  agent: Agent,
-  boot: FailedBoot,
-): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | SandboxRegistry> {
-  return Effect.gen(function* () {
-    const starter = yield* starterOf(agent);
-
-    if (Option.isNone(starter)) return;
-    const step = yield* workspaceStepOf(agent.userId, agent.organizationId);
-
-    const mention = writtenMention(
-      { kind: MENTION_KIND.AGENT, agentId: agent.id },
-      agentName(agent),
-      step,
-    );
-
-    const text = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, failed to boot. ${bootFailedWords(boot.failure)}`;
-    const agentSessions = yield* sessionsFor(agent.userId);
-    yield* steerAgent(
-      agentSessions,
-      storeWriter({ tools: CODER_TOOL_SET }),
-      agent.userId,
-      starter.value,
-      {
-        text,
-        mentionWords: withoutMemberLinks(text),
-        clientKey: `boot-failed:${agent.id}:${boot.attempt}`,
-        sender: agentLineSender(agent),
-        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-      },
-    );
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("a started agent's boot failure was not handed to its starter", {
         failure: causeKind(cause),
       }),
     ),
