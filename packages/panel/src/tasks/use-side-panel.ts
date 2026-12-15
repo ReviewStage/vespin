@@ -906,6 +906,20 @@ function withFileOpened(
   return { ...held, files, tab: fileTab(ref.path), open: true };
 }
 
+function skillOf(reads: FileReads | undefined): SkillFilePlace | undefined {
+  return reads !== undefined && isSkillFilePlace(reads.place) ? reads.place : undefined;
+}
+
+function readsAnotherSkill(held: FileReads | undefined, asked: FileReads | undefined): boolean {
+  if (asked === undefined) return false;
+  const was = skillOf(held);
+  const now = skillOf(asked);
+
+  if (was === undefined || now === undefined) return was !== now;
+
+  return was.workspaceId !== now.workspaceId || was.skillId !== now.skillId;
+}
+
 function withOpenFileChosen(
   held: HeldState,
   open: OpenFile,
@@ -915,14 +929,15 @@ function withOpenFileChosen(
 ): HeldState {
   const tab: SidePanelTab = fileTab(open.path);
 
-  const drawnHere = drawn.files.includes(open.path)
-    ? held
-    : {
-        ...held,
-        files: held.files.map((each) =>
-          each === open ? { ...each, browsedOn: taskId, reads } : each,
-        ),
-      };
+  const drawnHere =
+    drawn.files.includes(open.path) && !readsAnotherSkill(open.reads, reads)
+      ? held
+      : {
+          ...held,
+          files: held.files.map((each) =>
+            each === open ? { ...each, browsedOn: taskId, reads } : each,
+          ),
+        };
 
   const chosen = withTabLast(withChosenViewed(drawnHere, tab, drawn), tab, drawn);
 

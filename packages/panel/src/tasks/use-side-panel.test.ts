@@ -5,7 +5,7 @@ import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
 
 const PAGE = "page-funnel";
@@ -129,5 +129,36 @@ test("A task with no panel of its own stands closed when a press lands there whi
   act(() => flushSync(() => root.render(draw(NEXT))));
 
   assert.equal(panel?.open, false);
+  act(() => root.unmount());
+});
+
+test("A skill's file opened where another skill's of the same name stands shows the skill just opened", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const skillFile = { path: "changelog/SKILL.md" };
+
+  const personal = {
+    place: { workspaceId: "workspace", skillId: "skill-personal" },
+    repository: null,
+  };
+
+  const shared = {
+    place: { workspaceId: "workspace", skillId: "skill-workspace" },
+    repository: null,
+  };
+
+  act(() => root.render(createElement(Probe, { task: { id: LINKED, holds: {} } })));
+  act(() => panel?.onOpenFile(skillFile, undefined, personal));
+  act(() => panel?.onOpenFile(skillFile, undefined, shared));
+
+  expect(panel?.tab).toEqual(fileTab(skillFile.path));
+  expect(panel?.files.map((file) => file.reads)).toEqual([shared]);
   act(() => root.unmount());
 });
