@@ -48,7 +48,11 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
-import { boxGitCredentialClaims, boxGitCredentialKey } from "../sandbox-git-credential-token.js";
+import {
+  boxGitCredentialClaims,
+  boxGitCredentialKey,
+  boxGitProxyClaims,
+} from "../sandbox-git-credential-token.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
@@ -542,6 +546,7 @@ it.effect(
     Effect.gen(function* () {
       vi.stubEnv("APP_DEPLOYMENT_ORIGIN", BOX_DEPLOYMENT.ORIGIN);
       vi.stubEnv("BETTER_AUTH_SECRET", BOX_DEPLOYMENT.SECRET);
+
       const { sandboxes, userId, agentId, session, standing, context } =
         yield* forkStanding(undefined);
 
@@ -578,25 +583,31 @@ it.effect(
       const token = env[RUNNER_ENV.GIT_CREDENTIAL_TOKEN] ?? "";
       const key = Option.getOrThrow(yield* boxGitCredentialKey);
       const proxy = `${BOX_DEPLOYMENT.ORIGIN}/api/sandbox/git-proxy/`;
+      const header = env.GIT_CONFIG_VALUE_1 ?? "";
+      const proxyToken = header.replace(/^Authorization: Bearer /u, "");
+      const box = { session, name: standing.name, running: standing.running };
 
       expect({
         after,
-        git: [0, 1].map((at) => [env[`GIT_CONFIG_KEY_${at}`], env[`GIT_CONFIG_VALUE_${at}`]]),
+        git: [env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0, env.GIT_CONFIG_KEY_1],
         count: env.GIT_CONFIG_COUNT,
         url: env[RUNNER_ENV.GIT_CREDENTIAL_URL],
-        claims: boxGitCredentialClaims(key, token),
-        inArgs: JSON.stringify(sandboxes.state.commands.map((each) => each.ask.args)).includes(
-          token,
+        claims: [
+          boxGitCredentialClaims(key, token),
+          boxGitProxyClaims(key, proxyToken),
+          boxGitProxyClaims(key, token),
+        ],
+        inArgs: [token, proxyToken].some((each) =>
+          JSON.stringify(sandboxes.state.commands.map((command) => command.ask.args)).includes(
+            each,
+          ),
         ),
       }).toEqual({
         after: before,
-        git: [
-          [`url.${proxy}.insteadOf`, "https://github.com/"],
-          [`http.${proxy}.extraHeader`, `Authorization: Bearer ${token}`],
-        ],
+        git: [`url.${proxy}.insteadOf`, "https://github.com/", `http.${proxy}.extraHeader`],
         count: "2",
         url: `${BOX_DEPLOYMENT.ORIGIN}/api/agents/git-credential`,
-        claims: { session, name: standing.name, running: standing.running },
+        claims: [box, box, undefined],
         inArgs: false,
       });
     }).pipe(

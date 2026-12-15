@@ -117,7 +117,11 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
-import { boxGitCredential } from "../sandbox-git-credential-token.js";
+import {
+  boxGitCredential,
+  boxGitCredentialKey,
+  boxGitProxyToken,
+} from "../sandbox-git-credential-token.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
 import {
   HOST_NAME_RESOLVED_FIRST,
@@ -741,12 +745,16 @@ const githubCredentialWritten = <E, R>(
     : Effect.void;
 
 const boxEnv = (api: SandboxService, place: MachinePlace) =>
-  api.gitCredential === SANDBOX_GIT_CREDENTIAL.HELPER
-    ? Effect.map(
-        boxGitCredential({ session: place.session, name: place.name, running: place.running }),
-        (helper) => (helper === undefined ? undefined : boxRunnerEnv(helper)),
-      )
-    : Effect.succeed(undefined);
+  Effect.gen(function* () {
+    if (api.gitCredential !== SANDBOX_GIT_CREDENTIAL.HELPER) return undefined;
+    const claims = { session: place.session, name: place.name, running: place.running };
+    const helper = yield* boxGitCredential(claims);
+    const key = yield* boxGitCredentialKey;
+
+    if (helper === undefined || Option.isNone(key)) return undefined;
+
+    return boxRunnerEnv(helper, boxGitProxyToken(key.value, claims));
+  });
 
 function lifecycleOver(
   api: SandboxService,

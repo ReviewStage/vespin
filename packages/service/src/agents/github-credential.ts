@@ -192,7 +192,7 @@ export function githubSecrets(credential: RepositoryCredential): readonly string
   return [Redacted.value(credential.token), gitHeader(credential)];
 }
 
-export function boxRunnerEnv(helper: BoxHelper) {
+export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<string>) {
   const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
   const token = Redacted.value(helper.token);
 
@@ -201,7 +201,7 @@ export function boxRunnerEnv(helper: BoxHelper) {
     [`${GIT_CONFIG_ENV.KEY}0`]: `url.${proxy}.insteadOf`,
     [`${GIT_CONFIG_ENV.VALUE}0`]: GITHUB_ORIGIN,
     [`${GIT_CONFIG_ENV.KEY}1`]: `http.${proxy}.extraHeader`,
-    [`${GIT_CONFIG_ENV.VALUE}1`]: `Authorization: Bearer ${token}`,
+    [`${GIT_CONFIG_ENV.VALUE}1`]: `Authorization: Bearer ${Redacted.value(proxyToken)}`,
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: token,
   };
