@@ -238,6 +238,7 @@ export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<st
       [HELPER_KEY, `cache --timeout=${READ_CACHE_SECONDS}`],
       [HELPER_KEY, readHelperCommand(helper.url)],
       [HTTP_PATH_KEY, "true"],
+      ["push.negotiate", "true"],
     ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
     [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),

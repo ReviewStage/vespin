@@ -591,6 +591,7 @@ it.effect(
         after,
         git: [env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0, env.GIT_CONFIG_KEY_1],
         readHelper: [env.GIT_CONFIG_KEY_4, env.GIT_CONFIG_VALUE_4?.includes("?access=read")],
+        negotiate: [env.GIT_CONFIG_KEY_6, env.GIT_CONFIG_VALUE_6],
         count: env.GIT_CONFIG_COUNT,
         url: env[RUNNER_ENV.GIT_CREDENTIAL_URL],
         claims: [
@@ -607,7 +608,8 @@ it.effect(
         after: before,
         git: [`url.${proxy}.pushInsteadOf`, "https://github.com/", `http.${proxy}.extraHeader`],
         readHelper: ["credential.https://github.com.helper", true],
-        count: "6",
+        negotiate: ["push.negotiate", "true"],
+        count: "7",
         url: `${BOX_DEPLOYMENT.ORIGIN}/api/agents/git-credential`,
         claims: [box, box, undefined],
         inArgs: false,
