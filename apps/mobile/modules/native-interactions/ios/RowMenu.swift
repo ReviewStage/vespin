@@ -300,7 +300,7 @@ private struct RowMenuPreview: View {
   var body: some View {
     let _ = InputWatch.menuBuilt()
     if let tree = readTree(json, as: RowMenuData.self)?.preview {
-      PreviewCard(tree: tree)
+      PreviewCard(tree: tree, bordered: true)
     }
   }
 }
@@ -331,12 +331,12 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
 
 func treePreviewController(_ json: String) -> UIViewController? {
   guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
-  let controller = UIHostingController(rootView: PreviewCard(tree: tree))
+  let controller = UIHostingController(rootView: PreviewCard(tree: tree, bordered: false))
   if let heard = tree.heard?.said(at: Date()) {
     controller.view.isAccessibilityElement = true
     controller.view.accessibilityLabel = heard
   }
-  controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
+  controller.view.backgroundColor = .secondarySystemGroupedBackground
   controller.sizingOptions = .preferredContentSize
   controller.preferredContentSize = controller.sizeThatFits(
     in: CGSize(width: CGFloat(tree.width), height: .greatestFiniteMagnitude))
@@ -649,12 +649,19 @@ private func previewRowAlignment(_ name: String?) -> VerticalAlignment {
 
 private struct PreviewCard: View {
   let tree: PreviewTreeData
+  let bordered: Bool
 
   var body: some View {
     PreviewNode(node: tree.root)
       .padding(tree.padding)
       .frame(width: tree.width, alignment: .topLeading)
-      .background(Color(vespinHex: tree.ground))
+      .background(Color(uiColor: .secondarySystemGroupedBackground))
+      .overlay {
+        if bordered {
+          ContainerRelativeShape()
+            .strokeBorder(Color(uiColor: .separator), lineWidth: 0.5)
+        }
+      }
   }
 }
 
