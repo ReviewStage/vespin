@@ -13,6 +13,7 @@ import {
   type AgentTurn,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { CHIEF_START } from "@repo/features/chief-welcome";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
   INBOX_ASK,
@@ -26,6 +27,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-view";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -1375,4 +1377,59 @@ test("the member's own Chief of Staff they never wrote to reads its older pages 
 
 test("a Chief of Staff chat with a gap in its held messages reads no older page by itself, since the gap may hold the member's own words", async () => {
   expect(await chiefOlderReads([{ above: 1, below: SAID.seq }])).toEqual([]);
+});
+
+test("a Chief of Staff's setup checklist marks Connect GitHub done only once a repository list has answered", async () => {
+  installScrollIntoView();
+
+  handState(
+    {},
+    {
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER]: { rows: { messages: [SAID], gaps: [] } },
+      },
+      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads: [] } } },
+    },
+  );
+  pushedTranscripts(() => []);
+
+  const chief: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    startedBy: { userId: READER, name: "Ada" },
+  };
+
+  fakeActPort(fakeActPortCalls());
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: chief,
+          control: agentsControl({
+            agents: [chief],
+            me: READER,
+            models: [
+              {
+                id: chief.model,
+                name: "Claude Opus 5.5",
+                provider: MODEL_PROVIDER.ANTHROPIC,
+                efforts: ["high"],
+                credentialMissing: true,
+              },
+            ],
+          }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  expect(document.body.textContent).toContain(CHIEF_START.SETUP_TITLE);
+  expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
 });
