@@ -68,6 +68,7 @@ function DrawnComposerDock({
   queue,
   place,
   wording,
+  firstAsk,
   talks = true,
   takesFocus = true,
   sendable = true,
@@ -98,6 +99,7 @@ function DrawnComposerDock({
     readonly computerApps: ComputerApps;
   };
   wording?: ComposerWords | undefined;
+  firstAsk?: string | undefined;
   talks?: boolean | undefined;
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
@@ -132,7 +134,8 @@ function DrawnComposerDock({
             context={transcript.context}
             brief={agent.brief}
             onStop={onStop}
-            followsUp
+            followsUp={firstAsk === undefined}
+            firstPlaceholder={firstAsk}
             pooledAs={box.agentId}
             keywords={keywords}
             skills={skills}

@@ -46,7 +46,7 @@ import {
   chatMessageLanding,
   managerChatView,
 } from "@repo/features/manager-chat-view";
-import { managerGreeting } from "@repo/features/manager-greeting";
+import { managerFirstAsk, managerGreeting } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
@@ -485,6 +485,7 @@ function AgentComposerBar({
   apps,
   archived,
   onUnarchive,
+  firstAsk,
 }: {
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
@@ -501,6 +502,7 @@ function AgentComposerBar({
   readonly apps: AppsDock | undefined;
   readonly archived: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
+  readonly firstAsk: string | undefined;
 }) {
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
@@ -537,7 +539,7 @@ function AgentComposerBar({
   });
 
   const props = {
-    placeholder: composer.placeholder,
+    placeholder: firstAsk ?? composer.placeholder,
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
@@ -590,6 +592,7 @@ function AgentComposerArea({
   apps,
   archived,
   onUnarchive,
+  firstAsk,
 }: {
   readonly id: string;
   readonly agent: Parameters<typeof useAgentComposer>[1];
@@ -611,6 +614,7 @@ function AgentComposerArea({
   readonly apps: AppsDock | undefined;
   readonly archived: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
+  readonly firstAsk: string | undefined;
 }) {
   rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
@@ -656,6 +660,7 @@ function AgentComposerArea({
         }
         archived={archived}
         onUnarchive={onUnarchive}
+        firstAsk={firstAsk}
       />
       <ConfirmAsk destructive {...composer.removing} />
       <ConfirmAsk destructive {...composer.sendingEdit} />
@@ -1663,6 +1668,11 @@ const AgentConversation = memo(function AgentConversation({
       openModels={box.openModels}
       archived={archived}
       onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
+      firstAsk={
+        chat
+          ? managerFirstAsk(chatPage, shown?.title ?? "your Manager", shown?.managerRole)
+          : undefined
+      }
     />
   );
 

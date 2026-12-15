@@ -164,6 +164,7 @@ export function AgentComposer({
   brief,
   onStop,
   followsUp,
+  firstPlaceholder,
   keywords = [],
   skills,
   replyDoor,
@@ -214,6 +215,7 @@ export function AgentComposer({
   brief?: AgentBrief | undefined;
   onStop: () => Promise<boolean>;
   followsUp: boolean;
+  firstPlaceholder?: string | undefined;
   keywords?: readonly string[] | undefined;
   skills: SkillSource | undefined;
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
@@ -300,7 +302,7 @@ export function AgentComposer({
           ? teammatePlaceholder(owner)
           : followsUp
             ? PLACEHOLDER.FOLLOW_UP
-            : PLACEHOLDER.FIRST)),
+            : (firstPlaceholder ?? PLACEHOLDER.FIRST))),
     label: wording?.label ?? "Message to the agent",
     maxLength,
     held,
