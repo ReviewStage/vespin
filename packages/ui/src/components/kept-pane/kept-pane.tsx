@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -165,6 +166,42 @@ export function KeptPane({
           {children}
         </div>
       </KeptShownContext>
+    </KeptOnScreenContext>
+  );
+}
+
+function keptWithin(outer: KeptShown, own: KeptShown): KeptShown {
+  return {
+    now: () => outer.now() && own.now(),
+    listen: (heard) => {
+      const fromOuter = outer.listen(heard);
+      const fromOwn = own.listen(heard);
+
+      return () => {
+        fromOuter();
+        fromOwn();
+      };
+    },
+  };
+}
+
+export function KeptShownWithin({
+  shown,
+  children,
+}: {
+  shown: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  const outerShown = useKeptShown();
+  const outerOnScreen = useKeptOnScreen();
+  const [own] = useState(() => keptShownSignal(shown));
+  const signal = useMemo(() => keptWithin(outerShown, own), [outerShown, own]);
+  const onScreen = useMemo(() => keptWithin(outerOnScreen, own), [outerOnScreen, own]);
+  useLayoutEffect(() => own.set(shown), [own, shown]);
+
+  return (
+    <KeptOnScreenContext value={onScreen}>
+      <KeptShownContext value={signal}>{children}</KeptShownContext>
     </KeptOnScreenContext>
   );
 }

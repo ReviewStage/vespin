@@ -12,6 +12,7 @@ import {
 } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
+import { KeptShownWithin } from "../kept-pane/kept-pane.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -130,9 +131,9 @@ function FeedCardFrame({
 }): React.JSX.Element {
   const folded = fold !== undefined && !fold.open;
   const drawn = body?.drawn ?? !folded;
-  const [kept, setKept] = useState(drawn);
+  const [kept, setKept] = useState(!folded);
 
-  if (drawn && !kept) setKept(true);
+  if (!folded && !kept) setKept(true);
 
   return (
     <Card
@@ -161,7 +162,7 @@ function FeedCardFrame({
           <div hidden={!drawn}>
             <div ref={body?.rest} className="ui-feed-card-rest">
               <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
-                {children}
+                <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
               </div>
             </div>
           </div>
