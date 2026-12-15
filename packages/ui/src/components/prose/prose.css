@@ -295,7 +295,7 @@ blockquote.markdown-quote > * {
 }
 
 blockquote.markdown-quote > * + * {
-  margin-top: 0.5em;
+  margin-top: 1em;
 }
 
 .ui-markdown-flow > * {

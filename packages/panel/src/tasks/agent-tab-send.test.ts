@@ -422,6 +422,18 @@ test("a file pasted over the whole message stands as a chip in its words, and wo
   assert.deepEqual(tab.sent, [{ text: "Fresh words", clientKey: tab.sent[0]?.clientKey }]);
 });
 
+test("words pasted with carriage-return line breaks send on their own lines, their indentation kept", async () => {
+  const tab = await drawnTab([]);
+
+  await tab.paste([], "Ada:\r\tCan you set it up?\r\rBot:\r\tI can.");
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    "Ada:\n\tCan you set it up?\n\nBot:\n\tI can.",
+  ]);
+});
+
 test("words copied from a line with a chip paste back into the box as that chip, and read as plain words elsewhere", async () => {
   await loadMarkdown();
   const digest = `https://vespin.dev/stage/agent/${AGENT}`;

@@ -108,6 +108,7 @@ const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const SPACE = " ";
 const NEWLINE = "\n";
+const LINE_BREAK = /\r\n?|[\u2028\u2029]/gu;
 const SKILL_NODE = "skill";
 const FILE_NODE = "fileChip";
 const QUOTE_NODE = "blockquote";
@@ -971,6 +972,10 @@ function adoptedSlice(slice: Slice, state: ComposerState, props: ComposerEditorP
   return new Slice(content, slice.openStart, slice.openEnd);
 }
 
+function withNewlines(text: string): string {
+  return text.replace(LINE_BREAK, NEWLINE);
+}
+
 function loneMention(slice: Slice): MentionNode | undefined {
   const line = slice.content.childCount === 1 ? slice.content.firstChild : null;
   const only = line?.type.name === PARAGRAPH_NODE && line.childCount === 1 ? line.firstChild : null;
@@ -1000,9 +1005,9 @@ function pasted(
   if (state.input === COMPOSER_INPUT.READ_ONLY) return true;
   const { doc, selection, schema } = view.state;
   const inCode = caretInCode(textOf(doc), offsetAt(doc, selection.from));
-  const carried = event.clipboardData?.getData(CLIPBOARD_FLAVOR.MARKDOWN) ?? "";
+  const carried = withNewlines(event.clipboardData?.getData(CLIPBOARD_FLAVOR.MARKDOWN) ?? "");
   const rich = carried !== "";
-  const plain = event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "";
+  const plain = withNewlines(event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "");
   const literal = rich && inCode;
 
   const given = !rich
@@ -1133,6 +1138,7 @@ function composerProps(state: ComposerState, props: ComposerEditorProps): Editor
     transformPasted: (slice) => adoptedSlice(slice, state, props),
     handlePaste: (view, event, slice) => pasted(view, event, slice, state, props),
     handleDrop: (_view, event) => event.dataTransfer?.types.includes("Files") === true,
+    transformPastedText: withNewlines,
     clipboardTextParser: (text, _context, _plain, view) => sliceOf(view.state.schema, text, state),
     clipboardTextSerializer: copiedText,
   };
