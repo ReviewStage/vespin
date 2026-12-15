@@ -5,7 +5,9 @@ import {
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import {
+  type RecordingComparisonWire,
   type RecordingMark,
+  recordingComparisonSchema,
   recordingMarksReadSchema,
   recordingMarksSchema,
 } from "@repo/features/recording-wire";
@@ -435,6 +437,120 @@ export function readShownAgentPicture(
       phone: phoneBodyOf(row),
       ...marksOf(row.marks),
     })),
+  );
+}
+
+export interface WorkspaceShownPicture {
+  readonly picture: PictureToKeep;
+  readonly taskId: string | null;
+  readonly comparison?: RecordingComparisonWire | undefined;
+}
+
+const WorkspaceShownPictureSchema = Schema.Struct({
+  id: Schema.String,
+  contentType: conversationMediaTypeSchema,
+  marks: Schema.NullOr(recordingMarksReadSchema),
+  sha256: Schema.String,
+  width: Schema.Int,
+  height: Schema.Int,
+  byteCount: Schema.Int,
+  blobKey: Schema.String,
+  phoneBlobKey: Schema.NullOr(Schema.String),
+  phoneByteCount: Schema.NullOr(Schema.Int),
+  taskId: Schema.NullOr(Schema.String),
+  comparison: Schema.NullOr(Schema.Unknown),
+});
+
+function shownComparison(pictureId: string) {
+  const shown = `tool-${AGENT_TOOL.SHOW_MEDIA}`;
+  const part = [{ type: shown, output: { pictures: [{ id: pictureId }] } }];
+  const pictures = sql`(part.value -> 'output' -> 'pictures')`;
+
+  return sql<unknown>`(
+    select listed.picture -> 'comparison'
+    from ${messages}
+    cross join lateral jsonb_array_elements(${messages.parts}) with ordinality as part(value, at)
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end
+    ) as listed(picture)
+    where ${messages.conversationId} = ${attachment.conversationId}
+      and ${messages.parts} @> ${JSON.stringify(part)}::jsonb
+      and part.value ->> 'type' = ${shown}
+      and listed.picture ->> 'id' = ${pictureId}
+      and listed.picture -> 'comparison' is not null
+    order by ${messages.seq} desc, part.at desc
+    limit 1
+  )`;
+}
+
+const findWorkspaceShownPicture = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    pictureId: Schema.String,
+  }),
+  Result: WorkspaceShownPictureSchema,
+  execute: ({ userId, organizationId, pictureId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: attachment.id,
+          contentType: attachment.contentType,
+          marks: attachment.marks,
+          sha256: attachment.sha256,
+          width: attachment.width,
+          height: attachment.height,
+          byteCount: attachment.byteCount,
+          blobKey: attachment.blobKey,
+          phoneBlobKey: attachment.phoneBlobKey,
+          phoneByteCount: attachment.phoneByteCount,
+          taskId: agentTable.taskId,
+          comparison: shownComparison(pictureId),
+        })
+        .from(attachment)
+        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+        .where(
+          and(
+            eq(attachment.id, pictureId),
+            eq(agentTable.organizationId, organizationId),
+            agentVisibleTo(userId),
+            shownByShowMedia(pictureId),
+          ),
+        ),
+    ),
+});
+
+const readComparison = Schema.decodeUnknownOption(recordingComparisonSchema);
+
+export function readWorkspaceShownPicture(
+  reader: { readonly userId: string; readonly organizationId: string },
+  pictureId: string,
+): TaskStoreEffect<Option.Option<WorkspaceShownPicture>> {
+  return Effect.map(
+    findWorkspaceShownPicture({ ...reader, pictureId }),
+    Option.map((row) => {
+      const comparison = Option.getOrUndefined(readComparison(row.comparison));
+
+      return {
+        picture: {
+          stored: {
+            id: row.id,
+            blobKey: row.blobKey,
+            byteCount: row.byteCount,
+            ...(row.phoneBlobKey === null || row.phoneByteCount === null
+              ? undefined
+              : { phone: { blobKey: row.phoneBlobKey, byteCount: row.phoneByteCount } }),
+          },
+          sha256: row.sha256,
+          contentType: row.contentType,
+          width: row.width,
+          height: row.height,
+          ...marksOf(row.marks),
+        },
+        taskId: row.taskId,
+        ...(comparison === undefined ? undefined : { comparison }),
+      };
+    }),
   );
 }
 
