@@ -92,7 +92,7 @@ export const MANAGER_SHOW_MEDIA_TOOL = {
   name: AGENT_TOOL.SHOW_MEDIA,
   description:
     "Keep pictures, recordings, and sound clips from your sandbox and answer each file's id; it posts nothing to your chat. " +
-    `Draw an id in ${AGENT_TOOL.SEND_TO_USER}'s words, or hand it to an agent by ${AGENT_TOOL.MESSAGE_AGENT}'s images. ` +
+    `Draw an id in ${AGENT_TOOL.SEND_TO_USER}'s words, or hand a still picture's id to an agent by ${AGENT_TOOL.MESSAGE_AGENT}'s images, which take no recording or sound clip. ` +
     `${AGENT_TOOL.SEND_TO_USER}'s words and ask option media draw a sandbox path themselves, so call this only for an id: a before and after recording pair, given as before_path, or a picture to hand an agent. ` +
     `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB.`,
   inputSchema: SHOW_MEDIA_INPUT,
