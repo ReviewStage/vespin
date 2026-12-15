@@ -20,6 +20,7 @@ readonly REQUIRED_PACKAGES=(
   poppler-utils libheif-examples libheif-plugin-libde265
   docker.io docker-cli docker-compose docker-buildx libgtk-3-0t64
   xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
+  tint2 x11-xserver-utils xterm
 )
 
 readonly DEFAULT_USER=ubuntu

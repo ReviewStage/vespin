@@ -96,11 +96,12 @@ it.layer(getTestDB())("sandbox desktop", (it) => {
     }),
   );
 
-  it.effect("lists windows with titles that hold spaces or nothing", () =>
+  it.effect("lists windows with titles that hold spaces or nothing, leaving out the taskbar", () =>
     Effect.gen(function* () {
       const { desktop } = yield* desktopAnswering(
         ok(
-          "0x0040000c  0 3487   electron.Electron     sandbox Vespin — Task one\n" +
+          "0x00400008 -1 1392   tint2.Tint2           sandbox tint2\n" +
+            "0x0040000c  0 3487   electron.Electron     sandbox Vespin — Task one\n" +
             "0x00600003  0 0      N/A                   N/A\n",
         ),
       );

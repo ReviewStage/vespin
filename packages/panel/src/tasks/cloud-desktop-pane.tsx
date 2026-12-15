@@ -24,13 +24,16 @@ import { CLOUD_BROWSER_PHASE, type CloudBrowserView } from "./cloud-browser-live
 import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 
-export const DESKTOP_WORDS = { TITLE: "Desktop" } as const;
+export const DESKTOP_WORDS = {
+  TITLE: "Desktop",
+  EMPTY: "Nothing open yet. Take control and use the taskbar to open a terminal or browser.",
+} as const;
 
 type Notice =
   | { readonly waiting: true; readonly label: string }
   | { readonly waiting: false; readonly words: string };
 
-function noticeOf(view: CloudBrowserView): Notice | undefined {
+export function desktopNoticeOf(view: CloudBrowserView): Notice | undefined {
   if (view.phase === CLOUD_BROWSER_PHASE.ENDED) {
     const words =
       view.ended === BROWSER_LIVE_CLOSE_REASON.GONE
@@ -44,7 +47,9 @@ function noticeOf(view: CloudBrowserView): Notice | undefined {
     return { waiting: true, label: "Reconnecting" };
   }
 
-  return view.painted ? undefined : { waiting: true, label: "Starting the desktop" };
+  if (!view.painted) return { waiting: true, label: "Starting the desktop" };
+
+  return view.desktopEmpty === true ? { waiting: false, words: DESKTOP_WORDS.EMPTY } : undefined;
 }
 
 function standingOf(
@@ -87,7 +92,7 @@ export function CloudDesktopPane({
   const remote = remoteInputOf(live);
   const yours = view.driver?.yours === true;
   const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
-  const notice = noticeOf(view);
+  const notice = desktopNoticeOf(view);
   const phone = usePhoneRoom();
 
   const resumable =

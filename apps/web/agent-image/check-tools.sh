@@ -128,8 +128,14 @@ desktop_session() {
     && test "$(DISPLAY=":$desktop_display" xdotool getmouselocation --shell | grep '^X=')" = X=320 \
     && ffmpeg -nostdin -loglevel error -f x11grab -video_size 640x480 -i ":$desktop_display" -frames:v 1 -y desktop.png \
     && test -s desktop.png \
-    && echo "$(grep '^Name:' wm.out) with xdotool and an x11grab frame"
+    && DISPLAY=":$desktop_display" xsetroot -solid '#2b2d31' \
+    && command -v xterm > /dev/null \
+    && { DISPLAY=":$desktop_display" tint2 > tint2.log 2>&1 & } \
+    && timeout 30 sh -c "until DISPLAY=:$desktop_display xdotool search --classname '^tint2\$' > /dev/null 2>&1; do sleep 0.1; done" \
+    && echo "$(grep '^Name:' wm.out) with xdotool, an x11grab frame, and a tint2 taskbar"
   held=$?
+  [ "$held" -eq 0 ] || cat tint2.log 2> /dev/null
+  pkill -x tint2 2> /dev/null
   kill "$wm" "$xvfb" 2> /dev/null
   return "$held"
 }

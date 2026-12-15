@@ -22,6 +22,7 @@ import { SandboxRegistry } from "@repo/sandbox";
 import { type Cause, Context, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { expect } from "vitest";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
+import { DESKTOP_LIVE } from "../agents/desktop/desktop-live-bridge.js";
 import type { RelayFrame } from "../terminal/relay.js";
 import {
   FAKE_IMAGE,
@@ -444,6 +445,48 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
         yield* panel.leave;
         yield* Fiber.join(fiber);
       }),
+  );
+
+  it.effect("the desktop says to its viewers whether any window is open on it", () =>
+    Effect.gen(function* () {
+      const windowsChanged = (sessionId: string, empty: boolean) => ({
+        method: DESKTOP_LIVE.WINDOWS_CHANGED,
+        sessionId,
+        params: { empty },
+      });
+
+      const { peer, browser, commands } = yield* liveBrowser({
+        page: new Map([
+          [
+            "Page.startScreencast",
+            {
+              result: {},
+              events: [
+                windowsChanged("another-session", false),
+                windowsChanged(TARGET_SESSION, true),
+              ],
+            },
+          ],
+        ]),
+      });
+
+      const panel = yield* scriptedViewer;
+      const store = world(browser);
+
+      const { fiber } = yield* started(
+        peer,
+        commands,
+        Effect.scoped(relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps)),
+      );
+
+      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DESKTOP).length > 0);
+      expect(panel.ofType(BROWSER_LIVE_SERVER.DESKTOP)).toEqual([
+        { type: BROWSER_LIVE_SERVER.DESKTOP, empty: true },
+      ]);
+
+      yield* panel.leave;
+      yield* Fiber.join(fiber);
+    }),
   );
 
   it.effect(
