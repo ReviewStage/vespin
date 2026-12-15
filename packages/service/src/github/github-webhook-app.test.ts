@@ -77,6 +77,7 @@ interface PullRequestFixture {
   merged: boolean;
   conclusion: string;
   queued?: boolean;
+  checksForbidden?: boolean;
   autoMerge?: boolean;
 }
 
@@ -116,6 +117,10 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
     if (path === "/pulls") return Response.json([pullJson()]);
 
     if (path === `/pulls/${number}`) return Response.json(pullJson());
+
+    if (pull.checksForbidden === true && path.startsWith(`/commits/${HEAD_SHA}/`)) {
+      return Response.json({ message: "Resource not accessible by integration" }, { status: 403 });
+    }
 
     if (path === `/commits/${HEAD_SHA}/check-runs`) {
       return Response.json({
@@ -1057,6 +1062,65 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         const words = JSON.stringify(told[0]?.parts);
         expect(words).toContain(`#${prNumber}`);
         expect(words).toContain("- build");
+      }),
+  );
+
+  it.effect(
+    "still tells the task's Manager when the archived agent's head checks cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          checksForbidden: true,
+        };
+        const prNumber = 41_078;
+        const { github, ref, owner, agent, task } = yield* openAgent(pull, prNumber);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* updateTask(owner, task.id, { managerAgentId: manager.id });
+        yield* archiveAgent(owner, agent.id, true);
+        const now = yield* Clock.currentTimeMillis;
+
+        const failWake = agentWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "failure",
+              updated_at: "2026-12-15T12:00:00Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: prNumber }],
+            },
+          },
+          now,
+        );
+
+        if (failWake === undefined) throw new Error("expected check-failed wake");
+
+        const sendFailure = () =>
+          wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        const managerWords = () =>
+          Database.use((db) =>
+            db
+              .select({ parts: messages.parts })
+              .from(messages)
+              .where(eq(messages.conversationId, manager.conversationId)),
+          );
+
+        expect(yield* sendFailure()).toBe(1);
+        expect(yield* managerWords()).toHaveLength(1);
       }),
   );
 

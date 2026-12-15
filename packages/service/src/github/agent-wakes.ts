@@ -1251,7 +1251,7 @@ function openPullRequestOn(
   return Effect.map(readAgentPullRequests(owned.userId, owned.agent.id), (rows) => {
     const repo = wake.repository.toLowerCase();
 
-    const row = rows.find(
+    const candidates = rows.filter(
       ({ repository, headBranch, pullRequest }) =>
         repository.toLowerCase() === repo &&
         wake.branches.includes(headBranch) &&
@@ -1259,6 +1259,10 @@ function openPullRequestOn(
         (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
           pullRequest.state === PULL_REQUEST_STATE.DRAFT),
     );
+
+    const row =
+      candidates.find(({ pullRequest }) => pullRequest.number === wake.pullRequest) ??
+      candidates[0];
 
     return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
       number: pullRequest.number,
@@ -1298,6 +1302,10 @@ function redPullRequestClientKey(agentId: string, wake: AgentWake): string {
   ]);
 }
 
+function recoveredChecks(read: HeadChecks): boolean {
+  return read.any && !read.pending && !read.checks.some(headCheckFailed);
+}
+
 const notifyManagerOfRedPullRequest = (
   sessionsFor: SessionsForAccount,
   wake: AgentWake,
@@ -1318,9 +1326,14 @@ const notifyManagerOfRedPullRequest = (
     if (Option.isNone(found)) return 0;
     const { manager, task } = found.value;
     const read = yield* Effect.timeoutOption(headChecksFor(owned, wake.sha), FAILED_CHECKS_GRACE);
+
+    if (Option.isNone(read)) {
+      yield* Effect.logWarning("github webhook: a head's checks were not read in time");
+    }
+
     const checks = Option.flatten(read);
 
-    if (Option.exists(checks, (current) => !current.checks.some(headCheckFailed))) return 0;
+    if (Option.exists(checks, recoveredChecks)) return 0;
     const managerSessions = yield* sessionsFor(manager.userId);
     yield* steerAgent(
       managerSessions,
