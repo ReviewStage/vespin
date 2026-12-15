@@ -123,6 +123,9 @@ pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
 pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/agent-plugin.ts --check
 
+pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/member-mcp-docs.ts
+pnpm --dir "$APP_REPO_ROOT/apps/cli" exec tsx scripts/cli-docs.ts
+
 node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
 
 node "$APP_REPO_ROOT/scripts/tsconfig-references.mjs" --check
