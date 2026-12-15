@@ -46,10 +46,10 @@ export const SECRET_VARIABLE_WORDS = {
 
 export const CLOUD_SCRIPT_WORDS = {
   INSTALL_CAPTION: "Installs tools in every new cloud sandbox. Runs with sudo.",
-  INSTALL_NONE: "No install script yet.",
+  INSTALL_NONE: "No install script yet",
   INSTALL_NAME: "Install script",
   SETUP_CAPTION: "Run in each new cloud sandbox after its repository is checked out.",
-  SETUP_NONE: "No setup scripts yet.",
+  SETUP_NONE: "No setup scripts yet",
   READ_FAILED: "The scripts could not be read.",
   NOT_RUN_SINCE: "Hasn't run since it was saved.",
 } as const;

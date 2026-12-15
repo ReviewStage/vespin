@@ -24,7 +24,6 @@ import {
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
-  SettingsLine,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -42,7 +41,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, type ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { allowedCommandsQuery, allowedCommandsRetryMutation } from "../live-reads.js";
@@ -316,17 +315,20 @@ function NewCommandRow({ doors }: { doors: EditDoors }): React.JSX.Element {
 function CommandRows({
   accountId,
   commands,
+  removing,
+  setRemoving,
   edit,
   onEdit,
 }: {
   accountId: string | undefined;
   commands: CommandRows;
+  removing: ReadonlySet<string>;
+  setRemoving: Dispatch<SetStateAction<ReadonlySet<string>>>;
   edit: CommandEdit | undefined;
   onEdit: (edit: CommandEdit | undefined) => void;
 }): React.JSX.Element {
   const { mutateAsync: send } = useMutation(actMutation(ACT_KIND.ALLOWED_COMMANDS_WRITE));
   const refusalToast = useRefusalToast(FAILURE_SURFACE.ALLOWED_COMMANDS_WRITE);
-  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<ShownError | undefined>(undefined);
   const [landed, setLanded] = useState<readonly string[] | undefined>(undefined);
   const latest = useRef(commands);
@@ -407,8 +409,6 @@ function CommandRows({
   const shown = commands.filter((command) => !removing.has(command.id)).reverse();
   const adding = editing !== undefined && edited === undefined;
 
-  if (shown.length === 0 && !adding) return <SettingsLine>{SECTION.EMPTY}</SettingsLine>;
-
   return (
     <>
       {adding ? <NewCommandRow doors={editDoors(editing)} /> : null}
@@ -431,12 +431,18 @@ export function AlwaysAllowedSection(): React.JSX.Element {
   const read = useQuery(allowedCommandsQuery(accountId));
   const retry = useMutation(allowedCommandsRetryMutation());
   const [edit, setEdit] = useState<CommandEdit | undefined>(undefined);
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const commands = read.data?.commands;
+
+  const empty =
+    commands?.every((command) => removing.has(command.id)) === true &&
+    edit?.accountId !== accountId;
 
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION_HEAD.ALWAYS_ALLOWED)}
       caption={SECTION.CAPTION}
+      empty={empty ? SECTION.EMPTY : undefined}
       action={
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
@@ -451,7 +457,14 @@ export function AlwaysAllowedSection(): React.JSX.Element {
       }
     >
       {commands !== undefined ? (
-        <CommandRows accountId={accountId} commands={commands} edit={edit} onEdit={setEdit} />
+        <CommandRows
+          accountId={accountId}
+          commands={commands}
+          removing={removing}
+          setRemoving={setRemoving}
+          edit={edit}
+          onEdit={setEdit}
+        />
       ) : read.isError ? (
         <ReadFailed
           line={SECTION.READ_FAILED}

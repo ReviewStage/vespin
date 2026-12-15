@@ -26,7 +26,6 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   ProviderMark,
-  SettingsLine,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowMark,
@@ -269,15 +268,14 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
             onRefused={setAddRefusal}
           />
         }
+        empty={owns ? undefined : noneYetWords(TERM.REPOSITORY)}
       >
         {owns ? (
           <>
             <GitHubAccountRows workspaceId={workspace.id} connections={connections} />
             <TokenOwnerRows repositories={repositories} />
           </>
-        ) : (
-          <SettingsLine>{noneYetWords(TERM.REPOSITORY)}</SettingsLine>
-        )}
+        ) : null}
       </SettingsSection>
     </>
   );

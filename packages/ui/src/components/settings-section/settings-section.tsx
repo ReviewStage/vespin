@@ -195,12 +195,36 @@ export const SETTINGS_SECTION_FRAME = {
 export type SettingsSectionFrame =
   (typeof SETTINGS_SECTION_FRAME)[keyof typeof SETTINGS_SECTION_FRAME];
 
+export function SettingsEmpty({
+  frame = SETTINGS_SECTION_FRAME.CARD,
+  children,
+}: {
+  frame?: SettingsSectionFrame;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <Text
+      variant={TEXT_VARIANT.CAPTION}
+      tone={TEXT_TONE.MUTED}
+      as={TEXT_ELEMENT.P}
+      className={
+        frame === SETTINGS_SECTION_FRAME.ROWS
+          ? "ui-settings-empty m-0 min-w-0 wrap-anywhere"
+          : "ui-settings-empty m-0 min-w-0 px-ui-2 wrap-anywhere"
+      }
+    >
+      {children}
+    </Text>
+  );
+}
+
 function SectionFrame({
   head,
   labelledBy,
   describedBy,
   anchor,
   frame = SETTINGS_SECTION_FRAME.CARD,
+  empty,
   children,
 }: {
   head: ReactNode;
@@ -208,9 +232,11 @@ function SectionFrame({
   describedBy?: string | undefined;
   anchor?: string | undefined;
   frame?: SettingsSectionFrame;
+  empty?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const rows = frame === SETTINGS_SECTION_FRAME.ROWS;
+  const bare = said(empty);
 
   return (
     <section
@@ -229,15 +255,26 @@ function SectionFrame({
           {head}
         </div>
       )}
+      {bare ? <SettingsEmpty frame={frame}>{empty}</SettingsEmpty> : null}
       {rows ? (
-        <div className="ui-settings-section-rows flex min-w-0 flex-col gap-tight-gap">
+        <div
+          className={
+            bare
+              ? "ui-settings-section-rows hidden"
+              : "ui-settings-section-rows flex min-w-0 flex-col gap-tight-gap"
+          }
+        >
           {children}
         </div>
       ) : frame === SETTINGS_SECTION_FRAME.CARD ? (
         <Card
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.NONE}
-          className="ui-settings-section-card flex min-w-0 flex-col"
+          className={
+            bare
+              ? "ui-settings-section-card hidden"
+              : "ui-settings-section-card flex min-w-0 flex-col"
+          }
         >
           {children}
         </Card>
@@ -271,6 +308,7 @@ export function SettingsSection({
   action,
   anchor,
   frame = SETTINGS_SECTION_FRAME.CARD,
+  empty,
   children,
 }: {
   title?: ReactNode;
@@ -278,7 +316,8 @@ export function SettingsSection({
   action?: ReactNode;
   anchor?: string | undefined;
   frame?: SettingsSectionFrame;
-  children: ReactNode;
+  empty?: ReactNode;
+  children?: ReactNode;
 }): React.JSX.Element {
   const headingId = useId();
   const captionId = useId();
@@ -316,6 +355,7 @@ export function SettingsSection({
       describedBy={captioned ? captionId : undefined}
       anchor={anchor}
       frame={frame}
+      empty={empty}
     >
       {children}
     </SectionFrame>

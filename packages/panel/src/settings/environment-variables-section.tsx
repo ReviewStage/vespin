@@ -53,7 +53,6 @@ import {
   SearchLine,
   SecretField,
   SettingsAttentionMark,
-  SettingsLine,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -140,7 +139,7 @@ const WORDS = {
   VIEW_OPTIONS: "View options",
   ORDER_BY: "Order by",
   NONE: VARIABLE_WORDS.NONE,
-  NO_MATCH: "No variables match.",
+  NO_MATCH: "No variables match",
   KIND: "Type",
   MAKE_SECRET: "Make secret",
   SAVED: "Saved. Agents pick it up from their next message.",
@@ -915,25 +914,21 @@ function VariableList({
         <ViewOptions order={order} onOrder={setOrder} />
       </SearchLine>
       <PeopleFilterChips field={WORDS.UPDATED_BY} people={people} kept={kept} onKept={setKept} />
-      <SettingsSection>
-        {listed.length === 0 ? (
-          <SettingsLine>{WORDS.NO_MATCH}</SettingsLine>
-        ) : (
-          ordered(
-            listed.map((each) => each.variable),
-            order,
-          ).map((variable) => (
-            <VariableRow
-              key={variable.name}
-              workspaceId={workspaceId}
-              variable={variable}
-              actor={byName.get(variable.name)?.actor}
-              manages={manages}
-              landed={landed.has(variable.name)}
-              onWritten={onWritten}
-            />
-          ))
-        )}
+      <SettingsSection empty={listed.length === 0 ? WORDS.NO_MATCH : undefined}>
+        {ordered(
+          listed.map((each) => each.variable),
+          order,
+        ).map((variable) => (
+          <VariableRow
+            key={variable.name}
+            workspaceId={workspaceId}
+            variable={variable}
+            actor={byName.get(variable.name)?.actor}
+            manages={manages}
+            landed={landed.has(variable.name)}
+            onWritten={onWritten}
+          />
+        ))}
       </SettingsSection>
     </Stack>
   );
@@ -1001,9 +996,7 @@ export function EnvironmentVariablesSection({
             rows={[VARIABLE_ROW_SKELETON]}
           />
         ) : variables.length === 0 ? (
-          <SettingsSection>
-            <SettingsLine>{WORDS.NONE}</SettingsLine>
-          </SettingsSection>
+          <SettingsSection empty={WORDS.NONE} />
         ) : (
           <MemberDirectory workspace={workspace} readerId={readerId}>
             <VariableList

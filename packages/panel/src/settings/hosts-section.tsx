@@ -759,12 +759,13 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     id !== undefined && landing?.machineId === id ? landing.ask : undefined;
 
   const list = (
-    <SettingsSection {...settingsSectionHead(SECTION.HOSTS)}>
+    <SettingsSection
+      {...settingsSectionHead(SECTION.HOSTS)}
+      empty={signedIn && loaded && empty ? WORDS.NONE : undefined}
+    >
       {!signedIn ? (
         <SettingsLine>{SIGNED_OUT_WORDS}</SettingsLine>
-      ) : loaded && empty ? (
-        <SettingsLine>{WORDS.NONE}</SettingsLine>
-      ) : loaded ? (
+      ) : loaded && empty ? null : loaded ? (
         <>
           {thisMac === undefined ? null : (
             <div id={thisMacId === undefined ? undefined : machineRowsId(thisMacId)}>

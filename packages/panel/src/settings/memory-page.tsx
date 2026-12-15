@@ -64,6 +64,7 @@ import {
   SearchLine,
   type SelectionAct,
   SelectionBar,
+  SettingsEmpty,
   SettingsLine,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -464,7 +465,7 @@ function NothingShown({
     );
   }
 
-  return <SettingsLine>{empty}</SettingsLine>;
+  return <SettingsEmpty>{empty}</SettingsEmpty>;
 }
 
 function memoriesForgetMutation(place: MemoriesFollowParams) {

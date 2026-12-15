@@ -28,6 +28,7 @@ import {
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SearchField,
+  SettingsEmpty,
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
@@ -125,7 +126,7 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
 
   return (
     <ReplayMask>
-      <PageNote>{words}</PageNote>
+      <SettingsEmpty>{words}</SettingsEmpty>
     </ReplayMask>
   );
 }
@@ -190,7 +191,7 @@ function IntegrationRows({
           />
         </SettingsSection>
       ) : null}
-      {rows.length === 0 ? <PageNote>{PAGE_LINE.NONE_OFFERED}</PageNote> : null}
+      {rows.length === 0 ? <SettingsEmpty>{PAGE_LINE.NONE_OFFERED}</SettingsEmpty> : null}
       {rows.length > 0 && found.length === 0 ? <NoMatchNote query={query} /> : null}
       {found.map((group) => (
         <SettingsSection

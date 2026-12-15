@@ -12,12 +12,13 @@ import {
   customMcpUrlSchema,
 } from "@repo/features/custom-mcp-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { noneYetWords } from "@repo/features/words";
 import { Schema } from "effect";
 
 export const CUSTOM_MCP_WORDS = {
   SECTION: "Custom servers",
   ADD: "Add MCP server",
-  NONE: "Add any remote MCP server for your agents to use, signed in with OAuth, a header such as an API key, or nothing.",
+  NONE: noneYetWords({ one: "custom server", many: "custom servers" }),
   READ_FAILED: "Your MCP servers could not be read.",
   READING: "your MCP servers",
   REMOVE: "Remove",
