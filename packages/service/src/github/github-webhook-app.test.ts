@@ -1000,9 +1000,9 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
     "tells the task's Manager once per head when a check fails on an archived agent's open pull request",
     () =>
       Effect.gen(function* () {
-        const pull = { state: "open", merged: false, conclusion: "failure" } as const;
+        const pull: PullRequestFixture = { state: "open", merged: false, conclusion: "failure" };
         const prNumber = 41_077;
-        const { github, ref, owner, agent, task } = yield* openAgent({ ...pull }, prNumber);
+        const { github, ref, owner, agent, task } = yield* openAgent(pull, prNumber);
         yield* answer(
           github,
           SECRET,
@@ -1045,6 +1045,11 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
               .where(eq(messages.conversationId, manager.conversationId)),
           );
 
+        pull.conclusion = "success";
+        expect(yield* sendFailure()).toBe(0);
+        expect(yield* managerWords()).toHaveLength(0);
+
+        pull.conclusion = "failure";
         expect(yield* sendFailure()).toBe(1);
         expect(yield* sendFailure()).toBe(1);
         const told = yield* managerWords();
