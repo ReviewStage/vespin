@@ -117,10 +117,10 @@ describe("heldRouteOnTab", () => {
   it("keeps a resolved message thread on the tab the agent message route was placed on", () => {
     expect(
       heldRouteOnTab(
-        "/(inbox)/agents/manager-1?message=reply-1",
+        "/(tasks)/agents/manager-1?message=reply-1",
         "/agents/manager-1/thread/root-1?message=reply-1",
       ),
-    ).toBe("/(inbox)/agents/manager-1/thread/root-1?message=reply-1");
+    ).toBe("/(tasks)/agents/manager-1/thread/root-1?message=reply-1");
   });
 });
 
