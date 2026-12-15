@@ -335,11 +335,11 @@ const readiedRecorded = (place: MachinePlace, runner: string) =>
     ),
   );
 
+const READIED_UNFORGOTTEN = "the sandbox's readied runner could not be forgotten";
+
 const readiedForgotten = (session: string, name: string) =>
   forgetSessionSandboxReadied(session, name).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning(`A sandbox's readied runner was not forgotten: ${failure._tag}`),
-    ),
+    Effect.mapError(() => new SandboxUnavailable({ detail: READIED_UNFORGOTTEN })),
   );
 
 const WORKING_FOLDER_MADE = `sudo ${AGENT_USER_SUDO.join(" ")} -- mkdir -p ${CODER.CHECKOUT_PATH}`;
@@ -1750,6 +1750,7 @@ function machineOver(
               ));
 
           if (standing) return false;
+          yield* readiedForgotten(place.session, place.name);
           yield* api.writeFiles(
             place,
             runner.map((file) => ({
