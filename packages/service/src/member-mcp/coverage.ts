@@ -486,6 +486,11 @@ export const MEMBER_MCP_EXCLUSIONS = {
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
   workspaceInvitations: { offer: NEEDS_BROWSER },
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
+  workspaceLinear: {
+    install: NEEDS_BROWSER,
+    installations: NOT_YET_BUILT,
+    disconnect: NOT_YET_BUILT,
+  },
   workspaceSentry: { install: NEEDS_BROWSER },
   voice: { open: SCREEN_ONLY },
   workspaceSlackBot: { install: NEEDS_BROWSER },

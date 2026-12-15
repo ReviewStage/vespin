@@ -516,6 +516,11 @@ export const MANAGER_EXCLUSIONS = {
   workspaceInvitations: {
     offer: NEEDS_BROWSER,
   },
+  workspaceLinear: {
+    install: NEEDS_BROWSER,
+    installations: NOT_YET_BUILT,
+    disconnect: NOT_YET_BUILT,
+  },
   workspaceSentry: {
     install: NEEDS_BROWSER,
   },

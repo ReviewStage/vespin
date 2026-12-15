@@ -1,0 +1,108 @@
+import type { DatabaseServices } from "@repo/database/core/query";
+import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
+import {
+  markIntegrationInstallationDeleted,
+  openIntegrationInstallIntent,
+  workspaceIntegrationInstallations,
+} from "@repo/database/models/integration-installation-store";
+import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
+import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { Effect, Option, Result } from "effect";
+import { answeredWorkspace, managedWorkspace } from "../../accounts/workspace-access.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+  type UserIdResolver,
+} from "../../http/http-effect.js";
+import { accountMiddleware, hosted } from "../../orpc/base.js";
+import { LinearApp } from "./linear-app-config.js";
+import { linearAuthorizeUrl, linearInstallCallback } from "./linear-install-app.js";
+
+export interface LinearInstallProcedureSeams {
+  resolveUserId: UserIdResolver;
+}
+
+const workspaceLinear = Effect.fn("web/workspaceLinear")(function* (
+  workspaceId: string,
+): Effect.fn.Return<WorkspaceLinear, HostedRefusal, DatabaseServices | LinearApp> {
+  const app = yield* LinearApp;
+  const configured = Result.isSuccess(yield* Effect.result(app.workspaceSettings(workspaceId)));
+  const rows = yield* hostedStoreOrUnavailable(workspaceIntegrationInstallations(workspaceId));
+
+  const organizations = rows
+    .filter(
+      (row) =>
+        row.provider === TRIGGER_PROVIDER.LINEAR &&
+        row.status === INTEGRATION_INSTALLATION_STATUS.ACTIVE,
+    )
+    .map((row) =>
+      row.accountLabel === null
+        ? { organizationId: row.externalId }
+        : { organizationId: row.externalId, name: row.accountLabel },
+    );
+
+  return { configured, organizations };
+});
+
+const disconnectWorkspaceLinear = Effect.fn("web/disconnectWorkspaceLinear")(function* (
+  userId: string,
+  workspaceId: string,
+  organizationId: string,
+): Effect.fn.Return<
+  WorkspaceLinear & { readonly txid?: string },
+  HostedRefusal,
+  DatabaseServices | LinearApp
+> {
+  const workspace = yield* managedWorkspace(userId, workspaceId);
+  const before = yield* workspaceLinear(workspace.id);
+
+  if (!before.organizations.some((one) => one.organizationId === organizationId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
+
+  const marked = yield* hostedStoreOrUnavailable(
+    markIntegrationInstallationDeleted(TRIGGER_PROVIDER.LINEAR, organizationId, workspace.id),
+  );
+
+  const linear = yield* workspaceLinear(workspace.id);
+
+  return Option.match(marked, {
+    onNone: () => linear,
+    onSome: (txid) => ({ ...linear, txid }),
+  });
+});
+
+export function linearInstallProcedures(seams: LinearInstallProcedureSeams) {
+  const resource = hosted.workspaceLinear.use(accountMiddleware(seams.resolveUserId));
+
+  return {
+    install: resource.install.effect(function* ({ input, context }) {
+      const workspace = yield* managedWorkspace(context.userId, input.workspaceId);
+
+      const settings = yield* Effect.flatMap(LinearApp, (app) =>
+        app.workspaceSettings(workspace.id).pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE)),
+      );
+
+      const state = yield* hostedStoreOrUnavailable(
+        openIntegrationInstallIntent(TRIGGER_PROVIDER.LINEAR, context.userId, workspace.id),
+      );
+
+      const { origin } = new URL(context.request.url);
+
+      return { url: linearAuthorizeUrl(settings.clientId, state, linearInstallCallback(origin)) };
+    }),
+    installations: resource.installations.effect(function* ({ input, context }) {
+      const workspace = yield* answeredWorkspace(context.userId, input.workspaceId);
+
+      return yield* workspaceLinear(workspace.id);
+    }),
+    disconnect: resource.disconnect.effect(function* ({ input, context }) {
+      return yield* disconnectWorkspaceLinear(
+        context.userId,
+        input.workspaceId,
+        input.organizationId,
+      );
+    }),
+  };
+}

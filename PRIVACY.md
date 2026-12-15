@@ -82,7 +82,10 @@ Page of the workspace that a Manager's mirrored reply links is attached
 there as an `.html` file and linked so that anyone holding the link can open
 it without signing in, until the Page is deleted. An agent can also post a picture or
 recording that an agent of the workspace showed, burned with its steps, to a
-Slack channel the bot is in, for that channel's readers.
+Slack channel the bot is in, for that channel's readers. If your workspace
+installs Vespin's Linear app, we keep the Linear workspace's name, and the
+issues and comments its automations trigger on, with the name of whoever
+caused them, reach the agents those automations start.
 
 ### Your Mac and your own machines
 

@@ -328,6 +328,10 @@
           "dest": "/api/default.js?route=triggers/linear"
         },
         {
+          "src": "/api/triggers/linear/installed",
+          "dest": "/api/default.js?route=triggers/linear/installed"
+        },
+        {
           "src": "/api/triggers/sentry",
           "dest": "/api/default.js?route=triggers/sentry"
         },

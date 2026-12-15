@@ -158,6 +158,7 @@
     "./voice/voice-call-bounds": "./src/voice/voice-call-bounds.js",
     "./voice/voice-call-lease": "./src/voice/voice-call-lease.js",
     "./testing/blob-store-fake": "./src/testing/blob-store-fake.js",
+    "./triggers/linear/linear-install-app": "./src/triggers/linear/linear-install-app.js",
     "./triggers/sentry/sentry-install-app": "./src/triggers/sentry/sentry-install-app.js",
     "./testing/content-policy": "./src/testing/content-policy.js",
     "./testing/github-app-fake": "./src/testing/github-app-fake.js",
