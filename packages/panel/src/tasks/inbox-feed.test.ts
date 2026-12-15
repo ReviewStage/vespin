@@ -17,6 +17,7 @@ import {
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
+  type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -214,13 +215,13 @@ function itemsRead(items: readonly InboxItem[]) {
   return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: items } } };
 }
 
-async function openFeed(): Promise<void> {
-  const feed = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
-    (choice) => choice.textContent === "Feed",
+async function openView(name: string): Promise<void> {
+  const view = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+    (choice) => choice.textContent === name,
   );
 
-  expect(feed, "the Inbox head offers Feed").toBeDefined();
-  act(() => feed?.click());
+  expect(view, `the Inbox head offers ${name}`).toBeDefined();
+  act(() => view?.click());
   await settleWindow();
 }
 
@@ -233,6 +234,10 @@ function pressNamed(role: string, name: string): void {
 
   expect(press, `the window offers ${name}`).toBeDefined();
   act(() => press?.click());
+}
+
+function openFeed(): Promise<void> {
+  return openView("Feed");
 }
 
 function cardTitled(title: string): HTMLElement {
@@ -490,6 +495,141 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   await settleWindow();
 
   assert.ok(composerEditor(card).textContent?.includes(ASKED_WORDS));
+});
+
+test("a reply the reader sends, or the agent answers, on a Focus card leaves the replies it drew standing", async () => {
+  const read = note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]);
+
+  const asking: InboxItem = {
+    ...read,
+    needsReply: true,
+    unread: false,
+    thread: (read.thread ?? []).map((each, at) =>
+      at === 0
+        ? {
+            ...each,
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Ship it" }, { label: "Hold it" }],
+              status: INBOX_ASK_STATUS.OPEN,
+            },
+          }
+        : each,
+    ),
+  };
+
+  const drawn = `${SUBJECT.title} at 6000.`;
+  const said = "Ship it as drafted.";
+
+  handInbox([asking]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openView("Focus");
+
+  const saidOnCard = (words: string) =>
+    [...document.querySelectorAll<HTMLElement>('[aria-roledescription="card stack"] p')].some(
+      (each) => each.textContent === words,
+    );
+
+  expect(saidOnCard(drawn), "the card draws its latest reply").toBe(true);
+
+  const sent: InboxMessage = {
+    id: "a1b2c3d4-0000-4000-8000-000000007000",
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: { userId: READER, name: "Dana Reyes" },
+    text: said,
+    createdAt: 7_000,
+  };
+
+  const lands = (later: readonly InboxMessage[], unread: boolean) =>
+    layAppState(() => ({
+      [LIVE_READ.INBOX_ITEMS]: itemsRead([
+        {
+          ...asking,
+          revision: asking.revision + later.length,
+          unread,
+          thread: [...(asking.thread ?? []), ...later],
+          updatedAt: later.at(-1)?.createdAt ?? asking.updatedAt,
+        },
+      ]),
+    }));
+
+  await lands([sent], false);
+  await settleWindow();
+
+  expect(saidOnCard(said), "the card draws the reader's reply").toBe(true);
+  expect(saidOnCard(drawn), "the reply it drew before stays drawn").toBe(true);
+
+  const answer = `${SUBJECT.title} at 8000.`;
+
+  await lands(
+    [
+      sent,
+      {
+        id: "a1b2c3d4-0000-4000-8000-000000008000",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: answer,
+        createdAt: 8_000,
+      },
+    ],
+    true,
+  );
+
+  await settleWindow();
+
+  expect(saidOnCard(answer), "the card draws the agent's answer").toBe(true);
+  expect(saidOnCard(said), "the reader's reply stays drawn").toBe(true);
+  expect(saidOnCard(drawn), "the reply it drew first stays drawn").toBe(true);
+});
+
+test("a reply withdrawn after it lands on a Focus card leaves every reply it drew standing", async () => {
+  const read = { ...note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]), readThrough: 4_000 };
+  const earlier = `${SUBJECT.title} at 5000.`;
+  const said = "Ship it as drafted.";
+
+  handInbox([read]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openView("Focus");
+
+  const saidOnCard = (words: string) =>
+    [...document.querySelectorAll<HTMLElement>('[aria-roledescription="card stack"] p')].some(
+      (each) => each.textContent === words,
+    );
+
+  expect(saidOnCard(earlier), "the card draws every reply since the reader's read").toBe(true);
+
+  const answered = (thread: readonly InboxMessage[]) => ({
+    [LIVE_READ.INBOX_ITEMS]: itemsRead([
+      { ...read, revision: read.revision + 1, unread: false, readThrough: 7_000, thread },
+    ]),
+  });
+
+  await layAppState(() =>
+    answered([
+      ...(read.thread ?? []),
+      {
+        id: "a1b2c3d4-0000-4000-8000-000000007000",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: said,
+        createdAt: 7_000,
+      },
+    ]),
+  );
+
+  await settleWindow();
+  expect(saidOnCard(said), "the card draws the reader's reply").toBe(true);
+
+  await layAppState(() => answered(read.thread ?? []));
+  await settleWindow();
+
+  expect(saidOnCard(said), "the withdrawn reply leaves the card").toBe(false);
+  expect(saidOnCard(earlier), "the replies it drew before stay drawn").toBe(true);
 });
 
 test("a card's title draws the agent its stored title mentions as its chip, keeping a leading number", async () => {

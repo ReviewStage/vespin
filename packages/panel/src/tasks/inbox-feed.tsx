@@ -662,10 +662,9 @@ function useShownReplies<Reply extends ShownReply>(
   partial: boolean,
 ): readonly Reply[] {
   const feed = useContext(ShownRepliesContext);
+  const [own] = useState(shownHolds);
 
-  return feed === undefined
-    ? replies
-    : feed.shown(key, ready, replies, { count: replies.length, partial });
+  return (feed ?? own).shown(key, ready, replies, { count: replies.length, partial });
 }
 
 function useNewLine(key: string, ready: boolean, fresh: NewLine) {
@@ -1331,7 +1330,8 @@ function TaskThreadBody({
 
   const asking = openAskOf(thread);
   const askedAt = replies.findIndex((each) => each.id === asking?.message.id);
-  const folded = replies.length - latest.length;
+  const replyIds = new Set(replies.map((each) => each.id));
+  const folded = replies.length - latest.filter((each) => replyIds.has(each.id)).length;
   const askFloor = askedAt < 0 ? folded : askedAt;
   const skipped = unfolded ? 0 : Math.min(folded, askFloor);
   const shown = replies.slice(skipped);
