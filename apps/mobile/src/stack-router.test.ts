@@ -1,0 +1,321 @@
+import type {
+  NativeStackNavigatorProps,
+  NavigationAction,
+  Router,
+  RouterConfigOptions,
+} from "expo-router";
+import { describe, expect, it } from "vitest";
+import { deduplicatePushRouter, isDuplicatePush } from "./stack-router.js";
+
+type StackRouterOverride = NonNullable<NativeStackNavigatorProps["UNSTABLE_router"]>;
+
+type StackState = Parameters<Parameters<StackRouterOverride>[0]["getStateForAction"]>[0];
+
+type StackRoute = StackState["routes"][number];
+
+type PushRoutePayload = {
+  name: string;
+  params?: Record<string, string | undefined>;
+  state?: StackState;
+};
+
+type PushAction = {
+  type: "PUSH";
+  target?: string;
+  payload: PushRoutePayload;
+};
+
+type MutableStackRoute = {
+  key: string;
+  name: string;
+  params?: Record<string, string | undefined>;
+  state?: StackState;
+};
+
+function stackState(
+  routes: StackState["routes"],
+  options?: {
+    readonly key?: string;
+    readonly index?: number;
+    readonly routeNames?: string[];
+  },
+): StackState {
+  return {
+    key: options?.key ?? "stack-1",
+    routeKeySeq: routes.length,
+    index: options?.index ?? routes.length - 1,
+    routeNames: options?.routeNames ?? [
+      "tasks/index",
+      "tasks/[id]",
+      "agent/[id]",
+      "settings",
+      "task-comment",
+    ],
+    routes,
+    type: "stack",
+    stale: false,
+  };
+}
+
+function pushAction(
+  name: string,
+  params?: Record<string, string | undefined>,
+  extra?: { readonly target?: string; readonly state?: StackState },
+): NavigationAction {
+  const payload: PushRoutePayload = { name };
+
+  if (params !== undefined) payload.params = params;
+
+  if (extra?.state !== undefined) payload.state = extra.state;
+
+  const action: PushAction = {
+    type: "PUSH",
+    payload,
+  };
+
+  if (extra?.target !== undefined) action.target = extra.target;
+
+  return action;
+}
+
+function baseRouter(): Router<StackState, NavigationAction> {
+  return {
+    type: "stack",
+    getStateForDeclaredRoutes: (state) => state,
+    getStateForRouteFocus: (state) => state,
+    shouldActionChangeFocus: () => false,
+    getStateForAction(state, action) {
+      if (action.type !== "PUSH" || action.payload === undefined || !("name" in action.payload)) {
+        return { state, affectedRouteKey: state.routes[state.index]?.key };
+      }
+
+      // SAFETY: baseRouter in this test only receives payloads created by pushAction.
+      const payload = action.payload as PushRoutePayload;
+
+      const key = `${payload.name}-${state.routeKeySeq + 1}`;
+      const active = state.routes.slice(0, state.index + 1);
+      const preloaded = state.routes.slice(state.index + 1);
+
+      const nextRoute: MutableStackRoute = {
+        key,
+        name: payload.name,
+      };
+
+      if (payload.params !== undefined) nextRoute.params = payload.params;
+
+      if (payload.state !== undefined) nextRoute.state = payload.state;
+
+      const added: StackRoute = nextRoute;
+
+      return {
+        state: {
+          ...state,
+          routeKeySeq: state.routeKeySeq + 1,
+          index: active.length,
+          routes: [...active, added, ...preloaded],
+        },
+        affectedRouteKey: key,
+      };
+    },
+  };
+}
+
+const configOptions: RouterConfigOptions = {
+  routeNames: ["tasks/index", "tasks/[id]", "agent/[id]", "settings", "task-comment"],
+  routeGetIdList: {},
+};
+
+describe("deduplicatePushRouter", () => {
+  it("drops an identical consecutive push", () => {
+    const router = deduplicatePushRouter(baseRouter());
+
+    const state = stackState([
+      { key: "tasks-0", name: "tasks/index" },
+      { key: "task-1", name: "tasks/[id]", params: { id: "task-a" } },
+    ]);
+
+    const result = router.getStateForAction?.(
+      state,
+      pushAction("tasks/[id]", { id: "task-a" }),
+      configOptions,
+    );
+
+    expect(result).toEqual({ state, affectedRouteKey: "task-1" });
+  });
+
+  it("treats omitted params, undefined values, and internal expo-router params as equivalent", () => {
+    const state = stackState([
+      {
+        key: "task-1",
+        name: "tasks/[id]",
+        params: {
+          id: "task-a",
+          __internal_expo_router_zoom_transition_screen_id: "task-1",
+        },
+      },
+    ]);
+
+    expect(
+      isDuplicatePush(state, pushAction("tasks/[id]", { id: "task-a", message: undefined })),
+    ).toBe(true);
+
+    const noParamsState = stackState([{ key: "index-0", name: "tasks/index" }]);
+    expect(isDuplicatePush(noParamsState, pushAction("tasks/index", {}))).toBe(true);
+    expect(isDuplicatePush(noParamsState, pushAction("tasks/index"))).toBe(true);
+  });
+
+  it("allows pushing a different item on the same route", () => {
+    const router = deduplicatePushRouter(baseRouter());
+
+    const state = stackState([
+      { key: "tasks-0", name: "tasks/index" },
+      { key: "task-1", name: "tasks/[id]", params: { id: "task-a" } },
+    ]);
+
+    const result = router.getStateForAction?.(
+      state,
+      pushAction("tasks/[id]", { id: "task-b" }),
+      configOptions,
+    );
+
+    expect(result).toMatchObject({
+      state: {
+        index: 2,
+        routes: [
+          { key: "tasks-0", name: "tasks/index" },
+          { key: "task-1", name: "tasks/[id]", params: { id: "task-a" } },
+          { name: "tasks/[id]", params: { id: "task-b" } },
+        ],
+      },
+    });
+  });
+
+  it("allows pushing an earlier route again through an intermediate screen (A -> B -> A)", () => {
+    const router = deduplicatePushRouter(baseRouter());
+
+    const state = stackState([
+      { key: "task-1", name: "tasks/[id]", params: { id: "task-a" } },
+      { key: "agent-1", name: "agent/[id]", params: { id: "agent-1" } },
+    ]);
+
+    const result = router.getStateForAction?.(
+      state,
+      pushAction("tasks/[id]", { id: "task-a" }),
+      configOptions,
+    );
+
+    expect(result).toMatchObject({
+      state: {
+        index: 2,
+        routes: [
+          { key: "task-1", name: "tasks/[id]", params: { id: "task-a" } },
+          { key: "agent-1", name: "agent/[id]", params: { id: "agent-1" } },
+          { name: "tasks/[id]", params: { id: "task-a" } },
+        ],
+      },
+    });
+  });
+
+  it("drops a duplicate modal or sheet push with matching nested state", () => {
+    const router = deduplicatePushRouter(baseRouter());
+
+    const nested = stackState([{ key: "comment-index-0", name: "index", params: { task: "t1" } }], {
+      key: "sheet-stack-1",
+      routeNames: ["index"],
+    });
+
+    const state = stackState([
+      { key: "tabs-0", name: "tasks/index" },
+      { key: "comment-1", name: "task-comment", params: {}, state: nested },
+    ]);
+
+    const duplicate = router.getStateForAction?.(
+      state,
+      pushAction(
+        "task-comment",
+        {},
+        {
+          state: stackState([{ key: "comment-index-1", name: "index", params: { task: "t1" } }], {
+            key: "sheet-stack-2",
+            routeNames: ["index"],
+          }),
+        },
+      ),
+      configOptions,
+    );
+
+    expect(duplicate).toEqual({ state, affectedRouteKey: "comment-1" });
+
+    const differentTarget = router.getStateForAction?.(
+      state,
+      pushAction(
+        "task-comment",
+        {},
+        {
+          state: stackState([{ key: "comment-index-2", name: "index", params: { task: "t2" } }], {
+            key: "sheet-stack-3",
+            routeNames: ["index"],
+          }),
+        },
+      ),
+      configOptions,
+    );
+
+    expect(differentTarget).toMatchObject({ state: { index: 2 } });
+  });
+
+  it("allows same-route link pushes with a new message param or different agent id", () => {
+    const state = stackState([
+      {
+        key: "agent-1",
+        name: "agent/[id]",
+        params: { id: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7" },
+      },
+    ]);
+
+    expect(
+      isDuplicatePush(
+        state,
+        pushAction("agent/[id]", {
+          id: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
+          message: "fixture-rounding-ask-0",
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      isDuplicatePush(
+        state,
+        pushAction("agent/[id]", {
+          id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores non-PUSH actions, preloaded routes past index, and actions for other stacks", () => {
+    const state = stackState(
+      [
+        { key: "tasks-0", name: "tasks/index" },
+        {
+          key: "task-preloaded",
+          name: "tasks/[id]",
+          params: { id: "task-a" },
+          isPreloaded: true,
+        },
+      ],
+      { key: "stack-1", index: 0 },
+    );
+
+    expect(isDuplicatePush(state, pushAction("tasks/[id]", { id: "task-a" }))).toBe(false);
+    expect(
+      isDuplicatePush(state, {
+        type: "NAVIGATE",
+        payload: { name: "tasks/index" },
+      }),
+    ).toBe(false);
+    expect(
+      isDuplicatePush(state, pushAction("tasks/index", undefined, { target: "other-stack" })),
+    ).toBe(false);
+  });
+});

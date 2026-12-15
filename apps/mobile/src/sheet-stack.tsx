@@ -7,6 +7,7 @@ import {
 } from "@repo/ui-native";
 import { type NativeStackNavigationProp, Stack, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
+import { deduplicatePushRouter } from "./stack-router.js";
 
 export const SHORT_SHEET_DETENTS = [0.5, 1];
 
@@ -17,6 +18,7 @@ function shortOfFull(index: number): boolean {
 export function SheetStack() {
   return (
     <Stack
+      UNSTABLE_router={deduplicatePushRouter}
       screenOptions={{
         title: "",
         headerUserInterfaceStyle: useBarScheme(),
