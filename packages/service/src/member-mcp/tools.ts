@@ -438,7 +438,13 @@ import {
   withShownPictures,
   withTaskPages,
 } from "./shown-results.js";
-import { AGENT_WAIT, AGENT_WAIT_OUTCOME, runWaitForAgent } from "./wait.js";
+import {
+  AGENT_WAIT,
+  AGENT_WAIT_OUTCOME,
+  FRESH_AGENT_CURSOR,
+  runWaitForAgent,
+  waitCursorBefore,
+} from "./wait.js";
 
 export type MemberMcpServices =
   | SandboxRegistry
@@ -904,8 +910,9 @@ const WaitForAgentInputSchema = Schema.Struct({
   cursor: Schema.optionalKey(
     describeWire(
       Schema.String,
-      `The cursor an earlier ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} answered, to wait for what changed ` +
-        "since; leave it out to wait from where the agent stands now.",
+      `The cursor an earlier ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT} answered, or the waitCursor ` +
+        `${MEMBER_MCP_TOOL.MESSAGE_AGENT} or ${MEMBER_MCP_TOOL.START_AGENT} answered, to wait for ` +
+        "what changed since; leave it out to wait from where the agent stands now.",
     ),
   ),
 });
@@ -920,7 +927,8 @@ const WAIT_FOR_AGENT_TOOL = memberMcpTool({
     `${AGENT_WAIT_OUTCOME.STILL_WORKING}. Without a cursor it answers at once where the agent is ` +
     "not at work or holds an open ask. Each answer says the agent's status and why where it " +
     "failed, latest (one line of what it last said or did), its open asks (each with its threadId " +
-    `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers), and a cursor: call again with it ` +
+    `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers, but for a setup card, marked ` +
+    "answerInApp, which the member settles in the app), and a cursor: call again with it " +
     `to go on waiting. ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said. ` +
     "It only reads: the agent is not told.",
   input: WaitForAgentInputSchema,
@@ -1275,7 +1283,9 @@ const sectionWorkspace = (userId: string, sectionId: string) =>
 const FOLLOW_WORDS =
   "Nothing reports back to you, since an agent the member reaches from here has no starting " +
   `agent: wait on it with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, which answers once its turn ends ` +
-  `or it asks something, and read what it said with ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
+  "or it asks something, passing the waitCursor this answered where it answered one, so the " +
+  "wait never answers a turn that ended before this call; and read what it said with " +
+  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
@@ -1702,7 +1712,12 @@ const startedAsMember = ({ workspace, ...asked }: StartAgentInput) =>
   writeOnMemberTask(
     { workspace, taskId: asked.taskId },
     { opening: "Not started", noTask: START_AGENT_REFUSAL.NO_SUCH_TASK },
-    (call, taskId) => runStartAgent(call, { ...asked, taskId }),
+    (call, taskId) =>
+      Effect.map(runStartAgent(call, { ...asked, taskId }), (started) =>
+        started.status === ACTION_RESULT_STATUS.ACCEPTED
+          ? { ...started, waitCursor: FRESH_AGENT_CURSOR }
+          : started,
+      ),
   );
 
 const MEMBER_START_AGENT_WORDS =
@@ -1722,7 +1737,7 @@ const MEMBER_START_AGENT_WORDS =
   "which hands it over and stops it, or fork one with mode fork at a messageId to try " +
   "another direction while it goes on. " +
   "Each call starts an agent of its own, so call it once for each. Answers `accepted` with " +
-  "the agent's id, title, model, the model's name to say it by, effort, and status once " +
+  "the agent's id, title, model, the model's name to say it by, effort, status, and waitCursor once " +
   "its session is open, which may take a minute or two, or `rejected` and why nothing was " +
   `started; a rejected model or effort lists the choices. ${FOLLOW_WORDS}`;
 
@@ -1829,7 +1844,16 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
-      if (queue) return yield* memberQueue(call, userId, agent, text);
+      const before = Option.match(yield* waitCursorBefore(call, agentId), {
+        onNone: () => undefined,
+        onSome: (waitCursor) => ({ waitCursor }),
+      });
+
+      if (queue) {
+        const queued = yield* memberQueue(call, userId, agent, text);
+
+        return queued.delivery === QUEUE_DELIVERY.HANDED_ON ? { ...queued, ...before } : queued;
+      }
 
       const sent = yield* Effect.result(
         steerMemberWords(call.writer, userId, agent, { text, clientKey: call.clientKey }),
@@ -1841,6 +1865,7 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
         status: ACTION_RESULT_STATUS.ACCEPTED,
         delivery: sent.success.outcome,
         agent: { id: agent.id, title: agentName(agent), model: agent.model },
+        ...before,
       };
     }),
   );
@@ -1856,10 +1881,11 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     "one whose task is done or canceled is refused, since a tool never reopens a task: move " +
     `the task with ${MEMBER_MCP_TOOL.UPDATE_TASK} first. Each ` +
     "call sends a message of its own, so call it once for each. Answers `accepted` once the " +
-    "agent's session has taken it, without waiting for it to act or reply, or `rejected` and " +
+    "agent's session has taken it, without waiting for it to act or reply, with a waitCursor " +
+    "taken before it was sent, or `rejected` and " +
     "why nothing was sent. With queue true, it waits behind the agent's turn instead, and answers " +
     "`accepted` with `delivery` `queued` and how many messages stand `ahead` of it, or " +
-    `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
+    `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, with a waitCursor, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +
     `the queue stands paused, which sends nothing until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
     FOLLOW_WORDS,
   input: MessageAgentInputSchema,

@@ -35,7 +35,7 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
@@ -44,6 +44,8 @@ import { Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
+import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
+import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import {
   BLOB_STORE_FAILURE,
@@ -413,6 +415,28 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         assert.equal(chat.length, 1, "the refused ask wrote no chat line");
         const standing = yield* agentInboxItemOfKey(poster, queueKey);
         assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
+
+        const waited = yield* runWaitForAgent(
+          {
+            caller: {
+              kind: AGENT_CALLER.MEMBER,
+              userId: manager.userId,
+              workspaceId: manager.organizationId,
+              clientId: randomUUID(),
+            },
+          },
+          { agentId: manager.id },
+        ).pipe(Effect.provide(modelCatalogOf([])));
+
+        expect(waited).toMatchObject({
+          outcome: AGENT_WAIT_OUTCOME.ASKED,
+          asks: [
+            {
+              threadId: Option.getOrThrow(standing).id,
+              askId: openAskOf(Option.getOrThrow(standing).thread ?? [])?.message.id,
+            },
+          ],
+        });
 
         const folded = yield* asked(manager, {
           text: "Which queue sends the invitation emails, and which region hosts it?",
