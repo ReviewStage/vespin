@@ -74,7 +74,7 @@ import {
   chatLineAnswer,
   chatLineSettled,
   chatThreadAsk,
-  chatThreadLinesWithQuiet,
+  feedThreadLines,
 } from "@repo/features/manager-chat-ask";
 import {
   isChatPinned,
@@ -1858,8 +1858,7 @@ function ThreadMessageLine({
 function managerCardLines(
   thread: ManagerThreadView,
   asks: ManagerAsks | undefined,
-): ReturnType<typeof chatThreadLinesWithQuiet<ManagerThreadMessage, InboxItem>> {
-  const drawn = [thread.root, ...thread.replies];
+): ReturnType<typeof feedThreadLines<ManagerThreadMessage, InboxItem>> {
   const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
 
   const threadAsks: ChatThreadAsk<InboxItem>[] = held.flatMap((message) => {
@@ -1868,22 +1867,7 @@ function managerCardLines(
     return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? NO_MESSAGES)];
   });
 
-  const firstShown = thread.replies[0]?.createdAt;
-  const newest = Math.max(...drawn.map((message) => message.createdAt));
-  const folding = thread.replyCount > thread.replies.length;
-  const shownAt = (at: number) => !folding || firstShown === undefined || at >= firstShown;
-
-  return chatThreadLinesWithQuiet(drawn, threadAsks, held).filter((line) => {
-    if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
-
-    if (line.kind === CHAT_THREAD_LINE.QUIET) return shownAt(line.quiet.at);
-
-    if (line.kind === CHAT_THREAD_LINE.RESOLVED) return shownAt(line.resolve.at);
-
-    if (line.message.answers === undefined) return line.message.createdAt >= newest;
-
-    return shownAt(line.message.createdAt);
-  });
+  return feedThreadLines(thread, held, threadAsks);
 }
 
 interface ManagerAsksRead {

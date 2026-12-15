@@ -20,13 +20,13 @@ import {
   chatAskOf,
   chatLineOpens,
   chatLineSettled,
-  chatMessageAnswers,
   chatSetAsideAsk,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
   chatWordsSent,
+  feedThreadLines,
 } from "./manager-chat-ask.js";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -545,78 +545,47 @@ describe("a member's answer edited to another pick", () => {
   });
 });
 
-describe("each chat row's answer, as every surface draws it", () => {
-  const asked: InboxMessage = {
-    ...ASK,
-    ask: {
-      type: INBOX_ASK.DECIDE,
-      options: [{ label: "Merge now" }, { label: "Wait" }],
-      status: INBOX_ASK_STATUS.ANSWERED,
-    },
-  };
-
-  const item = { key: ASK_ROW, id: WITHDRAWN_ITEM.id, title: WITHDRAWN_ITEM.title };
+describe("a Manager thread's feed card lines", () => {
   const root = chatRow(ASK_ROW, { createdAt: 500 });
 
-  const reply = (fields: Partial<ManagerChatLiveMessage>) =>
-    chatRow(REPLY, {
-      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      authorUserId: ADA.userId,
-      authorName: ADA.name,
-      threadRoot: ASK_ROW,
-      createdAt: 2_000,
-      ...fields,
-    });
+  const lineOf = (lines: ReturnType<typeof feedThreadLines>) =>
+    lines.map((line) =>
+      line.kind === CHAT_THREAD_LINE.CHAT || line.kind === CHAT_THREAD_LINE.INBOX
+        ? { kind: line.kind, id: line.message.id }
+        : { kind: line.kind },
+    );
 
-  it("draws a pick as the answered ask with its pick, not a stamp", () => {
-    const answered = chatMessageAnswers(
-      [root, reply({ inboxMessageId: SAID.id, answers: ANSWERS })],
-      [{ item, thread: [asked, { ...SAID, answers: ANSWERS }], resolves: [] }],
-    ).get(REPLY);
+  it("draws a member's pick from the ask's thread when the feed read left its chat row out", () => {
+    const lines = feedThreadLines({ root, replies: [], replyCount: 0 }, [root], [ANSWERED]);
 
-    expect({
-      stamp: answered?.answer?.stamp,
-      ask: answered?.answer?.ask?.ask,
-      picked: answered?.answer?.ask?.draft.choices,
-      folded: answered?.answer?.ask?.folded,
-      settles: answered?.settles,
-    }).toEqual({
-      stamp: undefined,
-      ask: asked.ask,
-      picked: ["Merge now"],
-      folded: undefined,
-      settles: undefined,
-    });
+    expect(lineOf(lines)).toEqual([
+      { kind: CHAT_THREAD_LINE.CHAT, id: ASK_ROW },
+      { kind: CHAT_THREAD_LINE.INBOX, id: SAID.id },
+    ]);
   });
 
-  it("folds a resolved ask under the member's resolve note and says it resolved", () => {
-    const resolvedAsk: InboxMessage = {
-      ...ASK,
-      ask: {
-        type: INBOX_ASK.DECIDE,
-        options: [{ label: "Merge now" }, { label: "Wait" }],
-        status: INBOX_ASK_STATUS.WITHDRAWN,
-        withdrawnBy: ADA.userId,
-        withdrawnAt: 2_000,
-      },
-    };
+  it("draws a resolve with no chat row as its own line", () => {
+    const lines = feedThreadLines({ root, replies: [], replyCount: 0 }, [root], [RESOLVED]);
 
-    const answered = chatMessageAnswers(
-      [root, reply({ inboxMessageId: SAID.id, text: SAID.text })],
-      [
-        {
-          item,
-          thread: [resolvedAsk, SAID],
-          resolves: [{ key: ASK.id, id: SAID.id, closer: ADA, note: SAID, at: 2_000 }],
-        },
-      ],
-    ).get(REPLY);
+    expect(lineOf(lines)).toEqual([
+      { kind: CHAT_THREAD_LINE.CHAT, id: ASK_ROW },
+      { kind: CHAT_THREAD_LINE.RESOLVED },
+    ]);
+  });
 
-    expect({
-      ask: answered?.answer?.ask?.ask,
-      folded: answered?.answer?.ask?.folded,
-      settles: answered?.settles,
-    }).toEqual({ ask: resolvedAsk.ask, folded: true, settles: SETTLED_SAID.RESOLVED });
+  it("leaves out an Inbox reply that answers nothing once a newer chat reply stands", () => {
+    const later = chatRow(REPLY, { threadRoot: ASK_ROW, createdAt: 3_000 });
+
+    const lines = feedThreadLines(
+      { root, replies: [later], replyCount: 1 },
+      [root, later],
+      [{ item: { key: ASK_ROW }, thread: [ASK, SAID], resolves: [] }],
+    );
+
+    expect(lineOf(lines)).toEqual([
+      { kind: CHAT_THREAD_LINE.CHAT, id: ASK_ROW },
+      { kind: CHAT_THREAD_LINE.CHAT, id: REPLY },
+    ]);
   });
 });
 
