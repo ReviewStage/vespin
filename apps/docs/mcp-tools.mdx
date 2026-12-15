@@ -198,7 +198,7 @@ Edits a task's description as you: adds a point under a heading, or replaces tex
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string, required | The task whose description to edit, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in. (1–64 characters) |
-| `notes` | array of object, required | The notes the latest lines call for, in order, taken together or not at all; empty when nothing new was said. (up to 40 items) |
+| `notes` | array of object, required | The notes to take, in order: `add` with the `section` heading to add under and its `text`, or `replace` with the `find` text copied exactly from the description and the `text` it becomes, empty to delete it. (up to 40 items) |
 
 ### list_description_revisions
 
