@@ -69,9 +69,11 @@ export function planSavingsLines(
   const payers = new Set<BillingPlanPayer>();
 
   for (const plan of plans) {
-    microUsd += plan.listPriceMicroUsd ?? 0;
-    tokens += plan.tokens;
     unpricedTokens += plan.unpricedTokens;
+
+    if (plan.listPriceMicroUsd === null || plan.listPriceMicroUsd <= 0) continue;
+    microUsd += plan.listPriceMicroUsd;
+    tokens += plan.tokens - plan.unpricedTokens;
     payers.add(plan.payer);
   }
 

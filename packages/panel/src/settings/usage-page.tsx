@@ -253,7 +253,11 @@ function TokenSections({
         onRange={setRange}
         onResetFilters={resetFilters}
       />
-      <UsagePlanSavings answer={tokens.data} member={activeMember} scope={savingsScope} />
+      <UsagePlanSavings
+        answer={tokens.isPlaceholderData ? undefined : tokens.data}
+        member={activeMember}
+        scope={savingsScope}
+      />
       <UsageTokenBreakdown
         workspaceId={workspaceId}
         workspaceStep={workspaceStep}

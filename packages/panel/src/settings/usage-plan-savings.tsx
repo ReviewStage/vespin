@@ -17,7 +17,7 @@ import {
 import { CopyIcon, ImageIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useRef } from "react";
-import { useCopyToast, useImageCopyToast } from "../copy-feedback.js";
+import { copyImageThroughShell, useCopyToast, useMenuCopy } from "../copy-feedback.js";
 import { drawPlanSavingsCard, savingsInksOf } from "./plan-savings-image.js";
 import { planSavingsLines, type SavingsScope } from "./plan-savings-model.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -40,7 +40,7 @@ export function UsagePlanSavings({
   scope: SavingsScope;
 }): React.JSX.Element | null {
   const copyText = useCopyToast();
-  const copyImage = useImageCopyToast();
+  const copied = useMenuCopy();
   const card = useRef<HTMLDivElement>(null);
   const headline = useRef<HTMLElement>(null);
   const period = useRef<HTMLElement>(null);
@@ -49,15 +49,15 @@ export function UsagePlanSavings({
   if (lines === undefined) return null;
 
   const pressImage = () => {
-    if (card.current === null || headline.current === null || period.current === null) return;
+    const [drawn, said, dated] = [card.current, headline.current, period.current];
 
-    const inks = savingsInksOf({
-      card: card.current,
-      headline: headline.current,
-      period: period.current,
-    });
+    if (drawn === null || said === null || dated === null) return;
 
-    copyImage(drawPlanSavingsCard(lines, inks), WORDS.IMAGE_COPIED);
+    copied(async () => {
+      const inks = savingsInksOf({ card: drawn, headline: said, period: dated });
+
+      return copyImageThroughShell(drawPlanSavingsCard(lines, inks));
+    }, WORDS.IMAGE_COPIED);
   };
 
   return (

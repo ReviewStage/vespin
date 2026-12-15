@@ -22,6 +22,10 @@ const ESTIMATE_NOTE = "Estimated from public API list prices";
 
 const CLEAR = "rgba(0, 0, 0, 0)";
 
+const HEADLINE_LINES = 2;
+
+const ELLIPSIS = "…";
+
 function groundOf(element: HTMLElement): string {
   for (let at: HTMLElement | null = element; at !== null; at = at.parentElement) {
     const ground = getComputedStyle(at).backgroundColor;
@@ -58,7 +62,23 @@ export function savingsInksOf(parts: {
   };
 }
 
-function wrapped(context: CanvasRenderingContext2D, words: string, width: number): string[] {
+function fitted(context: CanvasRenderingContext2D, line: string, width: number): string {
+  if (context.measureText(line).width <= width) return line;
+  let kept = line;
+
+  while (kept.length > 0 && context.measureText(`${kept}${ELLIPSIS}`).width > width) {
+    kept = kept.slice(0, -1);
+  }
+
+  return `${kept.trimEnd()}${ELLIPSIS}`;
+}
+
+function wrapped(
+  context: CanvasRenderingContext2D,
+  words: string,
+  width: number,
+  most: number,
+): string[] {
   const lines: string[] = [];
   let line = "";
 
@@ -73,7 +93,13 @@ function wrapped(context: CanvasRenderingContext2D, words: string, width: number
     }
   }
 
-  return line === "" ? lines : [...lines, line];
+  const all = line === "" ? lines : [...lines, line];
+  const kept = all.slice(0, most);
+  const last = kept.length - 1;
+
+  return kept.map((each, at) =>
+    fitted(context, at === last && all.length > most ? `${each}${ELLIPSIS}` : each, width),
+  );
 }
 
 export function drawPlanSavingsCard(lines: PlanSavingsLines, inks: SavingsInks): string {
@@ -94,12 +120,13 @@ export function drawPlanSavingsCard(lines: PlanSavingsLines, inks: SavingsInks):
     type: (typeof TYPE)[keyof typeof TYPE],
     ink: string,
     top: number,
+    most = 1,
   ): number => {
     context.font = `${type.weight} ${type.size}px ${inks.family}`;
     context.fillStyle = ink;
     let y = top;
 
-    for (const line of wrapped(context, words, width)) {
+    for (const line of wrapped(context, words, width, most)) {
       y += type.line;
       context.fillText(line, CARD.INSET, y);
     }
@@ -109,7 +136,7 @@ export function drawPlanSavingsCard(lines: PlanSavingsLines, inks: SavingsInks):
 
   write(PRODUCT_NAME, TYPE.BRAND, inks.accent, CARD.INSET - TYPE.BRAND.line / 2);
   const figured = write(lines.figure, TYPE.FIGURE, inks.ink, CARD.INSET + 70);
-  const said = write(lines.pictured, TYPE.HEADLINE, inks.ink, figured + 24);
+  const said = write(lines.pictured, TYPE.HEADLINE, inks.ink, figured + 24, HEADLINE_LINES);
   write(lines.period, TYPE.NOTE, inks.muted, said + 12);
   write(ESTIMATE_NOTE, TYPE.NOTE, inks.muted, CARD.HEIGHT - CARD.INSET - TYPE.NOTE.line);
 
