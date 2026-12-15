@@ -19,6 +19,7 @@ import {
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
+import { recordHostVersion } from "@repo/database/models/host-store";
 import {
   type KeyRing,
   parseKeyRing,
@@ -286,13 +287,16 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         });
         const task = yield* startTask(userId, { name: "Teammate invitations" });
 
-        const localAgent = (payer: (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER]) =>
+        const localAgent = (
+          payer: (typeof AGENT_PAYER)[keyof typeof AGENT_PAYER],
+          effort: string = "xhigh",
+        ) =>
           Effect.map(
             createAgent(userId, {
               taskId: task.id,
               idempotencyKey: randomUUID(),
               model: "openai/gpt-6.1-sol",
-              effort: "xhigh",
+              effort,
               descriptionSnapshot: "# Teammate invitations\n",
               prompt: null,
               repository: null,
@@ -408,6 +412,20 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         yield* updateAgentPermissionModeCommitted(userId, onKept.id, AGENT_PERMISSION_MODE.ASK);
         const kept = yield* launched(onKept);
         assert.equal(kept.config.permissionMode, PERMISSION_MODE.ASK);
+
+        const olderRunner = yield* launched(
+          yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "max"),
+        );
+
+        assert.equal(olderRunner.config.effort, "xhigh");
+
+        yield* recordHostVersion(deviceId, "0.26.0");
+
+        const maxRunner = yield* launched(
+          yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "max"),
+        );
+
+        assert.equal(maxRunner.config.effort, "max");
         assert.deepEqual(
           [kept.config.transcriptsUrl, kept.secrets.env.CODEX_HOME],
           [`${TRANSCRIPTS_URL}${FIRST_LAUNCH}`, undefined],
@@ -506,7 +524,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           taskId: task.id,
           idempotencyKey: "start-key",
           model: "openai/gpt-6.1-sol-ultrafast",
-          effort: "xhigh",
+          effort: "max",
           descriptionSnapshot: "# Teammate invitations\n",
           prompt: null,
           repository: null,
@@ -548,7 +566,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.env[RUNNER_ENV.OPENAI_API_KEY], apiKey);
         assert.equal(command.env.CODEX_HOME, "/home/agent/.codex");
         const config = yield* launchConfig(command, readCodexConfig);
-        assert.equal(config.model, "gpt-6.1-sol");
+        assert.deepEqual([config.model, config.effort], ["gpt-6.1-sol", "max"]);
         assert.deepEqual([config.fast, config.ultrafast], [true, true]);
         const visible = JSON.stringify([command.args, yield* launchLines(command), api.sandboxes]);
         assert.equal(visible.includes(apiKey), false);
