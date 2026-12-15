@@ -57,6 +57,7 @@ import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
 import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
+import { type WriteVia, writeViaWords } from "./write-via.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
@@ -296,6 +297,7 @@ interface ItemLine {
   readonly byAgent: boolean;
   readonly member: InboxMember | undefined;
   readonly slackAuthor?: InboxSlackAuthor | undefined;
+  readonly via?: WriteVia | undefined;
   readonly pieces: readonly InboxLinePiece[];
 }
 
@@ -349,6 +351,7 @@ function itemLine(item: InboxRow): ItemLine {
           byAgent: last === undefined || last.author === INBOX_MESSAGE_AUTHOR.AGENT,
           member: last?.member,
           slackAuthor: last?.slackAuthor,
+          via: last?.via,
         };
 
   itemLines.set(item, line);
@@ -563,7 +566,7 @@ function lineWriterName(
   line: ItemLine,
   nameOf: (member: InboxMember | undefined) => string,
 ): string {
-  return line.slackAuthor?.name ?? nameOf(line.member);
+  return line.slackAuthor?.name ?? `${nameOf(line.member)}${writeViaWords(line.via)}`;
 }
 
 function previewOf(

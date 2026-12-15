@@ -58,6 +58,7 @@ function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.
 export function ChannelMessage({
   avatar,
   name,
+  via,
   at,
   sentAt,
   mark,
@@ -80,6 +81,7 @@ export function ChannelMessage({
 }: {
   avatar: ReactNode;
   name: ReactNode;
+  via?: ReactNode;
   at?: ReactNode;
   sentAt?: number | undefined;
   mark?: ReactNode;
@@ -126,6 +128,9 @@ export function ChannelMessage({
         {joined ? null : settled !== undefined ? (
           <p className="ui-channel-message-head ui-channel-message-settled m-0 min-w-0 text-body text-muted-foreground">
             <span className="font-ui-semibold text-foreground">{name}</span>{" "}
+            {via === undefined || via === null ? null : (
+              <span className="ui-channel-message-via me-ui-6 inline-flex align-middle">{via}</span>
+            )}
             <span className="ui-channel-message-did">{SETTLED_DID[settled]}</span>
             {at === undefined ? null : (
               <span className="ms-ui-6 whitespace-nowrap text-caption">{at}</span>
@@ -144,6 +149,9 @@ export function ChannelMessage({
         ) : (
           <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
+            {via === undefined || via === null ? null : (
+              <span className="ui-channel-message-via flex min-w-0 self-center">{via}</span>
+            )}
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}

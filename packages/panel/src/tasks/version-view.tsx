@@ -32,6 +32,7 @@ import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useRef, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
+import { viaMarkOf } from "../app-marks.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore, phoneFindGroups } from "../desktop/phone-head.js";
 import { unreadShown } from "../failure-report.js";
@@ -364,6 +365,7 @@ export function VersionView({
       title={
         <span className={VERSION_HEAD}>
           {author === undefined ? null : <ActorRef actor={author} byName chip />}
+          {author === undefined ? null : viaMarkOf(line.lastEdit.via)}
           <Tooltip label={momentText(line.lastEdit.at)}>
             <time dateTime={new Date(line.lastEdit.at).toISOString()}>
               {dayAndTimeText(line.lastEdit.at)}

@@ -10,7 +10,6 @@
         "packages/ui/src/marks/"
       ],
       "baseline": {
-        "packages/panel/src/settings/mcp-clients-section.tsx": 1,
         "packages/panel/src/settings/pages.tsx": 1,
         "packages/panel/src/tasks/pull-request-check-rows.tsx": 1
       }

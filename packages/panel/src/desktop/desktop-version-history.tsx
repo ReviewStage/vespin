@@ -66,6 +66,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
+import { viaMarkOf } from "../app-marks.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
@@ -227,6 +228,7 @@ function RevisionRow({
               {actorName(author)}
               <LeftWords actor={author} />
             </span>
+            {viaMarkOf(lastEdit.via)}
             {current ? (
               <Badge>
                 <ReplayUnmask>{VERSION_HISTORY_WORDS.CURRENT}</ReplayUnmask>

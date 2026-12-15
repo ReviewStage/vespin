@@ -241,6 +241,7 @@ import {
   RECEIVED_MESSAGE_CLASS,
 } from "../ai-elements/message.js";
 import { Plan, PlanContent, PlanHeader, PlanIcon, PlanTitle } from "../ai-elements/plan.js";
+import { viaMarkOf } from "../app-marks.js";
 import { appPlatform } from "../app-platform.js";
 import { AutomationsWanted, useAutomation } from "../automation-directory.js";
 import { useConnected } from "../connection.js";
@@ -1704,14 +1705,18 @@ function AgentMessage({
     return <CarryOnView message={message} reason={carryOn.reason} words={words} />;
   }
 
+  const via = message.sentBy?.via;
+
   const named =
-    sender === undefined ? null : senderFor === undefined ? (
+    sender === undefined ? null : senderFor === undefined && via === undefined ? (
       <MessageSender actor={sender} />
     ) : (
       <ActorLine>
         <MessageSender actor={sender} />
-        {" · for "}
-        <ActorRef actor={senderFor} sentence />
+        {via === undefined ? null : " "}
+        {viaMarkOf(via)}
+        {senderFor === undefined ? null : " · for "}
+        {senderFor === undefined ? null : <ActorRef actor={senderFor} sentence />}
       </ActorLine>
     );
 
@@ -1805,6 +1810,7 @@ function AgentMessage({
             )}
             <MessageLine
               align={received ? MESSAGE_LINE_ALIGN.START : MESSAGE_LINE_ALIGN.END}
+              sender={received ? undefined : viaMarkOf(via)}
               status={status}
               at={sentAt}
               actions={copy}

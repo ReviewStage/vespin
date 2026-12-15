@@ -1,5 +1,6 @@
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -11,6 +12,7 @@ import {
   ChatBubble,
   CopyIcon,
   chatRunOf,
+  HarnessMark,
   HeldMessageAction,
   IconButton,
   INLINE_REF_LOOK,
@@ -40,12 +42,14 @@ import {
   TEXT_BUTTON_TONE,
   TEXT_TONE,
   TEXT_VARIANT,
+  TerminalIcon,
   Text,
   TextButton,
   ThreadReplies,
   ThreadRule,
   TIME_LOOK,
   Time,
+  ViaMark,
 } from "@repo/ui";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { CATALOG_FAILURE } from "../catalog-failure";
@@ -144,6 +148,30 @@ function Messages(): React.JSX.Element {
             </MessageHead>
             <Text>Yes, a week.</Text>
             <MessageLine align={MESSAGE_LINE_ALIGN.START} at={SENT_AT} actions={COPY} />
+          </MessageFrame>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-via"
+        title="A member's message an outside app sent names the app beside them, and their own line leads its time with it"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            via={
+              <ViaMark
+                app="Claude Code"
+                mark={<HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />}
+              />
+            }
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Merged the fix for the invite expiry.</Text>
+          </ChannelMessage>
+          <MessageFrame revealActionsOnTap>
+            <Text>Rebase on main and fix the lint errors.</Text>
+            <MessageLine sender={<ViaMark app="CLI" mark={<TerminalIcon />} />} at={SENT_AT} />
           </MessageFrame>
         </div>
       </CatalogSection>
