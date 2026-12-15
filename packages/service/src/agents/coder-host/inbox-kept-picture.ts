@@ -24,7 +24,7 @@ import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 
 export const KEPT_PICTURE_REFUSAL = {
-  UNREACHED: `Not posted: a picture names no picture you may read that an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, nor one of a task's description, by its address:`,
+  UNREACHED: `Not posted: a picture names no picture you may read: none in your own conversation, such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images, none an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA}, by the id it answered, and none of a task's description, by its address:`,
   PDF: "Not posted: a picture names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
 } as const;
 
@@ -183,7 +183,7 @@ export function readKeptPicture(
   });
 }
 
-export function readOwnPicture(
+function readOwnPicture(
   poster: { readonly conversationId: string },
   destination: string,
 ): Effect.Effect<InboxBodyPicture | undefined, StoreFailure | BlobStoreFailure, DatabaseServices> {
@@ -211,4 +211,21 @@ export function readOwnPicture(
       ...pair,
     };
   });
+}
+
+export function readNamedPicture(
+  poster: {
+    readonly userId: string;
+    readonly organizationId: string;
+    readonly conversationId: string;
+  },
+  destination: string,
+): Effect.Effect<
+  Result.Result<InboxBodyPicture, string> | undefined,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices
+> {
+  return Effect.flatMap(readOwnPicture(poster, destination), (own) =>
+    own === undefined ? readKeptPicture(poster, destination) : Effect.succeed(Result.succeed(own)),
+  );
 }

@@ -28,14 +28,14 @@ import {
   takeAutomationLine,
   takeChatLine,
 } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE, AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { INBOX_ASK, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
@@ -58,6 +58,7 @@ import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
+import { keptHandedImages } from "../attached-files.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { runSendToUser } from "./send-to-user-tool.js";
@@ -386,7 +387,66 @@ const REGION_ASK = {
   options: [{ label: "us-east" }, { label: "eu-west" }],
 } as const;
 
+const handedPicture = (manager: Agent, name: string) =>
+  Effect.gen(function* () {
+    const [handed] = yield* keptHandedImages(
+      { userId: manager.userId, conversationId: manager.conversationId },
+      [
+        {
+          name,
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          data: Buffer.from(pngBytes(4, 3)).toString("base64"),
+        },
+      ],
+    );
+
+    const kept = handed?.kept;
+
+    if (kept === undefined || !("id" in kept)) return yield* Effect.die("the picture was not kept");
+
+    return kept.id;
+  });
+
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
+  it.effect(
+    "an ask draws, in its words and as an option's media, pictures a teammate handed the Manager with message_agent images",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const before = yield* handedPicture(manager, "before.png");
+        const after = yield* handedPicture(manager, "after.png");
+
+        const posted = yield* asked(manager, {
+          text: `Ship the new form?\n\n![The form](${before} "Before")`,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [
+              { label: "Approve", media: [{ path: after, caption: "After" }] },
+              { label: "Request changes" },
+            ],
+          },
+        });
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(line?.attachments.length).toBe(1);
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(posted.message_id),
+          ),
+        );
+
+        const ask = openAskOf(item.thread ?? [])?.message.ask;
+        const options = ask !== undefined && "options" in ask ? ask.options : [];
+        expect(options.map((option) => option.media?.map((media) => media.type))).toEqual([
+          [INBOX_OPTION_MEDIA.FILE],
+          undefined,
+        ]);
+      }),
+  );
+
   it.effect(
     "an ask beside an open one in its thread is refused with that ask's words, and taken once it names that ask as the one it replaces",
     () =>
