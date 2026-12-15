@@ -26,6 +26,7 @@ import {
 } from "./markdown.js";
 import { alertKindOf, alertQuotes, MarkdownAlert } from "./markdown-alerts.js";
 import { MARKDOWN_CLASS, markdownClass } from "./markdown-class.js";
+import { keptLineIndents } from "./markdown-indents.js";
 import {
   type MarkdownTaskBox,
   type MarkdownTaskTick,
@@ -421,7 +422,7 @@ const RESOLVED_STEP: ReadonlyMap<MarkdownStep, MarkdownSteps> = new Map<
   MarkdownSteps
 >([
   [MARKDOWN_STEP.TRANSCRIPT_REMARK, TRANSCRIPT_REMARK_STEPS],
-  [MARKDOWN_STEP.LINE_BREAKS, [remarkBreaks]],
+  [MARKDOWN_STEP.LINE_BREAKS, [keptLineIndents, remarkBreaks]],
   [MARKDOWN_STEP.HTML_PARSE, [HTML_STEP.PARSE]],
   [MARKDOWN_STEP.HTML_SANITIZE, [HTML_STEP.SANITIZE]],
   [MARKDOWN_STEP.HTML_HARDEN, [HTML_STEP.HARDEN]],
