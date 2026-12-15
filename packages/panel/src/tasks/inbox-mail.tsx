@@ -51,13 +51,27 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useAppCommand } from "../app-commands.js";
 import { revealWithin } from "../scroll-within.js";
 import { AgentFace } from "./feed-message.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
-import { type CardDoors, InboxFocusCard, useFeedActs, type ViewedThread } from "./inbox-feed.js";
+import {
+  type CardDoors,
+  InboxFocusCard,
+  readViewed,
+  useFeedActs,
+  type ViewedThread,
+} from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_START,
@@ -88,6 +102,7 @@ const MAIL_WORDS = {
   ZERO_BODY: "Nothing needs you. New asks land here as agents send them.",
   ZERO_BACK: "Back to the feed",
   FAILED_TITLE: "Couldn't load your Inbox",
+  NONE_OPEN: "Choose a thread",
   RETRY: "Try again",
 } as const;
 
@@ -308,7 +323,21 @@ function MailPanes({
 
   const { current, at } = picked;
   const currentKey = current?.key;
-  const listShown = !(split.alone && opened);
+  const listShown = !(split.alone && opened && current !== undefined);
+  const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
+  const opening = shown && (!split.alone || opened) ? current : undefined;
+
+  useEffect(() => {
+    if (currentKey === undefined) readOn.current = undefined;
+
+    if (opening === undefined) return;
+    const held = readOn.current;
+
+    if (held?.key === opening.key && held.activityAt === opening.activityAt) return;
+    readOn.current = { key: opening.key, activityAt: opening.activityAt };
+
+    if (opening.unread) readViewed(opening, acts);
+  }, [currentKey, opening, acts]);
 
   useLayoutEffect(() => {
     if (currentKey === undefined || !listShown) return;
@@ -372,7 +401,7 @@ function MailPanes({
 
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
 
-  if (current === undefined) {
+  if (remaining.length === 0) {
     return (
       <div ref={frame} className="flex min-h-0 flex-1 flex-col">
         {head}
@@ -433,40 +462,43 @@ function MailPanes({
     </NewAboveFrame>
   );
 
-  const detailPane = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <ReplayUnmask>
-        <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
-          <span className="inline-flex min-w-0 items-center gap-tight-gap">
-            {split.alone ? (
-              <BackButton
-                look={BACK_BUTTON_LOOK.GLYPH}
-                label={MAIL_WORDS.BACK}
-                place={MAIL_WORDS.BACK_PLACE}
-                onBack={() => setOpened(false)}
-              />
-            ) : null}
-            <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
-          </span>
-          <Button
-            size={BUTTON_SIZE.COMPACT}
-            variant={BUTTON_VARIANT.OUTLINE}
-            icon={<GLYPH.DONE />}
-            onClick={finish}
-          >
-            {MAIL_WORDS.DONE}
-          </Button>
-        </div>
-      </ReplayUnmask>
-      <ScrollArea key={current.key}>
-        <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
-          <ReplayMask>
-            <InboxFocusCard card={current} whole={whole} doors={doors} />
-          </ReplayMask>
-        </div>
-      </ScrollArea>
-    </div>
-  );
+  const detailPane =
+    current === undefined ? (
+      <EmptyState icon={<GLYPH.INBOX />} title={MAIL_WORDS.NONE_OPEN} replayUnmasked />
+    ) : (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <ReplayUnmask>
+          <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
+            <span className="inline-flex min-w-0 items-center gap-tight-gap">
+              {split.alone ? (
+                <BackButton
+                  look={BACK_BUTTON_LOOK.GLYPH}
+                  label={MAIL_WORDS.BACK}
+                  place={MAIL_WORDS.BACK_PLACE}
+                  onBack={() => setOpened(false)}
+                />
+              ) : null}
+              <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
+            </span>
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={BUTTON_VARIANT.OUTLINE}
+              icon={<GLYPH.DONE />}
+              onClick={finish}
+            >
+              {MAIL_WORDS.DONE}
+            </Button>
+          </div>
+        </ReplayUnmask>
+        <ScrollArea key={current.key}>
+          <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
+            <ReplayMask>
+              <InboxFocusCard card={current} whole={whole} doors={doors} />
+            </ReplayMask>
+          </div>
+        </ScrollArea>
+      </div>
+    );
 
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">

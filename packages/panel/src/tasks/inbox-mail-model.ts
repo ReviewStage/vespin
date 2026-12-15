@@ -51,7 +51,7 @@ export function mailPicked<Item extends Keyed>(
   items: readonly Item[],
   pick: MailPick,
 ): MailPicked<Item> {
-  if (items.length === 0) return { at: -1, current: undefined, pick };
+  if (items.length === 0 || pick.key === undefined) return { at: -1, current: undefined, pick };
   const kept = pick.key === undefined ? -1 : items.findIndex((item) => item.key === pick.key);
   const at = kept === -1 ? survivorAt(items, pick) : kept;
   const current = items[at];
@@ -80,7 +80,7 @@ export function mailStep<Item extends Keyed>(
 ): MailPick | undefined {
   const { at } = mailPicked(items, pick);
 
-  return at === -1 ? undefined : pickAt(items, at + by);
+  return pickAt(items, at + by);
 }
 
 export function mailPickAfter<Item extends Keyed>(items: readonly Item[], key: string): MailPick {

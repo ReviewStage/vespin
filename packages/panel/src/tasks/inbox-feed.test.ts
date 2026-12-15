@@ -31,6 +31,7 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -223,6 +224,17 @@ async function openFeed(): Promise<void> {
   await settleWindow();
 }
 
+function pressNamed(role: string, name: string): void {
+  const press = [...document.querySelectorAll<HTMLElement>(`[role="${role}"], button`)].find(
+    (each) =>
+      (role === "button" || each.getAttribute("role") === role) &&
+      each.textContent?.trim() === name,
+  );
+
+  expect(press, `the window offers ${name}`).toBeDefined();
+  act(() => press?.click());
+}
+
 function cardTitled(title: string): HTMLElement {
   const card = [...document.querySelectorAll<HTMLElement>("[data-place-key]")].find((each) =>
     each.textContent?.includes(title),
@@ -245,30 +257,28 @@ function handInbox(
   landed = true,
   tasks: ListedTasksView = TASKS,
   chat: readonly ManagerChatLiveMessage[] = [],
+  experiments: ExperimentChoices = {},
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
-  handState(
-    {},
-    {
-      account,
-      tasks,
-      inbox: {
-        waiting: [],
-        tasks: [
-          {
-            taskId: TASK_ID,
-            items: items.length,
-            updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
-          },
-        ],
-        failedRuns: [],
-      },
-      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+  handState(experiments, {
+    account,
+    tasks,
+    inbox: {
+      waiting: [],
+      tasks: [
+        {
+          taskId: TASK_ID,
+          items: items.length,
+          updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
+        },
+      ],
+      failedRuns: [],
     },
-  );
+    ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
+    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
+    [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+  });
 }
 
 function selectWords(within: HTMLElement, words: string): void {
@@ -339,6 +349,64 @@ test("a window return leaves the feed in the order the reader left it, though ac
   await settleWindow();
 
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
+});
+
+test("Mail opens no thread on its own and reads each thread the reader opens, taking its row's unread dot", async () => {
+  handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  const read: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      read.push(itemId);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead(
+          [SUBJECT, BUTTON].map((item) => (read.includes(item.id) ? { ...item, unread } : item)),
+        ),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+  ];
+
+  const dotted = () =>
+    rows().flatMap((row) =>
+      row.querySelector(".ui-unread-dot") === null
+        ? []
+        : [row.textContent?.includes(BUTTON.title) ? BUTTON.id : SUBJECT.id],
+    );
+
+  const open = async (title: string) => {
+    act(() =>
+      rows()
+        .find((row) => row.textContent?.includes(title))
+        ?.querySelector("button")
+        ?.click(),
+    );
+    await settleWindow();
+  };
+
+  expect(read, "Mail opens no thread on its own").toEqual([]);
+  expect(dotted()).toEqual([BUTTON.id, SUBJECT.id]);
+  expect(document.body.textContent).toContain("Choose a thread");
+
+  await open(BUTTON.title);
+  expect(read).toEqual([BUTTON.id]);
+  expect(dotted()).toEqual([SUBJECT.id]);
+
+  await open(SUBJECT.title);
+  expect(read).toEqual([BUTTON.id, SUBJECT.id]);
+  expect(dotted()).toEqual([]);
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {

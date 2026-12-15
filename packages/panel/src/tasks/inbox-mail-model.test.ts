@@ -13,11 +13,11 @@ function threads(...keys: readonly string[]): readonly { readonly key: string }[
 }
 
 describe("mailPicked", () => {
-  it("opens on the first thread", () => {
+  it("opens no thread until the reader picks one", () => {
     const { current, at } = mailPicked(threads("a", "b", "c"), MAIL_START);
 
-    expect(current?.key).toBe("a");
-    expect(at).toBe(0);
+    expect(current).toBeUndefined();
+    expect(at).toBe(-1);
   });
 
   it("keeps the picked thread when a new one lands above it", () => {
@@ -54,7 +54,11 @@ describe("mailPicked", () => {
 describe("mailStep", () => {
   it("steps down and up through the list and stops at either end", () => {
     const list = threads("a", "b", "c");
-    const down = mailStep(list, MAIL_START, MAIL_STEP.NEXT);
+    const first = mailStep(list, MAIL_START, MAIL_STEP.NEXT);
+
+    expect(first?.key).toBe("a");
+
+    const down = mailStep(list, first ?? MAIL_START, MAIL_STEP.NEXT);
 
     expect(down?.key).toBe("b");
 

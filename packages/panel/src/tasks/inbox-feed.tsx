@@ -557,6 +557,13 @@ function removeDueOf(
   return entry.due ? clearDue(dueOwner(entry)) : undefined;
 }
 
+export function readViewed(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+): void {
+  readSeen(entry, READ_BY.VIEW, acts, undefined);
+}
+
 function readEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   acts: FeedActs,
@@ -3618,7 +3625,7 @@ function OpenedFeed({
     onView: (key) => {
       const entry = byKey.get(key);
 
-      if (entry?.unread === true) readSeen(entry, READ_BY.VIEW, acts, undefined);
+      if (entry?.unread === true) readViewed(entry, acts);
     },
   });
 
