@@ -5,6 +5,8 @@ export const FEATURE_FLAG = {
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   CHIEF_OF_STAFF_ROUNDS: "chief-of-staff-rounds",
   MESSAGE_FORWARDING: "message-forwarding",
+  DURABLE_AFTER_TURN_CLOUD: "durable-after-turn-cloud",
+  DURABLE_AFTER_TURN_MAC: "durable-after-turn-mac",
 } as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAG)[keyof typeof FEATURE_FLAG];
