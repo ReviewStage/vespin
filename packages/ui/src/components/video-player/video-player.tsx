@@ -34,6 +34,7 @@ import { useMediaPlace } from "../../media-place.js";
 import { motionHeld } from "../../motion-timing.js";
 import { notePictureOrigin } from "../../picture-expand.js";
 import { usePlayingFrames } from "../../playing-frames.js";
+import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
@@ -301,6 +302,7 @@ function playerKey(
   frame: number,
   onFlash: (act: MediaKeyAct) => void,
 ): void {
+  if (isTypingKey(event)) return;
   const step = FRAME_KEYS.get(event.key);
 
   if (video === null || step === undefined || modifiedKey(event)) {

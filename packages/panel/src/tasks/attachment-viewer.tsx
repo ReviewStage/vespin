@@ -50,6 +50,7 @@ import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH, MessageSquarePlusIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { isTypingKey } from "@repo/ui/typing-target";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
@@ -853,13 +854,7 @@ export function AttachmentViewer({
   const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (
-      event.target instanceof HTMLTextAreaElement ||
-      event.target instanceof HTMLInputElement ||
-      (event.target instanceof HTMLElement && event.target.isContentEditable)
-    ) {
-      return;
-    }
+    if (isTypingKey(event)) return;
 
     if (image && !commenting && zoom.keyDown(event)) {
       event.preventDefault();
