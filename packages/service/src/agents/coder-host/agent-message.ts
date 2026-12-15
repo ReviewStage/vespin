@@ -365,7 +365,7 @@ export function runMessageAgent(
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
 
       const attachments = yield* forwardedImages(
-        { userId, conversationId: sender.conversationId },
+        { userId, organizationId: workspace.value, conversationId: sender.conversationId },
         images,
       );
 

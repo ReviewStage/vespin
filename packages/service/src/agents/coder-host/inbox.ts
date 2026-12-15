@@ -99,12 +99,7 @@ import {
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import {
-  KEPT_PICTURE_REFUSAL,
-  keptAddressesIn,
-  readKeptPicture,
-  readNamedPicture,
-} from "./inbox-kept-picture.js";
+import { KEPT_PICTURE_REFUSAL, keptAddressesIn, readNamedPicture } from "./inbox-kept-picture.js";
 import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
@@ -865,7 +860,7 @@ function keptOptionUrl(
   if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
 
   return Effect.gen(function* () {
-    const read = yield* readKeptPicture(agent, url);
+    const read = yield* readNamedPicture(agent, url);
 
     if (read === undefined) return link;
 

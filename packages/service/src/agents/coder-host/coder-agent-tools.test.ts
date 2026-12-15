@@ -104,6 +104,7 @@ import {
   valueFromJsonText,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { pngBytes } from "@repo/wire/testing";
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
@@ -2600,9 +2601,9 @@ test("react_to_agent puts the receiver's reaction on the message message_agent a
   );
 });
 
-async function keptPicture(agent: StartedAgent): Promise<string> {
+async function keptPicture(agent: StartedAgent, bytes: Uint8Array = SIZED_PNG): Promise<string> {
   const note = await database.run(
-    keepPictureNote({ userId: agent.userId, conversationId: agent.conversationId }, SIZED_PNG).pipe(
+    keepPictureNote({ userId: agent.userId, conversationId: agent.conversationId }, bytes).pipe(
       Effect.provide(blobs.layer),
     ),
   );
@@ -2612,42 +2613,76 @@ async function keptPicture(agent: StartedAgent): Promise<string> {
   return note.picture.id;
 }
 
-test("message_agent hands on a picture of the sender's own conversation as an image, and refuses one of another agent's", async () => {
+async function shownPicture(agent: StartedAgent): Promise<string> {
+  const id = await keptPicture(agent);
+
+  await database.run(
+    Database.use((db) =>
+      db.insert(messages).values({
+        userId: agent.userId,
+        conversationId: agent.conversationId,
+        seq: 1_000_001,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        // SAFETY: the part is the stored vocabulary's, spelled as the relay writes a tool's call.
+        parts: [
+          {
+            type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+            toolCallId: "call-shown",
+            state: "output-available",
+            input: { images: [{ path: "shots/form.png", caption: "The form" }] },
+            output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures: [{ id }] },
+          },
+        ] as never,
+        createdAt: new Date(NOW),
+        placedAt: new Date(NOW),
+      }),
+    ),
+  );
+
+  return id;
+}
+
+function handedImageCount(body: string | undefined): number {
+  const parsed = valueFromJsonText(body ?? "");
+  const message = isRecord(parsed) ? parsed.message : undefined;
+  assert.ok(isWireArray(message), JSON.stringify(message));
+  const data = `data:image/png;base64,${Buffer.from(SIZED_PNG).toString("base64")}`;
+
+  return message.filter((part) => isRecord(part) && part.type === "file" && part.data === data)
+    .length;
+}
+
+test("message_agent hands on a picture of the sender's own conversation, or one a teammate's agent showed with show_media, and refuses one another agent only kept or a stranger's agent showed", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
   const own = await keptPicture(agents.caller);
-  const theirs = await keptPicture(agents.teammates);
+  const shown = await shownPicture(agents.teammates);
+  const theirs = await keptPicture(agents.teammates, pngBytes(4, 3));
+  const strangers = await shownPicture(agents.strangers);
 
   const sent = await call(AGENT_TOOL.MESSAGE_AGENT, {
     agentId: agents.teammates.id,
     text: NOTE,
-    images: [own],
+    images: [own, shown],
   });
 
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
-  const parsed = valueFromJsonText(agentSessions.sent.at(-1)?.body ?? "");
-  const message = isRecord(parsed) ? parsed.message : undefined;
-  assert.ok(isWireArray(message), JSON.stringify(message));
-  assert.ok(
-    message.some(
-      (part) =>
-        isRecord(part) &&
-        part.type === "file" &&
-        part.data === `data:image/png;base64,${Buffer.from(SIZED_PNG).toString("base64")}`,
-    ),
-    JSON.stringify(message),
-  );
+  assert.equal(handedImageCount(agentSessions.sent.at(-1)?.body), 2);
 
   const sentBefore = agentSessions.sent.length;
 
-  const refused = await call(
-    AGENT_TOOL.MESSAGE_AGENT,
-    { agentId: agents.teammates.id, text: NOTE, images: [theirs] },
-    "call-2",
-  );
+  for (const [index, refusedId] of [theirs, strangers].entries()) {
+    const refused = await call(
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: agents.teammates.id, text: NOTE, images: [refusedId] },
+      `call-refused-${index}`,
+    );
 
-  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+    assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+  }
+
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 
