@@ -51,12 +51,12 @@ function inTurn(work: () => Promise<void> | void): void {
   queue = queue.then(work).catch((cause: unknown) => console.error(KEEP_FAILED, cause));
 }
 
-function rootFolder(name: string): Directory {
-  return new Directory(Paths.cache, name);
+function rootFolder(base: Directory, name: string): Directory {
+  return new Directory(base, name);
 }
 
-function accountFolder(rootName: string, accountId: string): Directory {
-  return new Directory(rootFolder(rootName), encodeURIComponent(accountId));
+function accountFolder(base: Directory, rootName: string, accountId: string): Directory {
+  return new Directory(rootFolder(base, rootName), encodeURIComponent(accountId));
 }
 
 function keptFile(folder: Directory, kept: KeptDraftFiles): File {
@@ -67,8 +67,8 @@ function keptUndeliveredFile(folder: Directory, key: string): File {
   return new File(folder, `${encodeURIComponent(key)}${SUFFIX}`);
 }
 
-function forgetOthers(rootName: string, folder: Directory): void {
-  const root = rootFolder(rootName);
+function forgetOthers(base: Directory, rootName: string, folder: Directory): void {
+  const root = rootFolder(base, rootName);
 
   if (!root.exists) return;
 
@@ -78,7 +78,7 @@ function forgetOthers(rootName: string, folder: Directory): void {
 }
 
 function deviceDraftFiles(accountId: string): DraftFilesKeeper {
-  const folder = accountFolder(ROOT, accountId);
+  const folder = accountFolder(Paths.cache, ROOT, accountId);
 
   return {
     keep: (kept) =>
@@ -96,7 +96,7 @@ function deviceDraftFiles(accountId: string): DraftFilesKeeper {
       }),
     read: () => {
       try {
-        forgetOthers(ROOT, folder);
+        forgetOthers(Paths.cache, ROOT, folder);
       } catch (cause: unknown) {
         console.error(KEEP_FAILED, cause);
       }
@@ -117,7 +117,7 @@ function deviceDraftFiles(accountId: string): DraftFilesKeeper {
     },
     forget: () =>
       inTurn(() => {
-        const root = rootFolder(ROOT);
+        const root = rootFolder(Paths.cache, ROOT);
 
         if (root.exists) root.delete();
       }),
@@ -125,7 +125,7 @@ function deviceDraftFiles(accountId: string): DraftFilesKeeper {
 }
 
 function deviceUndeliveredFiles(accountId: string): UndeliveredFilesKeeper {
-  const folder = accountFolder(UNDELIVERED_ROOT, accountId);
+  const folder = accountFolder(Paths.document, UNDELIVERED_ROOT, accountId);
 
   return {
     keep: (kept: KeptUndeliveredFiles) =>
@@ -143,7 +143,7 @@ function deviceUndeliveredFiles(accountId: string): UndeliveredFilesKeeper {
       }),
     read: () => {
       try {
-        forgetOthers(UNDELIVERED_ROOT, folder);
+        forgetOthers(Paths.document, UNDELIVERED_ROOT, folder);
       } catch (cause: unknown) {
         console.error(KEEP_FAILED, cause);
       }
@@ -164,7 +164,7 @@ function deviceUndeliveredFiles(accountId: string): UndeliveredFilesKeeper {
     },
     forget: () =>
       inTurn(() => {
-        const root = rootFolder(UNDELIVERED_ROOT);
+        const root = rootFolder(Paths.document, UNDELIVERED_ROOT);
 
         if (root.exists) root.delete();
       }),

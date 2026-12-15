@@ -450,14 +450,20 @@ export function catchUpTally(
   { sent, skipped, later }: Pick<CatchUpDeck, "sent" | "skipped" | "later">,
   delivery?: CatchUpDelivery,
 ): string {
+  const unresolved = (delivery?.queued ?? 0) + (delivery?.failed ?? 0);
+  const delivered = Math.max(0, sent - unresolved);
+
   const parts = [
-    ...(sent > 0 ? [`${countWords(sent, { one: "answer", many: "answers" })} sent`] : []),
+    ...(delivered > 0 ? [`${countWords(delivered, { one: "answer", many: "answers" })} sent`] : []),
     ...(later > 0 ? [`${later} in Later`] : []),
     ...(skipped > 0 ? [`${skipped} skipped`] : []),
   ];
 
-  const summary = parts.length === 0 ? "Nothing needs you right now." : `${parts.join(" · ")}.`;
   const status = catchUpDeliveryWords(delivery);
+
+  if (parts.length === 0) return status ?? "Nothing needs you right now.";
+
+  const summary = `${parts.join(" · ")}.`;
 
   return status === undefined ? summary : `${summary}\n${status}`;
 }

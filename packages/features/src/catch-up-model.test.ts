@@ -890,16 +890,16 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
     );
     expect(catchUpDeliveryWords({ queued: 0, failed: 0 })).toBeUndefined();
     expect(catchUpTally({ sent: 2, skipped: 1, later: 0 }, { queued: 1, failed: 0 })).toBe(
-      "2 answers sent · 1 skipped.\nWaiting for connection · 1 answer queued.",
+      "1 answer sent · 1 skipped.\nWaiting for connection · 1 answer queued.",
     );
     expect(catchUpTally({ sent: 3, skipped: 0, later: 0 }, { queued: 3, failed: 0 })).toBe(
-      "3 answers sent.\nWaiting for connection · 3 answers queued.",
+      "Waiting for connection · 3 answers queued.",
     );
     expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, { queued: 0, failed: 1 })).toBe(
-      "1 answer sent.\n1 answer couldn't be sent. Check Drafts & sent.",
+      "1 answer couldn't be sent. Check Drafts & sent.",
     );
-    expect(catchUpTally({ sent: 3, skipped: 1, later: 0 }, { queued: 2, failed: 1 })).toBe(
-      "3 answers sent · 1 skipped.\nWaiting for connection · 2 answers queued.\n1 answer couldn't be sent. Check Drafts & sent.",
+    expect(catchUpTally({ sent: 4, skipped: 1, later: 0 }, { queued: 2, failed: 1 })).toBe(
+      "1 answer sent · 1 skipped.\nWaiting for connection · 2 answers queued.\n1 answer couldn't be sent. Check Drafts & sent.",
     );
   });
 });

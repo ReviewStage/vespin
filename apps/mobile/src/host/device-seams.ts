@@ -70,9 +70,7 @@ function onAwayChanged(changed: (away: boolean) => Promise<void>): () => void {
 }
 
 export function onNetworkChanged(listener: (online: boolean) => void): () => void {
-  return NetInfo.addEventListener((state) =>
-    listener(state.isConnected !== false && state.isInternetReachable !== false),
-  );
+  return NetInfo.addEventListener((state) => listener(state.isConnected !== false));
 }
 
 const renewalWindow: AccountRenewalWindow = {
