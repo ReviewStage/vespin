@@ -643,6 +643,7 @@
       "paths": [
         "apps/mobile/src/use-dictation.ts",
         "apps/mobile/src/dictation-audio.ts",
+        "apps/mobile/modules/native-interactions/ios/DictationWave.swift",
         "packages/ui-native/src/dictation-wave"
       ],
       "flows": ["dictate"]

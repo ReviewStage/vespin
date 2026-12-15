@@ -28,6 +28,7 @@ const MODIFIER = {
   HEADER_MENU: "vespinHeaderMenu",
   ROW_TIME: "vespinRowTime",
   WORKING_BREATH: "vespinWorkingBreath",
+  DICTATION_WAVE: "vespinDictationWave",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -40,6 +41,18 @@ export function rowTime(at: number): ModifierConfig {
 
 export function workingBreath(): ModifierConfig {
   return createModifier(MODIFIER.WORKING_BREATH, {});
+}
+
+export interface DictationWaveOptions {
+  readonly level: number;
+  readonly active: boolean;
+  readonly barWidth: number;
+  readonly barGap: number;
+  readonly restRatio: number;
+}
+
+export function dictationWave(options: DictationWaveOptions): ModifierConfig {
+  return createModifier(MODIFIER.DICTATION_WAVE, { ...options });
 }
 
 export function cellFocusRingOff(): ModifierConfig {
