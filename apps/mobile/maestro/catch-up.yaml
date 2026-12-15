@@ -258,6 +258,9 @@ appId: dev.vespin.ios
     direction: DOWN
     timeout: 10000
 - assertVisible: ".*your registrar\\., ticked"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-do-all
 - tapOn: "Select none"
 - assertVisible: "Select all"
 - assertNotVisible: ".*your registrar\\., ticked"
