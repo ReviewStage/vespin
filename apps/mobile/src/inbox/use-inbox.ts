@@ -51,6 +51,7 @@ import type { InboxHeldFile } from "@repo/features/inbox-writes";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { unreadHolds } from "@repo/features/read-mark-stay";
 import { searchTokens } from "@repo/features/search-tokens";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -91,6 +92,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useOwnersPictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
@@ -660,6 +662,8 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
   return Predicate.isObject(went);
 }
 
+const UNREAD_HOLDS = unreadHolds();
+
 export function useInboxActs(): {
   readonly mark: (item: InboxRow, unread: boolean) => void;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
@@ -742,6 +746,8 @@ export function useInboxActs(): {
     const markState = (items: readonly InboxRow[], unread: boolean) => {
       if (items.length === 0) return;
       const itemIds = items.map((item) => item.id);
+
+      if (unread) for (const itemId of itemIds) UNREAD_HOLDS.holdUnread(itemId);
       let pending = itemIds;
       let marked = 0;
       write(
@@ -778,11 +784,14 @@ export function useInboxActs(): {
         const itemId = item.id;
 
         if (!unread) nodRead([item]);
-        write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }), {
+        const letGo = unread ? UNREAD_HOLDS.holdUnread(itemId) : undefined;
+        void write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }), {
           refused: (answer) => ("failure" in answer ? markedNote(unread, 0, 1) : undefined),
           retry: true,
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
           went: BUZZ.LIGHT,
+        }).then((went) => {
+          if (!went) letGo?.();
         });
       },
       remind: (itemId, until, messageId) => {
@@ -939,17 +948,22 @@ export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined
   const acts = useHostActs();
   const id = listed?.item.id;
   const unread = listed !== undefined && isUnread(listed.item);
-  useEffect(() => {
-    if (id === undefined) return;
+  const onScreen = useOnScreen();
 
-    if (unread)
-      acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
-        refused("The mark"),
-      );
+  useEffect(() => {
+    if (id === undefined || !onScreen) return;
+    UNREAD_HOLDS.opened(id);
     dismissThreadNotifications(id).catch((cause: unknown) =>
       console.error("The thread's notifications were not removed.", cause),
     );
-  }, [id]);
+  }, [id, onScreen]);
+
+  useEffect(() => {
+    if (id === undefined || !onScreen || !UNREAD_HOLDS.reads(id, unread)) return;
+    acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
+      refused("The mark"),
+    );
+  }, [id, onScreen, unread]);
 }
 
 interface ThreadMediaRead {

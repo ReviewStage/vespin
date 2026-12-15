@@ -119,6 +119,7 @@ import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   sendRepositoryPin,
@@ -1231,12 +1232,20 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
     [acts],
   );
 
-  useEffect(() => {
-    if (taskId === undefined) return;
-    looks.open(taskId);
+  const onScreen = useOnScreen();
+  const latest = useRef(activityAt);
 
-    return () => looks.seen(taskId);
-  }, [looks, taskId]);
+  useEffect(() => {
+    latest.current = activityAt;
+  });
+
+  useEffect(() => {
+    if (taskId === undefined || !onScreen) return undefined;
+    looks.open(taskId);
+    looks.moved(taskId, latest.current);
+
+    return () => looks.left();
+  }, [looks, taskId, onScreen]);
 
   useEffect(() => {
     if (taskId !== undefined) looks.moved(taskId, activityAt);
