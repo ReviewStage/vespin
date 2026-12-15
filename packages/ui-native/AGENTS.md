@@ -90,8 +90,8 @@ named for what it does.
   that SwiftUI reads only when opened; the handlers stay in JavaScript. Menus
   follow the panel's groups, order and words, with destructive acts in red.
 - **Cards are reserved** for things a person acts on or reads as a unit: an
-  ask, a call's approval, a tool-call group, a link card, and the pull
-  request. Everything else is a plain row.
+  ask, a call's approval, a link card, and the pull request. Everything else,
+  tool calls included, is a plain row.
 - **A transcript names its look.** `AgentTranscript`'s `look` is
   `TRANSCRIPT_LOOK.BUBBLES` on a coding agent's page, as the panel draws it:
   the reader's lines in trailing bubbles, another writer's (a member, a

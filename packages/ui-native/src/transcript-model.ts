@@ -369,20 +369,6 @@ const CHAT_WORK_PLACE = {
 
 type ChatWorkPlace = (typeof CHAT_WORK_PLACE)[keyof typeof CHAT_WORK_PLACE];
 
-export const CALL_GROUP_PLACE = {
-  FIRST: "first",
-  MIDDLE: "middle",
-  LAST: "last",
-  ALONE: "alone",
-} as const;
-
-export type CallGroupPlace = (typeof CALL_GROUP_PLACE)[keyof typeof CALL_GROUP_PLACE];
-
-interface CallGroupMark {
-  readonly place: CallGroupPlace;
-  readonly depth: number;
-}
-
 export const CALL_STANDING = {
   RUNNING: "running",
   FAILED: "failed",
@@ -509,7 +495,6 @@ export type TranscriptItem = {
   readonly depth: number;
   readonly underWriter?: boolean | undefined;
   readonly opensTurn?: TurnHead | undefined;
-  readonly group?: CallGroupMark | undefined;
 } & (
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
@@ -2118,90 +2103,6 @@ function withDayRules(items: readonly TranscriptItem[], now: number): readonly T
   });
 }
 
-const CALL_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
-  TRANSCRIPT_ITEM.CALL,
-  TRANSCRIPT_ITEM.WORKER,
-  TRANSCRIPT_ITEM.TODOS,
-  TRANSCRIPT_ITEM.FOLD,
-]);
-
-const STEP_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
-  ...CALL_ROWS,
-  TRANSCRIPT_ITEM.THOUGHT,
-]);
-
-function standsAsAsk(item: TranscriptItem | undefined): boolean {
-  return item?.kind === TRANSCRIPT_ITEM.CALL && item.postsAsk;
-}
-
-function inStep(first: TranscriptItem, next: TranscriptItem | undefined): boolean {
-  if (next === undefined || !STEP_ROWS.has(next.kind) || standsAsAsk(next)) return false;
-
-  if (standsUnderWriter(next) !== standsUnderWriter(first)) return false;
-
-  if (next.place.message !== first.place.message || next.place.work !== first.place.work)
-    return false;
-
-  return next.depth >= first.depth;
-}
-
-function groupPlaceAt(at: number, count: number): CallGroupPlace {
-  if (count === 1) return CALL_GROUP_PLACE.ALONE;
-
-  if (at === 0) return CALL_GROUP_PLACE.FIRST;
-
-  return at === count - 1 ? CALL_GROUP_PLACE.LAST : CALL_GROUP_PLACE.MIDDLE;
-}
-
-function waitsOnReader(
-  item: TranscriptItem | undefined,
-  waiting: ReadonlySet<string> | undefined,
-): boolean {
-  return item?.kind === TRANSCRIPT_ITEM.CALL && waiting?.has(item.callId) === true;
-}
-
-function stepEnd(
-  items: readonly TranscriptItem[],
-  at: number,
-  waiting: ReadonlySet<string> | undefined,
-): number {
-  const first = items[at];
-
-  if (first === undefined || !STEP_ROWS.has(first.kind) || standsAsAsk(first)) return at + 1;
-
-  let end = at + 1;
-
-  while (!waitsOnReader(items[end - 1], waiting) && inStep(first, items[end])) end += 1;
-
-  return end;
-}
-
-function inCallGroups(
-  items: readonly TranscriptItem[],
-  waiting: ReadonlySet<string> | undefined,
-): readonly TranscriptItem[] {
-  const grouped: TranscriptItem[] = [];
-
-  for (let at = 0; at < items.length; ) {
-    const end = stepEnd(items, at, waiting);
-    const step = items.slice(at, end);
-    const depth = step[0]?.depth ?? 0;
-
-    grouped.push(
-      ...(step.some((item) => CALL_ROWS.has(item.kind) && !standsAsAsk(item))
-        ? step.map((item, index) => ({
-            ...item,
-            group: { place: groupPlaceAt(index, step.length), depth },
-          }))
-        : step),
-    );
-
-    at = end;
-  }
-
-  return grouped;
-}
-
 export type MessageLinkOf = (messageId: string) => string | undefined;
 
 export function deliveredMessageLink(
@@ -2293,10 +2194,6 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.CARRY_ON,
   TRANSCRIPT_ITEM.FOOT,
 ]);
-
-function standsUnderWriter(item: TranscriptItem): boolean {
-  return item.underWriter === true;
-}
 
 function underWriter(
   items: readonly TranscriptItem[],
@@ -2579,20 +2476,17 @@ export function transcriptItems(
   const last = placed.at(-1)?.message.id;
   const runs = inRuns(items, reading.now, undefined);
 
-  if (!reading.writing || last === undefined) return inCallGroups(runs, reading.waitingCalls);
+  if (!reading.writing || last === undefined) return runs;
 
-  return inCallGroups(
-    [
-      ...runs,
-      {
-        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-        depth: 0,
-        kind: TRANSCRIPT_ITEM.WORKING,
-        words: WORKING_LINE,
-      },
-    ],
-    reading.waitingCalls,
-  );
+  return [
+    ...runs,
+    {
+      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+      depth: 0,
+      kind: TRANSCRIPT_ITEM.WORKING,
+      words: WORKING_LINE,
+    },
+  ];
 }
 
 const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
@@ -3126,7 +3020,7 @@ export function managerChatItems(
     runs,
   );
 
-  if (!reading.writing) return inCallGroups(drawn, reading.waitingCalls);
+  if (!reading.writing) return drawn;
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
@@ -3136,21 +3030,18 @@ export function managerChatItems(
     waiting: 0,
   });
 
-  return inCallGroups(
-    [
-      ...drawn,
-      {
-        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-        depth: 0,
-        kind: TRANSCRIPT_ITEM.WORKING,
-        words: line?.words ?? WORKING_LINE,
-        chat: true,
-        workShown: view.live.length === 0 ? undefined : liveShown,
-      },
-      ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
-    ],
-    reading.waitingCalls,
-  );
+  return [
+    ...drawn,
+    {
+      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+      depth: 0,
+      kind: TRANSCRIPT_ITEM.WORKING,
+      words: line?.words ?? WORKING_LINE,
+      chat: true,
+      workShown: view.live.length === 0 ? undefined : liveShown,
+    },
+    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
+  ];
 }
 
 function inboxReplyItem(
@@ -3373,13 +3264,10 @@ export function managerThreadItems(
           },
         ];
 
-  return inCallGroups(
-    inRuns(
-      [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
-      reading.now,
-      runs,
-    ),
-    reading.waitingCalls,
+  return inRuns(
+    [...head, ...rule, ...lines, ...gaps.after, ...sending.map(({ item }) => item)],
+    reading.now,
+    runs,
   );
 }
 
