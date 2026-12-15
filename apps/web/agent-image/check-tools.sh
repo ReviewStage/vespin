@@ -265,6 +265,13 @@ EOF
     && echo "agy $(agy --version) lists MCP tools only once a session opens, offline and signed out"
 }
 
+gh_wrapper() {
+  test "$(command -v gh)" = /usr/local/bin/gh \
+    && test -x /usr/local/bin/gh \
+    && grep -q VESPIN_GIT_CREDENTIAL_URL /usr/local/bin/gh \
+    && echo /usr/local/bin/gh
+}
+
 check architecture architecture
 check node node --version
 check npm npm --version
@@ -277,6 +284,7 @@ check python3 python3 --version
 check pip pip --version
 check tmux tmux_session
 check gh gh --version
+check gh-wrapper gh_wrapper
 check gh-stack gh stack --help
 check jq sh -c 'echo "{\"tool\":\"jq\"}" | jq -er .tool'
 check ripgrep ripgrep
