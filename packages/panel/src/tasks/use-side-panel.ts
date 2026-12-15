@@ -76,9 +76,20 @@ export type SidePanelTab =
 
 export type ChangesKindTab = ChangesStripTab | TurnChangesStripTab;
 
-export type FileReadPlace =
+export type RepositoryFilePlace =
   | { readonly taskId: string }
   | { readonly workspaceId: string; readonly repository: string };
+
+export interface SkillFilePlace {
+  readonly workspaceId: string;
+  readonly skillId: string;
+}
+
+export type FileReadPlace = RepositoryFilePlace | SkillFilePlace;
+
+export function isSkillFilePlace(place: FileReadPlace): place is SkillFilePlace {
+  return "skillId" in place;
+}
 
 export interface FileReads {
   readonly place: FileReadPlace;
@@ -224,6 +235,7 @@ const fileVisitFields = {
       place: Schema.Union([
         Schema.Struct({ taskId: Schema.String }),
         Schema.Struct({ workspaceId: Schema.String, repository: Schema.String }),
+        Schema.Struct({ workspaceId: Schema.String, skillId: Schema.String }),
       ]),
       repository: Schema.NullOr(Schema.String),
     }),
@@ -894,6 +906,20 @@ function withFileOpened(
   return { ...held, files, tab: fileTab(ref.path), open: true };
 }
 
+function skillOf(reads: FileReads | undefined): SkillFilePlace | undefined {
+  return reads !== undefined && isSkillFilePlace(reads.place) ? reads.place : undefined;
+}
+
+function readsAnotherSkill(held: FileReads | undefined, asked: FileReads | undefined): boolean {
+  if (asked === undefined) return false;
+  const was = skillOf(held);
+  const now = skillOf(asked);
+
+  if (was === undefined || now === undefined) return was !== now;
+
+  return was.workspaceId !== now.workspaceId || was.skillId !== now.skillId;
+}
+
 function withOpenFileChosen(
   held: HeldState,
   open: OpenFile,
@@ -903,14 +929,15 @@ function withOpenFileChosen(
 ): HeldState {
   const tab: SidePanelTab = fileTab(open.path);
 
-  const drawnHere = drawn.files.includes(open.path)
-    ? held
-    : {
-        ...held,
-        files: held.files.map((each) =>
-          each === open ? { ...each, browsedOn: taskId, reads } : each,
-        ),
-      };
+  const drawnHere =
+    drawn.files.includes(open.path) && !readsAnotherSkill(open.reads, reads)
+      ? held
+      : {
+          ...held,
+          files: held.files.map((each) =>
+            each === open ? { ...each, browsedOn: taskId, reads } : each,
+          ),
+        };
 
   const chosen = withTabLast(withChosenViewed(drawnHere, tab, drawn), tab, drawn);
 
@@ -2274,12 +2301,13 @@ export function useSidePanel(
 
         if (standing === undefined) return held;
         const ways = step === FILE_HISTORY_STEP.BACK ? standing.back : standing.forward;
-        const to = ways?.at(-1)?.path;
+        const visit = ways?.at(-1);
+        const to = visit?.path;
 
         if (to === undefined) return held;
         const open = held.files.find((each) => each.path === to);
 
-        if (open !== undefined) return withOpenFileChosen(held, open, drawn, place, standing.reads);
+        if (open !== undefined) return withOpenFileChosen(held, open, drawn, place, visit?.reads);
 
         const stepped = withFileStepped(
           withChosenViewed(held, fileTab(to), drawn),

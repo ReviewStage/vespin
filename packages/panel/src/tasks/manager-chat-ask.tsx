@@ -253,7 +253,15 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): ReactNode 
   const setup = item === undefined ? undefined : setupItemAsked(item);
 
   if (chat !== undefined && item !== undefined && setup !== undefined) {
-    return <SetupAskCard item={item} found={setup} inbox={chat.inbox} readerId={chat.readerId} />;
+    return (
+      <SetupAskCard
+        item={item}
+        found={setup}
+        inbox={chat.inbox}
+        readerId={chat.readerId}
+        workspaceId={chat.workspaceId}
+      />
+    );
   }
 
   if (found === undefined) return <SettledChatAsk messageId={messageId} />;

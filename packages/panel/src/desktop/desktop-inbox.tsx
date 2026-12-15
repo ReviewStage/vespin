@@ -40,6 +40,11 @@ import {
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
+import {
+  OpenSkillFileProvider,
+  type SkillFileAsk,
+  skillFilePressed,
+} from "../tasks/open-skill-file.js";
 import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
@@ -229,6 +234,8 @@ const DrawnInbox = memo(function DrawnInbox({
 
   const workspaceId = tasks.workspace?.id;
 
+  const openSkillFile = useSteadyDoor((skill: SkillFileAsk) => onPressTab(skillFilePressed(skill)));
+
   const openGitHubFile = useSteadyDoor(
     (path: string, lines: MentionLines | undefined, repository: string) => {
       if (workspaceId === undefined) return;
@@ -409,95 +416,99 @@ const DrawnInbox = memo(function DrawnInbox({
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? workspaceId}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks} onOpenFile={openFile}>
-          <OpenAddressesHere value={openHere}>
-            <div
-              ref={placeArea}
-              className="desktop-task relative flex min-h-0 flex-1"
-              data-panel-open={String(sidePanel.open)}
-              data-page="inbox"
-            >
-              <PageFind
-                page={FIND_PAGE.INBOX}
-                active={tasks.shown && !sideFocused && !split.sideHeld}
-                hidden={sidePanel.fullScreen}
+          <OpenSkillFileProvider value={openSkillFile}>
+            <OpenAddressesHere value={openHere}>
+              <div
+                ref={placeArea}
+                className="desktop-task relative flex min-h-0 flex-1"
+                data-panel-open={String(sidePanel.open)}
+                data-page="inbox"
               >
-                <SideSplit
-                  split={split}
-                  side={threadPane}
-                  main={
-                    <>
-                      <ThreadDoorsProvider value={threadDoors}>
-                        <InboxViewPanes
-                          view={view}
-                          tasks={tasks}
-                          agents={named}
-                          groups={shownGroups}
-                          whole={shownWhole}
-                          marks={marks}
-                          reading={reading}
-                          failed={failed}
-                          onRetry={onRetry}
-                          shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                          keysAside={sideFocused || split.sideHeld}
-                          head={head}
-                          onViewThread={viewThread}
-                          onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
-                          mailThread={mailThread}
-                          feed={{
-                            workspaceId,
-                            focus: chosen?.item.id,
-                            onFeedKeys: feedKeys,
-                            pagesOlder: tasks.listRead,
-                          }}
-                        />
-                      </ThreadDoorsProvider>
-                      {view === INBOX_HEAD_VIEW.LATER ? (
-                        <Fill
-                          as={FILL_ELEMENT.SECTION}
-                          aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
-                        >
-                          {head}
-                          <LaterList onOpen={openLater} />
-                        </Fill>
-                      ) : null}
-                    </>
-                  }
-                />
-              </PageFind>
-              {drawing.panel === undefined ? null : (
-                <ChosenPageAsk
-                  item={
-                    paneTab?.kind === STRIP_TAB_KIND.INBOX_THREAD ? paneTab.inboxThread : undefined
-                  }
-                  thread={
-                    paneTab?.kind === STRIP_TAB_KIND.THREAD
-                      ? { managerId: paneTab.manager, root: paneTab.thread }
-                      : undefined
-                  }
-                  readerId={tasks.me}
+                <PageFind
+                  page={FIND_PAGE.INBOX}
+                  active={tasks.shown && !sideFocused && !split.sideHeld}
+                  hidden={sidePanel.fullScreen}
                 >
-                  <SidePanel
-                    {...drawing}
-                    panel={drawing.panel}
-                    unread={NO_UNREAD}
-                    holder={SIDE_PANEL_HOLDER.INBOX}
-                    taskId=""
-                    workspaceId={workspaceId}
-                    repository={null}
-                    pages={undefined}
-                    agents={named}
-                    openAgents={NO_OPEN_AGENTS}
-                    shownAgent={undefined}
-                    views={views}
-                    shown={tasks.shown}
-                    focused={sideFocused}
-                    onOpenTarget={openTarget}
-                    phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
+                  <SideSplit
+                    split={split}
+                    side={threadPane}
+                    main={
+                      <>
+                        <ThreadDoorsProvider value={threadDoors}>
+                          <InboxViewPanes
+                            view={view}
+                            tasks={tasks}
+                            agents={named}
+                            groups={shownGroups}
+                            whole={shownWhole}
+                            marks={marks}
+                            reading={reading}
+                            failed={failed}
+                            onRetry={onRetry}
+                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                            keysAside={sideFocused || split.sideHeld}
+                            head={head}
+                            onViewThread={viewThread}
+                            onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                            mailThread={mailThread}
+                            feed={{
+                              workspaceId,
+                              focus: chosen?.item.id,
+                              onFeedKeys: feedKeys,
+                              pagesOlder: tasks.listRead,
+                            }}
+                          />
+                        </ThreadDoorsProvider>
+                        {view === INBOX_HEAD_VIEW.LATER ? (
+                          <Fill
+                            as={FILL_ELEMENT.SECTION}
+                            aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
+                          >
+                            {head}
+                            <LaterList onOpen={openLater} />
+                          </Fill>
+                        ) : null}
+                      </>
+                    }
                   />
-                </ChosenPageAsk>
-              )}
-            </div>
-          </OpenAddressesHere>
+                </PageFind>
+                {drawing.panel === undefined ? null : (
+                  <ChosenPageAsk
+                    item={
+                      paneTab?.kind === STRIP_TAB_KIND.INBOX_THREAD
+                        ? paneTab.inboxThread
+                        : undefined
+                    }
+                    thread={
+                      paneTab?.kind === STRIP_TAB_KIND.THREAD
+                        ? { managerId: paneTab.manager, root: paneTab.thread }
+                        : undefined
+                    }
+                    readerId={tasks.me}
+                  >
+                    <SidePanel
+                      {...drawing}
+                      panel={drawing.panel}
+                      unread={NO_UNREAD}
+                      holder={SIDE_PANEL_HOLDER.INBOX}
+                      taskId=""
+                      workspaceId={workspaceId}
+                      repository={null}
+                      pages={undefined}
+                      agents={named}
+                      openAgents={NO_OPEN_AGENTS}
+                      shownAgent={undefined}
+                      views={views}
+                      shown={tasks.shown}
+                      focused={sideFocused}
+                      onOpenTarget={openTarget}
+                      phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
+                    />
+                  </ChosenPageAsk>
+                )}
+              </div>
+            </OpenAddressesHere>
+          </OpenSkillFileProvider>
         </FeedThreadsProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>

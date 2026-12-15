@@ -1465,7 +1465,15 @@ function TaskThreadBody({
 
   const underOf = (message: InboxMessage) => {
     if (item !== undefined && message.id === setup?.messageId) {
-      return <SetupAskCard item={item} found={setup} inbox={inbox} readerId={readerId} />;
+      return (
+        <SetupAskCard
+          item={item}
+          found={setup}
+          inbox={inbox}
+          readerId={readerId}
+          workspaceId={holderWorkspaceId(holder)}
+        />
+      );
     }
 
     if (message.id === otherAskedAt) return askUnder;

@@ -5,8 +5,13 @@ import { fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { afterEach, test } from "vitest";
-import { type OpenTask, type SidePanelControl, useSidePanel } from "./use-side-panel.js";
+import { afterEach, expect, test } from "vitest";
+import {
+  FILE_HISTORY_STEP,
+  type OpenTask,
+  type SidePanelControl,
+  useSidePanel,
+} from "./use-side-panel.js";
 
 const PAGE = "page-funnel";
 const LINKED = "task-linked";
@@ -129,5 +134,71 @@ test("A task with no panel of its own stands closed when a press lands there whi
   act(() => flushSync(() => root.render(draw(NEXT))));
 
   assert.equal(panel?.open, false);
+  act(() => root.unmount());
+});
+
+test("A skill's file opened where another skill's of the same name stands shows the skill just opened", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const skillFile = { path: "changelog/SKILL.md" };
+
+  const personal = {
+    place: { workspaceId: "workspace", skillId: "skill-personal" },
+    repository: null,
+  };
+
+  const shared = {
+    place: { workspaceId: "workspace", skillId: "skill-workspace" },
+    repository: null,
+  };
+
+  act(() => root.render(createElement(Probe, { task: { id: LINKED, holds: {} } })));
+  act(() => panel?.onOpenFile(skillFile, undefined, personal));
+  act(() => panel?.onOpenFile(skillFile, undefined, shared));
+
+  expect(panel?.tab).toEqual(fileTab(skillFile.path));
+  expect(panel?.files.map((file) => file.reads)).toEqual([shared]);
+  act(() => root.unmount());
+});
+
+test("Back to a repository file open in another tab keeps its repository read after a skill took the tab", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task }: { task: OpenTask }): null {
+    panel = useSidePanel(undefined, task);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const notes = "notes.md";
+  const skillFile = "changelog/SKILL.md";
+
+  const repository = {
+    place: { workspaceId: "workspace", repository: "acme/skills" },
+    repository: "acme/skills",
+  };
+
+  const skill = {
+    place: { workspaceId: "workspace", skillId: "skill-changelog" },
+    repository: null,
+  };
+
+  act(() => root.render(createElement(Probe, { task: { id: LINKED, holds: {} } })));
+  act(() => panel?.onOpenFile({ path: notes }, undefined, repository));
+  act(() => panel?.onBrowseFile(notes, skillFile, false));
+  act(() => panel?.onOpenFile({ path: notes }, undefined, repository));
+  act(() => panel?.onOpenFile({ path: skillFile }, undefined, skill));
+  act(() => panel?.onFileHistory(skillFile, FILE_HISTORY_STEP.BACK));
+
+  expect(panel?.tab).toEqual(fileTab(notes));
+  expect(panel?.files.find((file) => file.path === notes)?.reads).toEqual(repository);
   act(() => root.unmount());
 });

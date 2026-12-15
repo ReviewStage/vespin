@@ -202,15 +202,15 @@ const SETUP_CASES: readonly SetupCase[] = [
   {
     chatId: "c0a1e213",
     n: 13,
-    said: "These five write and check your release notes. Install them for your agents?",
+    said: "These three keep your changelog, test plans and upgrade notes. Install them for your agents?",
     ask: {
       card: SETUP_CARD.CONFIRM,
       key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
-      title: "release-notes, changelog, pr-style, test-plan, migration-guide",
+      title: "changelog, test-plan, migration-guide",
       detail: "For you at 4f2c9d1, from acme/skills",
       change: {
         from: "",
-        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill release-notes --skill changelog --skill pr-style --skill test-plan --skill migration-guide",
+        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d --skill changelog --skill test-plan --skill migration-guide",
       },
     },
     reply: INBOX_REPLY.APPROVED,

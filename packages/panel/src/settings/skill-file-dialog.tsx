@@ -32,31 +32,31 @@ import {
 } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 
-const LIST = {
+export const SKILL_CONTENT_READ = {
   READING: "reading",
   FAILED: "failed",
   READ: "read",
 } as const;
 
-const READING = { kind: LIST.READING } as const;
+const READING = { kind: SKILL_CONTENT_READ.READING } as const;
 
 type ContentRead =
-  | { readonly kind: typeof LIST.READING }
-  | { readonly kind: typeof LIST.FAILED; readonly line: string }
-  | { readonly kind: typeof LIST.READ; readonly content: InstalledSkillContent };
+  | { readonly kind: typeof SKILL_CONTENT_READ.READING }
+  | { readonly kind: typeof SKILL_CONTENT_READ.FAILED; readonly line: string }
+  | { readonly kind: typeof SKILL_CONTENT_READ.READ; readonly content: InstalledSkillContent };
 
 function heldContentRead(held: HeldRead<InstalledSkillContentView>): ContentRead {
   const view = heldValue(held);
 
   if (view === undefined) {
     return held.standing === HELD_STANDING.NEVER_FAILED
-      ? { kind: LIST.FAILED, line: SKILLS_LINE.VIEW_FAILED }
+      ? { kind: SKILL_CONTENT_READ.FAILED, line: SKILLS_LINE.VIEW_FAILED }
       : READING;
   }
 
-  if ("failure" in view) return { kind: LIST.FAILED, line: failureLine(view) };
+  if ("failure" in view) return { kind: SKILL_CONTENT_READ.FAILED, line: failureLine(view) };
 
-  return { kind: LIST.READ, content: view };
+  return { kind: SKILL_CONTENT_READ.READ, content: view };
 }
 
 interface SkillContent {
@@ -64,7 +64,7 @@ interface SkillContent {
   readonly retry: () => void;
 }
 
-function useSkillContent(workspaceId: string, skillId: string): SkillContent {
+export function useSkillContent(workspaceId: string, skillId: string): SkillContent {
   const held = useHeld(installedSkillContentQuery(workspaceId, skillId));
   const { mutate: readAgain } = useMutation(installedSkillContentRetryMutation());
 
@@ -97,11 +97,11 @@ export function SkillFileDialog({
       onExited={onExited}
       actions={<DialogActions onDone={onClose} />}
     >
-      {read.kind === LIST.READING ? (
+      {read.kind === SKILL_CONTENT_READ.READING ? (
         <ReplayMask>
           <SpinnerRegion label={`Loading ${skill.name}`} delay />
         </ReplayMask>
-      ) : read.kind === LIST.FAILED ? (
+      ) : read.kind === SKILL_CONTENT_READ.FAILED ? (
         <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
           <ReplayMask>{read.line}</ReplayMask>
         </ErrorState>

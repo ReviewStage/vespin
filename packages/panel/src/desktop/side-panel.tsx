@@ -165,7 +165,7 @@ import {
 } from "../tasks/cloud-browser-tabs.js";
 import { CloudDesktopPane, DESKTOP_WORDS } from "../tasks/cloud-desktop-pane.js";
 import { editAgentsOf } from "../tasks/edit-ref.js";
-import { FileView, type TreeShown } from "../tasks/file-view.js";
+import { FileView, SkillFileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
 import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
 import { PageAskDock } from "../tasks/page-ask-dock.js";
@@ -216,6 +216,7 @@ import {
   type FileReadPlace,
   type FileReads,
   isPinnable,
+  isSkillFilePlace,
   type OpenFile,
   type OpenPage,
   type PinHolder,
@@ -295,7 +296,16 @@ type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER
 function sameReadPlace(a: FileReadPlace, b: FileReadPlace): boolean {
   if ("taskId" in a) return "taskId" in b && a.taskId === b.taskId;
 
-  return !("taskId" in b) && a.workspaceId === b.workspaceId && a.repository === b.repository;
+  if (isSkillFilePlace(a)) {
+    return isSkillFilePlace(b) && a.workspaceId === b.workspaceId && a.skillId === b.skillId;
+  }
+
+  return (
+    !("taskId" in b) &&
+    !isSkillFilePlace(b) &&
+    a.workspaceId === b.workspaceId &&
+    a.repository === b.repository
+  );
 }
 
 function fileReadsOf(file: OpenFile, own: FileReads): FileReads {
@@ -2202,6 +2212,21 @@ function TabContent({
       if (file === undefined) return <SpinnerRegion delay label={loadingWords("the file")} />;
       const reads = fileReadsOf(file, { place: { taskId }, repository });
       const { place } = reads;
+
+      if (isSkillFilePlace(place)) {
+        return (
+          <SkillFileView
+            key={place.skillId}
+            place={place}
+            file={file}
+            history={{
+              canGoBack: (file.back?.length ?? 0) > 0,
+              canGoForward: (file.forward?.length ?? 0) > 0,
+              onStep: (step) => onFileHistory(file.path, step),
+            }}
+          />
+        );
+      }
 
       return (
         <Fragment key={reads.repository ?? undefined}>

@@ -73,9 +73,7 @@ import { installedSkillsQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
-import { SkillFileDialog } from "../settings/skill-file-dialog.js";
 import { landOnSettingsRow } from "../settings-search.js";
-import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import {
   memoizedSelect,
   selectAccount,
@@ -83,9 +81,9 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
+import { useOpenSkillFile } from "./open-skill-file.js";
 import {
   type InstalledSkillChip,
   installedSkillChips,
@@ -282,12 +280,12 @@ function TitleWords({ card }: { card: SetupCardView }): ReactNode {
   );
 }
 
-function InstallTitle({ install }: { install: SkillInstallCard }): ReactNode {
+function InstallTitle({ lead, install }: { lead: string; install: SkillInstallCard }): ReactNode {
   const doors = useMentionDoors();
 
   return (
     <>
-      {install.lead} {linkChip(install.href, install.repository, doors) ?? install.repository}
+      {lead} {linkChip(install.href, install.repository, doors) ?? install.repository}
     </>
   );
 }
@@ -299,25 +297,21 @@ function InstalledChip({
   chip: InstalledSkillChip;
   workspaceId: string;
 }): ReactNode {
-  const [viewing, setViewing] = useState(false);
-  const viewed = useDrawnThroughExit(viewing);
+  const openSkillFile = useOpenSkillFile();
   const { installed } = chip;
 
   if (installed === undefined) return chip.name;
 
   return (
-    <>
-      <SkillRef name={chip.name} skill={chip.skill} onOpen={() => setViewing(true)} />
-      {viewed.drawn ? (
-        <SkillFileDialog
-          open={viewing}
-          workspaceId={workspaceId}
-          skill={installed}
-          onClose={() => setViewing(false)}
-          onExited={viewed.onExited}
-        />
-      ) : null}
-    </>
+    <SkillRef
+      name={chip.name}
+      skill={chip.skill}
+      onOpen={
+        openSkillFile === undefined
+          ? undefined
+          : () => openSkillFile({ workspaceId, skillId: installed.id, name: installed.name })
+      }
+    />
   );
 }
 
@@ -326,49 +320,17 @@ interface InstalledSkills {
   readonly workspaceId: string;
 }
 
-function useInstalledChips({ install, workspaceId }: InstalledSkills) {
+function InstalledNames({ installed }: { installed: InstalledSkills }): ReactNode {
+  const { install, workspaceId } = installed;
   const listed = useQuery(installedSkillsQuery(workspaceId)).data;
   const chips = installedSkillChips(install, listed);
 
-  return chips.some((chip) => chip.installed !== undefined) ? chips : undefined;
-}
-
-function InstalledTitle({
-  card,
-  installed,
-}: {
-  card: SetupCardView;
-  installed: InstalledSkills;
-}): ReactNode {
-  const [chip] = useInstalledChips(installed) ?? [];
-  const at = chip === undefined ? -1 : card.title.lastIndexOf(chip.name);
-
-  if (chip === undefined || at === -1) return card.title;
-
-  return (
-    <>
-      {card.title.slice(0, at)}
-      <InstalledChip chip={chip} workspaceId={installed.workspaceId} />
-      {card.title.slice(at + chip.name.length)}
-    </>
-  );
-}
-
-function InstalledNames({
-  card,
-  installed,
-}: {
-  card: SetupCardView;
-  installed: InstalledSkills;
-}): ReactNode {
-  const chips = useInstalledChips(installed);
-
-  if (chips === undefined) return card.detail;
+  if (!chips.some((chip) => chip.installed !== undefined)) return install.skills.join(", ");
 
   return chips.map((chip, at) => (
     <Fragment key={chip.name}>
       {at === 0 ? null : " "}
-      <InstalledChip chip={chip} workspaceId={installed.workspaceId} />
+      <InstalledChip chip={chip} workspaceId={workspaceId} />
     </Fragment>
   ));
 }
@@ -399,7 +361,6 @@ function SetupCardDrawn({
   const onSettings = useGear({ key: card.key, destination });
   const install = card.act === SETUP_ACT.INSTALL ? asked : undefined;
   const installed = installedOf(card, asked, workspaceId);
-  const lone = installed !== undefined && installed.install.skills.length === 1;
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
@@ -408,9 +369,9 @@ function SetupCardDrawn({
         leading={leadingOf(card, destination)}
         title={
           install !== undefined ? (
-            <InstallTitle install={install} />
-          ) : installed !== undefined && lone ? (
-            <InstalledTitle card={card} installed={installed} />
+            <InstallTitle lead={install.lead} install={install} />
+          ) : installed !== undefined ? (
+            <InstallTitle lead={installed.install.installedLead} install={installed.install} />
           ) : card.account === undefined ? (
             <TitleWords card={card} />
           ) : (
@@ -422,13 +383,13 @@ function SetupCardDrawn({
         description={
           install !== undefined ? (
             install.detail
-          ) : installed !== undefined && !lone ? (
-            <InstalledNames card={card} installed={installed} />
+          ) : installed !== undefined ? (
+            <InstalledNames installed={installed} />
           ) : (
             card.detail
           )
         }
-        descriptionWraps={install !== undefined || (installed !== undefined && !lone)}
+        descriptionWraps={install !== undefined || installed !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
         actions={<ActButton card={card} doors={doors} />}
@@ -503,15 +464,15 @@ export function SetupAskCard({
   found,
   inbox,
   readerId,
+  workspaceId,
 }: {
   item: InboxItem;
   found: SetupAsked | undefined;
   inbox: TaskInboxControl | undefined;
   readerId: string | undefined;
+  workspaceId: string | undefined;
 }): ReactNode {
   const statuses = useIntegrationStatuses();
-  const { agents } = useTaskListCollections();
-  const workspaceId = useTaskListRowAs(agents, item.agentId, (row) => row?.workspaceId);
   const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
   const [pressed, setPressed] = useState<SetupPressed | undefined>(undefined);
   const noted = inbox?.notes.get(item.id);

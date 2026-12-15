@@ -9,6 +9,8 @@ import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import { describe, expect, it } from "vitest";
 import { installedSkillChips, skillInstallCard } from "./skill-install-card.js";
 
+const { PERSONAL, WORKSPACE } = INSTALLED_SKILL_SCOPE;
+
 const SHA = "4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d";
 
 const NAMES = ["release-notes", "changelog-voice", "test-plan", "screenshot-diff", "triage-labels"];
@@ -28,10 +30,12 @@ describe("skillInstallCard", () => {
       }),
     ).toEqual({
       lead: "Install 5 skills from",
+      installedLead: "Installed 5 skills from",
       repository: "acme/skills",
       href: `https://github.com/acme/skills/tree/${SHA}`,
       detail: "For you: release-notes, changelog-voice, test-plan, screenshot-diff, triage-labels",
       scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+      source: { owner: "acme", repo: "skills", path: "", sha: SHA },
       skills: NAMES,
     });
   });
@@ -44,10 +48,12 @@ describe("skillInstallCard", () => {
       }),
     ).toEqual({
       lead: "Install 1 skill from",
+      installedLead: "Installed 1 skill from",
       repository: "acme/skills/skills/release-notes",
       href: `https://github.com/acme/skills/tree/${SHA}/skills/release-notes`,
       detail: "For everyone in the workspace: release-notes",
       scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+      source: { owner: "acme", repo: "skills", path: "skills/release-notes", sha: SHA },
       skills: ["release-notes"],
     });
   });
@@ -66,14 +72,28 @@ describe("skillInstallCard", () => {
   });
 });
 
-function installed(name: string, scope: InstalledSkillScope): InstalledSkillSummary {
+const FROM_ACME = { owner: "acme", repo: "skills", path: "", sha: SHA } as const;
+
+function installed(
+  id: string,
+  name: string,
+  scope: InstalledSkillScope,
+  source: InstalledSkillSummary["source"] = {
+    type: INSTALLED_SKILL_SOURCE.GITHUB,
+    owner: "acme",
+    repo: "skills",
+    path: `skills/${name}`,
+    ref: "main",
+    sha: SHA,
+  },
+): InstalledSkillSummary {
   return {
-    id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
+    id,
     scope,
     name,
     description: `${name} for the team`,
     userInvocable: true,
-    source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+    source,
     enabled: true,
     installedBy: null,
     manageable: true,
@@ -83,14 +103,14 @@ function installed(name: string, scope: InstalledSkillScope): InstalledSkillSumm
 }
 
 describe("installedSkillChips", () => {
-  it("chips each installed skill of the card's scope and leaves the rest as words", () => {
-    const notes = installed("release-notes", INSTALLED_SKILL_SCOPE.PERSONAL);
-    const listed = [notes, installed("test-plan", INSTALLED_SKILL_SCOPE.WORKSPACE)];
+  it("chips each skill the card installed and leaves another scope's as words", () => {
+    const notes = installed("9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51", "release-notes", PERSONAL);
+    const plan = installed("9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e52", "test-plan", WORKSPACE);
 
     expect(
       installedSkillChips(
-        { scope: INSTALLED_SKILL_SCOPE.PERSONAL, skills: ["release-notes", "test-plan"] },
-        listed,
+        { scope: PERSONAL, source: FROM_ACME, skills: ["release-notes", "test-plan"] },
+        [notes, plan],
       ),
     ).toEqual([
       {
@@ -104,5 +124,27 @@ describe("installedSkillChips", () => {
       },
       { name: "test-plan", installed: undefined, skill: undefined },
     ]);
+  });
+
+  it("leaves a name as words once another skill took it from elsewhere", () => {
+    const pasted = installed("9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e53", "release-notes", PERSONAL, {
+      type: INSTALLED_SKILL_SOURCE.TEXT,
+    });
+
+    const otherCommit = installed("9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e54", "changelog", PERSONAL, {
+      type: INSTALLED_SKILL_SOURCE.GITHUB,
+      owner: "acme",
+      repo: "skills",
+      path: "skills/changelog",
+      ref: "main",
+      sha: "0000000000000000000000000000000000000000",
+    });
+
+    expect(
+      installedSkillChips(
+        { scope: PERSONAL, source: FROM_ACME, skills: ["release-notes", "changelog"] },
+        [pasted, otherCommit],
+      ).map((chip) => chip.installed),
+    ).toEqual([undefined, undefined]);
   });
 });
