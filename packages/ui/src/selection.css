@@ -1,0 +1,7 @@
+@layer base {
+  @media not (forced-colors: active) {
+    ::selection {
+      background-color: var(--ui-color-selection);
+    }
+  }
+}
