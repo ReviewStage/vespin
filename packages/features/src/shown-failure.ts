@@ -1,4 +1,4 @@
-import { cutText } from "@repo/wire";
+import { cutText, HTTP_STATUS } from "@repo/wire";
 import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
@@ -650,6 +650,10 @@ function unansweredOf(chain: readonly CauseFacts[]): boolean {
   );
 }
 
+function updateRefusedOf(chain: readonly CauseFacts[]): boolean {
+  return chain.some((facts) => facts.status === HTTP_STATUS.UPGRADE_REQUIRED);
+}
+
 function readReport(report: ShownFailureReport) {
   const chain = chainOf(report.cause);
   const facts = chain.map(factsOf);
@@ -713,6 +717,7 @@ export function sendShownFailure(
     report.kind !== FAILURE_KIND.UNEXPECTED ||
     !report.state.online ||
     report.state.updateNeeded === true ||
+    updateRefusedOf(facts) ||
     unansweredOf(facts)
   ) {
     sentry.logger.warn(line, attributes);
