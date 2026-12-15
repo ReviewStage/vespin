@@ -415,6 +415,8 @@ const UNSENT_SENDS = new WeakSet<object>();
 
 const CLEARED_UNSENT = new WeakMap<object, ReadonlySet<string>>();
 
+const STAGED_UNSENT = new WeakMap<object, AppMessageSends>();
+
 const FIXTURE_UNSENT_KEYS = {
   FAILED_CHAT: "fixture-unsent-failed-chat",
   FAILED_INBOX: "fixture-unsent-failed-inbox",
@@ -446,6 +448,12 @@ function withUnsentSends(
   held: AppStateSnapshot,
 ): AppStateSnapshot {
   if (!UNSENT_SENDS.has(state)) return held;
+  const cached = STAGED_UNSENT.get(state);
+
+  if (cached !== undefined) {
+    return held.messageSends === cached ? held : { ...held, messageSends: cached };
+  }
+
   const cleared = CLEARED_UNSENT.get(state);
   const kept = (key: string) => cleared?.has(key) !== true;
   const found = firstFixtureInboxItem(held);
@@ -493,12 +501,16 @@ function withUnsentSends(
       : []),
   ];
 
+  const messageSends: AppMessageSends = {
+    queued,
+    ...(refused.length === 0 ? undefined : { refused }),
+  };
+
+  STAGED_UNSENT.set(state, messageSends);
+
   return {
     ...held,
-    messageSends: {
-      queued,
-      ...(refused.length === 0 ? undefined : { refused }),
-    },
+    messageSends,
   };
 }
 
@@ -512,6 +524,7 @@ function clearFixtureUnsent(
   const next = new Set(CLEARED_UNSENT.get(state));
   next.add(key);
   CLEARED_UNSENT.set(state, next);
+  STAGED_UNSENT.delete(state);
   stageFixture(state);
 
   return true;
