@@ -1030,7 +1030,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "Send on a to-do answers with the steps ticked across its groups of ten in Slack; with none ticked, or once the ask is answered, it answers nothing and tells only the presser why",
+    "Send on a to-do answers with the steps ticked across its groups of ten in Slack, and with none ticked says it was not done; once the ask is answered, it answers nothing and tells only the presser why",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1071,8 +1071,6 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
 
-        yield* pressed([]);
-        const afterNone = yield* answered;
         yield* pressed([0, 11]);
         yield* pressed([1]);
 
@@ -1082,15 +1080,30 @@ it.layer(SUITE)("our Slack route", (it) => {
             : [],
         );
 
-        assert.deepEqual(afterNone, []);
-        assert.deepEqual(notes, [
-          "Tick the steps you did, then press Send.",
-          "This ask is no longer open, so your tap didn't answer it.",
-        ]);
+        assert.deepEqual(notes, ["This ask is no longer open, so your tap didn't answer it."]);
         assert.deepEqual(
           (yield* answered)?.map(({ reply, steps }) => ({ reply, steps })),
           [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
         );
+
+        const none = yield* openAskedMember(bot, { type: INBOX_ASK.DO, steps: ["Step 1"] });
+        const keptNone = keptAfterResponse();
+        yield* answer(
+          bot,
+          press(
+            askButton(none.item.id, none.askId, { reply: INBOX_REPLY.ANSWERED }),
+            none.slackUserId,
+          ),
+          keptNone.layer,
+        ).pipe(Effect.andThen(keptNone.run), Effect.andThen(keptNone.run));
+
+        const noneAnswers = Effect.map(readInboxItem(none.owner, none.item.id), (stored) =>
+          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+            m.answers === undefined ? [] : [{ reply: m.answers.reply, steps: m.answers.steps }],
+          ),
+        );
+
+        assert.deepEqual(yield* noneAnswers, [{ reply: INBOX_REPLY.NOT_DONE, steps: [] }]);
       });
     },
   );
@@ -1802,6 +1815,35 @@ it.layer(SUITE)("our Slack route", (it) => {
           shortSteps.map((step) => mirroredShort.split(step).length - 1),
           [1, 1],
         );
+
+        const [sendShort] = blocksOf(mirroredShort).flatMap((block) =>
+          (block.elements ?? []).flatMap(({ action_id, value }) =>
+            action_id === undefined || value === undefined ? [] : [{ action_id, value }],
+          ),
+        );
+
+        const keptShort = keptAfterResponse();
+        yield* answer(
+          bot,
+          press(sendShort ?? { action_id: "", value: "" }, slackUserId, SIGNING_SECRET, {
+            steps: {
+              picks: {
+                type: "checkboxes",
+                selected_options: [{ value: "0" }, { value: "1" }],
+              },
+            },
+          }),
+          keptShort.layer,
+        ).pipe(Effect.andThen(keptShort.run), Effect.andThen(keptShort.run));
+
+        const shortAnswers = yield* database
+          .select({ answers: inboxMessage.answers })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(and(eq(inboxItem.agentId, manager.id), isNotNull(inboxMessage.answers)))
+          .orderBy(inboxMessage.createdAt);
+
+        assert.deepEqual(shortAnswers.at(-1)?.answers?.reply, INBOX_REPLY.DONE);
       });
     },
   );

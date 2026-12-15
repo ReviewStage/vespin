@@ -7,7 +7,8 @@ import {
 } from "@repo/database/models/slack-manager-app-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { wireUuidSchema } from "@repo/features";
-import { INBOX_ASK, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
+import { INBOX_ASK, INBOX_REPLY, type InboxItem, knownAsk } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import {
@@ -65,6 +66,7 @@ import {
   SlackChoiceSchema,
   type SlackPresser,
   slackAnswerer,
+  slackStepsOf,
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
@@ -236,44 +238,51 @@ function tickedPlaces(press: BlockActions): readonly number[] {
   return [...new Set(ticked.map(({ value }) => Number(value)))];
 }
 
-const pressedAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
-  member: string,
-  choice: SlackChoice,
-) {
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(member, choice.item));
+const pressedItem = /* @__PURE__ */ Effect.fnUntraced(function* (member: string, itemId: string) {
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(member, itemId));
 
-  if (Option.isNone(stored)) return undefined;
-  const message = (stored.value.item.thread ?? []).find((each) => each.id === choice.ask);
+  return Option.isNone(stored) ? undefined : stored.value.item;
+});
+
+function askIn(item: InboxItem, askId: string) {
+  const message = (item.thread ?? []).find((each) => each.id === askId);
 
   return message?.ask === undefined ? undefined : knownAsk(message.ask);
-});
+}
+
+function sentTicks(item: InboxItem, choice: SlackChoice, press: BlockActions) {
+  const ask = askIn(item, choice.ask);
+
+  if (ask?.type !== INBOX_ASK.DO) return undefined;
+  const drawn = slackStepsOf(ask, item.title).length;
+
+  const draft = {
+    ...EMPTY_INBOX_DRAFT,
+    steps: tickedPlaces(press).filter((at) => at < drawn),
+    press: choice.reply === INBOX_REPLY.ANSWERED ? undefined : choice.reply,
+  };
+
+  const answers = inboxThreadSend(item.thread ?? [], draft, true, true)?.answers;
+
+  return answers?.ask === choice.ask ? answers : undefined;
+}
 
 const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   member: string,
   choice: SlackChoice,
   press: BlockActions,
 ) {
-  const { reply } = choice;
+  const item = yield* pressedItem(member, choice.item);
 
-  if (reply !== undefined) {
-    const ask = yield* pressedAsk(member, choice);
-    const steps = ask?.type === INBOX_ASK.DO ? ask.steps.map((_, at) => at) : [];
-    const ticked = tickedPlaces(press).filter((at) => steps.includes(at));
+  if (item === undefined) return undefined;
 
-    if (reply === INBOX_REPLY.NOT_DONE) return { ask: choice.ask, reply, steps: ticked };
-
-    if (reply === INBOX_REPLY.DONE || ticked.length === steps.length) {
-      return { ask: choice.ask, reply: INBOX_REPLY.DONE, steps };
-    }
-
-    return ticked.length === 0 ? undefined : { ask: choice.ask, reply, steps: ticked };
-  }
+  if (choice.reply !== undefined) return sentTicks(item, choice, press);
 
   if (choice.choice !== undefined) {
     return { ask: choice.ask, reply: INBOX_REPLY.CHOSE, choices: [choice.choice] };
   }
 
-  const ask = yield* pressedAsk(member, choice);
+  const ask = askIn(item, choice.ask);
   const options = ask?.type === INBOX_ASK.DECIDE ? ask.options : [];
 
   const choices = tickedPlaces(press).flatMap((place) => {
@@ -289,7 +298,6 @@ const PRESS_NOTE = {
   SETTLED: "This ask is no longer open, so your tap didn't answer it.",
   RETRY: "This ask changed as you tapped, so your tap didn't answer it. Try again.",
   UNREACHABLE: `This ask can't be answered from Slack. Open it in ${PRODUCT_NAME}.`,
-  NOTHING_TICKED: "Tick the steps you did, then press Send.",
   NOTHING_PICKED: "Tick at least one option, then press Submit.",
   NOT_YOURS: (name: string | undefined) =>
     `This ask waits on ${name === undefined ? "someone else" : slackLiteral(name)}, so your tap didn't answer it. Reply in the thread to add what you think.`,
@@ -403,9 +411,7 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   const answers = yield* pressedAnswer(userId, choice, press);
 
   if (answers === undefined) {
-    return yield* tell(
-      choice.reply === undefined ? PRESS_NOTE.NOTHING_PICKED : PRESS_NOTE.NOTHING_TICKED,
-    );
+    return yield* tell(choice.reply === undefined ? PRESS_NOTE.NOTHING_PICKED : PRESS_NOTE.RETRY);
   }
 
   const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, choice.item, {

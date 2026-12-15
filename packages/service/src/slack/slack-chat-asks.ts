@@ -5,7 +5,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { answerPicksNothing } from "@repo/features/inbox-list-model";
+import { answerPicksNothing, type InboxDoAsk } from "@repo/features/inbox-list-model";
 import {
   answeredAsk,
   answerWords,
@@ -78,9 +78,7 @@ export const SLACK_PICKS_ACTION = "picks";
 
 const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE, INBOX_REPLY.ANSWERED] as const;
 
-type SlackDoReply = (typeof SLACK_DO_REPLIES)[number];
-
-const DO_BUTTON = { SEND: "Send", NOT_DONE: "Couldn't do it" } as const;
+const SEND_LABEL = "Send";
 
 const SETTLED_LINE = {
   [INBOX_ASK_STATUS.ANSWERED]: `Answered in ${PRODUCT_NAME}`,
@@ -174,6 +172,10 @@ function stepTick(text: string, at: number): TickOption {
   return { text: { type: "plain_text", text }, value: String(at) };
 }
 
+export function slackStepsOf(ask: Pick<InboxDoAsk, "steps">, title: string): readonly string[] {
+  return ask.steps.length > 0 ? ask.steps : [title];
+}
+
 function stepBlocks(steps: readonly string[]): readonly SlackBlock[] {
   if (steps.every((step) => step.length <= SLACK_TEXT_BOUND.OPTION)) {
     return tickBlocks(steps.map(stepTick));
@@ -186,28 +188,31 @@ function stepBlocks(steps: readonly string[]): readonly SlackBlock[] {
 }
 
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
-  const button = (reply: SlackDoReply, text: string, primary: boolean) => ({
-    type: "button",
-    text: { type: "plain_text", text },
-    action_id: randomUUID(),
-    value: Schema.encodeSync(SlackChoiceSchema)({ item: itemId, ask: askId, reply }),
-    ...(primary ? { style: "primary" } : undefined),
-  });
-
   return {
     blocks: stepBlocks(steps),
     buttons: [
-      button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
-      button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),
+      {
+        type: "button",
+        text: { type: "plain_text", text: SEND_LABEL },
+        action_id: randomUUID(),
+        value: Schema.encodeSync(SlackChoiceSchema)({
+          item: itemId,
+          ask: askId,
+          reply: INBOX_REPLY.ANSWERED,
+        }),
+        style: "primary",
+      },
     ],
   };
 }
 
 function askControls(
-  itemId: string,
+  item: InboxItem,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
   workspace: string | undefined,
 ): AskControls {
+  const itemId = item.id;
+
   if (message.ask === undefined || message.ask.status !== INBOX_ASK_STATUS.OPEN) {
     return NO_CONTROLS;
   }
@@ -216,7 +221,9 @@ function askControls(
 
   if (ask?.type === INBOX_ASK.SETUP) return setupControls(ask, workspace);
 
-  if (ask?.type === INBOX_ASK.DO) return doControls(itemId, message.id, ask.steps);
+  if (ask?.type === INBOX_ASK.DO) {
+    return doControls(itemId, message.id, slackStepsOf(ask, item.title));
+  }
 
   if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
 
@@ -657,7 +664,7 @@ export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly S
     return [...details, ...contextBlock(settledLine(status), link)];
   }
 
-  const controls = askControls(item.id, asked, workspace);
+  const controls = askControls(item, asked, workspace);
 
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
