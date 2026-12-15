@@ -24,11 +24,8 @@ import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
-import {
-  type SettledTurnAgentRead,
-  settledTurnListener,
-  settledTurnListenerReading,
-} from "./settled-turns.js";
+import type { SettledTurnAgentRead } from "../durable-agent/vespin-post-turn-steps.js";
+import { settledTurnListener, settledTurnListenerReading } from "./settled-turns.js";
 
 const failedTurnOfAwayMember = Effect.gen(function* () {
   const db = yield* Database;
