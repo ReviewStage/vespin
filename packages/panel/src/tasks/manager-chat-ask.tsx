@@ -407,13 +407,17 @@ function InlineAsk({
     inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId), true)?.answers !==
     undefined;
 
+  const send = () => {
+    if (sendable && !sending) inbox.onMessage(item, draft);
+  };
+
   const onDraft = (next: InboxDraft) => {
     inbox.onPicks(item, next);
 
     if (pressAnswers(ask) && next.choices.length > 0) inbox.onMessage(item, next);
   };
 
-  if (ask.type === INBOX_ASK.ANSWER) return null;
+  if (ask.type === INBOX_ASK.ANSWER && ask.fields === undefined) return null;
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
@@ -430,7 +434,7 @@ function InlineAsk({
               agent,
               skills: agents.readSkills,
               keywords: agents.keywords,
-              onEnter: () => undefined,
+              onEnter: send,
             },
             onDraft,
           }}
@@ -442,7 +446,7 @@ function InlineAsk({
               variant={BUTTON_VARIANT.OUTLINE}
               size={BUTTON_SIZE.COMPACT}
               disabled={!sendable || sending}
-              onClick={() => inbox.onMessage(item, draft)}
+              onClick={send}
             >
               {INBOX_BOX_WORDS.SEND}
             </Button>
