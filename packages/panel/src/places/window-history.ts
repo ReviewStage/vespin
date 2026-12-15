@@ -317,6 +317,37 @@ function afterWrite(record: StepRecord, write: StepWrite): KnownSteps {
   return { entries: kept, at: kept.length - 1 };
 }
 
+interface RevealArrival {
+  readonly ask: number;
+  readonly number: number;
+}
+
+function revealSettled(
+  write: StepWrite | undefined,
+  known: KnownSteps,
+  revealing: number | undefined,
+  arrival: RevealArrival | undefined,
+): StepWrite | undefined {
+  const standing = known.entries[known.at];
+  const was = standing?.place.manager;
+  const next = write?.place.manager;
+
+  if (
+    write?.kind !== STEP_WRITE.PUSH ||
+    revealing === undefined ||
+    revealing !== arrival?.ask ||
+    standing?.number !== arrival.number ||
+    was === undefined ||
+    next?.threads === undefined ||
+    was.view !== next.view ||
+    !samePage(standing.place, write.place)
+  ) {
+    return write;
+  }
+
+  return { kind: STEP_WRITE.REPLACE, address: write.address, place: write.place };
+}
+
 function useWindowSteps(input: {
   record: StepRecord;
   place: Place | undefined;
@@ -328,6 +359,7 @@ function useWindowSteps(input: {
   opened: number;
   onTaskRoute: (address: string) => boolean;
   samePlace: (one: Place, other: Place) => boolean;
+  revealing: number | undefined;
 }): NavigationHistory & {
   backTo: (place: Place) => boolean;
   upTo: (place: Place, stand: () => void) => void;
@@ -340,13 +372,32 @@ function useWindowSteps(input: {
   visitStep: (to: Place) => void;
 } {
   const { record, place, address, reachable, named, placeLeave, opened, onTaskRoute } = input;
-  const { samePlace } = input;
-  const latest = useRef({ place, reachable, stand: input.stand, placeLeave, opened, onTaskRoute });
+  const { samePlace, revealing } = input;
+
+  const latest = useRef({
+    place,
+    reachable,
+    stand: input.stand,
+    placeLeave,
+    opened,
+    onTaskRoute,
+    revealing,
+  });
+
   useLayoutEffect(() => {
-    latest.current = { place, reachable, stand: input.stand, placeLeave, opened, onTaskRoute };
+    latest.current = {
+      place,
+      reachable,
+      stand: input.stand,
+      placeLeave,
+      opened,
+      onTaskRoute,
+      revealing,
+    };
   });
   const wentUp = useRef<Place | undefined>(undefined);
   const openedWritten = useRef(opened);
+  const revealArrival = useRef<RevealArrival | undefined>(undefined);
   const started = useRef(false);
   const drawn = useRef<HistoryReading | undefined>(undefined);
   const visited = useRef<{ place: Place | undefined; address: string } | undefined>(undefined);
@@ -363,7 +414,12 @@ function useWindowSteps(input: {
     const opens = opened !== openedWritten.current;
 
     const write = writes
-      ? visitWrite(known, place, address, wentUp.current, opens, onTaskRoute)
+      ? revealSettled(
+          visitWrite(known, place, address, wentUp.current, opens, onTaskRoute),
+          known,
+          revealing,
+          revealArrival.current,
+        )
       : undefined;
 
     const next = readingOf(
@@ -382,6 +438,15 @@ function useWindowSteps(input: {
     (write: StepWrite) => {
       started.current = true;
       openedWritten.current = latest.current.opened;
+      const { revealing: asked } = latest.current;
+
+      const pushes = write.kind === STEP_WRITE.PUSH && standingStep(record) !== undefined;
+      const number = pushes ? record.standing + 1 : record.standing;
+
+      if (asked !== undefined && asked !== revealArrival.current?.ask) {
+        revealArrival.current = { ask: asked, number };
+      } else if (pushes) revealArrival.current = undefined;
+
       writeStep(record, write);
     },
     [record],
@@ -405,7 +470,13 @@ function useWindowSteps(input: {
 
     if (!isTaskPlace(place) && place.address !== record.history.location.href) return;
     const opens = latest.current.opened !== openedWritten.current;
-    const write = visitWrite(record.known, place, address, up, opens, latest.current.onTaskRoute);
+
+    const write = revealSettled(
+      visitWrite(record.known, place, address, up, opens, latest.current.onTaskRoute),
+      record.known,
+      latest.current.revealing,
+      revealArrival.current,
+    );
 
     if (write !== undefined) wrote(write);
   }, [record, place, address, wrote]);
@@ -595,6 +666,7 @@ export function useWindowHistory(input: {
     | "agentsCarried"
     | "agentThreads"
     | "managerPages"
+    | "messageReveal"
     | "onStepIn"
   >;
 }): WindowHistory & TaskVisits & HistoryBehind & RecentSteps {
@@ -901,6 +973,10 @@ export function useWindowHistory(input: {
       opened: tasks.sidePanel.opened,
       onTaskRoute,
       samePlace,
+      revealing:
+        agentShown !== undefined && tasks.messageReveal?.agentId === agentShown
+          ? tasks.messageReveal.ask
+          : undefined,
     });
 
   const placeOf = (to: BackStep): Place => {
