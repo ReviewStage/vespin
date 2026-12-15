@@ -1,8 +1,9 @@
 import { cutText } from "@repo/wire";
-import { Sandbox as VercelSandbox, Snapshot as VercelSnapshot } from "@vercel/sandbox";
+import { APIError, Sandbox as VercelSandbox, Snapshot as VercelSnapshot } from "@vercel/sandbox";
 import { Effect, Layer } from "effect";
 import { errorWords, REFUSAL, sandboxRefusal } from "../refusal.js";
 import {
+  VERCEL_SNAPSHOT_STATUS,
   type VercelListedSandbox,
   type VercelListedSnapshot,
   VercelSnapshots,
@@ -10,7 +11,11 @@ import {
 } from "../vercel-snapshots.js";
 import { SANDBOX_CALL, type SandboxCall, SandboxUnavailable } from "../vocabulary.js";
 
-const PAGE = { LIMIT: 100 } as const;
+const PAGE = { LIMIT: 50 } as const;
+
+const ANSWERED_SETTLED: ReadonlySet<number> = new Set([400, 409]);
+
+const SETTLED_SAID = /expired|deleted/iu;
 
 const DETAIL_CHARS = 300;
 
@@ -26,6 +31,16 @@ function isGoneRefusal(cause: unknown): boolean {
   return code === REFUSAL.GONE || code === REFUSAL.SNAPSHOT_GONE;
 }
 
+function isAlreadyDeleted(cause: unknown): boolean {
+  if (isGoneRefusal(cause)) return true;
+
+  return (
+    cause instanceof APIError &&
+    ANSWERED_SETTLED.has(cause.response.status) &&
+    SETTLED_SAID.test(`${cause.text ?? ""} ${cause.message}`)
+  );
+}
+
 function unavailableOf(call: SandboxCall, cause: unknown): SandboxUnavailable {
   return new SandboxUnavailable({ call, detail: said(errorWords(cause)) });
 }
@@ -36,7 +51,9 @@ function listSandboxes(
   return Effect.tryPromise({
     try: async (signal) => {
       const page = await VercelSandbox.list({
-        ...(namePrefix === undefined || namePrefix === "" ? undefined : { namePrefix }),
+        ...(namePrefix === undefined || namePrefix === ""
+          ? undefined
+          : { namePrefix, sortBy: "name" as const }),
         limit: PAGE.LIMIT,
         signal,
       });
@@ -87,11 +104,13 @@ function deleteSnapshot(snapshotId: string): Effect.Effect<void, SandboxUnavaila
   return Effect.tryPromise({
     try: async (signal) => {
       const snapshot = await VercelSnapshot.get({ snapshotId, signal });
+
+      if (snapshot.status !== VERCEL_SNAPSHOT_STATUS.CREATED) return;
       await snapshot.delete({ signal });
     },
     catch: (cause) => cause,
   }).pipe(
-    Effect.catchIf(isGoneRefusal, () => Effect.void),
+    Effect.catchIf(isAlreadyDeleted, () => Effect.void),
     Effect.mapError((cause) => unavailableOf(SANDBOX_CALL.SNAPSHOT, cause)),
     Effect.withSpan("web/vercelDeleteSnapshot"),
   );
