@@ -819,6 +819,7 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const heldRoute = useHeldRoute();
   const navigation = useNavigation();
+  const focused = useIsFocused();
   const colors = useColors();
   const barRoom = useBarRoom();
   const rail = useSideRail();
@@ -1533,6 +1534,7 @@ const AgentConversation = memo(function AgentConversation({
     }
 
     if (landing?.kind === CHAT_LANDING.THREAD) {
+      if (!focused) return;
       landedOn.current = message;
       setLanded(message);
       router.replace({
@@ -1576,6 +1578,7 @@ const AgentConversation = memo(function AgentConversation({
     onOwnTab,
     id,
     rootOf,
+    focused,
     soughtGone,
     seeksInChat,
     soughtGapAt,

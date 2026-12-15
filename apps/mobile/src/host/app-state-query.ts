@@ -11,6 +11,12 @@ import { noteDelivered } from "../launch-phases.js";
 
 const APP_STATE_KEY = "app-state";
 
+let heldAppState: AppStateSnapshot | undefined;
+
+export function latestAppState(): AppStateSnapshot | undefined {
+  return heldAppState;
+}
+
 export const appStateQuery = queryOptions({
   queryKey: [APP_STATE_KEY],
   queryFn: ({ client }): Promise<AppStateSnapshot> => {
@@ -39,6 +45,7 @@ export function followAppStateInto(
   const followed = followAppStateOver(
     bridge,
     (state) => {
+      heldAppState = state;
       client.setQueryData(appStateQuery.queryKey, state);
       noteDelivered();
 
@@ -60,6 +67,7 @@ export function followAppStateInto(
     taskList: taskList.collections,
     indexTaskList: taskList.index,
     stop: () => {
+      heldAppState = undefined;
       followed.stop();
       taskList.stop();
     },
