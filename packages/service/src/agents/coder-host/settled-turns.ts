@@ -2,9 +2,8 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Context, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { SqlClient } from "effect/sql";
 import { reconsiderRunArchiveAfterTurn } from "../../automations/run-archive.js";
 import type { HostedEnvironment } from "../../environment.js";
 import { turnEndCounted } from "../../events/server-events.js";
@@ -17,18 +16,10 @@ import { refreshLiveActivitiesOfTurn } from "../../push/live-activities.js";
 import { postTurnToSlack } from "../../slack/slack-agent-starts.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import { queueAfterSettle } from "./agent-queue.js";
+import { outsideTransaction } from "./outside-transaction.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { reportToStarter } from "./starter-report.js";
 import { agentAfterPendingSwitch } from "./switch.js";
-
-export const outsideTransaction = <A, E>(
-  work: Effect.Effect<A, E, DatabaseServices>,
-): Effect.Effect<A, E, DatabaseServices> =>
-  Effect.flatMap(SqlClient.SqlClient, (client) =>
-    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
-      Context.omit(client.transactionService)(context),
-    ),
-  );
 
 export type SettledTurnAgentRead = (
   turn: SettledAgentTurn,

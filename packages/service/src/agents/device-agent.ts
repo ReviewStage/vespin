@@ -31,6 +31,7 @@ import { Clock, DateTime, Duration, Effect, Option, Redacted, Result, Schema } f
 import { TURN_FAILURE, TURN_STATUS } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { heldUntil } from "../http/held-read.js";
+import { bootFailureReported } from "./coder-host/boot.js";
 import { reportedLostTurns } from "./coder-host/reconcile.js";
 import { launchStoppedDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -187,7 +188,21 @@ export function settledDeviceAgentLine(
       RUNNING_TURN_STATUSES.has(turn.status);
 
     if (held) return true;
-    yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, yield* DateTime.nowAsDate);
+    const now = yield* DateTime.nowAsDate;
+    const bootFailed = yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, now);
+
+    const turnReports =
+      turn !== undefined &&
+      turn.cancelRequestedAt === null &&
+      RUNNING_TURN_STATUSES.has(turn.status);
+
+    if (Option.isSome(bootFailed) && !turnReports) {
+      yield* bootFailureReported(agent.value, {
+        attempt: bootFailed.value.attempt,
+        failure: BOOT_FAILURE.MAC_UNSTARTED,
+      });
+    }
+
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;
     const detail = unopened ? launchStoppedDetail(newest.value.step, unstarted) : undefined;

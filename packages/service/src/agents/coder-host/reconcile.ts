@@ -41,6 +41,7 @@ import {
   runningTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
@@ -52,6 +53,7 @@ import {
   DUE_CHECK_SETTLED,
   type DueCheckAnswer,
   type DueCheckHandler,
+  type DueCheckServices,
   dueCheckMoved,
 } from "../../due-checks/due-check-handler.js";
 import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
@@ -64,6 +66,7 @@ import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
 import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
+import type { FailedBoot } from "./boot-failure-report.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
 import { HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
@@ -488,13 +491,16 @@ function runnerSaid(stderr: string | undefined): string {
   );
 }
 
-const bootRunnerFacts = (agentId: string) =>
+const agentOfBoot = (agentId: string) =>
   Effect.gen(function* () {
     const starter = yield* readAgentStarter(agentId);
 
-    const agent = Option.isNone(starter)
-      ? Option.none<Agent>()
-      : yield* readAgent(starter.value, agentId);
+    return Option.isNone(starter) ? Option.none<Agent>() : yield* readAgent(starter.value, agentId);
+  });
+
+const bootRunnerFacts = (agentId: string) =>
+  Effect.gen(function* () {
+    const agent = yield* agentOfBoot(agentId);
 
     if (Option.isNone(agent)) return { runner: RUNNER.NONE, sandbox: "no agent" };
     const runner = yield* runnerStanding(yield* deploymentLifecycle, agent.value);
@@ -516,8 +522,15 @@ const bootRunnerFacts = (agentId: string) =>
     ),
   );
 
-const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
+export type BootFailureReport = (
+  agent: Agent,
+  boot: FailedBoot,
+) => Effect.Effect<void, never, DueCheckServices>;
+
+const failedLapsedBoot = (boot: AgentBootRow, now: Date, reported: BootFailureReport) =>
   Effect.gen(function* () {
+    const agent = yield* agentOfBoot(boot.agentId);
+
     if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
       return false;
     }
@@ -527,6 +540,13 @@ const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
     yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
       Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase, ...runner }),
     );
+
+    if (Option.isSome(agent)) {
+      yield* reported(agent.value, {
+        attempt: boot.attempt,
+        failure: BOOT_FAILURE.NO_RESPONSE,
+      });
+    }
 
     return true;
   });
@@ -592,14 +612,17 @@ export const turnDeadlineChecks: DueCheckHandler = {
   overdue: (now, graceMs, limit) => overdueTurnDeadlines(new Date(now - graceMs), limit),
 };
 
-export const agentBootChecks: DueCheckHandler = {
+export const agentBootChecks = (reported: BootFailureReport): DueCheckHandler => ({
   handle: (agentId) =>
     Effect.gen(function* () {
       const before = yield* bootStanding(agentId);
 
       if ("answer" in before) return before.answer;
 
-      if (yield* failedLapsedBoot(before.lapsed, new Date(before.now))) return DUE_CHECK_ACTED;
+      if (yield* failedLapsedBoot(before.lapsed, new Date(before.now), reported)) {
+        return DUE_CHECK_ACTED;
+      }
+
       const after = yield* bootStanding(agentId);
 
       if ("answer" in after) return after.answer;
@@ -610,7 +633,7 @@ export const agentBootChecks: DueCheckHandler = {
     Effect.map(lapsedAgentBoots(new Date(now - graceMs), limit), (boots) =>
       boots.map((boot) => ({ id: boot.agentId, dueAt: boot.deadlineAt.getTime() })),
     ),
-};
+});
 
 export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
   function* (now: number, late?: LateCatches) {

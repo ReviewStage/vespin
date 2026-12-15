@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readAgent } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
@@ -31,6 +31,7 @@ import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
+import { starterOf } from "./starter-of.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -126,17 +127,6 @@ function reportLine(
     "\n\n",
   );
 }
-
-const starterOf = (agent: Agent) =>
-  Effect.gen(function* () {
-    if (agent.startedByAgentId === null) return Option.none<Agent>();
-    const starter = yield* readAgent(agent.userId, agent.startedByAgentId);
-
-    return Option.filter(
-      starter,
-      (found) => found.archivedAt === null && found.organizationId === agent.organizationId,
-    );
-  });
 
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
