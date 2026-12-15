@@ -832,7 +832,9 @@ export function ListRow({
           </span>
         ) : null}
         {said(foot) ? (
-          <span className="ui-list-row-description ui-list-row-foot">{foot}</span>
+          <span className="ui-list-row-description ui-list-row-foot">
+            {onPress === undefined ? foot : <InlineRefStillScope>{foot}</InlineRefStillScope>}
+          </span>
         ) : null}
         {metaPlace === LIST_ROW_META.LAST ? end : null}
       </span>

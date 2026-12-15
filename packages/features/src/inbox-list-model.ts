@@ -5,6 +5,7 @@ import { isPlayedType } from "./conversation-picture-wire.js";
 import {
   fileMarker,
   fileMarkers,
+  filesMarked,
   isPictureName,
   markedPictures,
   markersAsNames,
@@ -244,7 +245,11 @@ export function inboxSettledStanding(
     : INBOX_SETTLED_STANDING.WITHDRAWN;
 }
 
-function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
+function askLine(
+  ask: InboxKnownAsk,
+  ticked: readonly number[],
+  read: (text: string) => string = plainWords,
+): string {
   switch (ask.type) {
     case INBOX_ASK.DECIDE:
       return ask.options
@@ -255,7 +260,7 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
         )
         .join(" / ");
     case INBOX_ASK.DO: {
-      const steps = ask.steps.map((step) => plainWords(step));
+      const steps = ask.steps.map((step) => read(step));
 
       if (steps.length === 0) return "Tick it when it's done";
       const done = new Set(ticked.filter((at) => at < steps.length));
@@ -460,6 +465,31 @@ export function inboxPreviewPieces(
   );
 
   return line.byAgent ? pieces : [`${lineWriterName(line, nameOf)}: `, ...pieces];
+}
+
+export interface InboxPreviewMarkdown {
+  readonly words: string;
+  readonly files: NonNullable<InboxMessage["files"]>;
+}
+
+export function inboxPreviewMarkdown(
+  item: InboxRow,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const line = itemLine(item);
+
+  if (line.ask !== undefined) return { words: askLine(line.ask, [], String), files: [] };
+  const last = item.digest.tail.at(-1);
+
+  if (line.kind === INBOX_LINE.RESOLVED || last === undefined) {
+    return { words: line.words, files: [] };
+  }
+
+  const files = last.author === INBOX_MESSAGE_AUTHOR.AGENT ? [] : (last.files ?? []);
+  const names = files.map((file) => file.name);
+  const words = lastWords(item.digest, last, (text) => filesMarked(text.trim(), names));
+
+  return { words: line.byAgent ? words : `${lineWriterName(line, nameOf)}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
