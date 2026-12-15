@@ -338,7 +338,7 @@ test("Priority Inbox falls back to plain Chief of Staff text when no Chief of St
   expect(page.querySelector("[data-actor-ref]")).toBeNull();
 });
 
-test("an open Priority card folds and unfolds from its header, and folds where it stood once answered", async () => {
+test("an open Priority card folds and unfolds from its header, unfolds again when a new ask lands on it, and folds where it stood once answered", async () => {
   const rankedAt = 1_800_000_000_000;
   const open = rankedItem(FIRST_RANKING, rankedAt);
   const { page, rerender } = renderPriority({ agents: [CHIEF], opened: [] });
@@ -356,7 +356,36 @@ test("an open Priority card folds and unfolds from its header, and folds where i
     "true",
   );
 
-  await rerender({ ...open, status: INBOX_STATUS.ANSWERED, settledAt: rankedAt + 1 });
+  await act(async () =>
+    page.querySelector<HTMLButtonElement>('[aria-label="Hide thread"]')?.click(),
+  );
+  expect(page.querySelector('[aria-label="Show thread"]')).not.toBeNull();
+
+  const reasked: InboxItem = {
+    ...open,
+    updatedAt: rankedAt + 1,
+    thread: [
+      ...(open.thread ?? []),
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Proceed with the logo change too?",
+        createdAt: rankedAt + 1,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Yes" }, { label: "No" }],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+      },
+    ],
+  };
+
+  await rerender(reasked);
+  expect(page.querySelector('[aria-label="Hide thread"]')?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+
+  await rerender({ ...reasked, status: INBOX_STATUS.ANSWERED, settledAt: rankedAt + 2 });
 
   expect(page.textContent).toContain("Now");
   expect(page.textContent).toContain(open.title);

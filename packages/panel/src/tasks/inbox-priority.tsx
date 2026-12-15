@@ -112,6 +112,7 @@ import {
   HandledOlderReach,
   HeldCardStates,
   InboxFeedSkeleton,
+  openAsksOf,
   useCardDoors,
   useCardFold,
   useCardFoldPlaces,
@@ -422,7 +423,7 @@ function BundleCard({
   const { bundle, rows, openRows, reason, doAll, handled } = card;
   const answerAll = useDoAll();
   const now = useMinute();
-  const fold = useCardFold(card.key);
+  const fold = useCardFold(card.key, openAsksOf(rows));
   const { doors } = drawing;
   const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);

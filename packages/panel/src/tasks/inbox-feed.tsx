@@ -54,6 +54,7 @@ import { inboxSetAsideAsks } from "@repo/features/inbox-settled-asks";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
   openAskOf,
@@ -854,9 +855,14 @@ export interface CardDoors {
   readonly onViewThread: ((viewed: ViewedThread) => void) | undefined;
 }
 
+interface CardFoldChoice {
+  readonly open: boolean;
+  readonly asks: readonly string[];
+}
+
 interface CardFolds {
-  readonly chosen: Store<ReadonlyMap<string, boolean>>;
-  readonly onChoose: (key: string, open: boolean) => void;
+  readonly chosen: Store<ReadonlyMap<string, CardFoldChoice>>;
+  readonly onChoose: (key: string, choice: CardFoldChoice) => void;
 }
 
 interface CardFoldPlace {
@@ -864,17 +870,18 @@ interface CardFoldPlace {
   readonly openAtFirst: boolean;
 }
 
-const NO_CHOSEN_FOLDS = new Store<ReadonlyMap<string, boolean>>(new Map<string, boolean>());
+const NO_CHOSEN_FOLDS = new Store<ReadonlyMap<string, CardFoldChoice>>(
+  new Map<string, CardFoldChoice>(),
+);
 
 const CardFoldsContext = createContext<CardFoldPlace | undefined>(undefined);
 
 function cardFolds(): CardFolds {
-  const chosen = new Store<ReadonlyMap<string, boolean>>(new Map<string, boolean>());
+  const chosen = new Store<ReadonlyMap<string, CardFoldChoice>>(new Map<string, CardFoldChoice>());
 
   return {
     chosen,
-    onChoose: (key, open) =>
-      chosen.setState((was) => (was.get(key) === open ? was : new Map([...was, [key, open]]))),
+    onChoose: (key, choice) => chosen.setState((was) => new Map([...was, [key, choice]])),
   };
 }
 
@@ -902,14 +909,34 @@ export function CardFoldsIn({
   return <CardFoldsContext.Provider value={place}>{children}</CardFoldsContext.Provider>;
 }
 
-export function useCardFold(key: string): FeedCardFold | undefined {
+export function openAsksOf(rows: readonly InboxRow[]): readonly string[] {
+  return rows.flatMap((row) =>
+    row.status === INBOX_STATUS.OPEN
+      ? [row.id, ...row.digest.openAsks.map((message) => message.id)]
+      : [],
+  );
+}
+
+function foldOpen(
+  choice: CardFoldChoice | undefined,
+  asks: readonly string[],
+  openAtFirst: boolean,
+): boolean {
+  if (choice === undefined) return openAtFirst;
+
+  if (!choice.open && asks.some((ask) => !choice.asks.includes(ask))) return true;
+
+  return choice.open;
+}
+
+export function useCardFold(key: string, asks: readonly string[]): FeedCardFold | undefined {
   const place = useContext(CardFoldsContext);
   const chosen = useSelector(place?.folds.chosen ?? NO_CHOSEN_FOLDS, (held) => held.get(key));
-  const open = chosen ?? place?.openAtFirst ?? true;
+  const open = foldOpen(chosen, asks, place?.openAtFirst ?? true);
 
   return place === undefined
     ? undefined
-    : { open, onToggle: () => place.folds.onChoose(key, !open) };
+    : { open, onToggle: () => place.folds.onChoose(key, { open: !open, asks }) };
 }
 
 function settleEntry(
@@ -955,7 +982,7 @@ function useCardStanding(
   { tasks, acts, resolve }: CardDoors,
 ): CardStanding {
   const now = useMinute();
-  const fold = useCardFold(entry.key);
+  const fold = useCardFold(entry.key, openAsksOf(feedEntryRead(entry).items));
   const mark = feedEntryMark(entry, tasks.me, now);
 
   if (mark === undefined) return { fold };
@@ -3195,7 +3222,7 @@ function useFeedTriage({
       return;
     }
 
-    folds.onChoose(entry.key, true);
+    folds.onChoose(entry.key, { open: true, asks: openAsksOf(feedEntryRead(entry).items) });
     const focusDrawn = () => requestAnimationFrame(() => editor()?.focus());
 
     if (cardElement(lines.current, entry.key) === undefined) runs.bringIn(entry.key, focusDrawn);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { act, createElement, useState } from "react";
+import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { FeedCard } from "./feed-card.js";
@@ -61,17 +61,23 @@ function byText(within: HTMLElement, words: string): HTMLElement | undefined {
   );
 }
 
+function shown(within: HTMLElement, words: string): boolean {
+  const found = byText(within, words);
+
+  return found !== undefined && found.closest("[hidden]") === null;
+}
+
 test("a press on a folded card's head toggles its fold, and the place in it keeps its own press", () => {
   const card = draw();
 
   press(byText(card, SETTLED));
-  expect(card.textContent).toContain(THREAD);
+  expect(shown(card, THREAD)).toBe(true);
 
   press(byText(card, SETTLED));
-  expect(card.textContent).not.toContain(THREAD);
+  expect(shown(card, THREAD)).toBe(false);
 
   press(byText(card, "Release manager")?.closest("button"));
-  expect(card.textContent).not.toContain(THREAD);
+  expect(shown(card, THREAD)).toBe(false);
   expect(card.textContent).toContain("place opened 1");
 });
 
@@ -127,4 +133,51 @@ test("a press on a pressable card's bare ground runs onPress without catching ne
   press(byText(container, "Send"));
   expect(nested).toBe(1);
   expect(pressed).toBe(2);
+});
+
+function AttachingReply({ reading }: { reading: Promise<string> }): React.JSX.Element {
+  const [attached, setAttached] = useState<string | undefined>();
+
+  useEffect(() => {
+    let mounted = true;
+    void reading.then((name) => {
+      if (mounted) setAttached(name);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [reading]);
+
+  return createElement("span", null, attached === undefined ? "Reading" : `Attached ${attached}`);
+}
+
+function OpenCard({ reading }: { reading: Promise<string> }): React.JSX.Element {
+  const [open, setOpen] = useState(true);
+
+  return createElement(FeedCard, {
+    place: "Release manager",
+    title: "Cut the release?",
+    fold: { open, onToggle: () => setOpen((was) => !was) },
+    children: createElement(AttachingReply, { reading }),
+  });
+}
+
+test("a card folded while its reply is still attaching a file shows the file once unfolded", async () => {
+  const { promise: reading, resolve } = Promise.withResolvers<string>();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(createElement(OpenCard, { reading })));
+
+  expect(shown(container, "Reading")).toBe(true);
+
+  press(byText(container, "Cut the release?"));
+  expect(shown(container, "Reading")).toBe(false);
+
+  await act(async () => resolve("logo.png"));
+
+  press(byText(container, "Cut the release?"));
+  expect(shown(container, "Attached logo.png")).toBe(true);
 });

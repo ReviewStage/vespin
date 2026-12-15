@@ -1,6 +1,6 @@
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { KeyedCommand } from "@repo/settings/shortcuts";
-import type { MouseEvent, ReactNode, Ref } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -129,6 +129,10 @@ function FeedCardFrame({
   children: ReactNode;
 }): React.JSX.Element {
   const folded = fold !== undefined && !fold.open;
+  const drawn = body?.drawn ?? !folded;
+  const [kept, setKept] = useState(drawn);
+
+  if (drawn && !kept) setKept(true);
 
   return (
     <Card
@@ -153,10 +157,12 @@ function FeedCardFrame({
         >
           {head}
         </div>
-        {(body?.drawn ?? !folded) ? (
-          <div ref={body?.rest} className="ui-feed-card-rest">
-            <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
-              {children}
+        {drawn || kept ? (
+          <div hidden={!drawn}>
+            <div ref={body?.rest} className="ui-feed-card-rest">
+              <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
+                {children}
+              </div>
             </div>
           </div>
         ) : null}
