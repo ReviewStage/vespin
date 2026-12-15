@@ -39,6 +39,12 @@ function sameStay(one: ChatStay, other: ChatStay): boolean {
   );
 }
 
+function placedStay(agentId: string, mark: ChatMark): (standing: ChatStay) => ChatStay {
+  const opened = openedChatStay(agentId, mark);
+
+  return (standing) => (sameStay(standing, opened) ? standing : opened);
+}
+
 export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark): ManagerChatMark {
   const { saidAt } = mark;
   const { mutate: markAgentRead } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MARK_READ));
@@ -60,9 +66,14 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
   );
 
   const page = useKeptShown();
+  const looked = useWindowLooked();
+  const lookedNow = useRef(looked);
+  lookedNow.current = looked;
   const latest = useRef(mark);
   latest.current = mark;
   const visit = useRef(0);
+  const unopened = useRef(false);
+  const lookedSaid = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (agentId === undefined) return;
@@ -71,26 +82,46 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
     return whileKeptShown(page, () => {
       visit.current += 1;
 
-      if (revealed) {
-        const opened = openedChatStay(agentId, latest.current);
-        setStay((standing) => (sameStay(standing, opened) ? standing : opened));
-      }
+      if (revealed) setStay(placedStay(agentId, latest.current));
 
       revealed = true;
-      looks.open(agentId);
-      looks.moved(agentId, latest.current.saidAt);
+      unopened.current = !lookedNow.current;
+
+      if (lookedNow.current) {
+        lookedSaid.current = latest.current.saidAt;
+        looks.open(agentId);
+        looks.moved(agentId, latest.current.saidAt);
+      }
 
       return () => {
         visit.current += 1;
-        looks.seen(agentId);
+
+        if (lookedNow.current && !unopened.current) looks.seen(agentId);
         markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
       };
     });
   }, [agentId, looks, page]);
 
   useEffect(() => {
-    if (agentId !== undefined && page.now()) looks.moved(agentId, saidAt);
-  }, [agentId, saidAt, looks, page]);
+    if (agentId === undefined || !looked || !page.now()) return;
+
+    if (unopened.current) {
+      unopened.current = false;
+      looks.open(agentId);
+
+      return;
+    }
+
+    if (latest.current.saidAt === lookedSaid.current) return;
+    visit.current += 1;
+    setStay(placedStay(agentId, latest.current));
+  }, [agentId, looked, looks, page]);
+
+  useEffect(() => {
+    if (agentId === undefined || !looked || !page.now()) return;
+    lookedSaid.current = saidAt;
+    looks.moved(agentId, saidAt);
+  }, [agentId, saidAt, looked, looks, page]);
 
   const markUnread = useCallback(
     (message: ManagerChatLiveMessage) => {

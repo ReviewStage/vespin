@@ -13,6 +13,7 @@ import { actMutation } from "../act-mutations.js";
 import { useAppCommand } from "../app-commands.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useToast } from "../toast.js";
+import { useWindowLooked } from "../use-page-visible.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 
 export interface MarkSaying {
@@ -168,6 +169,7 @@ export function useReadOnOpen({
 }): void {
   const { onMark, onOpenRead } = marks;
   const readOn = useRef<string | undefined>(undefined);
+  const looked = useWindowLooked();
   useEffect(() => {
     if (shown === undefined) {
       readOn.current = undefined;
@@ -175,11 +177,11 @@ export function useReadOnOpen({
       return;
     }
 
-    if (readOn.current === shown.id) return;
+    if (!looked || readOn.current === shown.id) return;
     readOn.current = shown.id;
 
     if (isUnread(shown)) afterPaint(() => onOpenRead(shown, false));
-  }, [shown, onOpenRead]);
+  }, [shown, looked, onOpenRead]);
   useAppCommand(
     APP_COMMAND.TOGGLE_READ,
     active && chosen !== undefined ? () => onMark(chosen, !isUnread(chosen)) : undefined,
