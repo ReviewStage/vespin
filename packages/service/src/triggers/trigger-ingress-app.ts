@@ -16,6 +16,8 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import type { LinearApp } from "./linear/linear-app-config.js";
+import { linearTriggerSource } from "./linear/linear-trigger-source.js";
 import type { SentryApp } from "./sentry/sentry-app-config.js";
 import { sentryTriggerSource } from "./sentry/sentry-trigger-source.js";
 import { queueIntegrationEvent } from "./trigger-queue.js";
@@ -27,11 +29,12 @@ import {
 
 const MAXIMUM_DELIVERY_BYTES = 1024 * 1024;
 
+type TriggerSourceServices = SentryApp | LinearApp;
+
 const TRIGGER_SOURCES = {
   [TRIGGER_PROVIDER.SENTRY]: sentryTriggerSource,
-} as const satisfies Partial<Record<TriggerProvider, TriggerSource<SentryApp>>>;
-
-type TriggerSourceServices = SentryApp;
+  [TRIGGER_PROVIDER.LINEAR]: linearTriggerSource,
+} as const satisfies Partial<Record<TriggerProvider, TriggerSource<TriggerSourceServices>>>;
 
 function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
   return Effect.fn("web/triggerIngressEndpoint")(function* (): Effect.fn.Return<
@@ -45,6 +48,7 @@ function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
       return yield* Effect.fail(HOSTED_REFUSAL.METHOD_NOT_ALLOWED);
     }
 
+    const accepted = source.acceptedStatus ?? HOSTED_HTTP_STATUS.ACCEPTED;
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
     const headers = request.headers;
     const verification = yield* source.verify({ headers }, body);
@@ -69,7 +73,7 @@ function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
     const workspace = yield* hostedStoreOrUnavailable(source.workspaceOf(delivery));
 
     if (Option.isNone(workspace)) {
-      return hostedJsonResponse(HOSTED_HTTP_STATUS.ACCEPTED, { queued: 0 });
+      return hostedJsonResponse(accepted, { queued: 0 });
     }
 
     const firedAt = yield* Clock.currentTimeMillis;
@@ -81,7 +85,7 @@ function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
       );
     }
 
-    return hostedJsonResponse(HOSTED_HTTP_STATUS.ACCEPTED, { queued });
+    return hostedJsonResponse(accepted, { queued });
   });
 }
 

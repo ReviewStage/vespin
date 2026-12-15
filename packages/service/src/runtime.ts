@@ -42,6 +42,7 @@ import { blobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
 import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
+import { linearAppFromEnvironment } from "./triggers/linear/linear-app-config.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
 import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
@@ -101,6 +102,7 @@ export const webServices = Layer.mergeAll(
     ),
   ),
   sentryAppFromEnvironment,
+  linearAppFromEnvironment,
   integrationConnectFromEnvironment,
   slackBot,
   slackAppFromEnvironment,

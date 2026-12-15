@@ -49,6 +49,7 @@ export interface NormalizedEvent {
 export interface TriggerSource<R> {
   readonly provider: TriggerProvider;
   readonly path: `/api/${string}`;
+  readonly acceptedStatus?: number;
   readonly verify: (
     request: TriggerRequest,
     body: Uint8Array,
