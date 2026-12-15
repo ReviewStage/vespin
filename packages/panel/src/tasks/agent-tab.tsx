@@ -2901,6 +2901,7 @@ function AgentTabView({
   continuedNote,
   continuable = false,
   bringIn,
+  readOnly = false,
 }: {
   agent: AgentSummary;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
@@ -2933,6 +2934,7 @@ function AgentTabView({
   closedRemedy?: ReactNode;
   continuedNote?: ReactNode;
   continuable?: boolean;
+  readOnly?: boolean;
 }): React.JSX.Element {
   const { models, servers, mode } = box;
   const { cut } = composer;
@@ -3000,11 +3002,13 @@ function AgentTabView({
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const boxOpen = boxTakesWords({
-    archived: onUnarchive !== undefined,
-    continued: continuedNote !== undefined,
-    closed: composer.closed,
-  });
+  const boxOpen =
+    !readOnly &&
+    boxTakesWords({
+      archived: onUnarchive !== undefined,
+      continued: continuedNote !== undefined,
+      closed: composer.closed,
+    });
 
   const rewinds = boxOpen && transcript.calls.length === 0;
 
@@ -3134,7 +3138,9 @@ function AgentTabView({
   const wholeParts = useWholePartDoor(agent.id);
   const { members, former } = useMemberDirectory();
   const { door: replyDoor, reply: replyThroughBox } = useBoxReplyDoor();
-  const replies = continuedNote === undefined && composer.closed === undefined && !composer.sending;
+
+  const replies =
+    !readOnly && continuedNote === undefined && composer.closed === undefined && !composer.sending;
 
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, readerId, former), sameFields);
   const callRoute = useCallRoute(agent.id);
@@ -3337,7 +3343,7 @@ function AgentTabView({
                                   fromStart={transcript.pages > 0 && !transcript.hasOlder}
                                   overEnd={appsRoom}
                                   bringIn={bringIn}
-                                  approvals={mode === undefined ? undefined : approvals}
+                                  approvals={mode === undefined || readOnly ? undefined : approvals}
                                 />
                               </MessageReactionsOn>
                             </GoalConditions>
@@ -3379,34 +3385,38 @@ function AgentTabView({
           <CallPlaceProvider owner={macOwner} route={callRoute}>
             <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
           </CallPlaceProvider>
-          <AgentQueueDock
-            messages={queue.messages}
-            paused={queue.paused}
-            editing={queueEditing.editing}
-            onMove={queueDoors.move}
-            onSteer={steerQueued}
-            onEdit={queueEditing.edit}
-            onCancelEdit={queueEditing.cancelRow}
-            onDelete={queueDoors.remove}
-            onResume={resumeQueue}
-          />
+          {readOnly ? null : (
+            <AgentQueueDock
+              messages={queue.messages}
+              paused={queue.paused}
+              editing={queueEditing.editing}
+              onMove={queueDoors.move}
+              onSteer={steerQueued}
+              onEdit={queueEditing.edit}
+              onCancelEdit={queueEditing.cancelRow}
+              onDelete={queueDoors.remove}
+              onResume={resumeQueue}
+            />
+          )}
         </AgentPicturesProvider>
-        <AgentComposerDock
-          agent={agent}
-          box={box}
-          composer={composer}
-          transcript={dockTranscript}
-          approvalsWaiting={approvals.waiting}
-          onStop={stop}
-          onUnarchive={onUnarchive}
-          continuedNote={continuedNote}
-          keywords={keywords}
-          skills={skills}
-          replyDoor={replyDoor}
-          closedRemedy={closedRemedy}
-          queue={dockQueue}
-          place={dockPlace}
-        />
+        {readOnly ? null : (
+          <AgentComposerDock
+            agent={agent}
+            box={box}
+            composer={composer}
+            transcript={dockTranscript}
+            approvalsWaiting={approvals.waiting}
+            onStop={stop}
+            onUnarchive={onUnarchive}
+            continuedNote={continuedNote}
+            keywords={keywords}
+            skills={skills}
+            replyDoor={replyDoor}
+            closedRemedy={closedRemedy}
+            queue={dockQueue}
+            place={dockPlace}
+          />
+        )}
       </AgentTabFoot>
       {replies ? <ReplyToSelection scope={tab} onReply={replyThroughBox} /> : null}
     </AgentTabFrame>
@@ -3422,6 +3432,7 @@ interface AgentTabDoors {
   cards?: TranscriptCards | undefined;
   onOpenPullRequest?: ((pullRequest: NumberedAddress) => void) | undefined;
   onHeld: (agentId: string, held: HeldTranscript) => void;
+  readOnly?: boolean | undefined;
 }
 
 type AgentTabProps = AgentTabDoors &
@@ -3472,6 +3483,7 @@ function AgentTabBody({
   onOpenTarget,
   cards,
   threads,
+  readOnly = false,
 }: Omit<AgentTabDoors, "onHeld"> & {
   agent: AgentSummary;
   transcript: AgentTranscriptControl;
@@ -3631,6 +3643,7 @@ function AgentTabBody({
         endTrail={endTrail}
         continuedNote={continuedNote}
         closedRemedy={closedRemedy}
+        readOnly={readOnly}
       />
     </MessagePlaceProvider>
   );

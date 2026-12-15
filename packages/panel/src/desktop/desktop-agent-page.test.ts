@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentTranscriptMessage,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { KeptPane } from "@repo/ui";
 import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
+import { MESSAGE_ROLE } from "@repo/wire";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -23,7 +30,12 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
-import { handState, type ListedAppState, writeExperiments } from "../testing/app-state.js";
+import {
+  handState,
+  type ListedAppState,
+  stateWith,
+  writeExperiments,
+} from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -98,16 +110,32 @@ const OLDER_ROOT: ManagerChatLiveMessage = {
   createdAt: 500,
 };
 
+const TRANSCRIPT: readonly AgentTranscriptMessage[] = [
+  { id: "brief", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Ship the release." }] },
+  {
+    id: "turn-1",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [{ type: "step-start" }, { type: "text", text: "Reading the release notes." }],
+    startedAt: 2_000,
+    finishedAt: 8_000,
+  },
+];
+
 const roots: Root[] = [];
 
-function managerPageState(landed: boolean): Partial<ListedAppState> {
+function managerPageState(landed: boolean, developer = false): Partial<ListedAppState> {
   const chat = { rows: { messages: [ROOT_MESSAGE] }, kept: true } as const;
 
   const thread = {
     [ROOT_MESSAGE.id]: { rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] }, kept: true },
   } as const;
 
+  const settings = stateWith({}, {}).settings;
+
   return {
+    ...(settings === undefined
+      ? undefined
+      : { settings: { ...settings, stored: { ...settings.stored, developerMode: developer } } }),
     tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
     [LIVE_READ.MANAGER_CHAT]: landed ? { [MANAGER.id]: chat } : {},
     [LIVE_READ.MANAGER_CHAT_THREAD]: landed ? { [MANAGER.id]: thread } : {},
@@ -121,16 +149,17 @@ function managerPageState(landed: boolean): Partial<ListedAppState> {
 async function mountManagerPage(
   landed = true,
   onRevealed: (ask: number) => void = () => undefined,
+  developer = false,
 ) {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
 
-  pushedTranscripts(() => [
-    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
-  ]);
+  handState({}, managerPageState(landed, developer));
 
-  handState({}, managerPageState(landed));
+  pushedTranscripts(() => [
+    { messages: [...TRANSCRIPT], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
 
   const held = new ManagerPagesHeld();
 
@@ -383,3 +412,29 @@ test("a thread closed while its asked reveal waits on the chat stays closed once
 
   expect(page.held.of(MANAGER.id).besideThread.state).toBeUndefined();
 });
+
+test.each([true, false])(
+  "a Manager's Transcript tab shows its own transcript, with no message box, only while Developer mode is on (%s)",
+  async (developer) => {
+    const { container, held } = await mountManagerPage(true, undefined, developer);
+
+    act(() => held.of(MANAGER.id).view.setState(() => MANAGER_VIEW.TRANSCRIPT));
+    await settleQueries();
+    await settleFrames();
+
+    const tabs = [...container.querySelectorAll("[role='tab']")].map((tab) => tab.textContent);
+    const chosen = container.querySelector("[role='tab'][aria-selected='true']")?.textContent;
+    const words = container.textContent ?? "";
+
+    expect(tabs.includes(MANAGER_VIEW_WORDS[MANAGER_VIEW.TRANSCRIPT])).toBe(developer);
+    expect(chosen).toBe(
+      MANAGER_VIEW_WORDS[developer ? MANAGER_VIEW.TRANSCRIPT : MANAGER_VIEW.MESSAGES],
+    );
+    expect(words.includes("Reading the release notes.")).toBe(developer);
+    expect(words.includes(ROOT_MESSAGE.text)).toBe(!developer);
+    expect(container.querySelector("[role='tabpanel'] [role='textbox']") === null).toBe(developer);
+    expect(
+      container.querySelector("[role='tab'] [role='img'][aria-label='Developer']") !== null,
+    ).toBe(developer);
+  },
+);

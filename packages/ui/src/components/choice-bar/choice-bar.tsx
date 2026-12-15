@@ -468,6 +468,7 @@ export interface ChoiceItem<Value extends string> {
   readonly value: Value;
   readonly label: string;
   readonly icon?: ReactNode;
+  readonly mark?: ReactNode;
   readonly count?: string | readonly CountPart[] | undefined;
   readonly hint?: string | undefined;
   readonly disabled?: boolean | undefined;
@@ -699,6 +700,7 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
             <span className="ui-choice-bar-label">
               <ReplayWords masked={item.replayMasked}>{item.label}</ReplayWords>
             </span>
+            {item.mark}
             {count === undefined ? null : <span className={COUNT}>{count}</span>}
           </TogglePrimitive>
         );

@@ -26,6 +26,17 @@ describe("managerViewsShown", () => {
     ]);
   });
 
+  it("adds Transcript last only in Developer mode", () => {
+    expect(
+      managerViewsShown({
+        view: MANAGER_VIEW.MESSAGES,
+        pinned: false,
+        overview: false,
+        developer: true,
+      }),
+    ).toEqual([MANAGER_VIEW.MESSAGES, MANAGER_VIEW.INBOX, MANAGER_VIEW.TRANSCRIPT]);
+  });
+
   it.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.OVERVIEW])(
     "keeps the open view's tab while it empties: %s",
     (view) => {
