@@ -38,9 +38,11 @@ export const VERCEL_ORPHAN_SWEEP = {
 } as const;
 
 export const RED_PULL_REQUEST_SWEEP = {
-  CANDIDATES_PER_RUN: 200,
-  READ_CONCURRENCY: 5,
-  READ_BUDGET: Duration.seconds(20),
+  CANDIDATES_PER_RUN: 100,
+  AGENTS_TRIED_PER_PULL_REQUEST: 2,
+  READ_CONCURRENCY: 10,
+  READ_BUDGET: Duration.seconds(10),
+  CLIENT_KEY: "red-pull-requests",
   KEEP_NOTICES_FOR: Duration.days(7),
 } as const;
 

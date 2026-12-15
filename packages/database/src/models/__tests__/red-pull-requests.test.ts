@@ -50,7 +50,7 @@ const openManagedTask = Effect.gen(function* () {
 });
 
 const redIn = (organizationId: string) =>
-  Effect.map(redPullRequestCandidates(1_000), (rows) =>
+  Effect.map(redPullRequestCandidates(new Date("2026-12-15T14:00:00Z"), 1_000), (rows) =>
     rows
       .filter((row) => row.organizationId === organizationId)
       .map((row) => row.number)
@@ -134,6 +134,40 @@ it.layer(getTestDB())("red pull request candidates", (it) => {
 
       expect(yield* redIn(opened.organizationId)).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "never name a Manager from another workspace, and drop a pull request once it is claimed that day",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const opened = yield* openManagedTask;
+        const agent = yield* opened.agentOnTask();
+        yield* openedPullRequest(opened.owner, agent, pullRequest(10));
+        const outsider = yield* openAccount;
+        const outsidersManager = yield* openManagerAgent(outsider);
+
+        yield* db
+          .update(task)
+          .set({ managerAgentId: outsidersManager.id })
+          .where(eq(task.id, opened.taskId));
+
+        expect(yield* redIn(opened.organizationId)).toEqual([]);
+
+        yield* db
+          .update(task)
+          .set({ managerAgentId: opened.managerId })
+          .where(eq(task.id, opened.taskId));
+        yield* claimedRedPullRequestNotice({
+          organizationId: opened.organizationId,
+          repository: "ACME/api",
+          number: 10,
+          managerAgentId: opened.managerId,
+          at: new Date("2026-12-15T09:00:00Z"),
+        });
+
+        expect(yield* redIn(opened.organizationId)).toEqual([]);
+      }),
   );
 
   it.effect("are claimed once a pull request a day, whatever the repository's case", () =>

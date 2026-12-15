@@ -6,7 +6,9 @@ import {
   type RedPullRequestCandidate,
   redPullRequestCandidates,
   redPullRequestNoticeDay,
+  releasedRedPullRequestNotice,
 } from "@repo/database/models/red-pull-requests";
+import { readTaskHeaders } from "@repo/database/models/task-store";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { failureKind } from "@repo/runtime/effect";
@@ -22,6 +24,7 @@ import type { GitHubApp } from "../github/github-app.js";
 import { pullRequestByNumber, pullRequestChecks } from "../github/pull-requests.js";
 import {
   type ManagerRedPullRequests,
+  type RedPullRequest,
   type RedPullRequestRead,
   redPullRequestsByManager,
   redPullRequestsText,
@@ -41,18 +44,21 @@ function candidateKey(candidate: RedPullRequestCandidate): string {
   ]);
 }
 
-function onePerPullRequest(
+function groupedPerPullRequest(
   candidates: readonly RedPullRequestCandidate[],
-): readonly RedPullRequestCandidate[] {
-  const kept = new Map<string, RedPullRequestCandidate>();
+): readonly (readonly RedPullRequestCandidate[])[] {
+  const groups = new Map<string, RedPullRequestCandidate[]>();
 
   for (const candidate of candidates) {
     const key = candidateKey(candidate);
+    const group = groups.get(key);
 
-    if (!kept.has(key)) kept.set(key, candidate);
+    if (group === undefined) groups.set(key, [candidate]);
+    else if (group.length < RED_PULL_REQUEST_SWEEP.AGENTS_TRIED_PER_PULL_REQUEST)
+      group.push(candidate);
   }
 
-  return [...kept.values()];
+  return [...groups.values()];
 }
 
 const readOnGitHub = (candidate: RedPullRequestCandidate) =>
@@ -85,9 +91,49 @@ const readOnGitHub = (candidate: RedPullRequestCandidate) =>
     Effect.annotateLogs({ agentId: candidate.agentId }),
   );
 
+const readThroughAny = (group: readonly RedPullRequestCandidate[]) =>
+  Effect.gen(function* () {
+    for (const candidate of group) {
+      const read = yield* readOnGitHub(candidate);
+
+      if (read.length > 0) return read;
+    }
+
+    return [];
+  });
+
+const visibleToManager = (batch: ManagerRedPullRequests) =>
+  Effect.map(
+    readTaskHeaders(
+      batch.managerUserId,
+      batch.pullRequests.map((red) => red.taskId),
+    ),
+    (visible) => batch.pullRequests.filter((red) => visible.has(red.taskId)),
+  );
+
+const released = (claimed: readonly RedPullRequest[], managerAgentId: string, at: Date) =>
+  Effect.forEach(
+    claimed,
+    (red) =>
+      releasedRedPullRequestNotice({
+        organizationId: red.organizationId,
+        repository: red.repository,
+        number: red.number,
+        managerAgentId,
+        at,
+      }),
+    { discard: true },
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a red pull request notice was not released: ${failureKind(failure)}`),
+    ),
+  );
+
 const told = (batch: ManagerRedPullRequests, at: Date) =>
   Effect.gen(function* () {
-    const claimed = yield* Effect.filter(batch.pullRequests, (red) =>
+    const visible = yield* visibleToManager(batch);
+
+    const claimed = yield* Effect.filter(visible, (red) =>
       claimedRedPullRequestNotice({
         organizationId: red.organizationId,
         repository: red.repository,
@@ -100,8 +146,18 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
     if (claimed.length === 0) return 0;
     const manager = yield* readAgent(batch.managerUserId, batch.managerAgentId);
 
-    if (Option.isNone(manager)) return 0;
-    const keys = claimed.map((red) => `${red.repository.toLowerCase()}#${red.number}`).join(",");
+    if (Option.isNone(manager)) {
+      yield* released(claimed, batch.managerAgentId, at);
+
+      return 0;
+    }
+
+    const clientKey = JSON.stringify([
+      RED_PULL_REQUEST_SWEEP.CLIENT_KEY,
+      batch.managerAgentId,
+      redPullRequestNoticeDay(at),
+      claimed.map((red) => [red.repository.toLowerCase(), red.number]),
+    ]);
 
     return yield* steerAgent(
       yield* routedSessions(batch.managerUserId),
@@ -110,7 +166,7 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
       manager.value,
       {
         text: redPullRequestsText(claimed, at.getTime()),
-        clientKey: `red-pull-requests:${batch.managerAgentId}:${redPullRequestNoticeDay(at)}:${keys}`,
+        clientKey,
         sender: { kind: MESSAGE_SENDER.APP },
         metadata: APP_LINE_METADATA,
         serverWords: "",
@@ -119,7 +175,13 @@ const told = (batch: ManagerRedPullRequests, at: Date) =>
     ).pipe(
       Effect.as(claimed.length),
       Effect.catch((refusal) =>
-        Effect.as(Effect.logWarning(`a red pull request notice was refused: ${refusal.error}`), 0),
+        Effect.as(
+          Effect.andThen(
+            Effect.logWarning(`a red pull request notice was refused: ${refusal.error}`),
+            released(claimed, batch.managerAgentId, at),
+          ),
+          0,
+        ),
       ),
     );
   }).pipe(
@@ -140,11 +202,11 @@ const sweptRedPullRequests = /* @__PURE__ */ Effect.fn("web/sweptRedPullRequests
     new Date(now - Duration.toMillis(RED_PULL_REQUEST_SWEEP.KEEP_NOTICES_FOR)),
   );
 
-  const candidates = onePerPullRequest(
-    yield* redPullRequestCandidates(RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN),
+  const candidates = groupedPerPullRequest(
+    yield* redPullRequestCandidates(at, RED_PULL_REQUEST_SWEEP.CANDIDATES_PER_RUN),
   );
 
-  const reads = yield* Effect.forEach(candidates, readOnGitHub, {
+  const reads = yield* Effect.forEach(candidates, readThroughAny, {
     concurrency: RED_PULL_REQUEST_SWEEP.READ_CONCURRENCY,
   });
 

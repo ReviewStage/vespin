@@ -57,7 +57,10 @@ describe("redPullRequestsByManager", () => {
       told([
         read(candidate(1), [failedAt("test", 25)]),
         read(candidate(2), [failedAt("test", 23)]),
-        read(candidate(3), [failedAt("lint", 30), { ...failedAt("test", 0), state: "passed" }]),
+        read(candidate(3), [
+          failedAt("lint", 30),
+          { ...failedAt("test", 0), state: CHECK_STATE.PASSED },
+        ]),
       ]),
     ).toEqual([["manager-1", [3, 1]]]);
   });
@@ -89,12 +92,12 @@ describe("redPullRequestsByManager", () => {
     ]);
   });
 
-  it("writes one line per pull request, naming its failing checks and task", () => {
+  it("writes one line per pull request and fences the failing checks GitHub named", () => {
     const [batch] = redPullRequestsByManager(
       [
         read(candidate(4), [
           failedAt("lint", 72),
-          failedAt("test", 50),
+          failedAt("<test>", 50),
           failedAt("build", 50),
           failedAt("e2e", 50),
         ]),
@@ -103,10 +106,14 @@ describe("redPullRequestsByManager", () => {
     );
 
     if (batch === undefined) throw new Error("the pull request was not told");
-    const lines = redPullRequestsText(batch.pullRequests, NOW).split("\n");
+    const text = redPullRequestsText(batch.pullRequests, NOW);
 
-    expect(lines.at(-1)).toBe(
-      '- [acme/api#4 Fix 4](https://github.com/acme/api/pull/4): red for 3 days (lint, test, build and 1 more). Task "Task 4" (task id task-4), agent agent-4.',
+    expect(text).toContain(
+      '- [acme/api#4](https://github.com/acme/api/pull/4): red for 3 days. Task "Task 4" (task id task-4), agent agent-4.',
+    );
+    expect(text).not.toContain("Fix 4");
+    expect(text).toContain(
+      "<failing-checks>\nacme/api#4: lint, &lt;test&gt;, build and 1 more\n</failing-checks>",
     );
   });
 });

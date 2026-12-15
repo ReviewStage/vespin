@@ -1,7 +1,7 @@
 import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TASK_SETTLED } from "@repo/features/task-wire";
 import { TURN_OPEN } from "@repo/wire";
-import { and, eq, exists, inArray, isNull, lt, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, lt, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -81,10 +81,23 @@ const CandidateSchema = Schema.Struct({
   managerUserId: Schema.String,
 });
 
+const NOTICED_ON_DAY = (day: string) =>
+  queryBuilder
+    .select({ number: redPullRequestNotice.number })
+    .from(redPullRequestNotice)
+    .where(
+      and(
+        eq(redPullRequestNotice.organizationId, prAgent.organizationId),
+        eq(redPullRequestNotice.repository, sql`lower(${agentPullRequest.repository})`),
+        eq(redPullRequestNotice.number, agentPullRequest.number),
+        eq(redPullRequestNotice.day, day),
+      ),
+    );
+
 const findCandidates = SqlSchema.findAll({
-  Request: Schema.Struct({ limit: Schema.Number }),
+  Request: Schema.Struct({ day: Schema.String, limit: Schema.Number }),
   Result: CandidateSchema,
-  execute: ({ limit }) =>
+  execute: ({ day, limit }) =>
     Database.use((db) =>
       db
         .select({
@@ -118,17 +131,22 @@ const findCandidates = SqlSchema.findAll({
             sql`${agentPullRequest.pullRequest} ->> 'checks' = ${CHECK_SUMMARY.FAILING}`,
             not(inArray(task.status, [...TASK_SETTLED])),
             not(exists(AGENT_AT_WORK_ON_IT)),
+            not(exists(NOTICED_ON_DAY(day))),
           ),
         )
-        .orderBy(agentPullRequest.createdAt, agentPullRequest.number)
+        .orderBy(
+          sql`md5(row(${prAgent.organizationId}, lower(${agentPullRequest.repository}), ${agentPullRequest.number}, ${day}::text)::text)`,
+          desc(prAgent.createdAt),
+        )
         .limit(limit),
     ),
 });
 
 export function redPullRequestCandidates(
+  at: Date,
   limit: number,
 ): RedPullRequestEffect<readonly RedPullRequestCandidate[]> {
-  return findCandidates({ limit });
+  return findCandidates({ day: redPullRequestNoticeDay(at), limit });
 }
 
 export function redPullRequestNoticeDay(at: Date): string {
@@ -177,6 +195,36 @@ export function claimedRedPullRequestNotice(
     claimNotice({ ...claim, day: redPullRequestNoticeDay(claim.at) }),
     (rows) => rows.length > 0,
   );
+}
+
+const releaseNotice = SqlSchema.void({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    repository: Schema.String,
+    number: Schema.Number,
+    day: Schema.String,
+    managerAgentId: Schema.String,
+  }),
+  execute: ({ organizationId, repository, number, day, managerAgentId }) =>
+    Database.use((db) =>
+      db
+        .delete(redPullRequestNotice)
+        .where(
+          and(
+            eq(redPullRequestNotice.organizationId, organizationId),
+            eq(redPullRequestNotice.repository, repository.toLowerCase()),
+            eq(redPullRequestNotice.number, number),
+            eq(redPullRequestNotice.day, day),
+            eq(redPullRequestNotice.managerAgentId, managerAgentId),
+          ),
+        ),
+    ),
+});
+
+export function releasedRedPullRequestNotice(
+  claim: RedPullRequestNoticeClaim & { readonly managerAgentId: string },
+): RedPullRequestEffect<void> {
+  return releaseNotice({ ...claim, day: redPullRequestNoticeDay(claim.at) });
 }
 
 const pruneNotices = SqlSchema.void({
