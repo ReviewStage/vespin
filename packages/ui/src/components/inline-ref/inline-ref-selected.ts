@@ -1,3 +1,5 @@
+import { onFontsSettled } from "../../fonts-settled.js";
+
 export const LINE_MARK_CLASS = "ui-inline-ref-line";
 
 const RISE = "--ui-inline-ref-rise";
@@ -6,7 +8,9 @@ const DROP = "--ui-inline-ref-drop";
 
 type Reach = { chip: HTMLElement; rise: number; drop: number };
 
-const watched = new Map<Document, Set<HTMLElement>>();
+type Watch = { chips: Set<HTMLElement>; stop: () => void };
+
+const watched = new Map<Document, Watch>();
 
 function held(chip: HTMLElement): boolean {
   const selection = chip.ownerDocument.getSelection();
@@ -63,31 +67,56 @@ function markChosen(chips: Iterable<HTMLElement>): void {
   for (const reach of reaches) choose(reach);
 }
 
+function remeasure(chips: Iterable<HTMLElement>): void {
+  const reaches = [...chips].flatMap((chip) =>
+    chip.dataset.selected === undefined ? [] : [reachOf(chip)],
+  );
+
+  for (const reach of reaches) choose(reach);
+}
+
 function selectionChanged(event: Event): void {
   if (!(event.currentTarget instanceof Document)) return;
-  const chips = watched.get(event.currentTarget);
+  const watch = watched.get(event.currentTarget);
 
-  if (chips !== undefined) markChosen(chips);
+  if (watch !== undefined) markChosen(watch.chips);
+}
+
+function watchOf(document: Document): Watch {
+  const standing = watched.get(document);
+
+  if (standing !== undefined) return standing;
+  const chips = new Set<HTMLElement>();
+  const stopFonts = onFontsSettled(() => remeasure(chips));
+
+  document.addEventListener("selectionchange", selectionChanged);
+
+  const watch = {
+    chips,
+    stop: () => {
+      stopFonts();
+      document.removeEventListener("selectionchange", selectionChanged);
+    },
+  };
+
+  watched.set(document, watch);
+
+  return watch;
 }
 
 export function watchSelected(chip: HTMLElement): () => void {
   const document = chip.ownerDocument;
-  const chips = watched.get(document) ?? new Set<HTMLElement>();
+  const watch = watchOf(document);
 
-  if (chips.size === 0) {
-    watched.set(document, chips);
-    document.addEventListener("selectionchange", selectionChanged);
-  }
-
-  chips.add(chip);
+  watch.chips.add(chip);
   markChosen([chip]);
 
   return () => {
     release(chip);
-    chips.delete(chip);
+    watch.chips.delete(chip);
 
-    if (chips.size > 0) return;
+    if (watch.chips.size > 0) return;
     watched.delete(document);
-    document.removeEventListener("selectionchange", selectionChanged);
+    watch.stop();
   };
 }
