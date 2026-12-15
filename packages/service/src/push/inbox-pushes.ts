@@ -645,7 +645,9 @@ function suppressFailedTurn(
     const carryOn = yield* decidedCarryOn(agent, latest);
 
     return (
-      carryOn.outcome === CARRY_ON_OUTCOME.RESUME || carryOn.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT
+      carryOn.outcome === CARRY_ON_OUTCOME.RESUME ||
+      carryOn.outcome === CARRY_ON_OUTCOME.REDELIVER ||
+      carryOn.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT
     );
   });
 }

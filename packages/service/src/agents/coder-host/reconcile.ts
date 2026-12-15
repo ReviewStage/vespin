@@ -261,12 +261,31 @@ function ownedByLaunch(turn: LapsedTurn, launch: number): boolean {
   return turnUnstarted(turn) || turn.attempt === launch;
 }
 
+const HOST_VM_EXIT = { STOPPED: 143 } as const;
+
+export function exitedRunnerEnd(
+  exit: Exclude<CommandExit, null>,
+  detail: string,
+  onHostVm: boolean,
+): LostTurnEnd {
+  if (onHostVm && exit === HOST_VM_EXIT.STOPPED) {
+    return {
+      status: RUN_STATUS.FAILED,
+      failure: TURN_FAILURE.MODEL,
+      failureDetail: HOST_VM_AWAY_DETAIL,
+    };
+  }
+
+  return { status: RUN_STATUS.FAILED, failure: TURN_FAILURE.RUNNER_LOST, failureDetail: detail };
+}
+
 function endOf(
   turn: LapsedTurn,
   runner: RunnerStanding,
   launch: number,
   at: Date,
   retrying: string | undefined,
+  onHostVm: boolean,
 ): LostTurnEnd {
   if (turn.cancelRequestedAt !== null) return { status: RUN_STATUS.CANCELED };
 
@@ -310,13 +329,7 @@ function endOf(
     };
   }
 
-  if (runner.kind === RUNNER.EXITED) {
-    return {
-      status: RUN_STATUS.FAILED,
-      failure: TURN_FAILURE.RUNNER_LOST,
-      failureDetail: runner.detail,
-    };
-  }
+  if (runner.kind === RUNNER.EXITED) return exitedRunnerEnd(runner.exit, runner.detail, onHostVm);
 
   if (runner.kind === RUNNER.NONE) {
     return {
@@ -467,7 +480,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
         userId: agent.userId,
         conversationId: agent.conversationId,
       },
-      end: endOf(turn, runner, launch, at, retrying),
+      end: endOf(turn, runner, launch, at, retrying, runsOnHostVm(agent)),
     }));
 
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });

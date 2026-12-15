@@ -31,7 +31,7 @@ import { SESSION_RESET_OUTCOME } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
 import { PICK_UP_WORDS, PROMPT_LEAD } from "./cut-off-words.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
+import { agentFailureOf, hostLostOf, hostVmLapsedOf, launchStoppedBareOf } from "./status.js";
 import { handDeviceTurnsOn, resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -155,16 +155,28 @@ function cutOffReasonOf(
     : CARRY_ON_REASON.HOST_RESTART;
 }
 
-function lostUnstarted(turn: Pick<CarryOnTurn, "status" | "failure" | "startedAt">): boolean {
+function failedUnstarted(turn: Pick<CarryOnTurn, "status" | "failure" | "startedAt">): boolean {
   return (
     turn.status === TURN_STATUS.FAILED &&
     turn.startedAt === null &&
-    turn.failure === TURN_FAILURE.RUNNER_LOST
+    (turn.failure === TURN_FAILURE.RUNNER_LOST || turn.failure === TURN_FAILURE.MODEL)
   );
 }
 
 function stoppedBeforeStart(turn: CarryOnTurn): boolean {
-  return lostUnstarted(turn) && agentFailureOf(turn) !== AGENT_FAILURE.DISK_FULL;
+  return (
+    failedUnstarted(turn) &&
+    (turn.failure === TURN_FAILURE.RUNNER_LOST || launchStoppedBareOf(turn)) &&
+    agentFailureOf(turn) !== AGENT_FAILURE.DISK_FULL
+  );
+}
+
+function recoverable(agent: CarryOnAgent, turn: CarryOnTurn): boolean {
+  return cutOffReasonOf(agent, turn) !== undefined || stoppedBeforeStart(turn);
+}
+
+function hostDroppedOf(turn: CarryOnTurn): boolean {
+  return hostLostOf(turn) !== undefined || hostVmLapsedOf(turn);
 }
 
 function withinWindow(turn: CarryOnTurn, now: number): boolean {
@@ -223,14 +235,20 @@ export const decidedCarryOn = /* @__PURE__ */ Effect.fn("web/decidedCarryOn")(fu
 ) {
   const now = yield* Clock.currentTimeMillis;
 
-  if (cutOffReasonOf(agent, turn) === undefined || turn === undefined) {
+  if (turn === undefined || !recoverable(agent, turn)) {
     return carryOnDecision({ agent, turn, unanswered: 0, queued: false, now });
   }
 
   const place = agentPlaceOf(agent);
 
   const hostAway =
-    place.kind === AGENT_PLACE.DEVICE ? yield* deviceAway(agent.userId, place.deviceId) : false;
+    place.kind === AGENT_PLACE.DEVICE
+      ? yield* deviceAway(
+          agent.userId,
+          place.deviceId,
+          hostDroppedOf(turn) ? (turn.settledAt ?? undefined) : undefined,
+        )
+      : false;
 
   if (stoppedBeforeStart(turn)) {
     const recent = yield* turnsBefore(
@@ -241,7 +259,7 @@ export const decidedCarryOn = /* @__PURE__ */ Effect.fn("web/decidedCarryOn")(fu
     );
 
     const newestFirst = [...recent.turns].reverse();
-    const started = newestFirst.findIndex((each) => !lostUnstarted(each));
+    const started = newestFirst.findIndex((each) => !failedUnstarted(each));
 
     return redeliveryDecision({
       agent,
@@ -399,7 +417,7 @@ const agentCarriedOnReturn = (
     const { conversationId } = agent.value;
     const turn = yield* latestTurnOf(userId, conversationId);
 
-    if (cutOffReasonOf(agent.value, turn) === undefined) return false;
+    if (turn === undefined || !recoverable(agent.value, turn)) return false;
     const decided = yield* decidedCarryOn(agent.value, turn);
 
     if (decided.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT) {
@@ -408,7 +426,7 @@ const agentCarriedOnReturn = (
       return false;
     }
 
-    if (decided.outcome === CARRY_ON_OUTCOME.AWAIT_HOST || turn === undefined) return false;
+    if (decided.outcome === CARRY_ON_OUTCOME.AWAIT_HOST) return false;
 
     if (decided.outcome === CARRY_ON_OUTCOME.REDELIVER) {
       const went = yield* redelivered(sessionsFor, agent.value, turn.id);
@@ -466,12 +484,14 @@ const carryOnHostReturned = /* @__PURE__ */ Effect.fn("web/carryOnHostReturned")
   return went;
 });
 
-const deviceAway = (userId: string, deviceId: string) =>
+const deviceAway = (userId: string, deviceId: string, droppedAt?: Date) =>
   Effect.gen(function* () {
     const device = (yield* devicesNamed([deviceId])).get(deviceId);
 
     if (device === undefined || device.userId !== userId) return false;
     const now = yield* Clock.currentTimeMillis;
+
+    if (droppedAt !== undefined && device.lastSeenAt <= droppedAt) return true;
 
     return device.lastSeenAt.getTime() < now - DEVICE_LEASE.MS;
   });

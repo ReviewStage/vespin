@@ -74,6 +74,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { REDELIVERY } from "../agents/coder-host/carry-on.js";
 import {
   HOST_VM_AWAY_DETAIL,
   hostAwayDetail,
@@ -937,6 +938,7 @@ const insertFailedTurn = (
   conversationId: string,
   failure: string | null,
   failureDetail: string | null = null,
+  started = true,
 ) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -951,7 +953,7 @@ const insertFailedTurn = (
         failure,
         failureDetail,
         queuedAt: now,
-        startedAt: now,
+        startedAt: started ? now : null,
         settledAt: now,
       })
       .returning({ id: turns.id });
@@ -1152,7 +1154,7 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
   );
 
   it.effect(
-    "suppresses auto-recovering carry-on failures until the carry-on limit is reached",
+    "suppresses auto-recovering failures until the carry-on or redelivery limit is reached",
     () => {
       const sender = recordingApnsSender();
 
@@ -1181,6 +1183,24 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
         yield* pushedFor(settled);
         expect(sender.sent).toHaveLength(1);
         expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBe("Relay · Run interrupted");
+
+        const stopped = yield* agentConversationOf(userId);
+
+        for (let launch = 0; launch <= REDELIVERY.LIMIT; launch += 1) {
+          expect(sender.sent).toHaveLength(1);
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* pushedFor(
+            yield* insertFailedTurn(
+              userId,
+              stopped,
+              TURN_FAILURE.MODEL,
+              launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING),
+              false,
+            ),
+          );
+        }
+
+        expect(sender.sent).toHaveLength(2);
       }).pipe(
         Effect.provide(dueCheckListener),
         Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
