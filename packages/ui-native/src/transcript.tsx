@@ -671,7 +671,7 @@ function ChannelSaid({
                 width={width}
               >
                 <View>
-                  <MessageWords>
+                  <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
                     <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
                       <Markdown
                         words={piece.text}
@@ -2242,7 +2242,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
             width={width}
           >
             <View>
-              <MessageWords>
+              <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
                 <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
                   <Markdown
                     words={item.drawn ?? item.words}
