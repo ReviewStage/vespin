@@ -1,8 +1,12 @@
 import {
+  PAIRED_STEP_CELL_KIND,
   type PairedRecordingStep,
+  pairedStepCell,
   pairRecordingMarks,
   RECORDING_COMPARISON_LABEL,
+  RECORDING_COMPARISON_SIDE,
   RECORDING_MARK_KIND,
+  type RecordingComparisonSide,
   type RecordingMark as WireRecordingMark,
 } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
@@ -79,6 +83,26 @@ function setVideoTime(video: HTMLVideoElement | null, seconds: number): void {
   if (video === null) return;
   const duration = finiteDuration(video);
   video.currentTime = duration > 0 ? Math.min(seconds, duration) : Math.max(0, seconds);
+}
+
+function PairedStepNote({
+  step,
+  side,
+}: {
+  readonly step: PairedRecordingStep;
+  readonly side: RecordingComparisonSide;
+}): React.JSX.Element {
+  const cell = pairedStepCell(step, side);
+
+  return (
+    <span
+      className={`min-w-0 text-caption text-muted-foreground ${
+        cell.kind === PAIRED_STEP_CELL_KIND.ABSENT ? "italic" : ""
+      }`}
+    >
+      {cell.text}
+    </span>
+  );
 }
 
 export interface BeforeAfterPlayerProps {
@@ -418,12 +442,8 @@ export function BeforeAfterPlayer({
                             {playheadText(step.timeMs)}
                           </span>
                           <span className="min-w-0 text-label text-foreground">{step.text}</span>
-                          <span className="min-w-0 text-caption text-muted-foreground">
-                            {step.beforeNote ?? "—"}
-                          </span>
-                          <span className="min-w-0 text-caption text-muted-foreground">
-                            {step.afterNote ?? "—"}
-                          </span>
+                          <PairedStepNote step={step} side={RECORDING_COMPARISON_SIDE.BEFORE} />
+                          <PairedStepNote step={step} side={RECORDING_COMPARISON_SIDE.AFTER} />
                         </button>
                       );
                     })}

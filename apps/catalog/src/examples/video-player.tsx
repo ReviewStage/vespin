@@ -250,6 +250,7 @@ const BEFORE_AFTER_AFTER_MARKS: readonly WireRecordingMark[] = [
     text: "Click Accept invite",
     note: "Hunter Park joined Acme",
   },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_400, text: "Land on the Inbox" },
 ];
 
 function VideoPlayers(): React.JSX.Element {

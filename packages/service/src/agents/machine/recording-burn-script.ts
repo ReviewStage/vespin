@@ -1,6 +1,10 @@
 import {
+  PAIRED_STEP_CELL_KIND,
+  type PairedRecordingStep,
+  pairedStepCell,
   pairRecordingMarks,
   RECORDING_COMPARISON_LABEL,
+  RECORDING_COMPARISON_SIDE,
   type RecordingMark,
 } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
@@ -534,6 +538,7 @@ const P = ${JSON.stringify(BURN_PALETTE)};
 const L = ${JSON.stringify(BURN_LAYOUT)};
 const CL = ${JSON.stringify(COMPARISON_BURN_LAYOUT)};
 const MP4_CRFS = ${JSON.stringify(COMPARISON_MP4_CRFS)};
+const ABSENT_CELL = ${JSON.stringify(PAIRED_STEP_CELL_KIND.ABSENT)};
 const FONT = "Geist, 'Liberation Sans', 'DejaVu Sans', sans-serif";
 
 const even = (n) => {
@@ -561,6 +566,12 @@ const trunc = (text, maxChars) => {
 
 const sideHeading = (prefix, label) =>
   label.toLowerCase() === prefix.toLowerCase() ? prefix : prefix + " \\u00b7 " + label;
+
+const noteSvg = (cell, x, y, act, maxChars) => {
+  const absent = cell.kind === ABSENT_CELL;
+  const fill = act && !absent ? P.INK : P.INK_SUBTLE;
+  return '<text x="' + x + '" y="' + y + '" font-family="' + FONT + '" font-size="11.5"' + (absent ? ' font-style="italic"' : "") + ' fill="' + fill + '">' + esc(trunc(cell.text, maxChars)) + "</text>";
+};
 
 const probe = (file) => {
   const raw = execFileSync("ffprobe", [
@@ -631,7 +642,7 @@ for (const g of paired.groups) {
   }
   for (const st of g.steps) {
     if (rem <= 0) break;
-    staticRows.push({ kind: "step", stepIndex: st.index, timestamp: fmtTime(st.timeMs), text: st.text, beforeNote: st.beforeNote || "\\u2014", afterNote: st.afterNote || "\\u2014", y: cursorY, height: CL.TABLE_STEP_HEIGHT });
+    staticRows.push({ kind: "step", stepIndex: st.index, timestamp: fmtTime(st.timeMs), text: st.text, beforeCell: st.beforeCell, afterCell: st.afterCell, y: cursorY, height: CL.TABLE_STEP_HEIGHT });
     cursorY += CL.TABLE_STEP_HEIGHT + L.ROW_GAP;
     rem -= 1;
   }
@@ -693,8 +704,8 @@ const renderSvg = (st) => {
     return pill +
       '<text x="' + timeX + '" y="' + ty + '" font-family="' + FONT + '" font-size="11" fill="' + P.INK_SUBTLE + '">' + esc(r.timestamp) + "</text>" +
       '<text x="' + stepX + '" y="' + ty + '" font-family="' + FONT + '" font-size="12" font-weight="' + (act ? "500" : "400") + '" fill="' + (act ? P.INK : P.INK_MUTED) + '">' + esc(trunc(r.text, stepMaxChars)) + "</text>" +
-      '<text x="' + beforeX + '" y="' + ty + '" font-family="' + FONT + '" font-size="11.5" fill="' + (act ? P.INK : P.INK_SUBTLE) + '">' + esc(trunc(r.beforeNote, noteMaxChars)) + "</text>" +
-      '<text x="' + afterXCol + '" y="' + ty + '" font-family="' + FONT + '" font-size="11.5" fill="' + (act ? P.INK : P.INK_SUBTLE) + '">' + esc(trunc(r.afterNote, noteMaxChars)) + "</text>";
+      noteSvg(r.beforeCell, beforeX, ty, act, noteMaxChars) +
+      noteSvg(r.afterCell, afterXCol, ty, act, noteMaxChars);
   }).join("");
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + canvasWidth + '" height="' + canvasHeight + '" viewBox="0 0 ' + canvasWidth + " " + canvasHeight + '"><defs><mask id="cutout"><rect x="0" y="0" width="' + canvasWidth + '" height="' + canvasHeight + '" fill="#ffffff"/><rect x="' + before.x + '" y="' + before.videoY + '" width="' + sideWidth + '" height="' + sideHeight + '" fill="#000000"/><rect x="' + after.x + '" y="' + after.videoY + '" width="' + sideWidth + '" height="' + sideHeight + '" fill="#000000"/>' + segCutouts + '</mask></defs><rect x="0" y="0" width="' + canvasWidth + '" height="' + canvasHeight + '" fill="' + P.SURFACE + '" mask="url(#cutout)"/><text x="' + (before.x + padX) + '" y="' + (before.labelY + 19) + '" font-family="' + FONT + '" font-size="12" font-weight="600" fill="' + P.INK + '">' + esc(beforeHeading) + '</text><text x="' + (after.x + padX) + '" y="' + (after.labelY + 19) + '" font-family="' + FONT + '" font-size="12" font-weight="600" fill="' + P.INK + '">' + esc(afterHeading) + '</text><line x1="0" y1="' + (headerHeight + 0.5) + '" x2="' + canvasWidth + '" y2="' + (headerHeight + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' + (stacked ? '<line x1="0" y1="' + (after.labelY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (after.labelY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/><line x1="0" y1="' + (after.videoY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (after.videoY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' : '<line x1="' + (after.x + 0.5) + '" y1="0" x2="' + (after.x + 0.5) + '" y2="' + scrubberY + '" stroke="' + P.BORDER + '" stroke-width="1"/>') + '<line x1="0" y1="' + (scrubberY + 0.5) + '" x2="' + canvasWidth + '" y2="' + (scrubberY + 0.5) + '" stroke="' + P.BORDER + '" stroke-width="1"/>' + chLabels + tableHeader + tableRows + "</svg>";
 };
@@ -784,9 +795,22 @@ interface ComparisonBurnOptions {
   readonly afterLabel?: string | undefined;
 }
 
+function stepWithCells(step: PairedRecordingStep) {
+  return {
+    ...step,
+    beforeCell: pairedStepCell(step, RECORDING_COMPARISON_SIDE.BEFORE),
+    afterCell: pairedStepCell(step, RECORDING_COMPARISON_SIDE.AFTER),
+  };
+}
+
 function serializedComparisonPayload(options: ComparisonBurnOptions): string {
+  const paired = pairRecordingMarks(options.beforeMarks, options.afterMarks);
+
   return JSON.stringify({
-    paired: pairRecordingMarks(options.beforeMarks, options.afterMarks),
+    paired: {
+      ...paired,
+      groups: paired.groups.map((group) => ({ ...group, steps: group.steps.map(stepWithCells) })),
+    },
     beforeLabel: options.beforeLabel,
     afterLabel: options.afterLabel,
   });

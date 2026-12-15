@@ -144,6 +144,54 @@ export interface PairedRecordingStep {
   readonly afterNote: string | undefined;
 }
 
+export const RECORDING_COMPARISON_SIDE = {
+  BEFORE: "before",
+  AFTER: "after",
+} as const;
+
+export type RecordingComparisonSide =
+  (typeof RECORDING_COMPARISON_SIDE)[keyof typeof RECORDING_COMPARISON_SIDE];
+
+export const PAIRED_STEP_CELL_KIND = {
+  NOTE: "note",
+  NO_NOTE: "no-note",
+  ABSENT: "absent",
+} as const;
+
+export type PairedStepCellKind = (typeof PAIRED_STEP_CELL_KIND)[keyof typeof PAIRED_STEP_CELL_KIND];
+
+export const PAIRED_STEP_CELL_TEXT = {
+  NO_NOTE: "—",
+  ABSENT: {
+    [RECORDING_COMPARISON_SIDE.BEFORE]: "Not in Before",
+    [RECORDING_COMPARISON_SIDE.AFTER]: "Not in After",
+  },
+} as const;
+
+export interface PairedStepCell {
+  readonly kind: PairedStepCellKind;
+  readonly text: string;
+}
+
+export function pairedStepCell(
+  step: PairedRecordingStep,
+  side: RecordingComparisonSide,
+): PairedStepCell {
+  const before = side === RECORDING_COMPARISON_SIDE.BEFORE;
+  const timeMs = before ? step.beforeTimeMs : step.afterTimeMs;
+  const note = before ? step.beforeNote : step.afterNote;
+
+  if (timeMs === undefined) {
+    return { kind: PAIRED_STEP_CELL_KIND.ABSENT, text: PAIRED_STEP_CELL_TEXT.ABSENT[side] };
+  }
+
+  if (note === undefined || note.trim().length === 0) {
+    return { kind: PAIRED_STEP_CELL_KIND.NO_NOTE, text: PAIRED_STEP_CELL_TEXT.NO_NOTE };
+  }
+
+  return { kind: PAIRED_STEP_CELL_KIND.NOTE, text: note };
+}
+
 interface PairedRecordingChapter {
   readonly index: number;
   readonly text: string;

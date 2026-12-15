@@ -1,7 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
+  PAIRED_STEP_CELL_KIND,
+  type PairedStepCell,
+  pairedStepCell,
   pairRecordingMarks,
   RECORDING_COMPARISON_LABEL,
+  RECORDING_COMPARISON_SIDE,
   RECORDING_MARK_KIND,
   type RecordingMark,
 } from "@repo/features/recording-wire";
@@ -810,8 +814,8 @@ type ComparisonBurnTableRow =
       readonly kind: typeof COMPARISON_TABLE_ROW_KIND.STEP;
       readonly timestamp: string;
       readonly text: string;
-      readonly beforeNote: string;
-      readonly afterNote: string;
+      readonly beforeCell: PairedStepCell;
+      readonly afterCell: PairedStepCell;
       readonly active: boolean;
       readonly y: number;
       readonly height: number;
@@ -930,8 +934,8 @@ export function computeComparisonBurnLayout(options: {
         readonly stepIndex: number;
         readonly timestamp: string;
         readonly text: string;
-        readonly beforeNote: string;
-        readonly afterNote: string;
+        readonly beforeCell: PairedStepCell;
+        readonly afterCell: PairedStepCell;
         readonly y: number;
         readonly height: number;
       }
@@ -961,8 +965,8 @@ export function computeComparisonBurnLayout(options: {
         stepIndex: step.index,
         timestamp: playheadText(step.timeMs),
         text: step.text,
-        beforeNote: step.beforeNote ?? "—",
-        afterNote: step.afterNote ?? "—",
+        beforeCell: pairedStepCell(step, RECORDING_COMPARISON_SIDE.BEFORE),
+        afterCell: pairedStepCell(step, RECORDING_COMPARISON_SIDE.AFTER),
         y: cursorY,
         height: COMPARISON_BURN_LAYOUT.TABLE_STEP_HEIGHT,
       });
@@ -1028,8 +1032,8 @@ export function computeComparisonBurnLayout(options: {
             kind: COMPARISON_TABLE_ROW_KIND.STEP,
             timestamp: row.timestamp,
             text: row.text,
-            beforeNote: row.beforeNote,
-            afterNote: row.afterNote,
+            beforeCell: row.beforeCell,
+            afterCell: row.afterCell,
             active: row.stepIndex === activeStepIndex,
             y: row.y,
             height: row.height,
@@ -1094,6 +1098,20 @@ export function computeComparisonBurnLayout(options: {
     segments,
     intervals,
   };
+}
+
+function comparisonNoteSvg(
+  cell: PairedStepCell,
+  x: number,
+  y: number,
+  active: boolean,
+  maxChars: number,
+): string {
+  const absent = cell.kind === PAIRED_STEP_CELL_KIND.ABSENT;
+  const fill = active && !absent ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE;
+  const style = absent ? ' font-style="italic"' : "";
+
+  return `<text x="${x}" y="${y}" font-family="${FONT_FAMILY}" font-size="11.5"${style} fill="${fill}">${escapeHtml(truncateLabel(cell.text, maxChars))}</text>`;
 }
 
 export function renderComparisonBurnOverlaySvg(
@@ -1187,8 +1205,8 @@ export function renderComparisonBurnOverlaySvg(
       const textY = row.y + 18;
       const timeEl = `<text x="${timeX}" y="${textY}" font-family="${FONT_FAMILY}" font-size="11" fill="${BURN_PALETTE.INK_SUBTLE}">${escapeHtml(row.timestamp)}</text>`;
       const stepEl = `<text x="${stepX}" y="${textY}" font-family="${FONT_FAMILY}" font-size="12" font-weight="${row.active ? "500" : "400"}" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_MUTED}">${escapeHtml(truncateLabel(row.text, stepMaxChars))}</text>`;
-      const beforeEl = `<text x="${beforeX}" y="${textY}" font-family="${FONT_FAMILY}" font-size="11.5" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(row.beforeNote, noteMaxChars))}</text>`;
-      const afterEl = `<text x="${afterXCol}" y="${textY}" font-family="${FONT_FAMILY}" font-size="11.5" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(row.afterNote, noteMaxChars))}</text>`;
+      const beforeEl = comparisonNoteSvg(row.beforeCell, beforeX, textY, row.active, noteMaxChars);
+      const afterEl = comparisonNoteSvg(row.afterCell, afterXCol, textY, row.active, noteMaxChars);
 
       return `${pill}${timeEl}${stepEl}${beforeEl}${afterEl}`;
     })
@@ -1221,6 +1239,12 @@ export function renderComparisonBurnOverlaySvg(
 
 function escapeTableCell(text: string): string {
   return escapeMarkdownText(text).replaceAll("|", "\\|");
+}
+
+function comparisonNoteCell(cell: PairedStepCell): string {
+  const text = escapeTableCell(cell.text);
+
+  return cell.kind === PAIRED_STEP_CELL_KIND.ABSENT ? `_${text}_` : text;
 }
 
 function formatComparisonStepsDetails(options: {
@@ -1259,7 +1283,7 @@ function formatComparisonStepsDetails(options: {
   let omitted = 0;
 
   for (const step of paired.steps) {
-    const row = `| \`${playheadText(step.timeMs)}\` | ${escapeTableCell(step.text)} | ${escapeTableCell(step.beforeNote ?? "—")} | ${escapeTableCell(step.afterNote ?? "—")} |`;
+    const row = `| \`${playheadText(step.timeMs)}\` | ${escapeTableCell(step.text)} | ${comparisonNoteCell(pairedStepCell(step, RECORDING_COMPARISON_SIDE.BEFORE))} | ${comparisonNoteCell(pairedStepCell(step, RECORDING_COMPARISON_SIDE.AFTER))} |`;
 
     if (usedChars + row.length + 1 > MAX_DETAILS_CHARS) {
       omitted += 1;
