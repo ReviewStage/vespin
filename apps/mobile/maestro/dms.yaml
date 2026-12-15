@@ -52,6 +52,14 @@ env:
             text: "Release manager"
       - waitForAnimationToEnd
       - takeScreenshot: dms-expanded
+      - scrollUntilVisible:
+          element: "Stop unattended Terminals after 1h"
+          direction: DOWN
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-expanded-prs
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: UP
       - tapOn:
           id: "expanded"
       - extendedWaitUntil:
