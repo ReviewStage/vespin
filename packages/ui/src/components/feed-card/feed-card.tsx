@@ -1,6 +1,6 @@
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { KeyedCommand } from "@repo/settings/shortcuts";
-import type { MouseEvent, ReactNode, Ref } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -12,6 +12,7 @@ import {
 } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
+import { KeptShownWithin } from "../kept-pane/kept-pane.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -129,6 +130,10 @@ function FeedCardFrame({
   children: ReactNode;
 }): React.JSX.Element {
   const folded = fold !== undefined && !fold.open;
+  const drawn = body?.drawn ?? !folded;
+  const [kept, setKept] = useState(!folded);
+
+  if (!folded && !kept) setKept(true);
 
   return (
     <Card
@@ -153,10 +158,12 @@ function FeedCardFrame({
         >
           {head}
         </div>
-        {(body?.drawn ?? !folded) ? (
-          <div ref={body?.rest} className="ui-feed-card-rest">
-            <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
-              {children}
+        {drawn || kept ? (
+          <div hidden={!drawn}>
+            <div ref={body?.rest} className="ui-feed-card-rest">
+              <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
+                <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
+              </div>
             </div>
           </div>
         ) : null}

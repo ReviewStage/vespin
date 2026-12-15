@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { act, createElement, useState } from "react";
+import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { DisclosureFind } from "../disclosure/disclosure.js";
+import { useKeptShown, whileKeptShown } from "../kept-pane/kept-pane.js";
 import { FeedCard } from "./feed-card.js";
 
 declare global {
@@ -61,17 +63,23 @@ function byText(within: HTMLElement, words: string): HTMLElement | undefined {
   );
 }
 
+function shown(within: HTMLElement, words: string): boolean {
+  const found = byText(within, words);
+
+  return found !== undefined && found.closest("[hidden]") === null;
+}
+
 test("a press on a folded card's head toggles its fold, and the place in it keeps its own press", () => {
   const card = draw();
 
   press(byText(card, SETTLED));
-  expect(card.textContent).toContain(THREAD);
+  expect(shown(card, THREAD)).toBe(true);
 
   press(byText(card, SETTLED));
-  expect(card.textContent).not.toContain(THREAD);
+  expect(shown(card, THREAD)).toBe(false);
 
   press(byText(card, "Release manager")?.closest("button"));
-  expect(card.textContent).not.toContain(THREAD);
+  expect(shown(card, THREAD)).toBe(false);
   expect(card.textContent).toContain("place opened 1");
 });
 
@@ -127,4 +135,114 @@ test("a press on a pressable card's bare ground runs onPress without catching ne
   press(byText(container, "Send"));
   expect(nested).toBe(1);
   expect(pressed).toBe(2);
+});
+
+function AttachingReply({ reading }: { reading: Promise<string> }): React.JSX.Element {
+  const [attached, setAttached] = useState<string | undefined>();
+
+  useEffect(() => {
+    let mounted = true;
+    void reading.then((name) => {
+      if (mounted) setAttached(name);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [reading]);
+
+  return createElement("span", null, attached === undefined ? "Reading" : `Attached ${attached}`);
+}
+
+function OpenCard({ reading }: { reading: Promise<string> }): React.JSX.Element {
+  const [open, setOpen] = useState(true);
+
+  return createElement(FeedCard, {
+    place: "Release manager",
+    title: "Cut the release?",
+    fold: { open, onToggle: () => setOpen((was) => !was) },
+    children: createElement(AttachingReply, { reading }),
+  });
+}
+
+test("a card folded while its reply is still attaching a file shows the file once unfolded", async () => {
+  const { promise: reading, resolve } = Promise.withResolvers<string>();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(createElement(OpenCard, { reading })));
+
+  expect(shown(container, "Reading")).toBe(true);
+
+  press(byText(container, "Cut the release?"));
+  expect(shown(container, "Reading")).toBe(false);
+
+  await act(async () => resolve("logo.png"));
+
+  press(byText(container, "Cut the release?"));
+  expect(shown(container, "Attached logo.png")).toBe(true);
+});
+
+function Dictating({ stopped }: { stopped: string[] }): React.JSX.Element {
+  const shown = useKeptShown();
+
+  useEffect(() => whileKeptShown(shown, () => () => stopped.push("stopped")), [shown, stopped]);
+
+  return createElement("span", null, "Recording");
+}
+
+function DictatingCard({ stopped }: { stopped: string[] }): React.JSX.Element {
+  const [open, setOpen] = useState(true);
+
+  return createElement(FeedCard, {
+    place: "Release manager",
+    title: "Cut the release?",
+    fold: { open, onToggle: () => setOpen((was) => !was) },
+    children: createElement(Dictating, { stopped }),
+  });
+}
+
+test("folding a card tells its reply it is no longer shown, so a recording stops", () => {
+  const stopped: string[] = [];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(createElement(DictatingCard, { stopped })));
+
+  expect(stopped).toEqual([]);
+
+  press(byText(container, "Cut the release?"));
+  expect(shown(container, "Recording")).toBe(false);
+  expect(stopped).toEqual(["stopped"]);
+});
+
+function FoldedCard({ finding }: { finding: boolean }): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+
+  return createElement(DisclosureFind, {
+    finding,
+    children: createElement(FeedCard, {
+      place: "Release manager",
+      title: "Cut the release?",
+      fold: { open, onToggle: () => setOpen((was) => !was) },
+      children: THREAD,
+    }),
+  });
+}
+
+test("a folded card Find drew without revealing lets its body go once Find closes", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(createElement(FoldedCard, { finding: false })));
+  expect(byText(container, THREAD)).toBeUndefined();
+
+  act(() => root.render(createElement(FoldedCard, { finding: true })));
+  expect(byText(container, THREAD)).toBeDefined();
+
+  act(() => root.render(createElement(FoldedCard, { finding: false })));
+  expect(byText(container, THREAD)).toBeUndefined();
 });
