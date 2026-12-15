@@ -1,3 +1,4 @@
+import { OPTION_MEDIA_KIND, OPTION_MEDIA_KIND_WORD } from "@repo/features/inbox-option-media";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
@@ -44,8 +45,8 @@ const TILE_SYMBOL: Partial<Record<ChoiceMediaKind, Glyph>> = {
 const OPENS_PAGE = "Opens the page";
 
 const TILE_WORD: Partial<Record<ChoiceMediaKind, string>> = {
-  [CHOICE_MEDIA.PAGE]: "Page",
-  [CHOICE_MEDIA.LINK]: "Link",
+  [CHOICE_MEDIA.PAGE]: OPTION_MEDIA_KIND_WORD[OPTION_MEDIA_KIND.PAGE],
+  [CHOICE_MEDIA.LINK]: OPTION_MEDIA_KIND_WORD[OPTION_MEDIA_KIND.LINK],
 };
 
 const styles = StyleSheet.create({
