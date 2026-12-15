@@ -100,6 +100,7 @@ export function ensureGhWrapperPath(
 
   const binDir = join(home, ...FALLBACK_DIR_PARTS);
   const wrapperPath = join(binDir, WRAPPER_NAME);
+
   const tempPath = join(
     binDir,
     `.${WRAPPER_NAME}.${process.pid}.${randomBytes(4).toString("hex")}`,
