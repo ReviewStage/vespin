@@ -39,6 +39,7 @@ import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  INTEGRATION_TRIGGER_FILTER,
   LINEAR_TRIGGER_EVENT,
   type LinearTriggerEvent,
   SENTRY_TRIGGER_EVENT,
@@ -261,10 +262,7 @@ function sameIntegrationTrigger(one: IntegrationTrigger, other: IntegrationTrigg
   return (
     one.provider === other.provider &&
     one.event === other.event &&
-    sameSet(ones.project, others.project) &&
-    sameSet(ones.environment, others.environment) &&
-    sameSet(ones.level, others.level) &&
-    sameSet(ones.channel, others.channel)
+    Object.values(INTEGRATION_TRIGGER_FILTER).every((field) => sameSet(ones[field], others[field]))
   );
 }
 
@@ -276,9 +274,7 @@ export function filterAdmitted(values: readonly string[] = []): boolean {
 }
 
 function filtersAdmitted(filters: IntegrationTriggerFilters): boolean {
-  return [filters.project, filters.environment, filters.level, filters.channel].every(
-    filterAdmitted,
-  );
+  return Object.values(INTEGRATION_TRIGGER_FILTER).every((field) => filterAdmitted(filters[field]));
 }
 
 export function draftTrigger(draft: AutomationDraft): AutomationTrigger {

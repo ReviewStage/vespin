@@ -277,7 +277,7 @@ function linearWithheld(
   );
 }
 
-const SENTRY_NOT_SET_UP = "Not set up on this deployment yet";
+const NOT_SET_UP_HERE = "Not set up on this deployment yet";
 
 const SENTRY_WITHHELD = SENTRY_WORDS.WITHHELD;
 
@@ -2424,7 +2424,7 @@ function EditorForm({
     )
       ? typeChoices.map((trigger) =>
           trigger.value === TRIGGER_CHOICE.SENTRY
-            ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
+            ? { ...trigger, disabled: NOT_SET_UP_HERE }
             : trigger,
         )
       : typeChoices;
@@ -2439,7 +2439,7 @@ function EditorForm({
     )
       ? sentryOffered.map((trigger) =>
           trigger.value === TRIGGER_CHOICE.LINEAR
-            ? { ...trigger, disabled: SENTRY_NOT_SET_UP }
+            ? { ...trigger, disabled: NOT_SET_UP_HERE }
             : trigger,
         )
       : sentryOffered;
