@@ -165,7 +165,9 @@ function DrawnSetupCard({
 }
 
 function answeringOf(asked: SetupAsked, answer: ThreadAnswer): boolean {
-  return asked.messageId !== undefined && answer.answering(asked.messageId);
+  return (
+    asked.reply === undefined && asked.messageId !== undefined && answer.answering(asked.messageId)
+  );
 }
 
 export function SetupAskCard({

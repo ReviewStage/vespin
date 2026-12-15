@@ -34,6 +34,6 @@ export function skillInstallOf(ask: {
     repo: paste.repo,
     path: paste.path,
     sha: paste.ref,
-    skills: paste.skills,
+    skills: [...new Set(paste.skills)],
   };
 }

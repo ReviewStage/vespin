@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  agentQueueNow,
+  pauseAgentQueue,
+  queueAgentMessage,
+} from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
@@ -25,6 +30,7 @@ import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/databa
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -1648,6 +1654,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       const itemId = items[0]?.id ?? assert.fail("no card was posted");
       const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+      yield* queueAgentMessage(owner, manager.id, { id: randomUUID(), text: "Then tidy up." });
+      yield* pauseAgentQueue(manager.id, QUEUE_PAUSE.STOPPED);
+      const pausedBefore = (yield* agentQueueNow(manager.id)).paused?.because;
 
       yield* message(itemId, {
         text: "",
@@ -1662,8 +1671,14 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           listed: [before, yield* listedNames],
           heard: heard.some((line) => line?.includes(" removed release-notes.") === true),
           rawKey: heard.some((line) => line?.includes(SKILL_SETUP_KEY.REMOVE) === true),
+          paused: [pausedBefore, (yield* agentQueueNow(manager.id)).paused?.because],
         },
-        { listed: [true, false], heard: true, rawKey: false },
+        {
+          listed: [true, false],
+          heard: true,
+          rawKey: false,
+          paused: [QUEUE_PAUSE.STOPPED, undefined],
+        },
       );
     }),
   );

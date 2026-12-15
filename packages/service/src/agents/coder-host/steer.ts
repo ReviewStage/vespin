@@ -113,6 +113,7 @@ export interface SteerLine {
   readonly adopts?: readonly string[] | undefined;
   readonly chat?: SteerChat | undefined;
   readonly handedFor?: string | undefined;
+  readonly pressedBy?: string | undefined;
 }
 
 export interface SteerChat {
@@ -629,7 +630,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   });
 
   const services = yield* Effect.context<DatabaseServices>();
-  const keepsRefused = line.sender.kind === MESSAGE_SENDER.MEMBER;
+  const keepsRefused = line.sender.kind === MESSAGE_SENDER.MEMBER || line.pressedBy !== undefined;
 
   const servers =
     line.sender.kind === MESSAGE_SENDER.AGENT || reviewers
@@ -654,7 +655,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     Effect.provide(services),
   );
 
-  if (agent.kind === AGENT_KIND.MANAGER && line.sender.kind === MESSAGE_SENDER.MEMBER) {
+  if (agent.kind === AGENT_KIND.MANAGER && keepsRefused) {
     yield* hostedStoreOrUnavailable(resumeAgentQueue(userId, agent.id));
   }
 

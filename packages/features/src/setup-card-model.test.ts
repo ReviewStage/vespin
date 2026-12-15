@@ -18,7 +18,7 @@ import { SETUP_RESULT } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
 const PINNED_INSTALL =
-  "npx skills add https://github.com/acme/skills/tree/134446d363ee4c24878f6b605f47174508aef036 --skill release-notes --skill changelog";
+  "npx skills add https://github.com/acme/skills/tree/134446d363ee4c24878f6b605f47174508aef036 --skill release-notes --skill changelog --skill changelog";
 
 function changeOf(key: string) {
   return key === "skill-install-personal" ? { from: "", to: PINNED_INSTALL } : { from: 2, to: 8 };
@@ -110,7 +110,7 @@ describe("setupAskCard", () => {
       shows: { title: "Removed release-notes", quiet: false, dismissable: false },
     },
     {
-      name: "an applied skill install counts the skills its pinned command named",
+      name: "an applied skill install counts each skill its pinned command named once",
       card: SETUP_CARD.CONFIRM,
       key: "skill-install-personal",
       title: "release-notes, changelog",

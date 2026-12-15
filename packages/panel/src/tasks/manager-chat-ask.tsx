@@ -362,7 +362,7 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken, showLinked) => {
+      onMessage: (on, draft, settled, showLinked) => {
         const message = inboxThreadSend(
           inboxAskingThread(on),
           draft,
@@ -371,7 +371,7 @@ function AskBox({
         );
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken, showLinked);
+          asked.onMessage(on, draft, settled, showLinked);
 
           return;
         }
@@ -389,7 +389,7 @@ function AskBox({
             })),
           showLinked,
         );
-        taken?.();
+        settled?.(true);
       },
     }),
     [asked, writer, inThread, readerId],

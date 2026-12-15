@@ -896,7 +896,6 @@ export function useThreadAnswer(
   const nodding = useHeldValue(holding, (held) => held.nodding);
   const notified = useHeldValue(holding, (held) => held.pressed);
   const sendingNow = useHeldValue(holding, (held) => held.sending);
-  const takenNow = useHeldValue(holding, (held) => held.taken);
   const thread = item.thread ?? [];
   const reading = listed.reading === true;
   const glance = listed.glance === true;
@@ -1381,7 +1380,7 @@ export function useThreadAnswer(
     note,
     send,
     sendAnswer,
-    answering: (askId) => answerOut({ sending: sendingNow, taken: takenNow }, askId),
+    answering: (askId) => answerOut({ sending: sendingNow }, askId),
     sendPick,
     resolve,
     acknowledge,

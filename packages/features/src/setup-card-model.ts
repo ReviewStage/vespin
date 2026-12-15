@@ -117,6 +117,7 @@ const SETUP_PRESS_WORDS = {
   IN_SETTINGS: "in Settings",
   CHANGED: "changed",
   DID: "did",
+  UNHEARD: "no answer came back",
 } as const;
 
 const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
@@ -474,7 +475,7 @@ export const SETUP_PRESS = { PENDING: "pending", FAILED: "failed" } as const;
 
 export type SetupPress =
   | { readonly kind: typeof SETUP_PRESS.PENDING }
-  | { readonly kind: typeof SETUP_PRESS.FAILED; readonly why: string };
+  | { readonly kind: typeof SETUP_PRESS.FAILED; readonly why?: string | undefined };
 
 export function setupPressedCard(
   asked: SetupAsked,
@@ -484,7 +485,9 @@ export function setupPressedCard(
   if (press === undefined) return setupAskCard(asked.ask, asked.reply, words);
   const open = openCard(asked.ask, words);
 
-  return press.kind === SETUP_PRESS.PENDING
-    ? open
-    : { ...open, detail: setupFailedWords(asked.ask, press.why) };
+  if (press.kind === SETUP_PRESS.PENDING) return open;
+
+  if (asked.reply !== undefined) return setupAskCard(asked.ask, asked.reply, words);
+
+  return { ...open, detail: setupFailedWords(asked.ask, press.why ?? SETUP_PRESS_WORDS.UNHEARD) };
 }

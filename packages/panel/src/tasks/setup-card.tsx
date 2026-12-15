@@ -350,18 +350,20 @@ function useConnect(
 
 interface SetupPressed {
   readonly before: InboxNote | undefined;
-  readonly taken: boolean;
+  readonly taken?: boolean | undefined;
 }
 
 function pressOf(
   pressed: SetupPressed | undefined,
   noted: InboxNote | undefined,
 ): SetupPress | undefined {
-  if (pressed === undefined || pressed.taken) return undefined;
+  if (pressed === undefined || pressed.taken === true) return undefined;
 
-  return noted !== undefined && noted !== pressed.before
-    ? { kind: SETUP_PRESS.FAILED, why: noted.words }
-    : { kind: SETUP_PRESS.PENDING };
+  if (noted !== undefined && noted !== pressed.before) {
+    return { kind: SETUP_PRESS.FAILED, why: noted.words };
+  }
+
+  return pressed.taken === false ? { kind: SETUP_PRESS.FAILED } : { kind: SETUP_PRESS.PENDING };
 }
 
 export function SetupAskCard({
@@ -400,9 +402,9 @@ export function SetupAskCard({
 
   const answer = (reply: InboxReplyKind) => {
     if (inbox === undefined) return;
-    setPressed({ before: noted, taken: false });
-    inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, () =>
-      setPressed((standing) => standing && { ...standing, taken: true }),
+    setPressed({ before: noted });
+    inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, press: reply }, (taken) =>
+      setPressed((standing) => standing && { ...standing, taken }),
     );
   };
 

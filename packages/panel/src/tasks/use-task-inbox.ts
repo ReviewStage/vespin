@@ -302,7 +302,7 @@ export interface TaskInboxControl {
   readonly onMessage: (
     item: InboxItem,
     draft: InboxDraft,
-    taken?: () => void,
+    settled?: (taken: boolean) => void,
     showLinked?: true,
   ) => void;
   readonly images: InboxImageReads;
@@ -834,7 +834,7 @@ export function useHeldTaskInbox(input: {
   );
 
   const sendThrough = useCallback(
-    (item: InboxItem, reply: QueuedReply, taken?: () => void) => {
+    (item: InboxItem, reply: QueuedReply, settled?: (taken: boolean) => void) => {
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
       const askedOn = taskId;
       const keptOn = draftsOn;
@@ -847,6 +847,7 @@ export function useHeldTaskInbox(input: {
           requeue(item.id, (was) => was.filter((each) => !ours(each)));
 
           if ("failure" in answer) {
+            settled?.(false);
             const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
 
             if (kept) {
@@ -888,14 +889,14 @@ export function useHeldTaskInbox(input: {
               : standing,
           );
           latest.current.onRetryList();
-          taken?.();
+          settled?.(true);
         });
     },
     [refused, taskId, draftsOn, writer, requeue],
   );
 
   const sendHeld = useCallback(
-    (item: InboxItem, reply: QueuedReply, taken?: () => void) => {
+    (item: InboxItem, reply: QueuedReply, settled?: (taken: boolean) => void) => {
       requeue(item.id, (was) => [...was, reply]);
       setReplies(
         layOverlay(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, { reply: reply.shown }),
@@ -904,13 +905,18 @@ export function useHeldTaskInbox(input: {
       const keptOn = draftsOn;
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
       queue.after(item.id, async () => {
-        if (!(queued.current.get(item.id) ?? []).some(ours)) return;
+        if (!(queued.current.get(item.id) ?? []).some(ours)) {
+          settled?.(false);
+
+          return;
+        }
 
         const answer = await latest.current
           .messageInbox(reply.params)
           .catch((): AgentInboxMessagedView => UNANSWERED);
 
         if ("failure" in answer) {
+          settled?.(false);
           const standing = queued.current.get(item.id) ?? [];
           const behind = standing.slice(standing.findIndex(ours) + 1);
           requeue(item.id, (was) => was.filter((each) => !ours(each) && !behind.includes(each)));
@@ -956,7 +962,7 @@ export function useHeldTaskInbox(input: {
             : standing,
         );
         latest.current.onRetryList();
-        taken?.();
+        settled?.(true);
       });
     },
     [refused, taskId, draftsOn, queue, requeue],
@@ -965,7 +971,7 @@ export function useHeldTaskInbox(input: {
   const sendReply = fromDevice ? sendThrough : sendHeld;
 
   const onMessage = useCallback(
-    (item: InboxItem, draft: InboxDraft, taken?: () => void, showLinked?: true) => {
+    (item: InboxItem, draft: InboxDraft, settled?: (taken: boolean) => void, showLinked?: true) => {
       const message = inboxThreadSend(
         inboxAskingThread(item),
         draft,
@@ -973,7 +979,11 @@ export function useHeldTaskInbox(input: {
         true,
       );
 
-      if (message === undefined || out.current.has(item.id)) return;
+      if (message === undefined || out.current.has(item.id)) {
+        settled?.(false);
+
+        return;
+      }
 
       const sent = {
         ...message,
@@ -984,7 +994,7 @@ export function useHeldTaskInbox(input: {
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
       writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
-      sendReply(item, queuedReply(item.id, sent, key), taken);
+      sendReply(item, queuedReply(item.id, sent, key), settled);
     },
     [note, writer, draftsOn, sendReply, readerId],
   );

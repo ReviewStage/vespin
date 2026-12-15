@@ -123,6 +123,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly sender?: LineSender | undefined;
+    readonly pressedBy?: string | undefined;
   },
   counted: Effect.Effect<void, never, DatabaseServices>,
   asChat?: ChatSaid,
@@ -151,6 +152,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       attachments,
       clientKey,
       sender: message.sender ?? heardFrom?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId },
+      pressedBy: message.pressedBy,
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
     });
   });
@@ -276,6 +278,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
         clientKey,
         attachments,
         sender: { kind: MESSAGE_SENDER.APP },
+        pressedBy: userId,
       },
       counted,
       undefined,
