@@ -5,7 +5,7 @@ description: "Every tool Vespin MCP offers, with its inputs"
 
 Vespin MCP offers these tools to any agent you connect. Each acts as you, with your permissions, so it allows and refuses exactly what the app does. To connect an agent, see [MCP](/vespin-mcp).
 
-Each tool answers JSON text. A refusal comes back marked as an error, with `status: "rejected"` and why. A tool that lists, makes, or changes something of a workspace takes its slug as `workspace`, from `list_workspaces`, even where you belong to only one. A call that names a task, agent, or automation by its id may leave it out, since the id settles the workspace; a task named by its key, such as ACME-42, takes it.
+Each tool answers JSON text. A read of an agent also returns the pictures it showed, as images after that text. A refusal comes back marked as an error, with `status: "rejected"` and why. A tool that lists, makes, or changes something of a workspace takes its slug as `workspace`, from `list_workspaces`, even where you belong to only one. A call that names a task, agent, or automation by its id may leave it out, since the id settles the workspace; a task named by its key, such as ACME-42, takes it.
 
 ## Workspaces and members
 
@@ -108,19 +108,21 @@ Removes a member. An owner removes admins and members; an admin removes members.
 
 ### list_tasks
 
-The workspace's tasks, newest first, 50 a page, and your sidebar sections.
+The workspace's tasks, newest first, 50 a page, each with the Manager it is under, and your sidebar sections.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `nameContains` | string | Only the tasks whose name holds these words, whatever their case; leave it out for all. (1–200 characters) |
+| `nameContains` | string | Only the tasks whose name or repository holds each of these words, whatever their case and punctuation; leave it out for all. (1–200 characters) |
+| `repository` | string | Only the tasks working in this repository, as owner/name; leave it out for all. (up to 140 characters) |
+| `manager` | string or null | Only the tasks under this Manager, by its id as list_agents answered it or its agent mention link, or null for the tasks under none; leave it out for all. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Filter by status; omit for all. |
 | `assignee` | string or null | Only the tasks assigned to this member, by their mention link, or null for the tasks no one is assigned to; leave it out for all. |
 | `offset` | integer | How many of the matching tasks to pass over, newest first: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### read_task
 
-One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, and description.
+One task, by its id or its key, such as ACME-42: its key, status, priority, repository, assignee, blockers, brief, description, and its pages, each with the agent that showed it.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -283,18 +285,24 @@ Lists a folder of the task's repository on GitHub.
 
 ### list_agents
 
-Agents, newest first, 50 a page, with each one's status, model, branch, and task.
+Coding agents and Managers, newest first, 50 a page, with each one's status, model, branch, and task, and a Manager's `owns`, the first line of its instructions. Search it before you make a Manager, a task, or an agent; see `create_manager`.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
 | `taskId` | string | Only the agents on this task, by the id a listed agent's task answered or its key, such as ACME-42; leave it out for the whole workspace. (1–64 characters) |
-| `words` | string | Only the agents whose title or task's name holds each of these words, whatever their case, to search the workspace by; leave it out for every agent. (1–200 characters) |
+| `words` | string | Only the agents whose title, task's name, repository, or (for a Manager) instructions hold each of these words, whatever their case and punctuation, so a project's name finds its Manager and tasks; leave it out for every agent. (1–200 characters) |
+| `repository` | string | Only the agents working in this repository, as owner/name; leave it out for every repository. (up to 140 characters) |
+| `manager` | boolean | true for only the Managers, false for only the coding agents; leave it out for both. |
+| `archived` | boolean | true for only the archived agents, false for only those not archived; leave it out for both. |
+| `startedBy` | string | Only the agents this member started, by their mention link, `[@Name](…/person/&lt;id&gt;)`, or its address alone; leave it out for every member's. (1–2000 characters) |
+| `taskStatus` | string | Only the agents on a task that stands here, such as done. (backlog, todo, in-progress, done, or canceled) |
+| `pullRequest` | object | Only the agents behind this pull request, which opened it or work on its branch, by its repository as owner/name and its number; their task says what it was for. |
 | `offset` | integer | How many of the matching agents to pass over: the nextOffset an earlier list answered, to read the next page; leave it out for the first. (at least 0) |
 
 ### read_agent
 
-One agent: what list_agents says of it, and the messages waiting in its queue. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
+One agent: what list_agents says of it, the messages waiting in its queue, and the newest pictures it showed. Its transcript is read_agent_transcript's, and its branch and pull request read_agent_changes'. The agent isn't told.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -303,7 +311,7 @@ One agent: what list_agents says of it, and the messages waiting in its queue. I
 
 ### read_agent_transcript
 
-An agent's whole transcript, a page at a time, one worker's transcript, or one call in full.
+An agent's whole transcript, a page at a time, one worker's transcript, or one call in full, with the pictures the agent showed on the page or in the call.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -314,6 +322,26 @@ An agent's whole transcript, a page at a time, one worker's transcript, or one c
 | `before` | object | The older place a page answered, to read the page of entries before it. |
 | `after` | object | The newer place a page answered, to read the page of entries after it. |
 | `entries` | integer | At most how many entries of its transcript the page holds, such as 1 for what it last said or did; as many as fit in 16000 characters when left out. (1–200) |
+
+### wait_for_agent
+
+Waits on an agent or Manager instead of polling read_agent. It holds up to 240 seconds and answers as soon as the agent's turn ends (`ended`, whether it completed, failed, or was stopped) or it opens a new ask (`asked`), else `still_working`. Each answer gives the agent's status, its latest line, its open asks, and a cursor; call again with the cursor to keep waiting. Answer an ask with answer_ask, except a setup card, marked `answerInApp`, which you settle in the app. Pass the `waitCursor` that start_agent answered, or that message_agent answered where its delivery is `sent`, so the wait never answers a turn that ended before your message. A message that's held (delivery `queued`) or queued behind the agent's turn comes back without one. The agent isn't told.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `agentId` | string, required | The agent's id, as list_agents or start_agent answered it. (1–36 characters) |
+| `cursor` | string | The cursor an earlier wait_for_agent answered, or the waitCursor start_agent or a sent message_agent answered, to wait for what changed since; leave it out to wait from where the agent stands now. |
+
+### read_manager_chat
+
+A Manager's chat as you see it in the app, the newest first, or one of its threads. A message that asks you something carries its Inbox thread and ask, which `answer_ask` answers. The Manager isn't told, and nothing is marked read.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1–36 characters) |
+| `threadRoot` | string | A message's id, to read the thread it stands in: its root and its replies, the newest first; leave it out to read the chat's own messages. (1–64 characters) |
+| `cursor` | string | The nextCursor a previous read answered, for the page before it. |
+| `limit` | integer | How many messages to read; 20 where left out. (1–100) |
 
 ### read_agent_changes
 
@@ -326,7 +354,7 @@ The agent's pull request: its state, checks, reviewers, and changed files, or on
 
 ### start_agent
 
-Starts an agent on a task, on the task's description itself or on a prompt given in its place, or from another agent on its task. Make a new task first with `create_task`. Answers once its session opens, which can take a minute or two. The agent doesn't report back to the caller. No start names who pays: each turn of a cloud agent runs on the first of your subscriptions and API keys for the model's provider that has room (where none has, your first API key, or with no key the subscription whose limit resets soonest), and moves to the next when one hits its limit, which can switch between a subscription and a key. An agent on a device runs on that machine's own login, whatever you keep.
+Starts an agent on a task, on the task's description itself or on a prompt given in its place, or from another agent on its task. Make a new task first with `create_task`. Answers once its session opens, which can take a minute or two. The agent doesn't report back to the caller: wait on it with `wait_for_agent`, passing the `waitCursor` the start answered. No start names who pays: each turn of a cloud agent runs on the first of your subscriptions and API keys for the model's provider that has room (where none has, your first API key, or with no key the subscription whose limit resets soonest), and moves to the next when one hits its limit, which can switch between a subscription and a key. An agent on a device runs on that machine's own login, whatever you keep.
 
 | Input | Type | Description |
 | --- | --- | --- |
@@ -336,15 +364,31 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 | `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1–64000 characters) |
 | `title` | string | The agent's title from the start, how the developer sees it named, such as the pull request it will open; leave it out to have it named from what it is told. (1–80 characters) |
 | `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1–255 characters) |
-| `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Every start names it but one with from, which runs on the model of the agent it starts from unless it names another. (1–200 characters) |
+| `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1–200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1–200 characters) |
 | `permissionMode` | string, required | How the agent's tool calls are answered: full_access runs every one unasked, ask asks a member before a file edit or a shell command, and auto leaves each to the harness's own review, which asks where it cannot decide. A Cursor model takes auto or full_access, and another mode on it is refused. Every start names it, one with from included. (full_access, ask, or auto) |
 | `runsOn` | object | Where the agent runs: &#123;"machine":"vercel"&#125; for the cloud, &#123;"machine":"device","device":"&lt;name&gt;"&#125; for one of the member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or its owner's, as "Dean's MacBook Pro", or &#123;"machine":"device","deviceId":"&lt;id&gt;"&#125; by its id; it must be online, and a name matching none of those devices, or several, is refused with them listed. An agent started on a teammate's Mac is theirs. list_machines lists each place with the runsOn to pass. Every start names it but one with from, which runs where the agent it starts from runs unless it names another place, which moves it there. |
 | `from` | object | Another agent of your workspace to take over from, on its own task: the new agent is handed its brief, its transcript (with Vespin's summary of the steps that do not fit), and a copy of its work, runs on its model unless you name one, and hears the note after them; it takes no prompt and no branch. mode continue continues the agent, which is stopped; mode fork forks it at messageId, and it goes on. |
 
+### create_manager
+
+Makes a Manager that you own, as **New Manager** in the app does, from a name or a starter template, with its face, instructions, and model. It runs on your default model where you name none. It introduces itself to you once made; hand it work with `message_agent`.
+
+Before you make a Manager, a task, or an agent, look for one that already fits: `list_agents` with a word of the project's or repository's name, `manager: true`, and `archived: false`, then `list_tasks` with the same word, whose tasks name the Manager they are under. Reuse a match that can take work, never one archived or failed for good: message its Manager, or start an agent on its task. Make a new one only where none fits or you asked for a new one.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `workspace` | string, required | The workspace to make the Manager in, by the slug list_workspaces answered. (1–48 characters) |
+| `name` | string | The new Manager's name, its title from the start; left out, the template's. (1–80 characters) |
+| `template` | string | A starter template to make it from, which fills in its name, face, and instructions: backend (Backend Engineer), frontend (Frontend Engineer), mobile (Mobile Engineer), devops (DevOps / Infrastructure Engineer), qa (QA / Test Engineer), security (Security Engineer). Each of those you pass overrides the template's. (backend, frontend, mobile, devops, qa, or security) |
+| `face` | object | The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked. |
+| `instructions` | string | Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included. (up to 20000 characters) |
+| `model` | string | The model it runs on, by its catalog id, as list_models lists it; left out with effort, your default model. (1–200 characters) |
+| `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1–200 characters) |
+
 ### message_agent
 
-Sends an agent a message as you, or queues it behind the agent's turn.
+Sends an agent a message as you, or queues it behind the agent's turn. One whose delivery is `sent` answers a `waitCursor` to pass to `wait_for_agent`.
 
 | Input | Type | Description |
 | --- | --- | --- |
