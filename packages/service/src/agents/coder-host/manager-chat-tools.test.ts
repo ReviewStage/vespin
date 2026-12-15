@@ -19,6 +19,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentRead } from "@repo/database/schemas/agent-read";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -28,10 +29,12 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { VOICE_SPEAKER } from "@repo/features/agent-wire";
+import { INBOX_APPROVAL_OPTION, INBOX_ASK, INBOX_ASK_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
+import { openAsksInThread } from "../../inbox/inbox-store.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { runSendSlackMessage } from "../../slack/slack-message-tool.js";
@@ -45,6 +48,12 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 const SAID_AT = new Date("2026-12-09T12:00:00Z");
 
 const READ_AT = new Date("2026-12-09T12:05:00Z");
+
+const ASK = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: INBOX_APPROVAL_OPTION.APPROVE }, { label: INBOX_APPROVAL_OPTION.DECLINE }],
+  status: INBOX_ASK_STATUS.OPEN,
+} as const;
 
 const callOf = (caller: Agent): AgentCall => {
   const agentSessions = fakeAgentSessions().agentSessions("deployment");
@@ -187,51 +196,91 @@ it.layer(getTestDB())("chat_edit", (it) => {
   );
 
   it.effect(
-    "a Manager cannot edit its message that has an ask on it, has replies, or was spoken on a call",
+    "a Manager edits the words of its message while its ask is open, and not once it is answered",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
         const { owner, workspaceId, manager } = yield* openChat;
         yield* written(manager, "a1a1a1a1", undefined);
-        yield* written(manager, "b2b2b2b2", undefined);
-        yield* written(manager, "c3c3c3c3", { person: owner }, "b2b2b2b2");
         const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
-        yield* db.update(inboxItem).set({ key: "a1a1a1a1" }).where(eq(inboxItem.id, itemId));
-        const lineKey = randomUUID();
-        const [spokenId = lineKey] = managerChatIdsOf(lineKey);
 
-        const write = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* write.recordVoiceLine(
-          { userId: owner, conversationId: manager.conversationId },
-          {
-            key: lineKey,
-            callId: randomUUID(),
-            speaker: VOICE_SPEAKER.VOICE,
-            text: "On it",
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
-          },
-        );
+        const [asking] = yield* db
+          .update(inboxMessage)
+          .set({ itemId, itemText: "On it", ask: ASK })
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "a1a1a1a1")))
+          .returning({ id: inboxMessage.id });
 
-        const asked = yield* edited(manager, "a1a1a1a1");
-        const replied = yield* edited(manager, "b2b2b2b2");
-        const spoken = yield* edited(manager, spokenId);
+        yield* db
+          .update(inboxItem)
+          .set({ key: "a1a1a1a1", openAskMessageId: asking?.id ?? null })
+          .where(eq(inboxItem.id, itemId));
 
-        const words = yield* Effect.forEach(["a1a1a1a1", "b2b2b2b2", spokenId], (id) =>
-          Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
-            Option.map(message, (each) => each.text),
-          ),
-        );
+        const whileOpen = yield* edited(manager, "a1a1a1a1");
+        const inInbox = yield* openAsksInThread({ userId: owner, agentId: manager.id }, "a1a1a1a1");
+
+        yield* db
+          .update(inboxMessage)
+          .set({ ask: { ...ASK, status: INBOX_ASK_STATUS.ANSWERED } })
+          .where(eq(inboxMessage.id, asking?.id ?? ""));
+
+        const onceAnswered = yield* edited(manager, "a1a1a1a1", undefined, "Shipping it");
+        const message = yield* readManagerChatMessage(owner, manager.id, "a1a1a1a1");
 
         assert.deepEqual(
-          { asked: asked.status, replied: replied.status, spoken: spoken.status, words },
           {
-            asked: ACTION_RESULT_STATUS.REJECTED,
-            replied: ACTION_RESULT_STATUS.REJECTED,
-            spoken: ACTION_RESULT_STATUS.REJECTED,
-            words: [Option.some("On it"), Option.some("On it"), Option.some("On it")],
+            whileOpen: whileOpen.status,
+            inInbox: inInbox.map((each) => each.text),
+            onceAnswered: onceAnswered.status,
+            words: Option.map(message, (each) => each.text),
+          },
+          {
+            whileOpen: ACTION_RESULT_STATUS.ACCEPTED,
+            inInbox: ["On it now"],
+            onceAnswered: ACTION_RESULT_STATUS.REJECTED,
+            words: Option.some("On it now"),
           },
         );
       }),
+  );
+
+  it.effect("a Manager cannot edit its message that has replies or was spoken on a call", () =>
+    Effect.gen(function* () {
+      const { owner, manager } = yield* openChat;
+      yield* written(manager, "b2b2b2b2", undefined);
+      yield* written(manager, "c3c3c3c3", { person: owner }, "b2b2b2b2");
+      const lineKey = randomUUID();
+      const [spokenId = lineKey] = managerChatIdsOf(lineKey);
+
+      const write = yield* storeWriter({ tools: CODER_TOOL_SET });
+      yield* write.recordVoiceLine(
+        { userId: owner, conversationId: manager.conversationId },
+        {
+          key: lineKey,
+          callId: randomUUID(),
+          speaker: VOICE_SPEAKER.VOICE,
+          text: "On it",
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+        },
+      );
+
+      const replied = yield* edited(manager, "b2b2b2b2");
+      const spoken = yield* edited(manager, spokenId);
+
+      const words = yield* Effect.forEach(["b2b2b2b2", spokenId], (id) =>
+        Effect.map(readManagerChatMessage(owner, manager.id, id), (message) =>
+          Option.map(message, (each) => each.text),
+        ),
+      );
+
+      assert.deepEqual(
+        { replied: replied.status, spoken: spoken.status, words },
+        {
+          replied: ACTION_RESULT_STATUS.REJECTED,
+          spoken: ACTION_RESULT_STATUS.REJECTED,
+          words: [Option.some("On it"), Option.some("On it")],
+        },
+      );
+    }),
   );
 
   it.effect(
@@ -360,11 +409,10 @@ it.layer(getTestDB())("chat_edit", (it) => {
         }
 
         const posted = calls.length;
-        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
         yield* (yield* Database)
-          .update(inboxItem)
-          .set({ key: "e5f6a7b8" })
-          .where(eq(inboxItem.id, itemId));
+          .update(inboxMessage)
+          .set({ ask: { ...ASK, status: INBOX_ASK_STATUS.ANSWERED } })
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.chatId, "e5f6a7b8")));
 
         const accepted = yield* edited(manager, "a1b2c3d4", slack);
         const refused = yield* edited(manager, "e5f6a7b8", slack);
