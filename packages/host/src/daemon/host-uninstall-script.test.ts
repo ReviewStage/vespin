@@ -134,6 +134,18 @@ describe("the host's uninstall", () => {
     expect(readdirSync(host.state)).toEqual(["device.json"]);
   });
 
+  it("keeps which agents' folders are its own beside its record when their folders are kept", () => {
+    const host = installed();
+    mkdirSync(join(host.state, "owned-agents"));
+    writeFileSync(join(host.state, "owned-agents/agent-1"), "");
+    writeFileSync(join(host.state, "status.json"), "{}");
+
+    host.uninstall(["--keep-agents"], { listed: 0, deleteExit: 0 });
+
+    expect(readdirSync(host.state).sort()).toEqual(["device.json", "owned-agents"]);
+    expect(readdirSync(join(host.state, "owned-agents"))).toEqual(["agent-1"]);
+  });
+
   it("leaves the service and removes its whole state once smolVM lists no VM when asked to remove", () => {
     const host = installed();
 

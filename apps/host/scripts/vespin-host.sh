@@ -137,13 +137,15 @@ uninstall_account() {
     printf 'Kept the agents'"'"' folders in %s, with any work in them that was not pushed.\n' "$HOME/$AGENTS_FOLDER"
   fi
   state="${HOME:?}/$ACCOUNT_STATE"
+  kept_markers="$DEVICE_RECORD"
+  [ "$keep_agents" = no ] || kept_markers="$OWNED_AGENTS"
   case "$vms_left" in
     0)
       if [ "$remove" = yes ] && [ -e "$state" ]; then
         rm -rf "$state"
         printf 'Removed %s.\n' "$state"
       elif [ -e "$state" ]; then
-        find "$state" -mindepth 1 -maxdepth 1 ! -name "$DEVICE_RECORD" -exec rm -rf {} +
+        find "$state" -mindepth 1 -maxdepth 1 ! -name "$DEVICE_RECORD" ! -name "$kept_markers" -exec rm -rf {} +
         printf 'Removed %s, all but its record %s.\n' "$state" "$DEVICE_RECORD"
       fi
       ;;

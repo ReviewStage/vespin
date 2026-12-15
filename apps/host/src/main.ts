@@ -496,7 +496,7 @@ const connect = (runtime: HostRuntime, name: string, origin: string) =>
         return CONNECT_EXIT.CONNECTED;
       case HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE:
         process.stderr.write(
-          `This box is connected to ${outcome.serviceOrigin}, not ${origin}, so nothing was changed. To connect it to ${origin} instead, run ${HOST_COMMAND} uninstall --remove, then install again.\n`,
+          `This box is connected to ${outcome.serviceOrigin}, not ${origin}, so it stays connected there. To connect it to ${origin} instead, run ${HOST_COMMAND} uninstall --remove, then install again.\n`,
         );
 
         return CONNECT_EXIT.CONNECTED_ELSEWHERE;

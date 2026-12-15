@@ -114,15 +114,22 @@ const settledPoll = (serviceOrigin: string, started: HostPairingStartAnswer) =>
     );
   });
 
+function serviceOf(origin: string): string {
+  return URL.canParse(origin) ? new URL(origin).href.replace(/\/+$/u, "") : origin;
+}
+
+function sameService(kept: string, asked: string): boolean {
+  return serviceOf(kept) === serviceOf(asked);
+}
+
 const connected = Effect.fnUntraced(function* (input: HostConnectInput) {
   const kept = yield* readHostDevice(input.stateRoot);
 
   if (Option.isSome(kept) && kept.value.refused !== true) {
     return {
-      outcome:
-        kept.value.serviceOrigin === input.serviceOrigin
-          ? HOST_CONNECT_OUTCOME.ALREADY_CONNECTED
-          : HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE,
+      outcome: sameService(kept.value.serviceOrigin, input.serviceOrigin)
+        ? HOST_CONNECT_OUTCOME.ALREADY_CONNECTED
+        : HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE,
       serviceOrigin: kept.value.serviceOrigin,
     } satisfies HostConnectOutcome;
   }

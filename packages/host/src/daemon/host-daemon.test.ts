@@ -417,6 +417,19 @@ describe("a host's connect with a code", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
 
+  it.effect("counts a record kept for the same service, spelled otherwise, as connected", () =>
+    Effect.gen(function* () {
+      const { stateRoot } = yield* box;
+      yield* writeHostDevice(stateRoot, { ...DEVICE, serviceOrigin: "https://APP.test:443/" });
+      const http = pairingService([]);
+
+      expect((yield* connectOn(stateRoot, http, [])).outcome).toBe(
+        HOST_CONNECT_OUTCOME.ALREADY_CONNECTED,
+      );
+      expect(http.requests).toHaveLength(0);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
   it.effect("pairs afresh over a record it cannot read", () =>
     Effect.gen(function* () {
       const { stateRoot } = yield* box;
