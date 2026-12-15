@@ -38,7 +38,7 @@ import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
@@ -1084,7 +1084,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const lines = yield* db
           .select({ sender: messages.sender, senderUserId: messages.senderUserId })
           .from(messages)
-          .where(eq(messages.conversationId, agent.conversationId));
+          .where(eq(messages.conversationId, agent.conversationId))
+          .orderBy(asc(messages.seq));
 
         expect(agent.startedByAgentId).toBe(manager.id);
         expect(handed.map((message) => message.conversationId)).toEqual([agent.conversationId]);
