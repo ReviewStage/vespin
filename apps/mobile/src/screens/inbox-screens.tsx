@@ -70,6 +70,13 @@ import {
 } from "@repo/features/inbox-wire";
 import { IOS_CATCH_UP_ROUTE, iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import {
+  CHAT_ASK_FOCUS,
+  type ChatAskPlace,
+  chatAskPlaceOf,
+  listedChatRoot,
+  managerThreadHref,
+} from "@repo/features/ios-chat-ask-route";
+import {
   ACTIVITY_SCOPE,
   ACTIVITY_SCOPE_ORDER,
   ACTIVITY_SCOPE_WORDS,
@@ -85,18 +92,13 @@ import {
   inboxNoteSaid,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
-import {
-  heldThreadRootOf,
-  rootOfThreadRead,
-  threadRootOf,
-} from "@repo/features/manager-chat-thread-read";
+import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
-import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -197,18 +199,18 @@ import {
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
-import { CHAT_ASK_FOCUS, type ChatAskPlace, managerThreadHref } from "../inbox/thread-route.js";
+import { useChatAskRoute } from "../inbox/use-held-route.js";
 import {
   type InboxThreadHeld,
   useInboxActs,
   useInboxListing,
   useInboxThread,
-  useReadOnOpen,
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
 import { useItemReactions } from "../inbox/use-item-marks.js";
+import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
@@ -224,7 +226,6 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
-import { useNoteOpened } from "../search/recent-opened.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
@@ -1015,13 +1016,8 @@ function ThreadDetail({
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   useReplyDrawnCount(listed.item.thread);
-  useReadOnOpen(listed);
+  useInboxItemSeen(listed);
   useScreenActivity((all) => threadActivity(listed, all));
-  useNoteOpened({
-    kind: SEARCH_FOUND_KIND.INBOX,
-    id: listed.item.id,
-    workspaceId: holderWorkspaceId(listed.holder),
-  });
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
@@ -1037,7 +1033,9 @@ function ThreadDetail({
   const navigation = useNavigation();
   const { [STAYS_PAGE.PARAM]: stays } = useLocalSearchParams<{ [STAYS_PAGE.PARAM]?: string }>();
 
-  const threadRoute = (id: string) => ({
+  const chatAskRoute = useChatAskRoute();
+
+  const inboxRoute = (id: string) => ({
     pathname: onOwnTab(`/inbox/${encodeURIComponent(id)}`),
     params: listOpenParams(stays),
   });
@@ -1045,14 +1043,28 @@ function ThreadDetail({
   const openStarted = (id: string) => {
     if (!shown.current || !navigation.isFocused()) return;
 
-    if (place.inStack) router.replace(threadRoute(id));
-    else place.onOpen(id);
+    if (!place.inStack) {
+      place.onOpen(id);
+
+      return;
+    }
+
+    const chat = chatAskRoute(id, CHAT_ASK_FOCUS.ASK);
+    router.replace(chat === undefined ? inboxRoute(id) : onOwnTab(chat));
   };
 
   const stepTo = (id: string | undefined) => {
     if (id === undefined || !place.inStack) return;
+    const chat = chatAskRoute(id, CHAT_ASK_FOCUS.ASK);
+
+    if (chat !== undefined) {
+      router.replace(onOwnTab(chat));
+
+      return;
+    }
+
     handedOrders.set(id, place.steps.order);
-    router.replace(threadRoute(id));
+    router.replace(inboxRoute(id));
   };
 
   const rail = useSideRail();
@@ -1526,18 +1538,36 @@ function useFeedPush(
 ): (id: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const latest = useRef({ screen, stays, router, onOwnTab });
+  const chatAskRoute = useChatAskRoute();
+  const latest = useRef({ screen, stays, router, onOwnTab, chatAskRoute });
 
   useEffect(() => {
-    latest.current = { screen, stays, router, onOwnTab };
+    latest.current = { screen, stays, router, onOwnTab, chatAskRoute };
   });
 
   return useCallback((id: string) => {
     const current = latest.current;
+    const sections = feedSections(current.screen);
+
+    const item = sections
+      .flatMap((section) => section.entries)
+      .find((entry) => entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === id);
+
+    const chat = current.chatAskRoute(
+      id,
+      CHAT_ASK_FOCUS.ASK,
+      item?.kind === FEED_ENTRY.TASK_THREAD ? item.item : undefined,
+    );
+
+    if (chat !== undefined) {
+      current.router.push(current.onOwnTab(chat));
+
+      return;
+    }
 
     handedOrders.set(
       id,
-      feedSections(current.screen)
+      sections
         .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
         .flatMap((entry) => (entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [])),
     );
@@ -1796,30 +1826,18 @@ export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | u
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 
   const listed =
-    message === undefined
-      ? undefined
-      : (threadRootOf(page?.threads, agentId, message) ??
-        (page?.threads.some((each) => each.agentId === agentId && each.rootId === message)
-          ? message
-          : undefined) ??
-        heldThreadRootOf(chatHeld, message));
+    message === undefined ? undefined : listedChatRoot(page?.threads, chatHeld, agentId, message);
 
   const seeking = message !== undefined && listed === undefined;
   const sought = useManagerChatThread(agentId, seeking ? message : undefined);
-  const soughtRoot = rootOfThreadRead(heldValue(sought));
 
   if (item === undefined || message === undefined) return undefined;
 
-  return {
-    agentId: item.agentId,
-    message,
-    root: listed ?? soughtRoot,
-    placed:
-      !seeking ||
-      soughtRoot !== undefined ||
-      sought.standing === HELD_STANDING.LIVE ||
-      sought.standing === HELD_STANDING.NEVER_FAILED,
-  };
+  return chatAskPlaceOf(item.agentId, message, listed, {
+    root: rootOfThreadRead(heldValue(sought)),
+    settled:
+      sought.standing === HELD_STANDING.LIVE || sought.standing === HELD_STANDING.NEVER_FAILED,
+  });
 }
 
 export function InboxThreadScreen() {

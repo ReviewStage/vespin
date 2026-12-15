@@ -24,10 +24,10 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "./host/host-provider.js";
+import { useOnTabHeld } from "./inbox/use-held-route.js";
 import { pressFromNotification, refusedWords } from "./inbox/use-thread-answer.js";
 import { foregroundNotificationBehavior } from "./notification-behavior.js";
 import { ON_TAB_ANCHORED } from "./open-link.js";
-import { useOnTab } from "./tab-route.js";
 import { useWrite } from "./use-write.js";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -80,7 +80,7 @@ setNotificationHandler({
 
 export function useInboxNotifications(signedIn: boolean): void {
   const router = useRouter();
-  const onTab = useOnTab();
+  const onTab = useOnTabHeld();
   const acts = useHostActs();
   const write = useWrite();
   const response = useLastNotificationResponse();

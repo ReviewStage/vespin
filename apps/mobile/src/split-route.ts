@@ -27,7 +27,7 @@ export const SPLIT_TAB = {
 
 export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
 
-export { STAYS_PAGE } from "./inbox/thread-route.js";
+export { STAYS_PAGE } from "@repo/features/ios-chat-ask-route";
 
 function itemRoute(tab: SplitTab, id: string): string {
   return iosRouteOnTab(`${tab}/${encodeURIComponent(id)}`, undefined);
