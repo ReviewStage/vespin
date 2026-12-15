@@ -3,7 +3,6 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "./manager-chat-live
 export const CHIEF_START = {
   SETUP_TITLE: "Get set up",
   ASKS_TITLE: "Try one of these",
-  LINE: "Your Chief of Staff turns what you ask into tasks, starts coding agents on them, and brings you only what needs your call.",
   AGENT: "Connect an agent",
   GITHUB: "Connect GitHub",
   FIRST_TASK: "Ask for your first task",
@@ -37,12 +36,6 @@ export function chiefStartShown({
 
   return CHIEF_START_SHOWN.ASKS;
 }
-
-export function setupDoneCount({ agentLeft, repositoryLeft, written }: ChiefSetupState): number {
-  return [agentLeft === false, repositoryLeft === false, written].filter(Boolean).length;
-}
-
-export const CHIEF_STEP_COUNT = 3;
 
 export function chiefChatFresh(
   messages: readonly { readonly message: { readonly authorKind: ManagerChatAuthor } }[],

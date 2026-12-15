@@ -3,19 +3,16 @@ import {
   CHIEF_ASK_KIND,
   CHIEF_START,
   CHIEF_START_SHOWN,
-  CHIEF_STEP_COUNT,
   type ChiefAsk,
   type ChiefStartShown,
   chiefAsks,
   chiefStartShown,
   firstTaskAsk,
-  setupDoneCount,
 } from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import {
-  BANNER_GLYPH,
   BANNER_LOOK,
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -29,7 +26,6 @@ import {
   MARK_PROVIDER,
   NoticeCard,
   ProviderMark,
-  RunAgentsIcon,
   STATUS_TONE,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -63,7 +59,6 @@ const ASK_GLYPH = {
 
 export interface ChiefStart {
   readonly shown: ChiefStartShown;
-  readonly done: number;
   readonly written: boolean;
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
@@ -112,7 +107,6 @@ export function useChiefStart(
 
   return {
     shown: hears ? chiefStartShown(state) : CHIEF_START_SHOWN.NONE,
-    done: setupDoneCount(state),
     written,
     unpaid,
     models,
@@ -261,19 +255,16 @@ export function ChiefStartCard({
   if (start.shown === CHIEF_START_SHOWN.NONE) return null;
   const checklist = start.shown === CHIEF_START_SHOWN.CHECKLIST;
 
-  const title = checklist
-    ? `${CHIEF_START.SETUP_TITLE} · ${start.done} of ${CHIEF_STEP_COUNT} done`
-    : CHIEF_START.ASKS_TITLE;
-
   return (
     <div className="chief-setup">
       <NoticeCard
         look={BANNER_LOOK.CARD}
         tone={STATUS_TONE.WORKING}
-        glyph={<RunAgentsIcon />}
-        glyphLook={BANNER_GLYPH.MARK}
-        title={<ReplayUnmask>{title}</ReplayUnmask>}
-        line={<ReplayUnmask>{CHIEF_START.LINE}</ReplayUnmask>}
+        title={
+          <ReplayUnmask>
+            {checklist ? CHIEF_START.SETUP_TITLE : CHIEF_START.ASKS_TITLE}
+          </ReplayUnmask>
+        }
       >
         <div className="flex min-w-0 flex-col pt-control-gap">
           {checklist ? (
