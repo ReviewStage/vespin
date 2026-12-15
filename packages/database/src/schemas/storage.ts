@@ -187,6 +187,7 @@ export const turns = pgTable(
     snapshotBranch: text("snapshot_branch"),
     files: jsonb("files").$type<TurnFilesSummaryView>(),
     payer: text("payer").$type<AgentPayer>(),
+    suggestion: text("suggestion"),
   },
   (table) => [
     index("turns_by_user").on(table.userId),

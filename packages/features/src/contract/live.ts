@@ -1,6 +1,7 @@
 import { ACCOUNT_PREFERENCES_READ } from "../account-preferences-live.js";
 import { AGENT_FOLLOWERS_READ } from "../agent-followers-live.js";
 import { AGENT_ORIGIN_READ } from "../agent-origin-live.js";
+import { AGENT_SUGGESTION_READ } from "../agent-suggestion-live.js";
 import { AGENT_TRANSCRIPT_READ } from "../agent-transcript-live.js";
 import {
   AUTOMATION_RUNS_READ,
@@ -77,6 +78,7 @@ export const liveContract = {
   [TASK_PAGES_READ.name]: liveProcedure(TASK_PAGES_READ),
   [AGENT_PAGES_READ.name]: liveProcedure(AGENT_PAGES_READ),
   [AGENT_ORIGIN_READ.name]: liveProcedure(AGENT_ORIGIN_READ),
+  [AGENT_SUGGESTION_READ.name]: liveProcedure(AGENT_SUGGESTION_READ),
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MEDIA_COMMENTS_READ.name]: liveProcedure(MEDIA_COMMENTS_READ),
