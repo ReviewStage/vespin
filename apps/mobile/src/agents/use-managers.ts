@@ -19,7 +19,12 @@ import {
   paneNewLineOf,
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
-import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
+import {
+  openedChatStay,
+  readMarkStay,
+  returnedChatStay,
+  unreadChatStay,
+} from "@repo/features/read-mark-stay";
 import {
   chiefOfStaffOf,
   sortedManagers,
@@ -156,7 +161,8 @@ export function useManagerChatLooks(
 
   const onScreen = useOnScreen();
   const latest = useRef(agent);
-  const revealed = useRef<string | undefined>(undefined);
+  const left = useRef<{ agentId: string; at: number } | undefined>(undefined);
+  const visit = useRef(0);
 
   useEffect(() => {
     latest.current = agent;
@@ -164,13 +170,18 @@ export function useManagerChatLooks(
 
   useEffect(() => {
     if (agentId === undefined || !onScreen) return undefined;
+    visit.current += 1;
+    const was = left.current;
 
-    if (revealed.current === agentId) setStay(openedChatStay(agentId, latest.current));
-    revealed.current = agentId;
+    if (was?.agentId === agentId) setStay(returnedChatStay(agentId, latest.current, was.at));
     looks.open(agentId);
     looks.moved(agentId, latest.current?.saidAt);
 
-    return () => looks.left(agentId);
+    return () => {
+      visit.current += 1;
+      left.current = { agentId, at: Date.now() };
+      looks.left();
+    };
   }, [looks, agentId, onScreen]);
 
   useEffect(() => {
@@ -181,6 +192,7 @@ export function useManagerChatLooks(
     (messageId: string, sentAt: number) => {
       if (agentId === undefined) return;
       const before = stay;
+      const during = visit.current;
       const letGo = looks.holdUnread(agentId);
       setStay(unreadChatStay(agentId, sentAt));
 
@@ -198,7 +210,7 @@ export function useManagerChatLooks(
           subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
         },
       ).then((went) => {
-        if (went) return;
+        if (went || visit.current !== during) return;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
         letGo();
       });
@@ -311,7 +323,7 @@ export function useManagerThreadLooks(
     looks.open(root);
     looks.moved(root, latest.current);
 
-    return () => looks.left(root);
+    return () => looks.left();
   }, [looks, root, onScreen]);
 
   useEffect(() => {

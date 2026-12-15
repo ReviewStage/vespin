@@ -1244,7 +1244,7 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
     looks.open(taskId);
     looks.moved(taskId, latest.current);
 
-    return () => looks.left(taskId);
+    return () => looks.left();
   }, [looks, taskId, onScreen]);
 
   useEffect(() => {

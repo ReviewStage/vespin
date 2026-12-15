@@ -6,7 +6,7 @@ export interface ReadMarkStay {
   readonly open: (id: string) => void;
   readonly moved: (id: string, at: number | undefined) => void;
   readonly seen: (id: string) => void;
-  readonly left: (id: string) => void;
+  readonly left: () => void;
   readonly holdUnread: (id: string) => () => boolean;
 }
 
@@ -47,10 +47,9 @@ export function readMarkStay(look: StayLook): ReadMarkStay {
       quiet(id, READ_MARK.SEEN);
     },
     seen: (id) => quiet(id, READ_MARK.SEEN),
-    left: (id) => {
+    left: () => {
       away = true;
       shown = undefined;
-      quiet(id, READ_MARK.SEEN);
     },
     holdUnread: (id) => {
       const before = held;
@@ -59,7 +58,7 @@ export function readMarkStay(look: StayLook): ReadMarkStay {
       return () => {
         held = before;
 
-        if (!before) look(id, READ_MARK.SEEN);
+        if (!before && !away) look(id, READ_MARK.SEEN);
 
         return before;
       };
@@ -89,4 +88,36 @@ export function openedChatStay(agentId: string | undefined, mark: ChatMark | und
 
 export function unreadChatStay(agentId: string, sentAt: number): ChatStay {
   return { agentId, newAfter: unreadThroughOf(sentAt), newOverOwn: true };
+}
+
+export interface UnreadHolds {
+  readonly holdUnread: (id: string) => () => void;
+  readonly opened: (id: string) => void;
+  readonly reads: (id: string, unread: boolean) => boolean;
+}
+
+export function unreadHolds(): UnreadHolds {
+  const held = new Set<string>();
+
+  return {
+    holdUnread: (id) => {
+      held.add(id);
+
+      return () => held.delete(id);
+    },
+    opened: (id) => {
+      held.delete(id);
+    },
+    reads: (id, unread) => unread && !held.has(id),
+  };
+}
+
+export function returnedChatStay(
+  agentId: string,
+  mark: ChatMark | undefined,
+  leftAt: number,
+): ChatStay {
+  const opened = openedChatStay(agentId, mark);
+
+  return opened.newAfter === undefined ? { agentId, newAfter: leftAt, newOverOwn: false } : opened;
 }
