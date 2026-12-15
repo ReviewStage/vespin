@@ -3733,9 +3733,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         Effect.provide(Layer.merge(api.layer, after.layer)),
       );
 
-      const saved = Option.getOrUndefined(yield* sessionSandboxOf(opened.sessionId))?.snapshotId;
-      assert.ok(typeof saved === "string");
+      const saved = Option.getOrThrow(yield* sessionSandboxOf(opened.sessionId)).snapshotId;
+      assert.ok(saved !== null);
       api.goneSnapshots.add(saved);
+
       if (row.baseGone) api.goneSnapshots.add(FIXTURE_BASE_SNAPSHOT);
 
       const cutOff = (yield* latestTurnsOfReached([agent.conversationId])).get(
@@ -3749,7 +3750,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         agent,
         cutOff.id,
         CARRY_ON_REASON.RUNNER_LOST,
-      );
+      ).pipe(Effect.provide(api.layer));
 
       expect(carried).toBe(true);
 
