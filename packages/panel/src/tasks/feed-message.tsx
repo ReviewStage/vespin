@@ -141,17 +141,41 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   );
 
   if (writer.kind === FEED_WRITER.PERSON) return person;
-  const { subject, models, onOpen } = writer;
+  const { subject, models, onOpen, face } = writer;
+
+  if (subject === undefined) {
+    const actor: Actor = {
+      kind: ACTOR_KIND.AGENT,
+      name: writer.name,
+      provider: undefined,
+      state: ACTOR_STATE.REST,
+      face,
+    };
+
+    return {
+      avatar: <ActorRef actor={actor} onOpen={onOpen} size={ACTOR_SIZE.CARD} faceOnly />,
+      name: <ActorRef actor={actor} onOpen={onOpen} nameOnly />,
+    };
+  }
+
+  const worn = { ...subject, tile: withFace(subject.tile, face) };
 
   return {
-    avatar: <AgentFace face={writer.face} subject={subject} name={writer.name} />,
-    name:
-      subject === undefined ? (
-        writer.name
-      ) : (
-        <AgentActorRef subject={subject} models={models} onOpen={onOpen} nameOnly />
-      ),
+    avatar: (
+      <AgentActorRef
+        subject={worn}
+        models={models}
+        onOpen={onOpen}
+        size={ACTOR_SIZE.CARD}
+        faceOnly
+      />
+    ),
+    name: <AgentActorRef subject={subject} models={models} onOpen={onOpen} nameOnly />,
   };
+}
+
+function withFace(tile: Actor, face: ManagerFaceValue | undefined): Actor {
+  return face === undefined || tile.kind !== ACTOR_KIND.AGENT ? tile : { ...tile, face };
 }
 
 export function FeedMessage({
@@ -618,7 +642,7 @@ function useWriterChip(writer: FeedWriter): ReactNode {
     face: writer.face,
   };
 
-  return <ActorRef actor={actor} chip />;
+  return <ActorRef actor={actor} onOpen={onOpen} chip />;
 }
 
 export function ChatThreadMessage({

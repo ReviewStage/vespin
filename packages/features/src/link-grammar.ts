@@ -701,6 +701,18 @@ export function withTaskId(place: LinkDestination, taskId: string): LinkDestinat
   return "taskId" in place ? { ...place, taskId: taskId } : place;
 }
 
+export function pageOnAgentTask(
+  place: LinkDestination,
+  taskOfAgent: (agentId: string) => string | null | undefined,
+): LinkDestination {
+  if (place.kind !== LINK_DESTINATION.PAGE || !("agentId" in place)) return place;
+  const taskId = taskOfAgent(place.agentId);
+
+  return taskId === null || taskId === undefined
+    ? place
+    : { kind: LINK_DESTINATION.PAGE, taskId: taskId, pageId: place.pageId };
+}
+
 export function taskLinkStep(task: {
   readonly id: string;
   readonly number?: number | undefined;

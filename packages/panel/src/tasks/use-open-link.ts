@@ -3,6 +3,7 @@ import {
   type LinkDestination,
   type NumberedAddress,
   openableLinkOf,
+  pageOnAgentTask,
   type ReadLink,
   taskNumberOf,
   withTaskId,
@@ -230,7 +231,7 @@ function placeOfMention(mention: DescriptionMention): LinkDestination {
     : { kind: LINK_DESTINATION.SECTION, taskId: mention.taskId, anchor: mention.anchor };
 }
 
-function byListedTaskId(
+function byListedPlace(
   link: ReadLink,
   client: QueryClient,
   collections: TaskListCollections,
@@ -242,7 +243,12 @@ function byListedTaskId(
       ? undefined
       : numberedTaskIdNow(client, collections)({ workspace: link.workspace, number });
 
-  return taskId === undefined ? link : { ...link, place: withTaskId(link.place, taskId) };
+  const place = taskId === undefined ? link.place : withTaskId(link.place, taskId);
+
+  return {
+    ...link,
+    place: pageOnAgentTask(place, (agentId) => collections.agents.get(agentId)?.taskId),
+  };
 }
 
 function external(address: Address): Route {
@@ -360,7 +366,7 @@ export function useOpenLink(): (href: string) => void {
   return useCallback(
     (href: string) =>
       openAddress(
-        addressOf(href, router, (link) => byListedTaskId(link, queryClient, collections)),
+        addressOf(href, router, (link) => byListedPlace(link, queryClient, collections)),
         { openPlace, openHere, listed, onGitHub: pullRequestsOnGitHubNow(queryClient) },
       ),
     [openPlace, openHere, listed, queryClient, collections, router],
