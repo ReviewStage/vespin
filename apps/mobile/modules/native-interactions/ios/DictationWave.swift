@@ -88,6 +88,7 @@ private struct WaveSchedule: TimelineSchedule {
 }
 
 private struct WaveCanvas: View {
+  let date: Date
   let buffer: WaveBuffer
   let barWidth: CGFloat
   let barGap: CGFloat
@@ -95,6 +96,7 @@ private struct WaveCanvas: View {
   let reduceMotion: Bool
 
   var body: some View {
+    let _ = date
     let pitch = barWidth + barGap
     Canvas { canvas, size in
       guard size.width > 0, size.height > 0, pitch > 0 else { return }
@@ -177,6 +179,7 @@ private struct DictationWaveView: View {
         TimelineView(WaveSchedule()) { context in
           let _ = buffer.advance(to: context.date.timeIntervalSinceReferenceDate, pitch: pitch)
           WaveCanvas(
+            date: context.date,
             buffer: buffer,
             barWidth: barWidth,
             barGap: barGap,
@@ -186,6 +189,7 @@ private struct DictationWaveView: View {
         }
       } else {
         WaveCanvas(
+          date: .distantPast,
           buffer: buffer,
           barWidth: barWidth,
           barGap: barGap,

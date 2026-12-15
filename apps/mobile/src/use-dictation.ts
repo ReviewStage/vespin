@@ -183,13 +183,29 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     ),
   );
 
+  const onStart = useCallback(() => {
+    void sessionRef.current?.start();
+  }, []);
+
+  const onCancel = useCallback(() => {
+    sessionRef.current?.cancel();
+  }, []);
+
+  const onFinish = useCallback(() => {
+    void sessionRef.current?.finish();
+  }, []);
+
+  const onSend = useCallback((send: (words: string) => boolean | Promise<boolean>) => {
+    void sessionRef.current?.send(send);
+  }, []);
+
   return {
     dictation: {
       phase,
-      onStart: () => void sessionRef.current?.start(),
-      onCancel: () => sessionRef.current?.cancel(),
-      onFinish: () => void sessionRef.current?.finish(),
-      onSend: (send) => void sessionRef.current?.send(send),
+      onStart,
+      onCancel,
+      onFinish,
+      onSend,
       readPower,
     },
     note,

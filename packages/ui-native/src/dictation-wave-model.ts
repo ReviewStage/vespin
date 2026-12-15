@@ -1,6 +1,6 @@
 const SPEECH_GAIN = 4.5;
 
-export const WAVE_SAMPLE_MS = 50;
+export const WAVE_SAMPLE_MS = 100;
 
 export function levelOfPower(decibels: number | undefined): number {
   if (decibels === undefined || !Number.isFinite(decibels)) return 0;
