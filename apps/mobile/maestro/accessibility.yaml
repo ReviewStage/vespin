@@ -9,7 +9,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -88,7 +88,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -150,7 +150,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -172,7 +172,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -198,7 +198,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml
@@ -215,7 +215,7 @@ env:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml

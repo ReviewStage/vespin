@@ -3,7 +3,7 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: open-item.yaml

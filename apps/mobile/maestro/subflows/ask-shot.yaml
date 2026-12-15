@@ -18,7 +18,7 @@ appId: dev.vespin.ios
             fixture: inbox-asks
             UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

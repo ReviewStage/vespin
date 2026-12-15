@@ -79,7 +79,7 @@ env:
       fixture: inbox
       refuseWrites: "true"
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml

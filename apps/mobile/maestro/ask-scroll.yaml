@@ -5,7 +5,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox-asks
 - extendedWaitUntil:
-    visible: \"Chief of Staff|Weekly digest email\"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
