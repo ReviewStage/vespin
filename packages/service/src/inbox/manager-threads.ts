@@ -31,7 +31,12 @@ import {
 } from "../later/later-reminders.js";
 import { outerJoined } from "../live/live-read-binding.js";
 import { settlesAsk } from "../live/manager-chat-rows.js";
-import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
+import {
+  askedOrAnsweredBy,
+  type InboxStoreEffect,
+  markInboxRead,
+  waitingOnReader,
+} from "./inbox-store.js";
 
 const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
 
@@ -52,6 +57,7 @@ const REPLIES_FIELD = {
   MEMBER_IN: "member_in",
   UNREAD: "unread",
   MENTIONS_UNREAD: "mentions_unread",
+  ASKS_READER: "asks_reader",
 } as const;
 
 type RepliesField = (typeof REPLIES_FIELD)[keyof typeof REPLIES_FIELD];
@@ -87,6 +93,10 @@ function askOf(userId: string, messageId: SQLWrapper): SQL {
   return askKeyedBy(messageId, askedOrAnsweredBy(userId));
 }
 
+function openAskOn(userId: string, messageId: SQLWrapper): SQL {
+  return askKeyedBy(messageId, waitingOnReader(userId));
+}
+
 const CLOSED_BY_AGENT = and(
   eq(inboxItem.status, INBOX_STATUS.CLOSED),
   isNull(inboxItem.closedBy),
@@ -119,6 +129,9 @@ function repliesOf(userId: string) {
       mentionsUnread: sql<boolean>`bool_or(${fromOthers} and ${mentioned})`.as(
         REPLIES_FIELD.MENTIONS_UNREAD,
       ),
+      asksReader: sql<boolean>`bool_or(${openAskOn(userId, THREAD_REPLY.id)})`.as(
+        REPLIES_FIELD.ASKS_READER,
+      ),
     })
     .from(THREAD_REPLY_TABLE)
     .where(
@@ -146,6 +159,10 @@ export const THREAD_UNREAD = sql<boolean>`(
 )`;
 
 export const THREAD_MENTIONS_UNREAD = sql<boolean>`coalesce(${repliesField(REPLIES_FIELD.MENTIONS_UNREAD)}, false)`;
+
+export function threadAsksReader(userId: string): SQL<boolean> {
+  return sql<boolean>`(coalesce(${repliesField(REPLIES_FIELD.ASKS_READER)}, false) or ${openAskOn(userId, THREAD_ROOT.id)})`;
+}
 
 const OF_THREAD: ThreadMessages = (message) =>
   and(

@@ -16,7 +16,13 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 
 export const MANAGER_THREADS_PAGE = 25;
 
-export const MANAGER_THREADS_CLAIMS = { API_VERSION: 22, LOADED: "1", UNSERVED: "" } as const;
+export const MANAGER_THREADS_CLAIMS = {
+  API_VERSION: 22,
+  ASKS_API_VERSION: 28,
+  LOADED: "1",
+  ASKS: "2",
+  UNSERVED: "",
+} as const;
 
 export const MANAGER_THREAD_REPLIES_SHOWN = 3;
 
@@ -31,6 +37,7 @@ const threadRowSchema = EffectSchema.Struct({
   lastActivityAt: countedNumber,
   unread: EffectSchema.Boolean,
   mentionsUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
+  asksReader: EffectSchema.optionalKey(EffectSchema.Boolean),
   readThrough: EffectSchema.NullOr(countedNumber),
   markedUnread: EffectSchema.Boolean,
   remindAt: EffectSchema.NullOr(countedNumber),
@@ -168,9 +175,13 @@ function messagesByThread(
 }
 
 export function threadClaimsReader(
-  thread: Pick<ManagerThreadView, "mentionsUnread" | "remindAt">,
+  thread: Pick<ManagerThreadView, "mentionsUnread" | "asksReader" | "remindAt">,
 ): boolean {
-  return thread.mentionsUnread === true || (thread.remindAt ?? null) !== null;
+  return (
+    thread.mentionsUnread === true ||
+    thread.asksReader === true ||
+    (thread.remindAt ?? null) !== null
+  );
 }
 
 export function managerThreadsPageOf(
