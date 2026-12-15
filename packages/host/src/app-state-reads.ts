@@ -56,6 +56,9 @@ import {
   type AppManagerChat,
   type AppManagerChatThread,
   type AppMemories,
+  type AppMessageSends,
+  type AppQueuedMessageSend,
+  type AppRefusedMessageSend,
   type AppState,
   type AppStateDelivery,
   type AppStateRead,
@@ -63,6 +66,7 @@ import {
   type AppTranscript,
   memoriesHolder,
   NO_INBOX_STARTS,
+  NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
   sharesUsageData,
   type TaskListPagesHeard,
@@ -204,6 +208,20 @@ export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedR
 
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
+
+const NO_REFUSED_MESSAGE_SENDS: readonly AppRefusedMessageSend[] = [];
+
+export const selectMessageSends = (state: AppStateSnapshot): AppMessageSends =>
+  state.messageSends ?? NO_MESSAGE_SENDS;
+
+export const selectQueuedMessageSends = (
+  state: AppStateSnapshot,
+): readonly AppQueuedMessageSend[] => selectMessageSends(state).queued;
+
+export const selectRefusedMessageSends = (
+  state: AppStateSnapshot,
+): readonly AppRefusedMessageSend[] =>
+  selectMessageSends(state).refused ?? NO_REFUSED_MESSAGE_SENDS;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 

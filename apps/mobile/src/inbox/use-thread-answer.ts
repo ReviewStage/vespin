@@ -84,7 +84,13 @@ import {
 } from "@repo/features/inbox-writes";
 import { chatWordsSent } from "@repo/features/manager-chat-ask";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
+import { QUEUED_MESSAGE_SEND_KIND } from "@repo/host/app-state";
+import {
+  selectAccount,
+  selectInboxStarts,
+  selectQueuedMessageSends,
+  selectRefusedMessageSends,
+} from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
 import type { PlacedInboxRow } from "@repo/host/inbox-rows";
 import {
@@ -95,7 +101,7 @@ import {
   SHAKE_UNDO_ACTION,
   useHeldValue,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -115,6 +121,7 @@ import {
   undeliveredOnItem,
   useUndelivered,
 } from "./undelivered.js";
+import { useUnsentSends } from "./use-unsent-sends.js";
 
 interface ThreadHeld {
   readonly draft: InboxDraft;
@@ -635,6 +642,7 @@ export function clearInboxDraftsOnSignOut(): void {
   keptInboxFiles.clear();
   localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
   sends.set(new Map());
+  refusedMessagesKept.clear();
 }
 
 function useReader(): InboxReader | undefined {
@@ -738,6 +746,46 @@ export function useRefusedStartsKept(): void {
   }, [readerId, refused]);
 }
 
+const refusedMessagesKept = new Set<string>();
+
+export function useRefusedMessagesKept(): void {
+  const { data: refused } = useQuery({ ...appStateQuery, select: selectRefusedMessageSends });
+  const readerId = useReader()?.userId;
+
+  useEffect(() => {
+    const active = new Set((refused ?? []).map((send) => send.key));
+
+    for (const seen of refusedMessagesKept) {
+      if (!active.has(seen)) refusedMessagesKept.delete(seen);
+    }
+
+    if (readerId === undefined) return;
+
+    for (const send of refused ?? []) {
+      if (send.kind !== QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE) continue;
+
+      if (refusedMessagesKept.has(send.key)) continue;
+      refusedMessagesKept.add(send.key);
+      keepUndelivered(readerId, {
+        key: send.key,
+        taskId: send.taskId,
+        itemId: send.itemId,
+        text: send.text,
+        attachments: [],
+        files: 0,
+        ...(send.answers === undefined ? undefined : { answers: send.answers }),
+        ...(send.revision === undefined ? undefined : { revision: send.revision }),
+        at: send.at,
+        why: refusedWords(send.failure),
+        failed: {
+          failure: send.failure,
+          ...(send.cause === undefined ? undefined : { cause: send.cause }),
+        },
+      });
+    }
+  }, [readerId, refused]);
+}
+
 function sendingOn(
   store: ReturnType<typeof sends.read>,
   starts: ReadonlyMap<string, readonly InboxSending[]>,
@@ -791,18 +839,20 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const sending = useHeldValue(thread, (held) => held.sending);
   const startOut = useHeldValue(thread, (held) => held.startOut);
   const started = useStartsOut().get(item.id);
+  const { queued: queuedSends } = useUnsentSends();
 
   return useMemo(() => {
     const out = (key: string) =>
       sending.has(key) ||
       startOut === key ||
       started?.some((each) => each.key === key) === true ||
+      queuedSends.some((each) => each.key === key) ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
     const lines = undeliveredOn(all, item.id, out);
 
     return { item: withUndelivered(item, lines, reader), lines };
-  }, [item, all, sending, startOut, started, reader]);
+  }, [item, all, sending, startOut, started, queuedSends, reader]);
 }
 
 export interface SettledThread {
@@ -894,6 +944,7 @@ export function useThreadAnswer(
   onStarted?: (itemId: string) => void,
 ): ThreadAnswer {
   const acts = useHostActs();
+  const queryClient = useQueryClient();
   const write = useWrite();
   const settled = useSettleUndo();
   const { item } = listed;
@@ -978,7 +1029,18 @@ export function useThreadAnswer(
     });
   };
 
-  const undelivered = (line: Omit<UndeliveredReply, "why">, words: string, heard: boolean) => {
+  const isQueued = (key: string): boolean => {
+    const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+    return state !== undefined && selectQueuedMessageSends(state).some((each) => each.key === key);
+  };
+
+  const undelivered = (
+    line: Omit<UndeliveredReply, "why">,
+    words: string,
+    heard: boolean,
+    failed?: UndeliveredReply["failed"],
+  ) => {
     replyLetGo(line.key);
     hold(itemId, (was) => {
       const sending = new Map(was.sending);
@@ -987,8 +1049,14 @@ export function useThreadAnswer(
       return { ...was, sending, note: heard ? words : was.note };
     });
 
+    if (!heard && isQueued(line.key)) return;
+
     if (readerId !== undefined)
-      keepUndelivered(readerId, { ...line, why: heard ? words : UNHEARD_UNDELIVERED });
+      keepUndelivered(readerId, {
+        ...line,
+        why: heard ? words : UNHEARD_UNDELIVERED,
+        ...(failed === undefined ? undefined : { failed }),
+      });
   };
 
   const sendReply = (sent: ReplySent, key: string, at: number, onAccepted?: () => void) => {
@@ -1020,6 +1088,7 @@ export function useThreadAnswer(
     };
 
     let heard = true;
+    let failed: UndeliveredReply["failed"];
     write(
       () =>
         acts[ACT_KIND.AGENTS_INBOX_MESSAGE]({
@@ -1031,19 +1100,29 @@ export function useThreadAnswer(
           clientKey: key,
         }).then(
           (answer) => {
-            heard = !("failure" in answer) || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
+            if ("failure" in answer) {
+              heard = answer.failure !== AGENT_CALL_FAILURE.UNANSWERED;
+              failed = {
+                failure: answer.failure,
+                ...(answer.cause === undefined ? undefined : { cause: answer.cause }),
+              };
+            } else {
+              heard = true;
+              failed = undefined;
+            }
 
             return answer;
           },
           (cause: unknown) => {
             heard = heardRefusal(cause);
+            failed = undefined;
             throw cause;
           },
         ),
       {
         refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
         unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => undelivered(line, words, heard),
+        inPlace: (words) => undelivered(line, words, heard, failed),
         went: sent.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
         done: () => {
           dropUndelivered(key);
@@ -1357,6 +1436,7 @@ export function useThreadAnswer(
 
     if (line === undefined) return;
     dropUndelivered(key);
+    void acts[ACT_KIND.AGENTS_INBOX_UNSEND]({ itemId, clientKey: key }).catch(() => undefined);
     const went = undeliveredDraft(thread, line);
     hold(itemId, (was) => ({
       ...was,
@@ -1366,6 +1446,11 @@ export function useThreadAnswer(
         ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
         : { edited: { key, words: sentWords(line) } }),
     }));
+  };
+
+  const deleteUndelivered = (key: string) => {
+    dropUndelivered(key);
+    void acts[ACT_KIND.AGENTS_INBOX_UNSEND]({ itemId, clientKey: key }).catch(() => undefined);
   };
 
   useEffect(() => {
@@ -1399,7 +1484,7 @@ export function useThreadAnswer(
     sendTyped,
     retryUndelivered,
     editUndelivered,
-    deleteUndelivered: dropUndelivered,
+    deleteUndelivered,
   };
 }
 

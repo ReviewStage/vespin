@@ -22,7 +22,7 @@ import { useKeptDraftFiles } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
+import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
@@ -116,6 +116,7 @@ function RootKept({
   useOfflineNotice();
   useShakeUndo();
   useRefusedStartsKept();
+  useRefusedMessagesKept();
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
 

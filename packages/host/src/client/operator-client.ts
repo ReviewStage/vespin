@@ -99,6 +99,9 @@ export const createOperatorClient = /* @__PURE__ */ Effect.fn("client/createOper
       gateway.host.onInboxStartsChanged((inboxStarts) => {
         state.update({ inboxStarts });
       }),
+      gateway.host.onMessageSendsChanged((messageSends) => {
+        state.update({ messageSends });
+      }),
       gateway.host.onInboxWordsMoved((inboxWordsMoved) => {
         state.update({ inboxWordsMoved });
       }),
