@@ -1060,7 +1060,9 @@ function lifecycleOver(
               sizes.preview === 0
                 ? undefined
                 : validBurnedGifBytes(
-                    yield* api.readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1),
+                    yield* api
+                      .readFile(running, previewPath, BURN_LAYOUT.GIF_MAX_BYTES + 1)
+                      .pipe(Effect.orElseSucceed(() => undefined)),
                     BURN_LAYOUT.GIF_MAX_BYTES,
                     sizes.preview,
                   );

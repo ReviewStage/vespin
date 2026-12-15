@@ -5,6 +5,7 @@ import {
 } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
+import { Duration } from "effect";
 import { BURN_LAYOUT, BURN_PALETTE, COMPARISON_BURN_LAYOUT } from "../recording-burn.js";
 import {
   type SandboxUpload,
@@ -22,6 +23,7 @@ const BURN_EXIT = {
 
 const BURN_SCRIPT_NAME = "recording-burn";
 const ENCODE_SECONDS = 180;
+const PREVIEW_PASS_SECONDS = 20;
 const GIF_SIGNATURE_89A = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61] as const;
 const GIF_SIGNATURE_87A = [0x47, 0x49, 0x46, 0x38, 0x37, 0x61] as const;
 
@@ -38,6 +40,10 @@ const GIF_PASSES = [
   { width: 760, fps: 6, colors: 96 },
   { width: 640, fps: 5, colors: 64 },
 ] as const;
+
+const COMPARISON_BOUND = Duration.seconds(
+  ENCODE_SECONDS + PREVIEW_PASS_SECONDS * GIF_PASSES.length + 30,
+);
 
 const BURN_RENDERER_NODE_SOURCE = `"use strict";
 const fs = require("node:fs");
@@ -520,7 +526,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
-const [beforeSrc, afterSrc, outFile, previewFile, payloadJson, maxBytesArg, workDir] = process.argv.slice(1);
+const [beforeSrc, afterSrc, outFile, payloadJson, maxBytesArg, workDir] = process.argv.slice(1);
 const maxBytes = Number(maxBytesArg);
 const payload = JSON.parse(payloadJson || "{}");
 const paired = payload.paired || { chapters: [], steps: [], groups: [] };
@@ -530,7 +536,6 @@ const P = ${JSON.stringify(BURN_PALETTE)};
 const L = ${JSON.stringify(BURN_LAYOUT)};
 const CL = ${JSON.stringify(COMPARISON_BURN_LAYOUT)};
 const MP4_CRFS = ${JSON.stringify(COMPARISON_MP4_CRFS)};
-const GIF_PASSES = ${JSON.stringify(GIF_PASSES)};
 const FONT = "Geist, 'Liberation Sans', 'DejaVu Sans', sans-serif";
 
 const even = (n) => {
@@ -573,8 +578,8 @@ const probe = (file) => {
   const height = Number(stream.height) || 720;
   const durationSec = Number(parsed.format && parsed.format.duration) || 1;
   const [num, den] = String(stream.r_frame_rate || "").split("/").map(Number);
-  const rate = num > 0 && den > 0 ? num / den : 30;
-  return { width, height, fps: Math.min(60, Math.max(1, Math.round(rate))), durationMs: Math.max(100, Math.round(durationSec * 1000)) };
+  const rate = num > 0 && den > 0 && num / den <= 60 ? { value: num / den, text: num + "/" + den } : { value: 30, text: "30" };
+  return { width, height, rate, durationMs: Math.max(100, Math.round(durationSec * 1000)) };
 };
 
 const bInfo = probe(beforeSrc);
@@ -721,11 +726,11 @@ fs.writeFileSync(concatFile, concatLines.join("\\n") + "\\n");
 const durSec = (durationMs / 1000).toFixed(3);
 const bPad = Math.max(0, (durationMs - bInfo.durationMs) / 1000).toFixed(3);
 const aPad = Math.max(0, (durationMs - aInfo.durationMs) / 1000).toFixed(3);
-const fps = Math.max(bInfo.fps, aInfo.fps);
+const fps = (bInfo.rate.value > aInfo.rate.value ? bInfo.rate : aInfo.rate).text;
 const baseFilter = [
   "color=c=0xffffff:s=" + canvasWidth + "x" + canvasHeight + ":d=" + durSec + ":r=" + fps + "[bg]",
-  "[0:v]scale=" + sideWidth + ":" + sideHeight + ":force_original_aspect_ratio=decrease:flags=lanczos,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + bPad + "[bvid]",
-  "[1:v]scale=" + sideWidth + ":" + sideHeight + ":force_original_aspect_ratio=decrease:flags=lanczos,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + aPad + "[avid]",
+  "[0:v]scale=w='min(iw," + sideWidth + ")':h='min(ih," + sideHeight + ")':force_original_aspect_ratio=decrease:flags=lanczos,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + bPad + "[bvid]",
+  "[1:v]scale=w='min(iw," + sideWidth + ")':h='min(ih," + sideHeight + ")':force_original_aspect_ratio=decrease:flags=lanczos,pad=" + sideWidth + ":" + sideHeight + ":(ow-iw)/2:(oh-ih)/2:color=0xffffff,setsar=1,tpad=stop_mode=clone:stop_duration=" + aPad + "[avid]",
   "color=c=0xe6e6e6:s=" + trackWidth + "x" + trackHeight + ":d=" + durSec + ":r=" + fps + "[tbg]",
   "color=c=0x171717:s=" + trackWidth + "x" + trackHeight + ":d=" + durSec + ":r=" + fps + "[tfill]",
   "[tbg][tfill]overlay=x='round(-" + trackWidth + "+" + trackWidth + "*min(1,t/" + durSec + "))':y=0:shortest=1[track]",
@@ -751,17 +756,6 @@ const encoded = MP4_CRFS.some((crf) => {
 });
 if (!encoded) process.exit(${BURN_EXIT.TOO_LARGE});
 
-if (previewFile) {
-  const previewed = GIF_PASSES.some((pass) => {
-    runFfmpeg([
-      "-i", outFile,
-      "-vf", "fps=" + pass.fps + ",scale='min(" + pass.width + ",iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=" + pass.colors + ":stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle",
-      "-loop", "0", "-y", previewFile,
-    ]);
-    return fs.statSync(previewFile).size <= L.GIF_MAX_BYTES;
-  });
-  if (!previewed) fs.rmSync(previewFile, { force: true });
-}
 `;
 
 const COMPARISON_BURN_SHELL_SCRIPT = [
@@ -775,7 +769,15 @@ const COMPARISON_BURN_SHELL_SCRIPT = [
   "work=$(mktemp -d) || exit 1",
   "trap 'rm -rf \"$work\"' EXIT",
   'out="$work/comparison.mp4"',
-  `timeout ${ENCODE_SECONDS} node --no-warnings -e "$script" "$before" "$after" "$out" "$preview" "$payload" "$max" "$work" || exit $?`,
+  `timeout ${ENCODE_SECONDS} node --no-warnings -e "$script" "$before" "$after" "$out" "$payload" "$max" "$work" || exit $?`,
+  "previewed() {",
+  ...GIF_PASSES.map(
+    (pass) =>
+      `  timeout ${PREVIEW_PASS_SECONDS} ffmpeg -nostdin -loglevel error -i "$out" -vf "fps=${pass.fps},scale='min(${pass.width},iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=${pass.colors}:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" -loop 0 -y "$preview" && [ "$(stat -c %s -- "$preview")" -le ${BURN_LAYOUT.GIF_MAX_BYTES} ] && return 0`,
+  ),
+  "  return 1",
+  "}",
+  '[ -z "$preview" ] || previewed || rm -f -- "$preview"',
   'deliver "$out"',
 ].join("\n");
 
@@ -820,7 +822,11 @@ export function burnComparisonMp4Ask(
   afterPath: string,
   options: ComparisonBurnOptions,
 ): CommandAsk {
-  return { command: "bash", args: comparisonArgs(beforePath, afterPath, options, "", "") };
+  return {
+    command: "bash",
+    args: comparisonArgs(beforePath, afterPath, options, "", ""),
+    within: COMPARISON_BOUND,
+  };
 }
 
 export function burnComparisonMp4UploadAsk(
@@ -835,6 +841,7 @@ export function burnComparisonMp4UploadAsk(
     command: "bash",
     args: [...comparisonArgs(beforePath, afterPath, options, "", ""), ...parts.headers],
     env: parts.env,
+    within: COMPARISON_BOUND,
   };
 }
 
@@ -848,6 +855,7 @@ export function burnComparisonAsk(
   return {
     command: "bash",
     args: comparisonArgs(beforePath, afterPath, options, outPath, previewPath),
+    within: COMPARISON_BOUND,
   };
 }
 
