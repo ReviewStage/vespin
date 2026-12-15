@@ -1481,7 +1481,7 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
   expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
 });
 
-test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, while leaving a free-text answer ask without inline controls", async () => {
+test("ChatMessageAsk renders inline fields for an answer ask with fields, which the thread box's arrow sends once filled, while leaving a free-text answer ask without inline controls", async () => {
   handState({}, {});
 
   const manager: AgentSummary = {
@@ -1613,6 +1613,16 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
         { "data-case": "free-text" },
         createElement(ChatMessageAsk, { messageId: freeTextMessageId }),
       ),
+      createElement(ManagerThreadBox, {
+        agent: manager,
+        control,
+        shown: false,
+        root: fieldsMessageId,
+        messages: [fieldsMessageId],
+        replyScope: createRef<HTMLElement>(),
+        landed: new Set<string>(),
+        runBefore: undefined,
+      }),
     );
   }
 
@@ -1636,12 +1646,9 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
       (button.textContent ?? "").includes(label),
     );
 
-  const sendButton = () =>
-    [...(fieldsBox?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
-      (button) => (button.textContent ?? "").trim() === "Send",
-    );
+  const arrow = () => container.querySelector<HTMLButtonElement>('button[type="submit"]');
 
-  expect(sendButton()?.disabled).toBe(true);
+  expect(arrow()?.disabled).toBe(true);
 
   await act(async () => {
     radioNamed("Every member")?.click();
@@ -1653,10 +1660,11 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
     radioNamed("Email and link")?.click();
   });
 
-  expect(sendButton()?.disabled).toBe(false);
+  await settleWindow();
+  expect(arrow()?.disabled).toBe(false);
 
   await act(async () => {
-    sendButton()?.click();
+    arrow()?.click();
   });
   await settle();
 
