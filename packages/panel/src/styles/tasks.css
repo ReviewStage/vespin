@@ -1758,11 +1758,12 @@ svg.lucide {
 
 .transcript-pictures > .picture-block:not(:only-child) {
   --picture-chat-tall: var(--spacing-picture-pair-tall);
-}
-
-.transcript-pictures > .picture-block:not([data-video], :only-child) {
   flex: 1 1 var(--spacing-picture-pair-least);
   max-width: max-content;
+}
+
+.transcript-pictures > .picture-block:not(:only-child) > .picture-caption {
+  contain: inline-size;
 }
 
 .editor-picture-drawn > .picture-block {
