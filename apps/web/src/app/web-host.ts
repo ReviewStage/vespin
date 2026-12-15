@@ -56,6 +56,7 @@ import {
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
+import type { FixtureStage } from "@repo/host/fixture-stage";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { DEVICE_KEPT_KINDS } from "@repo/host/sync-switches";
 import { highlightSnippet } from "@repo/host/task-code";
@@ -79,7 +80,7 @@ import { type ConnectTabs, connectTabs, tabBrowser } from "./connect-tab";
 import { FILES_KEY, localStorageFileSystem, tabStorage } from "./local-storage-file-system";
 import { type PageLeave, tabLeave } from "./page-leave";
 import { failedChunkAnswer, PART_DID_NOT_LOAD, PRELOAD_ERROR, staleBuildTab } from "./stale-build";
-import { developmentFixtureProfile } from "./web-fixture";
+import { developmentFixtureProfile, developmentFixtureStage } from "./web-fixture";
 import { usableOpfsDisk } from "./web-kept-collections";
 import { storeFreeFor, webLocalStore } from "./web-local-store";
 import {
@@ -406,6 +407,7 @@ const composedWeb = (
   history: RouterHistory,
   linkPlatform: LinkPlatform | undefined,
   fixture: RunProfile | undefined,
+  stage: FixtureStage | undefined,
   drawn: Deferred.Deferred<void>,
 ) =>
   Layer.effect(
@@ -420,6 +422,7 @@ const composedWeb = (
           {
             launch: {
               profile: fixture ?? RUN_PROFILE.IDLE,
+              ...(stage === undefined ? undefined : { fixtureStage: stage }),
               captureMode: false,
               fixtureMode: fixture !== undefined,
             },
@@ -546,6 +549,7 @@ export function composeWeb(
   const tab = tabLeave();
   const storage = tabStorage();
   const fixture = developmentFixtureProfile(location.search);
+  const stage = fixture === undefined ? undefined : developmentFixtureStage(location.search);
   const drawn = Deferred.makeUnsafe<void>();
 
   const assembly = Layer.provide(
@@ -585,7 +589,7 @@ export function composeWeb(
   );
 
   return Layer.merge(launched, staleBuild).pipe(
-    Layer.provideMerge(composedWeb(fork, tab, history, linkPlatform, fixture, drawn)),
+    Layer.provideMerge(composedWeb(fork, tab, history, linkPlatform, fixture, stage, drawn)),
     Layer.provideMerge(assembly),
     Layer.provide(httpClient),
   );

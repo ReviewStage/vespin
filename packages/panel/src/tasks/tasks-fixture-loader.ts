@@ -1,5 +1,6 @@
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind, PortActPayload } from "@repo/host/contract";
+import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { fixtureMoved } from "./fixture-moves.js";
@@ -95,9 +96,11 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       return staged ?? tasks.fixtureActAnswer(run, kind, payload);
     },
     fixtureAppState: (state) =>
-      inbox.inboxReadMarksAppState(
-        inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
-        readMarks,
+      applyFixtureStage(
+        inbox.inboxReadMarksAppState(
+          inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+          readMarks,
+        ),
       ),
     fixtureReader: (run) => inbox.inboxReader(run.profile),
   };

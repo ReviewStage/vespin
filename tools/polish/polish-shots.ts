@@ -1,27 +1,44 @@
-import { type ChildProcess, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { flattenPng, type Rgb } from "./png.ts";
-import { READY_SCRIPT } from "./ready.ts";
 import {
-  CLIENT,
-  type Client,
-  drawsOn,
-  PLACES,
-  pressedOn,
-  SCENES,
-  type Scene,
-  STEP,
-  type Step,
-} from "./scenes.ts";
-import { scrollScript } from "./scroll.ts";
-import { type Frame, sizedScript } from "./viewport.ts";
+  type ElectronApplication,
+  FIRST_LOAD_TIMEOUT_MS,
+  loadPlaywright,
+  type Playwright,
+  type PlaywrightBrowser,
+  type PlaywrightHandle,
+  type PlaywrightPage,
+  READING_TIMEOUT_MS,
+  READY_TIMEOUT_MS,
+  runStep,
+  type Served,
+  STAGE_SELECTOR,
+  STEP_SETTLE_MS,
+  serveWeb,
+  showSidebar,
+  stillPageScript,
+  THEME,
+  THEMES,
+  type Theme,
+  viteOf,
+  waitForAppReady,
+} from "./driver.ts";
+import { flattenPng, type Rgb } from "./png.ts";
+import { CLIENT, type Client, drawsOn, PLACES, SCENES, type Scene } from "./scenes.ts";
+import {
+  type Frame,
+  LEAST_FRAME,
+  PHONE_FRAME,
+  sizedScript,
+  WIDE_FRAME,
+  ZOOMED_FRAME,
+} from "./viewport.ts";
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DESKTOP_ROOT = path.join(REPOSITORY_ROOT, "apps", "desktop");
@@ -35,24 +52,11 @@ type Target = (typeof TARGET)[keyof typeof TARGET];
 
 const TARGETS: readonly Target[] = Object.values(TARGET);
 
-const THEME = { LIGHT: "light", DARK: "dark" } as const;
-
-type Theme = (typeof THEME)[keyof typeof THEME];
-
-const THEMES: readonly Theme[] = Object.values(THEME);
-
 const SIZE = { WIDE: "wide", LEAST: "least", NARROW: "narrow" } as const;
 
 type Size = (typeof SIZE)[keyof typeof SIZE];
 
 const SIZES: readonly Size[] = Object.values(SIZE);
-
-const WIDE_FRAME: Frame = { width: 1280, height: 840, zoom: 1, phone: false };
-const LEAST_FRAME: Frame = { width: 760, height: 520, zoom: 1, phone: false };
-
-const PHONE_FRAME: Frame = { width: 390, height: 844, zoom: 1, phone: true };
-
-const ZOOMED_FRAME: Frame = { ...LEAST_FRAME, zoom: 1.25 };
 
 const FRAMES: Readonly<Record<Target, Readonly<Record<Size, Frame>>>> = {
   [TARGET.DESKTOP]: { wide: WIDE_FRAME, least: LEAST_FRAME, narrow: ZOOMED_FRAME },
@@ -62,19 +66,7 @@ const FRAMES: Readonly<Record<Target, Readonly<Record<Size, Frame>>>> = {
 
 const DEFAULT_JOBS = 3;
 
-const FIRST_LOAD_TIMEOUT_MS = 180_000;
-
-const READY_TIMEOUT_MS = 30_000;
-const STEP_TIMEOUT_MS = 5_000;
-
-const LOAD_SETTLE_MS = 1_200;
-const STEP_SETTLE_MS = 400;
-
-const STAGE_SELECTOR = ".app-stage";
-
 const RECORDED_SCRIPT = `!document.querySelector(".catalog-example").textContent.includes("Recording a stand-in video")`;
-
-const READING_TIMEOUT_MS = 10_000;
 
 const PANEL_PAGE = "/index.html";
 
@@ -102,39 +94,6 @@ const GROUND_SCRIPT = `(() => {
 
 const HIDE_CARET_SCRIPT = `document.head.append(Object.assign(document.createElement("style"), { textContent: "*, *::before, *::after { caret-color: transparent !important; }" }))`;
 
-const STILL_MOTION_CSS = `
-:root, body {
-  --ui-duration-shape: 0s !important;
-  --ui-duration-exit: 0s !important;
-  --ui-duration-quick: 0s !important;
-  --ui-duration-fast: 0s !important;
-  --ui-duration-hover: 0s !important;
-  --ui-duration-pane: 0s !important;
-  --ui-late-delay: 0s !important;
-  --ui-hint-delay: 0s !important;
-  --ui-settle-delay: 0s !important;
-  --ui-loop-motion: paused !important;
-  --ui-scroll-glide: auto !important;
-}`;
-
-function stillPageScript(theme: Theme): string {
-  return `
-(() => {
-  const style = document.createElement("style");
-  style.textContent = ${JSON.stringify(STILL_MOTION_CSS)};
-  const hold = (root) => {
-    if (root.getAttribute("data-ui-theme") !== ${JSON.stringify(theme)}) root.setAttribute("data-ui-theme", ${JSON.stringify(theme)});
-    if (!style.isConnected) root.append(style);
-  };
-  const lay = (root) => {
-    hold(root);
-    new MutationObserver(() => hold(root)).observe(root, { attributes: true, attributeFilter: ["data-ui-theme"] });
-  };
-  if (document.documentElement) lay(document.documentElement);
-  else new MutationObserver((_, observer) => { if (document.documentElement) { observer.disconnect(); lay(document.documentElement); } }).observe(document, { childList: true });
-})();`;
-}
-
 interface Shot {
   readonly target: Target;
   readonly scene: Scene;
@@ -148,159 +107,12 @@ interface ShotResult {
   readonly problems: readonly string[];
 }
 
-interface RoleOptions {
-  readonly name: string;
-  readonly exact?: boolean;
-}
-
-interface TimeoutOptions {
-  readonly timeout: number;
-}
-
-interface ClickOptions extends TimeoutOptions {
-  readonly button?: "right";
-}
-
-interface ScreenshotOptions {
-  readonly path: string;
-  readonly animations: "disabled";
-  readonly caret: "hide";
-}
-
-interface MediaOptions {
-  readonly colorScheme: Theme;
-  readonly reducedMotion: "reduce";
-}
-
-interface ContextOptions extends MediaOptions {
-  readonly viewport: { readonly width: number; readonly height: number };
-  readonly hasTouch?: boolean;
-  readonly isMobile?: boolean;
-}
-
-interface ElectronLaunchOptions extends TimeoutOptions {
-  readonly executablePath: string;
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string | undefined>>;
-}
-
-interface PlaywrightLocator {
-  first(): PlaywrightLocator;
-  getByRole(role: string, options: RoleOptions): PlaywrightLocator;
-  click(options: ClickOptions): Promise<void>;
-  hover(options: TimeoutOptions): Promise<void>;
-  waitFor(options: TimeoutOptions): Promise<void>;
-  isVisible(): Promise<boolean>;
-  screenshot(options: ScreenshotOptions): Promise<Buffer>;
-}
-
-interface PlaywrightPage {
-  url(): string;
-  goto(url: string, options?: TimeoutOptions): Promise<void>;
-  waitForSelector(selector: string, options?: TimeoutOptions): Promise<void>;
-  waitForTimeout(ms: number): Promise<void>;
-  waitForFunction(script: string, arg: undefined, options?: { timeout: number }): Promise<void>;
-  evaluate<Result>(script: string): Promise<Result>;
-  emulateMedia(options: MediaOptions): Promise<void>;
-  screenshot(options: ScreenshotOptions): Promise<Buffer>;
-  on(event: "pageerror", listener: (error: Error) => void): void;
-  on(event: "crash", listener: () => void): void;
-  getByRole(role: string, options: RoleOptions): PlaywrightLocator;
-  getByText(text: string): PlaywrightLocator;
-  locator(selector: string): PlaywrightLocator;
-  keyboard: { press(keys: string): Promise<void>; type(text: string): Promise<void> };
-}
-
-interface PlaywrightContext {
-  addInitScript(script: string): Promise<void>;
-  newPage(): Promise<PlaywrightPage>;
-  close(): Promise<void>;
-}
-
-interface PlaywrightBrowser {
-  newContext(options: ContextOptions): Promise<PlaywrightContext>;
-  close(): Promise<void>;
-}
-
-interface PlaywrightHandle {
-  evaluate<Arg, Result>(
-    script: (value: never, arg: Arg) => Result,
-    arg: Arg,
-  ): Promise<Awaited<Result>>;
-}
-
-interface ElectronApplication {
-  windows(): PlaywrightPage[];
-  browserWindow(page: PlaywrightPage): Promise<PlaywrightHandle>;
-  waitForEvent(event: "window", options: TimeoutOptions): Promise<PlaywrightPage>;
-  evaluate<Arg, Result>(
-    script: (electron: never, arg: Arg) => Result,
-    arg: Arg,
-  ): Promise<Awaited<Result>>;
-  process(): ChildProcess;
-}
-
-interface Playwright {
-  chromium: { launch(): Promise<PlaywrightBrowser> };
-  _electron: { launch(options: ElectronLaunchOptions): Promise<ElectronApplication> };
-}
-
-interface Served {
-  readonly base: string;
-  readonly stop: () => Promise<void>;
-}
-
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
 function firstLineOf(cause: unknown): string {
   return cause instanceof Error ? (cause.message.split("\n")[0] ?? "") : String(cause);
-}
-
-function loadPlaywright(): Playwright {
-  const require = createRequire(import.meta.url);
-
-  try {
-    // SAFETY: the playwright package's main export is the module `Playwright` names.
-    return require("playwright") as Playwright;
-  } catch {
-    const root = spawnSync("npm", ["root", "-g"], { encoding: "utf8" }).stdout.trim();
-
-    try {
-      // SAFETY: the global playwright package's main export is the module `Playwright` names.
-      return require(path.join(root, "playwright")) as Playwright;
-    } catch {
-      throw new Error(
-        "Playwright is not installed: run `npm install -g playwright && playwright install chromium`",
-      );
-    }
-  }
-}
-
-async function viteOf(appRoot: string): Promise<typeof import("vite")> {
-  const require = createRequire(path.join(appRoot, "package.json"));
-
-  // SAFETY: the module resolved is the app's own Vite, which `typeof import("vite")` describes.
-  return (await import(require.resolve("vite"))) as typeof import("vite");
-}
-
-async function serveWeb(): Promise<Served> {
-  const { createServer } = await viteOf(WEB_ROOT);
-
-  const server = await createServer({
-    root: WEB_ROOT,
-    logLevel: "warn",
-    server: { port: 0, host: "127.0.0.1", strictPort: false, open: false },
-  });
-
-  await server.listen();
-  const base = server.resolvedUrls?.local[0];
-
-  if (base === undefined)
-    throw new Error("The web client's development server did not say its address");
-
-  return { base, stop: () => server.close() };
 }
 
 async function serveCatalog(outDir: string): Promise<Served> {
@@ -338,84 +150,6 @@ async function catalogScenes(browser: PlaywrightBrowser, base: string): Promise<
   return entries.map(({ id, title }) => ({ id, title, place: "Catalog", profile: "" }));
 }
 
-function targetOf(
-  page: PlaywrightPage,
-  target: {
-    role: string;
-    name: string;
-    exact?: boolean;
-    within?: { role: string; name?: string };
-  },
-): PlaywrightLocator {
-  const scope =
-    target.within === undefined
-      ? page
-      : page.getByRole(target.within.role, { name: target.within.name }).first();
-
-  return scope.getByRole(target.role, { name: target.name, exact: target.exact === true }).first();
-}
-
-async function runStep(
-  page: PlaywrightPage,
-  client: Client,
-  step: Step,
-): Promise<string | undefined> {
-  const options = { timeout: STEP_TIMEOUT_MS };
-
-  try {
-    switch (step.kind) {
-      case STEP.PRESS:
-        await page.keyboard.press(pressedOn(step.keys, client));
-        break;
-      case STEP.CLICK:
-        await targetOf(page, step).click(options);
-        break;
-      case STEP.RIGHT_CLICK:
-        await targetOf(page, step).click({ ...options, button: "right" });
-        break;
-      case STEP.HOVER:
-        await targetOf(page, step).hover(options);
-        break;
-      case STEP.TYPE:
-        await page.keyboard.type(step.text);
-        break;
-      case STEP.WAIT_FOR_TEXT:
-        await page.getByText(step.text).first().waitFor(options);
-        break;
-      case STEP.SCROLL:
-        if (!(await page.evaluate<boolean>(scrollScript(step.role, step.by)))) {
-          throw new Error(`No ${step.role} to scroll`);
-        }
-
-        break;
-    }
-
-    await page.waitForTimeout(STEP_SETTLE_MS);
-
-    return undefined;
-  } catch {
-    return `step ${step.kind} ${JSON.stringify(step)} found nothing`;
-  }
-}
-
-async function showSidebar(
-  page: PlaywrightPage,
-  client: Client,
-  problems: string[],
-): Promise<void> {
-  const toggle = page.getByRole("button", { name: "Show sidebar", exact: true }).first();
-
-  if (!(await toggle.isVisible())) return;
-
-  const problem = await runStep(page, client, {
-    kind: STEP.CLICK,
-    role: "button",
-    name: "Show sidebar",
-  });
-
-  if (problem !== undefined) problems.push(problem);
-}
-
 async function stageScene(
   page: PlaywrightPage,
   client: Client,
@@ -423,15 +157,7 @@ async function stageScene(
   phone: boolean,
   problems: string[],
 ): Promise<void> {
-  await page.waitForSelector(STAGE_SELECTOR, { timeout: READY_TIMEOUT_MS });
-  await page.evaluate("document.fonts.ready.then(() => true)");
-  await page.waitForTimeout(LOAD_SETTLE_MS);
-
-  try {
-    await page.waitForFunction(READY_SCRIPT, undefined, { timeout: READING_TIMEOUT_MS });
-  } catch {
-    problems.push("still reading when shot");
-  }
+  await waitForAppReady(page, problems);
 
   if (scene.sidebar === true && !phone) await showSidebar(page, client, problems);
 
@@ -959,7 +685,7 @@ async function main(): Promise<void> {
     throw new Error("The desktop is driven through --electron <path to the Electron binary>");
   }
 
-  const playwright = loadPlaywright();
+  const playwright = loadPlaywright(WEB_ROOT);
   const catalogBuild = mkdtempSync(path.join(tmpdir(), "polish-catalog-"));
   const served: Served[] = [];
   let browser: PlaywrightBrowser | undefined;
@@ -970,7 +696,7 @@ async function main(): Promise<void> {
     browser = browsing ? await playwright.chromium.launch() : undefined;
 
     if (targets.includes(TARGET.WEB)) {
-      const web = await serveWeb();
+      const web = await serveWeb(WEB_ROOT);
       served.push(web);
       bases[TARGET.WEB] = web.base;
     }
