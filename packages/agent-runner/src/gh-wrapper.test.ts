@@ -268,6 +268,66 @@ describe("lazy gh wrapper", () => {
     expect(server.requests[0]?.body).toBe("protocol=https\nhost=github.com\npath=Acme/Relay.git\n");
   });
 
+  it("keeps a checkout's pushes on the proxy and its reads on the read-only helper under gh, while gh sees its GitHub remote", async (t) => {
+    const root = await temporaryDirectory(t, "vespin-gh-push-proxy-");
+    const harness = setupHarness(root);
+
+    writeExecutable(
+      join(harness.fakeBin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'printf "GH_TOKEN=%s\\n" "${GH_TOKEN:-}"',
+        'printf "REMOTE=%s\\n" "$(git remote get-url origin)"',
+        'printf "PUSH=%s\\n" "$(git remote get-url --push origin)"',
+        'printf "OWN_%s\\n" "$(printf "url=https://github.com/Acme/Relay.git\\n" | GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | grep ^password=)"',
+        "",
+      ].join("\n"),
+    );
+    const repo = join(root, "repo");
+    mkdirSync(repo, { recursive: true });
+    await execFileAsync("git", ["init", "--quiet"], { cwd: repo });
+    await execFileAsync("git", ["remote", "add", "origin", "https://github.com/Acme/Relay.git"], {
+      cwd: repo,
+    });
+
+    const server = await startCredentialServer(() => ({
+      status: 200,
+      body: `username=x-access-token\npassword=${MINTED_GH_TOKEN}`,
+    }));
+
+    const { stdout } = await execFileAsync(harness.wrapperPath, ["pr", "create"], {
+      cwd: repo,
+      env: {
+        HOME: harness.home,
+        PATH: harness.pathEnv,
+        [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
+        [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
+        GIT_CONFIG_COUNT: "5",
+        GIT_CONFIG_KEY_0: "url.https://app.test/api/sandbox/git-proxy/.pushInsteadOf",
+        GIT_CONFIG_VALUE_0: "https://github.com/",
+        GIT_CONFIG_KEY_1: "http.https://app.test/api/sandbox/git-proxy/.extraHeader",
+        GIT_CONFIG_VALUE_1: "Authorization: Bearer proxy",
+        GIT_CONFIG_KEY_2: "credential.https://github.com.helper",
+        GIT_CONFIG_VALUE_2: "",
+        GIT_CONFIG_KEY_3: "credential.https://github.com.helper",
+        GIT_CONFIG_VALUE_3:
+          "!f() { echo username=x-access-token; echo password=read-only-token; }; f",
+        GIT_CONFIG_KEY_4: "credential.https://github.com.useHttpPath",
+        GIT_CONFIG_VALUE_4: "true",
+      },
+    });
+
+    expect(stdout).toBe(
+      [
+        `GH_TOKEN=${MINTED_GH_TOKEN}`,
+        "REMOTE=https://github.com/Acme/Relay.git",
+        "PUSH=https://app.test/api/sandbox/git-proxy/Acme/Relay.git",
+        "OWN_password=read-only-token",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("passes through untouched without calling curl when GH_TOKEN is already set", async (t) => {
     const root = await temporaryDirectory(t, "vespin-gh-pass-gh-");
     const harness = setupHarness(root);

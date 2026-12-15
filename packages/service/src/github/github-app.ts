@@ -457,6 +457,15 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
+  readonly repositoriesReadToken: (
+    organizationId: string,
+    fullNames: readonly string[],
+    member: string | undefined,
+  ) => Effect.Effect<
+    Result.Result<GitHubRepositoriesToken, RepositorySetUnreached>,
+    GitHubWorkspaceReadFailure,
+    HttpClient.HttpClient | DatabaseServices
+  >;
   readonly repositoriesPullRequestTokens: (
     organizationId: string,
     fullNames: readonly string[],
@@ -466,6 +475,14 @@ export interface GitHubAppService {
     HttpClient.HttpClient | DatabaseServices
   >;
   readonly workspaceWriteToken: (organizationId: string) => Effect.Effect<
+    Option.Option<{
+      readonly bearer: GitHubBearer;
+      readonly account: string | undefined;
+    }>,
+    GitHubWorkspaceReadFailure,
+    HttpClient.HttpClient | DatabaseServices
+  >;
+  readonly workspaceReadToken: (organizationId: string) => Effect.Effect<
     Option.Option<{
       readonly bearer: GitHubBearer;
       readonly account: string | undefined;
@@ -757,6 +774,16 @@ function writePermissionsOn(installation: GitHubInstallation) {
     ...(installation.mergeQueuesWritable && MERGE_QUEUE_WRITE_PERMISSIONS),
   };
 }
+
+interface TokenGrant {
+  readonly permissionsOn: (installation: GitHubInstallation) => InstallationTokenPermissions;
+  readonly lifetime: Duration.Duration;
+}
+
+const TOKEN_GRANT = {
+  WRITE: { permissionsOn: writePermissionsOn, lifetime: TOKEN_LIFE.SANDBOX },
+  READ: { permissionsOn: () => INSTALLATION_TOKEN_PERMISSIONS.READ, lifetime: TOKEN_LIFE.READ },
+} as const satisfies Record<string, TokenGrant>;
 
 function installationSettingsUrl(installation: GitHubInstallation): string {
   return installation.accountType === GITHUB_ACCOUNT_TYPE.ORGANIZATION &&
@@ -1637,6 +1664,86 @@ function githubAppServiceOver(
         return together;
       });
 
+    const repositoriesToken = (
+      organizationId: string,
+      fullNames: readonly string[],
+      member: string | undefined,
+      grant: TokenGrant,
+    ) =>
+      Effect.gen(function* () {
+        const reached = yield* setReach(fullNames, (fullName) =>
+          standingReach(new ReachKey({ organizationId, fullName, member })),
+        );
+
+        if (Result.isFailure(reached)) return Result.fail(reached.failure);
+        const [first] = reached.success;
+
+        if (first === undefined) return yield* Effect.die("a set of repositories names none");
+        const on = first.installation;
+
+        const minted = yield* mint(
+          on.id,
+          {
+            repositories: reached.success.map((one) => one.repository.name),
+            permissions: grant.permissionsOn(on),
+          },
+          grant.lifetime,
+        );
+
+        const token: GitHubRepositoriesToken = {
+          repositories: reached.success.map((one) => one.repository),
+          bearer: minted,
+          access: { kind: GITHUB_ACCESS.APP },
+        };
+
+        return Result.succeed(token);
+      });
+
+    const workspaceToken = (organizationId: string, grant: TokenGrant) =>
+      Effect.gen(function* () {
+        const linked = yield* installationsOfWorkspace(organizationId);
+        const first = linked.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+
+        if (first === undefined) return Option.none();
+        const kept = yield* Cache.get(installations, first.installationId);
+
+        if (Option.isNone(kept) || kept.value.suspended) return Option.none();
+        const on = kept.value;
+        const unchecked = yield* uncheckedIn(organizationId);
+
+        const narrowed = [...unchecked].some(
+          (name) =>
+            on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
+        );
+
+        const checked = narrowed
+          ? (yield* repositoriesOf(on))
+              .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
+              .toSorted((left, right) => right.updatedAt - left.updatedAt)
+          : undefined;
+
+        if (checked !== undefined && checked.length === 0) return Option.none();
+
+        if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
+          yield* Effect.logWarning(
+            `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
+          );
+        }
+
+        const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
+
+        const bearer = yield* mint(
+          on.id,
+          {
+            ...(repositories === undefined ? undefined : { repositories }),
+            permissions: grant.permissionsOn(on),
+          },
+          grant.lifetime,
+        );
+
+        return Option.some({ bearer, account: on.accountLogin });
+      });
+
     const service: GitHubAppService = {
       installUrl: Effect.map(ready, (app) => `${GITHUB_APPS}/${app.slug}/installations/new`),
       botLogin: Effect.map(ready, (app) => `${app.slug}${BOT_LOGIN_SUFFIX}`),
@@ -1734,78 +1841,11 @@ function githubAppServiceOver(
           Result.map((reached) => reached.map((one) => one.repository)),
         ),
       repositoriesWriteToken: (organizationId, fullNames, member) =>
-        Effect.gen(function* () {
-          const reached = yield* setReach(fullNames, (fullName) =>
-            standingReach(new ReachKey({ organizationId, fullName, member })),
-          );
-
-          if (Result.isFailure(reached)) return Result.fail(reached.failure);
-          const [first] = reached.success;
-
-          if (first === undefined) return yield* Effect.die("a set of repositories names none");
-          const on = first.installation;
-
-          const minted = yield* mint(
-            on.id,
-            {
-              repositories: reached.success.map((one) => one.repository.name),
-              permissions: writePermissionsOn(on),
-            },
-            TOKEN_LIFE.SANDBOX,
-          );
-
-          const token: GitHubRepositoriesToken = {
-            repositories: reached.success.map((one) => one.repository),
-            bearer: minted,
-            access: { kind: GITHUB_ACCESS.APP },
-          };
-
-          return Result.succeed(token);
-        }),
-      workspaceWriteToken: (organizationId) =>
-        Effect.gen(function* () {
-          const linked = yield* installationsOfWorkspace(organizationId);
-          const first = linked.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
-
-          if (first === undefined) return Option.none();
-          const kept = yield* Cache.get(installations, first.installationId);
-
-          if (Option.isNone(kept) || kept.value.suspended) return Option.none();
-          const on = kept.value;
-          const unchecked = yield* uncheckedIn(organizationId);
-
-          const narrowed = [...unchecked].some(
-            (name) =>
-              on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
-          );
-
-          const checked = narrowed
-            ? (yield* repositoriesOf(on))
-                .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
-                .toSorted((left, right) => right.updatedAt - left.updatedAt)
-            : undefined;
-
-          if (checked !== undefined && checked.length === 0) return Option.none();
-
-          if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
-            yield* Effect.logWarning(
-              `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
-            );
-          }
-
-          const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
-
-          const bearer = yield* mint(
-            on.id,
-            {
-              ...(repositories === undefined ? undefined : { repositories }),
-              permissions: writePermissionsOn(on),
-            },
-            TOKEN_LIFE.SANDBOX,
-          );
-
-          return Option.some({ bearer, account: on.accountLogin });
-        }),
+        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.WRITE),
+      repositoriesReadToken: (organizationId, fullNames, member) =>
+        repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.READ),
+      workspaceWriteToken: (organizationId) => workspaceToken(organizationId, TOKEN_GRANT.WRITE),
+      workspaceReadToken: (organizationId) => workspaceToken(organizationId, TOKEN_GRANT.READ),
       repositoriesPullRequestTokens: (organizationId, fullNames) =>
         Effect.gen(function* () {
           const byInstallation = new Map<number, ReachedThroughApp[]>();

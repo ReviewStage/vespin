@@ -18,6 +18,16 @@ const GIT_CONFIG_ENV = {
 
 const GH_TOKEN_ENV = "GH_TOKEN";
 
+export const GIT_CREDENTIAL_ACCESS = {
+  READ: "read",
+  WRITE: "write",
+} as const;
+
+export type GitCredentialAccess =
+  (typeof GIT_CREDENTIAL_ACCESS)[keyof typeof GIT_CREDENTIAL_ACCESS];
+
+export const GIT_CREDENTIAL_ACCESS_PARAM = "access";
+
 const INCLUDE_PATH = "include.path";
 
 const GITHUB_HOME_FILE = {
@@ -42,6 +52,8 @@ export const GITHUB_CREDENTIAL_HOME_FILES: readonly string[] = [
 const GITHUB_HOST = "github.com";
 
 const CACHE_SECONDS = 1800;
+
+const READ_CACHE_SECONDS = 300;
 
 export const GITHUB_SETUP_MODE = {
   HELPER: "helper",
@@ -147,13 +159,7 @@ function gitConfigEnv(scopes: readonly HeaderScope[]): Record<string, string> {
     ] as const;
   });
 
-  return Object.fromEntries([
-    [GIT_CONFIG_ENV.COUNT, String(entries.length)],
-    ...entries.flatMap(([key, value], at) => [
-      [`${GIT_CONFIG_ENV.KEY}${at}`, key],
-      [`${GIT_CONFIG_ENV.VALUE}${at}`, value],
-    ]),
-  ]);
+  return configEnv(entries);
 }
 
 export function cloneCommandEnv(
@@ -192,18 +198,49 @@ export function githubSecrets(credential: RepositoryCredential): readonly string
   return [Redacted.value(credential.token), gitHeader(credential)];
 }
 
+export function gitCredentialUrl(url: string, access: GitCredentialAccess): string {
+  const asked = new URL(url);
+  asked.searchParams.set(GIT_CREDENTIAL_ACCESS_PARAM, access);
+
+  return asked.href;
+}
+
+function readHelperCommand(url: string): string {
+  const asked = gitCredentialUrl(url, GIT_CREDENTIAL_ACCESS.READ);
+
+  return [
+    "!f() {",
+    '[ "$1" = get ] || return 0;',
+    'ask="$(cat)";',
+    `printf 'header = "Authorization: Bearer %s"\\n' "$${RUNNER_ENV.GIT_CREDENTIAL_TOKEN}" | curl -q --fail --silent --max-time 30 -X POST --data-raw "$ask" -K - '${asked}' || true;`,
+    "}; f",
+  ].join(" ");
+}
+
+function configEnv(entries: readonly (readonly [string, string])[]): Record<string, string> {
+  return Object.fromEntries([
+    [GIT_CONFIG_ENV.COUNT, String(entries.length)],
+    ...entries.flatMap(([key, value], at) => [
+      [`${GIT_CONFIG_ENV.KEY}${at}`, key],
+      [`${GIT_CONFIG_ENV.VALUE}${at}`, value],
+    ]),
+  ]);
+}
+
 export function boxRunnerEnv(helper: BoxHelper, proxyToken: Redacted.Redacted<string>) {
   const proxy = new URL(GIT_PROXY_PATH, helper.url).href;
-  const token = Redacted.value(helper.token);
 
   return {
-    [GIT_CONFIG_ENV.COUNT]: "2",
-    [`${GIT_CONFIG_ENV.KEY}0`]: `url.${proxy}.insteadOf`,
-    [`${GIT_CONFIG_ENV.VALUE}0`]: GITHUB_ORIGIN,
-    [`${GIT_CONFIG_ENV.KEY}1`]: `http.${proxy}.extraHeader`,
-    [`${GIT_CONFIG_ENV.VALUE}1`]: `Authorization: Bearer ${Redacted.value(proxyToken)}`,
+    ...configEnv([
+      [`url.${proxy}.pushInsteadOf`, GITHUB_ORIGIN],
+      [`http.${proxy}.extraHeader`, `Authorization: Bearer ${Redacted.value(proxyToken)}`],
+      [HELPER_KEY, ""],
+      [HELPER_KEY, `cache --timeout=${READ_CACHE_SECONDS}`],
+      [HELPER_KEY, readHelperCommand(helper.url)],
+      [HTTP_PATH_KEY, "true"],
+    ]),
     [RUNNER_ENV.GIT_CREDENTIAL_URL]: helper.url,
-    [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: token,
+    [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: Redacted.value(helper.token),
   };
 }
 

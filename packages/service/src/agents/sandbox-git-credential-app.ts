@@ -20,7 +20,12 @@ import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { recordedSandbox } from "./agent-sandbox-open.js";
 import { CODER_REFUSAL } from "./coder-host/bounds.js";
 import { agentGitHubCredential, CheckoutRefused } from "./coder-host/checkout.js";
-import { githubCredentialAnswer } from "./github-credential.js";
+import {
+  GIT_CREDENTIAL_ACCESS,
+  GIT_CREDENTIAL_ACCESS_PARAM,
+  type GitCredentialAccess,
+  githubCredentialAnswer,
+} from "./github-credential.js";
 import {
   type BoxClaims,
   boxGitCredentialClaims,
@@ -59,6 +64,12 @@ function credentialAskOf(bytes: Uint8Array): CredentialAsk {
   );
 
   return { protocol: fields.get("protocol"), host: fields.get("host"), path: fields.get("path") };
+}
+
+function askedAccess(url: URL): GitCredentialAccess {
+  return url.searchParams.get(GIT_CREDENTIAL_ACCESS_PARAM) === GIT_CREDENTIAL_ACCESS.READ
+    ? GIT_CREDENTIAL_ACCESS.READ
+    : GIT_CREDENTIAL_ACCESS.WRITE;
 }
 
 function credentialText(body: string): HttpServerResponse.HttpServerResponse {
@@ -131,9 +142,10 @@ const gitCredentialEndpoint = /* @__PURE__ */ Effect.fn("web/gitCredentialEndpoi
   }
 
   const target = { userId: agent.value.userId, conversationId: agent.value.conversationId };
+  const access = askedAccess(new URL(request.url));
 
   const minted = yield* hostedStoreOrUnavailable(
-    agentGitHubCredential(target, agent.value).pipe(
+    agentGitHubCredential(target, agent.value, access).pipe(
       Effect.catchTag("CheckoutRefused", (refused) => Effect.succeed(refused)),
     ),
   );

@@ -36,7 +36,11 @@ import {
   agentMember,
   agentWorkspace as workspaceOfAgent,
 } from "../../github/workspace-repository.js";
-import type { RepositoryCredential } from "../github-credential.js";
+import {
+  GIT_CREDENTIAL_ACCESS,
+  type GitCredentialAccess,
+  type RepositoryCredential,
+} from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   claimWorkspaceCheckout,
@@ -258,6 +262,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
     target: ConversationTarget,
     agent: WithRepository<Agent>,
     named?: string,
+    level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
   ): Effect.fn.Return<
     {
       readonly bearer: GitHubBearer;
@@ -289,7 +294,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
         });
       }
 
-      return yield* agentRepositoriesToken(target, agent, names, answered);
+      return yield* agentRepositoriesToken(target, agent, names, answered, level);
     }
 
     const reached = yield* Effect.gen(function* () {
@@ -297,7 +302,10 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
 
       if (Option.isNone(workspace)) return Option.none();
 
-      return yield* app.repositoryWriteToken(workspace.value, agent.repository, agentMember(agent));
+      const mint =
+        level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoryReadToken : app.repositoryWriteToken;
+
+      return yield* mint(workspace.value, agent.repository, agentMember(agent));
     }).pipe(Effect.mapError(refusedBy));
 
     if (Option.isNone(reached))
@@ -313,12 +321,16 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
   },
 );
 
-const managerWorkspaceCredential = Effect.fnUntraced(function* (agent: Agent) {
+const managerWorkspaceCredential = Effect.fnUntraced(function* (
+  agent: Agent,
+  level: GitCredentialAccess,
+) {
   const app = yield* GitHubApp;
 
-  const minted = yield* app
-    .workspaceWriteToken(agent.organizationId)
-    .pipe(Effect.mapError(refusedBy));
+  const mint =
+    level === GIT_CREDENTIAL_ACCESS.READ ? app.workspaceReadToken : app.workspaceWriteToken;
+
+  const minted = yield* mint(agent.organizationId).pipe(Effect.mapError(refusedBy));
 
   if (Option.isNone(minted)) return undefined;
   const { bearer, account } = minted.value;
@@ -348,14 +360,15 @@ export const agentGitHubCredential = /* @__PURE__ */ Effect.fn("web/agentGitHubC
   function* (
     target: ConversationTarget,
     agent: Agent,
+    level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
   ): Effect.fn.Return<RepositoryCredential | undefined, CheckoutRefused, CheckoutServices> {
     if (!hasRepository(agent)) {
       if (agent.kind !== AGENT_KIND.MANAGER) return undefined;
 
-      return yield* managerWorkspaceCredential(agent);
+      return yield* managerWorkspaceCredential(agent, level);
     }
 
-    return repositoryCredentialOf(yield* agentRepositoryToken(target, agent));
+    return repositoryCredentialOf(yield* agentRepositoryToken(target, agent, undefined, level));
   },
 );
 
@@ -364,17 +377,19 @@ const agentRepositoriesToken = Effect.fnUntraced(function* (
   agent: WithRepository<Agent>,
   repositories: readonly string[],
   answered: number,
+  level: GitCredentialAccess,
 ) {
   const app = yield* GitHubApp;
+
+  const mint =
+    level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoriesReadToken : app.repositoriesWriteToken;
 
   const minted = yield* Effect.gen(function* () {
     const workspace = yield* agentWorkspace(target, agent);
 
     if (Option.isNone(workspace)) return Option.none();
 
-    return Option.some(
-      yield* app.repositoriesWriteToken(workspace.value, repositories, agentMember(agent)),
-    );
+    return Option.some(yield* mint(workspace.value, repositories, agentMember(agent)));
   }).pipe(Effect.mapError(refusedBy));
 
   if (Option.isNone(minted))

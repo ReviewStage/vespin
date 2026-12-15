@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Redacted } from "effect";
-import type { TestContext } from "vitest";
+import { Effect, Predicate, Redacted } from "effect";
+import { expect, type TestContext } from "vitest";
 import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
   type BoxHelper,
+  boxRunnerEnv,
   GITHUB_SETUP_MODE,
   GITHUB_SETUP_SCRIPT,
   githubCredentialSetup,
@@ -133,5 +135,119 @@ it.effect(
 
       assert.equal(mode, GITHUB_SETUP_MODE.LOGIN);
       assert.match(filled, /\npassword=ghs_launch_fixture\n/u);
+    }),
+);
+
+const READ_TOKEN = "ghs_read_only_fixture";
+
+const PROXY_TOKEN = "proxy-token-fixture";
+
+const credentialServer = async (t: TestContext) => {
+  const asked: { url: string | undefined; authorization: string | undefined; body: string }[] = [];
+
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      asked.push({
+        url: request.url,
+        authorization: request.headers.authorization,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+      response.end(`username=x-access-token\npassword=${READ_TOKEN}\n`);
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+
+  if (address === null || Predicate.isString(address)) {
+    throw new Error("expected the credential server to bind a tcp port");
+  }
+
+  return { origin: `http://127.0.0.1:${address.port}`, asked };
+};
+
+it.effect(
+  "a runner's git fetches from GitHub itself under a read-only token the service mints, and pushes only through the service's proxy",
+  (t) =>
+    Effect.promise(async () => {
+      const root = await temporaryDirectory(t, "git-runner-env-");
+      const home = join(root, "home");
+      const repo = join(root, "repo");
+      await mkdir(home, { recursive: true });
+      await mkdir(repo, { recursive: true });
+
+      await writeFile(
+        join(home, ".gitconfig"),
+        '[credential "https://github.com"]\n\thelper = "!f() { echo password=ghs_write_fixture; }; f"\n',
+      );
+
+      const service = await credentialServer(t);
+      const helperUrl = `${service.origin}/api/agents/git-credential`;
+
+      const env = {
+        PATH: process.env.PATH ?? "",
+        HOME: home,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        ...boxRunnerEnv(
+          { url: helperUrl, token: Redacted.make(BOX_TOKEN) },
+          Redacted.make(PROXY_TOKEN),
+        ),
+      };
+
+      const git = async (args: readonly string[], input = "") =>
+        new Promise<string>((resolve, reject) => {
+          const child = execFile("git", [...args], { env, cwd: repo }, (failure, stdout) =>
+            failure === null ? resolve(stdout.trim()) : reject(failure),
+          );
+
+          child.stdin?.on("error", () => undefined);
+          child.stdin?.end(input);
+        });
+
+      await git(["init", "--quiet"]);
+      await git(["remote", "add", "origin", "https://github.com/Acme/Relay.git"]);
+      const proxy = `${service.origin}/api/sandbox/git-proxy/`;
+
+      t.onTestFinished(() =>
+        git(["credential-cache", "exit"]).then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+
+      const filled = await git(["credential", "fill"], GIT_ASK);
+      await git(["credential", "approve"], `${filled}\n`);
+
+      expect({
+        fetch: await git(["remote", "get-url", "origin"]),
+        push: await git(["remote", "get-url", "--push", "origin"]),
+        proxyHeader: await git(["config", "--get", `http.${proxy}.extraheader`]),
+        filled,
+        cached: await git(["credential", "fill"], GIT_ASK),
+        asked: service.asked,
+      }).toEqual({
+        fetch: "https://github.com/Acme/Relay.git",
+        push: `${proxy}Acme/Relay.git`,
+        proxyHeader: `Authorization: Bearer ${PROXY_TOKEN}`,
+        filled: [
+          "protocol=https",
+          "host=github.com",
+          "path=Acme/Relay.git",
+          "username=x-access-token",
+          `password=${READ_TOKEN}`,
+        ].join("\n"),
+        cached: filled,
+        asked: [
+          {
+            url: "/api/agents/git-credential?access=read",
+            authorization: `Bearer ${BOX_TOKEN}`,
+            body: GIT_ASK.trimEnd(),
+          },
+        ],
+      });
     }),
 );
