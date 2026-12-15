@@ -874,7 +874,6 @@ const AgentConversation = memo(function AgentConversation({
   const turnChanges = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
 
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
-  const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const transcript = held?.rows;
 
@@ -1229,6 +1228,8 @@ const AgentConversation = memo(function AgentConversation({
       ),
     [chat, chatSending, sending],
   );
+
+  const messageLink = useMessageLink(id, shown?.workspaceId, ownSending);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {

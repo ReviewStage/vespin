@@ -716,6 +716,10 @@
       "flows": ["message-menu", "keep"]
     },
     {
+      "paths": ["apps/mobile/src/agents/message-link.ts"],
+      "flows": ["message-menu"]
+    },
+    {
       "paths": [
         "packages/ui-native/src/context-menu.tsx",
         "packages/ui-native/src/chip-pull-requests.tsx",

@@ -2202,6 +2202,17 @@ function inCallGroups(
   return grouped;
 }
 
+export type MessageLinkOf = (messageId: string) => string | undefined;
+
+export function deliveredMessageLink(
+  link: MessageLinkOf | undefined,
+  inFlight: ReadonlySet<string>,
+): MessageLinkOf | undefined {
+  if (link === undefined) return undefined;
+
+  return (messageId) => (inFlight.has(messageId) ? undefined : link(messageId));
+}
+
 export function withSending(
   messages: readonly AgentTranscriptMessage[],
   sending: readonly SendingMessage[],

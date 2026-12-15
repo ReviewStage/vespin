@@ -21,6 +21,7 @@ import { repliedText } from "@repo/features/time-format";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
+  deliveredMessageLink,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -838,5 +839,33 @@ describe("Manager thread settled asks and quiet lines", () => {
     expect(
       saidWithout.find((item) => item.place.row === root.id)?.channel?.address,
     ).toBeUndefined();
+  });
+});
+
+describe("the link to a member's own Manager chat message", () => {
+  it("offers no link to a message still sending, whose row stands on its client key, and links it once delivered", () => {
+    const delivered = said(20);
+    const going = [{ clientKey: "key-still-sending", text: "Ship it.", sentAt: 7_000 }];
+    const view = managerChatView([delivered], [], { running: undefined, sending: going });
+
+    const rows = managerChatItems(view, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      toggles: NO_TOGGLES,
+      now: 8_000,
+      pullRequests: [],
+      sending: going,
+    }).flatMap((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? [item.place.row] : []));
+
+    const link = deliveredMessageLink(
+      (messageId) => `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${messageId}`,
+      new Set(going.map((line) => line.clientKey)),
+    );
+
+    expect(rows.map((row) => link?.(row))).toEqual([
+      `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${delivered.id}`,
+      undefined,
+    ]);
   });
 });

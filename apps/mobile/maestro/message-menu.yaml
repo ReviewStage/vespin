@@ -50,6 +50,7 @@ env:
       BESIDE: ${FLOATING_TABS}
 - longPressOn: "Keep the old link working until the new one is sent."
 - assertVisible: "Select text"
+- assertVisible: "Copy link"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: message-menu-agent-line
@@ -114,3 +115,26 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: message-menu-reminded
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- runFlow:
+    file: subflows/dock-queue.yaml
+- tapOn:
+    id: "composer-field"
+- inputText: "Hold the release until the changelog is in."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Hold the release until the changelog is in."
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Hold the release until the changelog is in."
+- assertVisible: "Copy message"
+- assertVisible: "Select text"
+- assertNotVisible: "Copy link"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: message-menu-sending
