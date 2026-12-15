@@ -1,4 +1,5 @@
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import { withoutPersistent } from "@repo/features/model-effort";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -138,16 +139,6 @@ export function offeredToAccount(
     ...model,
     ...(notEnabled.has(model.id) ? { fastNotEnabled: true } : undefined),
   }));
-}
-
-export function withoutPersistent<Model extends CatalogModel>(
-  offered: readonly Model[],
-): readonly Model[] {
-  return offered.map((model) =>
-    model.efforts.includes(PERSISTENT_EFFORT.EFFORT)
-      ? { ...model, efforts: model.efforts.filter((effort) => effort !== PERSISTENT_EFFORT.EFFORT) }
-      : model,
-  );
 }
 
 export function offeredForClient<Model extends CatalogModel>(

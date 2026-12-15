@@ -46,6 +46,7 @@ import {
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
+  type TasksWorkspacePersistentReasoningSetParams,
   type TasksWorkspacePullRequestFooterSetParams,
   type TasksWorkspaceRenameParams,
   type TasksWorkspaceSentryAnswer,
@@ -202,6 +203,7 @@ export interface WorkspacesClient {
     | "setSlug"
     | "setExperiment"
     | "setPullRequestFooter"
+    | "setPersistentReasoning"
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
@@ -1041,6 +1043,7 @@ function workspaceRowActs(
   | "WORKSPACE_SLUG_SET"
   | "WORKSPACE_EXPERIMENT_SET"
   | "WORKSPACE_PULL_REQUEST_FOOTER_SET"
+  | "WORKSPACE_PERSISTENT_REASONING_SET"
   | "WORKSPACE_PHOTO_SET"
   | "WORKSPACE_TRANSFER"
   | "WORKSPACE_LEAVE"
@@ -1124,6 +1127,19 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
+  const workspacePersistentReasoningSet = workspaceWrite<
+    TasksWorkspacePersistentReasoningSetParams & AskedOver,
+    TasksWorkspaceAnswer
+  >({
+    workspaceId: ({ workspaceId }) => workspaceId,
+    change:
+      ({ on }) =>
+      (row) => ({ ...row, persistentReasoning: on }),
+    send: ({ workspaceId, on }) =>
+      workspaceWritten(reach, client.workspaces.setPersistentReasoning(workspaceId, on)),
+    unsent: WORKSPACE_UNANSWERED,
+  });
+
   return {
     WORKSPACE_CREATE: ({ name }) =>
       Effect.gen(function* () {
@@ -1154,6 +1170,15 @@ function workspaceRowActs(
         Effect.succeed({ ...set, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
+    WORKSPACE_PERSISTENT_REASONING_SET: declaredWrite(
+      dependencies.pool,
+      workspacePersistentReasoningSet,
+      {
+        read: (set: TasksWorkspacePersistentReasoningSetParams) =>
+          Effect.succeed({ ...set, rows: list.rows() }),
+        answered: workspaceAnswered("workspace"),
+      },
+    ),
     WORKSPACE_PHOTO_SET: ({ workspaceId, photo }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);

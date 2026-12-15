@@ -1,6 +1,7 @@
 import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { withoutPersistent } from "@repo/features/model-effort";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import {
   ANNOUNCE,
@@ -33,7 +34,7 @@ type MovedAgent = Pick<ListedAgent, "id" | "model" | "effort">;
 
 type MoveControl = Pick<
   AgentsControl,
-  "models" | "modelsFailed" | "readModels" | "onChoose" | "onRetry"
+  "models" | "persistentOffered" | "modelsFailed" | "readModels" | "onChoose" | "onRetry"
 >;
 
 function unreachedWords(): string {
@@ -90,7 +91,13 @@ export function LimitMove({
   useAnnounceShown(ANNOUNCE.ALERT, moving.refusal ?? "");
 
   if (control.models === undefined) return null;
-  const models = elsewhereModels(control.models, lead);
+  const offersPersistent = control.persistentOffered === true;
+
+  const models = elsewhereModels(
+    offersPersistent ? control.models : withoutPersistent(control.models),
+    lead,
+  );
+
   const choice = picked ?? refusalOffer(control.models, lead).choice;
 
   if (choice === undefined) return null;
@@ -135,6 +142,7 @@ export function LimitMove({
           onRetry={control.readModels}
           chosen={settledChoice(models, choice)}
           startsNew
+          offersPersistent={offersPersistent}
           onChoose={setPicked}
           onClose={close}
           onLeave={(left) => {

@@ -1,6 +1,7 @@
 import { forkChoice, startingWords } from "@repo/features/agent-fork-model";
 import { AGENT_STATUS, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { rejectedFailure } from "@repo/features/failure-remedy";
+import { withoutPersistent } from "@repo/features/model-effort";
 import { type MacOffer, macsIn, pickableMacs } from "@repo/features/models-wire";
 import { useSecond } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
@@ -112,7 +113,18 @@ export function DraftAgentTab({
     (runsOn) => control.onDraftChange({ runsOn }),
   );
 
-  const models = useMemo(() => modelsRunOn(control.models, device), [control.models, device]);
+  const offersPersistent = control.persistentOffered === true;
+
+  const models = useMemo(
+    () =>
+      modelsRunOn(
+        control.models === undefined || offersPersistent
+          ? control.models
+          : withoutPersistent(control.models),
+        device,
+      ),
+    [control.models, offersPersistent, device],
+  );
 
   const unpaid =
     models === undefined || choice === undefined ? undefined : unrunnableChoice(models, choice);
@@ -217,6 +229,7 @@ export function DraftAgentTab({
                 }
           }
           models={models}
+          offersPersistent={offersPersistent}
           modelsFailed={control.modelsFailed}
           readModels={control.readModels}
           usage={undefined}

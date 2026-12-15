@@ -746,6 +746,7 @@ export function useTasksTab(input: {
     onStarted: (agentId) => mainRef.current?.onChoose(agentTab(agentId)),
     onDraftRestored: (on, draftId) => mainRef.current?.onShow(on, draftTab(draftId)),
     keywords: dictationWords,
+    workspace: listedWorkspace,
   });
 
   const workingAgents = agents.workingIds ?? NO_IDS;

@@ -3,7 +3,14 @@ import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { agentSwitchPermissionMode } from "@repo/features/agent-runtime-modes";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  choiceAtModel,
+  effortDescription,
+  effortLabel,
+  offeredInWorkspace,
+  withoutPersistent,
+} from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
@@ -13,6 +20,7 @@ import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
+import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWrite } from "../use-write.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
@@ -65,7 +73,17 @@ export function useAgentModelPick(
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
-  const catalog = read?.models ?? NO_MODELS;
+  const workspace = useTasksWorkspace();
+  const listed = read?.models ?? NO_MODELS;
+
+  const catalog = useMemo(
+    () =>
+      agent?.kind === AGENT_KIND.MANAGER
+        ? withoutPersistent(listed)
+        : offeredInWorkspace(listed, workspace),
+    [listed, workspace, agent?.kind],
+  );
+
   const runtime = agent?.runtime;
 
   const transcript = useHeldTranscript(agentId)?.rows;
@@ -133,7 +151,11 @@ export function useAgentModelPick(
       effortOptions(offered, model),
       agent?.effort === undefined
         ? undefined
-        : { id: agent.effort, label: effortLabel(agent.effort) },
+        : {
+            id: agent.effort,
+            label: effortLabel(agent.effort),
+            hint: effortDescription(agent.effort),
+          },
     ),
     model,
     effort: agent?.effort,

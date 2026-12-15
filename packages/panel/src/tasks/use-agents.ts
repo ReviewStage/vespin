@@ -37,6 +37,7 @@ import type {
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TranscriptReader } from "@repo/features/transcript-copy";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -662,6 +663,7 @@ export interface AgentsControl {
   agentIds: readonly string[] | undefined;
   heldIds: readonly string[] | undefined;
   models: readonly CatalogModel[] | undefined;
+  persistentOffered?: boolean | undefined;
   modelsFailed: boolean;
   macs: readonly MacOffer[] | undefined;
   teammateMacs: readonly TeammateMac[] | undefined;
@@ -977,6 +979,7 @@ export function useAgents(input: {
   onDraftRestored?: (on: string, draftId: string) => void;
   keywords?: readonly string[];
   mintKey?: () => string;
+  workspace?: Pick<Workspace, "persistentReasoning"> | undefined;
 }): HeldTaskAgents {
   const { taskId, settledTaskId, repository } = input;
   const queryClient = useQueryClient();
@@ -1963,6 +1966,7 @@ export function useAgents(input: {
     startBlank: steadyStartBlank,
     onRetryList,
     models: offered.data?.models,
+    persistentOffered: input.workspace?.persistentReasoning === true,
     modelsFailed: offered.isError || modelsRead.state === MODELS_READ.FAILED,
     macs: offered.data === undefined ? undefined : (offered.data.macs ?? []),
     teammateMacs: offered.data?.teammateMacs,

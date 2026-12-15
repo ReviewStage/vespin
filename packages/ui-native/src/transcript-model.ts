@@ -32,6 +32,7 @@ import {
   nativeSubagent,
   type PlacedMessage,
   placedMessages,
+  sleepsNow,
   thoughtPreview,
   thoughtWords,
   turnStretches,
@@ -140,7 +141,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
-import { effortLabel } from "@repo/features/model-effort";
+import { effortLabel, persistentStatusWords } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/models-wire";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
@@ -615,6 +616,7 @@ export type TranscriptItem = {
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.WORKING;
       readonly words: string;
+      readonly persistent?: PersistentWorking | undefined;
       readonly waiting?: boolean | undefined;
       readonly chat?: boolean | undefined;
       readonly workShown?: boolean | undefined;
@@ -697,8 +699,14 @@ export const NO_TOGGLES: TranscriptToggles = {
   liveWork: false,
 };
 
+export interface PersistentWorking {
+  readonly startedAt: number | undefined;
+  readonly sleeping: boolean;
+}
+
 interface TranscriptReading {
   readonly writing: boolean;
+  readonly persistent?: { readonly startedAt: number | undefined } | undefined;
   readonly readerId: string | undefined;
   readonly toggles: TranscriptToggles;
   readonly now: number;
@@ -2478,13 +2486,19 @@ export function transcriptItems(
 
   if (!reading.writing || last === undefined) return runs;
 
+  const persistent =
+    reading.persistent === undefined
+      ? undefined
+      : { startedAt: reading.persistent.startedAt, sleeping: sleepsNow(messages) };
+
   return [
     ...runs,
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
       depth: 0,
       kind: TRANSCRIPT_ITEM.WORKING,
-      words: WORKING_LINE,
+      words: persistent === undefined ? WORKING_LINE : persistentStatusWords(persistent.sleeping),
+      ...(persistent === undefined ? undefined : { persistent }),
     },
   ];
 }

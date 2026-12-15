@@ -17,6 +17,67 @@ function defaultEffortOf(models: readonly CatalogModel[], modelId: string): stri
   return models.find((model) => model.id === modelId)?.defaultEffort;
 }
 
+export function withoutPersistent<Model extends CatalogModel>(
+  offered: readonly Model[],
+): readonly Model[] {
+  return offered.map((model) =>
+    model.efforts.includes(PERSISTENT_EFFORT.EFFORT)
+      ? { ...model, efforts: model.efforts.filter((effort) => effort !== PERSISTENT_EFFORT.EFFORT) }
+      : model,
+  );
+}
+
+export function offeredInWorkspace<Model extends CatalogModel>(
+  offered: readonly Model[],
+  workspace: { readonly persistentReasoning?: boolean | undefined } | undefined,
+): readonly Model[] {
+  return workspace?.persistentReasoning === true ? offered : withoutPersistent(offered);
+}
+
+const EFFORT_DESCRIPTION: ReadonlyMap<string, string> = new Map([
+  [PERSISTENT_EFFORT.EFFORT, "Keep working on long-running tasks"],
+]);
+
+export function effortDescription(effort: string): string | undefined {
+  return EFFORT_DESCRIPTION.get(effort);
+}
+
+const PERSISTENT_STATUS = {
+  PERSISTENT: "∞ Persistent",
+  SLEEPING: "∞ Sleeping",
+} as const;
+
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 3600;
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function persistentElapsed(elapsedSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedSeconds));
+
+  if (seconds < SECONDS_PER_MINUTE) return `${seconds}s`;
+
+  if (seconds < SECONDS_PER_HOUR) {
+    return `${Math.floor(seconds / SECONDS_PER_MINUTE)}m ${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
+  }
+
+  const hours = Math.floor(seconds / SECONDS_PER_HOUR);
+  const minutes = Math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
+
+  return `${hours}h ${twoDigits(minutes)}m ${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
+}
+
+export function persistentStatusWords(sleeping: boolean, startedAt?: number, now?: number): string {
+  if (sleeping) return PERSISTENT_STATUS.SLEEPING;
+
+  return startedAt === undefined || now === undefined
+    ? PERSISTENT_STATUS.PERSISTENT
+    : `${PERSISTENT_STATUS.PERSISTENT} (${persistentElapsed((now - startedAt) / MS_PER_SECOND)})`;
+}
+
 const EFFORT_SCALE: readonly string[] = [
   "none",
   "minimal",

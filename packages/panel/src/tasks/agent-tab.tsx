@@ -26,6 +26,7 @@ import {
   nativeSubagent,
   type PlacedMessage,
   placedMessages,
+  sleepsNow,
   type TurnStretch,
   turnStretches,
   wholeCallOf,
@@ -82,7 +83,12 @@ import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { messageFileChips } from "@repo/features/message-files";
-import type { CatalogModel, ModelChoice, ModelProvider } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  type ModelChoice,
+  type ModelProvider,
+  PERSISTENT_EFFORT,
+} from "@repo/features/models-wire";
 import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { briefAgent, replayOpening } from "@repo/features/replay-card-model";
 import { suggestionWords } from "@repo/features/reply-button-wire";
@@ -415,7 +421,7 @@ import { useKnownNames, useTaskStatus } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
-import { WorkedFor, WorkingLine } from "./working-time.js";
+import { PersistentLine, WorkedFor, WorkingLine } from "./working-time.js";
 
 const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
@@ -2377,6 +2383,7 @@ function TranscriptGapOver({
 function AgentTranscriptView({
   messages,
   standingCalls = NO_STANDING_CALLS,
+  persistent = false,
   brief,
   lead = AGENT_LEAD,
   delegation,
@@ -2422,6 +2429,7 @@ function AgentTranscriptView({
 }: {
   messages: readonly AgentTranscriptMessage[];
   standingCalls?: readonly AgentStandingCall[];
+  persistent?: boolean;
   boot?: ReactNode;
   starting?: ReactNode;
   payerSubscriptionId?: string | undefined;
@@ -2644,10 +2652,13 @@ function AgentTranscriptView({
     const { description, task } = openingLinesOf(brief, drawnOrigin, first);
     const loose = approvals === undefined ? [] : looseApprovals(approvals.asks, callIds);
 
-    const workingWords =
-      approvals !== undefined && approvals.waiting > 0
-        ? waitingOnYouWords(approvals.waiting)
-        : workingLineWords(phase, waitsUntil);
+    const waitsOnYou = approvals !== undefined && approvals.waiting > 0;
+
+    const workingWords = waitsOnYou
+      ? waitingOnYouWords(approvals.waiting)
+      : workingLineWords(phase, waitsUntil);
+
+    const persists = persistent && !waitsOnYou && phase === WORKING_PHASE.WORKING;
 
     const trailing =
       !working &&
@@ -2664,7 +2675,9 @@ function AgentTranscriptView({
               ))}
             </div>
           )}
-          {!working || waitingNotice ? null : (
+          {!working || waitingNotice ? null : persists ? (
+            <PersistentLine startedAt={startedAt} sleeping={sleepsNow(messages)} />
+          ) : (
             <WorkingLine startedAt={startedAt} words={workingWords} />
           )}
           {limitNotice}
@@ -3268,6 +3281,7 @@ function AgentTabView({
                                 <AgentTranscriptView
                                   messages={lines}
                                   standingCalls={transcript.calls}
+                                  persistent={agent.effort === PERSISTENT_EFFORT.EFFORT}
                                   brief={agent.brief}
                                   briefSender={briefSender}
                                   briefFor={forWhom}

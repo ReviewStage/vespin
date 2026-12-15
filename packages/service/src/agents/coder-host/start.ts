@@ -71,7 +71,7 @@ import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
-import { effortFor } from "@repo/features/model-effort";
+import { effortFor, withoutPersistent } from "@repo/features/model-effort";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
@@ -133,7 +133,6 @@ import {
   providerModelOf,
   signInRefusalOf,
   validateModelChoice,
-  withoutPersistent,
 } from "../../providers/model-catalog.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";

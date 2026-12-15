@@ -289,6 +289,20 @@ export function agentParts(message: AgentTranscriptMessage): readonly AgentPart[
   return parts;
 }
 
+export function sleepsNow(messages: readonly AgentTranscriptMessage[]): boolean {
+  const last = messages.at(-1);
+
+  if (last === undefined) return false;
+  const call = agentParts(last).findLast((part) => part.kind === AGENT_PART.TOOL);
+
+  return (
+    call?.kind === AGENT_PART.TOOL &&
+    call.tool === AGENT_TOOL.SLEEP &&
+    (call.state === TOOL_PART_STATE.INPUT_AVAILABLE ||
+      call.state === TOOL_PART_STATE.INPUT_STREAMING)
+  );
+}
+
 export interface ComputerApp {
   readonly id: string;
   readonly name: string;

@@ -11,6 +11,7 @@ import {
   SPEED_LABEL,
   SPEED_WORD,
   windowOf,
+  withoutPersistent,
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
@@ -64,7 +65,7 @@ import {
   TextLink,
 } from "@repo/ui";
 import { type UseMutationResult, useMutation } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
@@ -348,7 +349,12 @@ function AgentsSection({
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
-  const models = offered.data?.models;
+  const listed = offered.data?.models;
+
+  const models = useMemo(
+    () => (listed === undefined ? undefined : withoutPersistent(listed)),
+    [listed],
+  );
 
   const modelsFailed = offered.isError;
   const { mutate: retryModels, isPending: modelsRetrying } = useMutation(modelsRetryMutation());
