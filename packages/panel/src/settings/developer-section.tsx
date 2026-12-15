@@ -3,7 +3,7 @@ import {
   SETTING_SECTION,
   type SettingsRowsInput,
 } from "@repo/settings";
-import { DeveloperMark, SettingsSection } from "@repo/ui";
+import { DeveloperIcon, SettingsRowMark, SettingsSection } from "@repo/ui";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
@@ -14,7 +14,11 @@ export function DeveloperSection({ view }: { view: SettingsRowsInput }): React.J
         page={SCHEMA_SETTINGS_PAGE.ABOUT}
         section={SETTING_SECTION.DEVELOPER}
         view={view}
-        marks={() => <DeveloperMark />}
+        leadings={() => (
+          <SettingsRowMark>
+            <DeveloperIcon />
+          </SettingsRowMark>
+        )}
       />
     </SettingsSection>
   );
