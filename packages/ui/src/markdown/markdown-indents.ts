@@ -2,7 +2,7 @@ import type { Root as MarkdownRoot, PhrasingContent, RootContent } from "mdast";
 
 const NEWLINE = "\n";
 const SOURCE_LINE = /\r\n?|\n/u;
-const QUOTE_MARKER = /^ {0,3}> ?/u;
+const QUOTE_MARKER = /^[ \t]*> ?/u;
 const INDENT = /^[ \t]+/u;
 const TAB = "\t";
 const HELD_SPACE = " ";
@@ -30,47 +30,46 @@ interface LineState {
 }
 
 function keptInLine(
-  node: PhrasingContent,
+  children: PhrasingContent[],
   lines: readonly string[],
   quotes: number,
   state: LineState,
 ): void {
-  const startLine = node.position?.start.line;
-
-  if (startLine !== undefined) state.line = startLine;
-
   const indent = () => indentOf(lines[state.line - 1] ?? "", quotes);
 
-  if (node.type === "break") {
-    state.line += 1;
-    state.atLineStart = true;
+  for (let at = 0; at < children.length; at += 1) {
+    const node = children[at];
 
-    return;
-  }
+    if (node === undefined) continue;
 
-  if (node.type === "text") {
-    const parts = node.value.split(NEWLINE);
+    if (node.position !== undefined) state.line = node.position.start.line;
 
-    node.value = parts
-      .map((part, at) => {
-        if (at > 0) state.line += 1;
+    if (node.type === "break") {
+      state.line += 1;
+      state.atLineStart = true;
+      continue;
+    }
 
-        return at > 0 || state.atLineStart ? `${indent()}${part}` : part;
-      })
-      .join(NEWLINE);
+    if (node.type === "text") {
+      node.value = node.value
+        .split(NEWLINE)
+        .map((part, index) => {
+          if (index > 0) state.line += 1;
+
+          return index > 0 || state.atLineStart ? `${indent()}${part}` : part;
+        })
+        .join(NEWLINE);
+    } else if ("children" in node) {
+      keptInLine(node.children, lines, quotes, state);
+    } else if (state.atLineStart) {
+      children.splice(at, 0, { type: "text", value: indent() });
+      at += 1;
+    }
 
     state.atLineStart = false;
 
-    return;
+    if (node.position !== undefined) state.line = node.position.end.line;
   }
-
-  if ("children" in node) {
-    for (const child of node.children) keptInLine(child, lines, quotes, state);
-
-    return;
-  }
-
-  state.atLineStart = false;
 }
 
 function keptIn(node: MarkdownRoot | RootContent, lines: readonly string[], quotes: number): void {
@@ -78,7 +77,7 @@ function keptIn(node: MarkdownRoot | RootContent, lines: readonly string[], quot
     if (node.position === undefined) return;
     const state: LineState = { line: node.position.start.line, atLineStart: false };
 
-    for (const child of node.children) keptInLine(child, lines, quotes, state);
+    keptInLine(node.children, lines, quotes, state);
 
     return;
   }
