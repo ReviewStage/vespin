@@ -149,10 +149,7 @@ function firstRead<A>(
   return undefined;
 }
 
-export function linearIssuePreview(
-  href: string,
-  results: readonly WireValue[],
-): LinkPreview | undefined {
+function linearIssuePreview(href: string, results: readonly WireValue[]): LinkPreview | undefined {
   const issue = firstRead(results, decodeLinearIssue);
 
   if (issue === undefined) return undefined;
@@ -167,10 +164,7 @@ export function linearIssuePreview(
   };
 }
 
-export function notionPagePreview(
-  href: string,
-  results: readonly WireValue[],
-): LinkPreview | undefined {
+function notionPagePreview(href: string, results: readonly WireValue[]): LinkPreview | undefined {
   const page = firstRead(results, decodeNotionPage);
 
   if (page === undefined) return undefined;
