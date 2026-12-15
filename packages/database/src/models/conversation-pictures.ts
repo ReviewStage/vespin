@@ -599,12 +599,12 @@ export interface ShownConversationPicture extends ShownAgentPicture {
   readonly messageId: string | undefined;
 }
 
-function showingMessageId(pictureId: string) {
+function showingMessageId(conversationId: string, pictureId: string) {
   const part = showMediaPart(pictureId);
 
   return sql<string | null>`(
     select ${messages.id}::text from ${messages}
-    where ${messages.conversationId} = ${attachment.conversationId}
+    where ${messages.conversationId} = ${conversationId}::uuid
       and ${messages.parts} @> ${part}::jsonb
     order by ${messages.seq} desc
     limit 1
@@ -620,7 +620,7 @@ const findShownConversationPicture = SqlSchema.findOneOption({
   execute: ({ conversationId, pictureId }) =>
     Database.use((db) =>
       db
-        .select({ ...copiedColumns, messageId: showingMessageId(pictureId) })
+        .select({ ...copiedColumns, messageId: showingMessageId(conversationId, pictureId) })
         .from(attachment)
         .where(
           and(
