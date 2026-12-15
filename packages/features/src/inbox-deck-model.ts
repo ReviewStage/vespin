@@ -167,13 +167,15 @@ function unskippedFrom<Holder, Item extends InboxRow>(
   });
 }
 
+function wanted<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): boolean {
+  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+}
+
 function actionable<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
   now: number,
 ): boolean {
-  if (cardPutOff(card, now)) return false;
-
-  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+  return !cardPutOff(card, now) && wanted(card);
 }
 
 function settledSinceAdmitted<Holder, Item extends InboxRow>(
@@ -187,6 +189,18 @@ function settledSinceAdmitted<Holder, Item extends InboxRow>(
   if (standing.open && !cardOpen(card)) return true;
 
   return standing.ask !== undefined && deckCardAsk(card) === undefined;
+}
+
+function deckLets<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+  holding: string | undefined,
+): boolean {
+  if (handledNow(deck, card)) return true;
+
+  if (card.key === holding) return false;
+
+  return (settledSinceAdmitted(deck, card) && !card.unread) || !wanted(card);
 }
 
 function deckGrown<Holder, Item extends InboxRow>(
@@ -217,13 +231,14 @@ function deckRemaining<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   cards: readonly DeckCard<Holder, Item>[],
   now: number,
+  holding: string | undefined,
 ): readonly DeckCard<Holder, Item>[] {
   const byKey = new Map(cards.map((card) => [card.key, card] as const));
 
   return deck.order.flatMap((key) => {
     const card = byKey.get(key);
 
-    if (card === undefined || handledNow(deck, card) || settledSinceAdmitted(deck, card)) return [];
+    if (card === undefined || deckLets(deck, card, holding)) return [];
 
     return cardPutOff(card, now) ? [] : [card];
   });
@@ -280,11 +295,12 @@ export function deckView<Holder, Item extends InboxRow>(
   ordered: readonly DeckCard<Holder, Item>[],
   place: DeckPlace,
   now: number,
+  holding?: string,
 ): DeckView<Holder, Item> {
   const grown = deckGrown(deck, ordered, now);
-  const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now));
+  const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now, holding));
   const { remaining } = requeued;
-  const settledKeys = deckSettledKeys(grown, ordered);
+  const settledKeys = deckSettledKeys(grown, ordered, holding);
   const next = deckPassTidied(deckShown(requeued.deck, remaining), settledKeys);
   const placed = deckPlaceAt(remaining, place);
   const unskipped = unskippedFrom(next, remaining, placed);
@@ -326,6 +342,7 @@ export function deckPassAgain<Holder, Item extends InboxRow>(
 function deckSettledKeys<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   cards: readonly DeckCard<Holder, Item>[],
+  holding: string | undefined,
 ): ReadonlySet<string> {
   const byKey = new Map(cards.map((card) => [card.key, card] as const));
 
@@ -333,7 +350,7 @@ function deckSettledKeys<Holder, Item extends InboxRow>(
     deck.order.filter((key) => {
       const card = byKey.get(key);
 
-      return card !== undefined && (handledNow(deck, card) || settledSinceAdmitted(deck, card));
+      return card !== undefined && deckLets(deck, card, holding);
     }),
   );
 }

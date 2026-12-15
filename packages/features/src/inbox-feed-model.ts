@@ -650,6 +650,35 @@ export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends Fe
   return handling === FEED_HANDLING.HANDLED || handling === FEED_HANDLING.WITHDRAWN;
 }
 
+function wroteLast(writes: readonly NewLineMessage[]): boolean {
+  const newest = (own: boolean) =>
+    Math.max(-Infinity, ...writes.flatMap((each) => (each.own === own ? [each.at] : [])));
+
+  const wrote = newest(true);
+
+  return wrote > -Infinity && wrote >= newest(false);
+}
+
+function readerWroteLast(
+  thread: ManagerThreadView,
+  asks: readonly InboxRow[],
+  readerId: string | undefined,
+): boolean {
+  if (readerId === undefined) return false;
+
+  const chat = [thread.root, ...thread.askedEarlier, ...thread.replies].map((message) => ({
+    id: message.id,
+    at: message.createdAt,
+    own: message.authorUserId === readerId,
+  }));
+
+  const said = asks.flatMap((item) =>
+    item.digest.tail.map((message) => inboxLineMessage(message, readerId)),
+  );
+
+  return wroteLast([...chat, ...said]);
+}
+
 function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
@@ -677,7 +706,16 @@ function managerEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
-    unread: thread.unread || reminder.due || asks.some(({ item }) => isUnread(item)),
+    unread:
+      (thread.unread &&
+        (thread.markedUnread ||
+          !readerWroteLast(
+            thread,
+            asks.map(({ item }) => item),
+            readerId,
+          ))) ||
+      reminder.due ||
+      asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
       activityAt,
       due,
