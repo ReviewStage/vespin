@@ -481,9 +481,7 @@ function DeckThreadCard({
             title={thread.title}
             opening={thread.opening}
             messages={shownMessages}
-            replies={
-              thread.replies === undefined ? undefined : { ...thread.replies, onPress: openThread }
-            }
+            replies={thread.replies}
             earlier={earlier}
             newFrom={newFrom}
             older={olderLine(thread.older, thread.carried)}
