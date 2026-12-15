@@ -44,8 +44,6 @@ export { StackSubtitle } from "./bar-title.js";
 
 export { agentTitleMark, type TitleMark } from "./bar-title-model.js";
 
-export type { BareMentionOffer } from "./bare-mention-bar.js";
-
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
 export {
@@ -439,6 +437,7 @@ export {
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
+  type BareMentionOffer,
   type FieldOffer,
   OFFER_SIGIL,
   type OfferedWord,

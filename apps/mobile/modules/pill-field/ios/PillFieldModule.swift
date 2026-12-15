@@ -7,7 +7,7 @@ public final class PillFieldModule: Module {
     Name("PillField")
 
     View(PillFieldView.self) {
-      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer", "onPastePictures")
+      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer", "onBareOffer", "onPastePictures")
 
       Prop("value") { (view: PillFieldView, value: ValueRecord) in
         view.take(joinedRuns(value.runs), seen: value.seen)
@@ -43,6 +43,10 @@ public final class PillFieldModule: Module {
 
       Prop("bareHighlight") { (view: PillFieldView, highlight: BareHighlightRecord?) in
         view.setBareHighlight(highlight.map { NSRange(location: $0.start, length: $0.length) })
+      }
+
+      Prop("bareOffer") { (view: PillFieldView, json: String?) in
+        view.takeBareOffer(json)
       }
 
       AsyncFunction("insertPills") { (view: PillFieldView, pills: [PillRecord], word: WordRecord?) in
@@ -738,6 +742,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onFocusChange = EventDispatcher()
   let onPillPress = EventDispatcher()
   let onOffer = EventDispatcher()
+  let onBareOffer = EventDispatcher()
   let onPastePictures = EventDispatcher()
 
   var pastesPictures = false
@@ -804,6 +809,14 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   private var quiet = false
 
   private var bareHighlightRange: NSRange?
+
+  private var bareOfferData: BareOfferData?
+
+  private lazy var bareOfferBar: BareOfferController = {
+    let controller = BareOfferController()
+    controller.model.onPick = { [weak self] id in self?.onBareOffer(["id": id]) }
+    return controller
+  }()
 
   var look = Look() {
     didSet {
@@ -999,9 +1012,59 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidEndEditing(_ textView: UITextView) {
     clearBareHighlight()
+    bareOfferBar.hide()
     onFocusChange(["focused": false])
     if offerBares != nil { offerList.hide() }
     offerList.cancelOpening()
+  }
+
+  override func willMove(toWindow newWindow: UIWindow?) {
+    super.willMove(toWindow: newWindow)
+    if newWindow == nil { bareOfferBar.hide() }
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    updateBareOfferBar()
+  }
+
+  func takeBareOffer(_ json: String?) {
+    bareOfferData = readBareOffer(json)
+    updateBareOfferBar()
+  }
+
+  private func updateBareOfferBar() {
+    guard let offer = bareOfferData,
+      !offer.items.isEmpty,
+      textView.isFirstResponder,
+      !offerShown,
+      let window,
+      let rect = bareAnchorRect(in: window)
+    else {
+      bareOfferBar.hide()
+      return
+    }
+    bareOfferBar.show(offer, above: rect, in: window)
+  }
+
+  private func bareAnchorRect(in window: UIWindow) -> CGRect? {
+    if let range = bareHighlightRange,
+      NSMaxRange(range) <= textView.textStorage.length,
+      let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+      let end = textView.position(from: start, offset: range.length),
+      let textRange = textView.textRange(from: start, to: end)
+    {
+      let rect = textView.firstRect(for: textRange)
+      if !rect.isNull && !rect.isEmpty {
+        return textView.convert(rect, to: window)
+      }
+    }
+    if let selected = textView.selectedTextRange {
+      let rect = textView.caretRect(for: selected.end)
+      if !rect.isNull && !rect.isEmpty {
+        return textView.convert(rect, to: window)
+      }
+    }
+    return textView.convert(textView.bounds, to: window)
   }
 
   func setBareHighlight(_ range: NSRange?) {
@@ -1015,7 +1078,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       else { return nil }
       return range
     }()
-    guard next != bareHighlightRange else { return }
+    guard next != bareHighlightRange else {
+      updateBareOfferBar()
+      return
+    }
     quiet = true
     storage.beginEditing()
     if let previous = bareHighlightRange {
@@ -1028,6 +1094,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     quiet = false
     bareHighlightRange = next
     textView.typingAttributes = baseAttributes()
+    updateBareOfferBar()
   }
 
   private func clearBareHighlight() {
@@ -1184,10 +1251,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let selected = textView.selectedRange
     let hasSelection = selected.length > 0
     let mention = hasSelection ? (before: "", after: "") : mentionSlice(before: line.before, after: line.after)
-    let bare =
-      hasSelection || !mention.before.isEmpty
-      ? (before: "", after: "")
-      : bareSlice(before: line.before, after: line.after)
+    let bare = hasSelection ? (before: "", after: "") : bareSlice(before: line.before, after: line.after)
     var words: [String: Any] = [
       "before": mention.before,
       "after": mention.after,
@@ -1544,9 +1608,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       needsReveal = false
     }
 
-    if let toldHeight, abs(toldHeight - height) < heightStep { return }
+    if let toldHeight, abs(toldHeight - height) < heightStep {
+      updateBareOfferBar()
+      return
+    }
     toldHeight = height
     setViewSize(CGSize(width: CGFloat.nan, height: height))
     onHeight(["height": height])
+    updateBareOfferBar()
   }
 }

@@ -99,4 +99,24 @@ describe("bareMentionMatches", () => {
     const matched = bareMentionMatches(tied, "Hey alex", "", "u-self");
     expect(matched?.rows.map((row) => row.id)).toEqual(["u-fourth", "u-third", "u-other"]);
   });
+
+  it("matches hyphenated names and scripts with combining marks", () => {
+    const extra = [
+      personCandidate({ userId: "u-anne", name: "Anne-Marie Smith" }, false, WORKSPACE),
+      personCandidate({ userId: "u-priya", name: "प्रिया शर्मा" }, false, WORKSPACE),
+    ];
+
+    expect(bareMentionMatches(extra, "Ask anne", "", "u-ada")?.rows.map((r) => r.name)).toEqual([
+      "Anne-Marie Smith",
+    ]);
+    expect(bareMentionMatches(extra, "Ask anne-mar", "", "u-ada")?.rows.map((r) => r.name)).toEqual(
+      ["Anne-Marie Smith"],
+    );
+    expect(bareMentionMatches(extra, "Ask marie", "", "u-ada")?.rows.map((r) => r.name)).toEqual([
+      "Anne-Marie Smith",
+    ]);
+    expect(bareMentionMatches(extra, "नमस्ते प्रिया", "", "u-ada")?.rows.map((r) => r.name)).toEqual([
+      "प्रिया शर्मा",
+    ]);
+  });
 });

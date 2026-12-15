@@ -45,7 +45,6 @@ import {
   useScaledSize,
   useTextScale,
 } from "./accessibility.js";
-import { BareMentionBar, type BareMentionOffer } from "./bare-mention-bar.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 import { pillStandsApart } from "./composer-model.js";
@@ -69,7 +68,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { dictationWave, dropPictures } from "./interactions.js";
-import type { FieldOffer } from "./offer-tree.js";
+import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import type { NativeBareHighlight } from "./pill-field-native.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
@@ -961,6 +960,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onAtWord={pills?.onAtWord}
           onBareWord={pills?.onBareWord}
           bareHighlight={pills?.bareHighlight}
+          bareOffer={pills?.bareOffer}
           onFocusChange={focusChanged}
           offer={pills?.offer}
           keySurface={pills?.keySurface}
@@ -1259,28 +1259,6 @@ export function Composer(props: ComposerProps) {
   const standing = oneLine ? { ...props, look: COMPOSER_LOOK.PILL } : props;
   const parts = useComposerParts(standing, oneLine);
   const above = useDockAbove(props.above);
-
-  const bareBar =
-    props.pills?.bareOffer === undefined ||
-    props.pills.bareOffer.suggestions.length === 0 ? null : (
-      <BareMentionBar
-        suggestions={props.pills.bareOffer.suggestions}
-        onPick={props.pills.bareOffer.pick}
-      />
-    );
-
-  const over =
-    above === undefined && bareBar === null ? undefined : bareBar === null ? (
-      above
-    ) : above === undefined ? (
-      bareBar
-    ) : (
-      <VStack alignment="leading" spacing={SPACE.S2}>
-        {above}
-        {bareBar}
-      </VStack>
-    );
-
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
 
@@ -1299,7 +1277,7 @@ export function Composer(props: ComposerProps) {
       head={props.head}
       heads={props.pills !== undefined}
       foot={box && !dictating ? row : undefined}
-      above={over}
+      above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
       motion={swap}
     >
@@ -1349,15 +1327,6 @@ function GlassComposer({
 
   const swap = useDictationSwap(dictating);
 
-  const bareBar =
-    props.pills?.bareOffer === undefined ||
-    props.pills.bareOffer.suggestions.length === 0 ? null : (
-      <BareMentionBar
-        suggestions={props.pills.bareOffer.suggestions}
-        onPick={props.pills.bareOffer.pick}
-      />
-    );
-
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
@@ -1369,7 +1338,6 @@ function GlassComposer({
   return (
     <VStack spacing={SPACE.S2}>
       {above ?? null}
-      {bareBar}
       <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
         {props.head === undefined ? null : (
           <HostedRoomInset inset={BAR_EDGE * 2}>

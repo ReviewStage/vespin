@@ -5,14 +5,16 @@ const CLOSING = new Set([".", ",", ";", ":", "!", "?", ")", "]", "}"]);
 
 const LEADING_BOUNDARY = /^$|[\s(["'“‘]$/u;
 
-const BARE_TOKEN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/u;
+const BARE_TOKEN = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/u;
 
-const TRAILING_ONE = /(^|[\s(["'“‘])([\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*)$/u;
+const TRAILING_ONE = /(^|[\s(["'“‘])([\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*)$/u;
 
 const TRAILING_TWO =
-  /(^|[\s(["'“‘])([\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)* [\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*)$/u;
+  /(^|[\s(["'“‘])([\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)* [\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*)$/u;
 
-const WORD_PART = /[\p{L}\p{N}]+/gu;
+const WORD_PART = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu;
+
+const SUB_PART = /[\p{L}\p{M}\p{N}]+/gu;
 
 const MIN_PREFIX_CHARS = 3;
 
@@ -168,11 +170,20 @@ export interface BareMentionMatch<Row extends MentionCandidate = MentionCandidat
 }
 
 function fold(value: string): string {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  return value
+    .normalize("NFKD")
+    .replace(/\p{Mn}/gu, "")
+    .replace(/’/gu, "'")
+    .toLowerCase()
+    .trim();
 }
 
 function wordsOf(value: string): readonly string[] {
   return fold(value).match(WORD_PART) ?? [];
+}
+
+function subPartsOf(word: string): readonly string[] {
+  return word.match(SUB_PART) ?? [];
 }
 
 function isBoundaryAfter(after: string): boolean {
@@ -246,14 +257,25 @@ function scoreCandidate(
   }
 
   const firstPart = parts[0] ?? "";
+  const firstSubs = subPartsOf(firstPart);
 
-  if (firstPart === foldedQuery) {
+  const restParts = parts.slice(1).flatMap((part) => {
+    const subs = subPartsOf(part);
+
+    return subs.length > 1 ? [part, ...subs] : [part];
+  });
+
+  if (firstPart === foldedQuery || firstSubs[0] === foldedQuery) {
     if (stopword && foldedQuery.length <= MIN_PREFIX_CHARS) return 0;
 
     return MATCH_SCORE.EXACT_FIRST + tie;
   }
 
-  if (foldedQuery.length >= MIN_PREFIX_CHARS && !stopword && parts.slice(1).includes(foldedQuery)) {
+  if (
+    foldedQuery.length >= MIN_PREFIX_CHARS &&
+    !stopword &&
+    (firstSubs.slice(1).includes(foldedQuery) || restParts.includes(foldedQuery))
+  ) {
     return MATCH_SCORE.EXACT_PART + tie;
   }
 
@@ -263,11 +285,14 @@ function scoreCandidate(
     return MATCH_SCORE.PREFIX_FULL + tie;
   }
 
-  if (firstPart.startsWith(foldedQuery)) {
+  if (firstPart.startsWith(foldedQuery) || (firstSubs[0]?.startsWith(foldedQuery) ?? false)) {
     return MATCH_SCORE.PREFIX_FIRST + tie;
   }
 
-  if (parts.slice(1).some((part) => part.startsWith(foldedQuery))) {
+  if (
+    firstSubs.slice(1).some((sub) => sub.startsWith(foldedQuery)) ||
+    restParts.some((part) => part.startsWith(foldedQuery))
+  ) {
     return MATCH_SCORE.PREFIX_PART + tie;
   }
 

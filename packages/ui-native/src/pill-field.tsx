@@ -34,7 +34,12 @@ import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
 import { FieldRowContext } from "./field-row.js";
 import { type KeyField, KeyHeardContext } from "./key-heard.js";
-import { type FieldOffer, offerPressOf } from "./offer-tree.js";
+import {
+  type BareMentionOffer,
+  type FieldOffer,
+  offerPressOf,
+  useBareOfferTree,
+} from "./offer-tree.js";
 import {
   type NativeBareHighlight,
   NativePillField,
@@ -115,6 +120,7 @@ interface PillFieldProps {
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
   readonly bareHighlight?: NativeBareHighlight | undefined;
+  readonly bareOffer?: BareMentionOffer | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onHeight?: ((height: number) => void) | undefined;
   readonly offer?: FieldOffer | undefined;
@@ -138,6 +144,7 @@ export function PillField({
   onAtWord,
   onBareWord,
   bareHighlight,
+  bareOffer,
   onFocusChange,
   onHeight,
   offer,
@@ -308,6 +315,8 @@ export function PillField({
     if (marker !== undefined) onPicturePress?.(marker.name);
   };
 
+  const bareOfferJson = useBareOfferTree(bareOffer);
+
   const onWords = ({ nativeEvent: words }: NativeSyntheticEvent<NativeWords>) => heard(words);
 
   return (
@@ -342,6 +351,8 @@ export function PillField({
       offer={offer?.trees.offer}
       offerBare={offer?.trees.bare}
       bareHighlight={bareHighlight}
+      bareOffer={bareOfferJson}
+      onBareOffer={({ nativeEvent }) => bareOffer?.pick(nativeEvent.id)}
       onOffer={({ nativeEvent }) => {
         const press = offerPressOf(nativeEvent);
 

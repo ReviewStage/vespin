@@ -103,6 +103,10 @@ interface NativePillFieldProps {
   readonly offer?: string | undefined;
   readonly offerBare?: string | undefined;
   readonly bareHighlight?: NativeBareHighlight | undefined;
+  readonly bareOffer?: string | undefined;
+  readonly onBareOffer?:
+    | ((event: NativeSyntheticEvent<{ readonly id: string }>) => void)
+    | undefined;
   readonly onOffer?:
     | ((
         event: NativeSyntheticEvent<{
