@@ -1,5 +1,4 @@
 import type { DraftCopy } from "@repo/features/draft-text";
-import { sniffImageType } from "@repo/features/image-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -26,6 +25,7 @@ import { useMemo } from "react";
 import { Share } from "react-native";
 import { cachedFile } from "./cached-media.js";
 import { useHostActs } from "./host/host-provider.js";
+import { createLoaderPicture } from "./loader-picture.js";
 import { pictureViewerModule } from "./picture-viewer-module.js";
 import { quickLookModule } from "./quick-look-module.js";
 import { richPasteboardModule } from "./rich-pasteboard-module.js";
@@ -55,10 +55,6 @@ const FETCHED_PREFIX = "fetched";
 const WEB_ADDRESS = /^https?:\/\//iu;
 
 const FILE_ADDRESS = "file://";
-
-const LOADER_PREFIX = "loaded";
-
-const SIGNATURE_BYTES = 16;
 
 const DOWNLOADED_PREFIX = "downloaded";
 
@@ -249,31 +245,25 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
   }
 }
 
-async function loaderPicture(source: string, name: string): Promise<string> {
-  if (!WEB_ADDRESS.test(source)) return source;
-  const path = await Image.getCachePathAsync(source);
+const loaderPicture = createLoaderPicture({
+  cachePath: (source) => Image.getCachePathAsync(source),
+  readHead: (uri, bytes) => {
+    const handle = new File(uri).open(FileMode.ReadOnly);
 
-  if (path === null) return source;
-  const cached = new File(`${FILE_ADDRESS}${path}`);
-  const handle = cached.open(FileMode.ReadOnly);
-  const head = await handle.readBytes(SIGNATURE_BYTES).finally(() => handle.close());
-  const type = sniffImageType(head);
-  const extension = type === undefined ? undefined : pictureExtension(type);
+    return handle.readBytes(bytes).finally(() => handle.close());
+  },
+  extensionOf: pictureExtension,
+  digest: (source) => digestStringAsync(CryptoDigestAlgorithm.SHA256, source),
+  namedUri: (folderName, fileName) => {
+    const folder = new Directory(Paths.cache, folderName);
+    folder.create({ intermediates: true, idempotent: true });
 
-  if (extension === undefined) return cached.uri;
-  const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, source);
-  const folder = new Directory(Paths.cache, `${LOADER_PREFIX}-${digest}`);
-  folder.create({ intermediates: true, idempotent: true });
-
-  const named = new File(
-    folder,
-    `${name.trim().slice(0, NAME_MAX).trim() || PICTURE_NAME}.${extension}`,
-  );
-
-  if (!named.exists) cached.copy(named);
-
-  return named.uri;
-}
+    return new File(folder, fileName).uri;
+  },
+  exists: (uri) => new File(uri).exists,
+  copy: (sourceUri, destinationUri, options) =>
+    new File(sourceUri).copy(new File(destinationUri), options),
+});
 
 async function loaderKept(kept: Kept): Promise<Kept> {
   if (kept.kind !== KEPT_KIND.PICTURE) return kept;
