@@ -119,6 +119,7 @@ interface PriorityCard<Row extends PriorityRow> {
   readonly key: string;
   readonly handled: boolean;
   readonly rows: readonly Row[];
+  readonly openRows: readonly Row[];
   readonly priority: InboxPriority | undefined;
   readonly rank: number | undefined;
   readonly doAll: readonly string[] | undefined;
@@ -299,18 +300,10 @@ function sharedOptions(rows: readonly PriorityRow[]): readonly string[] | undefi
   return shared;
 }
 
-interface CardBuilding<Row extends PriorityRow> {
-  readonly key: string;
-  readonly handled: boolean;
-  readonly group: PriorityGroup;
-  readonly priority: InboxPriority | undefined;
-  readonly rows: Row[];
-}
-
 interface CardSlot<Row extends PriorityRow> {
+  readonly key: string;
   readonly group: PriorityGroup;
-  open: CardBuilding<Row> | undefined;
-  readonly stubs: CardBuilding<Row>[];
+  readonly placed: { readonly row: Row; readonly priority: InboxPriority | undefined }[];
 }
 
 function newAsksSince<Row extends PriorityRow>(
@@ -369,43 +362,35 @@ export function priorityLaid<Row extends PriorityRow>(
 
     const bundle = placed.priority?.bundle;
     const held = bundle === undefined ? undefined : bundles.get(bundle);
-    const slot: CardSlot<Row> = held ?? { group: placed.group, open: undefined, stubs: [] };
 
-    if (held === undefined) {
-      slots.push(slot);
-
-      if (bundle !== undefined) bundles.set(bundle, slot);
-    }
-
-    if (row.status !== INBOX_STATUS.OPEN) {
-      slot.stubs.push({
-        key: row.id,
-        handled: true,
-        group: slot.group,
-        priority: undefined,
-        rows: [row],
-      });
+    if (held !== undefined) {
+      held.placed.push({ row, priority: placed.priority });
       continue;
     }
 
-    if (slot.open === undefined) {
-      slot.open = {
-        key: bundle ?? row.id,
-        handled: false,
-        group: slot.group,
-        priority: placed.priority,
-        rows: [row],
-      };
-      continue;
-    }
+    const slot: CardSlot<Row> = {
+      key: bundle ?? row.id,
+      group: placed.group,
+      placed: [{ row, priority: placed.priority }],
+    };
 
-    slot.open.rows.push(row);
+    slots.push(slot);
+
+    if (bundle !== undefined) bundles.set(bundle, slot);
   }
 
-  const cards = slots.flatMap((slot) => [
-    ...(slot.open === undefined ? [] : [slot.open]),
-    ...slot.stubs,
-  ]);
+  const cards = slots.map((slot) => {
+    const open = slot.placed.filter(({ row }) => row.status === INBOX_STATUS.OPEN);
+
+    return {
+      key: slot.key,
+      group: slot.group,
+      handled: open.length === 0,
+      priority: open[0]?.priority,
+      rows: slot.placed.map(({ row }) => row),
+      openRows: open.map(({ row }) => row),
+    };
+  });
 
   let rank = 0;
 
@@ -422,9 +407,10 @@ export function priorityLaid<Row extends PriorityRow>(
           key: card.key,
           handled: card.handled,
           rows: card.rows,
+          openRows: card.openRows,
           priority: card.priority,
           rank: ranked ? rank : undefined,
-          doAll: card.rows.length > 1 ? sharedOptions(card.rows) : undefined,
+          doAll: card.rows.length > 1 ? sharedOptions(card.openRows) : undefined,
         },
       ];
     });

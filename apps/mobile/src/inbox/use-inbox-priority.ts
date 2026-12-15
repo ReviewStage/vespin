@@ -126,7 +126,7 @@ function rankedSections(
 ): readonly FeedListSection<PhoneFeedEntry>[] {
   return laid.sections.flatMap((section) => {
     const entries = section.cards.flatMap((card) =>
-      card.handled ? [] : placing.take(card.rows, { reason: card.priority?.reason }),
+      placing.take(card.openRows, { reason: card.priority?.reason }),
     );
 
     if (entries.length === 0) return [];
@@ -185,7 +185,7 @@ function handledSection(
 
 function laidHandled(laid: PriorityLaid<InboxRow>): readonly InboxRow[] {
   return laid.sections.flatMap((section) =>
-    section.cards.flatMap((card) => (card.handled ? card.rows : [])),
+    section.cards.flatMap((card) => card.rows.filter((row) => !card.openRows.includes(row))),
   );
 }
 

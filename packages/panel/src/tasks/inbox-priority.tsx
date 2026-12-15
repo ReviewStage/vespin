@@ -3,7 +3,12 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { type FeedEntry, feedEntryRead, inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import {
+  type FeedEntry,
+  feedEntryRead,
+  feedItemsMark,
+  inboxFeedEntries,
+} from "@repo/features/inbox-feed-model";
 import {
   INBOX_FEED_EMPTY,
   INBOX_NOT_READ,
@@ -52,9 +57,11 @@ import {
   GROUP_LOOK,
   GroupHeader,
   GroupSectionBody,
+  MetaReason,
   NewAboveFrame,
   QuietWords,
   STATUS_TONE,
+  StandingMark,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -106,6 +113,7 @@ import {
   HeldCardStates,
   InboxFeedSkeleton,
   useCardDoors,
+  useHandledFold,
   useHandledFolds,
   type ViewedThread,
 } from "./inbox-feed.js";
@@ -173,6 +181,7 @@ type ShownCard =
       readonly key: string;
       readonly bundle: string;
       readonly rows: readonly InboxRow[];
+      readonly openRows: readonly InboxRow[];
       readonly handled: boolean;
       readonly reason: string | undefined;
       readonly doAll: readonly string[] | undefined;
@@ -230,7 +239,7 @@ function shownSections(
 
   const placing = entriesPlacing(
     entryOf,
-    cards.flatMap((card) => (card.handled ? [] : card.rows)),
+    cards.flatMap((card) => card.openRows),
   );
 
   const shown = (card: LaidCard): readonly ShownCard[] => {
@@ -248,6 +257,7 @@ function shownSections(
         key: card.key,
         bundle: card.priority?.bundle ?? card.key,
         rows: card.rows,
+        openRows: card.openRows,
         handled: card.handled,
         reason,
         doAll: card.doAll,
@@ -403,20 +413,18 @@ function useRankNow(
 }
 
 function BundleCard({
-  bundle,
-  rows,
-  reason,
-  doAll,
+  card,
   drawing,
 }: {
-  bundle: string;
-  rows: readonly InboxRow[];
-  reason: string | undefined;
-  doAll: readonly string[] | undefined;
+  card: ShownCard & { readonly kind: typeof SHOWN_CARD.BUNDLE };
   drawing: Drawing;
 }): React.JSX.Element {
+  const { bundle, rows, openRows, reason, doAll, handled } = card;
   const answerAll = useDoAll();
+  const now = useMinute();
+  const fold = useHandledFold(drawing.handledFolds, card.key);
   const { doors } = drawing;
+  const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);
 
   const open = (row: InboxRow) =>
@@ -429,22 +437,34 @@ function BundleCard({
       glyph={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
       unread={rows.some(isUnread)}
       need={reason}
+      standing={handled ? feedItemsMark(rows, readerId, now) : undefined}
+      fold={handled ? fold : undefined}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
-        {rows.map((row) => (
-          <div key={row.id} className="flex min-w-0 items-center justify-between gap-icon-gap">
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
-              {row.title}
-            </Text>
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              size={BUTTON_SIZE.COMPACT}
-              onClick={() => open(row)}
-            >
-              {BUNDLE_WORDS.OPEN}
-            </Button>
-          </div>
-        ))}
+        {rows.map((row) => {
+          const mark = feedItemsMark([row], readerId, now);
+
+          return (
+            <div key={row.id} className="flex min-w-0 items-center justify-between gap-icon-gap">
+              <span className="flex min-w-0 items-center gap-icon-gap-compact">
+                <StandingMark standing={mark} />
+                <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
+                  {row.title}
+                </Text>
+                {mark.settled === undefined ? null : (
+                  <MetaReason reason={{ words: mark.settled, tone: STATUS_TONE.NEUTRAL }} />
+                )}
+              </span>
+              <Button
+                variant={BUTTON_VARIANT.OUTLINE}
+                size={BUTTON_SIZE.COMPACT}
+                onClick={() => open(row)}
+              >
+                {BUNDLE_WORDS.OPEN}
+              </Button>
+            </div>
+          );
+        })}
         {doAll === undefined || sending ? null : (
           <ChoiceList
             legend={PRIORITY_WORDS.DO_ALL}
@@ -455,7 +475,7 @@ function BundleCard({
               const [choice] = picked;
 
               if (choice === undefined) return;
-              drawing.onSend(bundle, answerAll(rows, choice));
+              drawing.onSend(bundle, answerAll(openRows, choice));
             }}
           />
         )}
@@ -555,15 +575,7 @@ const HandledCard = memo(function HandledCard({
 
 function ShownCardOf({ card, drawing }: { card: ShownCard; drawing: Drawing }): ReactNode {
   if (card.kind === SHOWN_CARD.BUNDLE) {
-    return (
-      <BundleCard
-        bundle={card.bundle}
-        rows={card.rows}
-        reason={card.reason}
-        doAll={card.doAll}
-        drawing={drawing}
-      />
-    );
+    return <BundleCard card={card} drawing={drawing} />;
   }
 
   return card.handled ? (

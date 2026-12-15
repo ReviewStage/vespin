@@ -861,6 +861,13 @@ export function useHandledFolds(): HandledFoldPlace {
   return place;
 }
 
+export function useHandledFold(place: HandledFoldPlace, key: string): FeedCardFold {
+  const chosen = useSelector(place.folds.chosen, (held) => held.get(key));
+  const open = chosen ?? place.openAtFirst;
+
+  return { open, onToggle: () => place.folds.onChoose(key, !open) };
+}
+
 export function HandledFolds({
   place,
   children,
