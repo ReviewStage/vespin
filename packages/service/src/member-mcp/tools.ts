@@ -1823,6 +1823,13 @@ const { fromMessage: _fromMessage, ...MEMBER_CREATE_MANAGER_FIELDS } =
 const CreateManagerInputSchema = Schema.Struct({
   workspace: workspaceInput("to make the Manager in"),
   ...MEMBER_CREATE_MANAGER_FIELDS,
+  model: Schema.optionalKey(
+    describeWire(
+      modelChoiceSchema.fields.model,
+      `The model it runs on, by its catalog id, as ${MEMBER_MCP_TOOL.LIST_MODELS} lists it; ` +
+        "left out with effort, the member's default model and effort.",
+    ),
+  ),
 });
 
 const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({

@@ -39,7 +39,7 @@ const CREATE_MANAGER_REFUSAL = {
     "instructions, and a model with its effort; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
-  NO_DEFAULT: `Not made: the default model of the member who started you is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
+  NO_DEFAULT: `Not made: the member's default model is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
 function templateWords(template: ManagerTemplate): string {
