@@ -11,6 +11,7 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { recordGitHubMentionAgent } from "@repo/database/models/github-mention-store";
 import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -19,12 +20,18 @@ import { account, user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
+import { PermanentError, RetryableError } from "@repo/durable-agent";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { GITHUB_LINE_EVENT, MESSAGE_CHANNEL, type WireBoundaryInput } from "@repo/wire";
+import {
+  GITHUB_LINE_EVENT,
+  MESSAGE_CHANNEL,
+  TURN_STATUS,
+  type WireBoundaryInput,
+} from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -52,6 +59,7 @@ import {
 } from "./agent-wakes.js";
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
+import { postTurnToGitHub } from "./github-mentions.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -523,6 +531,91 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
 
         assert.deepEqual(started, []);
+      }),
+  );
+  it.effect(
+    "a settled turn's GitHub comment GitHub refuses for a while is posted once when tried again, never twice, and one GitHub refuses outright is not tried again",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+
+        const task = yield* startTask(owner, {
+          name: "Teammate invitations",
+          repository: RELAY_FULL_NAME,
+        });
+
+        const installation = installationOfRelay();
+        yield* connectWorkspaceGitHub(task.workspaceId, installation);
+
+        const outages = [503];
+
+        const github = githubReaching([installation], undefined, undefined, (sent) => {
+          const { pathname } = new URL(sent.url);
+
+          if (sent.method !== "POST" || !pathname.endsWith("/issues/9/comments")) return undefined;
+          const status = outages.shift();
+
+          return status === undefined
+            ? Response.json({ id: 1 }, { status: 201 })
+            : Response.json({ message: "Service Unavailable" }, { status });
+        });
+
+        const mentioned = (number: number) =>
+          Effect.gen(function* () {
+            const started = yield* createAgent(owner, {
+              taskId: task.id,
+              idempotencyKey: randomUUID(),
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: RELAY_FULL_NAME,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.API_KEY,
+            });
+
+            const agent = Option.getOrElse(started, () =>
+              assert.fail("the start made no agent"),
+            ).agent;
+
+            yield* recordGitHubMentionAgent({
+              agentId: agent.id,
+              userId: owner,
+              repository: RELAY_FULL_NAME,
+              number,
+            });
+
+            const turn = {
+              userId: owner,
+              conversationId: agent.conversationId,
+              turnId: randomUUID(),
+              status: TURN_STATUS.FAILED,
+              failure: null,
+              failureDetail: null,
+              ranMs: 0,
+            };
+
+            return postTurnToGitHub(turn, Option.some(agent)).pipe(Effect.provide(github.layer));
+          });
+
+        const tries = (number: number) =>
+          appWrites(github).filter((write) => write.path === `/${number}/comments`).length;
+
+        const flaky = yield* mentioned(9);
+        const unavailable = yield* Effect.flip(flaky);
+        yield* flaky;
+        yield* flaky;
+
+        expect(unavailable).toBeInstanceOf(RetryableError);
+        expect(tries(9)).toBe(2);
+
+        const gone = yield* mentioned(10);
+        const notFound = yield* Effect.flip(gone);
+        yield* gone;
+
+        expect(notFound).toBeInstanceOf(PermanentError);
+        expect(tries(10)).toBe(1);
       }),
   );
   it.effect(

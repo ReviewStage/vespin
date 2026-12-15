@@ -81,6 +81,8 @@ const SLACK_REACTION_ERROR = {
 
 const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 
+const NOT_AUTHED = "not_authed";
+
 export type SlackBlock = WireRecord;
 
 export interface SlackMessageContent {
@@ -196,6 +198,11 @@ export interface SlackWorkspaceBot {
     threadTs: string,
     content: SlackMessageContent,
   ) => Effect.Effect<Option.Option<SlackMessage>>;
+  readonly replyOrFail: (
+    channel: string,
+    threadTs: string,
+    content: SlackMessageContent,
+  ) => Effect.Effect<SlackMessage, SlackSendFailure>;
   readonly threadMessages: (
     channel: string,
     threadTs: string,
@@ -715,6 +722,8 @@ class SlackShareUnread extends Data.TaggedError("SlackShareUnread") {
   }
 }
 
+export type SlackSendFailure = SlackBotFailure | SlackShareUnread;
+
 function threadArgs(place: SlackPlace) {
   return place.threadTs === undefined ? undefined : { thread_ts: place.threadTs };
 }
@@ -840,6 +849,10 @@ function slackWorkspaceBotOver(
       update: () => Effect.succeed(false),
       post: () => Effect.succeedNone,
       reply: () => Effect.succeedNone,
+      replyOrFail: () =>
+        Effect.fail(
+          new SlackBotFailure({ method: SLACK_METHOD.CHAT_POST_MESSAGE, code: NOT_AUTHED }),
+        ),
       threadMessages: () => Effect.succeed([]),
       readThread: () =>
         Effect.fail(new SlackBotFailure({ method: SLACK_METHOD.CONVERSATIONS_REPLIES })),
@@ -922,6 +935,8 @@ function slackWorkspaceBotOver(
         Effect.map(Option.some),
         Effect.catch(swallowed<SlackMessage>("reply in a thread")),
       ),
+    replyOrFail: (channel, threadTs, content) =>
+      sentMessage(api, transfer, { channel, threadTs }, content, voice),
     threadMessages: (channel, threadTs) =>
       latestInThread(api, channel, threadTs, Number(THREAD_PAGE_READ)).pipe(
         Effect.map(({ root, latest }) => [
@@ -1143,6 +1158,8 @@ function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): Slac
     dm: (userId, content, threadTs) => bot.dm(userId, voiced(content), threadTs),
     post: (channel, content) => bot.post(channel, voiced(content)),
     reply: (channel, threadTs, content) => bot.reply(channel, threadTs, voiced(content)),
+    replyOrFail: (channel, threadTs, content) =>
+      bot.replyOrFail(channel, threadTs, voiced(content)),
   };
 }
 

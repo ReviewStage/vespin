@@ -95,6 +95,19 @@ const claimMentionTurn = SqlSchema.findOneOption({
     ),
 });
 
+const releaseMentionTurn = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, turnId: Schema.String }),
+  execute: ({ agentId, turnId }) =>
+    Database.use((db) =>
+      db
+        .update(githubMentionAgent)
+        .set({ postedTurnId: null })
+        .where(
+          and(eq(githubMentionAgent.agentId, agentId), eq(githubMentionAgent.postedTurnId, turnId)),
+        ),
+    ),
+});
+
 export function githubMentionWorkspace(
   installationId: number,
 ): TaskStoreEffect<Option.Option<string>> {
@@ -123,4 +136,8 @@ export function claimGitHubMentionTurn(
   turnId: string,
 ): TaskStoreEffect<Option.Option<GitHubMentionPlace>> {
   return claimMentionTurn({ agentId, turnId });
+}
+
+export function releaseGitHubMentionTurn(agentId: string, turnId: string): TaskStoreEffect<void> {
+  return releaseMentionTurn({ agentId, turnId });
 }
