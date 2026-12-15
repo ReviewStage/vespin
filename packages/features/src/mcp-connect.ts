@@ -1,4 +1,5 @@
 import { Predicate, type Schema } from "effect";
+import { LINK_ORIGIN } from "./link-home.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { shellQuoted } from "./shell-quote.js";
 
@@ -9,6 +10,7 @@ export const MCP_SERVER_NAME = PRODUCT_NAME.toLowerCase();
 export const MCP_COMMAND_AGENT = {
   CLAUDE_CODE: "claudeCode",
   CODEX: "codex",
+  COPILOT: "copilot",
   VS_CODE: "vsCode",
 } as const;
 
@@ -39,12 +41,58 @@ export const MCP_ADD_COMMAND: Readonly<Record<McpCommandAgent, (serverUrl: strin
       "--url",
       serverUrl,
     ],
+    [MCP_COMMAND_AGENT.COPILOT]: (serverUrl) => [
+      "copilot",
+      "mcp",
+      "add",
+      "--transport",
+      "http",
+      MCP_SERVER_NAME,
+      serverUrl,
+    ],
     [MCP_COMMAND_AGENT.VS_CODE]: (serverUrl) => [
       "code",
       "--add-mcp",
       JSON.stringify({ name: MCP_SERVER_NAME, type: "http", url: serverUrl }),
     ],
   };
+
+export const AGENT_PLUGIN_NAME = MCP_SERVER_NAME;
+
+const AGENT_PLUGIN_ID = `${AGENT_PLUGIN_NAME}@${AGENT_PLUGIN_NAME}`;
+
+export const PLUGIN_COMMAND_AGENT = {
+  CLAUDE_CODE: MCP_COMMAND_AGENT.CLAUDE_CODE,
+  CODEX: MCP_COMMAND_AGENT.CODEX,
+  COPILOT: MCP_COMMAND_AGENT.COPILOT,
+} as const;
+
+export type PluginCommandAgent = (typeof PLUGIN_COMMAND_AGENT)[keyof typeof PLUGIN_COMMAND_AGENT];
+
+export interface PluginInstallCommands {
+  readonly addMarketplace?: McpCommand;
+  readonly install: McpCommand;
+}
+
+export const PLUGIN_INSTALL_COMMANDS: Readonly<
+  Record<PluginCommandAgent, (marketplace: string) => PluginInstallCommands>
+> = {
+  [PLUGIN_COMMAND_AGENT.CLAUDE_CODE]: (marketplace) => ({
+    install: ["claude", "plugin", "install", AGENT_PLUGIN_NAME, "--marketplace", marketplace],
+  }),
+  [PLUGIN_COMMAND_AGENT.CODEX]: (marketplace) => ({
+    addMarketplace: ["codex", "plugin", "marketplace", "add", marketplace],
+    install: ["codex", "plugin", "add", AGENT_PLUGIN_ID],
+  }),
+  [PLUGIN_COMMAND_AGENT.COPILOT]: (marketplace) => ({
+    addMarketplace: ["copilot", "plugin", "marketplace", "add", marketplace],
+    install: ["copilot", "plugin", "install", AGENT_PLUGIN_ID],
+  }),
+};
+
+export function agentPluginText(text: string, origin: string): string {
+  return text.replaceAll(mcpServerUrl(LINK_ORIGIN), mcpServerUrl(origin));
+}
 
 const PLAIN_WORD = /^[\w@%+=:,./-]+$/u;
 
