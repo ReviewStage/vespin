@@ -211,9 +211,20 @@ describe("lazy gh wrapper", () => {
     expect(existsSync(traceFile)).toBe(false);
   });
 
-  it("includes the origin repository path when invoked inside a GitHub git checkout whose remote git rewrites onto the proxy", async (t) => {
+  it("includes the origin repository path and shows gh its GitHub remote when invoked inside a checkout whose remote git rewrites onto the proxy", async (t) => {
     const root = await temporaryDirectory(t, "vespin-gh-repo-");
     const harness = setupHarness(root);
+
+    writeExecutable(
+      join(harness.fakeBin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'printf "GH_TOKEN=%s\\n" "${GH_TOKEN:-}"',
+        'printf "REMOTE=%s\\n" "$(git remote get-url origin)"',
+        'printf "HEADER=%s\\n" "$(git config --get http.https://app.test/api/sandbox/git-proxy/.extraHeader)"',
+        "",
+      ].join("\n"),
+    );
     const repo = join(root, "repo");
     mkdirSync(repo, { recursive: true });
     await execFileAsync("git", ["init", "--quiet"], { cwd: repo });
@@ -233,13 +244,22 @@ describe("lazy gh wrapper", () => {
         PATH: harness.pathEnv,
         [RUNNER_ENV.GIT_CREDENTIAL_URL]: server.url,
         [RUNNER_ENV.GIT_CREDENTIAL_TOKEN]: BOX_TOKEN,
-        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_COUNT: "2",
         GIT_CONFIG_KEY_0: "url.https://app.test/api/sandbox/git-proxy/.insteadOf",
         GIT_CONFIG_VALUE_0: "https://github.com/",
+        GIT_CONFIG_KEY_1: "http.https://app.test/api/sandbox/git-proxy/.extraHeader",
+        GIT_CONFIG_VALUE_1: "Authorization: Bearer proxy",
       },
     });
 
-    expect(stdout).toBe(`GH_TOKEN=${MINTED_GH_TOKEN}\nGITHUB_TOKEN=\nARGS=repo view\n`);
+    expect(stdout).toBe(
+      [
+        `GH_TOKEN=${MINTED_GH_TOKEN}`,
+        "REMOTE=https://github.com/Acme/Relay.git",
+        "HEADER=Authorization: Bearer proxy",
+        "",
+      ].join("\n"),
+    );
     expect(server.requests[0]?.body).toBe("protocol=https\nhost=github.com\npath=Acme/Relay.git\n");
   });
 
@@ -440,6 +460,10 @@ describe("ensureGhWrapperPath", () => {
         "git config --get remote.origin.url",
         "git remote get-url origin",
       ),
+    },
+    {
+      case: "hands gh git's proxy rewrite of its remotes",
+      script: LAZY_GH_WRAPPER_SCRIPT.replace('export GIT_CONFIG_COUNT="$kept"', ""),
     },
   ])("replaces an older baked wrapper that $case", async ({ script }, t) => {
     const root = await temporaryDirectory(t, "vespin-gh-old-baked-");
