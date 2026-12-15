@@ -1070,7 +1070,11 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = valuesOf(input.env, [...PROVIDER_CREDENTIALS, RUNNER_ENV.GIT_CREDENTIAL_TOKEN]);
+  const tokens = valuesOf(input.env, [
+    ...PROVIDER_CREDENTIALS,
+    RUNNER_ENV.GIT_CREDENTIAL_TOKEN,
+    RUNNER_ENV.AGY_TOKEN,
+  ]);
 
   const secrets = [bearer, ...tokens];
 
