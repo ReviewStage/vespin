@@ -255,20 +255,26 @@ function SectionFrame({
           {head}
         </div>
       )}
-      {bare ? (
-        <>
-          <SettingsEmpty frame={frame}>{empty}</SettingsEmpty>
-          {children}
-        </>
-      ) : rows ? (
-        <div className="ui-settings-section-rows flex min-w-0 flex-col gap-tight-gap">
+      {bare ? <SettingsEmpty frame={frame}>{empty}</SettingsEmpty> : null}
+      {rows ? (
+        <div
+          className={
+            bare
+              ? "ui-settings-section-rows hidden"
+              : "ui-settings-section-rows flex min-w-0 flex-col gap-tight-gap"
+          }
+        >
           {children}
         </div>
       ) : frame === SETTINGS_SECTION_FRAME.CARD ? (
         <Card
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.NONE}
-          className="ui-settings-section-card flex min-w-0 flex-col"
+          className={
+            bare
+              ? "ui-settings-section-card hidden"
+              : "ui-settings-section-card flex min-w-0 flex-col"
+          }
         >
           {children}
         </Card>

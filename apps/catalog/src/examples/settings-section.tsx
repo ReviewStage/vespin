@@ -8,6 +8,7 @@ import {
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
+  SettingsEmpty,
   SettingsLine,
   SettingsRow,
   type SettingsRowControl,
@@ -187,6 +188,7 @@ function SettingsSections(): React.JSX.Element {
             }
           />
           <SettingsSection title="Lines" frame={SETTINGS_SECTION_FRAME.ROWS} empty="No lines yet" />
+          <SettingsEmpty>No memories match</SettingsEmpty>
         </div>
       </CatalogSection>
       <CatalogSection id="settings-section-reading" title="Placeholders while a read is out">
