@@ -878,29 +878,38 @@ function cardFolds(): CardFolds {
   };
 }
 
-export type HandledFoldPlace = CardFoldPlace;
-
-export function useHandledFolds(): HandledFoldPlace {
-  const [place] = useState(() => ({ folds: cardFolds(), openAtFirst: false }));
-
-  return place;
+export interface CardFoldPlaces {
+  readonly open: CardFoldPlace;
+  readonly handled: CardFoldPlace;
 }
 
-export function useHandledFold(place: HandledFoldPlace, key: string): FeedCardFold {
-  const chosen = useSelector(place.folds.chosen, (held) => held.get(key));
-  const open = chosen ?? place.openAtFirst;
+export function useCardFoldPlaces(): CardFoldPlaces {
+  const [places] = useState(() => ({
+    open: { folds: cardFolds(), openAtFirst: true },
+    handled: { folds: cardFolds(), openAtFirst: false },
+  }));
 
-  return { open, onToggle: () => place.folds.onChoose(key, !open) };
+  return places;
 }
 
-export function HandledFolds({
+export function CardFoldsIn({
   place,
   children,
 }: {
-  place: HandledFoldPlace;
+  place: CardFoldPlace;
   children: ReactNode;
 }): React.JSX.Element {
   return <CardFoldsContext.Provider value={place}>{children}</CardFoldsContext.Provider>;
+}
+
+export function useCardFold(key: string): FeedCardFold | undefined {
+  const place = useContext(CardFoldsContext);
+  const chosen = useSelector(place?.folds.chosen ?? NO_CHOSEN_FOLDS, (held) => held.get(key));
+  const open = chosen ?? place?.openAtFirst ?? true;
+
+  return place === undefined
+    ? undefined
+    : { open, onToggle: () => place.folds.onChoose(key, !open) };
 }
 
 function settleEntry(
@@ -946,15 +955,8 @@ function useCardStanding(
   { tasks, acts, resolve }: CardDoors,
 ): CardStanding {
   const now = useMinute();
-  const place = useContext(CardFoldsContext);
-  const chosen = useSelector(place?.folds.chosen ?? NO_CHOSEN_FOLDS, (held) => held.get(entry.key));
-  const open = chosen ?? place?.openAtFirst ?? true;
+  const fold = useCardFold(entry.key);
   const mark = feedEntryMark(entry, tasks.me, now);
-
-  const fold =
-    place === undefined
-      ? undefined
-      : { open, onToggle: () => place.folds.onChoose(entry.key, !open) };
 
   if (mark === undefined) return { fold };
   const { status, label, settled, settle } = mark;

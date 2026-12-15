@@ -338,13 +338,23 @@ test("Priority Inbox falls back to plain Chief of Staff text when no Chief of St
   expect(page.querySelector("[data-actor-ref]")).toBeNull();
 });
 
-test("an answered Priority card folds where it stood and the Handled tab lists it", async () => {
+test("an open Priority card folds and unfolds from its header, and folds where it stood once answered", async () => {
   const rankedAt = 1_800_000_000_000;
   const open = rankedItem(FIRST_RANKING, rankedAt);
   const { page, rerender } = renderPriority({ agents: [CHIEF], opened: [] });
   await rerender(open);
 
-  expect(page.querySelector('[aria-label="Show thread"]')).toBeNull();
+  const hide = page.querySelector<HTMLButtonElement>('[aria-label="Hide thread"]');
+  expect(hide?.getAttribute("aria-expanded")).toBe("true");
+
+  await act(async () => hide?.click());
+  const show = page.querySelector<HTMLButtonElement>('[aria-label="Show thread"]');
+  expect(show?.getAttribute("aria-expanded")).toBe("false");
+
+  await act(async () => show?.click());
+  expect(page.querySelector('[aria-label="Hide thread"]')?.getAttribute("aria-expanded")).toBe(
+    "true",
+  );
 
   await rerender({ ...open, status: INBOX_STATUS.ANSWERED, settledAt: rankedAt + 1 });
 

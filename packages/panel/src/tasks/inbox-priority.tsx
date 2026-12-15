@@ -102,19 +102,19 @@ import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { agentActor, agentName } from "./agent-model.js";
 import {
   type CardDoors,
+  type CardFoldPlaces,
+  CardFoldsIn,
   FEED_CARD_ESTIMATE_PX,
   FEED_CARD_GAP_PX,
   FeedEntryCard,
   feedFindRow,
   feedFindRows,
-  type HandledFoldPlace,
-  HandledFolds,
   HandledOlderReach,
   HeldCardStates,
   InboxFeedSkeleton,
   useCardDoors,
-  useHandledFold,
-  useHandledFolds,
+  useCardFold,
+  useCardFoldPlaces,
   type ViewedThread,
 } from "./inbox-feed.js";
 import { InboxEmpty } from "./inbox-list.js";
@@ -422,7 +422,7 @@ function BundleCard({
   const { bundle, rows, openRows, reason, doAll, handled } = card;
   const answerAll = useDoAll();
   const now = useMinute();
-  const fold = useHandledFold(drawing.handledFolds, card.key);
+  const fold = useCardFold(card.key);
   const { doors } = drawing;
   const readerId = doors.tasks.me;
   const sending = drawing.sending.has(bundle);
@@ -438,7 +438,7 @@ function BundleCard({
       unread={rows.some(isUnread)}
       need={reason}
       standing={handled ? feedItemsMark(rows, readerId, now) : undefined}
-      fold={handled ? fold : undefined}
+      fold={fold}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
         {rows.map((row) => {
@@ -490,7 +490,7 @@ interface Drawing {
   readonly scroller: RefObject<HTMLElement | null>;
   readonly shiftedBy: RefObject<HTMLElement | null>;
   readonly runs: VirtualRuns;
-  readonly handledFolds: HandledFoldPlace;
+  readonly folds: CardFoldPlaces;
   readonly sending: ReadonlySet<string>;
   readonly onSend: (bundle: string, sent: Promise<void>) => void;
 }
@@ -559,29 +559,19 @@ const EntryCard = memo(function EntryCard({
   );
 });
 
-const HandledCard = memo(function HandledCard({
-  entry,
-  drawing,
-}: {
-  entry: PriorityEntry;
-  drawing: Drawing;
-}): ReactNode {
-  return (
-    <HandledFolds place={drawing.handledFolds}>
-      <EntryCard entry={entry} drawing={drawing} />
-    </HandledFolds>
-  );
-});
-
 function ShownCardOf({ card, drawing }: { card: ShownCard; drawing: Drawing }): ReactNode {
-  if (card.kind === SHOWN_CARD.BUNDLE) {
-    return <BundleCard card={card} drawing={drawing} />;
-  }
-
-  return card.handled ? (
-    <HandledCard entry={card.entry} drawing={drawing} />
-  ) : (
-    <EntryCard entry={card.entry} drawing={drawing} reason={card.reason} />
+  return (
+    <CardFoldsIn place={card.handled ? drawing.folds.handled : drawing.folds.open}>
+      {card.kind === SHOWN_CARD.BUNDLE ? (
+        <BundleCard card={card} drawing={drawing} />
+      ) : (
+        <EntryCard
+          entry={card.entry}
+          drawing={drawing}
+          reason={card.handled ? undefined : card.reason}
+        />
+      )}
+    </CardFoldsIn>
   );
 }
 
@@ -871,12 +861,12 @@ export function InboxPriority({
   const scroller = useRef<HTMLDivElement>(null);
   const shiftedBy = useRef<HTMLDivElement>(null);
   const runs = useVirtualRuns();
-  const handledFolds = useHandledFolds();
+  const folds = useCardFoldPlaces();
   const { sending, onSend } = useBundleSends();
 
   const drawing: Drawing = useMemo(
-    () => ({ whole, doors, scroller, shiftedBy, runs, handledFolds, sending, onSend }),
-    [whole, doors, runs, handledFolds, sending, onSend],
+    () => ({ whole, doors, scroller, shiftedBy, runs, folds, sending, onSend }),
+    [whole, doors, runs, folds, sending, onSend],
   );
 
   const laid = useMemo(
