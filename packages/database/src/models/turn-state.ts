@@ -1279,6 +1279,35 @@ const forgetSnapshotsOfAgent = SqlSchema.void({
     ),
 });
 
+const writeSuggestion = SqlSchema.void({
+  Request: Schema.Struct({
+    turnId: Schema.String,
+    conversationId: Schema.String,
+    suggestion: Schema.String,
+  }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ suggestion: row.suggestion })
+        .where(
+          and(
+            eq(turns.id, row.turnId),
+            eq(turns.conversationId, row.conversationId),
+            eq(turns.status, TURN_STATUS.SETTLED),
+          ),
+        ),
+    ),
+});
+
+export function keepTurnSuggestion(
+  target: TurnTarget,
+  turnId: string,
+  suggestion: string,
+): TurnStateEffect<void> {
+  return writeSuggestion({ turnId, conversationId: target.conversationId, suggestion });
+}
+
 export function forgetTurnSnapshotsOfSandbox(sandboxName: string): TurnStateEffect<void> {
   return forgetSnapshotsOfSandbox({ sandboxName });
 }

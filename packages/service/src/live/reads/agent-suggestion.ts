@@ -18,7 +18,7 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
 
 const newer = alias(turns, "newer_turn");
 
@@ -70,6 +70,7 @@ export const agentSuggestionRead = bindLiveRead(AGENT_SUGGESTION_READ, {
     [TOPIC.ACCOUNT, userId],
   ],
   statements: ({ userId, id }) => ({ suggestion: suggestionStatement(userId, id) }),
+  delta: WHOLE_ON_MOVE,
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
       Option.isNone(agent) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,

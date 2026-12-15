@@ -125,6 +125,7 @@ import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire"
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_SUGGESTION_READ, agentSuggestionOfLive } from "@repo/features/agent-suggestion-live";
 import {
   AGENT_TRANSCRIPT_READ,
   TRANSCRIPT_HEAD,
@@ -253,12 +254,14 @@ import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-m
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
+  MESSAGE_AUTHOR,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   TURN_ORIGIN,
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { MockLanguageModelV4 } from "ai/test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
@@ -277,6 +280,7 @@ import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
+import { suggestWith } from "../agents/coder-host/suggestion.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -927,6 +931,134 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const sql = yield* SqlClient.SqlClient;
         assert.deepEqual(yield* sql.unsafe(statement.sql, [...statement.params]), []);
+      }),
+  );
+
+  it.effect(
+    "a settled turn's suggested next message is answered to a member, not found for a stranger, and gone once a new turn is queued",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const teammate = yield* openUser;
+        const stranger = yield* openUser;
+        const task = yield* startTask(dana, { name: "Relay invitations" });
+        yield* joinWorkspace(task.workspaceId, teammate);
+
+        const started = yield* createAgent(dana, {
+          taskId: task.id,
+          descriptionSnapshot: null,
+          prompt: "Fix the invitations.",
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        const db = yield* Database;
+        const now = yield* Clock.currentTimeMillis;
+
+        const [turn] = yield* db
+          .insert(turns)
+          .values({
+            userId: dana,
+            conversationId: agent.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            queuedAt: new Date(now),
+            settledAt: new Date(now),
+          })
+          .returning({ id: turns.id });
+
+        const turnId = turn?.id ?? assert.fail("the turn was not written");
+
+        yield* db.insert(messages).values({
+          userId: dana,
+          conversationId: agent.conversationId,
+          seq: 100,
+          turnId,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "The fix is pushed. Should I open the pull request?" }],
+          metadata: { author: MESSAGE_AUTHOR.MODEL },
+          createdAt: new Date(now),
+          placedAt: new Date(now),
+          finishedAt: new Date(now),
+        });
+
+        const prompts: string[] = [];
+
+        const model = new MockLanguageModelV4({
+          doGenerate: async (options) => {
+            prompts.push(
+              options.prompt
+                .flatMap((message) =>
+                  message.role === "user"
+                    ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+                    : [],
+                )
+                .join("\n"),
+            );
+
+            return {
+              content: [{ type: "text" as const, text: '"Yes, open it as ready for review."' }],
+              finishReason: { unified: "stop" as const, raw: "end_turn" },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+              warnings: [],
+            };
+          },
+        });
+
+        yield* suggestWith(
+          model,
+          {
+            userId: dana,
+            conversationId: agent.conversationId,
+            turnId,
+            status: TURN_STATUS.SETTLED,
+            failure: null,
+            failureDetail: null,
+            ranMs: 0,
+          },
+          Option.some(agent),
+        );
+
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]).toContain("Agent: The fix is pushed. Should I open the pull request?");
+
+        const path = "/api/live/agent-suggestion";
+
+        const suggestionFor = (bearer: string) =>
+          Effect.map(askTask({ bearer, taskId: agent.id, path }), ({ body }) =>
+            agentSuggestionOfLive(
+              Schema.decodeUnknownSync(AGENT_SUGGESTION_READ.answer)(body).queries.suggestion
+                .rows ?? [],
+            ),
+          );
+
+        expect(yield* suggestionFor(teammate)).toEqual({
+          turnId,
+          text: "Yes, open it as ready for review.",
+        });
+
+        expect(yield* askTask({ bearer: stranger, taskId: agent.id, path })).toEqual({
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+
+        yield* db.insert(turns).values({
+          userId: dana,
+          conversationId: agent.conversationId,
+          origin: TURN_ORIGIN.TYPED,
+          status: TURN_STATUS.QUEUED,
+          queuedAt: new Date(now + 1_000),
+        });
+
+        expect(yield* suggestionFor(dana)).toBeNull();
       }),
   );
 

@@ -157,7 +157,8 @@ We do not sell your personal information or use it for advertising. We share
 data with:
 
 - **AI providers:** Anthropic, OpenAI, Google, and Cursor run your agents on
-  the keys or plans you saved. We use our own Anthropic key to generate titles.
+  the keys or plans you saved. We use our own Anthropic key to generate titles
+  and to suggest your next message from the end of an agent's conversation.
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
