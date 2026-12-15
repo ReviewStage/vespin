@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import { replaceHeld, SCRUBBED_STORE } from "@repo/database/models/transcript-secret-scrub-store";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
@@ -61,6 +62,15 @@ const textOf = Effect.fnUntraced(function* (id: string) {
   return { text: JSON.stringify(row?.parts), revision: row?.revision ?? null };
 });
 
+const journalRevisionOf = Effect.fnUntraced(function* (conversationId: string) {
+  const [row] = yield* (yield* Database)
+    .select({ journalRevision: conversations.journalRevision })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+
+  return row?.journalRevision;
+});
+
 it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcripts", (it) => {
   it.effect(
     "counts without writing, then scrubs the workspace's own transcripts in batches until none hold a secret, and never answers a value",
@@ -76,6 +86,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
           variables: [
             { name: "CLOUDFLARE_API_TOKEN", value: SECRET },
             { name: "CLOUDFLARE_API_TOKEN_LONGER", value: LONGER },
+            { name: "CLOUDFLARE_API_TOKEN_COPY", value: SECRET },
             { name: "SHORT", value: "abc123" },
           ],
         });
@@ -120,9 +131,24 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         const first = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 1);
         expect(first.more).toBe(true);
 
-        const rest = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 200);
+        const rest = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 2);
         expect(rest.more).toBe(false);
         expect(rest.changedMeanwhile).toBe(0);
+
+        const revisionBefore = yield* journalRevisionOf(mine.conversationId);
+
+        const stale = yield* replaceHeld(
+          SCRUBBED_STORE.MESSAGES,
+          {
+            id: main,
+            conversationId: mine.conversationId,
+            content: [{ type: "text", text: "old" }],
+          },
+          [{ type: "text", text: "new" }],
+        );
+
+        expect(stale).toBe(false);
+        expect(yield* journalRevisionOf(mine.conversationId)).toBe(revisionBefore);
 
         const after = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.DRY_RUN, 200);
         expect(after.stores.messages.rows + after.stores.turns.rows).toBe(0);

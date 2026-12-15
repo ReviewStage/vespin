@@ -210,6 +210,10 @@ const replaceMessageParts = SqlSchema.findAll({
         sql`update ${conversations}
           set ${sql.identifier(conversations.journalRevision.name)} = ${conversations.journalRevision} + 1
           where ${eq(conversations.id, row.conversationId)}
+            and exists (
+              select 1 from ${messages}
+              where ${eq(messages.id, row.id)} and ${messages.parts} = ${row.was}::jsonb
+            )
           returning ${conversations.journalRevision}`,
       );
 

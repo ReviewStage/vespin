@@ -108,9 +108,9 @@ const secretsOf = Effect.fnUntraced(function* (
     return value === undefined ? [] : [value];
   });
 
-  const kept = longestFirst([...new Set(values.filter(scrubsAsNamedSecret))]);
+  const named = values.filter(scrubsAsNamedSecret);
 
-  return { kept, skipped: values.length - kept.length };
+  return { kept: longestFirst([...new Set(named)]), skipped: values.length - named.length };
 });
 
 const matchesOf = (value: string, rows: number): SecretMatches => ({
@@ -191,7 +191,12 @@ const writeScrub = Effect.fnUntraced(function* (
 
   for (const workspace of workspaces) {
     for (const store of SCRUBBED_STORES) {
-      if (room === 0) return { written, changedMeanwhile, unchanged, more: true };
+      if (room === 0) {
+        const left = yield* readHolding(store, workspace.organizationId, workspace.needles, 1);
+
+        if (left.length > 0) return { written, changedMeanwhile, unchanged, more: true };
+        continue;
+      }
 
       const held = yield* readHolding(store, workspace.organizationId, workspace.needles, room);
 
