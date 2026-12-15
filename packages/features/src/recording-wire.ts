@@ -158,9 +158,9 @@ export const PAIRED_STEP_CELL_KIND = {
   ABSENT: "absent",
 } as const;
 
-export type PairedStepCellKind = (typeof PAIRED_STEP_CELL_KIND)[keyof typeof PAIRED_STEP_CELL_KIND];
+type PairedStepCellKind = (typeof PAIRED_STEP_CELL_KIND)[keyof typeof PAIRED_STEP_CELL_KIND];
 
-export const PAIRED_STEP_CELL_TEXT = {
+const PAIRED_STEP_CELL_TEXT = {
   NO_NOTE: "—",
   ABSENT: {
     [RECORDING_COMPARISON_SIDE.BEFORE]: "Not in Before",

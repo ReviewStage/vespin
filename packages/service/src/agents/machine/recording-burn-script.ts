@@ -797,7 +797,9 @@ interface ComparisonBurnOptions {
 
 function stepWithCells(step: PairedRecordingStep) {
   return {
-    ...step,
+    index: step.index,
+    text: step.text,
+    timeMs: step.timeMs,
     beforeCell: pairedStepCell(step, RECORDING_COMPARISON_SIDE.BEFORE),
     afterCell: pairedStepCell(step, RECORDING_COMPARISON_SIDE.AFTER),
   };
