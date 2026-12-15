@@ -12,9 +12,11 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  animation,
   buttonStyle,
   fixedSize,
   foregroundStyle,
@@ -83,6 +85,14 @@ import { TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
+
+const DICTATION_SWAP = Animation.smooth({ duration: 0.3 });
+
+function useDictationSwap(dictating: boolean): ModifierConfig[] {
+  const reduced = useReduceMotion();
+
+  return reduced ? [] : [animation(DICTATION_SWAP, dictating)];
+}
 
 const PRESS_FRAME = [
   frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
@@ -1252,6 +1262,7 @@ export function Composer(props: ComposerProps) {
     props.saving,
   );
 
+  const swap = useDictationSwap(dictating);
   const row = oneLine || dictating ? null : <ComposerRow props={props} parts={parts} />;
 
   return (
@@ -1261,6 +1272,7 @@ export function Composer(props: ComposerProps) {
       foot={box && !dictating ? row : undefined}
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
+      motion={swap}
     >
       {dictating ? (
         <DictationStrip
@@ -1306,11 +1318,14 @@ function GlassComposer({
     props.saving,
   );
 
+  const swap = useDictationSwap(dictating);
+
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
     ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
+    ...swap,
   ];
 
   return (
@@ -1440,42 +1455,44 @@ export function DockedTools({
   readonly addTestId: string;
 }) {
   const sendDictation = useDictationSend(dictation, onSend, undefined, undefined);
-
-  if (dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE) {
-    return (
-      <VStack
-        alignment="leading"
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          padding({ all: BAR_EDGE }),
-          ...BAR_GLASS,
-          padding({ horizontal: BAR_MARGIN }),
-        ]}
-      >
-        <DictationStrip dictation={dictation} onSend={sendDictation} />
-      </VStack>
-    );
-  }
+  const dictating = dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE;
+  const swap = useDictationSwap(dictating);
 
   return (
-    <HStack
-      spacing={TOOL_SPACING}
-      modifiers={[padding({ horizontal: BAR_MARGIN, vertical: GLASS_SHADOW_ROOM })]}
-    >
-      <DockedAdd menu={addMenu} onAdd={onAdd} testId={addTestId} />
-      <CapsuleScroll onWhole={unmeasured} shadowRoom={GLASS_SHADOW_ROOM}>
-        {tools}
-      </CapsuleScroll>
-      {dictation === undefined ? null : (
-        <DockedPress
-          glyph={GLYPH.DICTATE}
-          label={DICTATION_WORDS.DICTATE}
-          onPress={dictation.onStart}
-        />
+    <VStack alignment="leading" modifiers={swap}>
+      {dictating ? (
+        <VStack
+          alignment="leading"
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ all: BAR_EDGE }),
+            ...BAR_GLASS,
+            padding({ horizontal: BAR_MARGIN }),
+          ]}
+        >
+          <DictationStrip dictation={dictation} onSend={sendDictation} />
+        </VStack>
+      ) : (
+        <HStack
+          spacing={TOOL_SPACING}
+          modifiers={[padding({ horizontal: BAR_MARGIN, vertical: GLASS_SHADOW_ROOM })]}
+        >
+          <DockedAdd menu={addMenu} onAdd={onAdd} testId={addTestId} />
+          <CapsuleScroll onWhole={unmeasured} shadowRoom={GLASS_SHADOW_ROOM}>
+            {tools}
+          </CapsuleScroll>
+          {dictation === undefined ? null : (
+            <DockedPress
+              glyph={GLYPH.DICTATE}
+              label={DICTATION_WORDS.DICTATE}
+              onPress={dictation.onStart}
+            />
+          )}
+          {onTalk === undefined ? null : (
+            <DockedPress glyph={GLYPH.TALK} label={TALK_LABEL.TALK} onPress={onTalk} />
+          )}
+        </HStack>
       )}
-      {onTalk === undefined ? null : (
-        <DockedPress glyph={GLYPH.TALK} label={TALK_LABEL.TALK} onPress={onTalk} />
-      )}
-    </HStack>
+    </VStack>
   );
 }

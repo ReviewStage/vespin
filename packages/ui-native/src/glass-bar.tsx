@@ -212,6 +212,7 @@ export function GlassBar({
   foot,
   above,
   modifiers = [],
+  motion = [],
   heads = false,
 }: {
   readonly children: ReactNode;
@@ -219,12 +220,14 @@ export function GlassBar({
   readonly above?: ReactNode;
   readonly head?: ReactNode;
   readonly modifiers?: readonly ModifierConfig[];
+  readonly motion?: readonly ModifierConfig[];
   readonly heads?: boolean;
 }) {
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
+    ...motion,
   ];
 
   const alone = !heads && head === undefined && foot === undefined;
