@@ -63,6 +63,14 @@ const DOORS: readonly BrowserDoor[] = [
     globals: NODE_GLOBALS,
   },
   {
+    name: "@repo/durable-agent/vercel-workflow, which imports only the workflow peer",
+    root: "packages/durable-agent/src",
+    entries: ["vercel-workflow/index.ts"],
+    forbidden: /^(?!workflow(?:\/|$))[^.]/u,
+    confined: true,
+    globals: NODE_GLOBALS,
+  },
+  {
     name: "@repo/features relay doors the host composes",
     root: "packages/features/src",
     entries: ["relay-socket.ts", "relay-credential.ts", "port-forward-tunnel.ts"],

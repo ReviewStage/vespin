@@ -23,6 +23,7 @@ export const DUE_CHECK_KIND = {
   SANDBOX_SNAPSHOT: "sandbox-snapshot",
   SANDBOX_SAVE: "sandbox-save",
   SANDBOX_DELETE: "sandbox-delete",
+  WORKFLOW_START: "workflow-start",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

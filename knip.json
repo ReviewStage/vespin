@@ -64,6 +64,7 @@
         "server/workflows/agent-repository-copy.ts",
         "server/workflows/agent-setup-record.ts",
         "server/workflows/host-seed-build.ts",
+        "server/workflows/turn-settled.ts",
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
         "src/app/main.tsx",

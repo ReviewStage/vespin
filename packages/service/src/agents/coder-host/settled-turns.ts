@@ -1,13 +1,18 @@
 import type { Agent } from "@repo/database/models/agent-store";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
-import { Effect, Layer, type Option } from "effect";
+import { postTurnStepNames } from "@repo/durable-agent";
+import { Effect, Layer, Option, Result } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { ApnsSender } from "../../push/apns.js";
+import { workflowStartArmed } from "../durable-agent/due-check-outbox.js";
+import { durableAfterTurnOn } from "../durable-agent/rollout-gate.js";
+import { turnSettledStarted } from "../durable-agent/turn-settled-starts.js";
 import {
   agentOfConversation,
   type SettledTurnAgentRead,
   type SettledTurnReach,
   settledTurnChain,
+  vespinPostTurnSteps,
 } from "../durable-agent/vespin-post-turn-steps.js";
 import { outsideTransaction } from "./outside-transaction.js";
 import { starterTold } from "./starter-report.js";
@@ -90,33 +95,50 @@ export const settledTurnListenerReading = (
             .pipe(Effect.provideContext(reach), outsideTransaction),
         );
 
+      const ranDurably = (turn: SettledAgentTurn) =>
+        Effect.gen(function* () {
+          yield* workflowStartArmed(turn);
+          const steps = yield* vespinPostTurnSteps(agentOf).pipe(Effect.provideContext(reach));
+          yield* turnSettledStarted(turn, postTurnStepNames(steps, true));
+        });
+
+      const ranAfterResponse = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
+        Effect.all(
+          [
+            reported(turn, agent),
+            posted(turn, agent),
+            postedOnGitHub(turn, agent),
+            pushed(turn, agent),
+            archived(turn, agent),
+            archivedWithTask(turn, agent),
+            outcomeRecorded(turn, agent),
+            roundsPulledIn(turn, agent),
+          ],
+          { discard: true },
+        );
+
       return {
         heard: (turn) =>
           Effect.all(
             [
-              settledTurnChain.count(turn),
-              refreshed(turn),
+              handedOnReadingAfterArchive(turn),
               afterResponse(
-                "a settled turn's agent read",
-                outsideTransaction(agentOf(turn)).pipe(
-                  Effect.flatMap((agent) =>
-                    Effect.all(
-                      [
-                        reported(turn, agent),
-                        posted(turn, agent),
-                        postedOnGitHub(turn, agent),
-                        pushed(turn, agent),
-                        archived(turn, agent),
-                        archivedWithTask(turn, agent),
-                        outcomeRecorded(turn, agent),
-                        roundsPulledIn(turn, agent),
-                      ],
-                      { discard: true },
-                    ),
-                  ),
+                "a settled turn's after-turn work",
+                outsideTransaction(
+                  Effect.gen(function* () {
+                    const read = yield* Effect.result(agentOf(turn));
+                    const agent = Option.flatten(Result.getSuccess(read));
+
+                    if (Option.isSome(agent) && (yield* durableAfterTurnOn(agent.value))) {
+                      return yield* ranDurably(turn);
+                    }
+
+                    yield* settledTurnChain.count(turn);
+                    yield* refreshed(turn);
+                    yield* ranAfterResponse(turn, yield* Effect.fromResult(read));
+                  }),
                 ),
               ),
-              handedOnReadingAfterArchive(turn),
             ],
             { discard: true },
           ),

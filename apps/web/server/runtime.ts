@@ -30,6 +30,7 @@ import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { agentSetupRecordsLayer } from "./workflows/agent-setups.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
+import { turnSettledStartsLayer } from "./workflows/turn-settled-starts.js";
 
 const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
@@ -73,6 +74,7 @@ const driveBuildsLayer =
         agentRepositoryCopiesLayer,
         agentSetupRecordsLayer,
         hostSeedBuildsLayer,
+        turnSettledStartsLayer,
       );
 
 function webLayer(): Layer.Layer<WebServices, WebLayerError> {
