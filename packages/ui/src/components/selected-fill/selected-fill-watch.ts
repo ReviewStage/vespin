@@ -17,6 +17,8 @@ const PART_STYLE = {
 
 const PART_ATTRIBUTE = "data-selected-part";
 
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
+
 const HELD = {
   NONE: "none",
   WHOLE: "whole",
@@ -97,6 +99,9 @@ function partOf(element: HTMLElement): Part | undefined {
   const startsInside = element.contains(range.startContainer);
 
   if (startsInside === element.contains(range.endContainer)) return undefined;
+  const style = getComputedStyle(element);
+
+  if (style.direction === "rtl" || RIGHT_TO_LEFT.test(element.textContent ?? "")) return undefined;
   const inside = element.ownerDocument.createRange();
   inside.selectNodeContents(element);
 
@@ -107,7 +112,6 @@ function partOf(element: HTMLElement): Part | undefined {
   if (words.length === 0) return undefined;
   const from = startsInside ? Math.min(...words.map((rect) => rect.left)) : box.left;
   const to = startsInside ? box.right : Math.max(...words.map((rect) => rect.right));
-  const style = getComputedStyle(element);
   const paddingLeft = box.left + Number.parseFloat(style.borderLeftWidth);
   const paddingTop = box.top + Number.parseFloat(style.borderTopWidth);
   const paddingBottom = box.bottom - Number.parseFloat(style.borderBottomWidth);
@@ -165,10 +169,9 @@ function markChosen(elements: Iterable<HTMLElement>): void {
     (chosen ? entering : leaving).push(element);
   }
 
+  for (const element of leaving) release(element);
   const reaches = entering.map(reachOf);
   const parts = parted.map((element) => ({ element, part: partOf(element) }));
-
-  for (const element of leaving) release(element);
 
   for (const element of unparted) releasePart(element);
 
@@ -188,7 +191,7 @@ function remeasure(elements: Iterable<HTMLElement>): void {
   );
 
   for (const reach of reaches) choose(reach);
-  markChosen(standing.filter((element) => element.hasAttribute(PART_ATTRIBUTE)));
+  markChosen(standing);
 }
 
 function selectionChanged(event: Event): void {
@@ -204,14 +207,28 @@ function watchOf(document: Document): Watch {
   if (standing !== undefined) return standing;
   const elements = new Set<HTMLElement>();
   const stopFonts = onFontsSettled(() => remeasure(elements));
+  const view = document.defaultView;
+  let frame: number | undefined;
+
+  const resized = () => {
+    if (view === null || frame !== undefined) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = undefined;
+      remeasure(elements);
+    });
+  };
 
   document.addEventListener("selectionchange", selectionChanged);
+  view?.addEventListener("resize", resized);
 
   const watch = {
     elements,
     stop: () => {
       stopFonts();
       document.removeEventListener("selectionchange", selectionChanged);
+      view?.removeEventListener("resize", resized);
+
+      if (frame !== undefined) view?.cancelAnimationFrame(frame);
     },
   };
 
