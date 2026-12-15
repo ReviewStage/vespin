@@ -140,13 +140,31 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
     if (dismissed && standing) settle(undefined);
   }, [open, standing, settle]);
 
+  const attempt = useRef(0);
+
+  useEffect(
+    () => () => {
+      attempt.current += 1;
+      pending.current?.(undefined);
+      pending.current = undefined;
+    },
+    [],
+  );
+
   const linkAsk: LinkedSendAsk = {
     needed: (text) => privateLinksIn(text, place).length > 0,
     ask: async (text) => {
+      attempt.current += 1;
+      const mine = attempt.current;
+      pending.current?.(undefined);
+      pending.current = undefined;
+
       const { readable, unreadable } = await splitByReach(
         client,
         privateLinkTargetsIn(text, place),
       );
+
+      if (mine !== attempt.current) return undefined;
 
       if (readable.length === 0) return false;
 

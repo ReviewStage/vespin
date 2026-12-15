@@ -111,6 +111,7 @@ interface OpenAsk {
 }
 
 const UNREADABLE_ID = "00000009";
+const UNANSWERED_ID = "00000011";
 const UNREADABLE_URL = `https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNREADABLE_ID}`;
 
 async function openAsk(text: string): Promise<OpenAsk> {
@@ -120,7 +121,9 @@ async function openAsk(text: string): Promise<OpenAsk> {
       Promise.resolve(
         messageId === UNREADABLE_ID
           ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
-          : { preview: PREVIEW },
+          : messageId === UNANSWERED_ID
+            ? { failure: AGENT_CALL_FAILURE.UNANSWERED }
+            : { preview: PREVIEW },
       ),
   });
 
@@ -199,4 +202,10 @@ test("one ask covers the links the sender can open and names the ones going as l
   await press(LINKED_SEND_WORDS.SEND);
 
   expect(asked.answer()).toBe(true);
+});
+
+test("a preview read that went unanswered still asks rather than sending link only", async () => {
+  await openAsk(`See https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNANSWERED_ID}`);
+
+  expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   type LinkedMessageKey,
   linkedMessageOf,
@@ -184,8 +185,8 @@ export async function splitByReach<Link extends { readonly linked: LinkedMessage
 ): Promise<LinksByReach<Link>> {
   const read = await Promise.all(
     links.map((link) =>
-      client.fetchQuery(messagePreviewQuery(link.linked, undefined)).then(
-        (answer) => "preview" in answer,
+      client.fetchQuery({ ...messagePreviewQuery(link.linked, undefined), staleTime: 0 }).then(
+        (answer) => !("failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND),
         () => true,
       ),
     ),
