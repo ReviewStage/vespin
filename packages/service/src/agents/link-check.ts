@@ -100,11 +100,15 @@ const taskIdRead = (
     return Option.isSome(workspace) ? Result.succeed(taskId) : Result.fail(LINK_MISS.TASK);
   });
 
-const agentOf = ({ userId, workspaceId }: LinkSender, agentId: string, tasked: boolean) =>
+const agentOf = (
+  { userId, workspaceId }: LinkSender,
+  agentId: string,
+  taskId: string | undefined,
+) =>
   isUuid(agentId)
     ? Effect.map(
         readVisibleAgent(userId, agentId),
-        Option.filter((agent) => tasked || agent.organizationId === workspaceId),
+        Option.filter((agent) => agent.organizationId === workspaceId || agent.taskId === taskId),
       )
     : Effect.succeed(Option.none<Agent>());
 
@@ -129,9 +133,7 @@ const placeRead = (sender: LinkSender, workspaceStep: string, place: LinkDestina
     const tasked = taskId.success === undefined ? place : withTaskId(place, taskId.success);
 
     const agent =
-      "agentId" in tasked
-        ? yield* agentOf(sender, tasked.agentId, taskId.success !== undefined)
-        : undefined;
+      "agentId" in tasked ? yield* agentOf(sender, tasked.agentId, taskId.success) : undefined;
 
     if (agent !== undefined && Option.isNone(agent)) return Result.fail(LINK_MISS.AGENT);
     const agentTaskId = agent?.value.taskId;
