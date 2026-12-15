@@ -21,7 +21,13 @@ import {
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
-import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_PAYER,
+  type AgentPayer,
+  CHECK_SUMMARY,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -370,13 +376,17 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const acme = yield* openWorkspace(owner);
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
 
-        const ranTurn = Effect.fnUntraced(function* (userId: string, model: string) {
+        const ranTurn = Effect.fnUntraced(function* (
+          userId: string,
+          model: string,
+          payer: AgentPayer,
+        ) {
           const conversationId = yield* openAgentConversation(userId, acme);
           const at = new Date("2026-11-10T00:00:00Z");
 
           yield* db
             .update(agentTable)
-            .set({ createdAt: new Date("2026-10-05T00:00:00Z") })
+            .set({ createdAt: new Date("2026-10-05T00:00:00Z"), payer })
             .where(eq(agentTable.conversationId, conversationId));
 
           yield* db.insert(turns).values({
@@ -397,8 +407,8 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           });
         });
 
-        yield* ranTurn(owner, "anthropic/priced");
-        yield* ranTurn(member, "anthropic/unpriced");
+        yield* ranTurn(owner, "anthropic/priced", AGENT_PAYER.CLAUDE_SUBSCRIPTION);
+        yield* ranTurn(member, "anthropic/unpriced", AGENT_PAYER.API_KEY);
 
         const catalog = modelCatalogOf([
           {
@@ -420,6 +430,16 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             [member, ["anthropic/unpriced", null]],
           ]),
         );
+
+        assert.deepEqual(all.plans, [
+          {
+            userId: owner,
+            payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+            tokens: 1_100,
+            unpricedTokens: 0,
+            listPriceMicroUsd: 2_000_000,
+          },
+        ]);
 
         assert.deepEqual(
           {
@@ -459,6 +479,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           own.rows.map((row) => [row.userId, row.inputTokens, row.outputTokens, row.turns]),
           [[member, 1_000, 100, 1]],
         );
+        assert.deepEqual(own.plans, []);
 
         const after = yield* billingTokens(owner, acme, {
           from: "2026-11-11",
@@ -510,7 +531,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [member],
         );
 
-        yield* ranTurn(owner, "gpt-6-astra");
+        yield* ranTurn(owner, "gpt-6-astra", AGENT_PAYER.API_KEY);
 
         const openai = yield* billingTokens(owner, acme, {
           provider: MODEL_PROVIDER.OPENAI,

@@ -1,3 +1,4 @@
+import type { AgentPayer } from "@repo/features/agent-wire";
 import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunModelUsage, RunUsage } from "@repo/features/turn-run";
 import {
@@ -183,6 +184,7 @@ export const turns = pgTable(
     snapshotHead: text("snapshot_head"),
     snapshotBranch: text("snapshot_branch"),
     files: jsonb("files").$type<TurnFilesSummaryView>(),
+    payer: text("payer").$type<AgentPayer>(),
   },
   (table) => [
     index("turns_by_user").on(table.userId),
