@@ -1534,7 +1534,12 @@ const MEMBER_DELETE_TASK_TOOL = memberMcpTool({
 const EditDescriptionInputSchema = Schema.Struct({
   workspace: TASK_WORKSPACE_INPUT,
   taskId: memberTaskInput("The task whose description to edit"),
-  ...descriptionNotesSchema.fields,
+  notes: describeWire(
+    descriptionNotesSchema.fields.notes,
+    "The notes to take, in order: `add` with the `section` heading to add under and its `text`, " +
+      "or `replace` with the `find` text copied exactly from the description and the `text` it " +
+      "becomes, empty to delete it.",
+  ),
 });
 
 const MEMBER_EDIT_DESCRIPTION_TOOL = memberMcpTool({
@@ -2617,7 +2622,7 @@ const RewindAgentInputSchema = Schema.Struct({
   agentId: AgentIdInputSchema.fields.agentId,
   lineId: describeWire(
     agentRewindRequestSchema.fields.messageId,
-    `The line to take the agent back to just before, by the lineId ` +
+    `The line to take the agent back to the moment before, by the lineId ` +
       `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} names on a line sent to the agent.`,
   ),
 });
