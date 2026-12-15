@@ -423,6 +423,11 @@ const FIXTURE_UNSENT_KEYS = {
   QUEUED_CHAT: "fixture-unsent-queued-chat",
 } as const;
 
+const FIXTURE_UNSENT_AGENTS = {
+  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+} as const;
+
 function firstFixtureInboxItem(held: AppStateSnapshot) {
   const rows = held[LIVE_READ.INBOX_ITEMS].rows;
 
@@ -465,7 +470,7 @@ function withUnsentSends(
           {
             kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
             key: FIXTURE_UNSENT_KEYS.QUEUED_CHAT,
-            agentId: FIXTURE_IDS.AGENT,
+            agentId: FIXTURE_UNSENT_AGENTS.MANAGER,
             text: "Hold off on the rollout until the train is out of the tunnel.",
             at: now - 45_000,
           },
@@ -479,7 +484,7 @@ function withUnsentSends(
           {
             kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
             key: FIXTURE_UNSENT_KEYS.FAILED_CHAT,
-            agentId: FIXTURE_IDS.AGENT,
+            agentId: FIXTURE_UNSENT_AGENTS.CHIEF_OF_STAFF,
             text: "Please post the release notes once the checks are green.",
             at: now - 120_000,
             failure: AGENT_CALL_FAILURE.UNANSWERED,
