@@ -1,4 +1,5 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
+import type { FileChip } from "@repo/features/attachment-model";
 import { filesMarked } from "@repo/features/file-marker";
 import {
   DECK_START,
@@ -71,7 +72,6 @@ import {
   mailPickOf,
   mailStep,
 } from "./inbox-mail-model.js";
-import { useInboxFileChips } from "./inbox-message.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -143,6 +143,12 @@ function SenderFace({ card, name }: { card: MailCard; name: string }): React.JSX
 
 const PREVIEW_CHARS = 160;
 
+function metadataChips(
+  files: readonly Pick<FileChip, "name" | "mediaType">[],
+): readonly FileChip[] {
+  return files.map(({ name, mediaType }) => ({ name, mediaType, url: "" }));
+}
+
 function TaskPreview({
   holder,
   item,
@@ -154,19 +160,19 @@ function TaskPreview({
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
   const { words, files } = inboxPreviewMarkdown(item, nameOf);
-  const chips = useInboxFileChips(item.id, files);
 
   return (
-    <SentMessageWords agentId={item.agentId} files={chips} words={words} clip={PREVIEW_CHARS} />
+    <SentMessageWords
+      agentId={item.agentId}
+      files={metadataChips(files)}
+      words={words}
+      clip={PREVIEW_CHARS}
+    />
   );
 }
 
 function ThreadPreview({ message }: { message: ManagerThreadMessage }): React.JSX.Element {
-  const files = chatFileChips(message).map(({ name, mediaType, url }) => ({
-    name,
-    mediaType,
-    url,
-  }));
+  const files = metadataChips(chatFileChips(message));
 
   const words = filesMarked(
     message.text.trim(),

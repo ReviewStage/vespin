@@ -40,8 +40,6 @@ import type { InboxImageReads } from "./use-task-inbox.js";
 
 const NO_FILES: NonNullable<InboxMessage["files"]> = [];
 
-type InboxFile = NonNullable<InboxMessage["files"]>[number];
-
 const MESSAGE_PICTURES_LABEL = "Pictures attached";
 
 function CommentFiles({
@@ -123,34 +121,25 @@ function readUrls(reads: ReadonlyMap<string, InboxFileRead>): ReadonlyMap<string
   );
 }
 
-function useInboxFileUrls(
-  itemId: string,
-  files: readonly InboxFile[],
-): ReadonlyMap<string, string> {
-  const queries = useQueries({
-    queries: files.map((file) => pictureQuery(itemId, file.attachmentId)),
-  });
-
-  return new Map(
-    files.flatMap((file, at) => {
-      const read = queries[at]?.data;
-
-      return read?.kind === PICTURE_STATE.READY ? [[file.attachmentId, read.url] as const] : [];
-    }),
-  );
-}
-
-export function useInboxFileChips(itemId: string, files: readonly InboxFile[]): FileChip[] {
-  return inboxFileChips(files, useInboxFileUrls(itemId, files));
-}
-
 export function useInboxLinePieces(
   item: InboxRow,
   nameOf: Parameters<typeof inboxPreviewPieces>[1],
   ticked: readonly number[],
 ): readonly (string | FileChip)[] {
   const links = usePlainLinkNames();
-  const urls = useInboxFileUrls(item.id, inboxLineFiles(item));
+  const files = inboxLineFiles(item);
+
+  const queries = useQueries({
+    queries: files.map((file) => pictureQuery(item.id, file.attachmentId)),
+  });
+
+  const urls = new Map(
+    files.flatMap((file, at) => {
+      const read = queries[at]?.data;
+
+      return read?.kind === PICTURE_STATE.READY ? [[file.attachmentId, read.url] as const] : [];
+    }),
+  );
 
   return inboxPreviewPieces(item, nameOf, ticked, links).map((piece) =>
     Predicate.isString(piece) ? piece : (inboxFileChips([piece], urls)[0] ?? piece.name),
