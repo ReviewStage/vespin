@@ -1,11 +1,16 @@
 import { iosChatThreadRoute, iosRouteOnTab, iosTabOfGroup } from "./ios-app-links.js";
+import { LATER_SUBJECT, type LaterRow } from "./later-wire.js";
 import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
-import { heldThreadRootOf, threadRootOf } from "./manager-chat-thread-read.js";
+import { heldThreadRootOf, type ThreadRead, threadRootOf } from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 
 export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
+
+const AGENT_ROUTE = "/agents/";
+
+const AGENT_MESSAGE_PARAM = "message";
 
 const INBOX_ROUTE = "/inbox/";
 
@@ -105,4 +110,102 @@ export function inboxItemOfRoute(route: string): string | undefined {
 
 export function heldRouteOnTab(placed: string, held: string): string {
   return iosRouteOnTab(held, iosTabOfGroup(placed.split("/")[1]));
+}
+
+export type AgentMessagePlace = {
+  readonly agentId: string;
+  readonly messageId: string;
+};
+
+export function agentMessageOfRoute(route: string): AgentMessagePlace | undefined {
+  if (!route.startsWith(AGENT_ROUTE)) return undefined;
+  const withoutHash = route.split("#")[0] ?? "";
+  const queryAt = withoutHash.indexOf("?");
+
+  if (queryAt === -1) return undefined;
+  const step = withoutHash.slice(AGENT_ROUTE.length, queryAt);
+
+  if (step === "" || step.includes("/")) return undefined;
+  const messageId = new URLSearchParams(withoutHash.slice(queryAt + 1)).get(AGENT_MESSAGE_PARAM);
+
+  if (messageId === null || messageId === "") return undefined;
+
+  return { agentId: decodeURIComponent(step), messageId };
+}
+
+export type ReplyThreadSources = {
+  readonly threads?: readonly ManagerThreadView[] | undefined;
+  readonly chat?: readonly ManagerChatLiveMessage[] | undefined;
+  readonly threadReads?: readonly (ThreadRead | undefined)[] | undefined;
+  readonly soughtRoot?: string | undefined;
+  readonly later?: readonly Pick<LaterRow, "subject">[] | undefined;
+};
+
+export function replyThreadRootOf(
+  sources: ReplyThreadSources,
+  agentId: string,
+  messageId: string,
+): string | undefined {
+  const inChat = sources.chat?.find((each) => each.id === messageId);
+
+  if (inChat !== undefined) {
+    return inChat.threadRoot !== null && inChat.threadRoot !== messageId
+      ? inChat.threadRoot
+      : undefined;
+  }
+
+  const askedRoot = sources.chat?.find(
+    (each) => each.thread?.asked.includes(messageId) === true,
+  )?.id;
+
+  if (askedRoot !== undefined && askedRoot !== messageId) return askedRoot;
+
+  const listed = threadRootOf(sources.threads, agentId, messageId);
+
+  if (listed !== undefined && listed !== messageId) return listed;
+
+  for (const read of sources.threadReads ?? []) {
+    if (read === undefined) continue;
+
+    if (read.root?.id === messageId) return undefined;
+    const found = read.messages.find((each) => each.id === messageId);
+
+    if (found !== undefined) {
+      return found.threadRoot !== null && found.threadRoot !== messageId
+        ? found.threadRoot
+        : undefined;
+    }
+  }
+
+  if (sources.soughtRoot !== undefined && sources.soughtRoot !== messageId) {
+    return sources.soughtRoot;
+  }
+
+  const saved = sources.later?.find(
+    ({ subject }) =>
+      subject.kind === LATER_SUBJECT.MESSAGE &&
+      subject.agentId === agentId &&
+      subject.chatId === messageId,
+  )?.subject;
+
+  if (
+    saved !== undefined &&
+    saved.kind === LATER_SUBJECT.MESSAGE &&
+    saved.threadRoot !== null &&
+    saved.threadRoot !== messageId
+  ) {
+    return saved.threadRoot;
+  }
+
+  return undefined;
+}
+
+export function chatMessageThreadRoute(
+  agentId: string,
+  messageId: string,
+  root: string | undefined,
+): string | undefined {
+  if (root === undefined || root === messageId) return undefined;
+
+  return iosChatThreadRoute(agentId, root, messageId);
 }

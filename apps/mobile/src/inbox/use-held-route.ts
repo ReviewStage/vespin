@@ -1,13 +1,16 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
+  agentMessageOfRoute,
   CHAT_ASK_FOCUS,
   type ChatAskFocus,
   type ChatAskPlace,
   chatAskPlaceOf,
   chatAskRoute,
+  chatMessageThreadRoute,
   heldRouteOnTab,
   inboxItemOfRoute,
   listedChatRoot,
+  replyThreadRootOf,
 } from "@repo/features/ios-chat-ask-route";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -98,16 +101,62 @@ export function useChatAskRoute(): ChatAskRouteOf {
   );
 }
 
+function heldMessageThreadRoute(
+  state: AppStateSnapshot,
+  agentId: string,
+  messageId: string,
+): string | undefined {
+  const accountId = selectAccountId(state);
+
+  const threads =
+    accountId === undefined
+      ? undefined
+      : heldValue(heldRead(selectManagerThreads(accountId)(state)))?.threads;
+
+  const chat = selectManagerChat(agentId)(state)?.rows?.messages;
+  const heldThreads = state[LIVE_READ.MANAGER_CHAT_THREAD][agentId];
+
+  const threadReads =
+    heldThreads === undefined
+      ? undefined
+      : Object.values(heldThreads).map((each) => heldValue(heldRead(each)));
+
+  const soughtRoot = rootOfThreadRead(
+    heldValue(heldRead(selectManagerChatThread(agentId, messageId)(state))),
+  );
+
+  const later =
+    accountId === undefined ? undefined : heldValue(heldRead(state[LIVE_READ.LATER][accountId]));
+
+  const root = replyThreadRootOf(
+    { threads, chat, threadReads, soughtRoot, later },
+    agentId,
+    messageId,
+  );
+
+  return chatMessageThreadRoute(agentId, messageId, root);
+}
+
 export function useHeldRoute(): (route: string) => string {
+  const client = useQueryClient();
   const routeOf = useChatAskRoute();
 
   return useCallback(
     (route) => {
       const itemId = inboxItemOfRoute(route);
 
-      return itemId === undefined ? route : (routeOf(itemId, CHAT_ASK_FOCUS.MESSAGE) ?? route);
+      if (itemId !== undefined) return routeOf(itemId, CHAT_ASK_FOCUS.MESSAGE) ?? route;
+
+      const placed = agentMessageOfRoute(route);
+
+      if (placed === undefined) return route;
+      const state = client.getQueryData(appStateQuery.queryKey);
+
+      if (state === undefined) return route;
+
+      return heldMessageThreadRoute(state, placed.agentId, placed.messageId) ?? route;
     },
-    [routeOf],
+    [client, routeOf],
   );
 }
 

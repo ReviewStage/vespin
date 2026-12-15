@@ -1535,7 +1535,7 @@ const AgentConversation = memo(function AgentConversation({
     if (landing?.kind === CHAT_LANDING.THREAD) {
       landedOn.current = message;
       setLanded(message);
-      router.push({
+      router.replace({
         pathname: onOwnTab("/agents/[id]/thread/[root]"),
         params: { id, root: landing.root, message },
       });
