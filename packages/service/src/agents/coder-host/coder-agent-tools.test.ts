@@ -10,6 +10,7 @@ import {
   fillAgentTitle,
   readAgent,
   readAgentOfConversation,
+  updateManagerInstructionsCommitted,
 } from "@repo/database/models/agent-store";
 import {
   claimAutomationRun,
@@ -193,9 +194,10 @@ import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
 import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import type { SummaryModelOf } from "./replay-summary.js";
-import { NativeAgentSessions } from "./runtime-sessions.js";
+import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const NOW = 1_800_000_000_000;
@@ -765,6 +767,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
     modelName: "Opus 5.5",
     effort: "high",
     activity: null,
+    lastActivityAt: null,
   };
 
   const archived = {
@@ -4251,5 +4254,86 @@ test("read_agent returns a Manager's resolved standing instructions only when in
   expect(standingIncluded.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
   expect(isRecord(standingIncluded.agent) ? standingIncluded.agent.instructions : undefined).toBe(
     MANAGER_TEMPLATE_DRAFT.backend.instructions,
+  );
+});
+
+test("a request naming a project finds the Manager that owns it and its tasks, and a member may make a Manager as their own New Manager would", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const chief = await managerOn(owner, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const call = await peerCaller(hostOf(), chief, agentSessions.services);
+  const standing = await managerOn(owner, workspaceId);
+
+  const standingId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, standing.conversationId)),
+  ).id;
+
+  await database.run(fillAgentTitle(owner, standingId, "Lumerize Maker"));
+
+  await database.run(
+    updateManagerInstructionsCommitted(
+      owner,
+      standingId,
+      "# Builds and fixes the Lumerize app\n\nShip small PRs.",
+    ),
+  );
+
+  const found = await call(AGENT_TOOL.LIST_AGENTS, { words: "lumerize", manager: true });
+
+  expect(found.agents).toEqual([
+    expect.objectContaining({
+      id: standingId,
+      title: "Lumerize Maker",
+      owns: "Builds and fixes the Lumerize app",
+    }),
+  ]);
+
+  const owned = await database.run(
+    createTask(owner, {
+      organizationId: workspaceId,
+      name: "Lumerize onboarding",
+      repository: RELAY_FULL_NAME,
+      managerAgentId: standingId,
+    }),
+  );
+
+  for (const narrowed of [{ manager: standingId }, { nameContains: "LUMERIZE" }]) {
+    const tasks = await call(AGENT_TOOL.LIST_TASKS, narrowed);
+
+    expect(tasks.tasks).toEqual([expect.objectContaining({ id: owned.id })]);
+  }
+
+  const memberMade = await database.run(
+    Effect.gen(function* () {
+      const agentSessionsAs = yield* sessionsRouter;
+
+      return yield* runCreateManager(
+        {
+          caller: {
+            kind: AGENT_CALLER.MEMBER,
+            userId: owner,
+            workspaceId,
+            clientId: "test-client",
+          },
+          agentSessions: agentSessionsAs(owner),
+          agentSessionsAs,
+          writer: storeWriter({ tools: CODER_TOOL_SET }),
+          clientKey: randomUUID(),
+        },
+        unparsedWire({ name: "Lumerize Fix", model: OPUS, effort: "low" }),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(agentSessions.services, modelCatalogOf(CATALOG), memorySandbox().layer),
+      ),
+    ),
+  );
+
+  expect(memberMade).toEqual(
+    expect.objectContaining({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      agent: expect.objectContaining({ title: "Lumerize Fix" }),
+    }),
   );
 });

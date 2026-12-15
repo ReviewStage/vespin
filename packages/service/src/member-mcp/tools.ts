@@ -256,6 +256,8 @@ import {
   DESCRIPTION_EDIT_REFUSAL,
   recordMemberDescriptionNotes,
 } from "../agents/coder-host/description-edit.js";
+import { CREATE_MANAGER_TOOL, runCreateManager } from "../agents/coder-host/manager-create.js";
+import { FIND_FIRST_WORDS, REUSE_FIRST_WORDS } from "../agents/coder-host/manager-match.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
 import { changeAgentQueue } from "../agents/coder-host/queue-change.js";
 import { productionSummaryModel } from "../agents/coder-host/replay-summary.js";
@@ -713,7 +715,8 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
     "sidebar section the member keeps it in (null for none), the newest first and at most " +
     `${TASKS_LIST_LIMIT} a page, with nextOffset where more stand; and beside them every ` +
     "section the member keeps in that workspace's sidebar, each with its id and title. Narrow " +
-    "it by words of a task's name with nameContains, by where it stands with status, and by " +
+    "it by words of a task's name or repository with nameContains, by its repository, by the " +
+    "Manager it is under with manager, by where it stands with status, and by " +
     `who it is assigned to with assignee. ${WORKSPACE_WORDS} Call it to find a task to read ` +
     `with ${MEMBER_MCP_TOOL.READ_TASK}, or to narrow ${MEMBER_MCP_TOOL.LIST_AGENTS} to one.`,
   input: ListTasksInputSchema,
@@ -786,22 +789,32 @@ const ListAgentsInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   taskId: LIST_AGENTS_TOOL.inputSchema.fields.taskId,
   words: LIST_AGENTS_TOOL.inputSchema.fields.words,
+  repository: LIST_AGENTS_TOOL.inputSchema.fields.repository,
+  manager: LIST_AGENTS_TOOL.inputSchema.fields.manager,
+  archived: LIST_AGENTS_TOOL.inputSchema.fields.archived,
+  startedBy: LIST_AGENTS_TOOL.inputSchema.fields.startedBy,
+  taskStatus: LIST_AGENTS_TOOL.inputSchema.fields.taskStatus,
+  pullRequest: LIST_AGENTS_TOOL.inputSchema.fields.pullRequest,
   offset: LIST_AGENTS_TOOL.inputSchema.fields.offset,
 });
 
 const MEMBER_LIST_AGENTS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_AGENTS,
   description:
-    "List the coding agents of a workspace the member belongs to, on any task and " +
+    "List the coding agents and Managers of a workspace the member belongs to, on any task and " +
     "started by any member: each with its id, its title (how the member sees it named), the " +
     "model and effort it runs on with the model's name to say it by, its status " +
     `(${Object.values(AGENT_STATUS).join(", ")}) and why where it failed, its repository and the ` +
-    "branch its sandbox is on if a turn has ended, one line of what it last did, its task (id " +
+    "branch its sandbox is on if a turn has ended, one line of what it last did and when " +
+    "(lastActivityAt), a Manager's owns (the first line of its instructions), its task (id " +
     "and name; null for one the member cannot open), and whether it is archived; the newest started " +
     "first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand, which offset ` +
-    "reads the next page by. Pass words to search by words of an agent's title or its task's " +
-    `name, or a taskId for one task's agents. ${WORKSPACE_WORDS} Failed covers a session that ` +
+    "reads the next page by. Pass words to search by words of an agent's title, its task's " +
+    "name, or its repository, a repository for one repository's agents, manager true for the " +
+    "Managers alone, archived, startedBy, taskStatus, or pullRequest to narrow it further, or " +
+    `a taskId for one task's agents. ${FIND_FIRST_WORDS} ` +
+    `${WORKSPACE_WORDS} Failed covers a session that ` +
     "ended for good, which no message reaches again; an agent still running long after its " +
     "last activity may have lost its session.",
   input: ListAgentsInputSchema,
@@ -1291,7 +1304,7 @@ const MEMBER_CREATE_TASK_WORDS =
   `the tasks that wait on it, as ${MEMBER_MCP_TOOL.UPDATE_TASK} names them, all written in the ` +
   "same call: a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
   `${WORKSPACE_WORDS} Then start an agent on it ` +
-  `with ${MEMBER_MCP_TOOL.START_AGENT}'s taskId. Each call makes a task of its own, so call ` +
+  `with ${MEMBER_MCP_TOOL.START_AGENT}'s taskId. ${REUSE_FIRST_WORDS} Each call makes a task of its own, so call ` +
   "it once for each. Answers `accepted` with the task's id, key, name, status, priority, " +
   "assignee, Manager, and repository, or `rejected` and why.";
 
@@ -1696,7 +1709,8 @@ const MEMBER_START_AGENT_WORDS =
   "Start a new coding agent as the member: on a task " +
   "they can open by its taskId, on the task's description itself with no prompt, or on the prompt " +
   "given in the description's place, with the note after either; make a task for it first with " +
-  `${MEMBER_MCP_TOOL.CREATE_TASK}. ${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
+  `${MEMBER_MCP_TOOL.CREATE_TASK}, or rather find the task that fits it first. ${REUSE_FIRST_WORDS} ` +
+  `${START_LEAVES_TASK_WORDS} ${START_PAYER_WORDS} ` +
   "This one call carries everything the agent is told as it starts, and the " +
   "agent sets to work on it at once. Its checkout is the branch named, which must already " +
   "be on GitHub, and every start on a task with a repository but one from another agent " +
@@ -1718,6 +1732,30 @@ const MEMBER_START_AGENT_TOOL = memberMcpTool({
   input: StartAgentInputSchema,
   annotations: ADDITIVE,
   run: startedAsMember,
+});
+
+const { fromMessage: _fromMessage, ...MEMBER_CREATE_MANAGER_FIELDS } =
+  CREATE_MANAGER_TOOL.inputSchema.fields;
+
+const CreateManagerInputSchema = Schema.Struct({
+  workspace: workspaceInput("to make the Manager in"),
+  ...MEMBER_CREATE_MANAGER_FIELDS,
+});
+
+const MEMBER_CREATE_MANAGER_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.CREATE_MANAGER,
+  description:
+    "Make a new Manager in a workspace the member belongs to, as the member's own New Manager " +
+    "would: owned by them, from a name or a starter template, with its face, standing " +
+    "instructions (what it owns and how it works), and model where given, the member's " +
+    `default model where not. ${FIND_FIRST_WORDS} It introduces itself to the member when ` +
+    `made; to hand it work, message it with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} after. ` +
+    `${WORKSPACE_WORDS} Each call makes a Manager of its own, so call it once for each. ` +
+    "Answers `accepted` with the new Manager's id and title, or `rejected` and why.",
+  input: CreateManagerInputSchema,
+  annotations: ADDITIVE,
+  run: ({ workspace, ...asked }) =>
+    listWriteAsMember(workspace, (call) => runCreateManager(call, asked)),
 });
 
 const AgentIdInputSchema = Schema.Struct({ agentId: ReadAgentInputSchema.fields.agentId });
@@ -5641,6 +5679,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   MEMBER_CREATE_SECTION_TOOL,
   MEMBER_DELETE_SECTION_TOOL,
   MEMBER_START_AGENT_TOOL,
+  MEMBER_CREATE_MANAGER_TOOL,
   MEMBER_MESSAGE_AGENT_TOOL,
   CHANGE_AGENT_QUEUE_TOOL,
   MEMBER_STOP_AGENT_TOOL,

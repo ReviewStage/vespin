@@ -11,6 +11,7 @@ import { Cause, Context, Effect, Exit, type Layer, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
 import type { AgentBrowser } from "../agents/browser/agent-browser.js";
+import { FIND_FIRST_WORDS } from "../agents/coder-host/manager-match.js";
 import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
@@ -25,7 +26,10 @@ const SERVER_INSTRUCTIONS =
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
   `which ${PRODUCT_NAME} draws as its chip and which opens it anywhere else: ` +
   linkRuleWords(`${LINK_ORIGIN}/<workspace>`) +
-  ` The workspace is the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names it by.`;
+  ` The workspace is the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names it by. ` +
+  FIND_FIRST_WORDS +
+  ` Hand work to a Manager that already owns the project with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} ` +
+  `rather than making another with ${MEMBER_MCP_TOOL.CREATE_MANAGER}.`;
 
 const TOOL_FAILED = "This tool could not run just now; try it again in a moment.";
 

@@ -55,6 +55,7 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.LIST_TASKS]: { tasks: ["list"], taskSections: ["list"] },
   [MEMBER_MCP_TOOL.READ_TASK]: { tasks: ["open", "find"] },
   [MEMBER_MCP_TOOL.LIST_AGENTS]: { agents: ["listOfWorkspace", "listOfTask"] },
+  [MEMBER_MCP_TOOL.CREATE_MANAGER]: { agents: ["createManager"] },
   [MEMBER_MCP_TOOL.READ_AGENT]: { agents: ["read"] },
   [MEMBER_MCP_TOOL.READ_AGENT_CHANGES]: { agentPullRequests: ["pullRequest"], agents: ["changes"] },
   [MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT]: {
@@ -270,7 +271,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     reviewOptions: SCREEN_ONLY,
     turnChanges: SCREEN_ONLY,
     workspaceTools: SCREEN_ONLY,
-    createManager: MEMBER_ONLY,
     setDefaultMachine: NOT_YET_BUILT,
     terminals: SCREEN_ONLY,
     openTerminal: SCREEN_ONLY,

@@ -60,6 +60,7 @@ import {
   fromMessageOfCause,
   type WorkCause,
 } from "./coder-host/from-message.js";
+import { REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
 import { managerIdOf, TASK_MANAGER_INPUT } from "./task-manager.js";
@@ -353,7 +354,8 @@ export const CREATE_TASK_TOOL = {
     "Manager makes is under that Manager unless it names another manager, or null for none; a " +
     "sub-task naming none takes its parent's. Its parent, " +
     "sub-tasks, and blocks are all written in the same call: a child always works in its parent's " +
-    "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy.",
+    "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy. " +
+    REUSE_FIRST_WORDS,
   inputSchema: CREATE_TASK_INPUT,
 } as const;
 

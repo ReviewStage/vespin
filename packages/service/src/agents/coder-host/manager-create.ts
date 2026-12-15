@@ -29,6 +29,7 @@ import {
 } from "../agent-tools.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { causeOfCall } from "./from-message.js";
+import { REUSE_FIRST_WORDS } from "./manager-match.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
 
@@ -93,6 +94,7 @@ export const CREATE_MANAGER_TOOL = {
     "Make a new Manager in your workspace, owned by the member who started you, only when a member asks you for one. " +
     "A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. " +
     "It introduces itself to the member when made; to hand it work, message it with message_agent after. " +
+    `${REUSE_FIRST_WORDS} ` +
     "It answers the new Manager's id and mention link.",
   inputSchema: CREATE_MANAGER_INPUT,
 } as const;
@@ -154,7 +156,7 @@ export function runCreateManager(
 
   const calling = callerAgent(call.caller);
 
-  if (calling?.kind !== AGENT_KIND.MANAGER) {
+  if (calling !== undefined && calling.kind !== AGENT_KIND.MANAGER) {
     return Effect.succeed(agentToolRejected(CREATE_MANAGER_REFUSAL.NOT_MANAGER));
   }
 
