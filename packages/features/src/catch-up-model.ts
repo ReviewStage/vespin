@@ -39,6 +39,7 @@ export const CATCH_UP_WORDS = {
   DONE: "Done",
   CLOSE: "Close",
   PICK_FIRST: "Pick an answer first",
+  WRITE_REPLY: "Write a reply",
   ANSWER_IN_WORDS: "Answer in words",
   CAUGHT_UP: "All caught up",
   READING: "Reading what needs you",
@@ -74,6 +75,8 @@ export interface CatchUpRun {
   readonly order: readonly string[];
   readonly left: ReadonlyMap<string, CatchUpLeft>;
   readonly undo: readonly string[];
+  readonly sent: ReadonlySet<string>;
+  readonly recalled: ReadonlySet<string>;
 }
 
 export interface CatchUpDeck {
@@ -183,6 +186,7 @@ function picksDetail(choices: readonly string[]): string {
 }
 
 function blockedWords(thread: readonly InboxMessage[], draft: InboxDraft): string {
+  if (openAskOf(thread) === undefined) return CATCH_UP_WORDS.WRITE_REPLY;
   const missing = inboxMissing(thread, draft);
 
   switch (missing?.kind) {
@@ -228,14 +232,23 @@ export function catchUpRun(order: readonly string[], startId?: string): CatchUpR
       ? [startId, ...order.filter((id) => id !== startId)]
       : order;
 
-  return { order: placed, left: new Map(), undo: [] };
+  return { order: placed, left: new Map(), undo: [], sent: new Set(), recalled: new Set() };
 }
 
 export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): CatchUpRun {
+  const sent = left === CATCH_UP_LEFT.SENT ? new Set(run.sent).add(id) : run.sent;
+  const kept = left === CATCH_UP_LEFT.SKIPPED && sent.has(id) ? CATCH_UP_LEFT.SENT : left;
+
+  const recalled = run.recalled.has(id)
+    ? new Set([...run.recalled].filter((item) => item !== id))
+    : run.recalled;
+
   return {
     ...run,
-    left: new Map(run.left).set(id, left),
+    left: new Map(run.left).set(id, kept),
     undo: [...run.undo.filter((item) => item !== id), id],
+    sent,
+    recalled,
   };
 }
 
@@ -254,7 +267,10 @@ function backAt(
       return index;
     }
 
-    if (left === CATCH_UP_LEFT.LATER && (stillOpen === undefined || stillOpen.has(id))) {
+    if (
+      left === CATCH_UP_LEFT.LATER &&
+      (stillOpen === undefined || stillOpen.has(id) || run.sent.has(id))
+    ) {
       return index;
     }
 
@@ -297,10 +313,17 @@ export function catchUpUndo(
   const undo = run.undo.slice(0, index);
 
   if (run.left.get(id) === CATCH_UP_LEFT.SENT) {
-    return { ...run, undo };
+    return { ...run, undo, recalled: new Set(run.recalled).add(id) };
   }
 
   const left = new Map(run.left);
+
+  if (run.sent.has(id)) {
+    left.set(id, CATCH_UP_LEFT.SENT);
+
+    return { ...run, left, undo, recalled: new Set(run.recalled).add(id) };
+  }
+
   left.delete(id);
 
   return { ...run, left, undo };
@@ -313,7 +336,9 @@ export function catchUpDeck(
 ): CatchUpDeck {
   const waiting = run.order.filter(
     (id) =>
-      !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id) || kept?.has(id) === true),
+      run.recalled.has(id) ||
+      (!run.left.has(id) &&
+        (stillAsks === undefined || stillAsks.has(id) || kept?.has(id) === true)),
   );
 
   const kinds = [...run.left.values()];
@@ -322,7 +347,7 @@ export function catchUpDeck(
     front: waiting[0],
     behind: waiting[1],
     remaining: waiting.length,
-    sent: kinds.filter((kind) => kind === CATCH_UP_LEFT.SENT).length,
+    sent: run.sent.size,
     skipped: kinds.filter((kind) => kind === CATCH_UP_LEFT.SKIPPED).length,
     later: kinds.filter((kind) => kind === CATCH_UP_LEFT.LATER).length,
   };

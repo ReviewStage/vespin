@@ -159,22 +159,31 @@ appId: dev.vespin.ios
     above:
       id: "catch-up-deck"
 - extendedWaitUntil:
-    visible:
-      id: "composer-field"
-    timeout: 15000
+    visible: "10 left"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      text: "Previous"
+      above:
+        id: "catch-up-deck"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
-- tapOn:
-    id: "BackButton"
+- takeScreenshot: catch-up-previous
+- tapOn: "Skip"
 - extendedWaitUntil:
     visible: "9 left"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: ".*audit log line needs a schema change.*"
-- assertNotVisible:
-    text: "Previous"
-    above:
-      id: "catch-up-deck"
+- extendedWaitUntil:
+    visible:
+      text: "Previous"
+      above:
+        id: "catch-up-deck"
+    timeout: 10000
 - assertNotVisible:
     text: "Undo"
     above:

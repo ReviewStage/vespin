@@ -121,10 +121,11 @@ describe("catchUpDraft", () => {
 describe("catchUpDeck", () => {
   const run = catchUpRun(["first", "second", "third"]);
 
-  it("brings back the skipped ask in front with Undo, and offers Previous after a Send without restoring it to the deck", () => {
+  it("brings back a skipped ask with Undo, and puts a sent card back on the deck with Previous", () => {
     const skipped = catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED);
     const undone = catchUpUndo(skipped);
     const sent = catchUpLeave(undone, "first", CATCH_UP_LEFT.SENT);
+    const remaining = new Set(["second", "third"]);
 
     expect(catchUpBack(skipped, undefined)).toEqual({
       kind: CATCH_UP_BACK.UNDO,
@@ -133,20 +134,59 @@ describe("catchUpDeck", () => {
     });
     expect(catchUpDeck(skipped, undefined)).toMatchObject({ front: "second", skipped: 1 });
     expect(catchUpDeck(undone, undefined)).toMatchObject({ front: "first", remaining: 3 });
-    expect(catchUpBack(sent, new Set(["second", "third"]), new Set(["second", "third"]))).toEqual({
+    expect(catchUpBack(sent, remaining, remaining)).toEqual({
       kind: CATCH_UP_BACK.PREVIOUS,
       id: "first",
       label: CATCH_UP_WORDS.PREVIOUS,
     });
 
-    const popped = catchUpUndo(sent, new Set(["second", "third"]), new Set(["second", "third"]));
-    expect(catchUpDeck(popped, new Set(["second", "third"]))).toMatchObject({
-      front: "second",
+    const recalled = catchUpUndo(sent, remaining, remaining);
+    expect(catchUpDeck(recalled, remaining)).toMatchObject({
+      front: "first",
+      behind: "second",
+      remaining: 3,
       sent: 1,
+      skipped: 0,
     });
-    expect(
-      catchUpBack(popped, new Set(["second", "third"]), new Set(["second", "third"])),
-    ).toBeUndefined();
+    expect(catchUpBack(recalled, remaining, remaining)).toBeUndefined();
+
+    const movedPast = catchUpLeave(recalled, "first", CATCH_UP_LEFT.SKIPPED);
+    expect(catchUpDeck(movedPast, remaining)).toMatchObject({
+      front: "second",
+      behind: "third",
+      remaining: 2,
+      sent: 1,
+      skipped: 0,
+    });
+    expect(catchUpBack(movedPast, remaining, remaining)).toEqual({
+      kind: CATCH_UP_BACK.PREVIOUS,
+      id: "first",
+      label: CATCH_UP_WORDS.PREVIOUS,
+    });
+
+    const putOffRecalled = catchUpLeave(recalled, "first", CATCH_UP_LEFT.LATER);
+    expect(catchUpDeck(putOffRecalled, remaining)).toMatchObject({
+      front: "second",
+      behind: "third",
+      remaining: 2,
+      sent: 1,
+      later: 1,
+    });
+    expect(catchUpBack(putOffRecalled, remaining, remaining)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
+
+    const undoneLater = catchUpUndo(putOffRecalled, remaining, remaining);
+    expect(catchUpDeck(undoneLater, remaining)).toMatchObject({
+      front: "first",
+      behind: "second",
+      remaining: 3,
+      sent: 1,
+      later: 0,
+    });
+    expect(catchUpBack(undoneLater, remaining, remaining)).toBeUndefined();
   });
 
   it("passes over an ask answered elsewhere during the run", () => {
@@ -273,8 +313,9 @@ describe("catchUpDeck", () => {
 
     const afterPrevious = catchUpUndo(sentThird);
     expect(catchUpDeck(afterPrevious, undefined)).toMatchObject({
-      front: undefined,
-      remaining: 0,
+      front: "third",
+      behind: undefined,
+      remaining: 1,
       sent: 1,
       skipped: 2,
     });
@@ -330,6 +371,13 @@ describe("catchUpDeck", () => {
     });
 
     const poppedThird = catchUpUndo(sentLast, emptyAsks, onlyLaterOpen);
+    expect(catchUpDeck(poppedThird, emptyAsks)).toMatchObject({
+      front: "third",
+      behind: undefined,
+      remaining: 1,
+      sent: 2,
+      later: 1,
+    });
     expect(catchUpBack(poppedThird, emptyAsks, onlyLaterOpen)).toEqual({
       kind: CATCH_UP_BACK.PREVIOUS,
       id: "second",
@@ -337,6 +385,13 @@ describe("catchUpDeck", () => {
     });
 
     const poppedSecond = catchUpUndo(poppedThird, emptyAsks, onlyLaterOpen);
+    expect(catchUpDeck(poppedSecond, emptyAsks)).toMatchObject({
+      front: "second",
+      behind: "third",
+      remaining: 2,
+      sent: 2,
+      later: 1,
+    });
     expect(catchUpBack(poppedSecond, emptyAsks, onlyLaterOpen)).toEqual({
       kind: CATCH_UP_BACK.UNDO,
       id: "first",
@@ -346,7 +401,8 @@ describe("catchUpDeck", () => {
     const restoredFirst = catchUpUndo(poppedSecond, emptyAsks, onlyLaterOpen);
     expect(catchUpDeck(restoredFirst, emptyAsks, new Set(["first"]))).toMatchObject({
       front: "first",
-      remaining: 1,
+      behind: "second",
+      remaining: 3,
       sent: 2,
       later: 0,
     });
@@ -470,6 +526,33 @@ describe("catchUpSend", () => {
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: "Not done",
+    });
+  });
+
+  it("blocks an already-answered thread until a reply is written, then sends it", () => {
+    const thread = [
+      {
+        id: "asked",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "asked",
+        createdAt: 10,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Cut it now" }, { label: "Wait" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        },
+      },
+      said("replied", 20, READER),
+    ];
+
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toEqual({
+      kind: CATCH_UP_SEND.BLOCKED,
+      words: CATCH_UP_WORDS.WRITE_REPLY,
+    });
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" })).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: undefined,
+      draft: { note: "Actually wait" },
     });
   });
 });
