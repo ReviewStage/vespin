@@ -144,7 +144,7 @@ echo '{"name":"Research"}' | vespin api POST /api/workspaces -F -
 
 Use the CLI when you have a shell: scripting, piping and filtering output (`--json | jq`), waiting on an agent with `agent wait`, streaming with `agent logs --follow`, and checking out an agent's branch locally. It also knows your working folder's repository.
 
-Use Vespin's MCP server when you have no shell, or can only call tools. `vespin mcp install claude-code|codex|cursor|vscode` connects an agent to it.
+Use Vespin's MCP server when you have no shell, or can only call tools. `vespin mcp install claude-code|codex|copilot|cursor|vscode` connects an agent to it; claude-code, codex, and copilot also get Vespin's plugin, whose skill teaches the server's tools (`--mcp-only` adds the server alone).
 
 ## Examples
 
