@@ -69,6 +69,12 @@ import {
   integrationRenameRequestSchema,
 } from "@repo/features/integration-wire";
 import { LATER_FILTER } from "@repo/features/later-model";
+import {
+  MANAGER_CHAT_READING_BOUNDS,
+  managerChatReadingCursorSchema,
+  managerChatReadingIdSchema,
+  managerChatReadingLimitSchema,
+} from "@repo/features/manager-chat-reading-wire";
 import { MCP_ACCESS_TOKEN_MINUTES, mcpClientIdSchema } from "@repo/features/mcp-client-wire";
 import { MEMBER_MCP_TOOL, type MemberMcpToolName } from "@repo/features/member-mcp-tool";
 import { MEMORY_BOUNDS, memoryIdSchema } from "@repo/features/memory-wire";
@@ -425,6 +431,7 @@ import {
   revokeMcpClientAsMember,
 } from "./integrations.js";
 import { listLaterAsMember, remindMessageAsMember, saveMessageAsMember } from "./later.js";
+import { MEMBER_MANAGER_CHAT_REFUSAL, readManagerChatOfMember } from "./manager-chat.js";
 import {
   MARK_FILES_VIEWED_FIELDS,
   READ_PULL_REQUEST_FIELDS,
@@ -939,6 +946,60 @@ const WAIT_FOR_AGENT_TOOL = memberMcpTool({
       (userId) => agentWorkspace(userId, { id: asked.agentId }),
       AGENT_TOOL_REFUSAL.NO_AGENT,
       (call) => runWaitForAgent(call, asked),
+    ),
+});
+
+const ReadManagerChatInputSchema = Schema.Struct({
+  agentId: describeWire(
+    wireUuidSchema,
+    `The Manager's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
+  ),
+  threadRoot: Schema.optionalKey(
+    describeWire(
+      managerChatReadingIdSchema,
+      "A message's id, to read the thread it stands in: its root and its replies, the newest " +
+        "first; leave it out to read the chat's own messages.",
+    ),
+  ),
+  cursor: Schema.optionalKey(
+    describeWire(
+      managerChatReadingCursorSchema,
+      "The nextCursor a previous read answered, for the page before it.",
+    ),
+  ),
+  limit: Schema.optionalKey(
+    describeWire(
+      managerChatReadingLimitSchema,
+      `How many messages to read, 1 to ${MANAGER_CHAT_READING_BOUNDS.MAX_LIMIT}; ` +
+        `${MANAGER_CHAT_READING_BOUNDS.DEFAULT_LIMIT} where left out.`,
+    ),
+  ),
+});
+
+const READ_MANAGER_CHAT_TOOL = memberMcpTool({
+  name: MEMBER_MCP_TOOL.READ_MANAGER_CHAT,
+  description:
+    "Read a Manager's chat as the member sees it in the app, by the Manager's id: its messages, " +
+    "the newest first, a page at a time, with nextCursor where older ones stand. Each message " +
+    "has its id, whether the Manager wrote it (fromManager), who wrote it (the Manager by name, " +
+    "`you` for the member, or another member by name, with fromUserId), its words, when it was " +
+    "sent, how many files went with it, the answer a member's message carries, and on a " +
+    "message of the chat itself, how many replies its thread holds. A message that asks the " +
+    "member something carries ask: its Inbox threadId, whether it stands open, its askId while " +
+    `it does, and the ask itself, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers; waitsOnYou says ` +
+    "whether it waits on the member or on the teammate waitsOn names, and a settled one carries " +
+    "its answer and who gave it. Pass threadRoot " +
+    "to read one thread: its root, then its replies, the newest first. " +
+    `${MEMBER_MCP_TOOL.MESSAGE_AGENT} writes to the chat. ` +
+    "It only reads: the Manager is not told, and nothing is marked read. Answers `accepted` " +
+    "with the page, or `rejected` and why.",
+  input: ReadManagerChatInputSchema,
+  annotations: READ_ONLY,
+  run: ({ agentId, ...asked }) =>
+    readAsMember(
+      (userId) => agentWorkspace(userId, { id: agentId }),
+      MEMBER_MANAGER_CHAT_REFUSAL.NO_MANAGER,
+      (call) => readManagerChatOfMember(callerUserId(call.caller), agentId, asked),
     ),
 });
 
@@ -5693,6 +5754,7 @@ export const MEMBER_MCP_TOOLS: readonly MemberMcpTool[] = [
   READ_AGENT_CHANGES_TOOL,
   READ_AGENT_TRANSCRIPT_TOOL,
   WAIT_FOR_AGENT_TOOL,
+  READ_MANAGER_CHAT_TOOL,
   MEMBER_READ_PAGE_TOOL,
   READ_TASK_FILE_TOOL,
   LIST_TASK_FOLDER_TOOL,

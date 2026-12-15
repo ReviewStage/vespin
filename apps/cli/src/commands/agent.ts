@@ -36,6 +36,7 @@ import { answer, CommandFailed, columns, note, readInput, streamLines } from "..
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
 import { resolveWorkspace } from "../workspace.js";
+import { chatCommand } from "./agent-chat.js";
 import { forwardCommand } from "./agent-forward.js";
 import { deleteCommand, rewindCommand, wakeCommand } from "./agent-lifecycle.js";
 import { diffCommand, prCommand } from "./agent-pull-request.js";
@@ -1578,6 +1579,7 @@ export const agentCommand = Command.make("agent").pipe(
     listCommand,
     viewCommand,
     logsCommand,
+    chatCommand,
     sendCommand,
     queueCommand,
     stopCommand,

@@ -442,6 +442,7 @@ export const MANAGER_EXCLUSIONS = {
     agentWorkerPart: MEMBER_ONLY,
     attachmentUpload: SCREEN_ONLY,
     chatSend: MEMBER_ONLY,
+    chatRead: MEMBER_ONLY,
     chatReact: MEMBER_ONLY,
     chatPin: MEMBER_ONLY,
     chatEdit: MEMBER_ONLY,

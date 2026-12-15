@@ -53,6 +53,7 @@ import {
 import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { managerChatReadingAskedOf } from "@repo/features/manager-chat-reading-wire";
 import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
@@ -119,6 +120,7 @@ import {
   transcriptNow,
   transcriptPast,
 } from "./coder-host/transcript.js";
+import { readManagerChatAsMember } from "./manager-chat-reading.js";
 import { keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
 import { reactionNamed } from "./reaction-emoji.js";
 import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
@@ -614,6 +616,21 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           ? { agent: summary, messageId }
           : { agent: summary, txid, messageId };
       }),
+
+    chatRead: signedIn.chatRead.effect(function* ({ input, context }) {
+      const { id, ...query } = input;
+      const asked = managerChatReadingAskedOf(query);
+
+      if (asked === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+      const reading = yield* hostedStoreOrUnavailable(
+        readManagerChatAsMember(context.userId, id, asked),
+      );
+
+      if ("refused" in reading) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return reading.read;
+    }),
 
     chatReact: hosted.messages
       .use(accountMiddleware(seams.resolveUserId))
