@@ -80,7 +80,9 @@ member who can open the task can read. Your replies and attachments in a
 thread mirrored to Slack are posted there for that channel's readers, and a
 Page of the workspace that a Manager's mirrored reply links is attached
 there as an `.html` file and linked so that anyone holding the link can open
-it without signing in, until the Page is deleted.
+it without signing in, until the Page is deleted. An agent can also post a picture or
+recording that an agent of the workspace showed, burned with its steps, to a
+Slack channel the bot is in, for that channel's readers.
 
 ### Your Mac and your own machines
 

@@ -469,7 +469,7 @@ function shownComparison(pictureId: string) {
   return sql<unknown>`(
     select listed.picture -> 'comparison'
     from ${messages}
-    cross join lateral jsonb_array_elements(${messages.parts}) as part(value)
+    cross join lateral jsonb_array_elements(${messages.parts}) with ordinality as part(value, at)
     cross join lateral jsonb_array_elements(
       case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end
     ) as listed(picture)
@@ -478,6 +478,7 @@ function shownComparison(pictureId: string) {
       and part.value ->> 'type' = ${shown}
       and listed.picture ->> 'id' = ${pictureId}
       and listed.picture -> 'comparison' is not null
+    order by ${messages.seq} desc, part.at desc
     limit 1
   )`;
 }

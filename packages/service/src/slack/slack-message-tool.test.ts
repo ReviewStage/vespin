@@ -672,14 +672,14 @@ interface ShownPicture {
   readonly comparison?: RecordingComparisonWire;
 }
 
-const shownBy = (worker: Agent, pictures: readonly ShownPicture[]) =>
+const shownBy = (worker: Agent, pictures: readonly ShownPicture[], seq = 1) =>
   Effect.gen(function* () {
     const db = yield* Database;
     yield* db.insert(messages).values({
       id: randomUUID(),
       userId: worker.userId,
       conversationId: worker.conversationId,
-      seq: 1,
+      seq,
       clientId: randomUUID(),
       placedAt: yield* DateTime.nowAsDate,
       role: "assistant",
@@ -796,21 +796,32 @@ it.layer(getTestDB())("send_slack_message's show_media ids", (it) => {
     }),
   );
 
-  it.effect("burns a kept recording shown as a comparison side by side with its before", () =>
+  it.effect("burns a kept recording side by side with the before it was last shown against", () =>
     Effect.gen(function* () {
       const store = memoryBlobStore();
       const manager = yield* openAgent(AGENT_KIND.MANAGER);
       const worker = yield* agentIn(manager.userId, manager.organizationId, AGENT_KIND.CODER);
+      const staleMarks = [{ kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Stale" }] as const;
+      const staleId = yield* keptRecording(store, worker, webmBytes(8, 12), staleMarks);
       const beforeId = yield* keptRecording(store, worker, webmBytes(16, 12), BEFORE_MARKS);
       const afterId = yield* keptRecording(store, worker, webmBytes(24, 12), KEPT_MARKS);
 
       yield* shownBy(worker, [
-        {
-          id: afterId,
-          comparison: { beforeId, beforeLabel: "main", afterLabel: "this PR" },
-        },
-        { id: beforeId },
+        { id: afterId, comparison: { beforeId: staleId, beforeLabel: "stale" } },
+        { id: staleId },
       ]);
+
+      yield* shownBy(
+        worker,
+        [
+          {
+            id: afterId,
+            comparison: { beforeId, beforeLabel: "main", afterLabel: "this PR" },
+          },
+          { id: beforeId },
+        ],
+        2,
+      );
 
       const { answer, seen, sent } = yield* sentKept(manager, store, { files: [afterId] });
 
