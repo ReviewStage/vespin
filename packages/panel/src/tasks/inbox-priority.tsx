@@ -100,6 +100,7 @@ import { useMutationCalls } from "../mutation-calls.js";
 import { showToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { agentActor, agentName } from "./agent-model.js";
+import { FeedViewReadsProvider } from "./feed-view-reads.js";
 import {
   type CardDoors,
   type CardFoldPlaces,
@@ -116,6 +117,8 @@ import {
   useCardDoors,
   useCardFold,
   useCardFoldPlaces,
+  useEntryViewReads,
+  ViewedCard,
   type ViewedThread,
 } from "./inbox-feed.js";
 import { InboxEmpty } from "./inbox-list.js";
@@ -556,13 +559,15 @@ const EntryCard = memo(function EntryCard({
   reason?: string | undefined;
 }): ReactNode {
   return (
-    <FeedEntryCard
-      entry={entry}
-      whole={drawing.whole}
-      doors={drawing.doors}
-      near
-      ranked={{ mark: null, need: reason }}
-    />
+    <ViewedCard viewKey={entry.key}>
+      <FeedEntryCard
+        entry={entry}
+        whole={drawing.whole}
+        doors={drawing.doors}
+        near
+        ranked={{ mark: null, need: reason }}
+      />
+    </ViewedCard>
   );
 });
 
@@ -873,6 +878,13 @@ export function InboxPriority({
   const folds = useCardFoldPlaces();
   const { sending, onSend } = useBundleSends();
 
+  const byKey = useMemo(
+    () => new Map(entries.map((entry) => [entry.key, entry] as const)),
+    [entries],
+  );
+
+  const viewReads = useEntryViewReads(scroller, shown, byKey, doors.acts);
+
   const drawing: Drawing = useMemo(
     () => ({ whole, doors, scroller, shiftedBy, runs, folds, sending, onSend }),
     [whole, doors, runs, folds, sending, onSend],
@@ -1011,7 +1023,9 @@ export function InboxPriority({
                 </ErrorState>
               </ReplayUnmask>
             ) : null}
-            <HeldCardStates>{body}</HeldCardStates>
+            <FeedViewReadsProvider value={viewReads}>
+              <HeldCardStates>{body}</HeldCardStates>
+            </FeedViewReadsProvider>
           </div>
         </div>
       </NewAboveFrame>

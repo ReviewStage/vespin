@@ -226,6 +226,7 @@ import {
 import { showToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
+import { useWindowLooked } from "../use-page-visible.js";
 import { type FindRow, type FindRowsHandle, useVirtualFind } from "../virtual-find.js";
 import { TryAgainPress } from "./agent-end-row.js";
 import { agentName, providerOf } from "./agent-model.js";
@@ -569,6 +570,28 @@ export function readViewed(
   acts: FeedActs,
 ): void {
   readSeen(entry, READ_BY.VIEW, acts, undefined);
+}
+
+export function useReadWhileShown(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent> | undefined,
+  shown: boolean,
+  acts: FeedActs,
+): void {
+  const looked = useWindowLooked();
+  const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
+  const looking = shown && looked ? entry : undefined;
+
+  useEffect(() => {
+    if (entry === undefined) readOn.current = undefined;
+
+    if (looking === undefined) return;
+    const held = readOn.current;
+
+    if (held?.key === looking.key && held.activityAt === looking.activityAt) return;
+    readOn.current = { key: looking.key, activityAt: looking.activityAt };
+
+    if (looking.unread) readViewed(looking, acts);
+  }, [entry, looking, acts]);
 }
 
 function readEntry(
@@ -2647,6 +2670,42 @@ export function InboxFocusCard({
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
 
+type ViewedEntries = ReadonlyMap<string, FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>>;
+
+export function useEntryViewReads(
+  root: RefObject<HTMLElement | null>,
+  shown: boolean,
+  entries: ViewedEntries,
+  acts: FeedActs,
+): FeedViewReads {
+  return useFeedViewReads({
+    root,
+    shown,
+    activityOf: (key) => entries.get(key)?.activityAt,
+    onView: (key) => {
+      const entry = entries.get(key);
+
+      if (entry?.unread === true) readViewed(entry, acts);
+    },
+  });
+}
+
+export function ViewedCard({
+  viewKey,
+  children,
+}: {
+  viewKey: string;
+  children: ReactNode;
+}): React.JSX.Element {
+  const viewed = useViewedCard(viewKey);
+
+  return (
+    <div ref={viewed} data-place-key={viewKey}>
+      {children}
+    </div>
+  );
+}
+
 const FeedSlot = memo(function FeedSlot({
   entry,
   whole,
@@ -2656,12 +2715,10 @@ const FeedSlot = memo(function FeedSlot({
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
 }): React.JSX.Element {
-  const viewed = useViewedCard(entry.key);
-
   return (
-    <div ref={viewed} data-place-key={entry.key}>
+    <ViewedCard viewKey={entry.key}>
       <FeedEntryCard entry={entry} whole={whole} doors={doors} near />
-    </div>
+    </ViewedCard>
   );
 });
 
@@ -3663,16 +3720,7 @@ function OpenedFeed({
     runs.bringIn(key);
   }, [sectionsOpen, runs]);
 
-  const viewReads = useFeedViewReads({
-    root: stream,
-    shown,
-    activityOf: (key) => byKey.get(key)?.activityAt,
-    onView: (key) => {
-      const entry = byKey.get(key);
-
-      if (entry?.unread === true) readViewed(entry, acts);
-    },
-  });
+  const viewReads = useEntryViewReads(stream, shown, byKey, acts);
 
   const fresh = useMemo(
     () =>
@@ -4053,6 +4101,8 @@ export function PinnedThreadCards({
   managerId,
   workspaceId,
   threads,
+  scroller,
+  shown,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -4061,6 +4111,8 @@ export function PinnedThreadCards({
   managerId: string;
   workspaceId: string;
   threads: readonly ManagerThreadView[];
+  scroller: RefObject<HTMLElement | null>;
+  shown: boolean;
 }): React.JSX.Element {
   const readerId = tasks.me;
   const now = useMinute();
@@ -4083,6 +4135,13 @@ export function PinnedThreadCards({
     [groups, threads, readerId, now, managerId],
   );
 
+  const byKey = useMemo(
+    () => new Map(entries.map((entry) => [entry.key, entry] as const)),
+    [entries],
+  );
+
+  const viewReads = useEntryViewReads(scroller, shown, byKey, acts);
+
   const doors: CardDoors = useMemo(
     () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
     [tasks, agents, acts, resolve],
@@ -4095,17 +4154,20 @@ export function PinnedThreadCards({
   };
 
   return (
-    <FeedCards>
-      {entries.map((entry) => (
-        <ManagerThreadCard
-          key={entry.key}
-          entry={entry}
-          doors={doors}
-          near
-          pinned={{ onUnpin: () => unpinAll(entry.thread) }}
-        />
-      ))}
-    </FeedCards>
+    <FeedViewReadsProvider value={viewReads}>
+      <FeedCards>
+        {entries.map((entry) => (
+          <ViewedCard key={entry.key} viewKey={entry.key}>
+            <ManagerThreadCard
+              entry={entry}
+              doors={doors}
+              near
+              pinned={{ onUnpin: () => unpinAll(entry.thread) }}
+            />
+          </ViewedCard>
+        ))}
+      </FeedCards>
+    </FeedViewReadsProvider>
   );
 }
 
