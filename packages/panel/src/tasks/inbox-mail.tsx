@@ -374,9 +374,9 @@ function MailPanes({
     if (next !== undefined) routed.onThread(next.key, replace);
   };
 
-  const stepBy = (by: MailStep) => show(mailStep(remaining, pick, by), true);
+  const stepBy = (by: MailStep) => show(mailStep(remaining, pick, by), false);
 
-  const pickKey = (key: string) => show(mailPickOf(remaining, key), true);
+  const pickKey = (key: string) => show(mailPickOf(remaining, key), false);
 
   const openKey = (key: string) => {
     show(mailPickOf(remaining, key), false);
