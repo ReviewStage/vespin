@@ -200,7 +200,7 @@
 }
 
 [data-ui-profile] {
-  --ui-color-selection: Highlight;
+  --ui-color-selection: light-dark(#b3d7ff, #354c6a);
 }
 
 [data-ui-profile] {

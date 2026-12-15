@@ -291,6 +291,11 @@ const LOOK_CSS = `
     background-color: var(--ui-color-find-current);
     color: var(--ui-color-on-find-current);
   }
+  @media not (forced-colors: active) {
+    ::selection {
+      background-color: var(--ui-color-selection);
+    }
+  }
 }
 `;
 

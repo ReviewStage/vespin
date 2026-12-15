@@ -8,27 +8,65 @@ const RISE = "--ui-selected-rise";
 
 const DROP = "--ui-selected-drop";
 
+const PART_STYLE = {
+  TOP: "--ui-selected-top",
+  BOTTOM: "--ui-selected-bottom",
+  LEFT: "--ui-selected-left",
+  RIGHT: "--ui-selected-right",
+} as const;
+
+const PART_ATTRIBUTE = "data-selected-part";
+
+const HELD = {
+  NONE: "none",
+  WHOLE: "whole",
+  PART: "part",
+} as const;
+
+type Held = (typeof HELD)[keyof typeof HELD];
+
+type Line = { top: number; bottom: number };
+
 type Reach = { element: HTMLElement; rise: number; drop: number };
+
+type Part = { element: HTMLElement; top: number; bottom: number; left: number; right: number };
 
 type Watch = { elements: Set<HTMLElement>; stop: () => void };
 
 const watched = new Map<Document, Watch>();
 
-function held(element: HTMLElement): boolean {
+function selectedRange(element: HTMLElement): Range | undefined {
   const selection = element.ownerDocument.getSelection();
 
-  return selection !== null && !selection.isCollapsed && selection.containsNode(element, false);
+  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return undefined;
+
+  return selection.getRangeAt(0);
 }
 
-function reachOf(element: HTMLElement): Reach {
+function heldOf(element: HTMLElement): Held {
+  const selection = element.ownerDocument.getSelection();
+
+  if (selection === null || selection.isCollapsed || !selection.containsNode(element, true))
+    return HELD.NONE;
+
+  return selection.containsNode(element, false) ? HELD.WHOLE : HELD.PART;
+}
+
+function lineOf(element: HTMLElement): Line | undefined {
   const top = element.querySelector(`:scope > .${LINE_TOP_CLASS}`);
   const bottom = element.querySelector(`:scope > .${LINE_BOTTOM_CLASS}`);
 
-  if (top === null || bottom === null) return { element, rise: 0, drop: 0 };
-  const lineTop = top.getBoundingClientRect().top;
-  const lineBottom = bottom.getBoundingClientRect().bottom;
+  if (top === null || bottom === null) return undefined;
+
+  return { top: top.getBoundingClientRect().top, bottom: bottom.getBoundingClientRect().bottom };
+}
+
+function reachOf(element: HTMLElement): Reach {
+  const line = lineOf(element);
+
+  if (line === undefined) return { element, rise: 0, drop: 0 };
   const boxes = [...element.getClientRects()];
-  const box = boxes.find((rect) => rect.bottom > lineTop && rect.top < lineBottom) ?? boxes[0];
+  const box = boxes.find((rect) => rect.bottom > line.top && rect.top < line.bottom) ?? boxes[0];
 
   if (box === undefined) return { element, rise: 0, drop: 0 };
   const style = getComputedStyle(element);
@@ -43,8 +81,43 @@ function reachOf(element: HTMLElement): Reach {
 
   return {
     element,
-    rise: Math.max(0, contentTop - lineTop),
-    drop: Math.max(0, lineBottom - contentBottom),
+    rise: Math.max(0, contentTop - line.top),
+    drop: Math.max(0, line.bottom - contentBottom),
+  };
+}
+
+function partOf(element: HTMLElement): Part | undefined {
+  const range = selectedRange(element);
+  const line = lineOf(element);
+  const boxes = element.getClientRects();
+  const box = boxes[0];
+
+  if (range === undefined || line === undefined || boxes.length !== 1 || box === undefined)
+    return undefined;
+  const startsInside = element.contains(range.startContainer);
+
+  if (startsInside === element.contains(range.endContainer)) return undefined;
+  const inside = element.ownerDocument.createRange();
+  inside.selectNodeContents(element);
+
+  if (startsInside) inside.setStart(range.startContainer, range.startOffset);
+  else inside.setEnd(range.endContainer, range.endOffset);
+  const words = [...inside.getClientRects()].filter((rect) => rect.width > 0);
+
+  if (words.length === 0) return undefined;
+  const from = startsInside ? Math.min(...words.map((rect) => rect.left)) : box.left;
+  const to = startsInside ? box.right : Math.max(...words.map((rect) => rect.right));
+  const style = getComputedStyle(element);
+  const paddingLeft = box.left + Number.parseFloat(style.borderLeftWidth);
+  const paddingTop = box.top + Number.parseFloat(style.borderTopWidth);
+  const paddingBottom = box.bottom - Number.parseFloat(style.borderBottomWidth);
+
+  return {
+    element,
+    top: Math.min(0, line.top - paddingTop),
+    bottom: Math.min(0, paddingBottom - line.bottom),
+    left: from - paddingLeft,
+    right: to - paddingLeft,
   };
 }
 
@@ -60,30 +133,62 @@ function release(element: HTMLElement): void {
   element.style.removeProperty(DROP);
 }
 
+function fillPart({ element, top, bottom, left, right }: Part): void {
+  element.style.setProperty(PART_STYLE.TOP, `${top}px`);
+  element.style.setProperty(PART_STYLE.BOTTOM, `${bottom}px`);
+  element.style.setProperty(PART_STYLE.LEFT, `${left}px`);
+  element.style.setProperty(PART_STYLE.RIGHT, `${right}px`);
+  element.setAttribute(PART_ATTRIBUTE, "");
+}
+
+function releasePart(element: HTMLElement): void {
+  if (!element.hasAttribute(PART_ATTRIBUTE)) return;
+  element.removeAttribute(PART_ATTRIBUTE);
+
+  for (const property of Object.values(PART_STYLE)) element.style.removeProperty(property);
+}
+
 function markChosen(elements: Iterable<HTMLElement>): void {
   const entering: HTMLElement[] = [];
   const leaving: HTMLElement[] = [];
+  const parted: HTMLElement[] = [];
+  const unparted: HTMLElement[] = [];
 
   for (const element of elements) {
-    const chosen = held(element);
+    const held = heldOf(element);
+
+    if (held === HELD.PART) parted.push(element);
+    else unparted.push(element);
+    const chosen = held === HELD.WHOLE;
 
     if (chosen === (element.dataset.selected !== undefined)) continue;
     (chosen ? entering : leaving).push(element);
   }
 
   const reaches = entering.map(reachOf);
+  const parts = parted.map((element) => ({ element, part: partOf(element) }));
 
   for (const element of leaving) release(element);
 
+  for (const element of unparted) releasePart(element);
+
   for (const reach of reaches) choose(reach);
+
+  for (const { element, part } of parts) {
+    if (part === undefined) releasePart(element);
+    else fillPart(part);
+  }
 }
 
 function remeasure(elements: Iterable<HTMLElement>): void {
-  const reaches = [...elements].flatMap((element) =>
+  const standing = [...elements];
+
+  const reaches = standing.flatMap((element) =>
     element.dataset.selected === undefined ? [] : [reachOf(element)],
   );
 
   for (const reach of reaches) choose(reach);
+  markChosen(standing.filter((element) => element.hasAttribute(PART_ATTRIBUTE)));
 }
 
 function selectionChanged(event: Event): void {
@@ -124,6 +229,7 @@ export function watchSelected(element: HTMLElement): () => void {
 
   return () => {
     release(element);
+    releasePart(element);
     watch.elements.delete(element);
 
     if (watch.elements.size > 0) return;
