@@ -187,6 +187,13 @@ export { diffLineText } from "./diff-view-model.js";
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  DockedPane,
+  DockedTray,
+  type DockedTrayPlace,
+  type DockedTrayWords,
+} from "./docked-tray.js";
+
+export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,

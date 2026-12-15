@@ -11,6 +11,7 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
+  DockedPane,
   EmptyState,
   GLYPH,
   glyphSymbol,
@@ -35,6 +36,7 @@ import { useFoundTask } from "../tasks/use-found-task.js";
 import { pageMarks, threadsOn } from "../tasks/use-page-comments.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useOpenCommentThread } from "./comment-screens.js";
+import { PageAskDock } from "./page-ask-dock.js";
 import {
   type CommentedPage,
   useOpenNewPageComment,
@@ -112,6 +114,7 @@ type PageOpened = {
   readonly pageId: string;
   readonly version: number | undefined;
   readonly title: string;
+  readonly chosenAsk?: string | undefined;
   readonly lost?: boolean;
   readonly seekAgain?: () => void;
 };
@@ -160,6 +163,7 @@ export function PageScreen({
   pageId,
   version: asked,
   title,
+  chosenAsk,
   lost = false,
   seekAgain,
 }: PageOpened) {
@@ -241,14 +245,18 @@ export function PageScreen({
       {"failed" in read ? (
         <Screen>{failed}</Screen>
       ) : (
-        <SealedPage
-          html={"html" in read ? read.html : undefined}
-          title={named}
-          onLoaded={shown}
-          marks={comments.marks}
-          onComment={comments.onComment}
-          onOpenMark={comments.onOpenMark}
-        />
+        <DockedPane
+          dock={<PageAskDock workspaceId={workspaceId} pageId={pageId} chosen={chosenAsk} />}
+        >
+          <SealedPage
+            html={"html" in read ? read.html : undefined}
+            title={named}
+            onLoaded={shown}
+            marks={comments.marks}
+            onComment={comments.onComment}
+            onOpenMark={comments.onOpenMark}
+          />
+        </DockedPane>
       )}
     </>
   );
@@ -261,12 +269,14 @@ export function TaskPageScreen() {
     workspace = "",
     version = "",
     title = "",
+    ask = "",
   } = useLocalSearchParams<{
     id: string;
     task: string;
     workspace: string;
     version: string;
     title: string;
+    ask: string;
   }>();
 
   return (
@@ -276,6 +286,7 @@ export function TaskPageScreen() {
       workspaceId={workspace === "" ? undefined : workspace}
       version={openedVersion(version)}
       title={title}
+      chosenAsk={ask === "" ? undefined : ask}
     />
   );
 }

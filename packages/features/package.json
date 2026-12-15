@@ -468,6 +468,7 @@
     "./agent-browser-tab-wire": "./src/agent-browser-tab-wire.js",
     "./agent-sandbox-wire": "./src/agent-sandbox-wire.js",
     "./browser-agent-actions": "./src/browser-agent-actions.js",
+    "./page-ask": "./src/page-ask.js",
     "./page-policy": "./src/page-policy.js",
     "./page-find": "./src/page-find.js",
     "./page-keys": "./src/page-keys.js",

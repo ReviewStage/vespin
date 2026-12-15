@@ -2166,14 +2166,24 @@ export function AgentPageScreen() {
     page = "",
     version = "",
     title = "",
+    ask = "",
   } = useLocalSearchParams<{
     id: string;
     page: string;
     version: string;
     title: string;
+    ask: string;
   }>();
 
-  return <AgentPage agentId={id} pageId={page} version={openedVersion(version)} title={title} />;
+  return (
+    <AgentPage
+      agentId={id}
+      pageId={page}
+      version={openedVersion(version)}
+      title={title}
+      chosenAsk={ask === "" ? undefined : ask}
+    />
+  );
 }
 
 function pageHomeOf(agentId: string, taskId: string | undefined): PagePlace {
@@ -2185,11 +2195,13 @@ function AgentPage({
   pageId,
   version,
   title,
+  chosenAsk,
 }: {
   readonly agentId: string;
   readonly pageId: string;
   readonly version: number | undefined;
   readonly title: string;
+  readonly chosenAsk?: string | undefined;
 }) {
   const { agent, settled, failed, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
@@ -2209,6 +2221,7 @@ function AgentPage({
       pageId={pageId}
       version={version}
       title={title}
+      chosenAsk={chosenAsk}
       lost={lost}
       seekAgain={retry}
     />
