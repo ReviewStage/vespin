@@ -214,6 +214,8 @@ export * from "./components/icon-picker/icon-picker-emoji.js";
 
 export * from "./components/icon-picker/icon-picker-glyphs.js";
 
+export * from "./components/inline-code/inline-code.js";
+
 export * from "./components/inline-edit/inline-edit.js";
 
 export * from "./components/inline-edit/renamable-name.js";

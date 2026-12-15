@@ -1278,7 +1278,6 @@ summary button[data-tool-agent-ref]:focus-visible {
   mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
 }
 
-.transcript-inline-code,
 .pull-request-description-text :not(pre) > code,
 .card-code,
 .composer-editor code {

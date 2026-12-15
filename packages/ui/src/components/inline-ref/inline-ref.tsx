@@ -17,6 +17,11 @@ import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
 import { useLinkAddress } from "../menu/link-address.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
+import {
+  SELECTED_FILL_CLASS,
+  SelectedFillEdges,
+  useSelectedFill,
+} from "../selected-fill/selected-fill.js";
 import { TEXT_ELEMENT, TEXT_FONT, TEXT_TRUNCATE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
@@ -27,7 +32,6 @@ import {
   useInlineRefInWords,
   useInlineRefStill,
 } from "./inline-ref-fit.js";
-import { LINE_MARK_CLASS, watchSelected } from "./inline-ref-selected.js";
 
 export const INLINE_REF_LOOK = {
   LINK: "link",
@@ -108,9 +112,6 @@ const FIT_ROOT = {
 
 const WORDS_LINE_ROOT = "inline max-w-full whitespace-nowrap box-decoration-clone";
 
-const SELECTED_IN_WORDS =
-  "not-forced-colors:data-selected:rounded-none not-forced-colors:data-selected:bg-linear-to-b not-forced-colors:data-selected:from-selection not-forced-colors:data-selected:to-selection not-forced-colors:data-selected:pt-[var(--ui-inline-ref-rise)] not-forced-colors:data-selected:pb-[var(--ui-inline-ref-drop)] not-forced-colors:data-selected:selection:bg-transparent";
-
 const LOOK_GAP = {
   [INLINE_REF_LOOK.LINK]: { row: "gap-icon-gap", glyph: "me-icon-gap", state: "ms-icon-gap" },
   [INLINE_REF_LOOK.WASH]: {
@@ -171,7 +172,7 @@ function rootClass({
 
   if (pill && fit === INLINE_REF_FIT.LINE && !inWords) parts.push(PILL_ROW);
 
-  if (inWords) parts.push(SELECTED_IN_WORDS);
+  if (inWords) parts.push(SELECTED_FILL_CLASS);
 
   if (!pill) parts.push(gone ? "text-muted-foreground" : "text-inherit");
 
@@ -479,28 +480,6 @@ function useLineAside(
   );
 }
 
-function useSelectedInWords(
-  inWords: boolean,
-  own: (element: HTMLElement | null) => (() => void) | undefined,
-): (element: HTMLElement | null) => (() => void) | undefined {
-  return useCallback(
-    (root: HTMLElement | null) => {
-      const stopOwn = own(root);
-
-      if (root === null || !inWords) return stopOwn;
-      const stopWatching = watchSelected(root);
-
-      return () => {
-        stopWatching();
-
-        if (stopOwn === undefined) own(null);
-        else stopOwn();
-      };
-    },
-    [inWords, own],
-  );
-}
-
 type UseButtonKeysResult = {
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onKeyUp: (event: KeyboardEvent<HTMLElement>) => void;
@@ -570,7 +549,7 @@ function InlineRefRoot({
   const stated = !(state === undefined || state === null || labelHidden);
   const asided = fit === INLINE_REF_FIT.LINE && inWords;
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
-  const rootRef = useSelectedInWords(inWords, useLineAside(asided, ownRef));
+  const rootRef = useSelectedFill(inWords, useLineAside(asided, ownRef));
   const drag = useDragGuard();
   const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
@@ -589,7 +568,7 @@ function InlineRefRoot({
 
   const face = (
     <>
-      {inWords ? <span className={`${LINE_MARK_CLASS} inline-block h-lh w-0 align-top`} /> : null}
+      {inWords ? <SelectedFillEdges /> : null}
       {kind === undefined ? null : <Heard words={`${kind} `} inWords={inWords} />}
       {glyph === undefined ? null : (
         <span className={glyphClass(look, inWords)} aria-hidden="true">

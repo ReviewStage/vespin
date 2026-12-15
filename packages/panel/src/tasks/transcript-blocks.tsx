@@ -80,6 +80,7 @@ import {
   GLYPH_INK,
   GlyphSlot,
   INLINE_REF_LOOK,
+  InlineCode,
   InlineRef,
   type InlineRefLook,
   LAYOUT_ELEMENT,
@@ -877,7 +878,7 @@ function TranscriptInlineCode({
 }: ComponentProps<"code"> & MarkdownNodeProps): ReactNode {
   const words = node === undefined ? "" : wordsOf(node);
   const target = useMemo(() => inlineCodeTarget(words), [words]);
-  const code = <code className="transcript-inline-code">{children}</code>;
+  const code = <InlineCode>{children}</InlineCode>;
 
   if (target === undefined) return code;
 
