@@ -53,7 +53,7 @@ export function keptAddressesIn(text: string): readonly string[] {
   return [...addresses];
 }
 
-export interface KeptFile {
+interface KeptFile {
   readonly contentType: InboxBodyPicture["contentType"];
   readonly body: AttachmentBody;
   readonly phone: AttachmentBody | undefined;
@@ -61,7 +61,7 @@ export interface KeptFile {
   readonly comparison?: RecordingComparisonWire | undefined;
 }
 
-export type KeptReader = (
+type KeptReader = (
   id: string,
 ) => Effect.Effect<Option.Option<KeptFile>, StoreFailure, DatabaseServices>;
 
@@ -131,7 +131,7 @@ function keptBytesOf(
 
 type Reader = { readonly userId: string; readonly organizationId: string };
 
-export interface NamedFile {
+interface NamedFile {
   readonly id: string;
   readonly file: KeptFile;
   readonly readPair: KeptReader | undefined;
