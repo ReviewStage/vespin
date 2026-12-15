@@ -59,6 +59,7 @@ pnpm exec expo export:embed --platform ios --dev false --bytecode \
     --bundle-output "$output/main.jsbundle" --assets-dest "$output" >&2
 
 share_extension="$output/PlugIns/ShareExtension.appex"
+share_fingerprint_file="$share_extension/share.fingerprint"
 if [[ -f "$share_extension/share.jsbundle" ]]; then
     rebundle_share=1
     if [[ "$share_mode" == "skip" ]]; then
@@ -68,7 +69,8 @@ if [[ -f "$share_extension/share.jsbundle" ]]; then
         rebundle_share=1
         echo "share-bundle: needed (--with-share)" >&2
     else
-        decision=$(node --no-warnings "$APP_DIRECTORY/scripts/share-bundle-needed.ts" || true)
+        decision=$(node --no-warnings "$APP_DIRECTORY/scripts/share-bundle-needed.ts" \
+            --fingerprint-file "$share_fingerprint_file" || true)
         if [[ "$decision" == "skip" ]]; then
             rebundle_share=0
         fi
@@ -76,8 +78,14 @@ if [[ -f "$share_extension/share.jsbundle" ]]; then
 
     if [[ "$rebundle_share" -eq 1 ]]; then
         rm -rf "$share_extension/assets"
+        rm -f "$share_fingerprint_file"
         VESPIN_BUNDLE=share pnpm exec expo export:embed --entry-file share.ts --platform ios --dev false --bytecode \
             --bundle-output "$share_extension/share.jsbundle" --assets-dest "$share_extension" >&2
+        fingerprint=$(node --no-warnings "$APP_DIRECTORY/scripts/share-bundle-needed.ts" \
+            --print-fingerprint || true)
+        if [[ -n "$fingerprint" ]]; then
+            printf '%s\n' "$fingerprint" >"$share_fingerprint_file"
+        fi
         codesign --force --sign - --preserve-metadata=entitlements,identifier,flags "$share_extension" >&2
     fi
 fi

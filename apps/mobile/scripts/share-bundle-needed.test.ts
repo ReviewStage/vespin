@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { describe, expect, it, type TestContext } from "vitest";
 import {
-  changedFilesAgainstBase,
   collectShareBundleInputs,
+  computeShareBundleFingerprint,
   decideShareBundle,
   SHARE_BUNDLE_DECISION,
 } from "./share-bundle-needed.js";
@@ -115,56 +115,68 @@ async function createMiniRepository(context: TestContext): Promise<string> {
     "export const unrelated = 1;\n",
   );
 
+  await writeFixtureFile(root, "apps/mobile/metro.config.js", "module.exports = {};\n");
+  await writeFixtureFile(root, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+
   return root;
 }
 
-describe("decideShareBundle", () => {
-  it("skips when only unrelated app and package files changed", async (context) => {
+describe("computeShareBundleFingerprint", () => {
+  it("stays identical when only unrelated app and package files change", async (context) => {
     const root = await createMiniRepository(context);
+    const before = computeShareBundleFingerprint(root);
+    expect(before.ok).toBe(true);
 
-    const result = decideShareBundle(root, [
+    await writeFixtureFile(
+      root,
       "apps/mobile/src/screens/inbox-screens.tsx",
+      "export const InboxScreen = 2;\n",
+    );
+    await writeFixtureFile(
+      root,
       "packages/ui-native/src/markdown.tsx",
+      "export const Markdown = 2;\n",
+    );
+    await writeFixtureFile(
+      root,
       "packages/features/src/unrelated.ts",
-      "apps/mobile/maestro/inbox.yaml",
-    ]);
+      "export const unrelated = 2;\n",
+    );
+    await writeFixtureFile(root, "apps/mobile/maestro/inbox.yaml", "appId: dev.vespin.ios\n");
 
-    expect(result.decision).toBe(SHARE_BUNDLE_DECISION.SKIP);
+    const after = computeShareBundleFingerprint(root);
+    expect(after).toEqual(before);
   });
 
-  it("re-bundles when share entry, share dir, polyfills, or transitive package imports change", async (context) => {
+  it("changes when share inputs, transitive package imports, configs, or patches change", async (context) => {
     const root = await createMiniRepository(context);
+    const initial = computeShareBundleFingerprint(root);
+    expect(initial.ok).toBe(true);
 
-    expect(decideShareBundle(root, ["apps/mobile/share.ts"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-    expect(decideShareBundle(root, ["apps/mobile/src/share/new-helper.ts"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-    expect(decideShareBundle(root, ["apps/mobile/src/host/polyfills-core.ts"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-    expect(decideShareBundle(root, ["packages/ui-native/src/tokens/colors.ts"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-    expect(decideShareBundle(root, ["packages/features/src/ios-share-send.ts"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-    expect(decideShareBundle(root, ["packages/ui-native/package.json"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-  });
+    if (!initial.ok) return;
 
-  it("re-bundles when bundler config, lockfile, or patches change", async (context) => {
-    const root = await createMiniRepository(context);
+    const mutations: readonly (readonly [string, string])[] = [
+      ["apps/mobile/src/share/new-helper.ts", "export const helper = 1;\n"],
+      ["apps/mobile/src/host/polyfills-core.ts", "export const core = 2;\n"],
+      ["packages/ui-native/src/tokens/colors.ts", "export const COLORS = { accent: 1 };\n"],
+      ["packages/features/src/ios-share-send.ts", "export const shareSend = 2;\n"],
+      ["apps/mobile/metro.config.js", "module.exports = { resetCache: true };\n"],
+      ["pnpm-lock.yaml", "lockfileVersion: '9.1'\n"],
+      ["patches/react-native.patch", "diff --git a/a b/a\n"],
+    ];
 
-    expect(decideShareBundle(root, ["apps/mobile/metro.config.js"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
-    expect(decideShareBundle(root, ["pnpm-lock.yaml"]).decision).toBe(SHARE_BUNDLE_DECISION.NEEDED);
-    expect(decideShareBundle(root, ["patches/react-native.patch"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
+    let previous = initial.fingerprint;
+
+    for (const [relativePath, content] of mutations) {
+      await writeFixtureFile(root, relativePath, content);
+      const next = computeShareBundleFingerprint(root);
+      expect(next.ok).toBe(true);
+
+      if (next.ok) {
+        expect(next.fingerprint).not.toBe(previous);
+        previous = next.fingerprint;
+      }
+    }
   });
 
   it("fails safe when a workspace import cannot be resolved", async (context) => {
@@ -177,91 +189,73 @@ describe("decideShareBundle", () => {
     );
 
     expect(collectShareBundleInputs(root).ok).toBe(false);
-    expect(decideShareBundle(root, ["apps/mobile/src/screens/inbox-screens.tsx"]).decision).toBe(
-      SHARE_BUNDLE_DECISION.NEEDED,
-    );
+    expect(computeShareBundleFingerprint(root).ok).toBe(false);
   });
 });
 
-describe("changedFilesAgainstBase", () => {
-  it("reports committed, unstaged, and untracked changes against the base ref", async (context) => {
-    const root = await temporaryDirectory(context);
+describe("decideShareBundle", () => {
+  it("skips when the base app fingerprint matches the checkout", async (context) => {
+    const root = await createMiniRepository(context);
+    const current = computeShareBundleFingerprint(root);
+    expect(current.ok).toBe(true);
 
-    const git = (args: readonly string[]) =>
-      execFileSync("git", args, {
-        cwd: root,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: "Test",
-          GIT_AUTHOR_EMAIL: "test@example.com",
-          GIT_COMMITTER_NAME: "Test",
-          GIT_COMMITTER_EMAIL: "test@example.com",
-        },
-      });
+    if (!current.ok) return;
 
-    git(["init", "-b", "main"]);
-    await writeFixtureFile(root, "base.txt", "v1\n");
-    git(["add", "base.txt"]);
-    git(["commit", "-m", "initial"]);
-    git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    const fingerprintPath = join(root, "Base.app/PlugIns/ShareExtension.appex/share.fingerprint");
+    await writeFixtureFile(
+      root,
+      "Base.app/PlugIns/ShareExtension.appex/share.fingerprint",
+      `${current.fingerprint}\n`,
+    );
 
-    git(["checkout", "-b", "agent/test"]);
-    await writeFixtureFile(root, "committed.txt", "a\n");
-    git(["add", "committed.txt"]);
-    git(["commit", "-m", "branch change"]);
-
-    await writeFixtureFile(root, "base.txt", "v2\n");
-    await writeFixtureFile(root, "untracked.txt", "u\n");
-
-    const read = changedFilesAgainstBase(root, "origin/main");
-    expect(read.ok).toBe(true);
-
-    if (read.ok) {
-      expect(read.files).toEqual(
-        expect.arrayContaining(["committed.txt", "base.txt", "untracked.txt"]),
-      );
-    }
+    const result = decideShareBundle(root, fingerprintPath);
+    expect(result.decision).toBe(SHARE_BUNDLE_DECISION.SKIP);
   });
 
-  it("fails safe when HEAD matches the base ref with a clean tree", async (context) => {
-    const root = await temporaryDirectory(context);
+  it("re-bundles when the base app fingerprint is missing, empty, or stale", async (context) => {
+    const root = await createMiniRepository(context);
+    const missingPath = join(root, "Base.app/PlugIns/ShareExtension.appex/share.fingerprint");
 
-    const git = (args: readonly string[]) =>
-      execFileSync("git", args, {
-        cwd: root,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: "Test",
-          GIT_AUTHOR_EMAIL: "test@example.com",
-          GIT_COMMITTER_NAME: "Test",
-          GIT_COMMITTER_EMAIL: "test@example.com",
-        },
-      });
+    expect(decideShareBundle(root, missingPath).decision).toBe(SHARE_BUNDLE_DECISION.NEEDED);
 
-    git(["init", "-b", "main"]);
-    await writeFixtureFile(root, "base.txt", "v1\n");
-    git(["add", "base.txt"]);
-    git(["commit", "-m", "initial"]);
-    git(["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    await writeFixtureFile(root, "Base.app/PlugIns/ShareExtension.appex/share.fingerprint", "\n");
+    expect(decideShareBundle(root, missingPath).decision).toBe(SHARE_BUNDLE_DECISION.NEEDED);
 
-    const read = changedFilesAgainstBase(root, "origin/main");
-    expect(read.ok).toBe(false);
+    await writeFixtureFile(
+      root,
+      "Base.app/PlugIns/ShareExtension.appex/share.fingerprint",
+      "0000000000000000000000000000000000000000000000000000000000000000\n",
+    );
+    expect(decideShareBundle(root, missingPath).decision).toBe(SHARE_BUNDLE_DECISION.NEEDED);
   });
 
-  it("fails safe when git comparison is unavailable", async (context) => {
-    const root = await temporaryDirectory(context);
-    const read = changedFilesAgainstBase(root, "origin/main");
+  it("re-bundles when a workspace import cannot be resolved even if base app has a fingerprint", async (context) => {
+    const root = await createMiniRepository(context);
+    const fingerprintPath = join(root, "Base.app/PlugIns/ShareExtension.appex/share.fingerprint");
 
-    expect(read.ok).toBe(false);
+    await writeFixtureFile(
+      root,
+      "Base.app/PlugIns/ShareExtension.appex/share.fingerprint",
+      "abc123\n",
+    );
+    await writeFixtureFile(
+      root,
+      "apps/mobile/src/share/share-page.tsx",
+      'import { missing } from "@repo/features/does-not-exist";\nexport const x = missing;\n',
+    );
+
+    expect(decideShareBundle(root, fingerprintPath).decision).toBe(SHARE_BUNDLE_DECISION.NEEDED);
   });
 });
 
 describe("simulator-bundle.sh", () => {
   const scriptPath = join(import.meta.dirname, "simulator-bundle.sh");
+  const repositoryRoot = join(import.meta.dirname, "..", "..", "..");
 
-  async function setupBundleHarness(context: TestContext): Promise<{
+  async function setupBundleHarness(
+    context: TestContext,
+    baseFingerprint?: string,
+  ): Promise<{
     readonly baseApp: string;
     readonly outputApp: string;
     readonly logFile: string;
@@ -276,6 +270,14 @@ describe("simulator-bundle.sh", () => {
     await writeFixtureFile(baseApp, "main.jsbundle", "old-main");
     await writeFixtureFile(baseApp, "PlugIns/ShareExtension.appex/share.jsbundle", "old-share");
     await writeFixtureFile(baseApp, "PlugIns/ShareExtension.appex/assets/icon.png", "old-asset");
+
+    if (baseFingerprint !== undefined) {
+      await writeFixtureFile(
+        baseApp,
+        "PlugIns/ShareExtension.appex/share.fingerprint",
+        `${baseFingerprint}\n`,
+      );
+    }
 
     await mkdir(binDir, { recursive: true });
 
@@ -311,6 +313,78 @@ describe("simulator-bundle.sh", () => {
     return { baseApp, outputApp, logFile, binDir };
   }
 
+  it("skips ShareExtension in auto mode when the base app fingerprint matches", async (context) => {
+    const computed = computeShareBundleFingerprint(repositoryRoot);
+    expect(computed.ok).toBe(true);
+
+    if (!computed.ok) return;
+
+    const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(
+      context,
+      computed.fingerprint,
+    );
+
+    const stdout = execFileSync(scriptPath, [baseApp, outputApp], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
+    });
+
+    expect(stdout.trim()).toBe(outputApp);
+    expect(await readFile(join(outputApp, "main.jsbundle"), "utf8")).toBe("rebuilt");
+    expect(
+      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
+    ).toBe("old-share");
+    expect(
+      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.fingerprint"), "utf8"),
+    ).toBe(`${computed.fingerprint}\n`);
+
+    const calls = (await readFile(logFile, "utf8")).trim().split("\n");
+
+    const signedTargets = calls
+      .filter((line) => line.startsWith("codesign "))
+      .map((line) => line.split(" ").at(-1));
+
+    expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(false);
+    expect(signedTargets).toEqual([outputApp]);
+  });
+
+  it("re-bundles ShareExtension in auto mode when the base app fingerprint is missing or stale", async (context) => {
+    const computed = computeShareBundleFingerprint(repositoryRoot);
+    expect(computed.ok).toBe(true);
+
+    if (!computed.ok) return;
+
+    for (const baseFingerprint of [undefined, "stale-fingerprint"]) {
+      const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(
+        context,
+        baseFingerprint,
+      );
+
+      const stdout = execFileSync(scriptPath, [baseApp, outputApp], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` },
+      });
+
+      expect(stdout.trim()).toBe(outputApp);
+      expect(await readFile(join(outputApp, "main.jsbundle"), "utf8")).toBe("rebuilt");
+      expect(
+        await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
+      ).toBe("rebuilt");
+      expect(
+        await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.fingerprint"), "utf8"),
+      ).toBe(`${computed.fingerprint}\n`);
+
+      const calls = (await readFile(logFile, "utf8")).trim().split("\n");
+
+      const signedTargets = calls
+        .filter((line) => line.startsWith("codesign "))
+        .map((line) => line.split(" ").at(-1));
+
+      expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(true);
+      expect(signedTargets).toEqual([join(outputApp, "PlugIns/ShareExtension.appex"), outputApp]);
+    }
+  });
+
   it("skips ShareExtension when --skip-share is passed", async (context) => {
     const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(context);
 
@@ -338,8 +412,16 @@ describe("simulator-bundle.sh", () => {
     expect(signedTargets).toEqual([outputApp]);
   });
 
-  it("re-bundles ShareExtension when --with-share is passed", async (context) => {
-    const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(context);
+  it("re-bundles ShareExtension when --with-share is passed even with a matching fingerprint", async (context) => {
+    const computed = computeShareBundleFingerprint(repositoryRoot);
+    expect(computed.ok).toBe(true);
+
+    if (!computed.ok) return;
+
+    const { baseApp, outputApp, logFile, binDir } = await setupBundleHarness(
+      context,
+      computed.fingerprint,
+    );
 
     const stdout = execFileSync(scriptPath, ["--with-share", baseApp, outputApp], {
       encoding: "utf8",
@@ -351,6 +433,9 @@ describe("simulator-bundle.sh", () => {
     expect(
       await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.jsbundle"), "utf8"),
     ).toBe("rebuilt");
+    expect(
+      await readFile(join(outputApp, "PlugIns/ShareExtension.appex/share.fingerprint"), "utf8"),
+    ).toBe(`${computed.fingerprint}\n`);
 
     const calls = (await readFile(logFile, "utf8")).trim().split("\n");
 

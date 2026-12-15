@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,9 +38,14 @@ const PackageManifestSchema = Schema.fromJsonString(
 
 type ExportsTable = typeof ExportsTableSchema.Type;
 
+const CLI_MODE = {
+  DECIDE: "decide",
+  PRINT_FINGERPRINT: "print-fingerprint",
+} as const;
+
+const FINGERPRINT_FORMAT_PREFIX = "vespin-share-bundle-v1\0";
 const WORKSPACE_SCOPE = "@repo/";
 const SHARE_ENTRY_RELATIVE = "apps/mobile/share.ts";
-const DEFAULT_BASE_REF = "origin/main";
 
 const SOURCE_EXTENSIONS = [
   ".ts",
@@ -56,7 +61,7 @@ const SOURCE_EXTENSIONS = [
 
 const PARSEABLE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs"]);
 
-const ALWAYS_REBUILD_EXACT_PATHS: ReadonlySet<string> = new Set([
+const ALWAYS_INPUT_EXACT_PATHS: readonly string[] = [
   SHARE_ENTRY_RELATIVE,
   "apps/mobile/metro.config.js",
   "apps/mobile/babel.config.js",
@@ -67,15 +72,17 @@ const ALWAYS_REBUILD_EXACT_PATHS: ReadonlySet<string> = new Set([
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "tsconfig.base.json",
-]);
-
-const ALWAYS_REBUILD_PREFIXES: readonly string[] = [
-  "apps/mobile/src/share/",
-  "apps/mobile/share-extension/",
-  "apps/mobile/modules/share-extension/",
-  "apps/mobile/assets/",
-  "patches/",
 ];
+
+const ALWAYS_INPUT_DIRECTORIES: readonly string[] = [
+  "apps/mobile/src/share",
+  "apps/mobile/share-extension",
+  "apps/mobile/modules/share-extension",
+  "apps/mobile/assets",
+  "patches",
+];
+
+const IGNORED_ENTRIES = new Set(["node_modules", ".DS_Store"]);
 
 interface WorkspacePackage {
   readonly directory: string;
@@ -83,17 +90,23 @@ interface WorkspacePackage {
   readonly exports: ExportsTable | undefined;
 }
 
-interface CliArgs {
-  readonly baseRef: string;
-  readonly repositoryRoot: string;
-}
+type CliArgs =
+  | {
+      readonly mode: typeof CLI_MODE.PRINT_FINGERPRINT;
+      readonly repositoryRoot: string;
+    }
+  | {
+      readonly mode: typeof CLI_MODE.DECIDE;
+      readonly fingerprintFile: string;
+      readonly repositoryRoot: string;
+    };
 
 type ShareInputsRead =
   | { readonly ok: true; readonly files: ReadonlySet<string> }
   | { readonly ok: false; readonly reason: string };
 
-type ChangedFilesRead =
-  | { readonly ok: true; readonly files: readonly string[] }
+type ShareFingerprintRead =
+  | { readonly ok: true; readonly fingerprint: string }
   | { readonly ok: false; readonly reason: string };
 
 function toPosixPath(filePath: string): string {
@@ -104,11 +117,31 @@ function isFile(filePath: string): boolean {
   return existsSync(filePath) && statSync(filePath).isFile();
 }
 
+function isDirectory(filePath: string): boolean {
+  return existsSync(filePath) && statSync(filePath).isDirectory();
+}
+
+function collectDirectoryFiles(directory: string, out: Set<string>): void {
+  if (!isDirectory(directory)) return;
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (IGNORED_ENTRIES.has(entry.name)) continue;
+
+    const fullPath = join(directory, entry.name);
+
+    if (entry.isDirectory()) {
+      collectDirectoryFiles(fullPath, out);
+    } else if (entry.isFile()) {
+      out.add(fullPath);
+    }
+  }
+}
+
 function readWorkspacePackages(repositoryRoot: string): ReadonlyMap<string, WorkspacePackage> {
   const packages = new Map<string, WorkspacePackage>();
   const packagesRoot = join(repositoryRoot, "packages");
 
-  if (!existsSync(packagesRoot)) return packages;
+  if (!isDirectory(packagesRoot)) return packages;
 
   for (const folder of readdirSync(packagesRoot)) {
     const directory = join(packagesRoot, folder);
@@ -196,7 +229,7 @@ export function collectShareBundleInputs(repositoryRoot: string): ShareInputsRea
 
   const workspacePackages = readWorkspacePackages(repositoryRoot);
   const visited = new Set<string>();
-  const extraManifests = new Set<string>();
+  const extraFiles = new Set<string>();
   const queue: string[] = [entryPath];
 
   while (queue.length > 0) {
@@ -233,7 +266,7 @@ export function collectShareBundleInputs(repositoryRoot: string): ShareInputsRea
           };
         }
 
-        extraManifests.add(workspacePackage.manifestPath);
+        extraFiles.add(workspacePackage.manifestPath);
         const target = exportTarget(workspacePackage.exports, subpath);
 
         const resolved =
@@ -251,129 +284,104 @@ export function collectShareBundleInputs(repositoryRoot: string): ShareInputsRea
     }
   }
 
+  for (const relativePath of ALWAYS_INPUT_EXACT_PATHS) {
+    const fullPath = join(repositoryRoot, relativePath);
+
+    if (isFile(fullPath)) extraFiles.add(fullPath);
+  }
+
+  for (const relativeDirectory of ALWAYS_INPUT_DIRECTORIES) {
+    collectDirectoryFiles(join(repositoryRoot, relativeDirectory), extraFiles);
+  }
+
   const files = new Set<string>();
 
   for (const filePath of visited) {
     files.add(toPosixPath(relative(repositoryRoot, filePath)));
   }
 
-  for (const manifestPath of extraManifests) {
-    files.add(toPosixPath(relative(repositoryRoot, manifestPath)));
+  for (const filePath of extraFiles) {
+    files.add(toPosixPath(relative(repositoryRoot, filePath)));
   }
 
   return { ok: true, files };
 }
 
-function matchesAlwaysRebuild(changedPath: string): boolean {
-  if (ALWAYS_REBUILD_EXACT_PATHS.has(changedPath)) return true;
+export function computeShareBundleFingerprint(repositoryRoot: string): ShareFingerprintRead {
+  const inputs = collectShareBundleInputs(repositoryRoot);
 
-  for (const prefix of ALWAYS_REBUILD_PREFIXES) {
-    if (changedPath.startsWith(prefix)) return true;
+  if (!inputs.ok) return inputs;
+
+  const sortedPaths = [...inputs.files].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+
+  const hash = createHash("sha256");
+  hash.update(FINGERPRINT_FORMAT_PREFIX);
+
+  for (const relativePath of sortedPaths) {
+    hash.update(`${relativePath}\0`);
+    hash.update(readFileSync(join(repositoryRoot, relativePath)));
+    hash.update("\0");
   }
 
-  return false;
+  return { ok: true, fingerprint: hash.digest("hex") };
 }
 
 export function decideShareBundle(
   repositoryRoot: string,
-  changedFiles: readonly string[],
+  baseFingerprintPath: string,
 ): ShareBundleResult {
-  const normalized = changedFiles.map(toPosixPath);
-
-  for (const changed of normalized) {
-    if (matchesAlwaysRebuild(changed)) {
-      return {
-        decision: SHARE_BUNDLE_DECISION.NEEDED,
-        reason: `changed ${changed}`,
-      };
-    }
-  }
-
-  const inputs = collectShareBundleInputs(repositoryRoot);
-
-  if (!inputs.ok) {
+  if (!isFile(baseFingerprintPath)) {
     return {
       decision: SHARE_BUNDLE_DECISION.NEEDED,
-      reason: inputs.reason,
+      reason: "base app has no share-input fingerprint",
     };
   }
 
-  for (const changed of normalized) {
-    if (inputs.files.has(changed)) {
-      return {
-        decision: SHARE_BUNDLE_DECISION.NEEDED,
-        reason: `changed ${changed}`,
-      };
-    }
+  const baseFingerprint = readFileSync(baseFingerprintPath, "utf8").trim();
+
+  if (baseFingerprint === "") {
+    return {
+      decision: SHARE_BUNDLE_DECISION.NEEDED,
+      reason: "base app share-input fingerprint is empty",
+    };
+  }
+
+  const current = computeShareBundleFingerprint(repositoryRoot);
+
+  if (!current.ok) {
+    return {
+      decision: SHARE_BUNDLE_DECISION.NEEDED,
+      reason: current.reason,
+    };
+  }
+
+  if (current.fingerprint === baseFingerprint) {
+    return {
+      decision: SHARE_BUNDLE_DECISION.SKIP,
+      reason: "share-extension inputs match base app",
+    };
   }
 
   return {
-    decision: SHARE_BUNDLE_DECISION.SKIP,
-    reason: "no share-extension inputs changed",
+    decision: SHARE_BUNDLE_DECISION.NEEDED,
+    reason: "share-extension inputs changed since base app",
   };
 }
 
-function runGit(repositoryRoot: string, args: readonly string[]): string {
-  return execFileSync("git", args, {
-    cwd: repositoryRoot,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-
-export function changedFilesAgainstBase(repositoryRoot: string, baseRef: string): ChangedFilesRead {
-  try {
-    const baseCommit = runGit(repositoryRoot, [
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      `${baseRef}^{commit}`,
-    ]).trim();
-
-    const headCommit = runGit(repositoryRoot, ["rev-parse", "--verify", "--quiet", "HEAD"]).trim();
-    const mergeBase = runGit(repositoryRoot, ["merge-base", baseRef, "HEAD"]).trim();
-
-    if (mergeBase === "") {
-      return { ok: false, reason: `git merge-base against ${baseRef} unavailable` };
-    }
-
-    const diffOutput = runGit(repositoryRoot, ["diff", "--name-only", "-z", mergeBase]);
-
-    const untrackedOutput = runGit(repositoryRoot, [
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-    ]);
-
-    const files = new Set<string>();
-
-    for (const entry of `${diffOutput}\0${untrackedOutput}`.split("\0")) {
-      if (entry !== "") files.add(entry);
-    }
-
-    if (headCommit === baseCommit && files.size === 0) {
-      return {
-        ok: false,
-        reason: `HEAD matches ${baseRef} with no local changes`,
-      };
-    }
-
-    return { ok: true, files: [...files] };
-  } catch {
-    return { ok: false, reason: `git comparison against ${baseRef} unavailable` };
-  }
-}
-
 function parseCliArgs(argv: readonly string[]): CliArgs {
-  let baseRef = DEFAULT_BASE_REF;
   let repositoryRoot = join(import.meta.dirname, "..", "..", "..");
+  let fingerprintFile: string | undefined;
+  let printFingerprint = false;
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
 
-    if (arg === "--base" && argv[index + 1] !== undefined) {
-      baseRef = argv[index + 1] ?? DEFAULT_BASE_REF;
+    if (arg === "--print-fingerprint") {
+      printFingerprint = true;
+    } else if (arg === "--fingerprint-file" && argv[index + 1] !== undefined) {
+      fingerprintFile = argv[index + 1];
       index += 1;
     } else if (arg === "--repo" && argv[index + 1] !== undefined) {
       repositoryRoot = argv[index + 1] ?? repositoryRoot;
@@ -383,16 +391,36 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
     }
   }
 
-  return { baseRef, repositoryRoot };
+  if (printFingerprint) {
+    return { mode: CLI_MODE.PRINT_FINGERPRINT, repositoryRoot };
+  }
+
+  if (fingerprintFile === undefined) {
+    throw new Error("missing --fingerprint-file or --print-fingerprint");
+  }
+
+  return { mode: CLI_MODE.DECIDE, fingerprintFile, repositoryRoot };
 }
 
 function main(): void {
-  const { baseRef, repositoryRoot } = parseCliArgs(process.argv.slice(2));
-  const changed = changedFilesAgainstBase(repositoryRoot, baseRef);
+  const args = parseCliArgs(process.argv.slice(2));
 
-  const result: ShareBundleResult = changed.ok
-    ? decideShareBundle(repositoryRoot, changed.files)
-    : { decision: SHARE_BUNDLE_DECISION.NEEDED, reason: changed.reason };
+  if (args.mode === CLI_MODE.PRINT_FINGERPRINT) {
+    const computed = computeShareBundleFingerprint(args.repositoryRoot);
+
+    if (!computed.ok) {
+      process.stderr.write(`share-bundle: fingerprint unavailable (${computed.reason})\n`);
+      process.exitCode = 1;
+
+      return;
+    }
+
+    process.stdout.write(`${computed.fingerprint}\n`);
+
+    return;
+  }
+
+  const result = decideShareBundle(args.repositoryRoot, args.fingerprintFile);
 
   process.stderr.write(`share-bundle: ${result.decision} (${result.reason})\n`);
   process.stdout.write(`${result.decision}\n`);
@@ -403,7 +431,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     main();
   } catch (cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    process.stderr.write(`share-bundle: needed (${message})\n`);
-    process.stdout.write(`${SHARE_BUNDLE_DECISION.NEEDED}\n`);
+
+    if (process.argv.includes("--print-fingerprint")) {
+      process.stderr.write(`share-bundle: fingerprint unavailable (${message})\n`);
+      process.exitCode = 1;
+    } else {
+      process.stderr.write(`share-bundle: needed (${message})\n`);
+      process.stdout.write(`${SHARE_BUNDLE_DECISION.NEEDED}\n`);
+    }
   }
 }
