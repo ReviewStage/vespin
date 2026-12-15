@@ -4,7 +4,7 @@ import {
   protectedSnapshotSources,
 } from "@repo/database/models/agent-session-sandboxes";
 import {
-  SandboxRegistry,
+  type SandboxRegistry,
   VERCEL_SNAPSHOT_CREATION_METHOD,
   VERCEL_SNAPSHOT_STATUS,
   type VercelListedSandbox,
@@ -13,14 +13,9 @@ import {
   type VercelSnapshotsService,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { Clock, Config, Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
-import {
-  deploymentNamespaceHolds,
-  deploymentSandboxNamespaceKnown,
-} from "../agents/deployment-sandboxes.js";
-import { AUTH_DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
-import { DATABASE_ENVIRONMENT } from "../db/index.js";
+import { deploymentNamespaceHolds } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment } from "../environment.js";
 import {
   bearerMatchesSecret,
@@ -35,6 +30,7 @@ import {
   MAINTENANCE_ORPHANED_SNAPSHOTS_PATH,
   ORPHANED_SNAPSHOT_SWEEP,
 } from "./maintenance-bounds.js";
+import { ownDeploymentNamespace } from "./own-deployment-namespace.js";
 
 interface SandboxSnapshotsGroup {
   readonly sandbox: VercelListedSandbox;
@@ -70,19 +66,6 @@ interface OrphanedSnapshotSweep {
   readonly deleted: number;
   readonly deletedBytes: number;
 }
-
-const DEPLOYMENT_KEYS = [
-  AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT,
-  AUTH_DEPLOYMENT_ENVIRONMENT.DEPLOYMENT_HOST,
-  DATABASE_ENVIRONMENT.URL,
-] as const;
-
-const deploymentNamespaceRead = Effect.map(
-  Effect.forEach(DEPLOYMENT_KEYS, (key) =>
-    Effect.map(Config.option(Config.String(key)), (value) => [key, Option.getOrUndefined(value)]),
-  ),
-  (pairs) => deploymentSandboxNamespaceKnown(Object.fromEntries(pairs)),
-);
 
 function isAutomatic(snapshot: VercelListedSnapshot): boolean {
   return snapshot.creationMethod === VERCEL_SNAPSHOT_CREATION_METHOD.AUTOMATIC;
@@ -184,7 +167,7 @@ function parseDeleteLimit(url: URL): DeleteLimitParse {
   return { valid: true, limit: parsed };
 }
 
-const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function* (
+export const orphanedSnapshotsSwept = Effect.fn("web/orphanedSnapshotsSwept")(function* (
   vercelSnapshots: VercelSnapshotsService,
   namespace: string,
   deleting: boolean,
@@ -317,10 +300,9 @@ const orphanedSnapshotSweepEffect = /* @__PURE__ */ Effect.fn("web/orphanedSnaps
       return errorResponse(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
     }
 
-    const registry = yield* SandboxRegistry;
-    const namespace = yield* deploymentNamespaceRead;
+    const namespace = yield* ownDeploymentNamespace;
 
-    if (namespace === undefined || namespace !== registry.namespace) {
+    if (namespace === undefined) {
       yield* Effect.logError(
         "the orphaned-snapshot sweep cannot tell its own deployment's snapshots",
       );
