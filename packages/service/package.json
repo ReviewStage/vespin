@@ -188,6 +188,7 @@
     "@repo/agent-runner": "workspace:*",
     "@repo/brand": "workspace:*",
     "@repo/database": "workspace:*",
+    "@repo/durable-agent": "workspace:*",
     "@repo/features": "workspace:*",
     "@repo/github": "workspace:*",
     "@repo/runtime": "workspace:*",

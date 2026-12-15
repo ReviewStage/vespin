@@ -1735,6 +1735,9 @@ importers:
       '@repo/database':
         specifier: workspace:*
         version: link:../database
+      '@repo/durable-agent':
+        specifier: workspace:*
+        version: link:../durable-agent
       '@repo/features':
         specifier: workspace:*
         version: link:../features
