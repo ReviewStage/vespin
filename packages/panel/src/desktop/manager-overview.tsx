@@ -209,7 +209,6 @@ function ManagerAgentRow({
       pullRequest={pullRequests.get(agent.id)}
       chosen={undefined}
       more={more}
-      edges={TASK_ROW_EDGES.UNCHOSEN}
       onPress={() => tasks.onShowAgent(task.id, agent.id)}
       onOpenPullRequest={() => openPullRequest(tasks, task.id, pullRequests.get(agent.id)?.url)}
     />
@@ -325,7 +324,6 @@ function ManagerPullRequests({
                 ),
               }}
               more={false}
-              edges={TASK_ROW_EDGES.UNCHOSEN}
               onOpen={() => openPullRequest(tasks, task.id, pullRequest.url)}
             />
           ))}

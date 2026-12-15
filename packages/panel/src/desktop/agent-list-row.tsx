@@ -36,7 +36,6 @@ import {
   TASK_ROW_CELL,
   TaskRow,
   type TaskRowCell,
-  type TaskRowEdges,
   TaskRowGlyph,
   Time,
   WorkingCount,
@@ -140,7 +139,6 @@ export function AgentListRow({
   fold,
   started,
   look = AGENT_ROW_LOOK.LIST,
-  edges,
   shortcut,
   onPress,
   onOpenPullRequest,
@@ -164,7 +162,6 @@ export function AgentListRow({
   fold?: ListRowFold | undefined;
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
-  edges?: TaskRowEdges | undefined;
   shortcut?: ListRowShortcut | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
@@ -404,7 +401,6 @@ export function AgentListRow({
         unread={unread}
         current={current}
         hint={hint}
-        edges={edges}
         onOpen={onPress}
         pressRef={press}
         place={place}
