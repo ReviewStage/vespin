@@ -315,6 +315,17 @@ An agent's whole transcript, a page at a time, one worker's transcript, or one c
 | `after` | object | The newer place a page answered, to read the page of entries after it. |
 | `entries` | integer | At most how many entries of its transcript the page holds, such as 1 for what it last said or did; as many as fit in 16000 characters when left out. (1–200) |
 
+### read_manager_chat
+
+A Manager's chat as you see it in the app, the newest first, or one of its threads. A message that asks you something carries its Inbox thread and ask, which `answer_ask` answers. The Manager isn't told, and nothing is marked read.
+
+| Input | Type | Description |
+| --- | --- | --- |
+| `agentId` | string, required | The Manager's id, as list_agents answered it. (1–36 characters) |
+| `threadRoot` | string | A message's id, to read the thread it stands in: its root and its replies, the newest first; leave it out to read the chat's own messages. (1–64 characters) |
+| `cursor` | string | The nextCursor a previous read answered, for the page before it. |
+| `limit` | integer | How many messages to read; 20 where left out. (1–100) |
+
 ### read_agent_changes
 
 The agent's pull request: its state, checks, reviewers, and changed files, or one file's patch.

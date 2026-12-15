@@ -143,6 +143,29 @@ vespin agent logs <id> --worker <callId>
 vespin agent logs <id> --call <callId>
 ```
 
+## vespin agent chat
+
+Read a Manager's chat, the newest first, or one of its threads with --thread; a message that asks you names its Inbox thread, which `vespin inbox answer` answers
+
+```sh
+vespin agent chat [flags] <agent>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `agent string` | The agent's id |
+| `--thread string` | Read one thread, by the id of any of its messages: its root, then its replies |
+| `--cursor string` | The nextCursor a previous read printed, for the page before it |
+| `--limit integer` | How many messages, 1 to 100; 20 by default |
+
+```sh
+# The Manager's latest messages
+vespin agent chat <id>
+
+# One thread
+vespin agent chat <id> --thread <messageId>
+```
+
 ## vespin agent send
 
 Message an agent; it reads it at its next step, or starts a turn on it
