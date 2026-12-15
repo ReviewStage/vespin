@@ -855,7 +855,8 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     "read a Manager's resolved standing instructions on agent.instructions (for example, before " +
     `editing them with ${MEMBER_MCP_TOOL.UPDATE_AGENT}). Read one to learn where an agent stands ` +
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
-    `did, and ${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} its branch and pull request. ` +
+    `did, ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat as the member sees it, and ` +
+    `${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} a coding agent's branch and pull request. ` +
     shownPicturesWords("in its whole transcript") +
     "It only reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
   input: ReadAgentInputSchema,
@@ -888,13 +889,14 @@ const READ_AGENT_CHANGES_TOOL = memberMcpTool({
 const READ_AGENT_TRANSCRIPT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT,
   description:
-    "Read the whole transcript of a coding agent the member can see, by its id, or of one of " +
+    "Read the whole transcript of a coding agent or Manager the member can see, by its id, or of one of " +
     `its workers, page by page: ${TRANSCRIPT_PAGE_WORDS} Each line sent to it also carries ` +
     "its lineId, and each call its callId. Name a worker by the callId of the call that started it to page " +
     "through that worker's transcript instead; name a call by its messageId and callId to read " +
     "that one call whole, its input and its output or its error, which a page leaves out, each " +
     `cut on a line at ${READ_PAGE_CHARS} characters with how many were left out. ` +
     shownPicturesWords("on the agent's own page read, or by the call read") +
+    `What a Manager said to the member reads as its chat with ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT}. ` +
     "It only reads: the agent is not told. Answers `accepted` with the page or the call, or " +
     "`rejected` and why.",
   input: READ_AGENT_TRANSCRIPT_INPUT,
@@ -937,7 +939,8 @@ const WAIT_FOR_AGENT_TOOL = memberMcpTool({
     "failed, latest (one line of what it last said or did), its open asks (each with its threadId " +
     `and askId, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers, but for a setup card, marked ` +
     "answerInApp, which the member settles in the app), and a cursor: call again with it " +
-    `to go on waiting. ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said. ` +
+    `to go on waiting. ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads the whole of what it said, ` +
+    `and ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} a Manager's chat. ` +
     "It only reads: the agent is not told.",
   input: WaitForAgentInputSchema,
   annotations: READ_ONLY,
@@ -1348,9 +1351,9 @@ const FOLLOW_WORDS =
   "or it asks something, passing the waitCursor this answered where it answered one, so the " +
   "wait never answers a turn that ended before this call; without one, it answers where the " +
   "agent stands now, so an `ended` at once may be the turn before: read its transcript, and wait " +
-  "again with the cursor it answered only while the turn you asked for has not come; and read " +
-  "what it said with " +
-  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
+  "again with the cursor it answered only while the turn you asked for has not come; then read " +
+  `a Manager's answer in its chat with ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT}, and what a coding ` +
+  `agent said and did with ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}.`;
 
 const CreateTaskInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
@@ -1939,9 +1942,10 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
 const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.MESSAGE_AGENT,
   description:
-    "Send a coding agent the member can see a message, by its id, as the member's own words, " +
-    "as their composer would: it lands in the agent's conversation under the member's name, " +
-    "and a teammate's agent reads it under the member's label. A running agent reads it at " +
+    "Send a coding agent or Manager the member can see a message, by its id, as the member's " +
+    "own words, as their composer would: it lands in the agent's conversation under the " +
+    "member's name, and in a Manager's chat as a new message of theirs, and a teammate's " +
+    "agent reads it under the member's label. A running agent reads it at " +
     "its next step, and an idle one starts a turn on it; an archived agent is refused, since a " +
     `tool never brings one back: bring it back with ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} first; and ` +
     "one whose task is done or canceled is refused, since a tool never reopens a task: move " +
@@ -2073,7 +2077,7 @@ const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueu
 const CHANGE_AGENT_QUEUE_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE,
   description:
-    "Change the queue of a coding agent the member may message, by its id, as their queue " +
+    "Change the queue of a coding agent or Manager the member may message, by its id, as their queue " +
     `controls would: the messages ${MEMBER_MCP_TOOL.MESSAGE_AGENT}'s queue left waiting behind ` +
     `its turn, which ${MEMBER_MCP_TOOL.READ_AGENT} lists by id. Resume a queue a Stop, a ` +
     "failed turn, or a refused hand-off paused; hold a message, so the queue stops at it, or " +
@@ -2098,7 +2102,7 @@ const CHANGE_AGENT_QUEUE_TOOL = memberMcpTool({
 const MEMBER_STOP_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.STOP_AGENT,
   description:
-    "Stop a coding agent the member can see, by its id, as their Stop button would: its turn " +
+    "Stop a coding agent or Manager the member can see, by its id, as their Stop button would: its turn " +
     "under way is canceled and its status reads canceled, while the agent stays available, its " +
     "transcript and branch kept, and a later message starts a new turn. Answers `accepted` " +
     "with the agent's status now and whether it was stopped, " +
@@ -2131,7 +2135,8 @@ const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_AGENT,
   description:
     "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model " +
-    "chip, and composer would: rename it (empty clears the title), move it to another model " +
+    "chip, and composer would: rename it (empty clears the title; a Chief of Staff's name is " +
+    "fixed), move it to another model " +
     `and effort, and context window, from its next step, as ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
     "lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers " +
     "switched off for it, or change a Manager's face or instructions (read its standing " +
@@ -2166,14 +2171,15 @@ const ArchiveAgentInputSchema = Schema.Struct({
 const MEMBER_ARCHIVE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.ARCHIVE_AGENT,
   description:
-    "Archive a coding agent the member can see, by its id, as the member's own Archive agent " +
+    "Archive a coding agent or Manager the member can see, by its id, as the member's own Archive agent " +
     "would, the archive recorded as the member's own: it is stopped first, as " +
     `${MEMBER_MCP_TOOL.STOP_AGENT} would, an idle one too, and its open asks are withdrawn; then ` +
     "it leaves the sidebar, its " +
     "task's tabs, and every list but the archived ones, takes no message, and is not woken, its " +
     "transcript, branch, and pull request kept, but one on a member's device has its folder " +
     "removed there, so what it never pushed is lost. One still starting is refused until it can be " +
-    `stopped. ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} brings it back. Answers \`accepted\` with the ` +
+    "stopped, and a member's Chief of Staff is never archived. " +
+    `${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} brings it back. Answers \`accepted\` with the ` +
     "agent as it then stands, archived among it, or `rejected` and why.",
   input: ArchiveAgentInputSchema,
   annotations: DESTRUCTIVE,
@@ -2188,7 +2194,7 @@ const MEMBER_ARCHIVE_AGENT_TOOL = memberMcpTool({
 const MEMBER_UNARCHIVE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UNARCHIVE_AGENT,
   description:
-    "Bring an archived coding agent the member can see back, by its id, as the member's own " +
+    "Bring an archived coding agent or Manager the member can see back, by its id, as the member's own " +
     "Unarchive would: it stands in its task's lists again and takes messages, its archive's " +
     "record cleared; it starts no turn, the asks its archive withdrew stay withdrawn, and the " +
     `queue its archive paused stays paused until ${MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE} resumes it. ` +
@@ -2636,11 +2642,12 @@ const REWIND_AGENT_TOOL = memberMcpTool({
 const DELETE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DELETE_AGENT,
   description:
-    "Delete a coding agent the member can see, by its id, for good, as the member's own " +
+    "Delete a coding agent or Manager the member can see, by its id, for good, as the member's own " +
     "Delete agent would: its transcript is deleted and its session ended, and nothing brings " +
     "it back. It stops nothing: an agent starting or running is refused, and " +
     `${MEMBER_MCP_TOOL.STOP_AGENT} stops it first. Its branch and pull request on ` +
-    "GitHub stay. Any member who can see an agent may delete it, as in the app. Delete only an " +
+    "GitHub stay. A member's Chief of Staff is never deleted. Any member who can see an agent " +
+    "may delete it, as in the app. Delete only an " +
     "agent the member asked you to; to put one away and keep it, archive it with " +
     `${MEMBER_MCP_TOOL.ARCHIVE_AGENT} instead. Answers \`accepted\` once it is deleted, or ` +
     "`rejected` and why.",
@@ -3213,7 +3220,7 @@ const READ_INBOX_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_INBOX,
   description:
     "Read what waits on the member you act for in a workspace's inbox, where its coding agents " +
-    "ask them things in threads: every thread they may read, whichever member's agent posted " +
+    "and Managers ask them things in threads: every thread they may read, whichever member's agent posted " +
     "it, those whose ask waits on the member first, then every other open ask, then the notices " +
     `still open, then the latest ${INBOX_BOUNDS.MAX_SETTLED_TOLD} settled, each the latest ` +
     "changed first. Each thread has its id, which the other inbox tools take, its title, where " +
