@@ -250,7 +250,7 @@ export function GlassBar({
       ignoreSafeArea="all"
       style={[styles.content, styles.bar]}
     >
-      <VStack alignment="leading" spacing={0} modifiers={motion}>
+      <VStack alignment="leading" spacing={0} modifiers={[...motion]}>
         {alone ? (
           row
         ) : (
