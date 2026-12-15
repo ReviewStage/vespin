@@ -8,6 +8,7 @@ import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-liv
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
+import { AGENT_SUGGESTION_READ } from "@repo/features/agent-suggestion-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
   AGENT_CALL_FAILURE,
@@ -345,6 +346,7 @@ import {
   scopeInboxes,
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
+import { heldAgentSuggestions } from "./suggestion-follow.js";
 import { AGENT } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
@@ -840,6 +842,20 @@ export function composeAgents(
       reaches: (agentId) => reachesOf(dependencies).agent(agentId),
     });
 
+    const suggestions = yield* heldAgentSuggestions({
+      seal: (agentId, poll, userId, after) =>
+        asked(
+          client.liveRead(
+            AGENT_SUGGESTION_READ,
+            { id: agentId, userId },
+            poll ? { after } : undefined,
+          ),
+        ),
+      accountId: dependencies.accountId,
+      gate,
+      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_SUGGESTION_FOLLOW),
+    });
+
     const followers = yield* heldAgentFollowers({
       seal: (agentId, userId, poll, after) =>
         asked(
@@ -1079,6 +1095,7 @@ export function composeAgents(
       {
         repositoryChapters,
         origins,
+        suggestions,
         followers,
         threadsOlder,
         managerChats,
@@ -1154,6 +1171,7 @@ const NO_KEPT_THREADS = { threads: [] } as const;
 interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
+  readonly suggestions: HeldSlice<string>;
   readonly followers: HeldAgentFollowers;
   readonly threadsOlder: HeldSlice<InboxThreadOlderKey> &
     HeldRows<InboxThreadOlderKey, InboxThreadOlder>;
@@ -1354,6 +1372,7 @@ function composed(
   {
     repositoryChapters,
     origins,
+    suggestions,
     followers,
     threadsOlder,
     managerChats,
@@ -2638,6 +2657,10 @@ function composed(
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
     },
+    AGENTS_SUGGESTION_FOLLOW: {
+      hold: ({ agentId }) => suggestions.hold(agentId),
+      retry: ({ agentId }) => suggestions.retry(agentId),
+    },
     AGENTS_FOLLOWERS_FOLLOW: {
       hold: (key) => followers.hold(new AgentFollowersKey(key)),
       retry: (key) => followers.retry(new AgentFollowersKey(key)),
@@ -2777,6 +2800,7 @@ function composed(
     yield* holders.end;
     yield* repositoryChapters.end;
     yield* origins.end;
+    yield* suggestions.end;
     yield* followers.end;
     yield* threadsOlder.end;
     yield* managerChats.end;
@@ -2820,6 +2844,7 @@ function composed(
     yield* holders.open;
     yield* repositoryChapters.open;
     yield* origins.open;
+    yield* suggestions.open;
     yield* followers.open;
     yield* threadsOlder.open;
     yield* managerChats.open;

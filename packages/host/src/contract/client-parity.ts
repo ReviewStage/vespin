@@ -157,6 +157,9 @@ const IOS = {
   AGENT_VIEWERS: notYet(
     "Who else is viewing an agent shows on the desktop and the web first; iOS follows as its own task",
   ),
+  SUGGESTED_MESSAGE: notYet(
+    "A suggested next message is drawn in the composer on the desktop and the web first; iOS follows as its own task",
+  ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
@@ -410,6 +413,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_PAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ORIGIN_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_ORIGIN_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_SUGGESTION_FOLLOW]: panel(IOS.SUGGESTED_MESSAGE),
+  [PORT_ACT_KIND.AGENTS_SUGGESTION_RETRY]: panel(IOS.SUGGESTED_MESSAGE),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS_RETRY]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_PULL_REQUEST_FOLLOW]: panel(IOS.AGENT_PULL_REQUEST_CARD),

@@ -1443,6 +1443,7 @@ function useManagerChatBox({
     readonly sendable?: boolean | undefined;
     readonly unpaid?: ConnectFailure | undefined;
     readonly takesDrops?: boolean | undefined;
+    readonly suggests?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1466,6 +1467,7 @@ function useManagerChatBox({
         sendable={wiring.sendable}
         unpaid={wiring.unpaid}
         takesDrops={wiring.takesDrops}
+        suggests={wiring.suggests}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (

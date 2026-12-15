@@ -762,6 +762,17 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: "Could not read the run that started the agent again on this system.",
     },
   }),
+  AGENTS_SUGGESTION_FOLLOW: liveFollow({
+    slice: LIVE_READ.AGENT_SUGGESTION,
+    hold: HOLD.WINDOW,
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the agent's suggested next message on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_SUGGESTION_RETRY",
+      refusal: "Could not read the agent's suggested next message again on this system.",
+    },
+  }),
   AGENTS_FOLLOWERS_FOLLOW: liveFollow({
     slice: LIVE_READ.AGENT_FOLLOWERS,
     hold: HOLD.WINDOW,

@@ -487,6 +487,15 @@ const TRANSCRIPTS: AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT] = Object.fromEn
   ]),
 );
 
+const SUGGESTIONS: AppStateSnapshot[typeof LIVE_READ.AGENT_SUGGESTION] = {
+  [agentIdAt(0, 1)]: {
+    rows: {
+      turnId: fixtureUuid(3, 0),
+      text: "Move the window's read onto the same page size, then open the pull request.",
+    },
+  },
+};
+
 let opened: string | undefined = taskIdAt(0);
 
 const STAGED_LISTS = new WeakMap<
@@ -568,6 +577,7 @@ export function openTasksAppState(state: AppStateSnapshot): AppStateSnapshot {
     tasks: openedTasks(state.tasks),
     [LIVE_READ.HELD_TASK]: documents,
     [LIVE_READ.TRANSCRIPT]: transcripts,
+    [LIVE_READ.AGENT_SUGGESTION]: { ...state[LIVE_READ.AGENT_SUGGESTION], ...SUGGESTIONS },
   };
 }
 

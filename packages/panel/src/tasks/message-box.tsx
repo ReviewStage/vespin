@@ -121,6 +121,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
   readonly draft: BoxWords;
   readonly setDraft: (text: string) => void;
   readonly placeholder: string;
+  readonly suggestion?: string | undefined;
   readonly label: string;
   readonly maxLength: number;
   readonly onSubmit: () => void;
@@ -406,6 +407,17 @@ function BoxFoot({
   return <ComposerFoot {...foot} counter={{ length, limit }} />;
 }
 
+function takesSuggestion(event: KeyboardEvent): boolean {
+  return (
+    event.key === "Tab" &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.isComposing
+  );
+}
+
 function BoxField<Uploaded extends UploadedAttachment>({
   box,
   onEnter,
@@ -417,6 +429,18 @@ function BoxField<Uploaded extends UploadedAttachment>({
   const { files } = box;
   const held = options.held === true;
   const takesFiles = options.takesFiles !== false;
+  const suggestion = held || box.dictating ? undefined : options.suggestion;
+
+  const accepted = (event: KeyboardEvent): boolean => {
+    if (suggestion === undefined || !takesSuggestion(event)) return false;
+
+    if (words.get() !== "" || files.now().length > 0) return false;
+
+    if (pickers.field.aria["aria-expanded"] === "true") return false;
+    box.editor.current?.replace(suggestion);
+
+    return true;
+  };
 
   return (
     <ComposerField
@@ -433,6 +457,7 @@ function BoxField<Uploaded extends UploadedAttachment>({
       }}
       onPasteCut={() => say(SAID.CUT, pasteCutWords(options.maxLength))}
       placeholder={options.placeholder}
+      suggestion={suggestion}
       label={options.label}
       input={
         held
@@ -447,7 +472,9 @@ function BoxField<Uploaded extends UploadedAttachment>({
       enterWrites={options.enterWrites === true}
       {...pickers.field}
       aria={{ ...pickers.field.aria, ...options.aria }}
-      onKey={(event) => pickers.field.onKey(event) || options.onKey?.(event) === true}
+      onKey={(event) =>
+        pickers.field.onKey(event) || accepted(event) || options.onKey?.(event) === true
+      }
       onEnter={onEnter}
       onPasteFiles={takesFiles ? files.paste : () => false}
       onPasteText={files.pasteText}
