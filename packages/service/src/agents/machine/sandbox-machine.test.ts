@@ -772,3 +772,84 @@ it.effect(
     }).pipe(Effect.provide(Layer.merge(getTestDB(), failingDelete)));
   },
 );
+
+const RUNNER_FILE = "agent-runner.mjs";
+
+const runnerOf = (words: string) => [
+  { name: RUNNER_FILE, contents: new TextEncoder().encode(words) },
+];
+
+const readiedStanding = Effect.gen(function* () {
+  const standing = yield* forkStanding(undefined);
+  const machine = sandboxMachine((effect) => Effect.runPromise(effect), standing.context);
+
+  const place = {
+    machine: AGENT_MACHINE.VERCEL,
+    session: standing.session,
+    name: nameOf(standing.standing.name),
+    running: runningOf(standing.standing.running),
+  };
+
+  const launched = (runner: string, at: typeof place = place) =>
+    machine
+      .launchRunner(at, {
+        env: {},
+        userId: standing.userId,
+        agentId: standing.agentId,
+        name: nameOf(standing.standing.name),
+        ready: Effect.succeed("ready"),
+        mark: { firstSequence: 0 },
+        firstLines: () => Effect.succeed(undefined),
+        abandon: () => Effect.void,
+      })
+      .pipe(Effect.provideService(AgentImage, fixtureAgentImage(runnerOf(runner))));
+
+  yield* launched("runner one");
+
+  return { ...standing, machine, launched, since: standing.sandboxes.state.commands.length };
+});
+
+it.effect(
+  "a resumed box its runner was readied in starts the next runner with nothing run before it",
+  () =>
+    Effect.gen(function* () {
+      const { sandboxes, machine, launched, since, userId, agentId, session } =
+        yield* readiedStanding;
+
+      const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+      const resumed = yield* machine.resume(found, agent);
+      yield* launched("runner one", resumed.place);
+
+      expect({
+        created: resumed.created,
+        commands: sandboxes.state.commands.slice(since).map((each) => each.ask.command),
+      }).toEqual({ created: false, commands: ["node"] });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
+);
+
+it.effect(
+  "a readied box whose runner changed gets the new runner installed without listing the old one",
+  () =>
+    Effect.gen(function* () {
+      const { sandboxes, launched, since } = yield* readiedStanding;
+      const filesBefore = sandboxes.state.files.length;
+      yield* launched("runner two");
+      const ran = sandboxes.state.commands.slice(since);
+
+      expect({
+        listed: ran.some((each) => each.ask.args.includes("sha256sum")),
+        installed: ran.some((each) =>
+          each.ask.args.some((arg) => arg.includes(`/tmp/agent-runner/${RUNNER_FILE}`)),
+        ),
+        uploaded: sandboxes.state.files
+          .slice(filesBefore)
+          .map((each) => new TextDecoder().decode(each.file.contents)),
+        last: ran.at(-1)?.ask.command,
+      }).toEqual({ listed: false, installed: true, uploaded: ["runner two"], last: "node" });
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);

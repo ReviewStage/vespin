@@ -22,6 +22,8 @@ export const agentSessionSandboxTable = pgTable(
     takingKeepsSource: boolean("taking_keeps_source").notNull().default(false),
     sourceMissedAt: timestamptz("source_missed_at"),
     snapshotExpiresAt: timestamptz("snapshot_expires_at"),
+    readiedRunning: text("readied_running"),
+    readiedRunner: text("readied_runner"),
     recordedAt: timestamptz("recorded_at").notNull(),
   },
   (table) => [

@@ -179,6 +179,53 @@ const findSourceMissed = SqlSchema.findOneOption({
     ),
 });
 
+const SessionReadiedSchema = Schema.Struct({
+  sessionId: Schema.String,
+  instanceId: Schema.String,
+  running: Schema.NullOr(Schema.String),
+  runner: Schema.NullOr(Schema.String),
+});
+
+const markReadied = SqlSchema.void({
+  Request: SessionReadiedSchema,
+  execute: ({ sessionId, instanceId, running, runner }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ readiedRunning: running, readiedRunner: runner })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+          ),
+        ),
+    ),
+});
+
+const findReadied = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    running: Schema.String,
+  }),
+  Result: Schema.Struct({ runner: Schema.String }),
+  execute: ({ sessionId, instanceId, running }) =>
+    Database.use((db) =>
+      db
+        .select({ runner: agentSessionSandboxTable.readiedRunner })
+        .from(agentSessionSandboxTable)
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+            eq(agentSessionSandboxTable.readiedRunning, running),
+            isNotNull(agentSessionSandboxTable.readiedRunner),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const findKnownSandboxNames = SqlSchema.findAll({
   Request: Schema.Void,
   Result: Schema.Struct({ name: Schema.String }),
@@ -795,6 +842,35 @@ export function recordSessionSourceMissed(sessionId: string, at: Date): SessionS
 
 export function sessionSourceMissed(sessionId: string): SessionSandboxEffect<boolean> {
   return Effect.map(findSourceMissed(sessionId), Option.isSome);
+}
+
+export interface SessionSandboxRunning {
+  readonly sessionId: string;
+  readonly instanceId: string;
+  readonly running: string;
+}
+
+export function recordSessionSandboxReadied(
+  running: SessionSandboxRunning,
+  runner: string,
+): SessionSandboxEffect<void> {
+  return markReadied({ ...running, runner });
+}
+
+export function forgetSessionSandboxReadied(
+  sessionId: string,
+  instanceId: string,
+): SessionSandboxEffect<void> {
+  return markReadied({ sessionId, instanceId, running: null, runner: null });
+}
+
+export function sessionSandboxReadiedRunner(
+  running: SessionSandboxRunning,
+): SessionSandboxEffect<Option.Option<string>> {
+  return Effect.map(
+    findReadied(running),
+    Option.map((found) => found.runner),
+  );
 }
 
 export function forgetSessionSandbox(
