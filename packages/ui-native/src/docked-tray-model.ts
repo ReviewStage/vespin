@@ -1,4 +1,4 @@
-import { LAYOUT_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 
 const PANE_KEPT_SHARE = 0.25;
 
@@ -50,7 +50,7 @@ export function trayColumnWidth({
 }): number {
   const available = Math.max(0, windowWidth - safeLeft - safeRight);
 
-  return Math.min(available, READING_WIDTH + SPACE.S4 + SPACE.S4);
+  return Math.min(available, LAYOUT_SIZE.DOCKED_TRAY.COLUMN_MAX);
 }
 
 export function trayBodyContentWidth(columnWidth: number): number {

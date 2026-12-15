@@ -154,6 +154,7 @@ export const LAYOUT_SIZE = {
     CONTEXT_FOLDED: 96,
     BODY_MIN: 140,
     BODY_MAX: 480,
+    COLUMN_MAX: READING_WIDTH + SPACE.S4 * 2,
   },
 } as const;
 

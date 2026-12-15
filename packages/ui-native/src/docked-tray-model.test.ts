@@ -69,7 +69,7 @@ describe("trayColumnWidth", () => {
     const ipadColumn = trayColumnWidth({ windowWidth: 1194, safeLeft: 0, safeRight: 0 });
 
     expect(trayColumnWidth({ windowWidth: 402, safeLeft: 0, safeRight: 0 })).toBe(402);
-    expect(ipadColumn).toBe(READING_WIDTH + SPACE.S4 + SPACE.S4);
+    expect(ipadColumn).toBe(LAYOUT_SIZE.DOCKED_TRAY.COLUMN_MAX);
     expect(trayBodyContentWidth(ipadColumn)).toBe(READING_WIDTH);
     expect(trayBodyContentWidth(402)).toBe(402 - SPACE.S4 - SPACE.S4);
   });
