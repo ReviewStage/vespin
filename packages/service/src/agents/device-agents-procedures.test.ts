@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
+import { hostSandboxNamed, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { lapsedTurnsOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
+import { HOST_SANDBOX_KIND, HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -20,6 +22,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
+import { SANDBOX_VM_STATE, SANDBOX_VM_WANTED } from "@repo/features/sandbox-request-wire";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -55,6 +58,7 @@ const PATH = {
   PAIRING: "/api/hosts/pairing",
   PAIRING_APPROVE: "/api/hosts/pairing/approve",
   PAIRING_DENY: "/api/hosts/pairing/deny",
+  SANDBOX_REPORT: "/api/device-agents/sandbox-report",
 } as const;
 
 const ENVIRONMENT: HostedEnvironmentValues = {
@@ -290,6 +294,66 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         assert.deepEqual(countedProperties(owner, SERVER_EVENT.HOST_INSTALL), [
           { kind: "this_mac" },
         ]);
+      }),
+  );
+
+  it.effect(
+    "a host's report reads the wanted state of its own member's VMs on it alone, and changes none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* account();
+        const other = yield* account();
+        const [mine, theirs] = [randomUUID(), randomUUID()];
+        const secret: string = (yield* answerOf(enrollOwn(owner, mine))).body.deviceSecret;
+        const theirSecret: string = (yield* answerOf(enrollOwn(other, theirs))).body.deviceSecret;
+        yield* statusOf(macRegister(secret, mine));
+        yield* statusOf(macRegister(theirSecret, theirs));
+        const at = new Date("2026-12-07T12:00:00Z");
+
+        const vmOf = (userId: string, deviceId: string, name: string, deleted = false) => ({
+          name,
+          userId,
+          deviceId,
+          organizationId: null,
+          kind: HOST_SANDBOX_KIND.AGENT,
+          tags: {},
+          imageDigest: "sha256:fixture",
+          arch: DEVICE_ARCH.ARM64,
+          desiredState: deleted ? HOST_SANDBOX_STATE.DELETED : HOST_SANDBOX_STATE.CREATING,
+          lastUsedAt: at,
+          startedAt: at,
+          session: null,
+        });
+
+        const creating = vmOf(owner, mine, `agent-a-${randomUUID()}`);
+        const deleted = vmOf(owner, mine, `agent-b-${randomUUID()}`, true);
+        const theirVm = vmOf(other, theirs, `agent-c-${randomUUID()}`);
+        yield* Effect.forEach([creating, deleted, theirVm], recordHostSandbox);
+
+        const vms = [creating, deleted, theirVm, vmOf(owner, mine, "agent-stray")].map(
+          ({ name }) => ({ name, state: SANDBOX_VM_STATE.STOPPED }),
+        );
+
+        const report = (deviceId: string) =>
+          answerOf(
+            request(secret, PATH.SANDBOX_REPORT, {
+              version: HOST_VERSION.FLOOR,
+              body: { deviceId, vms },
+            }),
+          );
+
+        expect(yield* report(mine)).toEqual({
+          status: HOSTED_HTTP_STATUS.OK,
+          body: {
+            wanted: [
+              { name: creating.name, state: SANDBOX_VM_WANTED.RUNNING },
+              { name: deleted.name, state: SANDBOX_VM_WANTED.DELETED },
+            ],
+          },
+        });
+        expect((yield* report(theirs)).status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+        expect(yield* hostSandboxNamed(deleted.name)).toEqual(Option.some(deleted));
+        expect(yield* hostSandboxNamed(theirVm.name)).toEqual(Option.some(theirVm));
       }),
   );
 

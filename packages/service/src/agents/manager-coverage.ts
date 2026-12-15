@@ -420,6 +420,7 @@ export const MANAGER_EXCLUSIONS = {
     sandboxRequests: INTERNAL,
     claimSandboxRequest: INTERNAL,
     answerSandboxRequest: INTERNAL,
+    reportSandboxes: INTERNAL,
   },
   machineCommands: {
     waiting: INTERNAL,

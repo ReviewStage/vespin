@@ -35,6 +35,7 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
+import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
 import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import {
@@ -46,9 +47,11 @@ import {
 import {
   DEVICE_LAYOUT,
   getTestDB,
+  hostSandboxOn,
   joinWorkspace,
   openAccounts,
   openAgentOnOwnTask,
+  openHost,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -87,6 +90,7 @@ import {
   openHostPairing,
   readHostPairing,
 } from "../host-pairing-store.js";
+import { hostSandboxesWantedOn, hostSandboxNamed, recordHostSandbox } from "../host-sandboxes.js";
 import { enrollOwnDevice, hostBySecret, hostRemoved, hostsOf, removeHost } from "../host-store.js";
 import {
   answerMachineAsk,
@@ -734,6 +738,43 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         );
         assert.ok(Option.isSome(yield* hostBySecret(others.secretHash)));
       }),
+    );
+  });
+
+  describe("a host's sandboxes", () => {
+    it.effect(
+      "a device's report reads the wanted state of its own account's rows on it alone, and changes none",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const mine = yield* openHost(owner);
+          const theirs = yield* openHost(other);
+          const myRunning = hostSandboxOn(mine, {});
+
+          const myDeleted = {
+            ...hostSandboxOn(mine, {}),
+            desiredState: HOST_SANDBOX_STATE.DELETED,
+          };
+
+          const theirRow = hostSandboxOn(theirs, {});
+          const misfiled = { ...hostSandboxOn(mine, {}), userId: other };
+          yield* recordHostSandbox(myRunning);
+          yield* recordHostSandbox(myDeleted);
+          yield* recordHostSandbox(theirRow);
+          yield* recordHostSandbox(misfiled);
+          const names = [myRunning.name, myDeleted.name, theirRow.name, misfiled.name];
+
+          expect(yield* hostSandboxesWantedOn(owner, mine.deviceId, names)).toEqual(
+            [
+              { name: myRunning.name, desiredState: HOST_SANDBOX_STATE.RUNNING },
+              { name: myDeleted.name, desiredState: HOST_SANDBOX_STATE.DELETED },
+            ].toSorted((left, right) => left.name.localeCompare(right.name)),
+          );
+          expect(yield* hostSandboxesWantedOn(owner, theirs.deviceId, names)).toEqual([]);
+          expect(yield* hostSandboxesWantedOn(other, mine.deviceId, [myRunning.name])).toEqual([]);
+          expect(yield* hostSandboxNamed(theirRow.name)).toEqual(Option.some(theirRow));
+          expect(yield* hostSandboxNamed(myDeleted.name)).toEqual(Option.some(myDeleted));
+        }),
     );
   });
 

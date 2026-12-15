@@ -32,8 +32,10 @@ import { failureSetOf, type HostedFailed } from "./hosted-failure.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import type {
   ClaimedSandboxRequest,
+  HeldVm,
   SandboxOutcome,
   WaitingSandboxRequest,
+  WantedVm,
 } from "./sandbox-request-wire.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "./service-wire.js";
 
@@ -404,6 +406,16 @@ export class HostedDeviceAgentClient {
     return Effect.map(
       hostedCall(this.#hosted.deviceAgents.answerSandboxRequest, { deviceId, id, outcome }),
       (answered) => !("failure" in answered),
+    );
+  }
+
+  reportSandboxes(
+    deviceId: string,
+    vms: readonly HeldVm[],
+  ): Effect.Effect<readonly WantedVm[] | undefined, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(this.#hosted.deviceAgents.reportSandboxes, { deviceId, vms }),
+      (answer) => ("failure" in answer ? undefined : answer.wanted),
     );
   }
 }

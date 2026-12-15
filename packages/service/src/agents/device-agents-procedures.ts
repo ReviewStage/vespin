@@ -14,6 +14,7 @@ import {
   openHostPairing,
   pollHostPairing,
 } from "@repo/database/models/host-pairing-store";
+import { hostSandboxesWantedOn } from "@repo/database/models/host-sandboxes";
 import { enrollOwnDevice, hostsOf, registerHost } from "@repo/database/models/host-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import {
@@ -21,6 +22,7 @@ import {
   claimSandboxRequest,
 } from "@repo/database/models/sandbox-request-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { HOST_SANDBOX_STATE, type HostSandboxState } from "@repo/database/schemas/host-sandbox";
 import {
   DEVICE_AGENT_BOUNDS,
   DEVICE_LAUNCH_STEP,
@@ -39,6 +41,7 @@ import {
   shownHostUserCode,
 } from "@repo/features/host-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
+import { SANDBOX_VM_WANTED } from "@repo/features/sandbox-request-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { Duration, Effect, Option, Result } from "effect";
 import {
@@ -206,6 +209,13 @@ const sandboxSpan = (request: { readonly kind: string; readonly sandboxName: str
     sandboxRequestKind: request.kind,
     sandboxName: request.sandboxName,
   });
+
+const WANTED_OF_ROW = {
+  [HOST_SANDBOX_STATE.CREATING]: SANDBOX_VM_WANTED.RUNNING,
+  [HOST_SANDBOX_STATE.RUNNING]: SANDBOX_VM_WANTED.RUNNING,
+  [HOST_SANDBOX_STATE.STOPPED]: SANDBOX_VM_WANTED.STOPPED,
+  [HOST_SANDBOX_STATE.DELETED]: SANDBOX_VM_WANTED.DELETED,
+} as const satisfies Record<HostSandboxState, string>;
 
 const keptOrNotFound = (kept: boolean) =>
   kept ? Effect.succeed(DONE) : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -475,6 +485,19 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       if (Option.isSome(answered)) yield* sandboxSpan(answered.value);
 
       return yield* keptOrNotFound(Option.isSome(answered));
+    }),
+    reportSandboxes: deviceAgents.reportSandboxes.effect(function* ({ context, input }) {
+      yield* followed(context, input.deviceId);
+
+      const rows = yield* hostSandboxesWantedOn(
+        context.userId,
+        input.deviceId,
+        input.vms.map((vm) => vm.name),
+      ).pipe(hostedStoreOrUnavailable);
+
+      return {
+        wanted: rows.map((row) => ({ name: row.name, state: WANTED_OF_ROW[row.desiredState] })),
+      };
     }),
   };
 }

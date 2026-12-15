@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import os from "node:os";
+import path from "node:path";
 import { HostedDeviceAgentClient } from "@repo/features";
 import { DEVICE_CAPABILITY, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -18,6 +19,7 @@ import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
+import { HOST_VM_REPORT } from "./host-vm-report.js";
 import { type HostVms, type HostVmsServices, hostVmsDeleted, hostVmsWorking } from "./host-vms.js";
 
 const MIB = 1024 * 1024;
@@ -112,6 +114,10 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           capacity: { cpus: os.availableParallelism(), memoryMib: Math.floor(os.totalmem() / MIB) },
           serve: vms.serve,
           switchedOn: standing.asking,
+          reporting: {
+            client,
+            unknownFile: path.join(options.stateRoot, HOST_VM_REPORT.UNKNOWN_FILE),
+          },
         }).pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
 
         yield* Effect.forkScoped(sandboxes.lifetime);

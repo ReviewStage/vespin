@@ -242,6 +242,36 @@ const findOnDevice = SqlSchema.findAll({
     ),
 });
 
+const HostSandboxWantedSchema = Schema.Struct({
+  name: Schema.String,
+  desiredState: Schema.Literals(Object.values(HOST_SANDBOX_STATE)),
+});
+
+export type HostSandboxWanted = typeof HostSandboxWantedSchema.Type;
+
+const findWantedOnDevice = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    deviceId: Schema.String,
+    names: Schema.Array(Schema.String),
+  }),
+  Result: HostSandboxWantedSchema,
+  execute: ({ userId, deviceId, names }) =>
+    Database.use((db) =>
+      db
+        .select({ name: hostSandboxTable.name, desiredState: hostSandboxTable.desiredState })
+        .from(hostSandboxTable)
+        .where(
+          and(
+            eq(hostSandboxTable.userId, userId),
+            eq(hostSandboxTable.deviceId, deviceId),
+            inArray(hostSandboxTable.name, [...names]),
+          ),
+        )
+        .orderBy(hostSandboxTable.name),
+    ),
+});
+
 const findTagged = SqlSchema.findAll({
   Request: Schema.Struct({ tag: Schema.String, value: Schema.String }),
   Result: HostSandboxSchema,
@@ -528,6 +558,14 @@ export function hostSandboxesOnDevice(
   deviceId: string,
 ): HostSandboxEffect<readonly HostSandbox[]> {
   return findOnDevice({ userId, deviceId });
+}
+
+export function hostSandboxesWantedOn(
+  userId: string,
+  deviceId: string,
+  names: readonly string[],
+): HostSandboxEffect<readonly HostSandboxWanted[]> {
+  return names.length === 0 ? Effect.succeed([]) : findWantedOnDevice({ userId, deviceId, names });
 }
 
 export function markHostSandboxesOnDeviceDeleted(

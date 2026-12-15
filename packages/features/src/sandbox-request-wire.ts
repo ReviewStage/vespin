@@ -72,6 +72,12 @@ export const SANDBOX_VM_WANTED = {
   DELETED: "deleted",
 } as const;
 
+export const SANDBOX_VM_WANTED_UNKNOWN = "unknown";
+
+export type SandboxVmWanted =
+  | (typeof SANDBOX_VM_WANTED)[keyof typeof SANDBOX_VM_WANTED]
+  | typeof SANDBOX_VM_WANTED_UNKNOWN;
+
 export const SANDBOX_FAILURE_CODE = {
   SMOLVM_UNANSWERED: "smolvm_unanswered",
   SMOLVM_REFUSED: "smolvm_refused",
@@ -213,8 +219,15 @@ const heldVmSchema = EffectSchema.Struct({
 
 const wantedVmSchema = EffectSchema.Struct({
   name: sandboxNameSchema,
-  state: EffectSchema.Literals(Object.values(SANDBOX_VM_WANTED)),
+  state: literalsReadingUnknown(
+    [...Object.values(SANDBOX_VM_WANTED), SANDBOX_VM_WANTED_UNKNOWN],
+    SANDBOX_VM_WANTED_UNKNOWN,
+  ),
 });
+
+export type HeldVm = typeof heldVmSchema.Type;
+
+export type WantedVm = typeof wantedVmSchema.Type;
 
 export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.CREATE, {
@@ -391,4 +404,13 @@ export const sandboxRequestAnswerRequestSchema = EffectSchema.Struct({
   ...deviceField,
   id: wireUuidSchema,
   outcome: sandboxOutcomeSchema,
+});
+
+export const sandboxReportRequestSchema = EffectSchema.Struct({
+  ...deviceField,
+  vms: listedAtMost(heldVmSchema),
+});
+
+export const sandboxReportAnswerSchema = EffectSchema.Struct({
+  wanted: listedAtMost(wantedVmSchema),
 });

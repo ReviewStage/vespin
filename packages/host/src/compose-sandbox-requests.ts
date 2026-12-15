@@ -40,6 +40,7 @@ import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
 import type { GatewayDecider } from "./daemon/gateway-decider.js";
+import { HOST_VM_REPORT, hostVmsReported } from "./daemon/host-vm-report.js";
 import {
   HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
@@ -210,6 +211,11 @@ type SandboxRequestsClient = Pick<
   "sandboxRequests" | "claimSandboxRequest" | "answerSandboxRequest"
 >;
 
+interface SandboxReporting {
+  readonly client: Pick<HostedDeviceAgentClient, "reportSandboxes">;
+  readonly unknownFile: string;
+}
+
 interface HostCapacity {
   readonly cpus: number;
   readonly memoryMib: number;
@@ -225,6 +231,7 @@ interface SandboxRequestsDependencies {
   readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
   readonly switchedOn: Stream.Stream<boolean>;
+  readonly reporting?: SandboxReporting | undefined;
 }
 
 type RequestOf<Kind extends SandboxRequest["kind"]> = Extract<
@@ -1284,8 +1291,18 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient | FileSystem.FileSystem> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, decider, seeds, arch, capacity, serve, switchedOn } =
-      dependencies;
+    const {
+      deviceId,
+      client,
+      socket,
+      decider,
+      seeds,
+      arch,
+      capacity,
+      serve,
+      switchedOn,
+      reporting,
+    } = dependencies;
 
     const fileSystem = yield* FileSystem.FileSystem;
     const gate = yield* SubscriptionRef.make(false);
@@ -1313,6 +1330,19 @@ export function composeSandboxRequests(
     const services = yield* Effect.context<Reporter | HttpClient.HttpClient>();
     const inFlight = new Set<string>();
     const lanes = new Map<string, WaitingSandboxRequest[]>();
+    const touched = new Map<string, number>();
+    let touches = 0;
+
+    const touch = (name: string) => {
+      touches += 1;
+      touched.set(name, touches);
+    };
+
+    const guard = {
+      mark: () => touches,
+      untouchedSince: (name: string, mark: number) =>
+        !lanes.has(name) && (touched.get(name) ?? 0) <= mark,
+    };
 
     const delivered = (id: string, outcome: SandboxOutcome) =>
       client.answerSandboxRequest(deviceId, id, outcome).pipe(
@@ -1342,7 +1372,14 @@ export function composeSandboxRequests(
           const { outcome, settled } = yield* outcomeOf(claimed);
           yield* delivered(claimed.id, outcome);
           yield* settled;
-        }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(waiting.id))));
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              inFlight.delete(waiting.id);
+              touch(waiting.sandboxName);
+            }),
+          ),
+        );
 
       const laneRun = (
         name: string,
@@ -1362,6 +1399,7 @@ export function composeSandboxRequests(
       const queued = (request: WaitingSandboxRequest) =>
         Effect.suspend(() => {
           inFlight.add(request.id);
+          touch(request.sandboxName);
 
           if (!LANED_KINDS.has(request.kind)) {
             return Effect.asVoid(FiberSet.run(answering, answered(request)));
@@ -1407,6 +1445,26 @@ export function composeSandboxRequests(
       );
 
       yield* Effect.forkScoped(followed(answering, outcomeOf));
+
+      if (reporting !== undefined) {
+        const reportedNow = hostVmsReported({
+          deviceId,
+          client: reporting.client,
+          socket,
+          unknownFile: reporting.unknownFile,
+          guard,
+          forget: decider.forget,
+        }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+
+        yield* Effect.forkScoped(
+          Effect.forever(
+            asking.pipe(
+              Effect.andThen(reportedNow),
+              Effect.andThen(Effect.sleep(HOST_VM_REPORT.EVERY)),
+            ),
+          ),
+        );
+      }
     }).pipe(Effect.provideContext(services));
 
     return { methods: {}, lifetime } satisfies Composer;

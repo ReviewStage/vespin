@@ -26,6 +26,8 @@ import {
 } from "../host-wire.js";
 import {
   SANDBOX_REQUEST_BOUNDS,
+  sandboxReportAnswerSchema,
+  sandboxReportRequestSchema,
   sandboxRequestAnswerRequestSchema,
   sandboxRequestClaimAnswerSchema,
   sandboxRequestClaimRequestSchema,
@@ -39,6 +41,9 @@ const SMALL_BODY_BYTES = 4 * 1_024;
 
 const ANSWER_BODY_BYTES =
   Math.ceil((DEVICE_AGENT_BOUNDS.MAX_ANSWER_BYTES * 2 * 4) / 3) + 64 * 1_024;
+
+const REPORT_BODY_BYTES =
+  SANDBOX_REQUEST_BOUNDS.MAX_LISTED * (SANDBOX_REQUEST_BOUNDS.NAME_CHARS + 64) + SMALL_BODY_BYTES;
 
 const deviceProcedure = declaredProcedure.errors(
   refuses(
@@ -154,4 +159,11 @@ export const deviceAgentsContract = {
     )
     .input(exactInput(sandboxRequestAnswerRequestSchema))
     .output(EffectSchema.flip(deviceAgentDoneAnswerSchema)),
+  reportSandboxes: deviceProcedure
+    .meta(bodyCap(REPORT_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REPORT }),
+    )
+    .input(exactInput(sandboxReportRequestSchema))
+    .output(EffectSchema.flip(sandboxReportAnswerSchema)),
 };

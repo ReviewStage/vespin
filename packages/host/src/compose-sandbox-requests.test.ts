@@ -3,6 +3,7 @@ import path from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
+import type { HostedDeviceAgentClient } from "@repo/features";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import {
   type ClaimedSandboxRequest,
@@ -12,6 +13,7 @@ import {
   SANDBOX_REQUEST_KIND,
   SANDBOX_SEED,
   SANDBOX_VM_STATE,
+  SANDBOX_VM_WANTED,
   type SandboxOutcome,
   type SandboxRequestKind,
   type WaitingSandboxRequest,
@@ -145,6 +147,7 @@ type FakeSmolvmAnswer =
     }
   | { readonly stdinApplied: number }
   | { readonly boot_id: string; readonly host_memory_available_mb?: number }
+  | { readonly machines: readonly { readonly name: string; readonly state: string }[] }
   | { readonly path: string; readonly size: number }
   | {
       readonly execs: readonly { readonly execId: string; readonly state: string }[];
@@ -437,6 +440,12 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           response.writeHead(200);
 
           return response.end();
+        }
+
+        if (url.pathname === MACHINES && method === "GET") {
+          return answer(200, {
+            machines: [...machines].map(([listed, state]) => ({ name: listed, state })),
+          });
         }
 
         if (url.pathname === MACHINES && method === "POST") {
@@ -734,6 +743,10 @@ interface HostingOptions extends FakeSmolvmOptions {
   readonly restarted?: boolean;
   readonly serve?: Stream.Stream<HostVmsServe>;
   readonly machines?: ReadonlyArray<readonly [string, FakeMachineState]>;
+  readonly reporting?: {
+    readonly client: Pick<HostedDeviceAgentClient, "reportSandboxes">;
+    readonly unknownFile: string;
+  };
 }
 
 const CREATE_ARGS = {
@@ -838,6 +851,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
         options.serve ??
         Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: options.restarted ?? true }),
       switchedOn: Stream.make(true),
+      reporting: options.reporting,
     });
 
     yield* Effect.forkScoped(composer.lifetime);
@@ -1492,6 +1506,50 @@ describe("composeSandboxRequests", () => {
         done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
       ]);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect(
+    "leaves a VM whose create began while its report was out, though the answer says deleted",
+    () =>
+      Effect.gen(function* () {
+        const creating = Promise.withResolvers<void>();
+        const orphanDeleted = Promise.withResolvers<void>();
+        const folder = yield* temporaryDirectoryScoped();
+        const reported: string[][] = [];
+
+        const host = yield* hosting(
+          [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+          {
+            restarted: false,
+            machines: [
+              [SANDBOX, SMOLVM_MACHINE_STATE.CREATED],
+              ["agent-orphan", SMOLVM_MACHINE_STATE.STOPPED],
+            ],
+            capacityHeld: () => creating.resolve(),
+            deleted: () => orphanDeleted.resolve(),
+            reporting: {
+              unknownFile: path.join(folder, "unknown-vms.json"),
+              client: {
+                reportSandboxes: (_deviceId, vms) =>
+                  Effect.promise(async () => {
+                    reported.push(vms.map((vm) => vm.name));
+                    await creating.promise;
+
+                    return vms.map((vm) => ({ name: vm.name, state: SANDBOX_VM_WANTED.DELETED }));
+                  }),
+              },
+            },
+          },
+        );
+
+        yield* Effect.promise(() => orphanDeleted.promise);
+
+        expect(reported.flat()).toContain("agent-orphan");
+        expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toEqual([
+          `DELETE ${MACHINES}/agent-orphan`,
+        ]);
+        expect(host.machines.has(SANDBOX)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 
   it.effect("deletes a lost create's VM once smolvm finishes making it", () =>
