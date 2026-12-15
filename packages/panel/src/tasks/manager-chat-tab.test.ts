@@ -851,7 +851,7 @@ test("a connection's call a member answered stands while its turn works, a follo
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 });
 
-test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask", async () => {
+test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask, or sends the picks held on a pick-several ask with no words", async () => {
   installScrollIntoView();
   installEditorLayout();
 
@@ -946,13 +946,14 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
     return createElement(ManagerAsksProvider, { value: asks }, children);
   }
 
-  const draw = async (byMessage: ReadonlyMap<string, InboxItem>) => {
+  const draw = async (byMessage: ReadonlyMap<string, InboxItem>, inline = false) => {
     await act(async () =>
       rendered.render(
         withQueryClient(
           createElement(
             WithAsks,
             { byMessage },
+            inline ? createElement(ChatMessageAsk, { messageId: root.id }) : null,
             createElement(ManagerThreadBox, {
               agent: manager,
               control,
@@ -1009,6 +1010,43 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "Hold it until Friday" });
   expect(sent[0]?.answers).toBeDefined();
+
+  const picking: InboxItem = {
+    ...asked,
+    thread: [
+      {
+        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Which platforms ship tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: INBOX_ASK_STATUS.OPEN,
+          multiple: true,
+          options: [{ label: "macOS" }, { label: "iOS" }],
+        },
+        createdAt: 2_000,
+      },
+    ],
+  };
+
+  await draw(new Map([[root.id, picking]]), true);
+  const arrow = () => container.querySelector<HTMLButtonElement>('button[type="submit"]');
+  expect(arrow()?.disabled).toBe(true);
+
+  const box = [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')].find((each) =>
+    (each.closest("label")?.textContent ?? each.textContent ?? "").includes("iOS"),
+  );
+
+  await act(async () => box?.click());
+  await settleWindow();
+  expect(arrow()?.disabled).toBe(false);
+
+  await act(async () => arrow()?.click());
+  await settleWindow();
+
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "" });
+  expect(sent[1]?.answers?.choices).toEqual(["iOS"]);
 });
 
 test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {

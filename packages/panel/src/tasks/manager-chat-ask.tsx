@@ -1,5 +1,4 @@
 import { type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
-import { INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
@@ -24,14 +23,7 @@ import {
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
-import {
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
-  type MetaReasonValue,
-  STATUS_TONE,
-  useMinute,
-} from "@repo/ui";
+import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
 import { createContext, type ReactNode, type RefObject, useContext, useRef } from "react";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
@@ -128,30 +120,32 @@ export function useThreadReplies(
   return chatRowThreadReplies(messages, threadAsks, summary, sending);
 }
 
-function readerAskOf(
-  asks: ManagerAsks,
-  messages: readonly string[],
-): Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }> | undefined {
-  for (const id of messages.toReversed()) {
+function readerAsksOf(asks: ManagerAsks, messages: readonly string[]): readonly InboxItem[] {
+  return messages.toReversed().flatMap((id) => {
     const item = asks.byMessage.get(id);
     const ask = item === undefined ? undefined : chatAskOf(item, asks.readerId);
 
-    if (ask?.kind === CHAT_ASK.READER && ask.ask.type !== INBOX_ASK.SETUP) return ask;
-  }
-
-  return undefined;
+    return ask?.kind === CHAT_ASK.READER && ask.ask.type !== INBOX_ASK.SETUP ? [ask.item] : [];
+  });
 }
 
-export function answeringComposer<Composer extends AgentComposerControl>(
+function picksAnswer(asks: ManagerAsks, item: InboxItem): boolean {
+  if (asks.inbox.sending.has(item.id)) return false;
+  const draft: InboxDraft = { ...asks.inbox.draftOf(item), note: "", attachments: [] };
+
+  return inboxThreadSend(inboxAskingThread(item), draft, false, true)?.answers !== undefined;
+}
+
+export interface AnsweringComposer<Composer extends AgentComposerControl> {
+  readonly composer: Composer;
+  readonly sendsEmpty: boolean;
+}
+
+function answeredBy<Composer extends AgentComposerControl>(
   composer: Composer,
-  asks: ManagerAsks | undefined,
-  messages: readonly string[],
+  asks: ManagerAsks,
+  item: InboxItem,
 ): Composer {
-  const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
-
-  if (asks === undefined || asking === undefined) return composer;
-  const { item } = asking;
-
   return {
     ...composer,
     send: () => {
@@ -181,6 +175,33 @@ export function answeringComposer<Composer extends AgentComposerControl>(
       asks.inbox.onMessage(item, draft);
     },
   };
+}
+
+export function answeringComposer<Composer extends AgentComposerControl>(
+  composer: Composer,
+  asks: ManagerAsks | undefined,
+  messages: readonly string[],
+): AnsweringComposer<Composer> {
+  const asking = asks === undefined ? undefined : readerAsksOf(asks, messages)[0];
+
+  if (asks === undefined || asking === undefined) return { composer, sendsEmpty: false };
+
+  return { composer: answeredBy(composer, asks, asking), sendsEmpty: picksAnswer(asks, asking) };
+}
+
+export function pickingComposer<Composer extends AgentComposerControl>(
+  composer: Composer,
+  asks: ManagerAsks | undefined,
+  messages: readonly string[],
+): AnsweringComposer<Composer> {
+  const picked =
+    asks === undefined
+      ? undefined
+      : readerAsksOf(asks, messages).find((item) => picksAnswer(asks, item));
+
+  if (asks === undefined || picked === undefined) return { composer, sendsEmpty: false };
+
+  return { composer: answeredBy(composer, asks, picked), sendsEmpty: true };
 }
 
 function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem | undefined {
@@ -440,18 +461,6 @@ function InlineAsk({
           }}
           numbered={false}
         />
-        {pressAnswers(ask) ? null : (
-          <div>
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              size={BUTTON_SIZE.COMPACT}
-              disabled={!sendable || sending}
-              onClick={send}
-            >
-              {INBOX_BOX_WORDS.SEND}
-            </Button>
-          </div>
-        )}
       </div>
     </InboxPictures>
   );

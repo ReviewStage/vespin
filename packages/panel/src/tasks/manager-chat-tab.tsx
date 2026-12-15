@@ -188,6 +188,7 @@ import {
   ChatThreadBox,
   type ManagerAsks,
   ManagerAsksProvider,
+  pickingComposer,
   useChatAsks,
   useMessageResolve,
   useRevealedAskRead,
@@ -1358,6 +1359,7 @@ function useManagerChatBox({
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
     readonly composer?: HeldComposer | undefined;
+    readonly sendsEmpty?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1379,6 +1381,7 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
+        sendsEmpty={wiring.sendsEmpty}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -1631,6 +1634,13 @@ function ManagerChatTabBody({
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
   const rowClassOf = useChatRowClass(rows, newKey);
   const asks = useTurnAsks(approvals.asks, standing.working);
+  const chatAsks = useChatAsks();
+
+  const picking = pickingComposer(
+    composer,
+    chatAsks,
+    view.top.map((line) => line.message.id),
+  );
 
   const asked = useMessageAsked(agent.id);
 
@@ -1912,6 +1922,7 @@ function ManagerChatTabBody({
                     : managerFirstAsk(chat, name, agent.managerRole),
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
+                ...picking,
               })}
             </div>
           </AgentTabFoot>
@@ -2297,7 +2308,7 @@ function ManagerThreadTabBody({
                 shown={shown}
                 chatBox={chatBox.dock({
                   box: threadReplyBox(box),
-                  composer: answeringComposer(composer, asks, threadIds),
+                  ...answeringComposer(composer, asks, threadIds),
                   approvalsWaiting: chatBox.approvals.waiting,
                   transcript: THREAD_USAGE,
                   queue: undefined,
@@ -2370,7 +2381,7 @@ export function ManagerThreadBox({
             shown={false}
             chatBox={chatBox.dock({
               box: threadReplyBox(chatBox.box),
-              composer: answeringComposer(chatBox.composer, chatAsks, messages),
+              ...answeringComposer(chatBox.composer, chatAsks, messages),
               approvalsWaiting: chatBox.approvals.waiting,
               transcript: THREAD_USAGE,
               queue: undefined,
