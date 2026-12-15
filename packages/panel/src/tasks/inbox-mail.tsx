@@ -323,6 +323,19 @@ function MailPanes({
 
   const { current, at } = picked;
   const currentKey = current?.key;
+  const shownKey = useRef<string>(undefined);
+
+  useEffect(() => {
+    if (currentKey !== undefined) {
+      shownKey.current = currentKey;
+
+      return;
+    }
+
+    if (routed.thread === undefined || shownKey.current !== routed.thread) return;
+    shownKey.current = undefined;
+    routed.onThread(undefined, true);
+  }, [currentKey, routed]);
   const listShown = !(split.alone && opened && current !== undefined);
   const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
   const opening = shown && (!split.alone || opened) ? current : undefined;
