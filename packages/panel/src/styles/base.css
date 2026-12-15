@@ -23,7 +23,7 @@
   --terminal-ground: var(--ui-color-code-ground);
   --terminal-text: var(--code-text);
   --terminal-cursor: var(--code-text);
-  --terminal-selection: var(--ui-color-selection);
+  --terminal-selection: light-dark(rgba(9, 105, 218, 0.2), rgba(56, 139, 253, 0.4));
   --terminal-scrollbar: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.18));
   --terminal-black: light-dark(#24292f, #484f58);
   --terminal-red: light-dark(#cf222e, #ff7b72);

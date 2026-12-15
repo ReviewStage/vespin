@@ -1,5 +1,0 @@
-@layer base {
-  ::selection {
-    background-color: var(--ui-color-selection);
-  }
-}

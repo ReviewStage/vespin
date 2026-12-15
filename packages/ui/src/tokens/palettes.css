@@ -200,7 +200,7 @@
 }
 
 [data-ui-profile] {
-  --ui-color-selection: light-dark(rgba(9, 105, 218, 0.2), rgba(56, 139, 253, 0.4));
+  --ui-color-selection: Highlight;
 }
 
 [data-ui-profile] {
