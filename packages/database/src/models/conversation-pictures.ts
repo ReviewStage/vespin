@@ -5,7 +5,9 @@ import {
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import {
+  type RecordingComparisonWire,
   type RecordingMark,
+  recordingComparisonSchema,
   recordingMarksReadSchema,
   recordingMarksSchema,
 } from "@repo/features/recording-wire";
@@ -15,6 +17,7 @@ import {
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
+import { readingUnknownAs } from "@repo/wire";
 import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -365,14 +368,32 @@ export interface ShownAgentPicture {
   readonly body: AttachmentBody;
   readonly phone: AttachmentBody | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 const ShownAgentPictureSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
   marks: Schema.NullOr(recordingMarksReadSchema),
+  comparison: readingUnknownAs(Schema.NullOr(recordingComparisonSchema), null),
   ...attachmentBodyFields,
   ...phoneBodyFields,
 });
+
+function comparisonOf(
+  comparison: RecordingComparisonWire | null,
+): { readonly comparison: RecordingComparisonWire } | undefined {
+  return comparison === null ? undefined : { comparison };
+}
+
+function shownPictureOf(row: typeof ShownAgentPictureSchema.Type): ShownAgentPicture {
+  return {
+    contentType: row.contentType,
+    body: attachmentBodyOf(row),
+    phone: phoneBodyOf(row),
+    ...marksOf(row.marks),
+    ...comparisonOf(row.comparison),
+  };
+}
 
 function shownByShowMedia(pictureId: string) {
   const part = [
@@ -392,11 +413,30 @@ function shownByShowMedia(pictureId: string) {
   );
 }
 
+const SHOWN_COMPARISON_PATH =
+  '$[*] ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
+
+const SHOWN_COMPARISON = sql<unknown>`coalesce(${attachment.comparison}, (
+  select jsonb_path_query_first(
+    ${messages.parts},
+    ${SHOWN_COMPARISON_PATH}::jsonpath,
+    jsonb_build_object('tool', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text, 'picture', ${attachment.id}::text)
+  )
+  from ${messages}
+  where ${messages.conversationId} = ${attachment.conversationId}
+    and ${messages.parts} @> jsonb_build_array(jsonb_build_object(
+      'type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text,
+      'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))
+    ))
+  limit 1
+))`;
+
 const copiedColumns = {
   contentType: attachment.contentType,
   blobKey: attachment.blobKey,
   phoneBlobKey: attachment.phoneBlobKey,
   marks: attachment.marks,
+  comparison: SHOWN_COMPARISON,
 };
 
 const findShownAgentPicture = SqlSchema.findOneOption({
@@ -427,15 +467,7 @@ export function readShownAgentPicture(
   reader: { readonly userId: string; readonly organizationId: string },
   pictureId: string,
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
-  return Effect.map(
-    findShownAgentPicture({ ...reader, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-      ...marksOf(row.marks),
-    })),
-  );
+  return Effect.map(findShownAgentPicture({ ...reader, pictureId }), Option.map(shownPictureOf));
 }
 
 const findShownConversationPicture = SqlSchema.findOneOption({
@@ -474,12 +506,7 @@ export function readShownConversationPicture(
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
   return Effect.map(
     findShownConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-      ...marksOf(row.marks),
-    })),
+    Option.map(shownPictureOf),
   );
 }
 
@@ -489,11 +516,6 @@ export function readOwnConversationPicture(
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
   return Effect.map(
     findOwnConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-      ...marksOf(row.marks),
-    })),
+    Option.map(shownPictureOf),
   );
 }

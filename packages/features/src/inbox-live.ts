@@ -48,7 +48,7 @@ import {
   LIVE_READ,
   LIVE_USER_QUERY,
 } from "./live-wire.js";
-import { recordingMarksReadSchema } from "./recording-wire.js";
+import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
@@ -235,13 +235,14 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   createdAt: countedNumber,
 });
 
-const { comparison: _comparison, ...liveFileFields } = inboxAnswerFileSchema.fields;
-
 const inboxLiveFileSchema = EffectSchema.Struct({
-  ...liveFileFields,
+  ...inboxAnswerFileSchema.fields,
   width: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   height: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   marks: EffectSchema.optionalKey(EffectSchema.NullOr(recordingMarksReadSchema)),
+  comparison: EffectSchema.optionalKey(
+    readingUnknownAs(EffectSchema.NullOr(recordingComparisonSchema), null),
+  ),
   messageId: EffectSchema.NullOr(EffectSchema.String),
   position: EffectSchema.NullOr(countedNumber),
 });
