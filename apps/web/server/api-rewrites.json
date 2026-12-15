@@ -227,10 +227,6 @@
     "dest": "/api/default.js?route=maintenance/red-pull-requests"
   },
   {
-    "src": "/api/maintenance/vercel-orphans",
-    "dest": "/api/default.js?route=maintenance/vercel-orphans"
-  },
-  {
     "src": "/api/maintenance/workspace-drives",
     "dest": "/api/default.js?route=maintenance/workspace-drives"
   },
