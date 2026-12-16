@@ -18,20 +18,20 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - assertVisible: "Needs you.*"
+      - assertVisible: "Search tasks"
       - assertVisible: "Show Sidebar"
-      - takeScreenshot: portrait-inbox
+      - takeScreenshot: portrait-opening
       - tapOn: "Show Sidebar"
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Hide Sidebar"
-      - takeScreenshot: portrait-inbox-sidebar
+      - takeScreenshot: portrait-opening-sidebar
       - tapOn:
           point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
       - assertNotVisible: "Hide Sidebar"
-      - assertVisible: "Needs you.*"
+      - assertVisible: "Search tasks"
       - runFlow:
           file: subflows/tab.yaml
           env:

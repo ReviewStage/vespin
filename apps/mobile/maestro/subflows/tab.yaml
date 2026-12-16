@@ -81,18 +81,10 @@ env:
     commands:
       - runFlow:
           file: show-sidebar.yaml
-      - repeat:
-          times: 10
-          while:
-            notVisible:
-              id: "place-row"
-              text: "${TAB == 'Home' ? 'Tasks' : TAB}"
-          commands:
-            - swipe:
-                start: "15%, 35%"
-                end: "15%, 80%"
-                duration: 600
-            - waitForAnimationToEnd
+      - runFlow:
+          file: sidebar-top.yaml
+          env:
+            ROW: "${TAB == 'Home' ? 'Tasks' : TAB}"
       - extendedWaitUntil:
           visible:
             id: "place-row"

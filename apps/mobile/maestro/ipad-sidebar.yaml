@@ -31,6 +31,8 @@ onFlowComplete:
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000
+      - runFlow:
+          file: subflows/sidebar-top.yaml
       - assertVisible:
           id: "place-row"
           text: "Tasks"
