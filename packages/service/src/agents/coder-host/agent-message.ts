@@ -33,6 +33,7 @@ import {
   callerTask,
   callerUserId,
   callerWorkspace,
+  FROM_MESSAGE_INPUT,
   orStoreRefusal,
 } from "../agent-tools.js";
 import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
@@ -42,7 +43,7 @@ import {
   forwardedImages,
   forwardedImagesInput,
 } from "./forwarded-images.js";
-import { carriedChatIds, causeCarriedBy } from "./from-message.js";
+import { carriedChatIds, causeOfRelay, type WorkCause } from "./from-message.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
 const MESSAGE_FRAME_ROOM_CHARS = 1_000;
@@ -79,6 +80,8 @@ export const MESSAGE_AGENT_REFUSAL = {
   TOO_LONG: (length: number) =>
     `Not sent: the text is ${length} characters, over the ${MAX_MESSAGE_WORDS_CHARS} one message ` +
     "may spell; cut it to fit, or send it in parts.",
+  FROM_MESSAGE:
+    'Not sent: fromMessage is the id of a member\'s chat message or automation run, or "none".',
   SELF: "Not sent: that id is your own; message another agent.",
   NOT_AGENT: "Not sent: only a coding agent messages another agent.",
   NO_AGENT: `Not sent: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -134,16 +137,20 @@ const MESSAGE_AGENT_INPUT = Schema.Struct({
     "What to tell the agent, as a message it reads in its own conversation, short and complete.",
   ),
   images: Schema.optionalKey(forwardedImagesInput("with this message, which it sees as images")),
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readAgentId = Schema.decodeUnknownResult(wireUuidSchema);
 
 const readImages = Schema.decodeUnknownResult(MESSAGE_AGENT_INPUT.fields.images);
 
+const readFromMessage = Schema.decodeUnknownResult(MESSAGE_AGENT_INPUT.fields.fromMessage);
+
 interface MessageAsked {
   readonly agentId: AgentIdAsked;
   readonly text: string;
   readonly images: readonly string[];
+  readonly fromMessage: string | undefined;
 }
 
 function askedAgentId(value: UnparsedWireValue): Option.Option<AgentIdAsked> {
@@ -186,7 +193,19 @@ function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, stri
 
   if (Result.isFailure(images)) return Result.fail(MESSAGE_AGENT_REFUSAL.IMAGES);
 
-  return Result.succeed({ agentId: agentId.value, text, images: images.success });
+  const fromMessage =
+    input.fromMessage === undefined
+      ? Result.succeed(undefined)
+      : readFromMessage(input.fromMessage);
+
+  if (Result.isFailure(fromMessage)) return Result.fail(MESSAGE_AGENT_REFUSAL.FROM_MESSAGE);
+
+  return Result.succeed({
+    agentId: agentId.value,
+    text,
+    images: images.success,
+    fromMessage: fromMessage.success,
+  });
 }
 
 export const MESSAGE_AGENT_TOOL = {
@@ -236,11 +255,11 @@ const steerAgentMessage = (
   workspaceId: string,
   text: string,
   attachments: readonly AgentAttachment[],
+  cause: WorkCause,
 ) =>
   Effect.gen(function* () {
     const userId = callerUserId(call.caller);
     const step = yield* workspaceStepOf(userId, workspaceId);
-    const cause = yield* causeCarriedBy(sender);
 
     const mention = writtenMention(
       { kind: MENTION_KIND.AGENT, agentId: sender.id },
@@ -328,7 +347,7 @@ export function runMessageAgent(
   const asked = readMessage(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(agentToolRejected(asked.failure));
-  const { agentId, text, images } = asked.success;
+  const { agentId, text, images, fromMessage } = asked.success;
   const { caller } = call;
   const sender = callerAgent(caller);
 
@@ -372,6 +391,10 @@ export function runMessageAgent(
         return agentToolRejected(`Not sent: ${forwardedImageRefusalWords(attachments.failure)}`);
       }
 
+      const cause = yield* causeOfRelay(sender, fromMessage);
+
+      if (Result.isFailure(cause)) return agentToolRejected(`Not sent: ${cause.failure}`);
+
       const sent = yield* steerAgentMessage(
         call,
         sender,
@@ -379,6 +402,7 @@ export function runMessageAgent(
         workspace.value,
         text,
         attachments.success,
+        cause.success,
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
