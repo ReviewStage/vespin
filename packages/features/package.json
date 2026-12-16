@@ -65,6 +65,7 @@
     "./member-mcp-tool": "./src/member-mcp-tool.js",
     "./member-order": "./src/member-order.js",
     "./memory-wire": "./src/memory-wire.js",
+    "./workspace-rule-wire": "./src/workspace-rule-wire.js",
     "./message-made-model": "./src/message-made-model.js",
     "./model-effort": "./src/model-effort.js",
     "./origin-trail-model": "./src/origin-trail-model.js",
