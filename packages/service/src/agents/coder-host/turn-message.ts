@@ -12,6 +12,7 @@ import { WORKSPACE_MEMORIES } from "@repo/database/models/memory-store";
 import { turnsBefore } from "@repo/database/models/message-reads";
 import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
+import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { workingStyleFrom } from "@repo/settings";
@@ -44,6 +45,7 @@ import {
   turnKindWords,
 } from "./turn-context.js";
 import { workingStyleChangedWords } from "./working-style-lines.js";
+import { type HandedRule, rulesChangedWords } from "./workspace-rules-lines.js";
 
 export interface CoderTurn {
   readonly kind: SessionTurn | undefined;
@@ -186,6 +188,25 @@ const workingStyleOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
     Effect.orElseSucceed(() => ({ style: handed.workingStyle, text: undefined })),
   );
 
+const rulesOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
+  Effect.gen(function* () {
+    const pinned = yield* listPinnedWorkspaceRules(agent.organizationId);
+    const rules: readonly HandedRule[] = pinned.map(({ id, text }) => ({ id, text }));
+
+    if (turn.fresh === true) return { rules, prefixRules: rules, text: undefined };
+
+    const text = rulesChangedWords(handed.rules ?? [], rules);
+
+    return { rules, prefixRules: handed.prefixRules ?? [], text };
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ({
+      rules: handed.rules ?? [],
+      prefixRules: handed.prefixRules ?? [],
+      text: undefined,
+    })),
+  );
+
 function turnReplyOf(agent: Agent): TurnReply {
   return agent.kind === AGENT_KIND.MANAGER ? TURN_REPLY.SEND_TO_USER : TURN_REPLY.LAST_MESSAGE;
 }
@@ -228,14 +249,17 @@ export function coderTurnMessage(
     const moved = handed.moved === undefined ? undefined : movedWords(handed.moved);
     const taskHanded = task === undefined ? handed.task : task.key;
     const workingStyle = yield* workingStyleOf(agent, turn, handed);
+    const rules = yield* rulesOf(agent, turn, handed);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
       ...(turn.spoken === true ? { spoken: true } : undefined),
       ...(workingStyle.style === undefined ? undefined : { workingStyle: workingStyle.style }),
+      ...(rules.rules.length === 0 ? undefined : { rules: rules.rules }),
+      ...(rules.prefixRules.length === 0 ? undefined : { prefixRules: rules.prefixRules }),
     };
 
-    const parts = [kind, moved, resized, workingStyle.text, standing, memories].filter(
+    const parts = [kind, moved, resized, workingStyle.text, rules.text, standing, memories].filter(
       (part) => part !== undefined,
     );
 
