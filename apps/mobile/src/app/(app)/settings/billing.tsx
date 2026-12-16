@@ -31,7 +31,7 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const MICRO_USD_PER_USD = 1_000_000;
 
 const BILLING_WORDS = {
-  USAGE: "Usage",
+  USAGE: "Spend this month",
   USAGE_CAPTION: "This month in UTC; usage past the included amount is billed at month's end.",
   INCLUDED_LEFT: "Included usage left",
   OWED: "Owed past included usage",

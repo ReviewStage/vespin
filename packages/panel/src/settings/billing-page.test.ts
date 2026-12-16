@@ -59,7 +59,7 @@ test("a member reads their own rows alone, though the read holds every member's,
   act(() =>
     root.render(withQueryClient(createElement(BillingPage, { workspace, readerId: "user-theo" }))),
   );
-  await vi.waitFor(() => assert.match(container.textContent ?? "", /Your usage.*\$1\.80/));
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /Your spend.*\$1\.80/));
 
   assert.doesNotMatch(
     container.textContent ?? "",

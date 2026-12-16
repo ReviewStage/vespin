@@ -71,7 +71,7 @@ const WORDS = {
     `What your cloud agents cost the workspace in ${month}. Its owners and admins see every member's.`,
   OWN_READING: "your usage",
   OWN_CLOUD_AGENTS: "Cloud agents",
-  DAILY_READ_FAILED: "Couldn't load usage by day.",
+  DAILY_READ_FAILED: "Couldn't load spend by day.",
   YOU: "You",
 } as const;
 
