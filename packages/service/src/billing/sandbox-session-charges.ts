@@ -95,7 +95,7 @@ export function figuresAwaited(session: SandboxSession): boolean {
   );
 }
 
-export function instaboxHourSourceId(sandboxName: string, hourStart: Date): string {
+function instaboxHourSourceId(sandboxName: string, hourStart: Date): string {
   return `${SANDBOX_PROVIDER.INSTABOX}:${sandboxName}:${hourStart.toISOString()}`;
 }
 
