@@ -151,7 +151,7 @@ export function pullRequestStateActions(
 export const CLOSE_WORDS = {
   QUESTION: "Close this pull request?",
   QUEUED: `Closing it takes it out of the merge queue, and reopening it does not queue it again. ${QUEUE_WARNING}`,
-  UNKNOWN: `Could not read whether this pull request is in the merge queue. If it is, closing it takes it out, and reopening it does not queue it again. ${QUEUE_WARNING}`,
+  UNKNOWN: `Couldn't tell whether this pull request is in the merge queue. If it is, closing it takes it out, and reopening it does not queue it again. ${QUEUE_WARNING}`,
   RUNNING: "Closing",
   CLOSED: "Pull request closed",
   CLOSED_NAMED: "Closed",

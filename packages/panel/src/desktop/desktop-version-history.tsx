@@ -378,7 +378,7 @@ function SectionsSkeleton(): React.JSX.Element {
 
 class OlderVersionsUnread extends Error {
   constructor() {
-    super("Couldn't load the older versions.");
+    super("The older versions could not be read.");
     this.name = "OlderVersionsUnread";
   }
 }

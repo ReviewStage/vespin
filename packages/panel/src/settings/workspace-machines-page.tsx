@@ -56,7 +56,7 @@ const MACHINES_PAGE_WORDS = {
   RUNNING: "Running",
   NONE_RUNNING: "None",
   RUNNING_LIST: "Running agents",
-  UNREAD: "The workspace's machines couldn't be read.",
+  UNREAD: "Couldn't load the workspace's machines.",
   EMPTY: "No machines are connected to this workspace yet.",
   ADD: "Add a machine",
   CPU: "CPU",

@@ -340,7 +340,7 @@ export const CHAT_EDIT_WORDS = {
   REFUSED: "Could not edit the message.",
   HISTORY: "Edit history",
   HISTORY_SHOW: "Edited. Show earlier versions",
-  HISTORY_FAILED: "Could not read the earlier versions.",
+  HISTORY_FAILED: "Couldn't load the earlier versions.",
   HISTORY_NONE: "No earlier versions were kept for this message.",
   HISTORY_CURRENT: "Current",
   HISTORY_ORIGINAL: "Original",

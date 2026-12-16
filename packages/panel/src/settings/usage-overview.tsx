@@ -99,7 +99,7 @@ const WORDS = {
   CACHE_HIT: "Cache hit rate",
   NO_PRIOR: "No usage before to compare",
   notCompared: (days: number) => `Couldn't compare with the ${days} days before`,
-  UNREAD: "Couldn't be read",
+  UNREAD: "Couldn't load",
   TOKENS_READ_FAILED: "Couldn't load usage.",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
