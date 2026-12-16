@@ -170,6 +170,7 @@ const AUTO_MERGE_QUERY = `query ${PULL_REQUEST_AUTO_MERGE_OPERATION}($owner: Str
     pullRequest(number: $number) {
       autoMergeRequest { mergeMethod }
       mergeQueueEntry { position }
+      reviewThreads(first: 100) { nodes { isResolved } }
     }
   }
 }`;
@@ -185,18 +186,30 @@ const AutoMergeAnswerSchema = Schema.Struct({
           mergeQueueEntry: Schema.optionalKey(
             Schema.NullOr(Schema.Struct({ position: Schema.Number })),
           ),
+          reviewThreads: Schema.optionalKey(
+            Schema.NullOr(
+              Schema.Struct({
+                nodes: Schema.Array(Schema.NullOr(Schema.Struct({ isResolved: Schema.Boolean }))),
+              }),
+            ),
+          ),
         }),
       ),
     }),
   ),
 });
 
-export const pullRequestAutoMergeArmed = /* @__PURE__ */ Effect.fn("web/pullRequestAutoMergeArmed")(
+export interface AutoMergeHold {
+  readonly armed: boolean;
+  readonly unresolvedThreads: number;
+}
+
+export const pullRequestAutoMergeHold = /* @__PURE__ */ Effect.fn("web/pullRequestAutoMergeHold")(
   function* (
     bearer: GitHubBearer,
     fullName: string,
     number: number,
-  ): Effect.fn.Return<boolean, GitHubFailure> {
+  ): Effect.fn.Return<AutoMergeHold, GitHubFailure> {
     const [owner = "", name = ""] = fullName.split("/");
 
     const answer = yield* bearer.client.graphql(
@@ -207,6 +220,14 @@ export const pullRequestAutoMergeArmed = /* @__PURE__ */ Effect.fn("web/pullRequ
 
     const pull = answer.repository?.pullRequest;
 
-    return (pull?.autoMergeRequest ?? null) !== null || (pull?.mergeQueueEntry ?? null) !== null;
+    const queued = (pull?.mergeQueueEntry ?? null) !== null;
+    const armed = queued || (pull?.autoMergeRequest ?? null) !== null;
+
+    const unresolvedThreads =
+      armed && !queued
+        ? (pull?.reviewThreads?.nodes ?? []).filter((thread) => thread?.isResolved === false).length
+        : 0;
+
+    return { armed, unresolvedThreads };
   },
 );
