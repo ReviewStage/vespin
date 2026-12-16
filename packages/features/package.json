@@ -449,6 +449,7 @@
     "./attached-files": "./src/attached-files.js",
     "./long-paste": "./src/long-paste.js",
     "./file-marker": "./src/file-marker.js",
+    "./file-safe-name": "./src/file-safe-name.js",
     "./picture-chips": "./src/picture-chips.js",
     "./turn-rows": "./src/turn-rows.js",
     "./description-diff": "./src/description-diff.js",

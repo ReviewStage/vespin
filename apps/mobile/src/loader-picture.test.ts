@@ -124,3 +124,15 @@ it("propagates copy failures through the returned promise and allows a retry", a
   expect(await loaderPicture(SOURCE_URL, "Screenshot")).toBe(expectedUri);
   expect(existing.has(expectedUri)).toBe(true);
 });
+
+it("names the loaded file after an option caption that holds a path separator", async () => {
+  const fixture = createFixture();
+
+  const loaded = fixture.loaderPicture(SOURCE_URL, "Before: Needs you / New");
+
+  for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+
+  for (const copy of fixture.pendingCopies) copy.gate.resolve();
+
+  expect(await loaded).toBe(`file:///cache/loaded-${DIGEST}/Before_ Needs you _ New.png`);
+});

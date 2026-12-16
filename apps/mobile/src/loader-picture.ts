@@ -1,3 +1,4 @@
+import { fileSafeName } from "@repo/features/file-safe-name";
 import { sniffImageType } from "@repo/features/image-signature";
 import type { RelocationOptions } from "expo-file-system";
 
@@ -65,7 +66,7 @@ export function createLoaderPicture(
 
     const namedUri = seam.namedUri(
       `${LOADER_PREFIX}-${digest}`,
-      `${name.trim().slice(0, NAME_MAX).trim() || PICTURE_NAME}.${extension}`,
+      `${fileSafeName(name.trim().slice(0, NAME_MAX), PICTURE_NAME)}.${extension}`,
     );
 
     await ensureCopied(cachedUri, namedUri);

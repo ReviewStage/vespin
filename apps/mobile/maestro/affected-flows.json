@@ -695,7 +695,15 @@
     },
     {
       "paths": ["packages/ui-native/src/held-menu.tsx"],
-      "flows": ["message-menu", "keep"]
+      "flows": ["message-menu", "keep", "option-pictures"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/loader-picture.ts",
+        "packages/features/src/file-safe-name.ts",
+        "packages/ui-native/src/choice-media.tsx"
+      ],
+      "flows": ["option-pictures", "picture-scroll"]
     },
     {
       "paths": ["apps/mobile/src/agents/message-link.ts"],
