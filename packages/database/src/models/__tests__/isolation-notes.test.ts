@@ -189,7 +189,7 @@ it.layer(getTestDB())(
 
         yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
 
-        return { owner, teammate, outsider, taskId };
+        return { owner, teammate, outsider, taskId, workspace };
       });
 
       const openAgent = (owner: string, taskId: string) =>
@@ -555,7 +555,7 @@ it.layer(getTestDB())(
         "media threads isolate from description threads, track per-media counts, enforce DB check constraints, and refuse outsiders",
         () =>
           Effect.gen(function* () {
-            const { owner, teammate, outsider, taskId } = yield* openSharedTask;
+            const { owner, teammate, outsider, taskId, workspace } = yield* openSharedTask;
             const imageId = `picture-${randomUUID()}`;
             const videoId = `recording-${randomUUID()}`;
 
@@ -687,6 +687,7 @@ it.layer(getTestDB())(
             const mixedAnchor = yield* Effect.exit(
               Database.use((db) =>
                 db.insert(descriptionCommentThread).values({
+                  workspaceId: workspace,
                   taskId,
                   scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
                   quote: "",
@@ -705,6 +706,7 @@ it.layer(getTestDB())(
             const negativeTimestamp = yield* Effect.exit(
               Database.use((db) =>
                 db.insert(descriptionCommentThread).values({
+                  workspaceId: workspace,
                   taskId,
                   scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
                   quote: "",
@@ -722,6 +724,7 @@ it.layer(getTestDB())(
             const regionWithoutMedia = yield* Effect.exit(
               Database.use((db) =>
                 db.insert(descriptionCommentThread).values({
+                  workspaceId: workspace,
                   taskId,
                   scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
                   quote: "",
