@@ -76,23 +76,17 @@ export const bootBecameReady = Effect.fn("web/bootBecameReady")(function* (
   yield* queueAtTouch(sessionsFor, agent);
 });
 
-const RETRIED_BOOT_FAILURES: ReadonlySet<BootFailure> = new Set([
-  BOOT_FAILURE.MACHINE_UNAVAILABLE,
-  BOOT_FAILURE.NO_RESPONSE,
-]);
-
 const retriedOrReported = (agent: Agent, boot: FailedBoot, sessionsFor: QueueSessions) =>
   Effect.gen(function* () {
-    if (boot.attempt === FIRST_ATTEMPT && RETRIED_BOOT_FAILURES.has(boot.failure)) {
+    if (boot.attempt === FIRST_ATTEMPT && boot.failure === BOOT_FAILURE.MACHINE_UNAVAILABLE) {
       const rebooted = yield* rebootAgent(agent.id, yield* DateTime.nowAsDate);
 
-      if (Option.isSome(rebooted)) {
-        yield* Effect.logInfo("an agent's failed first launch was retried by itself").pipe(
-          Effect.annotateLogs({ failure: boot.failure, attempt: rebooted.value.attempt }),
-        );
+      if (Option.isNone(rebooted)) return;
+      yield* Effect.logInfo("an agent's failed first launch was retried by itself").pipe(
+        Effect.annotateLogs({ failure: boot.failure, attempt: rebooted.value.attempt }),
+      );
 
-        return yield* machineBootedUnder(agent, rebooted.value.attempt, sessionsFor);
-      }
+      return yield* machineBootedUnder(agent, rebooted.value.attempt, sessionsFor);
     }
 
     yield* reportBootFailureToStarter(sessionsFor, agent, boot);
