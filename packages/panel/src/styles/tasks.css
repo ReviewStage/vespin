@@ -1496,10 +1496,6 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   user-select: text;
 }
 
-.ui-channel-message .agent-composer-in-place {
-  margin-inline: calc(-1 * var(--ui-space-12));
-}
-
 .agent-composer-input[aria-disabled="true"] {
   opacity: 0.6;
 }

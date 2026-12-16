@@ -57,7 +57,12 @@ test("an unread thread with an ask says Unread once, before the ask's reason", (
   expect(text).toBe("2 repliesUnread·Asked you");
 });
 
-function messageText(props: { edited: boolean; editing: boolean }): string {
+function messageText(props: {
+  edited: boolean;
+  editing: boolean;
+  continues?: boolean;
+  sentAt?: number;
+}): string {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -84,4 +89,12 @@ test("an edited message says it was edited after its words", () => {
 
 test("an edited message being edited again draws only its edit box, with no edited mark", () => {
   expect(messageText({ edited: true, editing: true })).toBe("AdaWhich one?");
+});
+
+test("a grouped message being edited draws no sent time in its gutter", () => {
+  const sentAt = Date.UTC(2026, 11, 16, 3, 7);
+  const grouped = { edited: false, continues: true, sentAt };
+
+  expect(messageText({ ...grouped, editing: false })).not.toBe("Which one?");
+  expect(messageText({ ...grouped, editing: true })).toBe("Which one?");
 });

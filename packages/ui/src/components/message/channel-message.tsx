@@ -117,7 +117,7 @@ export function ChannelMessage({
     >
       {pinned === undefined ? null : <PinnedLine words={pinned} by={pinnedBy} />}
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {joined ? <ContinuedGutter later={later} sentAt={sentAt} /> : avatar}
+        {joined ? <ContinuedGutter later={later} sentAt={editing ? undefined : sentAt} /> : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
