@@ -736,14 +736,10 @@ export function pageOnAgentTask(
   if (place.kind !== LINK_DESTINATION.PAGE || !("agentId" in place)) return place;
   const taskId = taskOfAgent(place.agentId);
 
-  return taskId === null || taskId === undefined
-    ? place
-    : {
-        kind: LINK_DESTINATION.PAGE,
-        taskId: taskId,
-        pageId: place.pageId,
-        ...(place.anchor === undefined ? {} : { anchor: place.anchor }),
-      };
+  if (taskId === null || taskId === undefined) return place;
+  const { agentId: _agentId, ...rest } = place;
+
+  return { ...rest, taskId: taskId };
 }
 
 export function taskLinkStep(task: {
