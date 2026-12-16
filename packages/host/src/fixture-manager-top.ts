@@ -71,6 +71,7 @@ function longReplies(root: ManagerChatLiveMessage, teammate: Person): ManagerCha
       authorUserId: person ? teammate.userId : null,
       authorName: person ? teammate.name : root.authorName,
       text: `Audit log step ${String(at + 1)} of ${String(LONG_THREAD.REPLIES)}.`,
+      attachments: [],
       threadRoot: root.id,
       turnId: null,
       lineId: null,

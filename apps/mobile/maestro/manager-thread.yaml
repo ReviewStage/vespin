@@ -115,7 +115,7 @@ env:
 - assertVisible: ".*Release plan.*"
 - assertNotVisible: "Thread"
 - runFlow:
-    file: subflows/scroll-in.yaml
+    file: subflows/scroll-to.yaml
     env:
       ELEMENT: "4 replies.*"
       DIRECTION: UP
