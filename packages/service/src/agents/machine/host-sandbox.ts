@@ -35,6 +35,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_VMS_UNAVAILABLE_WHY } from "@repo/features/device-agent-wire";
 import {
+  SANDBOX_FAILURE_CODE,
   SANDBOX_FILE_ENCODING,
   SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_OUTCOME,
@@ -42,6 +43,7 @@ import {
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
   type SandboxAnswer,
+  type SandboxOutcome,
   type SandboxRequest,
   type SandboxFile as SandboxRequestFile,
   type SandboxRequestKind,
@@ -160,6 +162,24 @@ const SUPERSEDED_BY_WAKE: readonly SandboxRequestKind[] = [
   SANDBOX_REQUEST_KIND.STOP,
 ];
 
+const RESUME_SETTLE = {
+  WINDOW: Duration.minutes(1),
+  DELAYS: [
+    Duration.millis(500),
+    Duration.seconds(1),
+    Duration.seconds(2),
+    Duration.seconds(3),
+    Duration.seconds(4),
+  ],
+  REASON: "machine is not running and autoStart is false",
+} as const;
+
+const SETTLING_KINDS: ReadonlySet<SandboxRequestKind> = new Set([
+  SANDBOX_REQUEST_KIND.RUN,
+  SANDBOX_REQUEST_KIND.START_COMMAND,
+  SANDBOX_REQUEST_KIND.WRITE_FILES,
+]);
+
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/u;
 
 const PLACEHOLDER_DIGEST = `sha256:${"0".repeat(64)}`;
@@ -176,7 +196,21 @@ type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly 
 
 type RequestOf<K extends SandboxRequestKind> = Extract<SandboxRequest, { readonly kind: K }>;
 
-type RequestRow = Pick<HostSandboxRow, "name" | "userId" | "deviceId">;
+type RequestRow = Pick<HostSandboxRow, "name" | "userId" | "deviceId"> & {
+  readonly startedAt?: Date;
+};
+
+const settlingRefusal = (
+  kind: SandboxRequestKind,
+  row: RequestRow,
+  read: Extract<SandboxOutcome, { readonly outcome: typeof SANDBOX_OUTCOME.FAILED }>,
+  now: number,
+) =>
+  SETTLING_KINDS.has(kind) &&
+  row.startedAt !== undefined &&
+  now - row.startedAt.getTime() <= Duration.toMillis(RESUME_SETTLE.WINDOW) &&
+  read.code === SANDBOX_FAILURE_CODE.SMOLVM_REFUSED &&
+  read.reason.includes(RESUME_SETTLE.REASON);
 
 type HostOwner = Pick<HostSandboxRow, "userId" | "deviceId" | "organizationId" | "kind">;
 
@@ -487,74 +521,87 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
     return Effect.gen(function* () {
       const sealing = yield* ring(call);
-      yield* standing(call, row.userId, row.deviceId);
-      const id = randomUUID();
 
-      const enqueued = Effect.gen(function* () {
-        if (!(yield* stillWanted)) return QUEUED.SUPERSEDED;
+      for (let attempt = 0; ; attempt += 1) {
+        yield* standing(call, row.userId, row.deviceId);
+        const id = randomUUID();
 
-        const queued = yield* queueSandboxRequest(sealing, row.userId, {
-          id,
-          deviceId: row.deviceId,
-          sandboxName: row.name,
-          request,
+        const enqueued = Effect.gen(function* () {
+          if (!(yield* stillWanted)) return QUEUED.SUPERSEDED;
+
+          const queued = yield* queueSandboxRequest(sealing, row.userId, {
+            id,
+            deviceId: row.deviceId,
+            sandboxName: row.name,
+            request,
+          });
+
+          return queued ? QUEUED.WAITING : QUEUED.OFFLINE;
         });
 
-        return queued ? QUEUED.WAITING : QUEUED.OFFLINE;
-      });
+        const outcome = yield* Effect.gen(function* () {
+          const queued = yield* store(inTransaction(enqueued));
 
-      const outcome = yield* Effect.gen(function* () {
-        const queued = yield* store(inTransaction(enqueued));
+          if (queued === QUEUED.SUPERSEDED) return Option.none();
 
-        if (queued === QUEUED.SUPERSEDED) return Option.none();
+          if (queued === QUEUED.OFFLINE) {
+            return yield* Effect.fail(offline(call));
+          }
 
-        if (queued === QUEUED.OFFLINE) {
-          return yield* Effect.fail(offline(call));
+          const held = yield* heldUntil(
+            store(takeSandboxRequestOutcome(sealing, row.userId, id)),
+            Option.isSome,
+            [[TOPIC.ACCOUNT, row.userId]],
+            HOST_SANDBOX.POLL,
+            wait,
+          );
+
+          return Option.some(Option.flatMap(held, ({ read }) => read));
+        }).pipe(Effect.ensuring(Effect.ignore(store(withdrawSandboxRequest(row.userId, id)))));
+
+        if (Option.isNone(outcome)) return Option.none();
+
+        if (Option.isNone(outcome.value)) {
+          return yield* Effect.fail(unavailable(call, SAID.NO_ANSWER, true));
         }
 
-        const held = yield* heldUntil(
-          store(takeSandboxRequestOutcome(sealing, row.userId, id)),
-          Option.isSome,
-          [[TOPIC.ACCOUNT, row.userId]],
-          HOST_SANDBOX.POLL,
-          wait,
-        );
+        const read = outcome.value.value;
 
-        return Option.some(Option.flatMap(held, ({ read }) => read));
-      }).pipe(Effect.ensuring(Effect.ignore(store(withdrawSandboxRequest(row.userId, id)))));
+        if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) return yield* older;
 
-      if (Option.isNone(outcome)) return Option.none();
+        if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
 
-      if (Option.isNone(outcome.value)) {
-        return yield* Effect.fail(unavailable(call, SAID.NO_ANSWER, true));
+        if (read.outcome === SANDBOX_OUTCOME.FAILED) {
+          const delay = RESUME_SETTLE.DELAYS[attempt];
+
+          if (
+            delay !== undefined &&
+            settlingRefusal(kind, row, read, yield* Clock.currentTimeMillis)
+          ) {
+            yield* Effect.sleep(delay);
+            continue;
+          }
+
+          yield* Effect.logWarning("a host failed a sandbox request").pipe(
+            Effect.annotateLogs({
+              call,
+              kind,
+              reason: stderrTail(read.reason, requestSecrets(request)),
+            }),
+          );
+
+          return yield* Effect.fail(
+            unavailable(
+              call,
+              read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`,
+            ),
+          );
+        }
+
+        if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));
+
+        return Option.some(read.answer);
       }
-
-      const read = outcome.value.value;
-
-      if (read.outcome === SANDBOX_OUTCOME.UNSUPPORTED) return yield* older;
-
-      if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
-
-      if (read.outcome === SANDBOX_OUTCOME.FAILED) {
-        yield* Effect.logWarning("a host failed a sandbox request").pipe(
-          Effect.annotateLogs({
-            call,
-            kind,
-            reason: stderrTail(read.reason, requestSecrets(request)),
-          }),
-        );
-
-        return yield* Effect.fail(
-          unavailable(
-            call,
-            read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`,
-          ),
-        );
-      }
-
-      if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));
-
-      return Option.some(read.answer);
     }).pipe(Effect.withSpan("web/hostSandboxRequest", { attributes: { kind } }));
   };
 

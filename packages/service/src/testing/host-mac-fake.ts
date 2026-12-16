@@ -38,6 +38,7 @@ export interface FakeMac {
   readonly vms: Map<string, FakeVmState>;
   readonly seen: MacSeen[];
   readonly refuses: Set<string>;
+  readonly nextOutcomes: Map<string, SandboxOutcome[]>;
   refusesUncoded: boolean;
   readonly silentOn: Set<string>;
   knowsPause: boolean;
@@ -56,6 +57,9 @@ function booted(mac: FakeMac, name: string) {
 function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   const DONE = SANDBOX_OUTCOME.DONE;
   const KIND = SANDBOX_REQUEST_KIND;
+  const queued = mac.nextOutcomes.get(kind)?.shift();
+
+  if (queued !== undefined) return queued;
 
   if (mac.refuses.has(kind)) {
     return mac.refusesUncoded
@@ -147,6 +151,7 @@ export const fakeMac = (): FakeMac => ({
   vms: new Map(),
   seen: [],
   refuses: new Set(),
+  nextOutcomes: new Map(),
   silentOn: new Set(),
   refusesUncoded: false,
   knowsPause: true,
