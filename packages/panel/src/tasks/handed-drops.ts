@@ -14,7 +14,14 @@ const CARRIED = {
 
 const CARRIED_TYPES: readonly string[] = Object.values(CARRIED);
 
-const handed = new Map<string, HandedDrop>();
+const HANDED_FOR_MS = 10_000;
+
+interface Held {
+  readonly drop: HandedDrop;
+  readonly at: number;
+}
+
+const handed = new Map<string, Held>();
 const offers = new Set<() => void>();
 
 function joinedWords(was: string | undefined, now: string | undefined): string | undefined {
@@ -23,15 +30,27 @@ function joinedWords(was: string | undefined, now: string | undefined): string |
   return now === undefined ? was : `${was}\n${now}`;
 }
 
-export function handDrop(to: string, drop: HandedDrop): void {
-  const was = handed.get(to);
+function heldNow(to: string): HandedDrop | undefined {
+  const held = handed.get(to);
 
-  handed.set(
-    to,
-    was === undefined
-      ? drop
-      : { files: [...was.files, ...drop.files], words: joinedWords(was.words, drop.words) },
-  );
+  if (held === undefined) return undefined;
+
+  if (Date.now() - held.at <= HANDED_FOR_MS) return held.drop;
+  handed.delete(to);
+
+  return undefined;
+}
+
+export function handDrop(to: string, drop: HandedDrop): void {
+  const was = heldNow(to);
+
+  handed.set(to, {
+    drop:
+      was === undefined
+        ? drop
+        : { files: [...was.files, ...drop.files], words: joinedWords(was.words, drop.words) },
+    at: Date.now(),
+  });
 
   for (const offer of offers) offer();
 }
@@ -48,7 +67,7 @@ export function useHandedDrops(
     if (to === undefined || !ready) return undefined;
 
     const offer = () => {
-      const drop = handed.get(to);
+      const drop = heldNow(to);
 
       if (drop === undefined || !latest.current(drop)) return;
       handed.delete(to);
