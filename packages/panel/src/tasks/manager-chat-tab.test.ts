@@ -44,7 +44,7 @@ import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
-import { installEditorLayout, pressInComposer, typeInComposer } from "../testing/composer.js";
+import { installEditorLayout, pressInComposer } from "../testing/composer.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
@@ -856,7 +856,7 @@ test("a connection's call a member answered stands while its turn works, a follo
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
 });
 
-test("a thread's box stays the plain reply box, keeping the reader's focus as an ask arrives and settles, and a reply in it answers the reader's open answer ask, or sends the picks held on a pick-several ask with no words, keeping the note saved on it", async () => {
+test("a thread's box carries the reader's open ask in place of its message's inline options, keeping the reader's focus as the ask arrives, is replaced, and settles, and a pick in it waits for Enter to send", async () => {
   installScrollIntoView();
   installEditorLayout();
 
@@ -911,8 +911,6 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   roots.push(rendered);
   const sent: AgentInboxMessageParams[] = [];
 
-  const inboxHeld = createRef<ReturnType<typeof useTaskInbox>>();
-
   const control = agentsControl({
     agents: [manager],
     me: "user-dana",
@@ -940,8 +938,6 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
       readerId: "user-dana",
       agents: control,
     });
-
-    inboxHeld.current = inbox;
 
     const asks: ManagerAsks = {
       byMessage,
@@ -995,79 +991,41 @@ test("a thread's box stays the plain reply box, keeping the reader's focus as an
   await act(async () => typing.focus());
   assert.ok(document.activeElement === typing);
 
-  await draw(new Map([[root.id, asked]]));
-  assert.ok(!(container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
-  assert.ok(field() === typing, container.innerHTML);
-  assert.ok(document.activeElement === typing, String(document.activeElement?.outerHTML));
+  await draw(new Map([[root.id, asked]]), true);
+  assert.ok((container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
+  expect(container.querySelector("[data-chat-ask]")).toBeNull();
+  const answering = field();
+  assert.ok(answering !== null && answering !== typing, container.innerHTML);
+  assert.ok(document.activeElement === answering, String(document.activeElement?.outerHTML));
+
+  const replacing: InboxItem = { ...asked, id: "4d0f8b21-3c5e-4a7f-9b2d-6e8a0c1f3b5d" };
+  await draw(new Map([[root.id, replacing]]), true);
+  const replaced = field();
+  assert.ok(replaced !== null && replaced !== answering, container.innerHTML);
+  assert.ok(document.activeElement === replaced, String(document.activeElement?.outerHTML));
 
   await draw(new Map());
-  assert.ok(field() === typing, container.innerHTML);
-  assert.ok(document.activeElement === typing, String(document.activeElement?.outerHTML));
+  const settled = field();
+  assert.ok(settled !== null && settled !== replaced, container.innerHTML);
+  assert.ok(document.activeElement === settled, String(document.activeElement?.outerHTML));
 
-  const answering: InboxItem = {
-    ...asked,
-    thread: [
-      {
-        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-        author: INBOX_MESSAGE_AUTHOR.AGENT,
-        text: "When should the release go out?",
-        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
-        createdAt: 2_000,
-      },
-    ],
-  };
+  await draw(new Map([[root.id, asked]]), true);
 
-  await draw(new Map([[root.id, answering]]));
-  typeInComposer(container, "Hold it until Friday");
+  const cut = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((each) =>
+    (each.textContent ?? "").includes("Cut it"),
+  );
+
+  expect(cut).toBeDefined();
+  await act(async () => cut?.click());
+  await settleWindow();
+  expect(sent).toHaveLength(0);
+
   pressInComposer(container, "Enter");
   await settleWindow();
 
   expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "Hold it until Friday" });
-  expect(sent[0]?.answers).toBeDefined();
-
-  const picking: InboxItem = {
-    ...asked,
-    thread: [
-      {
-        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
-        author: INBOX_MESSAGE_AUTHOR.AGENT,
-        text: "Which platforms ship tonight?",
-        ask: {
-          type: INBOX_ASK.DECIDE,
-          status: INBOX_ASK_STATUS.OPEN,
-          multiple: true,
-          options: [{ label: "macOS" }, { label: "iOS" }],
-        },
-        createdAt: 2_000,
-      },
-    ],
-  };
-
-  await draw(new Map([[root.id, picking]]), true);
-  const arrow = () => container.querySelector<HTMLButtonElement>('button[type="submit"]');
-  expect(arrow()?.disabled).toBe(true);
-  expect(
-    [...container.querySelectorAll("[data-chat-ask] button")].map((each) => each.textContent),
-  ).not.toContain("Send");
-
-  const box = [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')].find((each) =>
-    (each.closest("label")?.textContent ?? each.textContent ?? "").includes("iOS"),
-  );
-
-  await act(async () => box?.click());
-  await act(async () =>
-    inboxHeld.current?.onHeld(picking, () => ({ text: "Ship iOS first", attachments: [] })),
-  );
-  await settleWindow();
-  expect(arrow()?.disabled).toBe(false);
-
-  await act(async () => arrow()?.click());
-  await settleWindow();
-
-  expect(sent).toHaveLength(2);
-  expect(sent[1]).toMatchObject({ itemId: ASKED_ITEM_ID, text: "Ship iOS first" });
-  expect(sent[1]?.answers?.choices).toEqual(["iOS"]);
+  expect(sent[0]).toMatchObject({ itemId: ASKED_ITEM_ID });
+  expect(sent[0]?.answers?.choices).toEqual(["Cut it"]);
 });
 
 test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {
@@ -1495,7 +1453,7 @@ test("a Chief of Staff's setup checklist marks Connect GitHub done only once a r
   expect(document.body.textContent).not.toContain(CHIEF_START.GITHUB);
 });
 
-test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, and a pick-several card's own Send naming its picks, while leaving a free-text answer ask without inline controls", async () => {
+test("ChatMessageAsk renders inline fields and Send for an answer ask with fields, a pick-several card's own Send naming its picks, and a pick-one card whose pick waits for its Send, while leaving a free-text answer ask without inline controls", async () => {
   handState({}, {});
 
   const manager: AgentSummary = {
@@ -1602,6 +1560,29 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
     ],
   };
 
+  const oneMessageId = "d3e4f5a6";
+  const oneAskId = "77777777-7777-4777-8777-777777777777";
+
+  const oneItem: InboxItem = {
+    ...freeTextItem,
+    id: "88888888-8888-4888-8888-888888888888",
+    key: oneMessageId,
+    title: "Cut the release tonight?",
+    thread: [
+      {
+        id: oneAskId,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Cut the release tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: INBOX_ASK_STATUS.OPEN,
+          options: [{ label: "Cut it" }, { label: "Wait" }],
+        },
+        createdAt: 5_000,
+      },
+    ],
+  };
+
   const sent: AgentInboxMessageParams[] = [];
 
   const control = agentsControl({
@@ -1631,6 +1612,7 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
         [fieldsMessageId, fieldsItem],
         [freeTextMessageId, freeTextItem],
         [pickMessageId, pickItem],
+        [oneMessageId, oneItem],
       ]),
       inbox,
       agents: control,
@@ -1656,6 +1638,11 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
         "div",
         { "data-case": "pick-several" },
         createElement(ChatMessageAsk, { messageId: pickMessageId }),
+      ),
+      createElement(
+        "div",
+        { "data-case": "pick-one" },
+        createElement(ChatMessageAsk, { messageId: oneMessageId }),
       ),
     );
   }
@@ -1743,5 +1730,32 @@ test("ChatMessageAsk renders inline fields and Send for an answer ask with field
   expect(sent[1]).toMatchObject({
     itemId: pickItem.id,
     answers: { ask: pickAskId, reply: INBOX_REPLY.CHOSE, choices: ["iOS"] },
+  });
+
+  const oneBox = container.querySelector<HTMLElement>('[data-case="pick-one"]');
+
+  const oneSend = () =>
+    [...(oneBox?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) =>
+      (button.textContent ?? "").startsWith("Send"),
+    );
+
+  const wait = [...(oneBox?.querySelectorAll<HTMLElement>("button[aria-pressed]") ?? [])].find(
+    (each) => (each.textContent ?? "").includes("Wait"),
+  );
+
+  expect(wait).toBeDefined();
+  expect(oneSend()?.disabled).toBe(true);
+  await act(async () => wait?.click());
+  await settle();
+  expect(sent).toHaveLength(2);
+  expect(oneSend()?.disabled).toBe(false);
+
+  await act(async () => oneSend()?.click());
+  await settle();
+
+  expect(sent).toHaveLength(3);
+  expect(sent[2]).toMatchObject({
+    itemId: oneItem.id,
+    answers: { ask: oneAskId, reply: INBOX_REPLY.CHOSE, choices: ["Wait"] },
   });
 });

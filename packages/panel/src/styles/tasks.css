@@ -1328,6 +1328,12 @@ summary button[data-tool-agent-ref]:focus-visible {
   flex-direction: column;
 }
 
+.manager-thread-ask:not(:empty) {
+  margin-block-start: auto;
+  margin-inline: calc(-1 * var(--content-inset));
+  padding-block-start: var(--ui-block-gap);
+}
+
 .manager-turn-under-way {
   display: flex;
   align-items: flex-start;

@@ -181,7 +181,6 @@ import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
   AsksInThreadProvider,
-  answeringComposer,
   ChatMessageAsk,
   ChatThreadBox,
   type ManagerAsks,
@@ -233,7 +232,6 @@ import {
 } from "./undelivered-mark.js";
 import {
   fileUrl,
-  type HeldComposer,
   type MessageSender,
   type MessageUnsender,
   useAgentComposer,
@@ -1056,6 +1054,8 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 
 const NO_ROWS: readonly ChatRow[] = [];
 
+const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
+
 const NOTHING = (): void => {};
 
 const NO_LINES: readonly ManagerChatLine[] = [];
@@ -1349,14 +1349,12 @@ function useManagerChatBox({
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
-    readonly composer?: HeldComposer | undefined;
-    readonly sendsEmpty?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
         agent={agent}
         box={wiring.box}
-        composer={wiring.composer ?? composer}
+        composer={composer}
         transcript={wiring.transcript}
         approvalsWaiting={wiring.approvalsWaiting}
         onStop={() => control.onStop(agent.id)}
@@ -1372,7 +1370,6 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
-        sendsEmpty={wiring.sendsEmpty}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -2068,6 +2065,7 @@ function ManagerThreadTabBody({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
+  const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   const chatAsks = useChatAsks();
   const threadAsks = threadPage?.asks;
 
@@ -2235,6 +2233,7 @@ function ManagerThreadTabBody({
   };
 
   const logDrawn = ready && rootLine !== undefined;
+  const askScope = logDrawn ? list : NO_SCOPE;
 
   const log =
     failure !== undefined ? (
@@ -2274,6 +2273,7 @@ function ManagerThreadTabBody({
               return row === undefined ? null : drawRow(row);
             }}
           </ConversationRows>
+          <div ref={setAskAt} className="manager-thread-ask" />
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
@@ -2290,9 +2290,13 @@ function ManagerThreadTabBody({
                 <ChatThreadBox
                   messages={threadIds}
                   shown={shown}
+                  agent={agent}
+                  replyScope={askScope}
+                  inThread={composer.sendWords}
+                  askAt={logDrawn ? askAt : undefined}
+                  takesFocus={takesFocus}
                   chatBox={chatBox.dock({
                     box: threadReplyBox(box),
-                    ...answeringComposer(composer, asks, threadIds),
                     approvalsWaiting: chatBox.approvals.waiting,
                     transcript: THREAD_USAGE,
                     queue: undefined,
@@ -2339,8 +2343,6 @@ export function ManagerThreadBox({
     cards: undefined,
   });
 
-  const chatAsks = useChatAsks();
-
   const going = chatBox.composer.sent.filter((line) => !landed.has(line.clientKey));
   const goingKeys = new Set(going.map((line) => line.clientKey));
 
@@ -2364,9 +2366,11 @@ export function ManagerThreadBox({
           <ChatThreadBox
             messages={messages}
             shown={false}
+            agent={agent}
+            replyScope={replyScope}
+            inThread={chatBox.composer.sendWords}
             chatBox={chatBox.dock({
               box: threadReplyBox(chatBox.box),
-              ...answeringComposer(chatBox.composer, chatAsks, messages),
               approvalsWaiting: chatBox.approvals.waiting,
               transcript: THREAD_USAGE,
               queue: undefined,

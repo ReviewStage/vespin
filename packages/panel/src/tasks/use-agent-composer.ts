@@ -60,7 +60,7 @@ export type MessageUnsender = (agentId: string, lineId: string) => Promise<void>
 
 export type ComposerNote = Failure & { readonly cause?: unknown };
 
-interface UnheardWords {
+export interface UnheardWords {
   readonly text: string;
   readonly attachments: readonly MessageAttachment[];
 }
