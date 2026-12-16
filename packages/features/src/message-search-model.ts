@@ -1,4 +1,5 @@
 import type { InboxLineKind } from "./inbox-list-model.js";
+import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 import type { ManagerFace } from "./manager-face.js";
 import {
   MESSAGE_SEARCH_FIELD,
@@ -127,6 +128,50 @@ export function messageHitIcon(hit: MessageSearchHit): MessageHitIcon {
 
     case null:
       return GENERIC_ICON;
+  }
+}
+
+export const MESSAGE_HIT_AUTHOR = {
+  PERSON: "person",
+  AGENT: "agent",
+} as const;
+
+export type MessageHitAuthor =
+  | {
+      readonly kind: typeof MESSAGE_HIT_AUTHOR.PERSON;
+      readonly userId: string | undefined;
+      readonly name: string | undefined;
+    }
+  | {
+      readonly kind: typeof MESSAGE_HIT_AUTHOR.AGENT;
+      readonly agentId: string;
+      readonly model: string | undefined;
+      readonly face: ManagerFace | undefined;
+    };
+
+export function messageHitAuthor(hit: MessageSearchHit): MessageHitAuthor | undefined {
+  switch (hit.authorKind) {
+    case MANAGER_CHAT_AUTHOR.PERSON:
+      return hit.authorUserId === null && hit.authorName === null
+        ? undefined
+        : {
+            kind: MESSAGE_HIT_AUTHOR.PERSON,
+            userId: hit.authorUserId ?? undefined,
+            name: hit.authorName ?? undefined,
+          };
+
+    case MANAGER_CHAT_AUTHOR.AGENT:
+      return hit.agentId === null
+        ? undefined
+        : {
+            kind: MESSAGE_HIT_AUTHOR.AGENT,
+            agentId: hit.agentId,
+            model: hit.agentModel ?? undefined,
+            face: hit.agentFace ?? undefined,
+          };
+
+    case null:
+      return undefined;
   }
 }
 

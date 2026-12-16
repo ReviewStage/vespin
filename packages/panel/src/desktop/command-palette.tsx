@@ -163,7 +163,7 @@ import {
   panelCommandOf,
 } from "../command-items.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { MessageHitIcon } from "../entities/message-hit-icon.js";
+import { MessageHitAuthorIcon, MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
@@ -176,7 +176,7 @@ import {
   workspaceMembersQuery,
   workspaceMembersRetryMutation,
 } from "../live-reads.js";
-import { useWorkspaceDirectory } from "../member-directory.js";
+import { MemberDirectory, useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
 import { useAutomationsDoor, useInboxDoor, useSearchDoor } from "../places/routed-doors.js";
@@ -1206,7 +1206,7 @@ function messageRow(
   return {
     replayMasked: true,
     replayPrivate: true,
-    icon: <MessageHitIcon hit={hit} />,
+    icon: seams.grouped ? <MessageHitAuthorIcon hit={hit} /> : <MessageHitIcon hit={hit} />,
     label,
     terms: [label],
     snippet: { text: hit.snippet, ranges: messageHitMarks(hit) },
@@ -2661,5 +2661,9 @@ export function CommandPalette({
 
   if (open || held.current.tasks.workspace !== tasks.workspace) held.current = drawn;
 
-  return <PaletteBody {...held.current} open={open} onOpenChange={setOpen} opening={opening} />;
+  return (
+    <MemberDirectory workspace={held.current.tasks.workspace} readerId={held.current.tasks.me}>
+      <PaletteBody {...held.current} open={open} onOpenChange={setOpen} opening={opening} />
+    </MemberDirectory>
+  );
 }

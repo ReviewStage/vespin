@@ -2,15 +2,22 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxLineKind } from "@repo/features/inbox-list-model";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { MessageSearchHit } from "@repo/features/message-search-live";
-import { MESSAGE_HIT_ICON, messageHitIcon } from "@repo/features/message-search-model";
+import {
+  MESSAGE_HIT_AUTHOR,
+  MESSAGE_HIT_ICON,
+  messageHitAuthor,
+  messageHitIcon,
+} from "@repo/features/message-search-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { GLYPH } from "@repo/ui/icons";
+import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { usePerson } from "../member-directory.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { inboxLineGlyph } from "../tasks/inbox-item-parts.js";
 import { AgentGlyph, ManagerGlyph, PlanGlyph } from "../tasks/tab-look.js";
 import { EntityGlyph } from "./entity-glyph.js";
 
-function HitAgentGlyph({
+export function MessageSearchAgentGlyph({
   agentId,
   model,
   face,
@@ -27,10 +34,22 @@ function HitAgentGlyph({
 
   if (model !== undefined) return <AgentGlyph agent={{ model }} />;
 
-  return <EntityGlyph kind={ENTITY_KIND.MESSAGE} />;
+  return <EntityGlyph kind={ENTITY_KIND.AGENT} />;
 }
 
-function HitTaskGlyph({
+function HitPersonMark({
+  userId,
+  name,
+}: {
+  userId: string | undefined;
+  name: string | undefined;
+}): React.JSX.Element {
+  const person = usePerson(userId === undefined ? undefined : { userId, name: name ?? "" });
+
+  return <ActorMark actor={person} size={ACTOR_SIZE.INLINE} />;
+}
+
+export function MessageHitTaskGlyph({
   taskId,
   status,
 }: {
@@ -51,12 +70,27 @@ export function MessageHitIcon({ hit }: { hit: MessageSearchHit }): React.JSX.El
 
   switch (icon.kind) {
     case MESSAGE_HIT_ICON.MANAGER_OR_AGENT:
-      return <HitAgentGlyph agentId={icon.agentId} model={icon.model} face={icon.face} />;
+      return <MessageSearchAgentGlyph agentId={icon.agentId} model={icon.model} face={icon.face} />;
     case MESSAGE_HIT_ICON.TASK:
-      return <HitTaskGlyph taskId={icon.taskId} status={icon.status} />;
+      return <MessageHitTaskGlyph taskId={icon.taskId} status={icon.status} />;
     case MESSAGE_HIT_ICON.INBOX:
       return hitInboxGlyph(icon.line);
     case MESSAGE_HIT_ICON.GENERIC:
       return <EntityGlyph kind={ENTITY_KIND.MESSAGE} />;
+  }
+}
+
+export function MessageHitAuthorIcon({ hit }: { hit: MessageSearchHit }): React.JSX.Element {
+  const author = messageHitAuthor(hit);
+
+  if (author === undefined) return <MessageHitIcon hit={hit} />;
+
+  switch (author.kind) {
+    case MESSAGE_HIT_AUTHOR.PERSON:
+      return <HitPersonMark userId={author.userId} name={author.name} />;
+    case MESSAGE_HIT_AUTHOR.AGENT:
+      return (
+        <MessageSearchAgentGlyph agentId={author.agentId} model={author.model} face={author.face} />
+      );
   }
 }

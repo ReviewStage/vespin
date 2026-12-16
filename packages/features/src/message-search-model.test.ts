@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { expect, test } from "vitest";
 import { INBOX_LINE } from "./inbox-list-model.js";
+import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 import {
   MESSAGE_SEARCH_FIELD,
@@ -9,10 +10,12 @@ import {
   messageSearchHitSchema,
 } from "./message-search-live.js";
 import {
+  MESSAGE_HIT_AUTHOR,
   MESSAGE_HIT_ICON,
   MESSAGE_HIT_OPENING,
   MESSAGE_HIT_WORDS,
   type MessageHitOpening,
+  messageHitAuthor,
   messageHitIcon,
   messageHitMarks,
   messageHitOpening,
@@ -215,5 +218,40 @@ test("each hit leads with its own place's icon, and a value this build cannot re
     { kind: MESSAGE_HIT_ICON.TASK, taskId: "task-4", status: "done" },
     { kind: MESSAGE_HIT_ICON.TASK, taskId: "task-4", status: undefined },
     { kind: MESSAGE_HIT_ICON.GENERIC },
+  ]);
+});
+
+test("a hit leads with its author: a person by their user id, an agent by its id and face", () => {
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.TEAL };
+
+  expect(
+    [
+      {
+        ...HIT,
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: "user-ada",
+        authorName: "Ada",
+      },
+      { ...HIT, authorKind: MANAGER_CHAT_AUTHOR.PERSON, authorName: "Grace" },
+      {
+        ...HIT,
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        agentModel: "openai/gpt-5.2",
+        agentFace: face,
+      },
+      { ...HIT, authorKind: MANAGER_CHAT_AUTHOR.AGENT, agentId: null },
+      HIT,
+    ].map(messageHitAuthor),
+  ).toEqual([
+    { kind: MESSAGE_HIT_AUTHOR.PERSON, userId: "user-ada", name: "Ada" },
+    { kind: MESSAGE_HIT_AUTHOR.PERSON, userId: undefined, name: "Grace" },
+    {
+      kind: MESSAGE_HIT_AUTHOR.AGENT,
+      agentId: "agent-release",
+      model: "openai/gpt-5.2",
+      face,
+    },
+    undefined,
+    undefined,
   ]);
 });

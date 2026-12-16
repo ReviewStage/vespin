@@ -23,6 +23,14 @@ export const COLLECTION_STATE = {
 
 export type CollectionState = (typeof COLLECTION_STATE)[keyof typeof COLLECTION_STATE];
 
+export const COLLECTION_FILTERS_LOOK = {
+  INLINE: "inline",
+  BANDED: "banded",
+} as const;
+
+export type CollectionFiltersLook =
+  (typeof COLLECTION_FILTERS_LOOK)[keyof typeof COLLECTION_FILTERS_LOOK];
+
 const LOADING_ROWS = 4;
 
 const COLUMN_CLASS = "box-border w-full mx-auto px-collection-page-inset";
@@ -44,7 +52,10 @@ const WIDTH_CLASS = {
 const TOP_CLASS =
   "flex-none box-border max-h-1/2 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-section-gap";
 
-const TOOLBAR_TOP_CLASS = "flex-none box-border pb-section-gap";
+const TOOLBAR_TOP_CLASS = {
+  [COLLECTION_FILTERS_LOOK.INLINE]: "flex-none box-border pb-section-gap",
+  [COLLECTION_FILTERS_LOOK.BANDED]: "flex-none box-border py-ui-8 border-0 border-b border-border",
+} as const satisfies Record<CollectionFiltersLook, string>;
 
 const NOTICE_CLASS = "flex flex-1 flex-col items-center text-center";
 
@@ -79,6 +90,7 @@ function CollectionPageSkeleton({
 
 export function CollectionPage({
   filters,
+  filtersLook = COLLECTION_FILTERS_LOOK.INLINE,
   intro,
   state,
   loadingLabel,
@@ -92,6 +104,7 @@ export function CollectionPage({
   ...heading
 }: PageHeading & {
   filters?: ReactNode;
+  filtersLook?: CollectionFiltersLook;
   intro?: ReactNode;
   state: CollectionState;
   loadingLabel: string;
@@ -134,7 +147,13 @@ export function CollectionPage({
     </div>
   ) : null;
 
-  const toolbarGap = underToolbar && filterLine === null ? "pt-section-gap" : "";
+  const banded =
+    underToolbar && filterLine !== null && filtersLook === COLLECTION_FILTERS_LOOK.BANDED;
+
+  const topLook = banded ? COLLECTION_FILTERS_LOOK.BANDED : COLLECTION_FILTERS_LOOK.INLINE;
+
+  const toolbarGap =
+    underToolbar && filterLine === null ? "pt-section-gap" : banded ? "pt-ui-8" : "";
 
   return (
     <section
@@ -148,7 +167,9 @@ export function CollectionPage({
         <>
           {heading.toolbar}
           {filterLine === null ? null : (
-            <div className={`ui-collection-page-top ${TOOLBAR_TOP_CLASS}`}>{filterLine}</div>
+            <div className={`ui-collection-page-top ${TOOLBAR_TOP_CLASS[topLook]}`}>
+              {filterLine}
+            </div>
           )}
         </>
       ) : (
