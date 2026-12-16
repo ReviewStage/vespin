@@ -24,12 +24,11 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { taskKey } from "@repo/features/workspace-key";
 import {
-  AVATAR_SIZE,
-  Avatar,
   CHIP_POPOVER_LOOK,
   CHOICE_BAR_LOOK,
   ChipPopover,
   ChoiceBar,
+  COLLECTION_FILTERS_LOOK,
   COLLECTION_STATE,
   CollectionPage,
   type CollectionState,
@@ -53,16 +52,23 @@ import {
   useMinute,
   usePageScroll,
 } from "@repo/ui";
+import { memberActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { MessageHitIcon } from "../entities/message-hit-icon.js";
+import {
+  MessageHitAuthorIcon,
+  MessageHitIcon,
+  MessageHitTaskGlyph,
+  MessageSearchAgentGlyph,
+} from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
-import { useWorkspaceDirectory } from "../member-directory.js";
+import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
 import { focusSearchField, Highlighted } from "../search-field.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -201,7 +207,7 @@ function FromChip({
   tasks: TasksControl;
   onTyped: (typed: string) => void;
 }): React.JSX.Element {
-  const directory = useWorkspaceDirectory(tasks.workspace);
+  const directory = useMemberDirectory();
   const managers = useManagerChoices(tasks.signedIn ? tasks.workspace?.id : undefined);
 
   const picks = picksOf<MessageSearchFrom>(
@@ -225,7 +231,7 @@ function FromChip({
           filter: { kind: MESSAGE_SEARCH_FROM.MEMBER, name: member.name },
           label: member.name,
           icon: (
-            <Avatar id={member.userId} name={member.name} size={AVATAR_SIZE.INLINE} decorative />
+            <ActorMark actor={memberActor(member, directory.readerId)} size={ACTOR_SIZE.INLINE} />
           ),
         })),
       },
@@ -239,7 +245,13 @@ function FromChip({
                 {
                   filter: { kind: MESSAGE_SEARCH_FROM.AGENT, name: manager.title },
                   label: manager.title,
-                  icon: <GLYPH.MANAGER />,
+                  icon: (
+                    <MessageSearchAgentGlyph
+                      agentId={manager.id}
+                      model={manager.model}
+                      face={manager.face}
+                    />
+                  ),
                 },
               ],
         ),
@@ -281,14 +293,14 @@ function taskPlaces(
   return places.flatMap((place) => {
     const hit = place.hits[0]?.hit;
 
-    if (hit === undefined || hit.taskNumber === null) return [];
+    if (hit === undefined || hit.taskNumber === null || hit.taskId === null) return [];
     const key = taskKey(workspaceName, hit.taskNumber);
 
     return [
       {
         filter: { kind: MESSAGE_SEARCH_IN.TASK, key },
         label: hit.kind === MESSAGE_SEARCH_KIND.TASK ? `${key} ${hit.placeName}` : key,
-        icon: <EntityGlyph kind={ENTITY_KIND.PLAN} />,
+        icon: <MessageHitTaskGlyph taskId={hit.taskId} status={hit.taskStatus ?? undefined} />,
       },
     ];
   });
@@ -336,7 +348,13 @@ function InChip({
                 {
                   filter: { kind: MESSAGE_SEARCH_IN.MANAGER, name: manager.title },
                   label: manager.title,
-                  icon: <GLYPH.MANAGER />,
+                  icon: (
+                    <MessageSearchAgentGlyph
+                      agentId={manager.id}
+                      model={manager.model}
+                      face={manager.face}
+                    />
+                  ),
                 },
               ],
         ),
@@ -507,7 +525,7 @@ function HitRow({
     <ListRow
       place={place}
       placeKey={row.key}
-      leading={<MessageHitIcon hit={hit} />}
+      leading={<MessageHitAuthorIcon hit={hit} />}
       title={messageHitWho(hit)}
       description={
         <ContextLines before={hit.context?.before} after={hit.context?.after}>
@@ -679,6 +697,7 @@ function SearchPage({
       subject={workspaceId}
       scrollRef={scroll}
       toolbar={<SearchHead room={room} phoneStart={phoneStart} />}
+      filtersLook={COLLECTION_FILTERS_LOOK.BANDED}
       filters={
         <SearchFilters
           typed={typed}
@@ -727,5 +746,9 @@ function SearchPage({
 export function SearchPlace(): React.JSX.Element {
   const { tasks, room, phoneAccount } = useShellPlaces();
 
-  return <SearchPage tasks={tasks} room={room} phoneStart={phoneAccount} />;
+  return (
+    <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+      <SearchPage tasks={tasks} room={room} phoneStart={phoneAccount} />
+    </MemberDirectory>
+  );
 }
