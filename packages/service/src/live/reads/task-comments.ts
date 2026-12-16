@@ -2,12 +2,12 @@ import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement"
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { taskReachedByJoin } from "@repo/database/models/workspace-store";
-import { attachment } from "@repo/database/schemas/attachment";
-import { member, user } from "@repo/database/schemas/auth";
 import {
+  attachment,
   descriptionComment,
   descriptionCommentThread,
-} from "@repo/database/schemas/description-comment";
+} from "@repo/database/schemas/attachment";
+import { member, user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
