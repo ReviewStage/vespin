@@ -585,3 +585,128 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     onLetGo?()
   }
 }
+
+struct BareOfferItemData: Decodable, Equatable, Identifiable {
+  let id: String
+  let title: String
+  let mark: OfferMarkData
+}
+
+struct BareOfferData: Decodable, Equatable {
+  let items: [BareOfferItemData]
+  let ink: String
+}
+
+func readBareOffer(_ json: String?) -> BareOfferData? {
+  guard let json, !json.isEmpty, let data = json.data(using: .utf8),
+    let offer = try? JSONDecoder().decode(BareOfferData.self, from: data),
+    !offer.items.isEmpty
+  else { return nil }
+  return offer
+}
+
+final class BareOfferModel: ObservableObject {
+  @Published var offer: BareOfferData?
+  var onPick: ((String) -> Void)?
+}
+
+private let bareShadowPad: CGFloat = 6
+
+private let bareEdgeMargin: CGFloat = 10
+
+private let bareLineGap: CGFloat = 2
+
+struct BareOfferView: View {
+  @ObservedObject var model: BareOfferModel
+
+  var body: some View {
+    if let offer = model.offer, !offer.items.isEmpty {
+      ViewThatFits(in: .horizontal) {
+        row(offer)
+        ScrollView(.horizontal, showsIndicators: false) {
+          row(offer)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func row(_ offer: BareOfferData) -> some View {
+    HStack(spacing: 8) {
+      ForEach(offer.items) { item in
+        Button {
+          model.onPick?(item.id)
+        } label: {
+          HStack(spacing: 6) {
+            OfferMark(mark: item.mark)
+            Text(item.title)
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(offerColor(offer.ink))
+              .lineLimit(1)
+          }
+        }
+        .buttonStyle(.glass)
+        .tint(offerColor(offer.ink))
+        .accessibilityLabel(item.title)
+        .accessibilityHint("Mention")
+        .accessibilityIdentifier("bare-mention-suggestion")
+      }
+    }
+    .padding(bareShadowPad)
+  }
+}
+
+final class BareOfferController {
+  let model = BareOfferModel()
+  private var shown = false
+
+  private lazy var host: UIHostingController<BareOfferView> = {
+    let controller = UIHostingController(rootView: BareOfferView(model: model))
+    controller.view.backgroundColor = .clear
+    controller.safeAreaRegions = []
+    controller.sizingOptions = .intrinsicContentSize
+    return controller
+  }()
+
+  func show(_ offer: BareOfferData, above rectInWindow: CGRect, in window: UIWindow) {
+    let changed = model.offer != offer
+    if changed {
+      model.offer = offer
+    }
+    if host.view.superview !== window {
+      window.addSubview(host.view)
+    }
+    window.bringSubviewToFront(host.view)
+    host.view.layoutIfNeeded()
+    let maxWidth = max(window.bounds.width - 2 * bareEdgeMargin, 120)
+    let measured = host.sizeThatFits(in: CGSize(width: maxWidth, height: 120))
+    let width = min(ceil(measured.width), maxWidth)
+    let height = max(ceil(measured.height), 44)
+    let minX = bareEdgeMargin
+    let maxX = max(minX, window.bounds.width - width - bareEdgeMargin)
+    let x = min(max(rectInWindow.minX - bareShadowPad, minX), maxX)
+    let minY = window.safeAreaInsets.top + 8
+    let y = max(minY, rectInWindow.minY - height - bareLineGap)
+    host.view.frame = CGRect(x: x, y: y, width: width, height: height)
+
+    if !shown {
+      shown = true
+      if UIAccessibility.isReduceMotionEnabled {
+        host.view.alpha = 1
+      } else {
+        host.view.alpha = 0
+        UIView.animate(withDuration: 0.14) { [weak self] in
+          self?.host.view.alpha = 1
+        }
+      }
+    }
+  }
+
+  func hide() {
+    guard shown || host.view.superview != nil || model.offer != nil else { return }
+    shown = false
+    model.offer = nil
+    host.view.removeFromSuperview()
+  }
+}

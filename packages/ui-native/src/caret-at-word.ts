@@ -51,6 +51,37 @@ export function drawnPill(
   return nativePillLook(pill, reading, tone, dark, markOf, undefined, thumbnail);
 }
 
+export interface CaretBareContext {
+  readonly before: string;
+  readonly after: string;
+  readonly caret: number;
+}
+
+export interface CaretBareLine {
+  readonly bareBefore?: string | undefined;
+  readonly bareAfter?: string | undefined;
+  readonly caret: number;
+  readonly selected: boolean;
+}
+
+export function caretBareContext(line: CaretBareLine): CaretBareContext | undefined {
+  if (line.selected) return undefined;
+  const before = line.bareBefore ?? "";
+
+  if (before === "") return undefined;
+
+  return { before, after: line.bareAfter ?? "", caret: line.caret };
+}
+
+export function sameBareContext(
+  one: CaretBareContext | undefined,
+  other: CaretBareContext | undefined,
+): boolean {
+  return (
+    one?.before === other?.before && one?.after === other?.after && one?.caret === other?.caret
+  );
+}
+
 export function sameAtWord(one: CaretAtWord | undefined, other: CaretAtWord | undefined): boolean {
   return one?.query === other?.query && one?.start === other?.start && one?.end === other?.end;
 }

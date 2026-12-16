@@ -46,7 +46,7 @@ import {
   useTextScale,
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
-import type { CaretAtWord } from "./caret-at-word.js";
+import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 import { pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
@@ -68,8 +68,9 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { dictationWave, dropPictures } from "./interactions.js";
-import type { FieldOffer } from "./offer-tree.js";
+import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
+import type { NativeBareHighlight } from "./pill-field-native.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -220,6 +221,9 @@ export function wordsHandedBack(words: string, typed: string): string {
 export interface ComposerPills {
   readonly field: RefObject<PillFieldHandle | null>;
   readonly onAtWord: (word: CaretAtWord | undefined) => void;
+  readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
+  readonly bareHighlight?: NativeBareHighlight | undefined;
+  readonly bareOffer?: BareMentionOffer | undefined;
   readonly files?: ReadonlySet<string> | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
@@ -954,6 +958,9 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           placeholder={placeholder}
           maxLines={lines}
           onAtWord={pills?.onAtWord}
+          onBareWord={pills?.onBareWord}
+          bareHighlight={pills?.bareHighlight}
+          bareOffer={pills?.bareOffer}
           onFocusChange={focusChanged}
           offer={pills?.offer}
           keySurface={pills?.keySurface}

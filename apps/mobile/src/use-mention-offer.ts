@@ -6,6 +6,7 @@ import {
   PRODUCT_SURFACE_EVENT,
   productMentionKind,
 } from "@repo/features/analytics";
+import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
@@ -38,7 +39,7 @@ import {
 } from "@repo/features/mention-offer";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
-import type { Pill } from "@repo/features/pill-words";
+import { mentionPill, type Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
@@ -46,8 +47,10 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
 import {
+  type BareMentionOffer,
   BUZZ,
   buzz,
+  type CaretBareContext,
   CHIP_MARK,
   type ChipMark,
   GLYPH,
@@ -57,6 +60,8 @@ import {
   type MentionSuggestion,
   type MentionSuggestionGroup,
   mentionPickOf,
+  type NativeBareHighlight,
+  type NativeWord,
   PULL_REQUEST_LOOK,
   placeMentionSources,
   type SharedAgentMention,
@@ -290,8 +295,9 @@ export interface MentionsOffered {
 
 export interface MentionPills {
   readonly word: { readonly query: string } | undefined;
+  readonly bareWord?: CaretBareContext | undefined;
   readonly focused?: boolean | undefined;
-  readonly pick: (pill: Pill) => void;
+  readonly pick: (pill: Pill, word?: NativeWord | undefined) => void;
   readonly rewrite: (words: string) => void;
 }
 
@@ -695,9 +701,56 @@ function useMentionState(
     [candidates, bareOffer, offeredOf],
   );
 
+  const bareContext = pills.focused === true && word === undefined ? pills.bareWord : undefined;
+  const readerId = shared?.rows.readerId;
+
+  const bareMatched = useMemo(() => {
+    if (bareContext === undefined || candidates === undefined) return undefined;
+
+    return bareMentionMatches(
+      [...candidates.sources.people, ...candidates.sources.managers],
+      bareContext.before,
+      bareContext.after,
+      readerId,
+    );
+  }, [bareContext, candidates, readerId]);
+
+  const bareHighlight = useMemo((): NativeBareHighlight | undefined => {
+    if (bareContext === undefined || bareMatched === undefined) return undefined;
+    const start = bareContext.caret - bareMatched.word.length;
+
+    return start < 0 ? undefined : { start, length: bareMatched.word.length };
+  }, [bareContext, bareMatched]);
+
+  const bareSuggestion = useMemo((): BareMentionOffer | undefined => {
+    if (bareContext === undefined || bareMatched === undefined) return undefined;
+    const start = bareContext.caret - bareMatched.word.length;
+
+    if (start < 0) return undefined;
+    const targetWord: NativeWord = { start, text: bareMatched.word.query };
+
+    return {
+      suggestions: bareMatched.rows.map((row) => suggestion(row, markOfRow)),
+      pick: (id) => {
+        const row = bareMatched.rows.find((each) => each.id === id);
+
+        if (row === undefined) return;
+        buzz(BUZZ.SELECTION);
+        countRef.current(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+          mention_kind: productMentionKind(row.kind),
+          mention_source: PRODUCT_MENTION_SOURCE.SUGGESTED,
+          had_query: true,
+        });
+        pillsRef.current.pick(mentionPill(row.written ?? row.name, row.target), targetWord);
+      },
+    };
+  }, [bareContext, bareMatched, markOfRow]);
+
   return {
     offered,
     bare,
+    bareSuggestion,
+    bareHighlight,
     typed: word?.query,
   };
 }
@@ -710,6 +763,8 @@ export interface MentionSkills {
 export interface MentionsState {
   readonly offered: MentionsOffered | undefined;
   readonly bare: MentionsOffered | undefined;
+  readonly bareSuggestion: BareMentionOffer | undefined;
+  readonly bareHighlight: NativeBareHighlight | undefined;
   readonly typed: string | undefined;
 }
 

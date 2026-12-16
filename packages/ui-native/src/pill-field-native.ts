@@ -47,10 +47,17 @@ export interface NativeWords {
   readonly runs?: readonly NativeToldRun[] | undefined;
   readonly before: string;
   readonly after: string;
+  readonly bareBefore?: string | undefined;
+  readonly bareAfter?: string | undefined;
   readonly caret: number;
   readonly selected: boolean;
   readonly changes: number;
   readonly typedAt?: number | undefined;
+}
+
+export interface NativeBareHighlight {
+  readonly start: number;
+  readonly length: number;
 }
 
 export interface NativeWord {
@@ -95,6 +102,11 @@ interface NativePillFieldProps {
     | undefined;
   readonly offer?: string | undefined;
   readonly offerBare?: string | undefined;
+  readonly bareHighlight?: NativeBareHighlight | undefined;
+  readonly bareOffer?: string | undefined;
+  readonly onBareOffer?:
+    | ((event: NativeSyntheticEvent<{ readonly id: string }>) => void)
+    | undefined;
   readonly onOffer?:
     | ((
         event: NativeSyntheticEvent<{

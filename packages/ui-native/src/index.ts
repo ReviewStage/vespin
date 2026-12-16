@@ -85,7 +85,7 @@ export {
 
 export { Card } from "./card.js";
 
-export type { CaretAtWord } from "./caret-at-word.js";
+export type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
 
 export {
   CatchUpDeck,
@@ -437,6 +437,7 @@ export {
 export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
+  type BareMentionOffer,
   type FieldOffer,
   OFFER_SIGIL,
   type OfferedWord,
@@ -480,6 +481,8 @@ export {
 } from "./picture-source.js";
 
 export { PillField, type PillFieldHandle } from "./pill-field.js";
+
+export type { NativeBareHighlight, NativeWord } from "./pill-field-native.js";
 
 export { PlaceholderScope } from "./placeholder-scope.js";
 
