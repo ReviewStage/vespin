@@ -11,7 +11,7 @@ import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { useOpenMediaComments } from "./media-comment-counts.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
 
 export interface WordFiles {
   readonly names: ReadonlySet<string>;
@@ -162,7 +162,7 @@ export function useWordFiles(
   );
 
   const file = (name: string) => files.find((each) => namedBy(each, name));
-  const openComments = useOpenMediaComments(files.map((each) => each.mediaId));
+  const comments = useMediaCommentCounts(files.map((each) => each.mediaId));
 
   const chip = (name: string) => {
     const named = file(name);
@@ -174,7 +174,7 @@ export function useWordFiles(
         file={named}
         onOpen={viewer.open}
         uploading={uploading}
-        openComments={openComments[at]}
+        openComments={comments[at]?.open}
       />
     );
   };

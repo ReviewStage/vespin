@@ -42,7 +42,7 @@ import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
-import { useOpenMediaComments } from "./media-comment-counts.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;
@@ -248,7 +248,7 @@ function ShownOne({
   onOpen: (withComments: boolean) => void;
 }): ReactNode {
   const state = usePicture(pictureQuery(door.owner, shown.picture.id, door.read), pictureUnread);
-  const [openComments] = useOpenMediaComments([shown.picture.id]);
+  const [comments] = useMediaCommentCounts([shown.picture.id]);
   const wireComparison = shown.picture.comparison;
 
   const beforeState = usePicture(
@@ -287,7 +287,8 @@ function ShownOne({
       onOpen={() => onOpen(false)}
       onOpenComments={() => onOpen(true)}
       fit={PICTURE_FIT.CHAT}
-      openComments={openComments}
+      openComments={comments?.open}
+      unreadComments={comments?.unread}
     />
   );
 }
@@ -337,12 +338,13 @@ function KeptTile({
   caption: string;
   onOpen: (id: string) => void;
 }): ReactNode {
-  const [openComments] = useOpenMediaComments([picture.id]);
+  const [comments] = useMediaCommentCounts([picture.id]);
 
   return (
     <PictureSetTile
       state={usePicture(pictureQuery(door.owner, picture.id, door.read), pictureUnread)}
-      openComments={openComments}
+      openComments={comments?.open}
+      unreadComments={comments?.unread}
       width={picture.width}
       height={picture.height}
       words={words}
@@ -843,7 +845,7 @@ export function KeptFileChips({
   const [viewing, setViewing] = useState<number | undefined>(undefined);
   const played = chips.filter(playsInLine);
   const rest = chips.filter((chip) => !playsInLine(chip));
-  const playedComments = useOpenMediaComments(played.map((chip) => chip.mediaId));
+  const playedComments = useMediaCommentCounts(played.map((chip) => chip.mediaId));
 
   return (
     <>
@@ -856,7 +858,8 @@ export function KeptFileChips({
           marks={chip.marks}
           comparison={chip.comparison}
           onOpen={() => setViewing(index)}
-          openComments={playedComments[index]}
+          openComments={playedComments[index]?.open}
+          unreadComments={playedComments[index]?.unread}
         />
       ))}
       {viewing === undefined ? null : (

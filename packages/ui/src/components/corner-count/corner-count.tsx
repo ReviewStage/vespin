@@ -104,17 +104,19 @@ export function CornerBadge({
 
 export function PictureCommentCount({
   count,
+  unread,
   onPress,
   children,
 }: {
   count: number;
+  unread?: boolean | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <span className="ui-picture-comment-count relative inline-flex max-w-full">
       {children}
-      <PictureCommentMark count={count} onPress={onPress} />
+      <PictureCommentMark count={count} unread={unread} onPress={onPress} />
     </span>
   );
 }

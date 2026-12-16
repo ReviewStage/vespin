@@ -6,6 +6,7 @@ import {
   type FileChip,
   sizeLabel,
 } from "@repo/features/attachment-model";
+import { unreadOpenThreads } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
@@ -81,6 +82,7 @@ import { MEDIA_COMMENT_LAYER, MEDIA_COMMENTS } from "../desktop/pages-on-demand.
 import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
@@ -811,11 +813,17 @@ export function AttachmentViewer({
 
   const commentsControl = useDescriptionComments(commentsSubject, true);
   const recountComments = useRecountMediaComments();
+  const { readerId } = useMemberDirectory();
   const openComments = commentsControl?.threads.filter(openThread).length;
+
+  const unreadOpen =
+    commentsControl === undefined || readerId === undefined
+      ? undefined
+      : unreadOpenThreads(commentsControl.threads, readerId);
 
   useEffect(() => {
     if (openComments !== undefined) recountComments();
-  }, [openComments, recountComments]);
+  }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
   const resetFor = useRef({ at, mediaId });

@@ -187,6 +187,7 @@ export function PictureSetTile({
   onOpen,
   tileRef,
   openComments = 0,
+  unreadComments,
 }: {
   state: PictureState;
   width?: number | undefined;
@@ -197,6 +198,7 @@ export function PictureSetTile({
   onOpen?: (() => void) | undefined;
   tileRef?: Ref<HTMLLIElement> | undefined;
   openComments?: number | undefined;
+  unreadComments?: boolean | undefined;
 }): React.JSX.Element {
   const { many, more } = useContext(TilePlaceContext);
   const [drawn, setDrawn] = useState<number | undefined>(undefined);
@@ -218,7 +220,7 @@ export function PictureSetTile({
       className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
-      {more > 0 ? null : <PictureCommentMark count={openComments} />}
+      {more > 0 ? null : <PictureCommentMark count={openComments} unread={unreadComments} />}
       {more > 0 && !failed ? (
         <span
           className="ui-picture-set-more absolute inset-0 grid place-items-center bg-veil text-dialog font-dialog text-on-veil"
