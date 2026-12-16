@@ -73,6 +73,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
+import { useArrivalValue } from "./arrival.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { agentTitleMark } from "./bar-title-model.js";
@@ -1371,6 +1372,7 @@ function ThreadPageBody(props: ThreadPageProps) {
   const footRoom = useDockRoom();
   const endRoom = Math.max(0, SPACE.S5 + footRoom - PAGE_GAP);
   const reduceMotion = useReduceMotion();
+  const arrived = useArrivalValue(messages.length, 0);
   const bound = useFirstMeasureBound();
 
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
@@ -1591,7 +1593,7 @@ function ThreadPageBody(props: ThreadPageProps) {
                 scrollTargetLayout(),
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
-                ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
+                ...(reduceMotion ? [] : [animation(Animation.default, arrived)]),
               ]}
             >
               <ThreadHead
@@ -1814,6 +1816,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
   } = props;
 
   const reduceMotion = useReduceMotion();
+  const arrived = useArrivalValue(messages.length, 0);
 
   const root =
     replies?.root ?? (older === undefined && earlier === undefined ? undefined : messages[0]?.id);
@@ -1888,7 +1891,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
               padding({ top: SPACE.S2 }),
               scrollTargetLayout(),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-              ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
+              ...(reduceMotion ? [] : [animation(Animation.default, arrived)]),
             ]}
           >
             {title === undefined ? null : <ThreadHead title={title} />}

@@ -75,6 +75,7 @@ import {
   useReduceMotion,
   useScaledSize,
 } from "./accessibility.js";
+import { useArrivalValue } from "./arrival.js";
 import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
@@ -542,6 +543,7 @@ type RowForEachProps<Item> = {
 
 export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachProps<Item>) {
   const reduceMotion = useReduceMotion();
+  const arrived = useArrivalValue(orderOf(data, keyOf), FNV.OFFSET);
   const last = data.at(-1);
   const lastKey = last === undefined ? undefined : keyOf(last);
 
@@ -549,7 +551,7 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
     <List.ForEach
       data={data}
       keyExtractor={keyOf}
-      modifiers={reduceMotion ? [] : [animation(Animation.default, orderOf(data, keyOf))]}
+      modifiers={reduceMotion ? [] : [animation(Animation.default, arrived)]}
     >
       {({ item }) =>
         onAtEnd !== undefined && keyOf(item) === lastKey ? (
