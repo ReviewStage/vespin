@@ -756,6 +756,7 @@ export const githubPullRequestMoveSync = defineSyncTable(githubPullRequestMove, 
 
 export const memorySync = defineSyncTable(memory, {
   topics: [{ kind: TOPIC.MEMORY, column: memory.organizationId }],
+  ignore: [memory.search],
 });
 
 export const memoryRecallSync = defineSyncTable(memoryRecall, {
