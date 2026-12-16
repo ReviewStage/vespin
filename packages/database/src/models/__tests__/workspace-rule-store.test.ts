@@ -108,9 +108,9 @@ it.layer(getTestDB())("the workspace's pinned rules", (it) => {
           WORKSPACE_RULE_OUTCOME.FULL,
           WORKSPACE_RULE_OUTCOME.FULL,
         ]);
-        expect(
-          (yield* listPinnedWorkspaceRules(workspaceId)).map((rule) => rule.id).sort(),
-        ).toEqual([...pinned].sort());
+        expect((yield* listPinnedWorkspaceRules(workspaceId)).map((rule) => rule.id)).toEqual(
+          pinned,
+        );
         expect(textsOf(yield* listProposedWorkspaceRules(workspaceId))).toEqual([TESTS]);
 
         yield* deleteWorkspaceRule(workspaceId, pinned[0] ?? "");
@@ -122,7 +122,7 @@ it.layer(getTestDB())("the workspace's pinned rules", (it) => {
   );
 
   it.effect(
-    "pinned rules list in the order they were pinned, an edit keeps a rule's place, and an approval records its approver beside the agent and task it came from",
+    "pinned rules list in the order they were pinned, even within one instant, an edit keeps a rule's place, and an approval records its approver beside the agent and task it came from",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -137,11 +137,8 @@ it.layer(getTestDB())("the workspace's pinned rules", (it) => {
         const proposed = ruleId(yield* proposeWorkspaceRule(workspaceId, TESTS, { agentId }));
         yield* later;
         const first = ruleId(yield* addWorkspaceRule(workspaceId, owner, SCREENSHOTS));
-        yield* later;
         yield* addWorkspaceRule(workspaceId, owner, DEPENDENCIES);
-        yield* later;
         yield* editWorkspaceRule(workspaceId, teammate, first, `${SCREENSHOTS} Always.`);
-        yield* later;
         yield* approveWorkspaceRule(workspaceId, teammate, proposed);
 
         const rules = yield* listPinnedWorkspaceRules(workspaceId);

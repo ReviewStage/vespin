@@ -125,6 +125,7 @@ const insertRule = SqlSchema.findOneOption({
     addedByUserId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
     taskId: Schema.NullOr(Schema.String),
+    pinnedAt: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
   Result: RuleRowSchema,
@@ -137,7 +138,7 @@ const insertRule = SqlSchema.findOneOption({
           text: write.text,
           state: write.state,
           addedByUserId: write.addedByUserId,
-          pinnedAt: write.state === WORKSPACE_RULE_STATE.PINNED ? write.now : null,
+          pinnedAt: write.pinnedAt,
           agentId: write.agentId,
           taskId: write.taskId,
           createdAt: write.now,
@@ -180,6 +181,7 @@ const pinProposedRule = SqlSchema.findOneOption({
     ...RuleKeySchema.fields,
     text: Schema.String,
     addedByUserId: Schema.String,
+    pinnedAt: Schema.Date,
     now: Schema.Date,
   }),
   Result: RuleRowSchema,
@@ -191,7 +193,7 @@ const pinProposedRule = SqlSchema.findOneOption({
           text: write.text,
           state: WORKSPACE_RULE_STATE.PINNED,
           addedByUserId: write.addedByUserId,
-          pinnedAt: write.now,
+          pinnedAt: write.pinnedAt,
           updatedAt: write.now,
         })
         .where(
@@ -308,6 +310,12 @@ function ruleWithWords(
   return rules.find((rule) => rule.id !== except && sameWords(rule.text) === words);
 }
 
+function nextPinAt(rules: readonly StoredWorkspaceRule[], now: Date): Date {
+  const latest = Math.max(...rules.map((rule) => rule.pinnedAt ?? Number.NEGATIVE_INFINITY));
+
+  return latest < now.getTime() ? now : new Date(latest + 1);
+}
+
 function answeredBy(rule: StoredWorkspaceRule) {
   return {
     kind:
@@ -377,6 +385,7 @@ export function addWorkspaceRule(
               id: same.id,
               text: words,
               addedByUserId: userId,
+              pinnedAt: nextPinAt(rules, now),
               now,
             }),
           );
@@ -390,6 +399,7 @@ export function addWorkspaceRule(
             state: WORKSPACE_RULE_STATE.PINNED,
             addedByUserId: userId,
             ...from.value,
+            pinnedAt: nextPinAt(rules, now),
             now,
           }),
         );
@@ -434,6 +444,7 @@ export function proposeWorkspaceRule(
             state: WORKSPACE_RULE_STATE.PROPOSED,
             addedByUserId: null,
             ...from.value,
+            pinnedAt: null,
             now: yield* DateTime.nowAsDate,
           }),
         );
@@ -525,6 +536,7 @@ export function approveWorkspaceRule(
         }
 
         if (pinnedCount(rules) >= WORKSPACE_RULE_BOUNDS.MAX_PINNED) return FULL;
+        const now = yield* DateTime.nowAsDate;
 
         return keptAs(
           WORKSPACE_RULE_OUTCOME.PINNED,
@@ -533,7 +545,8 @@ export function approveWorkspaceRule(
             id,
             text: words,
             addedByUserId: userId,
-            now: yield* DateTime.nowAsDate,
+            pinnedAt: nextPinAt(rules, now),
+            now,
           }),
         );
       }),
