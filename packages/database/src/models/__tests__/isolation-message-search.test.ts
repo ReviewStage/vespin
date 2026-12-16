@@ -470,6 +470,7 @@ it.layer(getTestDB())("message search", (it) => {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
+
         const message = yield* said(manager.id, "The flumberwick sync is stuck again.", {
           at: "2026-11-30T00:00:00Z",
         });
