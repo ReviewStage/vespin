@@ -71,6 +71,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_LEASE_TTL,
+  SANDBOX_STATUS,
   Sandbox,
   type SandboxCreate,
   type SandboxGetOrCreate,
@@ -3318,6 +3319,82 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           released: !row.saved,
         },
       );
+    }),
+  );
+
+  it.effect(
+    "the sweep does not re-claim a natively paused sandbox on the next sweep until it is used again",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ pauses: true });
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+
+        const after = keptAfterResponse();
+
+        const sweep = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          putAwayIdleSandboxes(now).pipe(Effect.tap(() => after.run)),
+        ).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
+
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        expect(yield* sweep).toBe(1);
+        expect(api.memory.state.snapshots.length).toBe(0);
+        expect(api.sandboxes.every((each) => !each.deleted)).toBe(true);
+        expect(api.sandboxes.every((each) => each.status === SANDBOX_STATUS.STOPPED)).toBe(true);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* sweep).toBe(0);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* runnerTook(agent.id);
+        yield* openTurnsEnded(agent);
+
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        expect(yield* sweep).toBe(1);
+        expect(api.sandboxes.every((each) => each.status === SANDBOX_STATUS.STOPPED)).toBe(true);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        expect(yield* sweep).toBe(0);
+      }),
+  );
+
+  it.effect("the sweep stops re-claiming a sandbox that was already paused before the sweep", () =>
+    Effect.gen(function* () {
+      const { api } = yield* openedIdleOn({ pauses: true });
+      api.idleStop();
+
+      const after = keptAfterResponse();
+
+      const sweep = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        putAwayIdleSandboxes(now).pipe(Effect.tap(() => after.run)),
+      ).pipe(Effect.provide(Layer.merge(api.layer, after.layer)));
+
+      yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+      expect(yield* sweep).toBe(1);
+
+      yield* TestClock.adjust(Duration.minutes(1));
+      expect(yield* sweep).toBe(0);
     }),
   );
 

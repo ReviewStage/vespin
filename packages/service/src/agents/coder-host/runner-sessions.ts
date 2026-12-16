@@ -150,7 +150,11 @@ import {
   BlobStoreFailure,
   logBlobStoreFailure,
 } from "../../storage/blob-store.js";
-import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  recordedSandboxName,
+  recordedSessionSandboxPaused,
+} from "../agent-sandbox-open.js";
 import {
   type FileWordsSwap,
   missedFileSwap,
@@ -3150,15 +3154,31 @@ const stoppedHolding = (
   machine: MachineLifecycle,
   unheld: UnheldSandbox,
   beats?: readonly AgentSandboxBeatKind[],
+  claimedSandboxName?: string,
 ) =>
   Effect.gen(function* () {
     const { userId, agentId, sessionId } = unheld;
     const found = yield* machine.findPlace(userId, sessionId);
 
-    if (Option.isNone(found) || found.value.machine !== AGENT_MACHINE.VERCEL) return false;
+    if (Option.isNone(found)) {
+      if (claimedSandboxName !== undefined) {
+        yield* recordedSessionSandboxPaused(sessionId, claimedSandboxName);
+      }
+
+      return false;
+    }
+
+    if (found.value.machine !== AGENT_MACHINE.VERCEL) return false;
     const { running, launch, runner } = found.value;
 
-    if (running === undefined) return false;
+    if (running === undefined) {
+      if (found.value.ended) {
+        yield* recordedSessionSandboxPaused(sessionId, found.value.name);
+      }
+
+      return false;
+    }
+
     const sandboxName = found.value.name;
     const recorded = yield* recordedSandboxName(sessionId);
     const now = new Date(yield* Clock.currentTimeMillis);
@@ -3238,11 +3258,11 @@ export const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(fu
 });
 
 export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(function* (
-  unheld: UnheldSandbox,
+  unheld: UnheldSandbox & { readonly sandboxName?: string | undefined },
 ) {
   const machine = yield* deploymentLifecycle;
 
-  return yield* stoppedHolding(machine, unheld);
+  return yield* stoppedHolding(machine, unheld, undefined, unheld.sandboxName);
 });
 
 const settledStopped = (sessionId: string) =>

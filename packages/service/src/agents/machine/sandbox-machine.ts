@@ -42,6 +42,7 @@ import {
 import {
   type CommandAsk,
   type CommandRun,
+  ENDED_STATUSES,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
   SANDBOX_STATUS,
@@ -627,6 +628,7 @@ function foundOf(
     agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
+    ended: ENDED_STATUSES.has(sandbox.status),
     runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.

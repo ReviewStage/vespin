@@ -6,6 +6,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   ne,
   notExists,
@@ -419,6 +420,31 @@ const updateSessionSnapshot = SqlSchema.findAll({
           ),
         )
         .returning({ sessionId: agentSessionSandboxTable.sessionId }),
+    ),
+});
+
+const markPaused = SqlSchema.void({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    at: Schema.Date,
+  }),
+  execute: ({ sessionId, instanceId, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ snapshotAt: at })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+            isNull(agentSessionSandboxTable.takingSource),
+            or(
+              isNull(agentSessionSandboxTable.snapshotAt),
+              lt(agentSessionSandboxTable.snapshotAt, at),
+            ),
+          ),
+        ),
     ),
 });
 
@@ -1057,6 +1083,14 @@ export function forgetSessionSandboxDrainingProvider(
       ),
     ),
   );
+}
+
+export function recordSessionSandboxPaused(
+  sessionId: string,
+  instanceId: string,
+  at: Date,
+): SessionSandboxEffect<void> {
+  return markPaused({ sessionId, instanceId, at });
 }
 
 export function recordSessionSnapshot(
