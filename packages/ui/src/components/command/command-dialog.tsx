@@ -55,6 +55,7 @@ export interface CommandGroup {
   readonly items: readonly CommandItem[];
   readonly note?: ReactNode;
   readonly act?: CommandGroupAct | undefined;
+  readonly labelPrivate?: boolean | undefined;
 }
 
 const ROOM =
@@ -176,14 +177,18 @@ function GroupHeading({
   label,
   act,
   replayUnmasked,
+  labelPrivate,
 }: {
   label: string;
   act: CommandGroupAct | undefined;
   replayUnmasked: boolean;
+  labelPrivate: boolean;
 }): React.JSX.Element {
   const words = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP} className={HEADING}>
-      <ReplayWords unmasked={replayUnmasked}>{label}</ReplayWords>
+      <ReplayWords unmasked={replayUnmasked} privately={labelPrivate}>
+        {label}
+      </ReplayWords>
     </Text>
   );
 
@@ -387,6 +392,7 @@ export function CommandDialog({
                         label={group.label}
                         act={group.act}
                         replayUnmasked={replayUnmasked}
+                        labelPrivate={group.labelPrivate === true}
                       />
                     )
                   }
