@@ -133,10 +133,9 @@ const findRuleSources = SqlSchema.findAll({
   Request: Schema.Struct({
     readerId: Schema.String,
     organizationId: Schema.String,
-    ids: Schema.Array(Schema.String),
+    agentIds: Schema.Array(Schema.String),
   }),
   Result: Schema.Struct({
-    id: Schema.String,
     agentId: Schema.String,
     agentName: Schema.String,
     taskId: Schema.NullOr(Schema.String),
@@ -146,19 +145,17 @@ const findRuleSources = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          id: workspaceRule.id,
           agentId: agentTable.id,
           agentName: sql<string>`coalesce(${agentTable.title}, ${agentTable.model})`,
           taskId: task.id,
           taskName: task.name,
         })
-        .from(workspaceRule)
-        .innerJoin(agentTable, eq(agentTable.id, workspaceRule.agentId))
+        .from(agentTable)
         .leftJoin(task, eq(task.id, agentTable.taskId))
         .where(
           and(
-            eq(workspaceRule.organizationId, key.organizationId),
-            inArray(workspaceRule.id, [...key.ids]),
+            eq(agentTable.organizationId, key.organizationId),
+            inArray(agentTable.id, [...key.agentIds]),
             agentVisibleTo(key.readerId),
           ),
         ),
@@ -394,16 +391,26 @@ export function listProposedWorkspaceRules(
   );
 }
 
+export function listWorkspaceRules(
+  organizationId: string,
+): WorkspaceRuleStoreEffect<readonly StoredWorkspaceRule[]> {
+  return Effect.map(findRules(organizationId), (rows) => rows.map(storedOf));
+}
+
 export function readWorkspaceRuleSources(
   readerId: string,
   organizationId: string,
-  ids: readonly string[],
+  rules: readonly Pick<StoredWorkspaceRule, "agentId">[],
 ): WorkspaceRuleStoreEffect<ReadonlyMap<string, WorkspaceRuleSourceRead>> {
-  if (ids.length === 0) return Effect.succeed(new Map());
+  const agentIds = [
+    ...new Set(rules.flatMap((rule) => (rule.agentId === null ? [] : [rule.agentId]))),
+  ];
+
+  if (agentIds.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
-    findRuleSources({ readerId, organizationId, ids }),
-    (rows) => new Map(rows.map(({ id, ...source }) => [id, source])),
+    findRuleSources({ readerId, organizationId, agentIds }),
+    (rows) => new Map(rows.map((source) => [source.agentId, source])),
   );
 }
 

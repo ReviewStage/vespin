@@ -268,7 +268,7 @@ it.layer(getTestDB())("the workspace rules procedures", (it) => {
         });
         expect(dismissed).toMatchObject({
           outcome: WORKSPACE_RULE_WRITTEN.REMOVED,
-          rule: { id: dropped },
+          rule: { id: dropped, source: { agentId, taskName: "Flaky tests" } },
         });
         expect(deleted).toMatchObject({
           outcome: WORKSPACE_RULE_WRITTEN.REMOVED,

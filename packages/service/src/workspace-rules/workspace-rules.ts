@@ -4,8 +4,7 @@ import {
   deleteWorkspaceRule,
   dismissWorkspaceRule,
   editWorkspaceRule,
-  listPinnedWorkspaceRules,
-  listProposedWorkspaceRules,
+  listWorkspaceRules,
   readWorkspaceRuleSources,
   type StoredWorkspaceRule,
   WORKSPACE_RULE_OUTCOME,
@@ -13,11 +12,12 @@ import {
   type WorkspaceRuleStoreEffect,
 } from "@repo/database/models/workspace-rule-store";
 import { readAccountNames, workspaceOf } from "@repo/database/models/workspace-store";
-import type {
-  WorkspaceRule,
-  WorkspaceRulesAnswer,
-  WorkspaceRuleWriteAnswer,
-  WorkspaceRuleWritten,
+import {
+  WORKSPACE_RULE_STATE,
+  type WorkspaceRule,
+  type WorkspaceRulesAnswer,
+  type WorkspaceRuleWriteAnswer,
+  type WorkspaceRuleWritten,
 } from "@repo/features/workspace-rule-wire";
 import { Effect, Option } from "effect";
 import {
@@ -55,11 +55,7 @@ function summariesOf(
     Effect.all(
       {
         names: readAccountNames(people),
-        sources: readWorkspaceRuleSources(
-          readerId,
-          workspaceId,
-          stored.flatMap((rule) => (rule.agentId === null ? [] : [rule.id])),
-        ),
+        sources: readWorkspaceRuleSources(readerId, workspaceId, stored),
       },
       { concurrency: "unbounded" },
     ),
@@ -72,7 +68,7 @@ function summariesOf(
         pinnedAt: rule.pinnedAt,
         editedBy: personOf(rule.editedByUserId, names),
         editedAt: rule.editedAt,
-        source: sources.get(rule.id) ?? null,
+        source: (rule.agentId === null ? undefined : sources.get(rule.agentId)) ?? null,
         createdAt: rule.createdAt,
         updatedAt: rule.updatedAt,
       })),
@@ -123,19 +119,15 @@ export function readWorkspaceRules(userId: string, workspaceId: string) {
     workspaceId,
     hostedStoreOrUnavailable(
       Effect.gen(function* () {
-        const { pinned, proposed } = yield* Effect.all(
-          {
-            pinned: listPinnedWorkspaceRules(workspaceId),
-            proposed: listProposedWorkspaceRules(workspaceId),
-          },
-          { concurrency: "unbounded" },
+        const summaries = yield* summariesOf(
+          userId,
+          workspaceId,
+          yield* listWorkspaceRules(workspaceId),
         );
 
-        const summaries = yield* summariesOf(userId, workspaceId, [...pinned, ...proposed]);
-
         return {
-          pinned: summaries.slice(0, pinned.length),
-          proposed: summaries.slice(pinned.length),
+          pinned: summaries.filter((rule) => rule.state === WORKSPACE_RULE_STATE.PINNED),
+          proposed: summaries.filter((rule) => rule.state === WORKSPACE_RULE_STATE.PROPOSED),
         } satisfies WorkspaceRulesAnswer;
       }),
     ),
