@@ -1355,6 +1355,18 @@ export function AutomationEditorScreen() {
   const leave = useCloseSheet();
   const automation = read.rows?.find((each) => each.id === automationId);
   const offersOwner = workspace !== undefined && workspaces[0]?.id !== workspace.id;
+  const picked = { zone: pickedZone, agent: pickedAgent };
+
+  if (automationId === undefined && proposal !== undefined) {
+    return (
+      <ProposedEditorForm
+        proposal={proposal}
+        workspaces={workspaces}
+        onLeave={leave}
+        picked={picked}
+      />
+    );
+  }
 
   if (workspace === undefined || (automationId !== undefined && automation === undefined)) {
     return (
@@ -1384,20 +1396,6 @@ export function AutomationEditorScreen() {
     );
   }
 
-  const picked = { zone: pickedZone, agent: pickedAgent };
-
-  if (automationId === undefined && proposal !== undefined) {
-    return (
-      <ProposedEditorForm
-        proposal={proposal}
-        workspace={workspace}
-        offersOwner={offersOwner}
-        editorParams={{ proposal, workspace: workspaceParam }}
-        picked={picked}
-      />
-    );
-  }
-
   return (
     <EditorForm
       key={workspace.id}
@@ -1413,23 +1411,45 @@ export function AutomationEditorScreen() {
 
 function ProposedEditorForm({
   proposal,
-  ...rest
+  workspaces,
+  onLeave,
+  picked,
 }: {
   readonly proposal: string;
-  readonly workspace: Workspace;
-  readonly offersOwner: boolean;
-  readonly editorParams: EditorParams;
+  readonly workspaces: readonly Workspace[];
+  readonly onLeave: () => void;
   readonly picked: EditorPicked;
 }) {
   const proposed = useProposedAutomation(proposal);
+  const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
+
+  if (proposed === undefined || workspace === undefined) {
+    return (
+      <>
+        <EditorBar
+          title={AUTOMATION_EDITOR_WORDS.NEW}
+          act={AUTOMATION_EDITOR_WORDS.SAVE}
+          busy
+          onAct={onLeave}
+          onCancel={onLeave}
+        />
+        <Screen ground={SCREEN_GROUND.GROUPED}>
+          <EmptyState title={loadingWords("the proposal")} symbol={GLYPH.AUTOMATION} loading />
+        </Screen>
+      </>
+    );
+  }
 
   return (
     <EditorForm
-      key={proposed?.subject ?? proposal}
+      key={proposed.subject}
       automation={undefined}
       preset={undefined}
       proposed={proposed}
-      {...rest}
+      workspace={workspace}
+      offersOwner={workspaces[0]?.id !== workspace.id}
+      editorParams={{ proposal }}
+      picked={picked}
     />
   );
 }

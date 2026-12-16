@@ -8,6 +8,8 @@ import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import type { Workspace } from "@repo/features/workspace-wire";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   CHOICE_MARK,
@@ -32,6 +34,7 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
@@ -47,6 +50,7 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import {
@@ -219,19 +223,42 @@ export function NewManagerScreen() {
 
 function ProposedNewManager({ proposal }: { readonly proposal: string }) {
   const proposed = useProposedManager(proposal);
+  const leave = useCloseSheet();
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
 
-  return <NewManagerForm key={proposed?.subject ?? proposal} proposed={proposed} />;
+  if (proposed === undefined || workspace === undefined) {
+    return (
+      <>
+        <SheetBar
+          title={WORDS.NEW_MANAGER}
+          act={{ words: WORDS.CREATE, disabled: true, onPress: leave }}
+          onCancel={leave}
+        />
+        <Screen>
+          <SettingsForm>
+            <ListSection>
+              <LoadingRow words={loadingWords("the proposal")} />
+            </ListSection>
+          </SettingsForm>
+        </Screen>
+      </>
+    );
+  }
+
+  return <NewManagerForm key={proposed.subject} proposed={{ ...proposed, workspace }} />;
 }
 
 function NewManagerForm({
   proposed,
 }: {
-  readonly proposed?: Proposed<ManagerProposal> | undefined;
+  readonly proposed?: (Proposed<ManagerProposal> & { readonly workspace: Workspace }) | undefined;
 }) {
   const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
-  const workspace = useTasksWorkspace();
+  const chosenWorkspace = useTasksWorkspace();
+  const workspace = proposed?.workspace ?? chosenWorkspace;
   const repositories = useRepositoryPick(workspace);
   const manages = workspace !== undefined && managesWorkspace(workspace);
 
@@ -246,7 +273,7 @@ function NewManagerForm({
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState(asked?.name ?? "");
-  const [picks, setPicks] = useState(asked?.repositories);
+  const [picks, setPicks] = useState(asked === undefined ? undefined : (asked.repositories ?? []));
   const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
   const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
@@ -307,7 +334,14 @@ function NewManagerForm({
       />
       <Screen>
         <SettingsForm>
-          <ListSection title={WORDS.NAME} footer={making.refusal} footerTone={FOOTER_TONE.FAILURE}>
+          <ListSection
+            title={WORDS.NAME}
+            footer={
+              making.refusal ??
+              (asked?.instructions === undefined ? undefined : WORDS.PROPOSED_INSTRUCTIONS)
+            }
+            footerTone={making.refusal === undefined ? undefined : FOOTER_TONE.FAILURE}
+          >
             <WordsField
               look={WORDS_LOOK.LINE}
               placeholder={WORDS.NAME_PLACEHOLDER}
@@ -320,15 +354,7 @@ function NewManagerForm({
               testId={NAME_FIELD_ID}
             />
           </ListSection>
-          <ListSection
-            footer={
-              face === undefined
-                ? WORDS.FACE_PICKED_FOR_YOU
-                : asked?.instructions === undefined
-                  ? undefined
-                  : WORDS.PROPOSED_INSTRUCTIONS
-            }
-          >
+          <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
           <ListSection

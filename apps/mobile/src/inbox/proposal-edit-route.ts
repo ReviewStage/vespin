@@ -1,3 +1,4 @@
+import { holderWorkspaceId } from "@repo/features/inbox-list-model";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import {
   type AutomationProposal,
@@ -13,6 +14,7 @@ export const NEW_MANAGER_ROUTE = "/new-manager";
 
 export interface Proposed<Proposal extends AutomationProposal | ManagerProposal> {
   readonly subject: string;
+  readonly workspaceId: string;
   readonly request: Proposal["request"];
 }
 
@@ -28,14 +30,16 @@ function useProposalIn(itemId: string) {
   const proposal = asked === undefined ? undefined : setupProposalOf(asked.ask);
   const subject = asked?.ask.subject;
 
-  return proposal === undefined || subject === undefined ? undefined : { subject, proposal };
+  return listed === undefined || proposal === undefined || subject === undefined
+    ? undefined
+    : { subject, proposal, workspaceId: holderWorkspaceId(listed.holder) };
 }
 
 export function useProposedAutomation(itemId: string): Proposed<AutomationProposal> | undefined {
   const read = useProposalIn(itemId);
 
   return read?.proposal.kind === SETUP_PROPOSAL_KIND.AUTOMATION
-    ? { subject: read.subject, request: read.proposal.request }
+    ? { subject: read.subject, workspaceId: read.workspaceId, request: read.proposal.request }
     : undefined;
 }
 
@@ -43,6 +47,6 @@ export function useProposedManager(itemId: string): Proposed<ManagerProposal> | 
   const read = useProposalIn(itemId);
 
   return read?.proposal.kind === SETUP_PROPOSAL_KIND.MANAGER
-    ? { subject: read.subject, request: read.proposal.request }
+    ? { subject: read.subject, workspaceId: read.workspaceId, request: read.proposal.request }
     : undefined;
 }
