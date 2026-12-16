@@ -9,7 +9,11 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
-import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
+import {
+  answerApproval,
+  expireTurnApprovals,
+  listPendingApprovals,
+} from "@repo/database/models/agent-approvals";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -26,6 +30,7 @@ import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
+import { INBOX_ASK, openAskOf } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -45,6 +50,7 @@ import { TestClock } from "effect/testing";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { sealCredential } from "../custom-mcp/custom-mcp-credential.js";
 import { MemberServerFetch } from "../custom-mcp/public-fetch.js";
+import { agentInboxItemOfKey } from "../inbox/inbox-store.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import {
@@ -59,6 +65,7 @@ import {
   linearTokenOf,
 } from "../testing/integration-mcp-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
+import { confirmThreadKey } from "./connection-confirm-inbox.js";
 import {
   callConnectionTool,
   listConnectionTools,
@@ -695,11 +702,11 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
-    "a Gmail call Google holds for confirmation that no member answers runs nothing and says so",
+    "a Gmail call no member answers within the hold runs nothing and stays open in the member's Inbox past its turn",
     () =>
       Effect.gen(function* () {
         const member = yield* memberWith(GMAIL);
-        yield* openRunningTurn(member.admitted.target, []);
+        const turnId = yield* openRunningTurn(member.admitted.target, []);
         const calls: unknown[] = [];
 
         const called = yield* Effect.forkChild(
@@ -708,14 +715,75 @@ it.layer(SUITE)("the integrations' door", (it) => {
           ),
         );
 
-        yield* askedOf(member);
+        const [ask] = yield* askedOf(member);
         yield* TestClock.adjust(Duration.minutes(5));
         const answered = yield* Fiber.join(called);
 
         assert.ok(Result.isFailure(answered));
-        assert.match(answered.failure.error, /^Not run: Gmail asked the member to confirm/);
+        assert.match(answered.failure.error, /^Not run yet: Gmail asked the member to confirm/);
         assert.equal(calls.length, 1);
-        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+        yield* expireTurnApprovals(
+          member.admitted.target.conversationId,
+          turnId,
+          yield* DateTime.nowAsDate,
+        );
+        assert.deepEqual(
+          (yield* listPendingApprovals(member.userId, member.agentId)).map((each) => each.id),
+          [ask?.id],
+        );
+
+        const thread = yield* agentInboxItemOfKey(member, confirmThreadKey(ask?.id ?? ""));
+
+        const options = Option.map(thread, (item) => {
+          const asked = openAskOf(item.thread ?? [])?.ask;
+
+          return asked?.type === INBOX_ASK.DECIDE ? asked.options.map((each) => each.label) : [];
+        });
+
+        assert.deepEqual(options, Option.some(["Allow", "Deny"]));
+      }),
+  );
+
+  it.effect(
+    "a Gmail read allowed once after its hold lapsed runs on the agent's next identical call without asking, and only that once",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: unknown[] = [];
+        const read = { id: "t1" };
+
+        const call = callConnectionTool(member.admitted, GMAIL, "get_thread", read).pipe(
+          Effect.provide(googleServices(calls)),
+        );
+
+        const lapsed = yield* Effect.forkChild(call);
+        const [ask] = yield* askedOf(member);
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* Fiber.join(lapsed);
+
+        yield* answerApproval({
+          userId: member.userId,
+          agentId: member.agentId,
+          approvalId: ask?.id ?? "",
+          status: APPROVAL_STATUS.ALLOWED,
+          at: yield* DateTime.nowAsDate,
+        });
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual(yield* call, Result.succeed(SENT));
+        assert.equal(calls.length, 3);
+        assert.equal(
+          decodeReplay(calls[2]).inputResponses.approval_choice.content.approval_choice,
+          "ALLOW_ONCE",
+        );
+
+        const again = yield* Effect.forkChild(call);
+        yield* TestClock.adjust(Duration.seconds(2));
+
+        assert.equal(calls.length, 4);
+        assert.equal((yield* listPendingApprovals(member.userId, member.agentId)).length, 1);
+        yield* Fiber.interrupt(again);
       }),
   );
 });

@@ -41,6 +41,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { confirmThreadAnswered } from "../integrations/connection-confirm-inbox.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
 import { refreshItemWaitersAfterResponse } from "../push/live-activities.js";
 import { postChatAnswerToSlack, redrawChatAskInSlack } from "../slack/slack-chat-mirror.js";
@@ -254,6 +255,7 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
 
   const reply = inboxAnswersReply(answers, text);
   const asked = recorded.ask;
+  yield* confirmThreadAnswered(userId, item, asked, answers);
   const setup = asked?.type === INBOX_ASK.SETUP;
 
   const mirrored =

@@ -36,6 +36,7 @@ const ApprovalRowSchema = Schema.Struct({
   decidedByUserId: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
   settledAt: Schema.NullOr(InstantColumnSchema),
+  confirmedAt: Schema.NullOr(InstantColumnSchema),
 });
 
 export type AgentApprovalRow = typeof ApprovalRowSchema.Type;
@@ -81,11 +82,14 @@ const approvalColumns = {
   decidedByUserId: agentApproval.decidedByUserId,
   createdAt: agentApproval.createdAt,
   settledAt: agentApproval.settledAt,
+  confirmedAt: agentApproval.confirmedAt,
 };
 
 const IdSchema = Schema.Struct({ id: Schema.String });
 
 const pending = isNull(agentApproval.settledAt);
+
+const held = and(pending, isNull(agentApproval.confirmedAt));
 
 const findAgentOfConversation = SqlSchema.findAll({
   Request: Schema.Struct({ conversationId: Schema.String }),
@@ -177,7 +181,7 @@ const expireOfTurn = SqlSchema.findAll({
           and(
             eq(agentApproval.turnId, turnId),
             eq(agentApproval.conversationId, conversationId),
-            pending,
+            held,
           ),
         )
         .returning({ id: agentApproval.id }),
@@ -211,27 +215,62 @@ const findAsked = SqlSchema.findAll({
     ),
 });
 
-const expireAsked = SqlSchema.findAll({
+const lapseAsked = SqlSchema.findAll({
   Request: Schema.Struct({ ...RequestKeySchema.fields, at: Schema.Date }),
   Result: IdSchema,
   execute: ({ conversationId, requestId, at }) =>
     Database.use((db) =>
       db
         .update(agentApproval)
-        .set({
-          status: APPROVAL_STATUS.EXPIRED,
-          settledBy: APPROVAL_SETTLED_BY.ENDED,
-          confirmedAt: at,
-          settledAt: at,
-        })
+        .set({ confirmedAt: at })
         .where(
           and(
             eq(agentApproval.conversationId, conversationId),
             eq(agentApproval.requestId, requestId),
-            pending,
+            held,
           ),
         )
         .returning({ id: agentApproval.id }),
+    ),
+});
+
+const LateAllowedSchema = Schema.Struct({
+  status: Schema.Literals(STATUSES),
+  decidedByUserId: Schema.NullOr(Schema.String),
+});
+
+const findLateAllowed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    connection: Schema.String,
+    toolName: Schema.String,
+    input: Schema.String,
+    since: Schema.Date,
+  }),
+  Result: LateAllowedSchema,
+  execute: ({ conversationId, connection, toolName, input, since }) =>
+    Database.use((db) =>
+      db
+        .select({ status: agentApproval.status, decidedByUserId: agentApproval.decidedByUserId })
+        .from(agentApproval)
+        .where(
+          and(
+            eq(agentApproval.conversationId, conversationId),
+            sql`${agentApproval.ask} ->> 'connection' = ${connection}`,
+            sql`${agentApproval.ask} ->> 'toolName' = ${toolName}`,
+            sql`${agentApproval.ask} -> 'input' = ${input}::jsonb`,
+            eq(agentApproval.settledBy, APPROVAL_SETTLED_BY.MEMBER),
+            or(
+              eq(agentApproval.status, APPROVAL_STATUS.ALLOWED),
+              eq(agentApproval.status, APPROVAL_STATUS.ALLOWED_FOR_AGENT),
+            ),
+            sql`${agentApproval.confirmedAt} < ${agentApproval.settledAt}`,
+            sql`${agentApproval.settledAt} >= ${since}::timestamptz`,
+            sql`not exists (select 1 from ${agentApproval} as later where later.conversation_id = ${agentApproval.conversationId} and later.created_at > ${agentApproval.settledAt} and later.ask ->> 'connection' = ${connection} and later.ask ->> 'toolName' = ${toolName} and later.ask -> 'input' = ${input}::jsonb)`,
+          ),
+        )
+        .orderBy(sql`${agentApproval.settledAt} desc`)
+        .limit(1),
     ),
 });
 
@@ -424,12 +463,33 @@ export function readAskedApproval(
   );
 }
 
-export function expireAskedApproval(
+export function lapseAskedApproval(
   conversationId: string,
   requestId: string,
   at: Date,
-): ApprovalEffect<boolean> {
-  return Effect.map(expireAsked({ conversationId, requestId, at }), (rows) => rows.length > 0);
+): ApprovalEffect<Option.Option<string>> {
+  return Effect.map(lapseAsked({ conversationId, requestId, at }), (rows) =>
+    Option.map(Option.fromNullishOr(rows[0]), (row) => row.id),
+  );
+}
+
+export interface LateAllowed {
+  readonly status: ApprovalStatus;
+  readonly decidedByUserId: string | null;
+}
+
+export function readLateAllowed(call: {
+  readonly conversationId: string;
+  readonly connection: string;
+  readonly toolName: string;
+  readonly input: AgentPendingApproval["input"];
+  readonly since: Date;
+}): ApprovalEffect<Option.Option<LateAllowed>> {
+  const { input, ...rest } = call;
+
+  return Effect.map(findLateAllowed({ ...rest, input: JSON.stringify(input) }), (rows) =>
+    Option.fromNullishOr(rows[0]),
+  );
 }
 
 export function expireTurnApprovals(

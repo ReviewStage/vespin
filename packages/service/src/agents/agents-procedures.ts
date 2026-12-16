@@ -745,7 +745,7 @@ export function agentsProcedures(
     answerApproval: signedIn.answerApproval.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
 
-      return yield* answeredApproval(userId, agent, input.params.approval, input.body);
+      return yield* answeredApproval(writer, userId, agent, input.params.approval, input.body);
     }),
     stop: signedIn.stop.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);

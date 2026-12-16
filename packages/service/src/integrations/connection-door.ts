@@ -21,7 +21,8 @@ import {
 } from "../custom-mcp/custom-mcp-door.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
-import { CONNECTION_CONFIRM, memberChoice } from "./connection-confirm.js";
+import { CONNECTION_CONFIRM, MEMBER_CHOICE, memberChoice } from "./connection-confirm.js";
+import { postLapsedConfirm } from "./connection-confirm-inbox.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
   grantAccessToken,
@@ -429,6 +430,10 @@ function unconfirmedWords(provider: IntegrationProvider): string {
   return `Not run: ${INTEGRATION_NAME[provider]} asked the member to confirm this call and no one allowed it within ${Duration.toMinutes(CONNECTION_CONFIRM.WITHIN)} minutes. Nothing was done; ask the member, then call it again.`;
 }
 
+function awaitingWords(provider: IntegrationProvider): string {
+  return `Not run yet: ${INTEGRATION_NAME[provider]} asked the member to confirm this call and no one has answered. The ask stays open in their Inbox, and their answer comes to you as a reply on its thread. Don't call it again until then: go on with other work, or end your turn. If they allow it, call it again with the same input and it runs without asking.`;
+}
+
 export function callConnectionTool(
   admitted: AdmittedConversation,
   name: string,
@@ -473,7 +478,7 @@ export function callConnectionTool(
     const first = yield* round({ dialect: integrationDialect(provider) });
     const confirming = confirmingOf(first);
 
-    const choice =
+    const answered =
       confirming === undefined
         ? undefined
         : yield* memberChoice(
@@ -481,6 +486,18 @@ export function callConnectionTool(
             { connectionName: connection.value.connectionName, provider, tool, input, toolUseId },
             confirming,
           );
+
+    if (answered?.kind === MEMBER_CHOICE.LAPSED) {
+      yield* postLapsedConfirm(admitted, answered.approvalId, provider).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(`a lapsed confirmation reached no Inbox: ${failure._tag}`),
+        ),
+      );
+
+      return Result.fail(refused(awaitingWords(provider), { connection: name }));
+    }
+
+    const choice = answered?.choice;
 
     const read =
       confirming === undefined || choice === undefined
