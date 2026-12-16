@@ -247,8 +247,9 @@ const SETTINGS_SECTIONS = {
   [SECTION.BILLING_USAGE]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.BILLING,
-    head: "Usage",
-    words: "billing usage this month sandbox included free allowance owed cost spend",
+    head: "Spend this month",
+    words:
+      "billing spend this month usage cloud agents sandbox included free allowance owed cost charges",
     drawn: billingShown,
   },
   [SECTION.BILLING_DAILY]: {
