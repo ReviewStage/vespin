@@ -621,6 +621,7 @@ describe("catchUpSend", () => {
       recommended: "Cut it now",
       status: INBOX_ASK_STATUS.OPEN,
     };
+
     const decide = asked(decideAsk);
     const recommendedDraft = catchUpDraft(decideAsk, EMPTY_INBOX_DRAFT);
 
@@ -646,6 +647,7 @@ describe("catchUpSend", () => {
       steps: ["Pull", "Test"],
       status: INBOX_ASK_STATUS.OPEN,
     };
+
     const doing = asked(doingAsk);
     const tickedDraft = catchUpDraft(doingAsk, EMPTY_INBOX_DRAFT);
 

@@ -254,6 +254,7 @@ function DeckThreadCard({
     ...stored,
     onDraft: (next) => {
       setOwn(true);
+
       if (revisited) setRevisitEdited(true);
       setTold(false);
       stored.onDraft(Predicate.isFunction(next) ? (now) => next(shownOf(seen, item, now)) : next);
@@ -283,6 +284,7 @@ function DeckThreadCard({
     revisited,
     edited: revisitEdited || sentDraft !== undefined,
   });
+
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const [rootMessage, ...replyMessages] = messages;
