@@ -246,6 +246,7 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   type AgentSwitched,
   handedToFreshSession,
+  type PromptHeld,
   type SandboxResized,
   switchedWords,
   type TurnHanded,
@@ -255,8 +256,10 @@ import {
   coderTurnMessage,
   handedValue,
   heldNativeTurnHanded,
+  landNativeTurnHanded,
   readNativeTurnHanded,
   readPendingTurnHanded,
+  recordNativePromptHeld,
   recordNativeTurnHanded,
 } from "./turn-message.js";
 
@@ -284,10 +287,20 @@ export interface RunnerSessionsOptions {
   readonly instructions: (
     agent: Agent,
     place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
-  ) => Effect.Effect<string>;
+  ) => Effect.Effect<LaunchInstructions>;
   readonly nextSequence: (
     conversationId: string,
   ) => Effect.Effect<number, { readonly _tag: string }>;
+}
+
+export interface LaunchInstructions {
+  readonly text: string;
+  readonly held: PromptHeld;
+}
+
+export interface LaunchConfig {
+  readonly config: RunnerConfig;
+  readonly held: PromptHeld;
 }
 
 export interface HarnessLaunch {
@@ -1050,9 +1063,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
             const rewindBefore = resumed.resume === undefined ? undefined : (resumed.cut ?? rewind);
 
-            const config = yield* harness
+            const { config, held } = yield* harness
               .config(agent, layout, resumed.resume, firstSequence, rewindBefore)
               .pipe(Effect.withSpan("web/runnerConfig"));
+
+            yield* recordNativePromptHeld(target, held, resumed.resume === undefined);
 
             const warmForMs = !runsInSandbox(agent)
               ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
@@ -1072,8 +1087,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 ...(warmForMs === undefined ? undefined : { warmForMs }),
               },
               rewind,
+              held,
             };
           });
+
+          const readOnce = yield* Effect.cached(read);
 
           const opened =
             first === undefined
@@ -1086,9 +1104,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                     first,
                     resumed.resume === undefined,
                     resumed.replay === true,
+                    Effect.option(Effect.map(readOnce, (made) => made.held)),
                   );
 
-          const [config, opening] = yield* Effect.all([read, opened], {
+          const [{ config, rewind }, opening] = yield* Effect.all([readOnce, opened], {
             concurrency: "unbounded",
           });
 
@@ -1096,7 +1115,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             ? { [RUNNER_ENV.LINES_URL]: pulledFrom(named(options.linesUrl), firstSequence) }
             : undefined;
 
-          return { firstSequence, ...config, opening, pull };
+          return { firstSequence, config, rewind, opening, pull };
         });
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
@@ -1442,13 +1461,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return { ...made, opening: { ...opening, line: { ...line, content } } };
       });
 
-    const openedLine = (
+    const openedLine = <R = never>(
       agent: Agent,
       sessionId: string,
       sent: RunnerMessage,
       fresh: boolean,
       replayed = false,
-    ): Effect.Effect<OpenedLine, StoreFailure, DatabaseServices> =>
+      prompt: Effect.Effect<Option.Option<PromptHeld>, never, R> = Effect.succeedNone,
+    ): Effect.Effect<OpenedLine, StoreFailure, DatabaseServices | R> =>
       Effect.gen(function* () {
         const target: ConversationTarget = { userId, conversationId: agent.conversationId };
         const pending = yield* readPendingTurnHanded(target, agent.id);
@@ -1484,7 +1504,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         };
 
         const [opened, experiments] = yield* Effect.all(
-          [coderTurnMessage(admitted, agent, turn, handed, now), experimentsOnIn(agent)],
+          [coderTurnMessage(admitted, agent, turn, handed, now, prompt), experimentsOnIn(agent)],
           { concurrency: "unbounded" },
         );
 
@@ -1524,7 +1544,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return {
           line: { ...sent.line, ...routedContent(route, ahead, content) },
           handed: handedValue(next),
-          taken: recordNativeTurnHanded(target, next),
+          taken: landNativeTurnHanded(target, next),
           files: [],
         };
       });

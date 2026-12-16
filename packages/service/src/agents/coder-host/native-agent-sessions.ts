@@ -45,11 +45,13 @@ import { agentAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
 import {
+  type LaunchInstructions,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
 } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
+import type { HandedRule } from "./workspace-rules-lines.js";
 
 export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
@@ -74,9 +76,9 @@ const agentDeveloperName = (agent: Agent) =>
 
 const pinnedRules = (agent: Agent) =>
   listPinnedWorkspaceRules(agent.organizationId).pipe(
-    Effect.map((rules) => rules.map((rule) => rule.text)),
+    Effect.map((rules): readonly HandedRule[] => rules.map(({ id, text }) => ({ id, text }))),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed((): readonly string[] => []),
+    Effect.orElseSucceed((): readonly HandedRule[] => []),
   );
 
 const managerRepositories = (userId: string, agent: Agent) =>
@@ -149,7 +151,9 @@ const nativeCoderInstructions = (
       { concurrency: "unbounded" },
     );
 
-    return agentCoderInstructions(agent, {
+    const workingStyle = workingStyleFrom(preferences?.preferences.workingStyle);
+
+    const text = agentCoderInstructions(agent, {
       authorship,
       workspace,
       developerName,
@@ -159,10 +163,14 @@ const nativeCoderInstructions = (
       place,
       repositories,
       unconnected,
-      rules,
+      rules: rules.map((rule) => rule.text),
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
-      workingStyle: workingStyleFrom(preferences?.preferences.workingStyle),
+      workingStyle,
     });
+
+    const launched: LaunchInstructions = { text, held: { rules, workingStyle } };
+
+    return launched;
   });
 
 function launchAdmitted(userId: string, agent: Agent): AdmittedConversation {

@@ -13,7 +13,6 @@ import {
   recordAgentCompaction,
   recordAgentNativeSession,
   recordAgentStep,
-  recordNativeHanded,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { markSessionBroken } from "@repo/database/models/claude-session-entries";
@@ -115,7 +114,7 @@ import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
-import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
+import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -477,7 +476,7 @@ function landWrite(
           Effect.flatMap(
             acceptRunnerLine(target.userId, applying.agentId, write.clientId),
             (handed) =>
-              Option.isSome(handed) ? recordNativeHanded(target, handed.value) : Effect.void,
+              Option.isSome(handed) ? landNativeTurnHandedValue(target, handed.value) : Effect.void,
           ),
           writer.takeAwaitingLine(target, {
             clientId: write.clientId,

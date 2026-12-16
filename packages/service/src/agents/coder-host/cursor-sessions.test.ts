@@ -26,7 +26,7 @@ import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
-import { writtenLine } from "../../testing/runner-rig.js";
+import { instructionsHolding, writtenLine } from "../../testing/runner-rig.js";
 import {
   launchConfig,
   readCursorConfig,
@@ -53,7 +53,7 @@ const OPTIONS = {
   tokenUrl: "https://app.test/api/agents/runner-token",
   integrations: () => Effect.succeed([]),
   agyToolLists: () => Effect.succeed({}),
-  instructions: () => Effect.succeed(INSTRUCTIONS),
+  instructions: () => Effect.succeed(instructionsHolding(INSTRUCTIONS)),
   nextSequence: () => Effect.succeed(0),
 };
 

@@ -39,6 +39,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { addWorkspaceRule } from "@repo/database/models/workspace-rule-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -87,6 +88,7 @@ import {
   memorySandboxEntry,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
+import { WORKING_STYLE_DEFAULT } from "@repo/settings";
 import {
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
@@ -144,12 +146,18 @@ import {
   requestOf,
 } from "../../testing/host-mac-fake.js";
 import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
-import { eventsRoute, numbered, sandboxLaunch } from "../../testing/runner-rig.js";
+import {
+  eventsRoute,
+  instructionsHolding,
+  numbered,
+  sandboxLaunch,
+} from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchConfig,
   launchLines,
   launchRead,
+  pulledInputLines,
   readClaudeCodeConfig,
   runnerSandboxApi,
   runnerTook,
@@ -328,7 +336,12 @@ const openAgent = Effect.flatMap(openAgentWithoutPlan, (opened) =>
   Effect.map(savePlan(opened.userId), (plan) => ({ ...opened, plan })),
 );
 
-function sessionsFor(userId: string, sequence: { next: number }) {
+function sessionsFor(
+  userId: string,
+  sequence: { next: number },
+  instructions: RunnerSessionsOptions["instructions"] = () =>
+    Effect.succeed(instructionsHolding(INSTRUCTIONS)),
+) {
   const options: RunnerSessionsOptions = {
     userId,
     eventsUrl: EVENTS_URL,
@@ -340,7 +353,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([LINEAR_SERVER]),
     agyToolLists: () => Effect.succeed({}),
-    instructions: () => Effect.succeed(INSTRUCTIONS),
+    instructions,
     nextSequence: () => Effect.sync(() => sequence.next),
   };
 
@@ -3683,6 +3696,68 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect((yield* sandboxLaunch(agent.userId, resumed)).texts[0]).toContain(
           "Read the report.",
         );
+      }),
+  );
+
+  const handedWords = (agent: Agent) =>
+    Effect.gen(function* () {
+      const rows = yield* Database.use((db) =>
+        db
+          .select({ text: runnerLine.text })
+          .from(runnerLine)
+          .where(eq(runnerLine.agentId, agent.id))
+          .orderBy(asc(runnerLine.seq)),
+      );
+
+      return pulledInputLines(rows.map((row) => row.text)).flatMap((line) =>
+        line.type === INPUT_LINE.MESSAGE
+          ? [
+              line.content
+                .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                .join("\n"),
+            ]
+          : [],
+      );
+    });
+
+  it.effect(
+    "a rule a cloud session's prompt left out, as when its read failed, is handed on the second turn alone, since the first line is queued before the prompt is built",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        yield* addWorkspaceRule(agent.organizationId, userId, "Use pnpm, never npm.");
+        const told = "Rules changed: + Use pnpm, never npm.";
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }, () =>
+          Effect.succeed({
+            text: INSTRUCTIONS,
+            held: { rules: [], workingStyle: WORKING_STYLE_DEFAULT },
+          }),
+        ).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const sentNext = (words: string) =>
+          Effect.gen(function* () {
+            yield* runnerTook(agent.id);
+            yield* openTurnsEnded(agent);
+            const line = yield* writtenLine(agent, words);
+
+            return (yield* sessions.send(opened.sessionId, line)).outcome;
+          });
+
+        expect(yield* sentNext("Now the emails.")).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        expect(yield* sentNext("And the reminders.")).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const handed = yield* handedWords(agent);
+
+        expect(handed.map((words) => words.split(told).length - 1)).toEqual([0, 1, 0]);
       }),
   );
 });

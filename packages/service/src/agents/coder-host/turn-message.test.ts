@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
+import {
+  readAccountPreferences,
+  writeAccountPreferences,
+} from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
@@ -11,6 +14,7 @@ import {
   addWorkspaceRule,
   deleteWorkspaceRule,
   editWorkspaceRule,
+  listPinnedWorkspaceRules,
 } from "@repo/database/models/workspace-rule-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
@@ -20,7 +24,7 @@ import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { GRADUATED_WORKSPACE_EXPERIMENT, WORKING_STYLE } from "@repo/settings";
+import { GRADUATED_WORKSPACE_EXPERIMENT, WORKING_STYLE, workingStyleFrom } from "@repo/settings";
 import { isWireArray } from "@repo/wire";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import {
@@ -46,8 +50,20 @@ import {
 } from "./manager-chat-tools.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-import { handedAfterCompaction, handedToFreshSession, type TurnHanded } from "./turn-context.js";
-import { coderTurnMessage } from "./turn-message.js";
+import {
+  handedAfterCompaction,
+  handedToFreshSession,
+  type PromptHeld,
+  type TurnHanded,
+} from "./turn-context.js";
+import {
+  coderTurnMessage,
+  compactNativeTurnHanded,
+  landNativeTurnHanded,
+  readNativeTurnHanded,
+  recordNativePromptHeld,
+  recordNativeTurnHanded,
+} from "./turn-message.js";
 
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
 
@@ -391,38 +407,76 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
       }),
   );
 
+  const heldNow = (agent: Agent) =>
+    Effect.gen(function* () {
+      const pinned = yield* listPinnedWorkspaceRules(agent.organizationId);
+      const preferences = yield* readAccountPreferences(agent.userId);
+
+      const held: PromptHeld = {
+        rules: pinned.map(({ id, text }) => ({ id, text })),
+        workingStyle: workingStyleFrom(preferences?.preferences.workingStyle),
+      };
+
+      return held;
+    });
+
+  const typedWith =
+    (admitted: AdmittedConversation, agent: Agent) =>
+    (handed: TurnHanded, fresh = false, held?: PromptHeld) =>
+      coderTurnMessage(
+        admitted,
+        agent,
+        { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
+        handed,
+        TURN_STARTS_AT,
+        held === undefined ? Effect.succeedNone : Effect.succeedSome(held),
+      );
+
+  const STYLE_CHANGED = "changed their working style";
+
+  const BALANCED_LINE =
+    "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change";
+
+  const changedLines = (text: string | undefined) =>
+    (text ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("Rules changed:") || line.includes(STYLE_CHANGED));
+
   it.effect(
     "a working style changed after a session's instructions were written is handed once on the next turn, and a fresh session's instructions already carry it",
     () =>
       Effect.gen(function* () {
         const { userId, agent, admitted } = yield* openAgent;
+        const typed = typedWith(admitted, agent);
 
-        const balanced =
-          "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change";
-
-        const typed = (handed: TurnHanded, fresh = false) =>
-          coderTurnMessage(
-            admitted,
-            agent,
-            { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
-            handed,
-            TURN_STARTS_AT,
-          );
-
-        const opening = yield* typed({}, true);
-        expect(opening.text ?? "").not.toContain("changed their working style");
+        const opening = yield* typed({}, true, yield* heldNow(agent));
+        expect(opening.text ?? "").not.toContain(STYLE_CHANGED);
 
         yield* writeAccountPreferences(userId, { workingStyle: WORKING_STYLE.BALANCED });
 
         const changed = yield* typed(opening.handed);
-        expect(changed.text ?? "").toContain("changed their working style");
-        expect(changed.text ?? "").toContain(balanced);
+        expect(changed.text ?? "").toContain(STYLE_CHANGED);
+        expect(changed.text ?? "").toContain(BALANCED_LINE);
 
         const after = yield* typed(changed.handed);
-        expect(after.text ?? "").not.toContain("changed their working style");
+        expect(after.text ?? "").not.toContain(STYLE_CHANGED);
+
+        const compacted = yield* typed(handedAfterCompaction(after.handed));
+        expect(compacted.text ?? "").toContain(BALANCED_LINE);
+
+        const fresh = yield* typed(
+          handedToFreshSession(compacted.handed),
+          true,
+          yield* heldNow(agent),
+        );
+
+        expect(fresh.text ?? "").not.toContain(STYLE_CHANGED);
+        expect((yield* typed(handedAfterCompaction(fresh.handed))).text ?? "").not.toContain(
+          STYLE_CHANGED,
+        );
 
         const unrecorded = yield* typed({});
-        expect(unrecorded.text ?? "").toContain(balanced);
+        expect(unrecorded.text ?? "").toContain(BALANCED_LINE);
       }),
   );
 
@@ -434,20 +488,9 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const workspaceId = agent.organizationId;
         const pnpm = yield* addWorkspaceRule(workspaceId, userId, "Use pnpm, never npm.");
         assert.ok("rule" in pnpm);
+        const typed = typedWith(admitted, agent);
 
-        const typed = (handed: TurnHanded, fresh = false) =>
-          coderTurnMessage(
-            admitted,
-            agent,
-            { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
-            handed,
-            TURN_STARTS_AT,
-          );
-
-        const changedLines = (text: string | undefined) =>
-          (text ?? "").split("\n").filter((line) => line.startsWith("Rules changed:"));
-
-        const opening = yield* typed({}, true);
+        const opening = yield* typed({}, true, yield* heldNow(agent));
         expect(changedLines(opening.text)).toEqual([]);
         expect(changedLines((yield* typed(opening.handed)).text)).toEqual([]);
 
@@ -477,9 +520,106 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           "Rules changed: − Use pnpm, never npm. + Use pnpm, never yarn.",
         ]);
 
-        const fresh = yield* typed(handedToFreshSession(compacted.handed), true);
+        const fresh = yield* typed(
+          handedToFreshSession(compacted.handed),
+          true,
+          yield* heldNow(agent),
+        );
+
         expect(changedLines(fresh.text)).toEqual([]);
         expect(changedLines((yield* typed(handedAfterCompaction(fresh.handed))).text)).toEqual([]);
+      }),
+  );
+
+  const PROMPT_CHANGES = [
+    {
+      name: "a rule",
+      change: (agent: Agent) =>
+        Effect.asVoid(addWorkspaceRule(agent.organizationId, agent.userId, "Use pnpm, never npm.")),
+      told: ["Rules changed: + Use pnpm, never npm."],
+    },
+    {
+      name: "a working style",
+      change: (agent: Agent) =>
+        writeAccountPreferences(agent.userId, { workingStyle: WORKING_STYLE.BALANCED }),
+      told: [expect.stringContaining(BALANCED_LINE)],
+    },
+  ];
+
+  it.effect.each(PROMPT_CHANGES)(
+    "$name changed between a fresh session's prompt and its first turn is handed on that turn, and only once",
+    ({ change, told }) =>
+      Effect.gen(function* () {
+        const { agent, admitted } = yield* openAgent;
+        const typed = typedWith(admitted, agent);
+        const held = yield* heldNow(agent);
+        yield* change(agent);
+
+        const first = yield* typed({}, true, held);
+        expect(changedLines(first.text)).toEqual(told);
+        expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
+      }),
+  );
+
+  it.effect.each(PROMPT_CHANGES)(
+    "$name a fresh session's prompt left out, as when its read failed, is handed on its first turn",
+    ({ change, told }) =>
+      Effect.gen(function* () {
+        const { agent, admitted } = yield* openAgent;
+        const typed = typedWith(admitted, agent);
+        const unread = yield* heldNow(agent);
+        yield* change(agent);
+
+        const first = yield* typed({}, true, unread);
+        expect(changedLines(first.text)).toEqual(told);
+        expect(changedLines((yield* typed(first.handed)).text)).toEqual([]);
+      }),
+  );
+
+  it.effect.each(PROMPT_CHANGES)(
+    "$name handed mid-session and then held by a resumed session's rebuilt prompt is never handed again, a compaction included",
+    ({ change, told }) =>
+      Effect.gen(function* () {
+        const { agent, admitted } = yield* openAgent;
+        const { target } = admitted;
+        const typed = typedWith(admitted, agent);
+
+        const opening = yield* typed({}, true, yield* heldNow(agent));
+        yield* recordNativeTurnHanded(target, opening.handed);
+        yield* change(agent);
+
+        const changed = yield* typed(yield* readNativeTurnHanded(target));
+        expect(changedLines(changed.text)).toEqual(told);
+        yield* recordNativeTurnHanded(target, changed.handed);
+
+        yield* recordNativePromptHeld(target, yield* heldNow(agent), false);
+        const resumed = yield* typed(yield* readNativeTurnHanded(target));
+        expect(changedLines(resumed.text)).toEqual([]);
+        yield* recordNativeTurnHanded(target, resumed.handed);
+
+        yield* compactNativeTurnHanded(target);
+        expect(changedLines((yield* typed(yield* readNativeTurnHanded(target))).text)).toEqual([]);
+      }),
+  );
+
+  it.effect.each(PROMPT_CHANGES)(
+    "$name changed after a fresh session's first line was queued, and held by the prompt of the launch after one that failed before its config, is never handed",
+    ({ change }) =>
+      Effect.gen(function* () {
+        const { agent, admitted } = yield* openAgent;
+        const { userId } = admitted.target;
+        const { target } = admitted;
+        const typed = typedWith(admitted, agent);
+        yield* addWorkspaceRule(agent.organizationId, userId, "Open pull requests ready.");
+
+        const queued = yield* typed({}, true);
+        expect(changedLines(queued.text)).toEqual([]);
+        yield* change(agent);
+
+        yield* recordNativePromptHeld(target, yield* heldNow(agent), true);
+        yield* landNativeTurnHanded(target, queued.handed);
+
+        expect(changedLines((yield* typed(yield* readNativeTurnHanded(target))).text)).toEqual([]);
       }),
   );
 });

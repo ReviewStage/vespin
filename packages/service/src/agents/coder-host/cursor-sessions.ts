@@ -23,6 +23,7 @@ import type { LaunchAdapter } from "./harness-adapter.js";
 import { cursorCommandRoute } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
 import {
+  type LaunchConfig,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -68,6 +69,8 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CURSOR);
 
+      const instructions = yield* options.instructions(agent, layout);
+
       const written: CursorConfig = {
         harness: RUNNER_HARNESS.CURSOR,
         cwd: layout.checkoutPath,
@@ -76,7 +79,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         session: resume ?? `${CURSOR_AGENT_PREFIX}${randomUUID()}`,
         ...(rewindBefore === undefined ? undefined : { rewindBefore }),
         model,
-        instructions: yield* options.instructions(agent, layout),
+        instructions: instructions.text,
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
@@ -90,7 +93,9 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
           : undefined),
       };
 
-      return written;
+      const launched: LaunchConfig = { config: written, held: instructions.held };
+
+      return launched;
     });
 
   const ahead = (agent: Agent) =>

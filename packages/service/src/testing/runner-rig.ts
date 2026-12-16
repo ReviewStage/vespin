@@ -13,11 +13,13 @@ import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { type SettledTurnListener, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { WORKING_STYLE_DEFAULT } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Effect, Layer, Redacted, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import type { LaunchInstructions } from "../agents/coder-host/runner-sessions.js";
 import type { NativeAgentSessions } from "../agents/coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import {
@@ -39,6 +41,11 @@ import {
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
+
+export const instructionsHolding = (text: string): LaunchInstructions => ({
+  text,
+  held: { rules: [], workingStyle: WORKING_STYLE_DEFAULT },
+});
 
 const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;

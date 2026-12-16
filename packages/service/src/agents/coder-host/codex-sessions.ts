@@ -50,6 +50,7 @@ import { codexCommandRoute } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
+  type LaunchConfig,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -243,6 +244,8 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const effort = yield* effortOn(userId, agent);
       const speed = speedKeysOf(agent);
 
+      const instructions = yield* options.instructions(agent, layout);
+
       const written: CodexConfig = {
         harness: RUNNER_HARNESS.CODEX,
         cwd: layout.checkoutPath,
@@ -251,7 +254,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         model,
         ...(effort === undefined ? undefined : { effort }),
         ...(speed.fast ? speed : undefined),
-        developerInstructions: yield* options.instructions(agent, layout),
+        developerInstructions: instructions.text,
         ...(resume === undefined ? undefined : { threadId: resume }),
         ...(rewindBefore === undefined ? undefined : { rewindBefore }),
         firstSequence,
@@ -266,7 +269,9 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...mode,
       };
 
-      return written;
+      const launched: LaunchConfig = { config: written, held: instructions.held };
+
+      return launched;
     });
 
   const ahead = (agent: Agent) =>

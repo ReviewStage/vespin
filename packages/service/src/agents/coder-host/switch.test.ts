@@ -41,6 +41,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
+  instructionsHolding,
   RIG_ENVIRONMENT,
   RIG_ORIGIN,
   rigKeyRing,
@@ -174,7 +175,7 @@ const harnessesOf = (userId: string) =>
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
       agyToolLists: () => Effect.succeed({}),
-      instructions: () => Effect.succeed("You are a Vespin coding agent."),
+      instructions: () => Effect.succeed(instructionsHolding("You are a Vespin coding agent.")),
       nextSequence: () => Effect.sync(() => sequence.next),
     };
 

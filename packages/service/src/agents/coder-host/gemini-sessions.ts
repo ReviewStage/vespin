@@ -36,6 +36,7 @@ import { geminiCommandRoute } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
+  type LaunchConfig,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -126,6 +127,8 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
       const integrations = yield* options.integrations(agent);
 
+      const instructions = yield* options.instructions(agent, layout);
+
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
         cwd: layout.checkoutPath,
@@ -134,7 +137,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...(resume === undefined ? undefined : { session: resume }),
         model,
         effort: effortOf(model, agent.effort),
-        instructions: yield* options.instructions(agent, layout),
+        instructions: instructions.text,
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
@@ -146,7 +149,9 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...(onPlan ? { plan: true } : undefined),
       };
 
-      return written;
+      const launched: LaunchConfig = { config: written, held: instructions.held };
+
+      return launched;
     });
 
   const ahead = (agent: Agent) => {

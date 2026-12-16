@@ -54,6 +54,7 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../../environme
 import { AfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { instructionsHolding } from "../../testing/runner-rig.js";
 import {
   launchRead,
   pulledInputLines,
@@ -228,7 +229,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([]),
     agyToolLists: () => Effect.succeed({}),
-    instructions: () => Effect.succeed(INSTRUCTIONS),
+    instructions: () => Effect.succeed(instructionsHolding(INSTRUCTIONS)),
     nextSequence: () => Effect.sync(() => sequence.next),
   });
 }
