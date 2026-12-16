@@ -172,6 +172,48 @@ it.effect.each([
 
 it.effect.each([
   {
+    said: "a 409 running a command is sandbox unavailable with the provider's words, never a taken name",
+    call: MEMORY_CALL.RUN,
+    message: "machine is not running",
+    answered: "SandboxUnavailable",
+    keepsDetail: true,
+  },
+  {
+    said: "a 409 running a command while stopping is still sandbox ending",
+    call: MEMORY_CALL.RUN,
+    message: "machine is stopping",
+    answered: "SandboxEnding",
+    keepsDetail: false,
+  },
+  {
+    said: "a 409 creating a sandbox is still a taken name",
+    call: MEMORY_CALL.CREATE,
+    message: "the name is taken",
+    answered: "SandboxNameTaken",
+    keepsDetail: false,
+  },
+])("$said", ({ call, message, answered, keepsDetail }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (asked) => (asked === call ? { status: 409, message } : undefined),
+    });
+
+    const failure = yield* call === MEMORY_CALL.CREATE
+      ? Effect.flip(memory.service.create(CREATE_ASK))
+      : Effect.flip(
+          memory.service.run(memory.stand({ name: NAME }).name, {
+            command: "echo",
+            args: ["hi"],
+          }),
+        );
+
+    expect(failure._tag).toBe(answered);
+    expect(failure.message.includes(message)).toBe(keepsDetail);
+  }),
+);
+
+it.effect.each([
+  {
     said: "deleting a snapshot",
     call: (service: SandboxService) => service.deleteSnapshot("snap_fixture"),
   },

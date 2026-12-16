@@ -32,7 +32,14 @@ import {
   type NativeProcess,
 } from "./native-commands.js";
 import { COMPUTE_FILE_BYTES } from "./provider/file-bytes.js";
-import { fileRefusal, type ProviderRefusal, REFUSAL, refused, sandboxRefusal } from "./refusal.js";
+import {
+  createRefusal,
+  fileRefusal,
+  type ProviderRefusal,
+  REFUSAL,
+  refused,
+  sandboxRefusal,
+} from "./refusal.js";
 import {
   BeforeSandboxDelete,
   SANDBOX_LEASE_TTL,
@@ -700,8 +707,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.flatMap(
           restore(
-            called(call, (signal) =>
-              provider.instances.create({ ...createOptions(ask, sizeClass), signal }),
+            called(
+              call,
+              (signal) => provider.instances.create({ ...createOptions(ask, sizeClass), signal }),
+              createRefusal,
             ),
           ),
           (instance) => {
