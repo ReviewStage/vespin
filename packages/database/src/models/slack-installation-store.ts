@@ -2,7 +2,7 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { and, asc, desc, eq, isNotNull, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
@@ -1171,9 +1171,11 @@ export function saveSlackMemberToken(
   ring: KeyRing,
   saved: SlackMemberTokenToSave,
 ): TaskStoreEffect<boolean> {
-  return Effect.gen(function* () {
+  const save = Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const { organizationId, userId, teamId } = saved;
+
+    if (yield* slackIdHeldByAnother(organizationId, userId, saved.slackUserId)) return false;
 
     const written = yield* upsertMemberToken({
       organizationId,
@@ -1187,6 +1189,8 @@ export function saveSlackMemberToken(
 
     return written.length > 0;
   });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(save));
 }
 
 export function heldSlackMemberToken(
@@ -1217,15 +1221,39 @@ export function heldSlackMemberToken(
   });
 }
 
+const SLACK_ID_LOCK_SEED = 67;
+
+function slackIdHeldByAnother(
+  organizationId: string,
+  userId: string,
+  slackUserId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const client = yield* SqlClient.SqlClient;
+    yield* client`select pg_advisory_xact_lock(hashtextextended(${slackUserId}, ${SLACK_ID_LOCK_SEED}))`;
+    const holders = yield* findSlackIdHolders({ organizationId, slackUserId });
+
+    return holders.some((holder) => holder.userId !== userId);
+  });
+}
+
+export function slackIdFreeFor(
+  organizationId: string,
+  userId: string,
+  slackUserId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.map(findSlackIdHolders({ organizationId, slackUserId }), (holders) =>
+    holders.every((holder) => holder.userId === userId),
+  );
+}
+
 export function lockSlackMemberAs(
   organizationId: string,
   userId: string,
   slackUserId: string,
 ): TaskStoreEffect<boolean> {
   return Effect.gen(function* () {
-    const holders = yield* findSlackIdHolders({ organizationId, slackUserId });
-
-    if (holders.some((holder) => holder.userId !== userId)) return false;
+    if (yield* slackIdHeldByAnother(organizationId, userId, slackUserId)) return false;
     yield* recordSlackMemberLookup(organizationId, userId, slackUserId);
 
     return (yield* lockMemberAs({ organizationId, userId, slackUserId })).length > 0;

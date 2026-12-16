@@ -11,12 +11,14 @@ import {
   lockSlackMemberAs,
   openSlackBot,
   recordSlackMemberLookup,
+  slackIdFreeFor,
   slackMemberLookup,
   slackMemberOf,
   slackUnresolvedConnections,
   workspaceSlackInstallation,
 } from "@repo/database/models/slack-installation-store";
 import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { SLACK_MANAGER_APP_STATE } from "@repo/database/storage-vocabulary";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { failureKind } from "@repo/runtime/effect";
@@ -333,6 +335,10 @@ export interface SlackBotService {
     organizationId: string,
     userId: string,
   ) => Effect.Effect<Option.Option<SlackMemberVoice>, StoreFailure, DatabaseServices>;
+  readonly voiceBorrowable: (
+    organizationId: string,
+    userId: string,
+  ) => Effect.Effect<boolean, StoreFailure, DatabaseServices>;
   readonly forWorkspace: (
     organizationId: string,
   ) => Effect.Effect<SlackWorkspaceBot, never, DatabaseServices>;
@@ -1268,14 +1274,15 @@ function slackMemberVoiceOver(
   };
 }
 
-const borrowedVoice = Effect.fnUntraced(function* (
+const borrowableSignIn = Effect.fnUntraced(function* (
   borrowed: SlackWebApi,
   organizationId: string,
   userId: string,
+  claim: (slackUserId: string) => TaskStoreEffect<boolean>,
 ) {
   const installation = yield* workspaceSlackInstallation(organizationId);
 
-  if (Option.isNone(installation)) return Option.none<SlackMemberVoice>();
+  if (Option.isNone(installation)) return Option.none<BorrowedSignIn>();
   const { teamId } = installation.value;
 
   for (const connection of yield* readIntegrationConnections(userId)) {
@@ -1287,17 +1294,47 @@ const borrowedVoice = Effect.fnUntraced(function* (
 
     if (Option.isNone(found)) continue;
 
-    if (!(yield* lockSlackMemberAs(organizationId, userId, found.value))) {
-      return Option.none<SlackMemberVoice>();
+    if (yield* claim(found.value)) {
+      return Option.some<BorrowedSignIn>({ slackUserId: found.value, connectSubject });
     }
-
-    const api: SlackWebApi = (method, args) => borrowed(method, args, connectSubject);
-
-    return Option.some(slackMemberVoiceOver(undefined, found.value, api));
   }
 
-  return Option.none<SlackMemberVoice>();
+  return Option.none<BorrowedSignIn>();
 });
+
+interface BorrowedSignIn {
+  readonly slackUserId: string;
+  readonly connectSubject: string;
+}
+
+const borrowedVoice = Effect.fnUntraced(function* (
+  borrowed: SlackWebApi,
+  organizationId: string,
+  userId: string,
+) {
+  const signIn = yield* borrowableSignIn(borrowed, organizationId, userId, (slackUserId) =>
+    lockSlackMemberAs(organizationId, userId, slackUserId),
+  );
+
+  if (Option.isNone(signIn)) return Option.none<SlackMemberVoice>();
+  const { slackUserId, connectSubject } = signIn.value;
+  const api: SlackWebApi = (method, args) => borrowed(method, args, connectSubject);
+
+  return Option.some(slackMemberVoiceOver(undefined, slackUserId, api));
+});
+
+function voiceBorrowableOf(borrowed: SlackWebApi | undefined): SlackBotService["voiceBorrowable"] {
+  return (organizationId, userId) => {
+    if (borrowed === undefined) return Effect.succeed(false);
+
+    return Effect.map(
+      borrowableSignIn(borrowed, organizationId, userId, (slackUserId) =>
+        slackIdFreeFor(organizationId, userId, slackUserId),
+      ),
+      Option.isSome,
+    );
+  };
+}
 
 function memberVoiceOf(
   calls: SlackMemberCalls | undefined,
@@ -1368,6 +1405,7 @@ export function slackBotOver(
   return {
     configured: api !== undefined,
     memberVoice: memberVoiceOf(api === undefined ? undefined : members, api),
+    voiceBorrowable: voiceBorrowableOf(api),
     forWorkspace,
     forAgent: (agent) => sharedBotFor(forWorkspace, agent),
   };
@@ -1579,11 +1617,15 @@ export const slackBotFromEnvironment: Layer.Layer<
         };
       });
 
+    const borrowed = slackWebApi(undefined, members, client);
+
     const memberVoice = memberVoiceOf(
       { ring: ring.value, api: (token) => slackWebApi(token, members, client) },
-      slackWebApi(undefined, members, client),
+      borrowed,
     );
 
-    return { configured: true, memberVoice, forWorkspace, forAgent };
+    const voiceBorrowable = voiceBorrowableOf(borrowed);
+
+    return { configured: true, memberVoice, voiceBorrowable, forWorkspace, forAgent };
   }),
 );

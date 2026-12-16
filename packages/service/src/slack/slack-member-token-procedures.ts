@@ -44,12 +44,12 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
 
       if (Option.isNone(slack)) return { connected: false } satisfies SlackMemberTokenAnswer;
 
-      const borrowed = yield* hostedStoreOrUnavailable(
-        slack.value.memberVoice(organizationId, context.userId),
+      const borrowable = yield* hostedStoreOrUnavailable(
+        slack.value.voiceBorrowable(organizationId, context.userId),
       );
 
       return (
-        Option.isSome(borrowed) ? { connected: true, throughAgents: true } : { connected: false }
+        borrowable ? { connected: true, throughAgents: true } : { connected: false }
       ) satisfies SlackMemberTokenAnswer;
     }),
 
