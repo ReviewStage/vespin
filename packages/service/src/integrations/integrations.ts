@@ -6,7 +6,13 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { WireRecord, WireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
-import { MCP_DIALECT, type McpDialect, toolResultJson, toolResultTexts } from "./mcp-tools.js";
+import {
+  MCP_DIALECT,
+  type McpDialect,
+  type McpToolSchema,
+  toolResultJson,
+  toolResultTexts,
+} from "./mcp-tools.js";
 
 interface AccountNameApiRead {
   readonly URL: string;
@@ -126,6 +132,16 @@ export function integrationDialect(provider: IntegrationProvider): McpDialect {
   const { MCP_DIALECT: dialect }: IntegrationDefinition = INTEGRATION[provider];
 
   return dialect ?? MCP_DIALECT.SESSION;
+}
+
+export function toolCallDialect(
+  provider: IntegrationProvider,
+  tool: McpToolSchema | undefined,
+): McpDialect {
+  const dialect = integrationDialect(provider);
+  const readOnly = tool?.annotations?.readOnlyHint === true;
+
+  return dialect === MCP_DIALECT.STATELESS_ELICITING && readOnly ? MCP_DIALECT.SESSION : dialect;
 }
 
 export const INTEGRATION = {
