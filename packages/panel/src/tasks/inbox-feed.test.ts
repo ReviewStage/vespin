@@ -8,6 +8,7 @@ import {
   AGENT_STATUS,
   FROM_MESSAGE_HOW,
   type ListedAgent,
+  PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -467,6 +468,65 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
   await open(SUBJECT.title);
   expect(read).toEqual([BUTTON.id, SUBJECT.id]);
   expect(dotted()).toEqual([]);
+});
+
+test("Mail rows draw a pull request's state in their previews, as the thread does", async () => {
+  const address = "https://github.com/acme/app/pull/14905";
+  const shipped = `[@#14905](${address}) has merged.`;
+
+  const merged: InboxItem = {
+    ...note("a1b2c3d4-0000-4000-8000-000000000008", "Digest merged", [5_000]),
+    thread: [
+      {
+        id: "f1b2c3d4-0000-4000-8000-000000000008",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: shipped,
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  const connected: ListedTasksView = {
+    ...TASKS,
+    workspaces: [{ ...ACME, github: { login: "acme", active: true } }],
+  };
+
+  handInbox([merged], [managerThread(1, shipped, APART)], true, connected, [], {
+    [EXPERIMENT.INBOX_VIEWS]: true,
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await layAppState(() => ({
+    [LIVE_READ.LINK_STANDINGS]: {
+      [ACME.id]: {
+        [address]: {
+          rows: {
+            pullRequest: {
+              number: 14905,
+              title: "Connect GitHub not checked",
+              url: address,
+              state: PULL_REQUEST_STATE.MERGED,
+            },
+          },
+        },
+      },
+    },
+  }));
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+  ];
+
+  expect(
+    rows.map((row) =>
+      row.querySelector('[role="img"][aria-label^="Pull request"]')?.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Pull request #14905, merged", "Pull request #14905, merged"]);
 });
 
 test("Mail lists a read thread with no open ask only until the reader moves off it", async () => {
