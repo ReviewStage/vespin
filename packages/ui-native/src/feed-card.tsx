@@ -585,39 +585,48 @@ export function FeedList<Entry>({
   const holds = holding !== undefined && rows.some((row) => row.key === holding.key);
   const lettingGo = holding !== undefined && holding.scope !== scope ? holding.key : undefined;
 
-  const fieldRowOf = useMemo(() => {
+  const fieldRows = useMemo(() => {
     const held = new Map<string, FieldRow>();
 
-    return (key: string): FieldRow => {
-      const kept = held.get(key);
+    return {
+      held,
+      of: (key: string): FieldRow => {
+        const kept = held.get(key);
 
-      if (kept !== undefined) return kept;
+        if (kept !== undefined) return kept;
 
-      const row = {
-        heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
-        letGo: key === lettingGo,
-      };
+        const row = {
+          heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
+          letGo: key === lettingGo,
+        };
 
-      held.set(key, row);
+        held.set(key, row);
 
-      return row;
+        return row;
+      },
     };
   }, [scope, lettingGo]);
 
-  const entryRowOf = useMemo(() => {
+  const entryRows = useMemo(() => {
     const held = new Map<string, { readonly entry: Entry; readonly drawn: ReactElement }>();
 
-    return (key: string, entry: Entry): ReactElement => {
-      const kept = held.get(key);
+    return {
+      held,
+      of: (key: string, entry: Entry): ReactElement => {
+        const kept = held.get(key);
 
-      if (kept?.entry === entry) return kept.drawn;
+        if (kept?.entry === entry) return kept.drawn;
 
-      const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
-      held.set(key, { entry, drawn });
+        const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
+        held.set(key, { entry, drawn });
 
-      return drawn;
+        return drawn;
+      },
     };
   }, [card, swipesOf]);
+
+  const fieldRowOf = fieldRows.of;
+  const entryRowOf = entryRows.of;
 
   const keys = useMemo(
     () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
@@ -635,6 +644,15 @@ export function FeedList<Entry>({
   const landed = useListNewAbove(keys, folds, undefined);
   const drawnRows = useRowsHeldWhileMoving(rows, folds, landed);
   const rowKeys = useMemo(() => drawnRows.map(feedRowKey), [drawnRows]);
+
+  useEffect(() => {
+    const listedKeys = new Set(rowKeys);
+
+    for (const held of [fieldRows.held, entryRows.held]) {
+      for (const key of held.keys()) if (!listedKeys.has(key)) held.delete(key);
+    }
+  }, [rowKeys, fieldRows, entryRows]);
+
   const lastKey = rowKeys.at(-1);
   const shown = empty === undefined || empty === null || holds;
   const placeOf = useFootPlaces(keys, shown && keys.length > 0);
