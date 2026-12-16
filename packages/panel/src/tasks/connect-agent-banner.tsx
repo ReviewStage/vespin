@@ -1,5 +1,6 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
@@ -56,7 +57,10 @@ export interface ConnectAgent {
 
 const CONNECT_MENU = {
   LABEL: "Connect an agent",
-  detail: (provider: ModelProvider) => `${harnessNameOf(provider)} plan or API key`,
+  detail: (provider: ModelProvider) =>
+    HARNESS_SPEC[harnessOfProvider(provider)].plan === undefined
+      ? `${harnessNameOf(provider)} API key`
+      : `${harnessNameOf(provider)} plan or API key`,
 } as const;
 
 export function useConnectAgent(
