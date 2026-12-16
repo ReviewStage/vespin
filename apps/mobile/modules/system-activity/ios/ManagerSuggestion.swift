@@ -6,9 +6,9 @@ import UIKit
 enum ManagerSuggestion {
   private static let log = Logger(subsystem: "dev.vespin.ios", category: "share-suggestion")
   private static let avatarSide: CGFloat = 180
-  private static let glyphInsetRatio: CGFloat = 0.24
+  private static let glyphScale: CGFloat = 0.7
+  private static let emojiScale: CGFloat = 0.62
   private static let characterInsetRatio: CGFloat = 0.12
-  private static let emojiScale: CGFloat = 0.56
   private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
   private static let defaultFill = "ManagerFaces/fill-yellow"
 
@@ -109,7 +109,8 @@ enum ManagerSuggestion {
         let ink = namedColor("ManagerFaces/ink-\(color)", traits: traits)
           ?? UIColor.label.resolvedColor(with: traits)
         let tinted = symbol.withTintColor(ink, renderingMode: .alwaysOriginal)
-        let box = rect.insetBy(dx: side * glyphInsetRatio, dy: side * glyphInsetRatio)
+        let inset = side * (1 - glyphScale) / 2
+        let box = rect.insetBy(dx: inset, dy: inset)
         drawAspectFit(tinted, in: box)
       } else if let emoji, !emoji.isEmpty {
         let fill = namedColor("ManagerFaces/fill-\(color)", traits: traits)
