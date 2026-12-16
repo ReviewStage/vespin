@@ -48,6 +48,7 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.MODES_UNSUPPORTED]:
     "this agent's machine runs an older version that can't ask for approval; update it, or switch this agent to Full access",
   [AGENT_FAILURE.MODE_REFUSED]: "this agent's machine refused its permission mode",
+  [AGENT_FAILURE.DISK_FULL]: "the agent's machine ran out of disk space",
   [AGENT_FAILURE.OTHER]: undefined,
 } as const satisfies Record<AgentFailure, string | undefined>;
 
@@ -57,6 +58,7 @@ const MENDED_BY_NEW_AGENT: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.NOT_STARTED,
   AGENT_FAILURE.SESSION_ENDED,
   AGENT_FAILURE.CONTEXT_OVERFLOW,
+  AGENT_FAILURE.DISK_FULL,
 ]);
 
 export function hostLostWords(host: string): string {

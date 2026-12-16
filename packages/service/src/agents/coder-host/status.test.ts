@@ -45,6 +45,15 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
   ["a host that went away", modelFailed(hostAwayDetail("This Mac")), AGENT_FAILURE.OTHER],
   ["a host VM agent's Mac that lapsed", modelFailed(HOST_VM_AWAY_DETAIL), AGENT_FAILURE.SANDBOX],
   [
+    "a launch the runner lost to a full disk",
+    {
+      status: TURN_STATUS.FAILED,
+      failure: TURN_FAILURE.RUNNER_LOST,
+      failureDetail: "failed agy's settings could not be written: ENOSPC: no space left on device",
+    },
+    AGENT_FAILURE.DISK_FULL,
+  ],
+  [
     "two refusals, the earlier listed winning",
     modelFailed(`${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${CODER_REFUSAL.NOT_REACHABLE}`),
     AGENT_FAILURE.GITHUB,
