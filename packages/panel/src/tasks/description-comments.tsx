@@ -77,6 +77,8 @@ import {
   type MediaRegionBox,
   MenuSurface,
   mediaRegionViewportBox,
+  OVER_PANE_EDGE,
+  OverPane,
   PaneBar,
   PlaceholderScope,
   POPOVER_SIDE,
@@ -123,7 +125,7 @@ import {
   MessageSquarePlusIcon,
   RotateCcwIcon,
 } from "@repo/ui/icons";
-import { ReplayUnmask, writeWithheldSheet } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayUnmask, writeWithheldSheet } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { useSelector } from "@tanstack/react-store";
@@ -395,6 +397,8 @@ const COMMENT_WORDS = {
   REOPENED_IT: "reopened this",
   EDITED: "edited",
   OPEN_THREAD: "Open thread",
+  CLOSE_THREAD: "Close",
+  THREAD_SHEET: "Comment thread",
   SHOW_WORDS: "Show in the description",
   SHOW_ELEMENT: "Show on the page",
   DISCARD: "Discard",
@@ -3675,6 +3679,7 @@ export function PageCommentLayer({
   onCancel,
   drafted,
   onReopen,
+  onCovered,
   review,
 }: {
   control: DescriptionCommentsControl;
@@ -3705,11 +3710,21 @@ export function PageCommentLayer({
       }
     | undefined;
   onReopen: (box: FrameBox | undefined) => void;
+  onCovered: (covered: number) => void;
 }): React.JSX.Element {
   const full = { ...doors, control, review };
   const byElement = threadsByElement(control.threads);
   const opened = control.threads.filter((thread) => open?.includes(thread.id) === true);
   const at = opened[0]?.page?.element;
+  const layer = useRef<HTMLDivElement>(null);
+  const sheet = useSheetRoom(layer);
+  const sheeted = floats && sheet && opened.length > 0;
+  const sheetThreads = useLastSome(opened);
+
+  const closeOpened = () => {
+    if (review?.editing !== true) onOpen(undefined);
+  };
+
   const postedPins = useRef(new Map<string, HTMLElement>());
   const heldPins = useRef(new Map<string, HTMLElement>());
   const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
@@ -3754,7 +3769,7 @@ export function PageCommentLayer({
   );
 
   return (
-    <div className="page-comment-layer">
+    <div ref={layer} className="page-comment-layer">
       {review === undefined
         ? null
         : heldMarks.map(({ path, held, box, step }) => (
@@ -3831,7 +3846,7 @@ export function PageCommentLayer({
         </span>
       )}
       <RectFloat
-        open={floats && opened.length > 0}
+        open={floats && !sheet && opened.length > 0}
         anchor={() =>
           at === undefined
             ? inWindow(room.current, PAGE_TOP)
@@ -3840,9 +3855,7 @@ export function PageCommentLayer({
         }
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
-        onPressAway={() => {
-          if (review?.editing !== true) onOpen(undefined);
-        }}
+        onPressAway={closeOpened}
         holds={keepsPageCardOpen}
       >
         <div className="page-comment-float page-comment-threads">
@@ -3862,6 +3875,20 @@ export function PageCommentLayer({
           </ScrollArea>
         </div>
       </RectFloat>
+      <OverPane
+        open={sheeted}
+        onClose={closeOpened}
+        label={COMMENT_WORDS.THREAD_SHEET}
+        edge={OVER_PANE_EDGE.BOTTOM}
+        toggle={layer}
+      >
+        <ThreadSheet
+          threads={sheetThreads}
+          doors={full}
+          onClose={() => onOpen(undefined)}
+          onCovered={onCovered}
+        />
+      </OverPane>
       <RectFloat
         open={review !== undefined && heldThere.length > 0}
         anchor={() =>
@@ -3941,6 +3968,103 @@ export function PageCommentLayer({
       ) : selected === undefined ? null : (
         <SelectedReply room={room} selected={selected} onReply={onReply} />
       )}
+    </div>
+  );
+}
+
+const SHEET_ROOM = "--page-comment-sheet";
+
+const SHEET_ROOM_ON = "on";
+
+function useSheetRoom(layer: RefObject<HTMLElement | null>): boolean {
+  const [sheet, setSheet] = useState(false);
+  useLayoutEffect(() => {
+    const element = layer.current;
+
+    if (element === null) return undefined;
+
+    const read = () =>
+      setSheet(getComputedStyle(element).getPropertyValue(SHEET_ROOM).trim() === SHEET_ROOM_ON);
+
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [layer]);
+
+  return sheet;
+}
+
+function useLastSome<T>(list: readonly T[]): readonly T[] {
+  const last = useRef(list);
+
+  if (list.length > 0) last.current = list;
+
+  return list.length > 0 ? list : last.current;
+}
+
+function ThreadSheet({
+  threads,
+  doors,
+  onClose,
+  onCovered,
+}: {
+  threads: readonly DescriptionCommentThread[];
+  doors: ThreadDoors;
+  onClose: () => void;
+  onCovered: (covered: number) => void;
+}): React.JSX.Element {
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = body.current;
+
+    if (element === null) return undefined;
+
+    const read = () => onCovered(element.offsetHeight);
+
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+
+    return () => {
+      observer.disconnect();
+      onCovered(0);
+    };
+  }, [onCovered]);
+
+  return (
+    <div ref={body} className="page-comment-sheet">
+      <PaneBar
+        title={countWords(threads.length, TERM.COMMENT)}
+        titleReplayUnmasked
+        actions={
+          <Tooltip label={COMMENT_WORDS.CLOSE_THREAD}>
+            <IconButton
+              size={BUTTON_SIZE.COMPACT}
+              icon={<GLYPH.CLOSE />}
+              label={COMMENT_WORDS.CLOSE_THREAD}
+              onClick={onClose}
+            />
+          </Tooltip>
+        }
+      />
+      <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CONTAIN}>
+        <ReplayPrivate>
+          <div className="page-comment-sheet-cards">
+            {threads.map((thread) => (
+              <ThreadCard
+                key={thread.id}
+                thread={thread}
+                open
+                place={THREAD_PLACE.LIST}
+                doors={doors}
+                quote={thread.scope === DESCRIPTION_COMMENT_SCOPE.WORDS}
+              />
+            ))}
+          </div>
+        </ReplayPrivate>
+      </ScrollArea>
     </div>
   );
 }

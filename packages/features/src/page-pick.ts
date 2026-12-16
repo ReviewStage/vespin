@@ -22,7 +22,13 @@ export type PagePickAsk =
     }
   | {
       readonly type: typeof PAGE_PICK_TYPE;
-      readonly act: typeof PAGE_PICK_ACT.SHOW | typeof PAGE_PICK_ACT.HINT;
+      readonly act: typeof PAGE_PICK_ACT.SHOW;
+      readonly path: string;
+      readonly covered?: number;
+    }
+  | {
+      readonly type: typeof PAGE_PICK_TYPE;
+      readonly act: typeof PAGE_PICK_ACT.HINT;
       readonly path: string;
     }
   | {
@@ -383,6 +389,28 @@ export const PAGE_PICK_SCRIPT = `(() => {
   addEventListener("resize", moved);
   new MutationObserver(moved).observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
 
+  const room = { on: false, kept: "" };
+  const makeRoom = (covered) => {
+    const root = document.documentElement;
+    if (covered > 0) {
+      if (!room.on) room.kept = root.style.paddingBottom;
+      room.on = true;
+      root.style.paddingBottom = covered + "px";
+    } else if (room.on) {
+      room.on = false;
+      root.style.paddingBottom = room.kept;
+    }
+  };
+
+  const showAbove = (element, covered) => {
+    makeRoom(covered);
+    if (element === null) return;
+    const kept = element.style.scrollMarginBottom;
+    if (covered > 0) element.style.scrollMarginBottom = covered + "px";
+    element.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (covered > 0) element.style.scrollMarginBottom = kept;
+  };
+
   // Note that words are offered as a press or a key lets them go, a finger's once they rest, and taken away at once.
   addEventListener("pointerup", () => setTimeout(tellSelected, 0), true);
   addEventListener("keyup", tellSelected, true);
@@ -496,7 +524,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
     } else if (ask.act === ${JSON.stringify(PAGE_PICK_ACT.SHOW)} && typeof ask.path === "string") {
       const element = find(ask.path);
       mark("shown", element);
-      element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      showAbove(element, typeof ask.covered === "number" && ask.covered > 0 ? ask.covered : 0);
     } else if (ask.act === ${JSON.stringify(PAGE_PICK_ACT.HINT)} && typeof ask.path === "string") {
       mark("hinted", find(ask.path));
     }

@@ -7,6 +7,10 @@
     animation-name: ui-over-pane-in-left;
   }
 
+  .ui-over-pane[data-edge="bottom"] {
+    animation-name: ui-over-pane-in-bottom;
+  }
+
   .ui-over-pane[data-arrival="peek"] {
     animation-delay: var(--ui-duration-quick);
   }
@@ -17,6 +21,10 @@
 
   .ui-over-pane[data-state="leaving"][data-edge="left"] {
     animation-name: ui-over-pane-out-left;
+  }
+
+  .ui-over-pane[data-state="leaving"][data-edge="bottom"] {
+    animation-name: ui-over-pane-out-bottom;
   }
 
   @keyframes ui-over-pane-in-right {
@@ -31,6 +39,12 @@
     }
   }
 
+  @keyframes ui-over-pane-in-bottom {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
   @keyframes ui-over-pane-out-right {
     to {
       transform: translateX(100%);
@@ -40,6 +54,12 @@
   @keyframes ui-over-pane-out-left {
     to {
       transform: translateX(-100%);
+    }
+  }
+
+  @keyframes ui-over-pane-out-bottom {
+    to {
+      transform: translateY(100%);
     }
   }
 }
