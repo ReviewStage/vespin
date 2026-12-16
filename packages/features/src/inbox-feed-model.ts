@@ -35,6 +35,7 @@ import {
   type StartTitlePiece,
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
+import { MANAGER_CHAT_INTENT, type ManagerChatIntent } from "./manager-chat-live.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
@@ -343,6 +344,89 @@ function threadsByMessage(
   return byAgent;
 }
 
+const THREAD_LANE = {
+  CALL: "call",
+  LOOK: "look",
+  QUIET: "quiet",
+} as const;
+
+type ThreadLane = (typeof THREAD_LANE)[keyof typeof THREAD_LANE];
+
+const LOOK_INTENTS: ReadonlySet<ManagerChatIntent> = new Set([
+  MANAGER_CHAT_INTENT.ANSWER,
+  MANAGER_CHAT_INTENT.RESULT,
+  MANAGER_CHAT_INTENT.ALERT,
+]);
+
+function threadMessagesOf(thread: ManagerThreadView): readonly ManagerThreadMessage[] {
+  return [thread.root, ...thread.askedEarlier, ...thread.replies];
+}
+
+function allRepliesHeld(thread: ManagerThreadView): boolean {
+  return thread.askedEarlier.length + thread.replies.length >= thread.replyCount;
+}
+
+function unreadRepliesHeld(thread: ManagerThreadView): boolean {
+  const oldestShown = thread.replies[0];
+
+  return (
+    allRepliesHeld(thread) ||
+    (thread.readThrough !== null &&
+      oldestShown !== undefined &&
+      oldestShown.createdAt <= thread.readThrough)
+  );
+}
+
+function fromOthers(message: ManagerThreadMessage, readerId: string | undefined): boolean {
+  return readerId === undefined || message.authorUserId !== readerId;
+}
+
+function quietMessage(message: ManagerThreadMessage): boolean {
+  return message.intent === MANAGER_CHAT_INTENT.QUIET;
+}
+
+function lookMessage(message: ManagerThreadMessage): boolean {
+  const { intent } = message;
+
+  return intent !== undefined && intent !== null && LOOK_INTENTS.has(intent);
+}
+
+function managerThreadLane(
+  thread: ManagerThreadView,
+  readerId: string | undefined,
+): ThreadLane | undefined {
+  const { readThrough } = thread;
+
+  const unread = [...thread.askedEarlier, ...thread.replies].filter(
+    (message) =>
+      fromOthers(message, readerId) && (readThrough === null || message.createdAt > readThrough),
+  );
+
+  if (unread.some((message) => message.intent === MANAGER_CHAT_INTENT.ASK)) {
+    return THREAD_LANE.CALL;
+  }
+
+  if (unread.length === 0 || unread.some((message) => (message.intent ?? null) === null)) {
+    return undefined;
+  }
+
+  if (unread.some(lookMessage)) return THREAD_LANE.LOOK;
+
+  return unreadRepliesHeld(thread) ? THREAD_LANE.QUIET : undefined;
+}
+
+function quietThread(thread: ManagerThreadView, readerId: string | undefined): boolean {
+  const theirs = threadMessagesOf(thread).filter((message) => fromOthers(message, readerId));
+
+  return (
+    !thread.markedUnread &&
+    thread.remindAt === null &&
+    allRepliesHeld(thread) &&
+    theirs.length > 0 &&
+    theirs.every(quietMessage)
+  );
+}
+
 function managerThreadNeeds(
   thread: ManagerThreadView | undefined,
   asks: readonly InboxRow[],
@@ -353,13 +437,17 @@ function managerThreadNeeds(
 
   if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) return none;
 
-  const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+  const lane = thread === undefined ? undefined : managerThreadLane(thread, readerId);
+  const asked = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
-  if (!ask && thread?.setAside === true) return none;
+  if (!asked && thread?.setAside === true) return none;
+
+  const ask = asked || lane === THREAD_LANE.CALL;
 
   const mention =
     thread !== undefined &&
     readerId !== undefined &&
+    lane === undefined &&
     (thread.mentionsUnread ??
       [thread.root, ...thread.replies].some((message) =>
         threadMessageMentions(message, thread.readThrough, readerId),
@@ -702,6 +790,8 @@ function managerEntry<Holder, Item extends InboxRow>(
 
   const dueAt = cameDue.length === 0 ? undefined : Math.max(...cameDue);
 
+  const quiet = managerThreadLane(thread, readerId) === THREAD_LANE.QUIET;
+
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
@@ -709,11 +799,12 @@ function managerEntry<Holder, Item extends InboxRow>(
     unread:
       (thread.unread &&
         (thread.markedUnread ||
-          !readerWroteLast(
-            thread,
-            asks.map(({ item }) => item),
-            readerId,
-          ))) ||
+          (!quiet &&
+            !readerWroteLast(
+              thread,
+              asks.map(({ item }) => item),
+              readerId,
+            )))) ||
       reminder.due ||
       asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
@@ -829,14 +920,20 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
     }
   }
 
-  const managers = threads.map((thread) =>
-    managerEntry(
-      thread,
-      (asks.get(thread) ?? []).toSorted((a, b) => a.item.postedAt - b.item.postedAt),
-      readerId,
-      now,
-    ),
-  );
+  const managers = threads.flatMap((thread) => {
+    const asked = asks.get(thread) ?? [];
+
+    if (asked.length === 0 && quietThread(thread, readerId)) return [];
+
+    return [
+      managerEntry(
+        thread,
+        asked.toSorted((a, b) => a.item.postedAt - b.item.postedAt),
+        readerId,
+        now,
+      ),
+    ];
+  });
 
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];
 
@@ -970,7 +1067,8 @@ function keptPlaces(
 export const INBOX_FEED_WORDS = {
   MARK_DONE: "Mark done",
   MARKED_DONE: "Marked done",
-  NEEDS_YOU: "Needs you",
+  NEEDS_YOUR_CALL: "Needs your call",
+  NEEDS_YOUR_LOOK: "Needs your look",
   NEW: "New",
   AGENT_FAILED: "Agent failed",
   EARLIER: "Earlier",
@@ -1111,11 +1209,17 @@ function freshMessages<Holder, Item extends InboxRow, Agent extends FeedAgent>(
 
     case FEED_ENTRY.MANAGER_THREAD:
       return {
-        messages: entry.thread.replies.map((reply) => ({
-          id: reply.id,
-          at: reply.createdAt,
-          own: reply.authorUserId === readerId,
-        })),
+        messages: entry.thread.replies.flatMap((reply) =>
+          quietMessage(reply)
+            ? []
+            : [
+                {
+                  id: reply.id,
+                  at: reply.createdAt,
+                  own: reply.authorUserId === readerId,
+                },
+              ],
+        ),
         cut: entry.thread.replyCount > entry.thread.replies.length,
       };
     default:

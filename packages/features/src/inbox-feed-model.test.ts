@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { TURN_STATUS } from "@repo/wire";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
@@ -31,7 +31,12 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
-import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_INTENT,
+  type ManagerChatIntent,
+} from "./manager-chat-live.js";
+import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 
 const ASKED: FeedNeed = FEED_NEED.ASK;
 
@@ -312,6 +317,123 @@ function managerThread(
     dueAsks: [],
   };
 }
+
+const MENTION = `[@Reader](https://vespin.dev/acme/person/${READER})`;
+
+function intentThread(
+  root: ManagerChatIntent | undefined,
+  replies: readonly { readonly intent?: ManagerChatIntent; readonly text?: string }[],
+): ManagerThreadView {
+  const { thread } = managerThread([]);
+
+  const said = (
+    id: string,
+    seq: number,
+    intent: ManagerChatIntent | undefined,
+    text: string,
+  ): ManagerThreadMessage => ({
+    ...thread.root,
+    id,
+    seq,
+    clientKey: id,
+    text,
+    threadRoot: seq === 1 ? null : thread.rootId,
+    createdAt: seq,
+    ...(intent === undefined ? undefined : { intent }),
+  });
+
+  return {
+    ...thread,
+    root: said(thread.rootId, 1, root, thread.root.text),
+    replies: replies.map((reply, at) =>
+      said(`reply-${at}`, at + 2, reply.intent, reply.text ?? "Theirs."),
+    ),
+    replyCount: replies.length,
+    latestSeq: replies.length + 1,
+    lastActivityAt: replies.length + 1,
+    unread: replies.length > 0,
+  };
+}
+
+function laneOf(thread: ManagerThreadView): string {
+  const entries = inboxFeedEntries({
+    groups: [],
+    threads: [thread],
+    agents: [],
+    readerId: READER,
+    now: 100,
+  });
+
+  if (entries.length === 0) return "no card";
+
+  const laid = feedLay(entries, FEED_NOTHING_LAID);
+
+  if (laid.needsYou.length > 0) return "needs you";
+
+  return laid.fresh.length > 0 ? "new" : "earlier";
+}
+
+const ASK = MANAGER_CHAT_INTENT.ASK;
+const RESULT = MANAGER_CHAT_INTENT.RESULT;
+const QUIET = MANAGER_CHAT_INTENT.QUIET;
+
+test.each([
+  { said: "an ask", root: undefined, replies: [{ intent: ASK }], lane: "needs you" },
+  {
+    said: "an answer",
+    root: undefined,
+    replies: [{ intent: MANAGER_CHAT_INTENT.ANSWER }],
+    lane: "new",
+  },
+  { said: "a result", root: undefined, replies: [{ intent: RESULT }], lane: "new" },
+  {
+    said: "an alert",
+    root: undefined,
+    replies: [{ intent: MANAGER_CHAT_INTENT.ALERT }],
+    lane: "new",
+  },
+  {
+    said: "a result that mentions the reader",
+    root: undefined,
+    replies: [{ intent: RESULT, text: `${MENTION} it shipped.` }],
+    lane: "new",
+  },
+  {
+    said: "a result, then an ask",
+    root: undefined,
+    replies: [{ intent: RESULT }, { intent: ASK }],
+    lane: "needs you",
+  },
+  { said: "a quiet note", root: undefined, replies: [{ intent: QUIET }], lane: "earlier" },
+  {
+    said: "a quiet note under a quiet root",
+    root: QUIET,
+    replies: [{ intent: QUIET }],
+    lane: "no card",
+  },
+  { said: "no intent", root: undefined, replies: [{}], lane: "new" },
+  {
+    said: "a mention with no intent",
+    root: undefined,
+    replies: [{ text: `${MENTION} look.` }],
+    lane: "needs you",
+  },
+  {
+    said: "a quiet note, then one with no intent",
+    root: undefined,
+    replies: [{ intent: QUIET }, {}],
+    lane: "new",
+  },
+])("a Manager thread whose unread replies are $said stands in $lane", ({ root, replies, lane }) => {
+  expect(laneOf(intentThread(root, replies))).toBe(lane);
+});
+
+test("a quiet Manager thread the reader set a reminder on or marked unread keeps its card", () => {
+  const quiet = intentThread(QUIET, [{ intent: QUIET }]);
+
+  expect(laneOf({ ...quiet, markedUnread: true })).toBe("new");
+  expect(laneOf({ ...quiet, remindAt: 50 })).toBe("needs you");
+});
 
 test("a Manager thread set aside on one ask still needs the reader for another open ask", () => {
   const { item: asked } = taskThread([ASK_MESSAGE, message("1", 10, false)]);
