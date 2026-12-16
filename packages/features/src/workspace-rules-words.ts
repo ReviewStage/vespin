@@ -4,13 +4,14 @@ import { WORKSPACE_RULE_BOUNDS } from "./workspace-rule-wire.js";
 export const RULES_PAGE_WORDS = {
   READING: loadingWords("the workspace's rules"),
   FAILED: readFailedWords("the workspace's rules"),
-  CAPTION: "Every agent and Manager in this workspace follows these on every turn.",
+  TITLE: "Rules",
+  CAPTION: "Every agent and Manager follows these.",
   EMPTY: "No rules yet. Add one, and every agent and Manager follows it on every turn.",
-  PINNED: "Pinned",
-  PROPOSED: "Proposed by agents",
   ADD: "Add rule",
   FULL: `A workspace holds at most ${WORKSPACE_RULE_BOUNDS.MAX_PINNED} rules. Delete or merge one to make room.`,
 } as const;
+
+export const RULES_METER_FROM = 20;
 
 export function rulesMeterWords(pinned: number): string {
   return `${pinned} of ${WORKSPACE_RULE_BOUNDS.MAX_PINNED}`;

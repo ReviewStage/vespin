@@ -172,7 +172,6 @@ export const RUN_PROFILE = {
   SETTINGS_USAGE: "settings-usage",
   SETTINGS_BILLING: "settings-billing",
   SETTINGS_MEMORY: "settings-memory",
-  SETTINGS_RULES: "settings-rules",
   ADMIN: "admin",
   AUTOMATIONS: "automations",
   AUTOMATIONS_EDITOR: "automations-editor",

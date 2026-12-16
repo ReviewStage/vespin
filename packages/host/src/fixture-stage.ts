@@ -240,7 +240,7 @@ export const FIXTURE_STAGES = {
   },
   [FIXTURE_STAGE.RULES_FULL]: {
     name: FIXTURE_STAGE.RULES_FULL,
-    profiles: [RUN_PROFILE.SETTINGS_RULES],
+    profiles: [RUN_PROFILE.SETTINGS_MEMORY],
     description: "Fill the workspace's pinned rules to the limit of 25",
     apply: applyRulesFull,
   },

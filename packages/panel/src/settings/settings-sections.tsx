@@ -145,8 +145,7 @@ export const SECTION = {
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
-  RULES_PROPOSED: "rules-proposed",
-  RULES_PINNED: "rules-pinned",
+  RULES: SETTINGS_SEARCH_ROW.RULES,
   APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
@@ -186,13 +185,12 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Your sounds",
   },
-  [SECTION.RULES_PROPOSED]: {
-    found: SECTION_FOUND.PAGE,
-    head: RULES_PAGE_WORDS.PROPOSED,
-  },
-  [SECTION.RULES_PINNED]: {
-    found: SECTION_FOUND.PAGE,
-    head: RULES_PAGE_WORDS.PINNED,
+  [SECTION.RULES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.MEMORY,
+    head: RULES_PAGE_WORDS.TITLE,
+    words: "pinned rules instructions always every agent manager follow propose pin",
+    drawn: accountDrawn,
   },
   [SECTION.MEMBERS]: {
     found: SECTION_FOUND.HEAD,

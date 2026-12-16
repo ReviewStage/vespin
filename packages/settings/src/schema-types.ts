@@ -11,7 +11,6 @@ export const SETTINGS_PAGE = {
   APPEARANCE: "appearance",
   SHORTCUTS: "shortcuts",
   MEMORY: "memory",
-  RULES: "rules",
   AGENTS: "agents",
   HOSTS: "hosts",
   MACHINES: "machines",

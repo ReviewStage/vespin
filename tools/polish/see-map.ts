@@ -164,10 +164,6 @@ const PROFILE_FEATURE = {
     surface: "Settings: Memory",
     entry: "packages/panel/src/settings/memory-page.tsx",
   },
-  [RUN_PROFILE.SETTINGS_RULES]: {
-    surface: "Settings: Rules",
-    entry: "packages/panel/src/settings/rules-page.tsx",
-  },
   [RUN_PROFILE.ADMIN]: {
     surface: "Admin",
     entry: "packages/panel/src/admin/admin-views.tsx",

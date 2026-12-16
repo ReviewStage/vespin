@@ -255,7 +255,6 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_MCP, { page: SETTINGS_VIEW.MCP }],
   [RUN_PROFILE.SETTINGS_SKILLS, { page: SETTINGS_VIEW.SKILLS, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.ACME }],
-  [RUN_PROFILE.SETTINGS_RULES, { page: SETTINGS_VIEW.RULES, workspaceId: WORKSPACE.ACME }],
 ]);
 
 const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
@@ -325,9 +324,7 @@ export function settingsTasksView(
 
   return {
     ...list,
-    ...(profile === RUN_PROFILE.SETTINGS_MEMORY ||
-    profile === RUN_PROFILE.SETTINGS_AGENTS ||
-    profile === RUN_PROFILE.SETTINGS_RULES
+    ...(profile === RUN_PROFILE.SETTINGS_MEMORY || profile === RUN_PROFILE.SETTINGS_AGENTS
       ? { taskAgents: [...(list.taskAgents ?? []), ...MEMORY_AGENTS] }
       : undefined),
     workspaces: list.workspaces.map((workspace) => ({

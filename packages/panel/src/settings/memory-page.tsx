@@ -112,6 +112,7 @@ import {
   PeopleFilterChips,
   toggled,
 } from "./people-filter.js";
+import { RulesSection } from "./rules-section.js";
 import { WordsCard, type WordsCardWords } from "./words-card.js";
 
 export type MemorySectionScope =
@@ -854,8 +855,8 @@ export function MemorySection({
     );
   }
 
-  return memories.data !== undefined ? (
-    <MemberDirectory workspace={workspace} readerId={readerId}>
+  const memoryList =
+    memories.data !== undefined ? (
       <ReplayMask>
         <MemoryList
           key={workspace.id}
@@ -866,16 +867,24 @@ export function MemorySection({
           workspaceStep={workspace.slug ?? workspace.id}
         />
       </ReplayMask>
+    ) : memories.isError ? (
+      <ReadFailed
+        line={PAGE_LINE.FAILED}
+        surface={FAILURE_SURFACE.MEMORIES_READ}
+        error={memories.error}
+        about={{ workspaceId: workspace.id }}
+        onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
+      />
+    ) : (
+      <MemoriesSkeleton label={READING_LABEL.MEMORY} />
+    );
+
+  return (
+    <MemberDirectory workspace={workspace} readerId={readerId}>
+      {scope.kind === MEMORY_SCOPE.WORKSPACE ? (
+        <RulesSection workspace={workspace} readerId={readerId} />
+      ) : null}
+      {memoryList}
     </MemberDirectory>
-  ) : memories.isError ? (
-    <ReadFailed
-      line={PAGE_LINE.FAILED}
-      surface={FAILURE_SURFACE.MEMORIES_READ}
-      error={memories.error}
-      about={{ workspaceId: workspace.id }}
-      onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
-    />
-  ) : (
-    <MemoriesSkeleton label={READING_LABEL.MEMORY} />
   );
 }

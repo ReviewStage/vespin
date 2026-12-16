@@ -1,6 +1,5 @@
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { loadingWords, readFailedWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import {
   WORKSPACE_RULE_BOUNDS,
   WORKSPACE_RULE_WRITTEN,
@@ -16,12 +15,12 @@ import {
   RULE_EDITOR_WORDS,
   RULE_LINE_WORDS,
   RULE_SAME_WORDS,
+  RULES_METER_FROM,
   RULES_PAGE_WORDS,
   rulesMeterWords,
 } from "@repo/features/workspace-rules-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -30,23 +29,15 @@ import {
   ConfirmDialog,
   GAP,
   Inline,
-  JUSTIFY,
   PlusIcon,
-  PROGRESS_SIZE,
-  PROGRESS_TONE,
-  Progress,
   SETTINGS_ROW_ALIGN,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_ROW_STATE,
-  SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
-  SettingsEmpty,
-  SettingsLine,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
   SettingsSection,
-  Stack,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -71,7 +62,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import { workspaceRulesQuery, workspaceRulesRetryMutation } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
-import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
+import { useMemberDirectory } from "../member-directory.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
@@ -80,11 +71,6 @@ import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { WordsCard, type WordsCardWords } from "./words-card.js";
-
-const PAGE_LINE = {
-  WORKSPACES_FAILED: readFailedWords("your workspaces"),
-  WORKSPACES_READING: loadingWords("your workspaces"),
-} as const;
 
 const RULE_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
@@ -126,10 +112,10 @@ function cardWords(kind: EditingKind): WordsCardWords {
   };
 }
 
-function RulesSkeleton({ label }: { label: string }): React.JSX.Element {
+function RulesSkeleton(): React.JSX.Element {
   return (
-    <SettingsSection>
-      <SettingsRowsSkeleton label={label} rows={SKELETON_ROWS} />
+    <SettingsSection {...settingsSectionHead(SECTION.RULES)} caption={RULES_PAGE_WORDS.CAPTION}>
+      <SettingsRowsSkeleton label={RULES_PAGE_WORDS.READING} rows={SKELETON_ROWS} />
     </SettingsSection>
   );
 }
@@ -271,40 +257,34 @@ function FullTooltip({
   return full ? <Tooltip label={RULES_PAGE_WORDS.FULL}>{children}</Tooltip> : children;
 }
 
-function RulesMeter({ pinned, onAdd }: { pinned: number; onAdd: () => void }): React.JSX.Element {
+function RulesHeadAction({
+  pinned,
+  onAdd,
+}: {
+  pinned: number;
+  onAdd: () => void;
+}): React.JSX.Element {
   const full = pinned >= WORKSPACE_RULE_BOUNDS.MAX_PINNED;
-  const words = rulesMeterWords(pinned);
 
   return (
-    <Stack gap={GAP.CONTROL}>
-      <Inline justify={JUSTIFY.BETWEEN}>
-        <Inline gap={GAP.CONTROL}>
-          <Progress
-            value={(pinned / WORKSPACE_RULE_BOUNDS.MAX_PINNED) * 100}
-            label={words}
-            size={PROGRESS_SIZE.THIN}
-            tone={full ? PROGRESS_TONE.ATTENTION : PROGRESS_TONE.WORKING}
-          />
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {words}
-          </Text>
-        </Inline>
-        <FullTooltip full={full}>
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            icon={<PlusIcon />}
-            disabled={full}
-            focusableWhenDisabled
-            onClick={onAdd}
-          >
-            {RULES_PAGE_WORDS.ADD}
-          </Button>
-        </FullTooltip>
-      </Inline>
-      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {full ? RULES_PAGE_WORDS.FULL : RULES_PAGE_WORDS.CAPTION}
-      </Text>
-    </Stack>
+    <Inline gap={GAP.CONTROL}>
+      {pinned < RULES_METER_FROM ? null : (
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {rulesMeterWords(pinned)}
+        </Text>
+      )}
+      <FullTooltip full={full}>
+        <Button
+          variant={BUTTON_VARIANT.OUTLINE}
+          icon={<PlusIcon />}
+          disabled={full}
+          focusableWhenDisabled
+          onClick={onAdd}
+        >
+          {RULES_PAGE_WORDS.ADD}
+        </Button>
+      </FullTooltip>
+    </Inline>
   );
 }
 
@@ -488,79 +468,73 @@ function RuleList({
     void written(pinning.mutateAsync({ workspaceId, id: rule.id })).then(pinRefusalToast);
 
   return (
-    <SettingsSection anchor={SETTINGS_SEARCH_ROW.RULES} frame={SETTINGS_SECTION_FRAME.NONE}>
-      <Stack gap={GAP.SECTION}>
-        <RulesMeter pinned={pinned.length} onAdd={editor.add} />
-        {proposed.length === 0 ? null : (
-          <SettingsSection {...settingsSectionHead(SECTION.RULES_PROPOSED)}>
-            {proposed.map((rule) => (
-              <MenuRow
-                key={rule.id}
-                thing={THING}
-                actions={proposedMenu(full, {
-                  onEditThenPin: () => editor.editThenPin(rule),
-                  onCopy: () => copy(rule.text, RULE_COPIED),
-                  onDismiss: () => dismissal.ask(rule),
-                })}
-                row={{
-                  label: <RuleWords text={rule.text} />,
-                  description: <ProposedLine rule={rule} workspaceStep={workspaceStep} />,
-                  control: (
-                    <Inline gap={GAP.CONTROL}>
-                      <Button
-                        variant={BUTTON_VARIANT.OUTLINE}
-                        size={BUTTON_SIZE.COMPACT}
-                        onClick={() => dismissal.ask(rule)}
-                      >
-                        {RULE_ACT.DISMISS}
-                      </Button>
-                      <FullTooltip full={full}>
-                        <Button
-                          variant={BUTTON_VARIANT.PRIMARY}
-                          size={BUTTON_SIZE.COMPACT}
-                          disabled={full}
-                          focusableWhenDisabled
-                          busy={pinning.isPending && pinning.variables.id === rule.id}
-                          busyLabel={RULE_ACT.PINNING}
-                          onClick={() => pin(rule)}
-                        >
-                          {RULE_ACT.PIN}
-                        </Button>
-                      </FullTooltip>
-                    </Inline>
-                  ),
-                  controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
-                  align: SETTINGS_ROW_ALIGN.FIRST_LINE,
-                }}
-              />
-            ))}
-          </SettingsSection>
-        )}
-        <SettingsSection {...settingsSectionHead(SECTION.RULES_PINNED)}>
-          {pinned.length === 0 ? (
-            <SettingsEmpty>{RULES_PAGE_WORDS.EMPTY}</SettingsEmpty>
-          ) : (
-            pinned.map((rule) => (
-              <MenuRow
-                key={rule.id}
-                thing={THING}
-                actions={pinnedMenu({
-                  onEdit: () => editor.edit(rule),
-                  onCopy: () => copy(rule.text, RULE_COPIED),
-                  onDelete: () => deletion.ask(rule),
-                })}
-                row={{
-                  label: <RuleWords text={rule.text} />,
-                  description: (
-                    <PinnedLines rule={rule} actorOf={actorOf} workspaceStep={workspaceStep} />
-                  ),
-                  align: SETTINGS_ROW_ALIGN.FIRST_LINE,
-                }}
-              />
-            ))
-          )}
-        </SettingsSection>
-      </Stack>
+    <>
+      <SettingsSection
+        {...settingsSectionHead(SECTION.RULES)}
+        caption={full ? RULES_PAGE_WORDS.FULL : RULES_PAGE_WORDS.CAPTION}
+        action={<RulesHeadAction pinned={pinned.length} onAdd={editor.add} />}
+        empty={proposed.length === 0 && pinned.length === 0 ? RULES_PAGE_WORDS.EMPTY : undefined}
+      >
+        {proposed.map((rule) => (
+          <MenuRow
+            key={rule.id}
+            thing={THING}
+            actions={proposedMenu(full, {
+              onEditThenPin: () => editor.editThenPin(rule),
+              onCopy: () => copy(rule.text, RULE_COPIED),
+              onDismiss: () => dismissal.ask(rule),
+            })}
+            row={{
+              label: <RuleWords text={rule.text} />,
+              description: <ProposedLine rule={rule} workspaceStep={workspaceStep} />,
+              control: (
+                <Inline gap={GAP.CONTROL}>
+                  <Button
+                    variant={BUTTON_VARIANT.OUTLINE}
+                    size={BUTTON_SIZE.COMPACT}
+                    onClick={() => dismissal.ask(rule)}
+                  >
+                    {RULE_ACT.DISMISS}
+                  </Button>
+                  <FullTooltip full={full}>
+                    <Button
+                      variant={BUTTON_VARIANT.PRIMARY}
+                      size={BUTTON_SIZE.COMPACT}
+                      disabled={full}
+                      focusableWhenDisabled
+                      busy={pinning.isPending && pinning.variables.id === rule.id}
+                      busyLabel={RULE_ACT.PINNING}
+                      onClick={() => pin(rule)}
+                    >
+                      {RULE_ACT.PIN}
+                    </Button>
+                  </FullTooltip>
+                </Inline>
+              ),
+              controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
+              align: SETTINGS_ROW_ALIGN.FIRST_LINE,
+            }}
+          />
+        ))}
+        {pinned.map((rule) => (
+          <MenuRow
+            key={rule.id}
+            thing={THING}
+            actions={pinnedMenu({
+              onEdit: () => editor.edit(rule),
+              onCopy: () => copy(rule.text, RULE_COPIED),
+              onDelete: () => deletion.ask(rule),
+            })}
+            row={{
+              label: <RuleWords text={rule.text} />,
+              description: (
+                <PinnedLines rule={rule} actorOf={actorOf} workspaceStep={workspaceStep} />
+              ),
+              align: SETTINGS_ROW_ALIGN.FIRST_LINE,
+            }}
+          />
+        ))}
+      </SettingsSection>
       <ConfirmDialog
         open
         confirm={deletion.confirm}
@@ -580,53 +554,30 @@ function RuleList({
         }}
       />
       {editor.card}
-    </SettingsSection>
+    </>
   );
 }
 
 export function RulesSection({
-  signedIn,
   workspace,
   readerId,
-  workspacesFailed,
-  onRetryWorkspaces,
 }: {
-  signedIn: boolean;
-  workspace: Workspace | undefined;
+  workspace: Workspace;
   readerId: string | undefined;
-  workspacesFailed: boolean;
-  onRetryWorkspaces: (() => void) | undefined;
 }): React.JSX.Element {
-  const rules = useQuery(workspaceRulesQuery(signedIn ? workspace?.id : undefined));
+  const rules = useQuery(workspaceRulesQuery(workspace.id));
   const retryRules = useMutation(workspaceRulesRetryMutation());
 
-  if (!signedIn) return <SettingsLine>{SIGNED_OUT_WORDS}</SettingsLine>;
-
-  if (workspace === undefined) {
-    return workspacesFailed ? (
-      <ReadFailed
-        line={PAGE_LINE.WORKSPACES_FAILED}
-        surface={FAILURE_SURFACE.WORKSPACES_READ}
-        error={undefined}
-        onRetry={onRetryWorkspaces}
-      />
-    ) : (
-      <RulesSkeleton label={PAGE_LINE.WORKSPACES_READING} />
-    );
-  }
-
   return rules.data !== undefined ? (
-    <MemberDirectory workspace={workspace} readerId={readerId}>
-      <ReplayMask>
-        <RuleList
-          key={workspace.id}
-          readerId={readerId}
-          workspaceId={workspace.id}
-          rules={rules.data}
-          workspaceStep={workspace.slug ?? workspace.id}
-        />
-      </ReplayMask>
-    </MemberDirectory>
+    <ReplayMask>
+      <RuleList
+        key={workspace.id}
+        readerId={readerId}
+        workspaceId={workspace.id}
+        rules={rules.data}
+        workspaceStep={workspace.slug ?? workspace.id}
+      />
+    </ReplayMask>
   ) : rules.isError ? (
     <ReadFailed
       line={RULES_PAGE_WORDS.FAILED}
@@ -636,6 +587,6 @@ export function RulesSection({
       onRetry={() => retryRules.mutate({ workspaceId: workspace.id })}
     />
   ) : (
-    <RulesSkeleton label={RULES_PAGE_WORDS.READING} />
+    <RulesSkeleton />
   );
 }
