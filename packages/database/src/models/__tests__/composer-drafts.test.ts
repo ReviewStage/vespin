@@ -22,6 +22,8 @@ const T1 = new Date("2026-12-11T10:00:00.000Z");
 const T2 = new Date("2026-12-11T10:05:00.000Z");
 const T3 = new Date("2026-12-11T10:10:00.000Z");
 const T4 = new Date("2026-12-11T10:15:00.000Z");
+const BEFORE_FAR_FUTURE = new Date("2099-01-01T00:00:00.000Z");
+const FAR_FUTURE = new Date("2100-01-01T00:00:00.000Z");
 
 const AGENT_PLACE = {
   kind: COMPOSER_DRAFT_PLACE.AGENT,
@@ -300,6 +302,20 @@ it.layer(getTestDB())("composer drafts", (it) => {
         );
 
         expect(nextDraft.draft.text).toBe("Next draft");
+
+        yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1", FAR_FUTURE);
+
+        const afterFastClockClear = Option.getOrThrow(
+          yield* upsertComposerDraft(owner, {
+            organizationId: workspaceId,
+            placeKey: "agent:agent-1",
+            place: AGENT_PLACE,
+            text: "Typed after a fast clock's clear",
+            updatedAt: BEFORE_FAR_FUTURE,
+          }),
+        );
+
+        expect(afterFastClockClear.draft.text).toBe("Typed after a fast clock's clear");
       }),
   );
 
