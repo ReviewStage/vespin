@@ -782,15 +782,17 @@ export function AttachmentViewer({
   }, [openComments, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
+  const resetFor = useRef({ at, mediaId });
 
   useEffect(() => {
+    if (resetFor.current.at === at && resetFor.current.mediaId === mediaId) return;
+    resetFor.current = { at, mediaId };
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
   }, [at, mediaId]);
 
-  useEffect(() => {
-    if (!selecting || commentsControl === undefined || !commentsControl.read) return;
+  if (selecting && commentsControl?.read === true) {
     setSelecting(false);
 
     const [first] = commentsControl.threads
@@ -798,7 +800,7 @@ export function AttachmentViewer({
       .toSorted((one, other) => one.createdAt - other.createdAt);
 
     if (first !== undefined) setOpenThreadId(first.id);
-  }, [selecting, commentsControl]);
+  }
 
   const setViewerNode = useCallback((node: HTMLDivElement | null) => {
     viewer.current = node;
