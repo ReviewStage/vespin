@@ -2,6 +2,7 @@ import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
+import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
@@ -46,8 +47,15 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
+import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
-import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
+import {
+  CLOUD,
+  runsOnOptions,
+  runsOnPicked,
+  useModelPick,
+  useRepositoryPick,
+} from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
 const WORDS = {
@@ -76,6 +84,7 @@ const WORDS = {
   INSTRUCTIONS: "Instructions",
   INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
   INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
+  PROPOSED_INSTRUCTIONS: "It starts with the instructions proposed for it.",
 } as const;
 
 const NO_REPOSITORY_ID = "no-repository";
@@ -203,22 +212,43 @@ function FaceRow({
 }
 
 export function NewManagerScreen() {
+  const { proposal } = useLocalSearchParams<{ proposal?: string }>();
+
+  return proposal === undefined ? <NewManagerForm /> : <ProposedNewManager proposal={proposal} />;
+}
+
+function ProposedNewManager({ proposal }: { readonly proposal: string }) {
+  const proposed = useProposedManager(proposal);
+
+  return <NewManagerForm key={proposed?.subject ?? proposal} proposed={proposed} />;
+}
+
+function NewManagerForm({
+  proposed,
+}: {
+  readonly proposed?: Proposed<ManagerProposal> | undefined;
+}) {
+  const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
   const manages = workspace !== undefined && managesWorkspace(workspace);
-  const model = useModelPick(workspace?.id);
+
+  const model = useModelPick(
+    workspace?.id,
+    asked === undefined ? undefined : { model: asked.model, effort: asked.effort },
+  );
 
   const create = useCreateManager(workspace?.id, (agentId) =>
     router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.AGENTS)),
   );
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const [name, setName] = useState("");
-  const [picks, setPicks] = useState<readonly string[] | undefined>(undefined);
-  const [runsOn, setRunsOn] = useState(CLOUD);
-  const [face, setFace] = useState<ManagerFace | undefined>(undefined);
+  const [name, setName] = useState(asked?.name ?? "");
+  const [picks, setPicks] = useState(asked?.repositories);
+  const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
+  const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
@@ -246,7 +276,15 @@ export function NewManagerScreen() {
     if (!ready || choice === undefined) return;
 
     void making.run(() =>
-      create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
+      create({
+        name: trimmed,
+        repositories: chosen,
+        runsOn,
+        choice,
+        face,
+        instructions: asked?.instructions,
+        proposal: proposed?.subject,
+      }).then((made) => {
         if ("refused" in made) return made.refused;
 
         leave();
@@ -273,15 +311,24 @@ export function NewManagerScreen() {
             <WordsField
               look={WORDS_LOOK.LINE}
               placeholder={WORDS.NAME_PLACEHOLDER}
+              initialWords={asked?.name}
               onWords={(words) => {
                 setName(words);
                 changed();
               }}
-              autoFocus
+              autoFocus={asked === undefined}
               testId={NAME_FIELD_ID}
             />
           </ListSection>
-          <ListSection footer={face === undefined ? WORDS.FACE_PICKED_FOR_YOU : undefined}>
+          <ListSection
+            footer={
+              face === undefined
+                ? WORDS.FACE_PICKED_FOR_YOU
+                : asked?.instructions === undefined
+                  ? undefined
+                  : WORDS.PROPOSED_INSTRUCTIONS
+            }
+          >
             <FaceRow face={face} onPress={() => setFacePicking(true)} />
           </ListSection>
           <ListSection

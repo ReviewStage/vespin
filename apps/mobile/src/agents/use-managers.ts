@@ -340,6 +340,8 @@ export interface ManagerAsk {
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;
+  readonly instructions?: string | undefined;
+  readonly proposal?: string | undefined;
 }
 
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
@@ -353,6 +355,8 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     one.choice.model === other.choice.model &&
     one.choice.effort === other.choice.effort &&
     sameManagerFace(one.face, other.face) &&
+    one.instructions === other.instructions &&
+    one.proposal === other.proposal &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
@@ -388,6 +392,8 @@ export function useCreateManager(
       model: ask.choice.model,
       effort: ask.choice.effort,
       ...(ask.face === undefined ? undefined : { face: ask.face }),
+      ...(ask.instructions === undefined ? undefined : { instructions: ask.instructions }),
+      ...(ask.proposal === undefined ? undefined : { proposal: ask.proposal }),
     };
 
     const create = () =>

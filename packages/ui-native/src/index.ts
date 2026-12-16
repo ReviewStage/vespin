@@ -663,7 +663,12 @@ export {
   stepOf,
 } from "./settled-ask.js";
 
-export { SetupCard, type SetupCardAct, type SetupCardMark } from "./setup-card.js";
+export {
+  SetupCard,
+  type SetupCardAct,
+  type SetupCardFact,
+  type SetupCardMark,
+} from "./setup-card.js";
 
 export {
   createShakeUndoRegistry,

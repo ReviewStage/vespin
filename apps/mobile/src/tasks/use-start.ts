@@ -2,7 +2,11 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
+import {
+  AGENT_MACHINE,
+  type AgentAttachment,
+  type AgentRunsOnRequest,
+} from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import {
@@ -196,6 +200,10 @@ export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption
       label: machineName(device, [], undefined),
     })),
   ];
+}
+
+export function runsOnPicked(runsOn: AgentRunsOnRequest): string {
+  return runsOn.machine === AGENT_MACHINE.DEVICE ? runsOn.deviceId : CLOUD;
 }
 
 export function runsOnOf(place: string) {

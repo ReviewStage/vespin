@@ -53,6 +53,7 @@ import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
 import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -94,8 +95,6 @@ const AGENTS_WORDS = {
   UNREAD: readFailedWords("your conversations"),
   NO_SELECTION: "No agent selected",
 } as const;
-
-const NEW_MANAGER_ROUTE = "/new-manager";
 
 function homeTitle(workspaceName: string | undefined): string {
   const name = workspaceName?.trim();
