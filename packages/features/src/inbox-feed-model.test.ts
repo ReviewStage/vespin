@@ -428,6 +428,33 @@ test.each([
   expect(laneOf(intentThread(root, replies))).toBe(lane);
 });
 
+test("a busy Manager thread whose older unread replies are not held keeps today's routing, a mention lifting it", () => {
+  const thread = intentThread(undefined, [{ intent: RESULT, text: `${MENTION} it shipped.` }]);
+
+  expect(laneOf({ ...thread, replyCount: 5, readThrough: null })).toBe("needs you");
+});
+
+test("a quiet reply the reader has not seen adds nothing to the count of new replies, nor hides that older ones were cut", () => {
+  const thread = intentThread(undefined, [{ intent: QUIET }, { intent: RESULT }]);
+  const busy = { ...thread, replyCount: 6, readThrough: 1 };
+  const [entry] = inboxFeedEntries({
+    groups: [],
+    threads: [busy],
+    agents: [],
+    readerId: READER,
+    now: 100,
+  });
+
+  if (entry === undefined) throw new Error("The busy thread drew no card.");
+  const laid = { ...FEED_NOTHING_LAID, activity: new Map([[entry.key, 2]]) };
+
+  expect(feedFresh(entry, laid, READER)).toEqual({
+    count: 1,
+    more: false,
+    first: { id: "reply-1", at: 3 },
+  });
+});
+
 test("a quiet Manager thread the reader set a reminder on or marked unread keeps its card", () => {
   const quiet = intentThread(QUIET, [{ intent: QUIET }]);
 

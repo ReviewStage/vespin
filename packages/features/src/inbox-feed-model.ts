@@ -406,13 +406,15 @@ function managerThreadLane(
     return THREAD_LANE.CALL;
   }
 
-  if (unread.length === 0 || unread.some((message) => (message.intent ?? null) === null)) {
+  if (
+    unread.length === 0 ||
+    !unreadRepliesHeld(thread) ||
+    unread.some((message) => (message.intent ?? null) === null)
+  ) {
     return undefined;
   }
 
-  if (unread.some(lookMessage)) return THREAD_LANE.LOOK;
-
-  return unreadRepliesHeld(thread) ? THREAD_LANE.QUIET : undefined;
+  return unread.some(lookMessage) ? THREAD_LANE.LOOK : THREAD_LANE.QUIET;
 }
 
 function quietThread(thread: ManagerThreadView, readerId: string | undefined): boolean {
@@ -1181,6 +1183,7 @@ interface FreshMessage {
   readonly id: string;
   readonly at: number;
   readonly own: boolean;
+  readonly quiet?: boolean;
 }
 
 interface FreshRead {
@@ -1209,17 +1212,12 @@ function freshMessages<Holder, Item extends InboxRow, Agent extends FeedAgent>(
 
     case FEED_ENTRY.MANAGER_THREAD:
       return {
-        messages: entry.thread.replies.flatMap((reply) =>
-          quietMessage(reply)
-            ? []
-            : [
-                {
-                  id: reply.id,
-                  at: reply.createdAt,
-                  own: reply.authorUserId === readerId,
-                },
-              ],
-        ),
+        messages: entry.thread.replies.map((reply) => ({
+          id: reply.id,
+          at: reply.createdAt,
+          own: reply.authorUserId === readerId,
+          quiet: quietMessage(reply),
+        })),
         cut: entry.thread.replyCount > entry.thread.replies.length,
       };
     default:
@@ -1237,7 +1235,9 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
   if (since === undefined || entry.activityAt <= since) return undefined;
   const { messages, cut } = freshMessages(entry, readerId);
   const wrote = wroteThroughOf(messages) ?? since;
-  const landed = messages.filter((each) => each.at > Math.max(since, wrote) && !each.own);
+  const landed = messages.filter(
+    (each) => each.at > Math.max(since, wrote) && !each.own && each.quiet !== true,
+  );
   const more = cut && messages.every((each) => each.at > since);
 
   const first = landed.reduce<FreshMessage | undefined>(
