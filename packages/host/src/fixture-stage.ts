@@ -182,6 +182,7 @@ function applyTips(state: AppStateSnapshot): AppStateSnapshot {
     experiments: {},
     accountRead: true,
   };
+
   const { tipsSeen: _seen, ...stored } = settings.stored;
 
   return {
