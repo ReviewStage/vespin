@@ -48,7 +48,7 @@ export const DRAFTS_SENT_WORDS = {
   DRAFT: "Draft",
   WAITING_TO_SEND: "Waiting to send",
   NOT_SENT: "Not sent",
-  NOT_SENT_FILES_LOST: "Not sent · Reattach files",
+  NOT_SENT_FILES_LOST: "Not sent, reattach files",
   RETRY: "Retry",
   DISCARD: "Discard",
   DELETE: "Delete draft",
@@ -129,7 +129,7 @@ export function sentPlaceTitle(sent: SentRow): string | undefined {
   return sent.threadRoot === null ? undefined : DRAFTS_SENT_WORDS.THREAD;
 }
 
-function answersPreviewText(answers: InboxAnswers | null | undefined): string {
+function answersPreviewText(answers: InboxAnswers | null | undefined, separator = " · "): string {
   if (answers === undefined || answers === null) return "";
 
   const parts = [
@@ -140,7 +140,7 @@ function answersPreviewText(answers: InboxAnswers | null | undefined): string {
     ...((answers.steps?.length ?? 0) > 0 ? [`${answers.steps?.length} checked`] : []),
   ];
 
-  return parts.join(" · ");
+  return parts.join(separator);
 }
 
 export function sentPreviewText(sent: SentRow): string {
@@ -178,7 +178,7 @@ export function unsentPreviewText(send: UnsentSend): string {
   if (send.text.trim() !== "") return send.text;
 
   if (send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE) {
-    const answered = answersPreviewText(send.answers);
+    const answered = answersPreviewText(send.answers, ", ");
 
     if (answered !== "") return answered;
 

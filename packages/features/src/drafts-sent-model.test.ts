@@ -510,7 +510,7 @@ describe("unsent sends helpers", () => {
     expect(unsentPlaceTitle(failedChat)).toBe(DRAFTS_SENT_WORDS.THREAD);
     expect(unsentPlaceTitle({ ...failedChat, threadRoot: undefined })).toBeUndefined();
 
-    expect(unsentPreviewText(queuedInbox)).toBe("Approve · 2 checked");
+    expect(unsentPreviewText(queuedInbox)).toBe("Approve, 2 checked");
     expect(unsentPreviewText(failedFilesLost)).toBe("2 files");
     expect(unsentPreviewText(failedChat)).toBe("Check the deploy");
 

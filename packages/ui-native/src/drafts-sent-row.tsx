@@ -37,6 +37,8 @@ const PREVIEW_LINES = { COMPACT: 1, STANDARD: 2, ACCESSIBILITY: 5 } as const;
 
 const PLACE_PART = " · ";
 
+const UNSENT_PLACE_PART = " — ";
+
 const FILE_NOUN = { one: "file", many: "files" } as const;
 
 export interface DraftsSentAgentLook {
@@ -89,6 +91,7 @@ export type UnsentMessageRowProps = RowActs & {
 function MessageListRowBody({
   place,
   context,
+  contextSeparator = PLACE_PART,
   body,
   picks,
   attachmentCount = 0,
@@ -100,6 +103,7 @@ function MessageListRowBody({
 }: {
   readonly place: string;
   readonly context: string | undefined;
+  readonly contextSeparator?: string | undefined;
   readonly body: string;
   readonly picks?: readonly string[] | undefined;
   readonly attachmentCount?: number | undefined;
@@ -134,7 +138,9 @@ function MessageListRowBody({
     >
       <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>{place}</Text>
       {context === undefined ? null : (
-        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{`${PLACE_PART}${context}`}</Text>
+        <Text
+          modifiers={[foregroundStyle(colors.TEXT_MUTED)]}
+        >{`${contextSeparator}${context}`}</Text>
       )}
     </Text>
   );
@@ -501,6 +507,7 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
         <MessageListRowBody
           place={props.place}
           context={props.context}
+          contextSeparator={UNSENT_PLACE_PART}
           body={props.body}
           attachmentCount={props.attachmentCount}
           agent={props.agent}
