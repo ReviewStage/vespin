@@ -98,13 +98,16 @@ export const proposedRunsOn = /* @__PURE__ */ Effect.fnUntraced(function* (
   const [only] = open;
 
   if (only === undefined || open.length > 1) return null;
+
   const read = Option.getOrUndefined(
     yield* hostedStoreOrUnavailable(readOpenAsk(userId, only.itemId)),
   );
+
   const ask = read?.id === only.askId ? read.ask : undefined;
 
   const proposal =
     ask?.type === INBOX_ASK.SETUP && ask.subject === subject ? setupProposalOf(ask) : undefined;
+
   const runsOn = proposal?.kind === SETUP_PROPOSAL_KIND.AUTOMATION ? proposal.runsOn : null;
 
   return (yield* ownsRunsOn(userId, runsOn)) ? runsOn : null;
