@@ -13,9 +13,9 @@ export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transc
 export const TRANSCRIPT_SECRET_SCRUB = {
   WRITE_PARAMETER: "write",
   WRITE_VALUE: "true",
-  LIMIT_PARAMETER: "limit",
-  DEFAULT_LIMIT: 200,
-  MAX_LIMIT: 1000,
+  CONVERSATIONS_PER_BATCH: 25,
+  CALL_BUDGET_MILLIS: 20_000,
+  MAX_CURSOR_CHARS: 65_536,
 } as const;
 
 export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";

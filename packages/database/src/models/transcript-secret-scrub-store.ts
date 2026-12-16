@@ -1,5 +1,5 @@
 import { type WireValue, WireValueSchema } from "@repo/wire";
-import { and, eq, gt, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -95,26 +95,25 @@ function reachedConversations(organizationId: string): SQL {
     ) select id from reached)`;
 }
 
-function holdsAny(content: SQLWrapper, needles: readonly string[], json: boolean): SQL {
-  const text = json ? sql`${content}::text` : sql`${content}`;
+function textOf(columns: StoreColumns): SQL {
+  return columns.json ? sql`${columns.content}::text` : sql`${columns.content}`;
+}
 
+function needlesOf(columns: StoreColumns, needles: SecretNeedles): string {
+  return JSON.stringify(columns.json ? needles.json : needles.raw);
+}
+
+function holdsAny(columns: StoreColumns, needles: SecretNeedles): SQL {
   return sql`exists (
-    select 1 from jsonb_array_elements_text(${JSON.stringify(needles)}::jsonb) as needle(value)
-    where strpos(${text}, needle.value) > 0
+    select 1 from jsonb_array_elements_text(${needlesOf(columns, needles)}::jsonb) as needle(value)
+    where strpos(${textOf(columns)}, needle.value) > 0
   )`;
 }
 
-function matching(
-  store: ScrubbedStore | CountedStore,
-  organizationId: string,
-  needles: SecretNeedles,
-) {
-  const columns = COLUMNS_OF[store];
-
+function within(columns: StoreColumns, conversationIds: readonly string[]) {
   return and(
-    sql`${columns.conversation} in ${reachedConversations(organizationId)}`,
+    inArray(columns.conversation, [...conversationIds]),
     sql`${columns.content} is not null`,
-    holdsAny(columns.content, columns.json ? needles.json : needles.raw, columns.json),
   );
 }
 
@@ -131,11 +130,41 @@ export const listWorkspacesWithSecrets = SqlSchema.findAll({
     ),
 });
 
+const ConversationSchema = Schema.Struct({ id: Schema.String });
+
+export function reachedConversationPage(
+  organizationId: string,
+  after: string | null,
+  limit: number,
+): ScrubEffect<readonly string[]> {
+  return Effect.map(
+    SqlSchema.findAll({
+      Request: Schema.Void,
+      Result: ConversationSchema,
+      execute: () =>
+        Database.use((db) =>
+          db
+            .select({ id: sql<string>`${conversations.id}::text` })
+            .from(conversations)
+            .where(
+              and(
+                sql`${conversations.id} in ${reachedConversations(organizationId)}`,
+                after === null ? undefined : sql`${conversations.id} > ${after}::uuid`,
+              ),
+            )
+            .orderBy(conversations.id)
+            .limit(limit),
+        ),
+    })(undefined),
+    (rows) => rows.map((row) => row.id),
+  );
+}
+
 const CountSchema = Schema.Struct({ count: Schema.Number });
 
-export function countHolding(
+export function countHeldIn(
   store: ScrubbedStore | CountedStore,
-  organizationId: string,
+  conversationIds: readonly string[],
   needles: SecretNeedles,
 ): ScrubEffect<number> {
   const columns = COLUMNS_OF[store];
@@ -149,10 +178,43 @@ export function countHolding(
           db
             .select({ count: LIVE_COUNT })
             .from(columns.table)
-            .where(matching(store, organizationId, needles)),
+            .where(and(within(columns, conversationIds), holdsAny(columns, needles))),
         ),
     })(undefined),
     (rows) => rows[0]?.count ?? 0,
+  );
+}
+
+const NeedleRowsSchema = Schema.Record(Schema.String, Schema.Number);
+
+export function countEachNeedleIn(
+  store: ScrubbedStore,
+  conversationIds: readonly string[],
+  needles: SecretNeedles,
+): ScrubEffect<readonly number[]> {
+  const columns = COLUMNS_OF[store];
+  const each = columns.json ? needles.json : needles.raw;
+
+  const counted = Object.fromEntries(
+    each.map((needle, index) => [
+      String(index),
+      sql<number>`(count(*) filter (where strpos(${textOf(columns)}, ${needle}) > 0))::int`,
+    ]),
+  );
+
+  return Effect.map(
+    SqlSchema.findAll({
+      Request: Schema.Void,
+      Result: NeedleRowsSchema,
+      execute: () =>
+        Database.use((db) =>
+          db
+            .select(counted)
+            .from(columns.table)
+            .where(and(within(columns, conversationIds), holdsAny(columns, needles))),
+        ),
+    })(undefined),
+    (rows) => each.map((_, index) => rows[0]?.[String(index)] ?? 0),
   );
 }
 
@@ -162,12 +224,10 @@ const HeldSchema = Schema.Struct({
   content: WireValueSchema,
 });
 
-export function readHolding(
+export function readHeldIn(
   store: ScrubbedStore,
-  organizationId: string,
+  conversationIds: readonly string[],
   needles: SecretNeedles,
-  limit: number,
-  after: string | undefined,
 ): ScrubEffect<readonly HeldContent[]> {
   const columns = COLUMNS_OF[store];
 
@@ -183,14 +243,8 @@ export function readHolding(
             content: columns.content,
           })
           .from(columns.table)
-          .where(
-            and(
-              matching(store, organizationId, needles),
-              after === undefined ? undefined : gt(columns.id, after),
-            ),
-          )
-          .orderBy(columns.id)
-          .limit(limit),
+          .where(and(within(columns, conversationIds), holdsAny(columns, needles)))
+          .orderBy(columns.id),
       ),
   })(undefined);
 }

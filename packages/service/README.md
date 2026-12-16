@@ -2971,10 +2971,12 @@ CRON_SECRET=<the deployment's own> scripts/scrub-transcript-secrets.sh https://v
 ```
 
 Without `--write` it only counts, by store and by workspace. With it, it
-rewrites at most `limit` rows a call, counts nothing, and answers `more` while
-rows remain; run it again until it doesn't, then count again. A row whose match
-lies outside any string, such as inside a number, is counted but left alone. It
-answers counts and value shapes, never a value.
+rewrites the rows it finds and counts nothing; count again before and after.
+Each call walks a few of a workspace's conversations at a time and stops after
+about 20 seconds, answering 202 with an opaque cursor of counts so far, which
+the script sends back until the job answers 200 with the totals. A row whose
+match lies outside any string, such as inside a number, is counted but left
+alone. It answers counts and value shapes, never a value.
 
 The sweep needs `CRON_SECRET`, which Vercel sends as the bearer on every
 scheduled call once it is set in the project. It guards the maintenance

@@ -14,7 +14,13 @@ import { DateTime, Effect, Option, Redacted, Result } from "effect";
 import { expect } from "vitest";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
-import { SCRUB_MODE, scrubTranscriptSecrets } from "./transcript-secret-scrub.js";
+import {
+  decodeScrubCursor,
+  SCRUB_MODE,
+  type ScrubBounds,
+  type ScrubMode,
+  scrubTranscriptSecrets,
+} from "./transcript-secret-scrub.js";
 
 const SECRET = "synthetic-deploy-value-0001";
 const LONGER = `${SECRET}-and-more`;
@@ -79,6 +85,29 @@ const journalRevisionOf = Effect.fnUntraced(function* (conversationId: string) {
     .where(eq(conversations.id, conversationId));
 
   return row?.journalRevision;
+});
+
+const WHOLE: ScrubBounds = { conversations: 25, budgetMillis: 60_000 };
+
+const ONE_BATCH_A_CALL: ScrubBounds = { conversations: 1, budgetMillis: 0 };
+
+const scrubbedThrough = Effect.fnUntraced(function* (mode: ScrubMode, bounds: ScrubBounds) {
+  const answers: string[] = [];
+  let cursor: string | undefined;
+
+  for (let calls = 1; ; calls += 1) {
+    const from = cursor === undefined ? undefined : Option.getOrThrow(decodeScrubCursor(cursor));
+    const step = yield* scrubTranscriptSecrets(RING, mode, from, bounds);
+
+    if (step.done) {
+      answers.push(JSON.stringify(step.report));
+
+      return { report: step.report, calls, answers };
+    }
+
+    answers.push(Buffer.from(step.cursor, "base64url").toString("utf8"));
+    cursor = step.cursor;
+  }
 });
 
 it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcripts", (it) => {
@@ -146,21 +175,29 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
           })
           .returning({ id: turns.id });
 
-        const counted = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.DRY_RUN, 200);
+        const whole = yield* scrubbedThrough(SCRUB_MODE.DRY_RUN, WHOLE);
+        const counted = yield* scrubbedThrough(SCRUB_MODE.DRY_RUN, ONE_BATCH_A_CALL);
 
-        expect(counted.secrets).toEqual({ scrubbed: 3, skipped: 3, unopened: 1 });
-        expect(counted.stores?.messages).toEqual({ rows: 3, workspaces: 1 });
-        expect(counted.stores?.turns).toEqual({ rows: 1, workspaces: 1 });
-        expect(counted.secretMatches?.map((each) => each.rows)).toEqual([3, 1, 1]);
+        expect(whole.calls).toBe(1);
+        expect(counted.calls).toBeGreaterThan(2);
+        expect(counted.report).toEqual(whole.report);
+        expect(counted.report.secrets).toEqual({ scrubbed: 3, skipped: 3, unopened: 1 });
+        expect(counted.report.workspaces).toEqual({ withSecrets: 1, matched: 1 });
+        expect(counted.report.stores?.messages).toEqual({ rows: 3, workspaces: 1 });
+        expect(counted.report.stores?.turns).toEqual({ rows: 1, workspaces: 1 });
+        expect(counted.report.secretMatches?.map((each) => each.rows)).toEqual([3, 1, 1]);
         expect((yield* textOf(main)).text).toContain(SECRET);
 
-        const first = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 1);
-        expect(first.more).toBe(true);
-        expect(first.written?.messages).toBe(1);
-
-        const rest = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.WRITE, 2);
-        expect(rest.more).toBe(false);
-        expect(rest.changedMeanwhile).toBe(0);
+        const written = yield* scrubbedThrough(SCRUB_MODE.WRITE, ONE_BATCH_A_CALL);
+        expect(written.calls).toBeGreaterThan(2);
+        expect(written.report.written).toEqual({
+          messages: 2,
+          turns: 1,
+          conversations: 0,
+          agent_approval: 0,
+        });
+        expect(written.report.changedMeanwhile).toBe(0);
+        expect(written.report.unchanged).toBe(1);
 
         const revisionBefore = yield* journalRevisionOf(mine.conversationId);
 
@@ -177,9 +214,9 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         expect(stale).toBe(false);
         expect(yield* journalRevisionOf(mine.conversationId)).toBe(revisionBefore);
 
-        const after = yield* scrubTranscriptSecrets(RING, SCRUB_MODE.DRY_RUN, 200);
-        expect(after.stores?.messages.rows).toBe(1);
-        expect(after.stores?.turns.rows).toBe(0);
+        const after = yield* scrubbedThrough(SCRUB_MODE.DRY_RUN, WHOLE);
+        expect(after.report.stores?.messages.rows).toBe(1);
+        expect(after.report.stores?.turns.rows).toBe(0);
         expect((yield* textOf(ticked)).text).toContain(DIGITS);
 
         const scrubbed = yield* textOf(main);
@@ -196,8 +233,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
 
         expect(detail?.failureDetail).toBe("exit 1: token [redacted] refused");
 
-        for (const report of [counted, first, rest, after]) {
-          const answered = JSON.stringify(report);
+        for (const answered of [counted, written, after].flatMap((run) => run.answers)) {
           expect(answered).not.toContain(SECRET);
           expect(answered).not.toContain("CLOUDFLARE_API_TOKEN");
         }

@@ -18,11 +18,43 @@ case "$origin" in
         exit 2
         ;;
 esac
+
 asked=()
 if [[ "${2:-}" == "--write" ]]; then
     asked=(--url-query write=true)
 fi
-printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
-    curl --fail-with-body --silent --show-error --request POST --header @- ${asked[@]+"${asked[@]}"} \
-        "$origin/api/maintenance/transcript-secret-scrub"
-printf '\n'
+
+answer="$(mktemp)"
+trap 'rm -f "$answer"' EXIT
+cursor=""
+
+while :; do
+    status="$(
+        printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
+            curl --silent --show-error --request POST --header @- ${asked[@]+"${asked[@]}"} \
+                --data-binary "$cursor" --output "$answer" --write-out '%{http_code}' \
+                "$origin/api/maintenance/transcript-secret-scrub"
+    )"
+    case "$status" in
+        200)
+            cat "$answer"
+            printf '\n'
+            exit 0
+            ;;
+        202)
+            cursor="$(sed -n 's/.*"cursor": *"\([A-Za-z0-9_-]*\)".*/\1/p' "$answer")"
+            left="$(sed -n 's/.*"workspacesLeft": *\([0-9]*\).*/\1/p' "$answer")"
+            printf 'working, %s workspaces left\n' "${left:-?}" >&2
+            if [[ -z "$cursor" ]]; then
+                printf 'error: the answer named no cursor\n' >&2
+                exit 1
+            fi
+            ;;
+        *)
+            printf 'error: HTTP %s ' "$status" >&2
+            cat "$answer" >&2
+            printf '\n' >&2
+            exit 1
+            ;;
+    esac
+done
