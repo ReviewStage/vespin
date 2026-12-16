@@ -1,4 +1,4 @@
-import { readdirSync, rmSync, statSync } from "node:fs";
+import { readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Duration } from "effect";
 
@@ -10,7 +10,9 @@ export const GIT_TEMP_STALE = Duration.hours(1);
 
 function staleAt(path: string, before: number): boolean {
   try {
-    return statSync(path).mtimeMs < before;
+    const stat = statSync(path);
+
+    return stat.isFile() && stat.mtimeMs < before;
   } catch {
     return false;
   }
@@ -32,7 +34,7 @@ export function reclaimStaleGitTemps(checkout: string, now: number): readonly st
     .filter((name) => staleAt(join(folder, name), before))
     .filter((name) => {
       try {
-        rmSync(join(folder, name), { recursive: true, force: true });
+        unlinkSync(join(folder, name));
 
         return true;
       } catch {

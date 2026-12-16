@@ -19,24 +19,24 @@ function packFile(checkout: string, name: string, ageMillis: number): string {
 }
 
 describe("reclaimStaleGitTemps", () => {
-  it("removes a fetch's temporary pack left past the stale age, and keeps packs and fresh temporaries", async (t) => {
+  it("removes a fetch's temporary pack file left past the stale age, and keeps packs, folders, and fresh temporaries", async (t) => {
     const checkout = await temporaryDirectory(t, "vespin-git-temp-");
     const stale = Duration.toMillis(GIT_TEMP_STALE) + 1;
     const abandoned = packFile(checkout, "tmp_pack_Ab12Cd", stale);
     const abandonedIndex = packFile(checkout, "tmp_idx_Ab12Cd", stale);
     const fetching = packFile(checkout, "tmp_pack_Ef34Gh", Duration.toMillis(Duration.minutes(5)));
     const kept = packFile(checkout, "pack-0123abcd.pack", stale);
+    const folder = join(checkout, ".git", "objects", "pack", "tmp_folder");
+    mkdirSync(folder);
+    utimesSync(folder, (NOW - stale) / 1000, (NOW - stale) / 1000);
 
     expect(reclaimStaleGitTemps(checkout, NOW)).toEqual(
       expect.arrayContaining(["tmp_pack_Ab12Cd", "tmp_idx_Ab12Cd"]),
     );
 
-    expect([abandoned, abandonedIndex, fetching, kept].map((path) => existsSync(path))).toEqual([
-      false,
-      false,
-      true,
-      true,
-    ]);
+    expect(
+      [abandoned, abandonedIndex, fetching, kept, folder].map((path) => existsSync(path)),
+    ).toEqual([false, false, true, true, true]);
   });
 
   it("does nothing in a folder that is not a git checkout", async (t) => {
