@@ -44,7 +44,7 @@ import {
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
-import { useRecountMediaComments } from "./media-comment-counts.js";
+import { useRecountMediaComment } from "./media-comment-counts.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
@@ -225,7 +225,7 @@ export function useDescriptionComments(
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
   const { mutateAsync: sendMark } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_MARK_READ));
-  const recountMedia = useRecountMediaComments();
+  const recountMedia = useRecountMediaComment();
   const toast = useToast();
   const drafts = useDraftWriter();
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
@@ -333,7 +333,7 @@ export function useDescriptionComments(
     (threadId: string, readMark: ReadMark) => {
       sendMark({ threadId, readMark }).then(
         (marked) => {
-          if (marked && mediaId !== undefined) recountMedia();
+          if (marked && mediaId !== undefined) recountMedia(mediaId);
         },
         () => undefined,
       );
