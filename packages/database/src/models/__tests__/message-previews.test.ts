@@ -10,7 +10,7 @@ import { inboxMessage } from "../../schemas/inbox-message.js";
 import { messages } from "../../schemas/storage.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
 import { writeManagerChatMessage } from "../manager-chat-messages.js";
-import { readLinkedMessage } from "../message-previews.js";
+import { type LinkedMessage, readLinkedMessage } from "../message-previews.js";
 
 const SENT = new Date("2026-12-10T12:00:00Z");
 
@@ -109,10 +109,12 @@ it.layer(getTestDB())("a linked message", (it) => {
   );
 
   it.effect(
-    "carries the Slack picture of a teammate with no account who wrote the line in Slack",
+    "carries the Slack picture of a teammate with no account who wrote the line in Slack, to no one outside the chat",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
+        const stranger = yield* openAccount;
+        yield* openWorkspace(stranger);
         const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
         const picture = "https://avatars.slack-edge.com/hunter_72.png";
 
@@ -153,19 +155,21 @@ it.layer(getTestDB())("a linked message", (it) => {
           now: SENT,
         });
 
-        const read = yield* readLinkedMessage(owner, {
-          agentId: manager.id,
-          messageId: "c9d0e1f2",
-          rowId: null,
+        const read = { agentId: manager.id, messageId: "c9d0e1f2", rowId: null };
+
+        const author = ({ userId, authorName, authorPicture }: LinkedMessage) => ({
+          userId,
+          authorName,
+          authorPicture,
         });
 
-        expect(
-          Option.map(read, ({ userId, authorName, authorPicture }) => ({
-            userId,
-            authorName,
-            authorPicture,
-          })),
-        ).toEqual(Option.some({ userId: null, authorName: "Hunter", authorPicture: picture }));
+        expect({
+          owner: Option.map(yield* readLinkedMessage(owner, read), author),
+          stranger: Option.map(yield* readLinkedMessage(stranger, read), author),
+        }).toEqual({
+          owner: Option.some({ userId: null, authorName: "Hunter", authorPicture: picture }),
+          stranger: Option.none(),
+        });
       }),
   );
 });
