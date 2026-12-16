@@ -700,7 +700,7 @@
     {
       "paths": [
         "apps/mobile/src/loader-picture.ts",
-        "apps/mobile/src/file-name.ts",
+        "packages/features/src/file-safe-name.ts",
         "packages/ui-native/src/choice-media.tsx"
       ],
       "flows": ["option-pictures", "picture-scroll"]

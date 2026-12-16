@@ -1,8 +1,8 @@
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { PLAYED_EXTENSION } from "@repo/features/conversation-picture-wire";
+import { fileSafeName } from "@repo/features/file-safe-name";
 import { PICTURE_FILE_EXTENSIONS, pictureExtension } from "@repo/ui-native";
 import { Directory, File, Paths } from "expo-file-system";
-import { fileSafeName } from "./file-name.js";
 
 const WRITING_SUFFIX = ".writing";
 

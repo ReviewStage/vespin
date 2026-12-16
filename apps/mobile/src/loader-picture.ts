@@ -1,6 +1,6 @@
+import { fileSafeName } from "@repo/features/file-safe-name";
 import { sniffImageType } from "@repo/features/image-signature";
 import type { RelocationOptions } from "expo-file-system";
-import { fileSafeName } from "./file-name.js";
 
 const PICTURE_NAME = "Picture";
 
