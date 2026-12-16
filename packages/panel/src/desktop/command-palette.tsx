@@ -13,6 +13,18 @@ import { fileName } from "@repo/features/code-ref-words";
 import { ENTITY_KIND, type EntityKind } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import {
+  MESSAGE_HIT_OPENING,
+  MESSAGE_HIT_WORDS,
+  type MessageHitOpening,
+  messageHitMarks,
+  messageHitPlaceHeading,
+  messageHitPlaceName,
+  messageHitPlaces,
+  messageHitWho,
+  type OpenedMessageHit,
+  openedMessageHits,
+} from "@repo/features/message-search-model";
 import { formatCount } from "@repo/features/number-format";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { storedTitle } from "@repo/features/plain-words";
@@ -236,18 +248,6 @@ import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
-import {
-  MESSAGE_HIT_OPENING,
-  MESSAGE_HIT_WORDS,
-  type MessageHitOpening,
-  messageHitMarks,
-  messageHitPlaceHeading,
-  messageHitPlaceName,
-  messageHitPlaces,
-  messageHitWho,
-  type OpenedMessageHit,
-  openedMessageHits,
-} from "./message-hits-model.js";
 import { MobileBar } from "./mobile-bar.js";
 import { PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
