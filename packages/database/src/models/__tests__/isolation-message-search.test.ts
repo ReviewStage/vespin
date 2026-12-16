@@ -463,6 +463,50 @@ it.layer(getTestDB())("message search", (it) => {
     }),
   );
 
+  it.effect(
+    "ranks a short message strictly above a newer long task description that repeats its word",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+
+        const message = yield* said(manager.id, "The flumberwick sync is stuck again.", {
+          at: "2026-11-30T00:00:00Z",
+        });
+
+        const described = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Tidy the release checklist",
+          [
+            "The release checklist grew one step at a time, and nobody owns most of it now.",
+            "Walk each step with the on-call engineer, drop what no longer runs, and merge the duplicates.",
+            "Start with flumberwick, since it fails most often and blocks the rest of the list.",
+            "The flumberwick step stays, since the nightly export still reads it before the build starts.",
+            "Write down who runs each remaining step and how long it takes on a quiet week.",
+            "Move the flumberwick notes beside the deploy notes so both are read in one pass.",
+            "Close out with a short summary in the team channel, and ask whether flumberwick needs a dashboard.",
+          ].join(" "),
+        );
+
+        yield* Database.use((db) =>
+          db
+            .update(task)
+            .set({ updatedAt: new Date("2026-12-01T00:00:00Z") })
+            .where(eq(task.id, described.id)),
+        );
+
+        const best = yield* searched(owner, "flumberwick");
+
+        expect(best.map((hit) => hit.id)).toEqual([message.id, described.id]);
+        expect(best.map((hit) => hit.field)).toEqual([
+          MESSAGE_SEARCH_FIELD.MESSAGE,
+          MESSAGE_SEARCH_FIELD.DESCRIPTION,
+        ]);
+      }),
+  );
+
   it.effect("keeps three hits a place, together, and finds a word as it is typed or mistyped", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

@@ -74,6 +74,10 @@ const MOST_SNIPPET_CHARS = 400;
 
 const RECENCY_SECONDS = 30 * 86_400;
 
+const TS_RANK_NORMALIZATION = { LOG_LENGTH: 1, BOUNDED: 32 } as const;
+
+const RANK_NORMALIZATION = TS_RANK_NORMALIZATION.LOG_LENGTH | TS_RANK_NORMALIZATION.BOUNDED;
+
 const MARK = { START: "", STOP: "" } as const;
 
 const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=${MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS}, MinWords=8, StartSel=${MARK.START}, StopSel=${MARK.STOP}, FragmentDelimiter=" … "`;
@@ -123,9 +127,13 @@ function wordsMatch(query: SQL): Match {
     matched: MATCHED.WORDS,
     where: (document) => sql`${document} @@ ${query}`,
     score: (document, _trigrams, at) =>
-      sql<number>`(ts_rank_cd(${document}, ${query}) / ${recency(at)})::float8`.mapWith(Number),
+      sql<number>`(ts_rank_cd(${document}, ${query}, ${RANK_NORMALIZATION}::int) / ${recency(at)})::float8`.mapWith(
+        Number,
+      ),
   };
 }
+
+const weightedAsTitle = (document: SQL): SQL => sql`setweight(${document}, 'A')`;
 
 function likeMatch(whole: string): Match {
   return {
@@ -317,7 +325,7 @@ interface SourceAsk {
 function messagesFound({ search, match, keyed, without }: SourceAsk) {
   const document = searchDocument(inboxMessage.text);
   const trigrams = [searchTrigram(inboxMessage.text)];
-  const score = match.score(document, trigrams, inboxMessage.createdAt);
+  const score = match.score(weightedAsTitle(document), trigrams, inboxMessage.createdAt);
   const kind = MESSAGE_KIND(search.userId);
   const isItem = sql`${kind} = ${MESSAGE_SEARCH_KIND.INBOX_THREAD}`;
   const placeId = sql<string>`(case when ${isItem} then ${inboxItem.id}::text else ${MESSAGE_AGENT}::text end)`;
@@ -392,7 +400,7 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
 function itemsFound({ search, match, keyed, without }: SourceAsk) {
   const document = searchDocument(inboxItem.title);
   const trigrams = [searchTrigram(inboxItem.title)];
-  const score = match.score(document, trigrams, inboxItem.postedAt);
+  const score = match.score(weightedAsTitle(document), trigrams, inboxItem.postedAt);
 
   return Database.use((db) =>
     db
