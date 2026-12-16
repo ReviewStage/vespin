@@ -925,16 +925,19 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let words = Array(repeating: "\u{FFFC} ", count: pills.count).joined()
     let typed = spaced ? String(words.dropLast()) : words
 
-    quiet = true
-    textView.replace(replaced, withText: typed)
-    for (index, pill) in pills.enumerated() {
-      let character = NSRange(location: range.location + index * 2, length: 1)
-      storage.setAttributes(baseAttributes(), range: character)
-      storage.addAttribute(.attachment, value: attachment(of: pill), range: character)
+    textView.changeApartFromKeyboard {
+      quiet = true
+      if textView.markedTextRange != nil { textView.unmarkText() }
+      textView.replace(replaced, withText: typed)
+      for (index, pill) in pills.enumerated() {
+        let character = NSRange(location: range.location + index * 2, length: 1)
+        storage.setAttributes(baseAttributes(), range: character)
+        storage.addAttribute(.attachment, value: attachment(of: pill), range: character)
+      }
+      quiet = false
+      let after = range.location + (typed as NSString).length + (next == space ? 1 : 0)
+      textView.selectedRange = NSRange(location: after, length: 0)
     }
-    quiet = false
-    let after = range.location + (typed as NSString).length + (next == space ? 1 : 0)
-    textView.selectedRange = NSRange(location: after, length: 0)
     textView.typingAttributes = baseAttributes()
     changed()
   }
@@ -948,10 +951,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       let replaced = textView.textRange(from: start, to: end)
     else { return }
 
-    quiet = true
-    textView.replace(replaced, withText: text)
-    quiet = false
-    textView.selectedRange = NSRange(location: range.location + (text as NSString).length, length: 0)
+    textView.changeApartFromKeyboard {
+      quiet = true
+      if textView.markedTextRange != nil { textView.unmarkText() }
+      textView.replace(replaced, withText: text)
+      quiet = false
+      textView.selectedRange = NSRange(location: range.location + (text as NSString).length, length: 0)
+    }
     textView.typingAttributes = baseAttributes()
     changed()
   }
