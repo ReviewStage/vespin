@@ -407,7 +407,7 @@ const CAMERA_USAGE = "Vespin takes photos and videos you choose to attach to a m
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.12";
+const VERSION = "0.1.13";
 
 const OTA = {
   CHANNELS: { TESTFLIGHT: "testflight" } satisfies typeof IOS_UPDATE_CHANNEL,
