@@ -12,16 +12,17 @@ appId: dev.vespin.ios
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - assertVisible: "The member who sent it.*"
-- assertVisible:
-    id: "resolve-ask"
 - waitForAnimationToEnd
 - takeScreenshot: resolve-ask-open
-- tapOn:
-    id: "resolve-ask"
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: ".*withdrawing one deletes it.*"
+      MENU_ITEM: "Resolve"
+- takeScreenshot: resolve-ask-menu
+- tapOn: "Resolve"
 - extendedWaitUntil:
     visible: "You resolved this without an answer.*"
     timeout: 5000
-- assertNotVisible:
-    id: "resolve-ask"
 - waitForAnimationToEnd
 - takeScreenshot: resolve-ask-resolved

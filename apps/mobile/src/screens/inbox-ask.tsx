@@ -82,11 +82,11 @@ import {
   DockChips,
   decideActs,
   GLYPH,
+  HeadedAsk,
   HeldAsk,
   type MessageParts,
   OpenAskCard,
   type OptionMediaDoors,
-  ResolvableAsk,
   SettledAskCard,
   StepList,
   SteppedBack,
@@ -196,12 +196,11 @@ function OpenAskControls({
   if (ask === undefined || !controlsStand(item)) return null;
 
   return (
-    <ResolvableAsk
+    <HeadedAsk
       head={{
         glyph: ASK_GLYPH[ask.type],
         words: askHeadWords(ask, ask.type === INBOX_ASK.DO ? shownTicks(ask, draft) : undefined),
       }}
-      resolve={{ label: RESOLVE, onPress: answer.resolve }}
     >
       <AskControls
         title={item.title}
@@ -211,7 +210,7 @@ function OpenAskControls({
         doors={doors}
         inPlace={undefined}
       />
-    </ResolvableAsk>
+    </HeadedAsk>
   );
 }
 
@@ -395,12 +394,11 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
   const openLink = useOpenLink(answering.workspaceId);
 
   return (
-    <ResolvableAsk
+    <HeadedAsk
       head={{
         glyph: ASK_GLYPH[ask.type],
         words: askHeadWords(ask, ask.type === INBOX_ASK.DO ? shownTicks(ask, draft) : undefined),
       }}
-      resolve={undefined}
     >
       <AskControls
         title={storedTitle(answering.title)}
@@ -410,7 +408,7 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
         doors={{ repository: answering.repository, openLink }}
         inPlace={undefined}
       />
-    </ResolvableAsk>
+    </HeadedAsk>
   );
 }
 

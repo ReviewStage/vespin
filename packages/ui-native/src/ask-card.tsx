@@ -2,7 +2,6 @@ import {
   Divider,
   HStack,
   Image,
-  Overlay,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -69,8 +68,6 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-
-const RESOLVE_ASK_ID = "resolve-ask";
 
 const ROW_SIDE = { BARE: 0, CARDED: CARD_SIZE.PADDING } as const;
 
@@ -343,11 +340,6 @@ export function OpenAskCard({
   );
 }
 
-export type AskResolve = {
-  readonly label: string;
-  readonly onPress: () => void;
-};
-
 export type AskHead = {
   readonly glyph: Glyph;
   readonly words: string;
@@ -384,13 +376,11 @@ export function GlyphPress({
   );
 }
 
-export function ResolvableAsk({
+export function HeadedAsk({
   head,
-  resolve,
   children,
 }: {
   readonly head: AskHead;
-  readonly resolve: AskResolve | undefined;
   readonly children: ReactNode;
 }) {
   return (
@@ -399,29 +389,16 @@ export function ResolvableAsk({
       spacing={0}
       modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
-      <Overlay alignment="trailing">
-        <VStack
-          modifiers={[
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            ...(resolve === undefined ? [] : [padding({ trailing: PRESS_SIZE })]),
-            SwiftModifiers.accessibilityElement("combine"),
-            accessibilityLabel(head.words),
-            accessibilityAddTraits(["isHeader"]),
-          ]}
-        >
-          <AskHeadWords glyph={head.glyph} words={head.words} />
-        </VStack>
-        {resolve === undefined ? null : (
-          <Overlay.Content>
-            <GlyphPress
-              glyph={GLYPH.CLOSE}
-              label={resolve.label}
-              testId={RESOLVE_ASK_ID}
-              onPress={resolve.onPress}
-            />
-          </Overlay.Content>
-        )}
-      </Overlay>
+      <VStack
+        modifiers={[
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          SwiftModifiers.accessibilityElement("combine"),
+          accessibilityLabel(head.words),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        <AskHeadWords glyph={head.glyph} words={head.words} />
+      </VStack>
       {children}
     </VStack>
   );
