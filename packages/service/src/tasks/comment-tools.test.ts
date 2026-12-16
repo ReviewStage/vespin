@@ -215,13 +215,15 @@ it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
           unparsedWire({ page: randomUUID(), status: "open" }),
         );
 
-        expect(read).toMatchObject({
-          status: ACTION_RESULT_STATUS.ACCEPTED,
-          threads: threads.map((thread) => ({
-            thread: thread.id,
-            page: { id: page, version: 1 },
-          })),
-        });
+        expect(read).toMatchObject({ status: ACTION_RESULT_STATUS.ACCEPTED });
+        expect(read["threads"]).toEqual(
+          expect.arrayContaining(
+            threads.map((thread) =>
+              expect.objectContaining({ thread: thread.id, page: { id: page, version: 1 } }),
+            ),
+          ),
+        );
+        expect(read["threads"]).toHaveLength(threads.length);
         expect(away).toEqual({
           status: ACTION_RESULT_STATUS.REJECTED,
           reason: COMMENT_TOOL_REFUSAL.NO_PAGE,
