@@ -715,7 +715,7 @@ const THREAD_REPLY_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]:
     "No Manager you can see has that id; --thread replies in a Manager's thread.",
   [HOSTED_API_ERROR.INVALID_REQUEST]:
-    "That Manager's chat holds no message of that --thread id (`vespin agent chat` names its messages), or its queue is full while it starts.",
+    "That Manager's chat holds no message of that --thread id (`vespin agent chat` names its messages), or its queue is full.",
 };
 
 const sendCommand = Command.make(
@@ -821,7 +821,7 @@ const sendCommand = Command.make(
           },
           lines: [
             held
-              ? `Held for Manager ${replied.agent.id} while it starts, to go in its thread as message ${replied.messageId}.`
+              ? `Held in Manager ${replied.agent.id}'s queue, to go in its thread as message ${replied.messageId} once it can take it.`
               : `Replied in Manager ${replied.agent.id}'s thread, as message ${replied.messageId}.`,
           ],
           ids: [replied.agent.id],
