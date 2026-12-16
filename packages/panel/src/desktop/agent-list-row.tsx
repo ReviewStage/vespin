@@ -228,7 +228,7 @@ export function AgentListRow({
 
   const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
 
-  const takesDrops = isManager(agent) && !editing;
+  const takesDrops = !editing;
 
   const dropTarget = useDropTarget(
     (dropped) => {
