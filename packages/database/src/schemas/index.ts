@@ -54,6 +54,8 @@ export * from "./base-snapshot.js";
 
 export * from "./claude-session-entry.js";
 
+export * from "./comment-thread-read.js";
+
 export * from "./composer-draft.js";
 
 export * from "./conversation-usage.js";

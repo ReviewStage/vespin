@@ -460,6 +460,7 @@ export const MANAGER_EXCLUSIONS = {
     start: MEMBER_ONLY,
     counts: SCREEN_ONLY,
     act: NOT_YET_BUILT,
+    markRead: SCREEN_ONLY,
   },
   pageComments: {
     read: NOT_YET_BUILT,

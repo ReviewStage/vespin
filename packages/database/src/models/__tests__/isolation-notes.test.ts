@@ -23,6 +23,7 @@ import {
   taskPageOwner,
 } from "@repo/features/page-wire";
 import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
@@ -61,6 +62,7 @@ import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
+  markCommentThread,
   moveDescriptionCommentAnchors,
   pageCommentStamps,
   readCommentedPicture,
@@ -875,6 +877,34 @@ it.layer(getTestDB())(
               [hidden]: { open: 1, total: 1 },
             });
             expect(yield* readMediaCommentCounts(outsider, [shared, hidden])).toEqual({});
+
+            const repliedAt = replied.entries[1]?.at;
+
+            expect(yield* markCommentThread(owner, onShared.id, READ_MARK.UNREAD)).toEqual(
+              Option.some({
+                id: onShared.id,
+                readThrough: repliedAt,
+                markedUnread: true,
+                txid: expect.any(String),
+              }),
+            );
+            expect(
+              Option.map(
+                yield* markCommentThread(teammate, onShared.id, READ_MARK.SEEN),
+                (mark) => mark.markedUnread,
+              ),
+            ).toEqual(Option.some(false));
+            expect(
+              Option.map(
+                yield* markCommentThread(owner, onShared.id, READ_MARK.SEEN),
+                ({ readThrough, markedUnread }) => ({ readThrough, markedUnread }),
+              ),
+            ).toEqual(Option.some({ readThrough: repliedAt, markedUnread: true }));
+            expect(
+              Option.isNone(
+                yield* markCommentThread(owner, onShared.id, READ_MARK.READ, elsewhere),
+              ),
+            ).toBe(true);
             expect(
               Option.map(yield* readCommentThreadFile(owner, fileId), (file) => file.contentType),
             ).toEqual(Option.some(AGENT_ATTACHMENT_TYPE.PDF));
@@ -901,6 +931,9 @@ it.layer(getTestDB())(
               expect(Option.isNone(yield* readMediaCommentThreads(reader, picture))).toBe(true);
               expect(Option.isNone(yield* readCommentThread(reader, thread))).toBe(true);
               expect(Option.isNone(yield* readCommentThreadHome(reader, thread))).toBe(true);
+              expect(Option.isNone(yield* markCommentThread(reader, thread, READ_MARK.READ))).toBe(
+                true,
+              );
               expect(Option.isNone(yield* readCommentedPicture(reader, picture, workspace))).toBe(
                 true,
               );

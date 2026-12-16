@@ -3,6 +3,8 @@ import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, MAXIMUM_ATTACHMENTS_BODY_BYTES } from "../agent-wire.js";
 import {
+  commentReadMarkAnswerSchema,
+  commentReadMarkRequestSchema,
   DESCRIPTION_COMMENT_BOUNDS,
   descriptionCommentActionRequestSchema,
   descriptionCommentMediaCountsAnswerSchema,
@@ -33,6 +35,8 @@ const COUNTS_BODY_BYTES =
   DESCRIPTION_COMMENT_BOUNDS.MAX_COUNTED_MEDIA *
     (DESCRIPTION_COMMENT_BOUNDS.MAX_MEDIA_ID_CHARS * 6 + 4) +
   1_024;
+
+const READ_MARK_BODY_BYTES = 1_024;
 
 const MEDIA_COMMENTS_PATH = "/api/media/{id}/comments";
 
@@ -86,4 +90,21 @@ export const mediaCommentsContract = {
       ),
     )
     .output(EffectSchema.flip(descriptionCommentThreadAnswerSchema)),
+  markRead: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(bodyCap(READ_MARK_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.PUT,
+        path: "/api/comments/{thread}/read-mark",
+        inputStructure: "detailed",
+      }),
+    )
+    .input(
+      exactBodyInput(
+        EffectSchema.Struct({ thread: EffectSchema.String }),
+        commentReadMarkRequestSchema,
+      ),
+    )
+    .output(EffectSchema.flip(commentReadMarkAnswerSchema)),
 };
