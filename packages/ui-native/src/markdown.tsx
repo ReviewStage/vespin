@@ -1,6 +1,6 @@
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
-import { entityWordHeard } from "@repo/features/entity-kind";
+import { entityWordHeard, type KnownNames } from "@repo/features/entity-kind";
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
@@ -34,6 +34,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useScaledSize, useSizeScale } from "./accessibility.js";
+import { addressMemory } from "./address-memory.js";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
@@ -89,6 +90,7 @@ import {
   PICTURE_FIT,
   type PictureRef,
   peekPicture,
+  pictureAddress,
   pictureUri,
   usePictureRef,
 } from "./picture-source.js";
@@ -337,9 +339,33 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
 
 type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & { readonly mark?: ChipMark };
 
+const CHIPS_KEPT = 512;
+
+const chipNames = addressMemory<KnownNames>(CHIPS_KEPT);
+
+const chipStandings = addressMemory<LinkStanding>(CHIPS_KEPT);
+
+function keptNames(address: string | undefined, now: KnownNames | undefined) {
+  if (address === undefined) return now;
+
+  if (now === undefined) return chipNames.read(address);
+  chipNames.keep(address, now);
+
+  return now;
+}
+
+function keptStanding(page: string, now: LinkStanding | undefined): LinkStanding | undefined {
+  if (now === undefined) return chipStandings.read(page);
+  chipStandings.keep(page, now);
+
+  return now;
+}
+
 function useNamedChip(chip: MarkdownChip): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
-  const { names: known, foundTaskId, mark } = useChipNames(chip.of, workspace);
+  const { names, foundTaskId, mark } = useChipNames(chip.of, workspace);
+  const address = chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href;
+  const known = keptNames(address, names);
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
   const held = mark === undefined ? { of } : { of, mark };
 
@@ -1318,6 +1344,21 @@ function unreadWords(alt: string): string {
   return `${alt.trim() === "" ? "This picture" : alt} ${MEDIA_READ_WORDS.COULD_NOT_READ}`;
 }
 
+const PICTURE_SIZES_KEPT = 512;
+
+const pictureSizes = addressMemory<MediaSize>(PICTURE_SIZES_KEPT);
+
+interface SeenSize {
+  readonly address: string;
+  readonly size: MediaSize;
+}
+
+function seenSize(address: string | undefined, seen: SeenSize | undefined): MediaSize | undefined {
+  if (address === undefined) return undefined;
+
+  return seen?.address === address ? seen.size : pictureSizes.read(address);
+}
+
 type PictureProps = {
   readonly source: PictureRef | null | undefined;
   readonly alt: string;
@@ -1347,7 +1388,9 @@ export function Picture({
 }: PictureProps) {
   const colors = useColors();
   const source = usePictureRef(ref);
-  const [natural, setNatural] = useState<MediaSize | undefined>(undefined);
+  const address = pictureAddress(ref);
+  const [seen, setSeen] = useState<SeenSize | undefined>(undefined);
+  const natural = seenSize(address, seen);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
@@ -1409,7 +1452,15 @@ export function Picture({
             source={source}
             fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
             onSize={(width, height) => {
-              if (width > 0 && height > 0) setNatural({ width, height });
+              if (width <= 0 || height <= 0 || address === undefined) return;
+              pictureSizes.keep(address, { width, height });
+              setSeen((held) =>
+                held?.address === address &&
+                held.size.width === width &&
+                held.size.height === height
+                  ? held
+                  : { address, size: { width, height } },
+              );
             }}
             style={well}
           />
@@ -1875,7 +1926,7 @@ export function Markdown({
     videoAt,
     fileAt,
     headings,
-    linkStanding,
+    linkStanding: (page) => keptStanding(page, linkStanding(page)),
     markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,

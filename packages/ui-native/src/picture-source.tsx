@@ -149,6 +149,12 @@ export function usePictureRef(
   return isById(ref) ? read : ref;
 }
 
+export function pictureAddress(ref: PictureRef | null | undefined): string | undefined {
+  if (ref == null) return undefined;
+
+  return isById(ref) ? ref.pictureId : pictureUri(ref);
+}
+
 export function peekPicture(ref: PictureRef | null | undefined): PictureSource | null | undefined {
   return isById(ref) ? ref.peek() : ref;
 }
