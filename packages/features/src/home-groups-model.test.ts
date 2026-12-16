@@ -192,12 +192,12 @@ it("counts drafts including 0 and the workspace's automations and tasks, leaves 
   ]);
 });
 
-it("carries unsent queued counts and failed counts on the Drafts & sent tile", () => {
+it("includes unsent sends in the Drafts & sent tile count", () => {
   const automations = [{ id: "one" }];
 
   expect([
-    homeTiles({ drafts: 2, unsentQueued: 1, unsentFailed: 0, automations, tasks: 4 }),
-    homeTiles({ drafts: 0, unsentQueued: 1, unsentFailed: 2, automations, tasks: 4 }),
+    homeTiles({ drafts: 2, unsent: 1, automations, tasks: 4 }),
+    homeTiles({ drafts: 0, unsent: 3, automations, tasks: 4 }),
   ]).toEqual([
     [
       { kind: HOME_TILE.DRAFTS, count: 3 },
@@ -205,7 +205,7 @@ it("carries unsent queued counts and failed counts on the Drafts & sent tile", (
       { kind: HOME_TILE.TASKS, count: 4 },
     ],
     [
-      { kind: HOME_TILE.DRAFTS, count: 1, failed: 2 },
+      { kind: HOME_TILE.DRAFTS, count: 3 },
       { kind: HOME_TILE.AUTOMATIONS, count: 1 },
       { kind: HOME_TILE.TASKS, count: 4 },
     ],

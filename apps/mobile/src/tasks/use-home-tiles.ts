@@ -51,7 +51,6 @@ function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown | undefined 
         glyph: GLYPH.DRAFTS_AND_SENT,
         label: DRAFTS_AND_SENT_WORDS,
         count: tile.count,
-        failed: tile.failed,
         onPress: opens.drafts,
       };
     case HOME_TILE.AUTOMATIONS:
@@ -114,8 +113,7 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
     return homeTiles({
       catchUp,
       drafts,
-      unsentFailed: unsent.failedCount,
-      unsentQueued: unsent.queuedCount,
+      unsent: unsent.totalCount,
       automations,
       tasks: openTasks,
     }).flatMap((tile) => {
@@ -129,8 +127,7 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
     activityShown,
     catchUp,
     drafts,
-    unsent.failedCount,
-    unsent.queuedCount,
+    unsent.totalCount,
     automations,
     tasks,
     tasksRead,

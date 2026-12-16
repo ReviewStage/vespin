@@ -20,12 +20,12 @@ import {
 import { useAccessibilitySize } from "./accessibility.js";
 import { cardLook } from "./card.js";
 import { font } from "./font.js";
-import { GLYPH, type Glyph } from "./glyph.js";
+import type { Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { useRowInset } from "./layout-margin.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { CARD_SIZE, GLYPH_GAP } from "./tokens/space.js";
+import { CARD_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export interface HomeTileShown {
@@ -33,7 +33,6 @@ export interface HomeTileShown {
   readonly glyph: Glyph;
   readonly label: string;
   readonly count: number | undefined;
-  readonly failed?: number | undefined;
   readonly accent?: boolean | undefined;
   readonly onPress: () => void;
 }
@@ -59,12 +58,10 @@ function tileLook(colors: BrandColors, accent: boolean): readonly ModifierConfig
 function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const failed = tile.failed !== undefined && tile.failed > 0 ? tile.failed : undefined;
   const counted = tile.count === undefined ? undefined : String(tile.count);
   const accent = tile.accent === true;
   const mutedInk = accent ? colors.ACCENT_TEXT : colors.TEXT_MUTED;
   const labelInk = accent ? colors.ACCENT_TEXT : colors.TEXT;
-  const heardCount = failed !== undefined ? `${failed} failed` : counted;
 
   return (
     <SwiftUIButton
@@ -73,7 +70,7 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         buttonStyle("plain"),
         accessibilityIdentifier(`home-tile-${tile.key}`),
         accessibilityLabel(tile.label),
-        ...(heardCount === undefined ? [] : [accessibilityValue(heardCount)]),
+        ...(counted === undefined ? [] : [accessibilityValue(counted)]),
       ]}
     >
       <VStack
@@ -89,34 +86,15 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         <HStack>
           <GlyphImage glyph={tile.glyph} color={mutedInk} />
           <Spacer />
-          {failed !== undefined ? (
-            <HStack spacing={GLYPH_GAP.COMPACT}>
-              <GlyphImage
-                glyph={GLYPH.FAILED}
-                textStyle={TYPE_ROLE.TIME}
-                color={colors.DANGER_TEXT}
-              />
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-                  monospacedDigit(),
-                  foregroundStyle(colors.DANGER_TEXT),
-                ]}
-              >
-                {String(failed)}
-              </Text>
-            </HStack>
-          ) : (
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.TIME }),
-                monospacedDigit(),
-                foregroundStyle(mutedInk),
-              ]}
-            >
-              {counted ?? ""}
-            </Text>
-          )}
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.TIME }),
+              monospacedDigit(),
+              foregroundStyle(mutedInk),
+            ]}
+          >
+            {counted ?? ""}
+          </Text>
         </HStack>
         <Text
           modifiers={[

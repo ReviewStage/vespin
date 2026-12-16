@@ -20,7 +20,6 @@ import {
   unsentStatusLine,
   workspaceUnsentSends,
 } from "./drafts-sent-model.js";
-import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
@@ -515,11 +514,11 @@ describe("unsent sends helpers", () => {
     expect(unsentPreviewText(failedFilesLost)).toBe("2 files");
     expect(unsentPreviewText(failedChat)).toBe("Check the deploy");
 
-    expect(unsentStatusLine(queuedInbox)).toBe(DRAFTS_SENT_WORDS.WAITING_FOR_CONNECTION);
-    expect(unsentStatusLine(failedFilesLost)).toBe(UNDELIVERED_FILES_LOST);
-    expect(unsentStatusLine(failedChat)).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
+    expect(unsentStatusLine(queuedInbox)).toBe(DRAFTS_SENT_WORDS.WAITING_TO_SEND);
+    expect(unsentStatusLine(failedFilesLost)).toBe(DRAFTS_SENT_WORDS.NOT_SENT_FILES_LOST);
+    expect(unsentStatusLine(failedChat)).toBe(DRAFTS_SENT_WORDS.NOT_SENT);
     expect(unsentStatusLine({ ...failedChat, why: "You can't do this on this agent." })).toBe(
-      "You can't do this on this agent.",
+      DRAFTS_SENT_WORDS.NOT_SENT,
     );
 
     expect(unsentCanRetry(queuedInbox)).toBe(false);

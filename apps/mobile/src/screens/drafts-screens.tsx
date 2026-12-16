@@ -258,16 +258,9 @@ export function DraftsScreen() {
               </RowForEach>
             </ListSection>
           ) : null}
-          {tab === DRAFTS_TAB.UNSENT && unsent.failed.length > 0 ? (
-            <ListSection title={DRAFTS_SENT_WORDS.UNSENT_FAILED} count={unsent.failed.length}>
-              <RowForEach data={unsent.failed} keyOf={unsentKey}>
-                {renderUnsentRow}
-              </RowForEach>
-            </ListSection>
-          ) : null}
-          {tab === DRAFTS_TAB.UNSENT && unsent.queued.length > 0 ? (
-            <ListSection title={DRAFTS_SENT_WORDS.UNSENT_WAITING} count={unsent.queued.length}>
-              <RowForEach data={unsent.queued} keyOf={unsentKey}>
+          {tab === DRAFTS_TAB.UNSENT && unsent.all.length > 0 ? (
+            <ListSection>
+              <RowForEach data={unsent.all} keyOf={unsentKey}>
                 {renderUnsentRow}
               </RowForEach>
             </ListSection>

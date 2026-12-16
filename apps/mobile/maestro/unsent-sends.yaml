@@ -35,23 +35,27 @@ env:
       - tapOn:
           id: "home-tile-drafts"
       - extendedWaitUntil:
-          visible: "Failed to send"
+          visible: "Please post the release notes.*"
           timeout: 15000
-      - assertVisible: "Waiting to send"
-      - assertVisible: "Waiting for connection"
-      - assertVisible: "Please post the release notes.*"
+      - assertVisible: "Approved.*"
       - assertVisible: "Hold off on the rollout.*"
       - waitForAnimationToEnd
       - takeScreenshot: unsent-list
-      - tapOn:
-          text: "Retry"
-          index: 0
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Please post the release notes.*"
+            ITEM: "Retry"
+      - tapOn: "Retry"
       - waitForAnimationToEnd
       - assertNotVisible: "Please post the release notes.*"
       - takeScreenshot: unsent-after-retry
-      - tapOn:
-          text: "Discard"
-          index: 0
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Approved.*"
+            ITEM: "Discard"
+      - tapOn: "Discard"
       - waitForAnimationToEnd
       - assertNotVisible: "Approved.*"
       - assertVisible: "Hold off on the rollout.*"

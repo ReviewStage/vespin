@@ -14,7 +14,6 @@ import { UNSENT_SEND_STATE, type UnsentSendState } from "@repo/features/unsent-s
 import { countWords } from "@repo/features/words";
 import type { ReactElement } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -31,10 +30,10 @@ import { AgentTile } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const PREVIEW_LINES = { STANDARD: 2, ACCESSIBILITY: 5 } as const;
+const PREVIEW_LINES = { COMPACT: 1, STANDARD: 2, ACCESSIBILITY: 5 } as const;
 
 const PLACE_PART = " · ";
 
@@ -96,6 +95,7 @@ function MessageListRowBody({
   agent,
   end,
   dimmed = false,
+  compact = false,
   foot,
 }: {
   readonly place: string;
@@ -106,6 +106,7 @@ function MessageListRowBody({
   readonly agent: DraftsSentAgentLook | undefined;
   readonly end: ReactElement;
   readonly dimmed?: boolean | undefined;
+  readonly compact?: boolean | undefined;
   readonly foot?: ReactElement | undefined;
 }) {
   const colors = useColors();
@@ -114,13 +115,20 @@ function MessageListRowBody({
   const plain = plainWords(body).trim();
   const pickLine = picks !== undefined && picks.length > 0 ? picks.join(PLACE_PART) : undefined;
   const fileWords = attachmentCount > 0 ? countWords(attachmentCount, FILE_NOUN) : undefined;
+  const titleInk = dimmed ? colors.TEXT_MUTED : colors.TEXT;
   const bodyInk = dimmed ? colors.TEXT_MUTED : colors.TEXT_BODY;
+
+  const previewLimit = large
+    ? PREVIEW_LINES.ACCESSIBILITY
+    : compact
+      ? PREVIEW_LINES.COMPACT
+      : PREVIEW_LINES.STANDARD;
 
   const heading = (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-        foregroundStyle(colors.TEXT),
+        foregroundStyle(titleInk),
         ...(large ? [] : [lineLimit(1)]),
       ]}
     >
@@ -166,7 +174,7 @@ function MessageListRowBody({
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
               foregroundStyle(bodyInk),
-              lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
+              lineLimit(previewLimit),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
             ]}
           >
@@ -446,93 +454,28 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
   return groups.length > 0 ? groups : undefined;
 }
 
-function UnsentFoot({
-  state,
-  status,
-  retrying,
-  onRetry,
-  onDiscard,
-}: Pick<UnsentMessageRowProps, "state" | "status" | "retrying" | "onRetry" | "onDiscard">) {
+function UnsentFoot({ state, status }: Pick<UnsentMessageRowProps, "state" | "status">) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const failed = state === UNSENT_SEND_STATE.FAILED;
-  const statusInk = failed ? colors.DANGER_TEXT : colors.TEXT_MUTED;
-  const statusGlyph = failed ? GLYPH.FAILED : GLYPH.TIME;
-  const hasActions = failed && (onRetry !== undefined || onDiscard !== undefined);
-
-  const actions = !hasActions ? null : large ? (
-    <VStack alignment="leading" spacing={SPACE.S1}>
-      {onRetry === undefined ? null : (
-        <Button
-          label={DRAFTS_SENT_WORDS.RETRY}
-          symbol={GLYPH.RETRY}
-          look={BUTTON_LOOK.BORDERED}
-          size={BUTTON_SIZE.SMALL}
-          disabled={retrying}
-          onPress={onRetry}
-        />
-      )}
-      {onDiscard === undefined ? null : (
-        <Button
-          label={DRAFTS_SENT_WORDS.DISCARD}
-          symbol={GLYPH.DELETE}
-          look={BUTTON_LOOK.PLAIN}
-          size={BUTTON_SIZE.SMALL}
-          destructive
-          disabled={retrying}
-          onPress={onDiscard}
-        />
-      )}
-    </VStack>
-  ) : (
-    <HStack spacing={SPACE.S2}>
-      {onRetry === undefined ? null : (
-        <Button
-          label={DRAFTS_SENT_WORDS.RETRY}
-          symbol={GLYPH.RETRY}
-          look={BUTTON_LOOK.BORDERED}
-          size={BUTTON_SIZE.SMALL}
-          disabled={retrying}
-          onPress={onRetry}
-        />
-      )}
-      {onDiscard === undefined ? null : (
-        <Button
-          label={DRAFTS_SENT_WORDS.DISCARD}
-          symbol={GLYPH.DELETE}
-          look={BUTTON_LOOK.PLAIN}
-          size={BUTTON_SIZE.SMALL}
-          destructive
-          disabled={retrying}
-          onPress={onDiscard}
-        />
-      )}
-    </HStack>
-  );
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.COMPACT}>
-        <GlyphImage glyph={statusGlyph} textStyle={TYPE_ROLE.TIME} color={statusInk} />
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.TIME }),
-            foregroundStyle(statusInk),
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          ]}
-        >
-          {status}
-        </Text>
-      </HStack>
-      {actions}
-    </VStack>
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.TIME }),
+        foregroundStyle(failed ? colors.DANGER_TEXT : colors.TEXT_MUTED),
+        ...(large ? [] : [lineLimit(1)]),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      {status}
+    </Text>
   );
 }
 
 export function UnsentMessageRow(props: UnsentMessageRowProps) {
   const now = useMinute();
   const failed = props.state === UNSENT_SEND_STATE.FAILED;
-  const hasInlineActions = failed && (props.onRetry !== undefined || props.onDiscard !== undefined);
 
   const trailingActions =
     props.trailingActions ??
@@ -562,19 +505,12 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           attachmentCount={props.attachmentCount}
           agent={props.agent}
           dimmed={!failed}
+          compact
           end={<RowTime at={props.at} />}
-          foot={
-            <UnsentFoot
-              state={props.state}
-              status={props.status}
-              retrying={props.retrying}
-              onRetry={props.onRetry}
-              onDiscard={props.onDiscard}
-            />
-          }
+          foot={<UnsentFoot state={props.state} status={props.status} />}
         />
       }
-      heard={hasInlineActions ? undefined : (props.heard ?? unsentHeard(props, now))}
+      heard={props.heard ?? unsentHeard(props, now)}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />
