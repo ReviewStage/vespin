@@ -507,6 +507,67 @@ it.layer(getTestDB())("message search", (it) => {
       }),
   );
 
+  it.effect(
+    "ranks the reader's own message first, then a Manager's message to them, then another's, then a task, under Best match",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+
+        const mine = yield* openManagerAgent(owner, workspaceId);
+        const replying = yield* openManagerAgent(owner, workspaceId);
+        const shared = yield* openManagerAgent(owner, workspaceId);
+        const words = "The quillbrack sync is stuck again.";
+
+        const own = yield* said(mine.id, words, { userId: owner, at: "2026-11-26T00:00:00Z" });
+
+        const toReader = yield* said(replying.id, words, {
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          at: "2026-11-27T00:00:00Z",
+        });
+
+        const asked = yield* said(shared.id, "Can you look at the nightly export?", {
+          userId: teammate,
+          at: "2026-11-27T12:00:00Z",
+        });
+
+        const toTeammate = yield* said(shared.id, words, {
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          threadRoot: asked.chatId,
+          at: "2026-11-28T00:00:00Z",
+        });
+
+        const described = yield* taskDescribed(owner, workspaceId, "Quillbrack sync", words);
+
+        yield* Database.use((db) =>
+          db
+            .update(task)
+            .set({ updatedAt: new Date("2026-11-29T00:00:00Z") })
+            .where(eq(task.id, described.id)),
+        );
+
+        const best = yield* searched(owner, "quillbrack");
+
+        expect(best.map((hit) => hit.id)).toEqual([
+          own.id,
+          toReader.id,
+          toTeammate.id,
+          described.id,
+        ]);
+
+        const newest = yield* searched(owner, "quillbrack", MESSAGE_SEARCH_SORT.NEWEST);
+
+        expect(newest.map((hit) => hit.id)).toEqual([
+          described.id,
+          toTeammate.id,
+          toReader.id,
+          own.id,
+        ]);
+      }),
+  );
+
   it.effect("keeps three hits a place, together, and finds a word as it is typed or mistyped", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
