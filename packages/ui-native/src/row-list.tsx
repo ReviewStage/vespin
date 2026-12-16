@@ -379,6 +379,14 @@ function TallyRow({
 }
 
 function FilterRow({ filters }: { readonly filters: ListFilters }) {
+  const stacked = useAccessibilitySize();
+
+  const each = filters.filters.map((filter) => (
+    <FilterChip key={filter.menu.label} label={filter.label} set={filter.set} menu={filter.menu} />
+  ));
+
+  const edge = padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 });
+
   const chips = (
     <HStack
       modifiers={[
@@ -387,21 +395,21 @@ function FilterRow({ filters }: { readonly filters: ListFilters }) {
         listRowSeparator("hidden"),
       ]}
     >
-      <FadingScroll modifiers={[accessibilityLabel(filters.label)]}>
-        <HStack
+      {stacked ? (
+        <VStack
+          alignment="leading"
           spacing={SPACE.S2}
-          modifiers={[padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })]}
+          modifiers={[edge, accessibilityLabel(filters.label)]}
         >
-          {filters.filters.map((filter) => (
-            <FilterChip
-              key={filter.menu.label}
-              label={filter.label}
-              set={filter.set}
-              menu={filter.menu}
-            />
-          ))}
-        </HStack>
-      </FadingScroll>
+          {each}
+        </VStack>
+      ) : (
+        <FadingScroll modifiers={[accessibilityLabel(filters.label)]}>
+          <HStack spacing={SPACE.S2} modifiers={[edge]}>
+            {each}
+          </HStack>
+        </FadingScroll>
+      )}
     </HStack>
   );
 

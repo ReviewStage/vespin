@@ -110,7 +110,7 @@ export function useMessageSearch(
   );
 
   return {
-    hits: asked === undefined ? NO_HITS : hits,
+    hits: asked === undefined || rested?.workspaceId !== workspaceId ? NO_HITS : hits,
     asked: asked !== undefined,
     reading: asked !== undefined && (!sameAsked(asked, rested) || (asks && read.isFetching)),
     current: sameAsked(asked, rested) && !read.isPlaceholderData,

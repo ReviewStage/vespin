@@ -1540,7 +1540,9 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
         ? `${REMIND_WORDS.DUE} ${dueText(due, moment)}`
         : at === undefined
           ? undefined
-          : sinceHeard(at, moment),
+          : props.atLook === ROW_AT_LOOK.CLOCK
+            ? timeOfDayText(at)
+            : sinceHeard(at, moment),
     ],
   };
 }
