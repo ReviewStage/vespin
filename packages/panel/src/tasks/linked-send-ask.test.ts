@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { type AgentSummary, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_PREVIEW_SOURCE,
@@ -56,11 +57,15 @@ async function settle(): Promise<void> {
   });
 }
 
-async function mountAsk(): Promise<LinkedSendAsk> {
+type Chat = Pick<AgentSummary, "managerRole">;
+
+const MANAGER_CHAT: Chat = {};
+
+async function mountAsk(chat: Chat): Promise<LinkedSendAsk> {
   const held = new Map<"ask", LinkedSendAsk>();
 
   function Asking() {
-    const linked = useLinkedSendAsk({ kind: QUOTE_PLACE.CHAT, agentId: CHAT_ID });
+    const linked = useLinkedSendAsk({ kind: QUOTE_PLACE.CHAT, agentId: CHAT_ID }, chat);
     held.set("ask", linked.linkAsk);
 
     return createElement(Fragment, null, linked.dialog);
@@ -114,7 +119,7 @@ const UNREADABLE_ID = "00000009";
 const UNANSWERED_ID = "00000011";
 const UNREADABLE_URL = `https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNREADABLE_ID}`;
 
-async function openAsk(text: string): Promise<OpenAsk> {
+async function openAsk(text: string, chat: Chat = MANAGER_CHAT): Promise<OpenAsk> {
   handState({});
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: ({ messageId }) =>
@@ -127,7 +132,7 @@ async function openAsk(text: string): Promise<OpenAsk> {
       ),
   });
 
-  const ask = await mountAsk();
+  const ask = await mountAsk(chat);
   expect(ask.needed(text)).toBe(true);
 
   const answered = new Map<"shown", boolean | undefined>();
@@ -208,4 +213,13 @@ test("a preview read that went unanswered still asks rather than sending link on
   await openAsk(`See https://vespin.dev/stage/agent/${SOURCE_ID}/message/${UNANSWERED_ID}`);
 
   expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+});
+
+test("a message in the sender's own Chief of Staff chat sends with the message without asking", async () => {
+  const asked = await openAsk(TEXT, { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
+
+  expect({
+    answer: asked.answer(),
+    dialog: document.querySelector('[role="alertdialog"]'),
+  }).toEqual({ answer: true, dialog: null });
 });

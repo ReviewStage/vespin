@@ -189,11 +189,14 @@ function AnswerCard({
           }),
         };
 
-  const linked = useLinkedSendAsk({
-    kind: QUOTE_PLACE.THREAD,
-    agentId: item.agentId,
-    messageIds: new Set((item.thread ?? []).map((each) => each.id)),
-  });
+  const linked = useLinkedSendAsk(
+    {
+      kind: QUOTE_PLACE.THREAD,
+      agentId: item.agentId,
+      messageIds: new Set((item.thread ?? []).map((each) => each.id)),
+    },
+    agent,
+  );
 
   const sendMessage = (draft: InboxDraft, showLinked?: true) => {
     setRefusal(undefined);
