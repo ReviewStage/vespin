@@ -241,6 +241,7 @@ import {
   isVoiceLine,
 } from "@repo/features/voice-call-lines";
 import { CALL_MARK_WORDS, callLengthWords } from "@repo/features/voice-call-words";
+import { type WriteVia, writeViaOf } from "@repo/features/write-via";
 import {
   isRecord,
   isWireNumber,
@@ -527,6 +528,7 @@ export type TranscriptItem = {
       readonly card?: SaidCard | undefined;
       readonly head?: SaidHead | undefined;
       readonly by: string | undefined;
+      readonly via?: WriteVia | undefined;
       readonly at: number | undefined;
       readonly stamp: string | undefined;
       readonly joinsAbove: boolean;
@@ -1266,6 +1268,7 @@ function saidItem(
     from,
     head: steered.head,
     by: sender === undefined ? undefined : line.sentBy?.userId,
+    via: started ? undefined : line.sentBy?.via,
     at: line.sentAt,
     stamp: undefined,
     joinsAbove: false,
@@ -2029,6 +2032,8 @@ function joinsRun(last: SaidItem, next: SaidItem): boolean {
   if (last.settled !== undefined || next.settled !== undefined) return false;
 
   if (last.by !== next.by || last.sender !== next.sender) return false;
+
+  if (last.via?.clientId !== next.via?.clientId) return false;
 
   if (last.at === undefined || next.at === undefined) return false;
 
@@ -2872,6 +2877,7 @@ function chatLineItems(
         sender: own ? undefined : message.authorName,
         received: !own,
         by: own ? undefined : (message.authorUserId ?? undefined),
+        via: writeViaOf(message),
       },
     ];
   }
@@ -3091,6 +3097,7 @@ function inboxReplyItem(
     sender: own ? undefined : name,
     received: !own,
     by: own ? undefined : userId,
+    via: message.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.via : undefined,
   };
 }
 

@@ -1,4 +1,5 @@
 import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features/chat-place";
+import type { WriteVia } from "@repo/features/write-via";
 import type { ReactNode } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
@@ -7,6 +8,7 @@ import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
+import { NativeViaMark } from "./via-mark.js";
 
 export const BUBBLE_SHARE = 0.85;
 
@@ -89,18 +91,20 @@ export function BubbleHead({
   name,
   address,
   stamp,
+  via,
   onOpenLink,
 }: {
   readonly face: ReactNode;
   readonly name: string | undefined;
   readonly address: string | undefined;
   readonly stamp: string | undefined;
+  readonly via?: WriteVia | undefined;
   readonly onOpenLink: (address: string) => void;
 }) {
   const colors = useColors();
   const stacked = useAccessibilitySize();
 
-  if (name === undefined && stamp === undefined) return null;
+  if (name === undefined && stamp === undefined && via === undefined) return null;
 
   return (
     <View style={[styles.head, stacked && name !== undefined ? styles.stackedHead : null]}>
@@ -120,6 +124,7 @@ export function BubbleHead({
           </Text>
         </SenderPress>
       )}
+      {via === undefined ? null : <NativeViaMark via={via} />}
       {stamp === undefined ? null : (
         <Text numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
           {stamp}

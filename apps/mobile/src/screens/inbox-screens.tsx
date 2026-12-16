@@ -392,6 +392,7 @@ function InboxRowView({
   const shown: ActivityShown = {
     id: item.id,
     who: by.agent ? agentName : (slackAuthor?.name ?? inboxMemberName(member, readerId)),
+    via: by.agent || slackAuthor !== undefined ? undefined : by.via,
     did: activity.did,
     face: by.agent
       ? { agent: true, harness, manager: managerFace }

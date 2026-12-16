@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
 
 const MINUTE = 60_000;
@@ -31,6 +31,34 @@ test("a reply drawn after a newer one from the same writer opens its own run", (
     threadRuns(thread).map((run) => run.map(({ id }) => id)),
     [["a"], ["b"]],
   );
+});
+
+test("a member's replies open a new run where they switch between typed and an outside app, or between apps", () => {
+  const reply = (id: string, at: number, clientId?: string) => ({
+    id,
+    writer: {
+      name: "Ada",
+      agent: false,
+      id: "ada",
+      ...(clientId === undefined ? undefined : { via: { clientId } }),
+    },
+    at,
+  });
+
+  const thread = [
+    reply("a", 0),
+    reply("b", MINUTE, "claude-code"),
+    reply("c", 2 * MINUTE, "claude-code"),
+    reply("d", 3 * MINUTE, "cursor"),
+    reply("e", 4 * MINUTE),
+  ];
+
+  expect(threadRuns(thread).map((run) => run.map(({ id }) => id))).toEqual([
+    ["a"],
+    ["b", "c"],
+    ["d"],
+    ["e"],
+  ]);
 });
 
 test("a run breaks before each message named as leading one", () => {

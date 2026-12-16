@@ -236,6 +236,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
               <VersionRow
                 writer={versionWriter(line.lastEdit, pictureOf, harnessOf(line.agentId))}
                 name={revisionWriterName(line.lastEdit, history.readerId)}
+                via={line.lastEdit.via}
                 summary={revisionSummary(line)}
                 at={line.lastEdit.at}
                 current={line.seq === newest}

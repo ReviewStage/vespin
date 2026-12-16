@@ -1,0 +1,71 @@
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
+import {
+  CONNECT_AGENT,
+  type ConnectAgent,
+  connectAgentOf,
+  WRITE_VIA_WORDS,
+  type WriteVia,
+  writeViaApp,
+} from "@repo/features/write-via";
+import { GLYPH, type Glyph } from "./glyph.js";
+import { HARNESS_MARK_ASSET } from "./mark-look.js";
+
+export const VIA_MARK = {
+  ASSET: "asset",
+  GLYPH: "glyph",
+} as const;
+
+export type ViaAppMark =
+  | { readonly kind: typeof VIA_MARK.ASSET; readonly asset: string; readonly inked: boolean }
+  | { readonly kind: typeof VIA_MARK.GLYPH; readonly glyph: Glyph };
+
+export interface ViaLook {
+  readonly app: string;
+  readonly mark: ViaAppMark;
+  readonly heard: string;
+}
+
+const APP_MARK: Partial<Record<ConnectAgent, ViaAppMark>> = {
+  [CONNECT_AGENT.CLAUDE_CODE]: {
+    kind: VIA_MARK.ASSET,
+    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.ANTHROPIC],
+    inked: false,
+  },
+  [CONNECT_AGENT.CODEX]: {
+    kind: VIA_MARK.ASSET,
+    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.OPENAI],
+    inked: true,
+  },
+  [CONNECT_AGENT.CURSOR]: {
+    kind: VIA_MARK.ASSET,
+    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.CURSOR],
+    inked: true,
+  },
+  [CONNECT_AGENT.CLAUDE]: {
+    kind: VIA_MARK.ASSET,
+    asset: HARNESS_MARK_ASSET[MODEL_PROVIDER.ANTHROPIC],
+    inked: false,
+  },
+};
+
+const UNKNOWN_APP_MARK: ViaAppMark = { kind: VIA_MARK.GLYPH, glyph: GLYPH.AGENT };
+
+const CLI_MARK: ViaAppMark = { kind: VIA_MARK.GLYPH, glyph: GLYPH.TERMINAL };
+
+function appMarkOf(name: string | undefined): ViaAppMark {
+  const agent = connectAgentOf(name);
+
+  return (agent === undefined ? undefined : APP_MARK[agent]) ?? UNKNOWN_APP_MARK;
+}
+
+export function viaLookOf(via: WriteVia): ViaLook {
+  const app = writeViaApp(via);
+  const cli = via.clientId === FIRST_PARTY_OAUTH_CLIENT_ID.CLI;
+
+  return {
+    app,
+    mark: cli ? CLI_MARK : appMarkOf(via.name),
+    heard: `${WRITE_VIA_WORDS.VIA} ${app}`,
+  };
+}

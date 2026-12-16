@@ -7,6 +7,7 @@ type Grouped = {
     readonly name: string;
     readonly agent: boolean;
     readonly id?: string | undefined;
+    readonly via?: { readonly clientId: string } | undefined;
   };
   readonly at: number;
   readonly pending?: boolean | undefined;
@@ -33,6 +34,7 @@ function runMark({ writer, at }: Grouped): ChatRunMark {
         authorUserId: writer.id ?? null,
         authorHandle: writer.name,
         createdAt: at,
+        viaClientId: writer.via?.clientId ?? null,
       };
 }
 
