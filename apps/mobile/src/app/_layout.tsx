@@ -5,6 +5,7 @@ import {
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
+  forgetAccountMemories,
   KeepingProvider,
   KeyHeardContext,
   MemoryAccount,
@@ -153,6 +154,10 @@ function KeptScreens() {
     ...appStateQuery,
     select: (state) => signedInAccountId(state.account),
   });
+
+  useEffect(() => {
+    if (accountId === undefined) forgetAccountMemories();
+  }, [accountId]);
 
   return (
     <MemoryAccount value={accountId}>

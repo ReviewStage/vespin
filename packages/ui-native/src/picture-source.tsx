@@ -34,6 +34,10 @@ const PictureEventsDoor = createContext<PictureEvents | undefined>(undefined);
 
 const DATA_ADDRESS = "data:";
 
+export function inlinePicture(address: string): boolean {
+  return address.startsWith(DATA_ADDRESS);
+}
+
 export function pictureUri(source: PictureSource): string {
   return Predicate.isString(source) ? source : source.uri;
 }

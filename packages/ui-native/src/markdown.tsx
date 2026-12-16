@@ -88,6 +88,7 @@ import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./m
 import { MemoryAccount } from "./memory-account.js";
 import { NativeText as Text } from "./native-text.js";
 import {
+  inlinePicture,
   LoaderImage,
   PICTURE_FIT,
   type PictureRef,
@@ -345,8 +346,6 @@ const CHIPS_KEPT = 512;
 
 const chipNames = accountMemory<KnownNames>(CHIPS_KEPT);
 
-const chipStandings = accountMemory<LinkStanding>(CHIPS_KEPT);
-
 function keptNames(
   memory: AddressMemory<KnownNames>,
   address: string | undefined,
@@ -356,17 +355,6 @@ function keptNames(
 
   if (now === undefined) return memory.read(address);
   memory.keep(address, now);
-
-  return now;
-}
-
-function keptStanding(
-  memory: AddressMemory<LinkStanding>,
-  page: string,
-  now: LinkStanding | undefined,
-): LinkStanding | undefined {
-  if (now === undefined) return memory.read(page);
-  memory.keep(page, now);
 
   return now;
 }
@@ -1370,7 +1358,9 @@ function seenSize(
 ): MediaSize | undefined {
   if (address === undefined) return undefined;
 
-  return seen?.address === address ? seen.size : memory.read(address);
+  if (seen?.address === address) return seen.size;
+
+  return inlinePicture(address) ? undefined : memory.read(address);
 }
 
 type PictureProps = {
@@ -1468,7 +1458,8 @@ export function Picture({
             fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
             onSize={(width, height) => {
               if (width <= 0 || height <= 0 || address === undefined) return;
-              sizes.keep(address, { width, height });
+
+              if (!inlinePicture(address)) sizes.keep(address, { width, height });
               setSeen((held) =>
                 held?.address === address &&
                 held.size.width === width &&
@@ -1885,7 +1876,6 @@ export function Markdown({
   const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
-  const standings = chipStandings(useContext(MemoryAccount));
   const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
   const row = useRecycledRow();
 
@@ -1942,7 +1932,7 @@ export function Markdown({
     videoAt,
     fileAt,
     headings,
-    linkStanding: (page) => keptStanding(standings, page, linkStanding(page)),
+    linkStanding,
     markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,

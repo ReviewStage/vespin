@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountMemory, addressMemory } from "./address-memory.js";
+import { accountMemory, addressMemory, forgetAccountMemories } from "./address-memory.js";
 
 describe("addressMemory", () => {
   it("reads back what it kept for an address", () => {
@@ -32,6 +32,15 @@ describe("addressMemory", () => {
 
     expect(memory("two").read("a")).toBeUndefined();
     expect(memory(undefined).read("a")).toBeUndefined();
+    expect(memory("one").read("a")).toBeUndefined();
+  });
+
+  it("forgets every account's addresses on sign-out, even for the same account after", () => {
+    const memory = accountMemory<number>(2);
+
+    memory("one").keep("a", 1);
+    forgetAccountMemories();
+
     expect(memory("one").read("a")).toBeUndefined();
   });
 });

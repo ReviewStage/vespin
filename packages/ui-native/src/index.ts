@@ -4,6 +4,8 @@ export { AccountBarItem, AccountButton, type BarAccount } from "./account-button
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
+export { forgetAccountMemories } from "./address-memory.js";
+
 export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
