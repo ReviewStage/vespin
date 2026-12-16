@@ -233,7 +233,6 @@ import {
   useDockRoom,
   useMinute,
   useRowAsker,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   WORDS_KIND,
@@ -3731,7 +3730,6 @@ function TasksStackList({
   const ownBar = !pushed && !APP_SIDEBAR;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const rail = useSideRail();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
@@ -3755,7 +3753,7 @@ function TasksStackList({
       {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
-        {stackBarMenu(viewMenu, rail)}
+        {stackBarMenu(viewMenu)}
       </Stack.Toolbar>
       <Screen>
         <TasksTree
@@ -3959,7 +3957,6 @@ export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
   const colors = useColors();
-  const rail = useSideRail();
   const found = useFoundTask(id, workspace);
   const pushStarted = usePushStarted();
   const held = useTaskOverview(found.taskId, pushStarted);
@@ -4025,7 +4022,7 @@ export function TaskScreen() {
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
           <Stack.Toolbar placement="right">
-            {stackBarMenu(menu, rail)}
+            {stackBarMenu(menu)}
             <Stack.Toolbar.Button
               icon={glyphSymbol(GLYPH.AGENT)}
               accessibilityLabel={WORDS.NEW_AGENT}

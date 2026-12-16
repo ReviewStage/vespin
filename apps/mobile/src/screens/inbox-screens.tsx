@@ -140,7 +140,6 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -548,14 +547,14 @@ const THREAD_MENU_STANDING: BarMenu = { ...MORE, choices: [], actions: [] };
 
 const THREAD_MENU_DIMMED: BarMenu = { ...THREAD_MENU_STANDING, disabled: true };
 
-function threadBar(menu: BarMenu, rail: boolean) {
-  return <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>;
+function threadBar(menu: BarMenu) {
+  return <Stack.Toolbar placement="right">{stackBarMenu(menu)}</Stack.Toolbar>;
 }
 
-export function threadRouteBar(rail: boolean) {
+export function threadRouteBar() {
   return (
     <Stack.Screen name={THREAD_ROUTE} options={{ title: "" }}>
-      {threadBar(THREAD_MENU_STANDING, rail)}
+      {threadBar(THREAD_MENU_STANDING)}
     </Stack.Screen>
   );
 }
@@ -1034,7 +1033,6 @@ function ThreadDetail({
     router.replace(inboxRoute(id));
   };
 
-  const rail = useSideRail();
   useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
@@ -1176,7 +1174,7 @@ function ThreadDetail({
           leading={regular}
         />
       )}
-      {threadBar(compactMenu, rail)}
+      {threadBar(compactMenu)}
       <GlassDock
         bar={
           composes ? (
@@ -1623,7 +1621,6 @@ export function InboxThreadScreen() {
     }, [chatAgent, chatMessage, chatRoot, chatPlaced, fromList, onOwnTab, router]),
   );
 
-  const rail = useSideRail();
   useSurfaceOpen(PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(PRODUCT_SURFACE.THREAD, listed !== undefined);
 
@@ -1639,7 +1636,7 @@ export function InboxThreadScreen() {
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
-          {threadBar(THREAD_MENU_DIMMED, rail)}
+          {threadBar(THREAD_MENU_DIMMED)}
           <Screen>
             {chat === undefined || chat.placed ? (
               <ThreadNotDrawn feed={feed} onRetry={retry} />

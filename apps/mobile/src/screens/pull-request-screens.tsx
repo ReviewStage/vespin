@@ -135,7 +135,6 @@ import {
   ThreadRow,
   useColors,
   useMinute,
-  useSideRail,
   WORDS_EDGE,
   WordsRow,
   WriteNoteRow,
@@ -768,34 +767,29 @@ function ReviewBar({
 }
 
 function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
-  const rail = useSideRail();
-
   return (
     <Stack.Toolbar placement="right">
-      {stackBarMenu(
-        {
-          label: MENU_WORDS.MORE,
-          symbol: GLYPH.MORE,
-          choices: [],
-          disabled: url === undefined,
-          actions:
-            url === undefined
-              ? []
-              : [
-                  {
-                    label: MENU_WORDS.COPY_GITHUB_LINK,
-                    symbol: GLYPH.LINK,
-                    onPress: () => copyLink(url),
-                  },
-                  {
-                    label: MENU_WORDS.OPEN_ON_GITHUB,
-                    symbol: GLYPH.OPEN_EXTERNALLY,
-                    onPress: () => openInSafari(url),
-                  },
-                ],
-        },
-        rail,
-      )}
+      {stackBarMenu({
+        label: MENU_WORDS.MORE,
+        symbol: GLYPH.MORE,
+        choices: [],
+        disabled: url === undefined,
+        actions:
+          url === undefined
+            ? []
+            : [
+                {
+                  label: MENU_WORDS.COPY_GITHUB_LINK,
+                  symbol: GLYPH.LINK,
+                  onPress: () => copyLink(url),
+                },
+                {
+                  label: MENU_WORDS.OPEN_ON_GITHUB,
+                  symbol: GLYPH.OPEN_EXTERNALLY,
+                  onPress: () => openInSafari(url),
+                },
+              ],
+      })}
     </Stack.Toolbar>
   );
 }

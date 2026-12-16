@@ -149,7 +149,6 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -333,7 +332,6 @@ const ADD_WORDS = {
 } as const;
 
 const TITLE_MENU_ID = "agent-title-menu";
-const DRAWER_BUTTON_ID = "agent-drawer-button";
 
 const RENAME_WORDS = {
   TITLE: "Rename agent",
@@ -348,13 +346,12 @@ type ComposerConversation = { readonly agentId: string; readonly chat: boolean }
 
 type AgentBarLook = {
   readonly drawer: BarMenu | undefined;
-  readonly rail: boolean;
 };
 
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { drawer, rail } = look;
+  const { drawer } = look;
 
-  return drawer === undefined ? [] : [barMenuItem(drawer, rail, DRAWER_BUTTON_ID)];
+  return drawer === undefined ? [] : [barMenuItem(drawer)];
 }
 
 const FIRST_DRAWER: BarMenu = {
@@ -366,7 +363,6 @@ const FIRST_DRAWER: BarMenu = {
 
 const NO_BAR_ITEMS: AgentBarLook = {
   drawer: undefined,
-  rail: false,
 };
 
 const agentRouteParams = Schema.Struct({
@@ -378,7 +374,6 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
-  readonly rail: boolean;
 };
 
 function agentFirstBar(
@@ -394,7 +389,6 @@ function agentFirstBar(
       ? NO_BAR_ITEMS
       : {
           drawer: FIRST_DRAWER,
-          rail: reads.rail,
         };
 
   return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
@@ -709,9 +703,8 @@ function agentAddMenu(composer: AgentComposer): ComposerMenu | undefined {
 
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
-  const rail = useSideRail();
 
-  return useMemo(() => ({ agentOf, rail }), [agentOf, rail]);
+  return useMemo(() => ({ agentOf }), [agentOf]);
 }
 
 export function agentRouteBar(reads: AgentRouteBarReads) {
@@ -823,7 +816,6 @@ const AgentConversation = memo(function AgentConversation({
   const focused = useIsFocused();
   const colors = useColors();
   const barRoom = useBarRoom();
-  const rail = useSideRail();
   const agent = useFollowedAgent(id);
   const settled = useAfterPushTransition();
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
@@ -2135,7 +2127,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const barLook: AgentBarLook = {
     drawer: drawerMenu,
-    rail,
   };
 
   const titleFace: StackTitleFace = {
