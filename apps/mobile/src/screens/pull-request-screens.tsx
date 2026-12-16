@@ -713,20 +713,19 @@ interface ReviewWriting {
   readonly noteBefore: PullRequestWrites["note"];
 }
 
-function ReviewBar({
-  busy,
-  pending,
-  onApprove,
-  onWords,
-  onDiscard,
-}: {
+interface ReviewPress {
   readonly busy: boolean;
   readonly pending: number;
   readonly onApprove: () => void;
   readonly onWords: (event: WordedReview) => void;
   readonly onDiscard: (() => void) | undefined;
-}) {
-  const look = barPress(pending > 0 ? BAR_PRESS_LOOK.PROMINENT : BAR_PRESS_LOOK.PLAIN, useColors());
+}
+
+function reviewItem(
+  { busy, pending, onApprove, onWords, onDiscard }: ReviewPress,
+  colors: ReturnType<typeof useColors>,
+) {
+  const look = barPress(pending > 0 ? BAR_PRESS_LOOK.PROMINENT : BAR_PRESS_LOOK.PLAIN, colors);
 
   const label =
     pending === 0 ? REVIEW_SUBMIT_WORDS.REVIEW : `${REVIEW_SUBMIT_WORDS.REVIEW} · ${pending}`;
@@ -736,44 +735,43 @@ function ReviewBar({
       ? REVIEW_SUBMIT_WORDS.REVIEW
       : `${REVIEW_SUBMIT_WORDS.REVIEW}, ${pendingCommentsWords(pending)}`;
 
-  return (
-    <Stack.Toolbar placement="bottom">
-      <Stack.Toolbar.Spacer />
-      {busy ? (
-        <Stack.Toolbar.Button
-          {...look}
-          disabled
-          accessibilityLabel={heard}
-          onPress={() => undefined}
-        >
-          {label}
-        </Stack.Toolbar.Button>
-      ) : (
-        <Stack.Toolbar.Menu {...look} accessibilityLabel={heard}>
-          <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
-          <Stack.Toolbar.MenuAction onPress={onApprove}>
-            {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.REQUEST_CHANGES)}>
-            {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.REQUEST_CHANGES]}…`}
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
-            {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
-          </Stack.Toolbar.MenuAction>
-          {onDiscard === undefined ? null : (
-            <Stack.Toolbar.MenuAction destructive onPress={onDiscard}>
-              {DISCARD_REVIEW_WORDS.MENU}
-            </Stack.Toolbar.MenuAction>
-          )}
-        </Stack.Toolbar.Menu>
+  return busy ? (
+    <Stack.Toolbar.Button {...look} disabled accessibilityLabel={heard} onPress={() => undefined}>
+      {label}
+    </Stack.Toolbar.Button>
+  ) : (
+    <Stack.Toolbar.Menu {...look} accessibilityLabel={heard}>
+      <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
+      <Stack.Toolbar.MenuAction onPress={onApprove}>
+        {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
+      </Stack.Toolbar.MenuAction>
+      <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.REQUEST_CHANGES)}>
+        {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.REQUEST_CHANGES]}…`}
+      </Stack.Toolbar.MenuAction>
+      <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
+        {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
+      </Stack.Toolbar.MenuAction>
+      {onDiscard === undefined ? null : (
+        <Stack.Toolbar.MenuAction destructive onPress={onDiscard}>
+          {DISCARD_REVIEW_WORDS.MENU}
+        </Stack.Toolbar.MenuAction>
       )}
-    </Stack.Toolbar>
+    </Stack.Toolbar.Menu>
   );
 }
 
-function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
+function PullRequestToolbar({
+  url,
+  review,
+}: {
+  readonly url: string | undefined;
+  readonly review: ReviewPress | undefined;
+}) {
+  const colors = useColors();
+
   return (
     <Stack.Toolbar placement="right">
+      {review === undefined ? null : reviewItem(review, colors)}
       {stackBarMenu({
         label: MENU_WORDS.MORE,
         symbol: GLYPH.MORE,
@@ -1126,29 +1124,31 @@ function PullRequestPage({
           headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
         }}
       />
-      <PullRequestToolbar url={url} />
-      {pullRequest === undefined ? null : (
-        <ReviewBar
-          busy={reviewing}
-          pending={pendingCount}
-          onDiscard={discardable ? () => setDiscarding(pendingReview) : undefined}
-          onApprove={() =>
-            void writes.write({
-              action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
-              event: REVIEW_EVENT.APPROVE,
-              body: "",
-            })
-          }
-          onWords={(event) =>
-            setWriting({
-              on: key,
-              event,
-              opening: (writing?.opening ?? 0) + 1,
-              noteBefore: writes.note,
-            })
-          }
-        />
-      )}
+      <PullRequestToolbar
+        url={url}
+        review={
+          pullRequest === undefined
+            ? undefined
+            : {
+                busy: reviewing,
+                pending: pendingCount,
+                onDiscard: discardable ? () => setDiscarding(pendingReview) : undefined,
+                onApprove: () =>
+                  void writes.write({
+                    action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
+                    event: REVIEW_EVENT.APPROVE,
+                    body: "",
+                  }),
+                onWords: (event) =>
+                  setWriting({
+                    on: key,
+                    event,
+                    opening: (writing?.opening ?? 0) + 1,
+                    noteBefore: writes.note,
+                  }),
+              }
+        }
+      />
     </>
   );
 
