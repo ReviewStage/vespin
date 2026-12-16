@@ -750,7 +750,7 @@ function LoneLinkElement({
   return <LoneLinkCard target={target} words={words} fallback={<p>{children}</p>} />;
 }
 
-function AgentFace({ agentId, name }: { agentId: string; name: string }): React.JSX.Element {
+export function AgentFace({ agentId, name }: { agentId: string; name: string }): React.JSX.Element {
   const face = useAgentFace(agentId);
 
   if (face !== undefined) return <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />;

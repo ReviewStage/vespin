@@ -4,9 +4,6 @@ import type { TaskSummary } from "./task-wire.js";
 
 export const ORIGIN_WORDS = {
   TITLE: "Origin",
-  STEPS: "How this pull request started",
-  TASK_STEPS: "How this task started",
-  AGENT_STEPS: "How this agent started",
   FROM: "from",
   VIA: "via",
   WROTE_TO: "wrote to",
@@ -14,6 +11,8 @@ export const ORIGIN_WORDS = {
   IN: "in",
   OPENED: "opened this pull request",
   CREATED_TASK: "created this task",
+  CHAT_WITH: "Chat with",
+  THREAD_WITH: "Thread with",
 } as const;
 
 export type OriginAgent = Pick<
@@ -203,6 +202,35 @@ export function taskOriginTrailOf(
     via: leaf.id,
     ...(openerTaskId === undefined ? undefined : { openerTaskId }),
   };
+}
+
+export interface OriginLineStep {
+  readonly agentId: string;
+  readonly taskId: string | undefined;
+}
+
+function firstSteps(trail: OriginTrail): readonly OriginLineStep[] {
+  const { root, starts } = trail;
+  const started = starts.map(({ agentId, taskId }): OriginLineStep => ({ agentId, taskId }));
+
+  if (root?.kind === ORIGIN_ROOT.MESSAGE) return started;
+
+  if (root !== undefined) return [{ agentId: root.started, taskId: undefined }, ...started];
+  const first = starts[0];
+
+  return first === undefined ? [] : [{ agentId: first.by, taskId: undefined }, ...started];
+}
+
+export function originLineOf(trail: OriginTrail): readonly OriginLineStep[] {
+  const steps = firstSteps(trail);
+
+  if (steps.length === 0) return [{ agentId: trail.opener, taskId: trail.openerTaskId }];
+
+  return steps.map((step) =>
+    step.agentId === trail.opener && step.taskId === undefined
+      ? { agentId: step.agentId, taskId: trail.openerTaskId }
+      : step,
+  );
 }
 
 export interface SlackOrigin {
