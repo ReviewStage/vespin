@@ -65,7 +65,7 @@ export function ComposerPlaceholder({ children }: { children: string }): React.J
   );
 }
 
-export function ComposerSuggestion({ children }: { children: string }): React.JSX.Element {
+function ComposerSuggestion({ children }: { children: string }): React.JSX.Element {
   return (
     <Text
       as={TEXT_ELEMENT.SPAN}
