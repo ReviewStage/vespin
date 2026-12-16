@@ -13,7 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { advanceFakeTimers, withQueryClient } from "../testing/copy-feedback.js";
 import { ManagerSlackAppRow } from "./manager-slack-app-row.js";
 
 const WORKSPACE_ID = "workspace-acme";
@@ -141,18 +141,16 @@ test("clicking Install polls until the app flips to Installed and then stops pol
 
   const container = mountRow();
 
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(0);
-  });
+  await advanceFakeTimers(0);
 
   const installButton = buttonNamed(container, "Install");
   expect(installButton).toBeDefined();
   expect(moreButton(container)).toBeUndefined();
 
-  await act(async () => {
+  act(() => {
     installButton?.click();
-    await vi.advanceTimersByTimeAsync(0);
   });
+  await advanceFakeTimers(0);
 
   const readsAfterClick = reads;
 
@@ -196,14 +194,12 @@ test("pending install polling stops after the bounded window and never starts on
 
   const container = mountRow();
 
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(0);
-  });
+  await advanceFakeTimers(0);
 
-  await act(async () => {
+  act(() => {
     buttonNamed(container, "Install")?.click();
-    await vi.advanceTimersByTimeAsync(0);
   });
+  await advanceFakeTimers(0);
 
   const readsAfterRefusal = reads;
 
@@ -215,10 +211,10 @@ test("pending install polling stops after the bounded window and never starts on
 
   refuse = false;
 
-  await act(async () => {
+  act(() => {
     buttonNamed(container, "Install")?.click();
-    await vi.advanceTimersByTimeAsync(0);
   });
+  await advanceFakeTimers(0);
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(120_000);

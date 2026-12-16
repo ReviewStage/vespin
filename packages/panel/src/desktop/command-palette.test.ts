@@ -35,7 +35,7 @@ import {
   settleWindow,
   stepAppWindowBack,
 } from "../testing/app-window.js";
-import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { advanceFakeTimers, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -323,21 +323,6 @@ function chooseFilter(label: string): void {
   act(() => chip?.click());
 }
 
-const TIMER_STEP_MILLIS = 1;
-
-async function pauseForSearch(): Promise<void> {
-  for (const pause of [
-    TASK_SEARCH_PAUSE_MILLIS,
-    TIMER_STEP_MILLIS,
-    TIMER_STEP_MILLIS,
-    TIMER_STEP_MILLIS,
-  ]) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(pause);
-    });
-  }
-}
-
 interface MessagePalette {
   readonly asked: readonly unknown[];
   readonly selected: readonly string[];
@@ -388,7 +373,7 @@ async function searchMessagesInPalette(
   });
   typeInPalette("flaky");
 
-  await pauseForSearch();
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
 
   vi.useRealTimers();
   await settleWindow();
@@ -546,13 +531,13 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
     runAppCommand(APP_COMMAND.COMMAND_PALETTE);
   });
   typeInPalette("flaky from:agents");
-  await pauseForSearch();
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
   pressNamed("See all results");
-  await pauseForSearch();
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
   await settleWindow();
   const carried = searchShown();
   pressNamed("Newest");
-  await pauseForSearch();
+  await advanceFakeTimers(TASK_SEARCH_PAUSE_MILLIS);
   vi.useRealTimers();
   await settleWindow();
 
