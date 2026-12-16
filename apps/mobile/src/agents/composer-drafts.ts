@@ -114,6 +114,8 @@ const NO_DRAFTED: ReadonlySet<string> = new Set();
 
 let draftedThreads = new Map<string, ReadonlySet<string>>();
 
+let draftedAgents: ReadonlySet<string> = NO_DRAFTED;
+
 function hasWords(words: string | undefined): boolean {
   return words !== undefined && /\S/u.test(words);
 }
@@ -130,8 +132,8 @@ function threadsHeld(agentId: string): ReadonlySet<string> {
   return held.size === 0 ? NO_DRAFTED : held;
 }
 
-function sameThreads(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
-  return one.size === other.size && [...one].every((thread) => other.has(thread));
+function sameMembers(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
+  return one.size === other.size && [...one].every((member) => other.has(member));
 }
 
 function draftsChanged(): void {
@@ -148,16 +150,22 @@ function draftsChanged(): void {
 
       if (now === NO_DRAFTED) return [];
 
-      return [[agentId, was !== undefined && sameThreads(was, now) ? was : now] as const];
+      return [[agentId, was !== undefined && sameMembers(was, now) ? was : now] as const];
     }),
   );
 
   localAgentDraftsSnapshot = buildLocalAgentDrafts();
 
+  const drafting = new Set(localAgentDraftsSnapshot.drafts.map((draft) => draft.place.agentId));
+
+  if (!sameMembers(draftedAgents, drafting)) {
+    draftedAgents = drafting.size === 0 ? NO_DRAFTED : drafting;
+  }
+
   for (const listener of draftListeners) listener();
 }
 
-function heardDrafts(listener: () => void): () => void {
+export function heardDrafts(listener: () => void): () => void {
   draftListeners.add(listener);
 
   return () => draftListeners.delete(listener);
@@ -173,6 +181,14 @@ export function localAgentDrafts(): LocalDraftsSnapshot {
 
 export function useLocalAgentDrafts(): LocalDraftsSnapshot {
   return useSyncExternalStore(heardDrafts, localAgentDrafts);
+}
+
+export function localDraftAgents(): ReadonlySet<string> {
+  return draftedAgents;
+}
+
+export function useLocalDraftAgents(): ReadonlySet<string> {
+  return useSyncExternalStore(heardDrafts, localDraftAgents);
 }
 
 function notifyRemote(

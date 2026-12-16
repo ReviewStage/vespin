@@ -70,7 +70,7 @@ import {
 import { sentLineId } from "@repo/wire/host-ids";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -283,24 +283,27 @@ export function useAgentComposer(
     ownWordsNow.current = words;
   }, [words]);
 
-  const noteOwnDraft = (nextWords: string) => {
-    ownWordsNow.current = nextWords;
+  const noteOwnDraft = useCallback(
+    (nextWords: string) => {
+      ownWordsNow.current = nextWords;
 
-    if (
-      workspaceId === undefined ||
-      editingNow.current !== undefined ||
-      rewritingNow.current !== undefined
-    ) {
-      return;
-    }
+      if (
+        workspaceId === undefined ||
+        editingNow.current !== undefined ||
+        rewritingNow.current !== undefined
+      ) {
+        return;
+      }
 
-    composerDraftSync.noteAgentDraft(
-      workspaceId,
-      agentPlace,
-      nextWords,
-      keptPictures(agentId, draftAs).map((picture) => picture.file),
-    );
-  };
+      composerDraftSync.noteAgentDraft(
+        workspaceId,
+        agentPlace,
+        nextWords,
+        keptPictures(agentId, draftAs).map((picture) => picture.file),
+      );
+    },
+    [workspaceId, agentPlace, agentId, draftAs],
+  );
 
   useEffect(() => () => composerDraftSync.flushAgentDraft(agentId, draftAs), [agentId, draftAs]);
 
@@ -438,10 +441,13 @@ export function useAgentComposer(
     [reachesModel, session, reachesGoal, openModels, write, acts, agentId],
   );
 
-  const onOwnWords = (typed: string) => {
-    setWords(typed);
-    noteOwnDraft(typed);
-  };
+  const onOwnWords = useCallback(
+    (typed: string) => {
+      setWords(typed);
+      noteOwnDraft(typed);
+    },
+    [noteOwnDraft],
+  );
 
   const keptThumbnails = useKnownPictureThumbnails(
     PICTURE_OWNER.AGENT,

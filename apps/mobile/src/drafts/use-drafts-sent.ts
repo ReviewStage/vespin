@@ -36,8 +36,15 @@ import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { discardAgentDraft, useLocalAgentDrafts } from "../agents/composer-drafts.js";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  discardAgentDraft,
+  heardDrafts,
+  type LocalDraftsSnapshot,
+  localAgentDrafts,
+  useLocalAgentDrafts,
+  useLocalDraftAgents,
+} from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -47,7 +54,10 @@ import { dropUndelivered, keepUndelivered, undeliveredLine } from "../inbox/unde
 import { useChatAskRoute, useHeldRoute } from "../inbox/use-held-route.js";
 import {
   discardInboxDraft,
+  heardLocalInboxDrafts,
+  localInboxDraftsNow,
   refusedWords,
+  useLocalInboxDraftAgents,
   useLocalInboxDrafts,
 } from "../inbox/use-thread-answer.js";
 import { useUnsentSends } from "../inbox/use-unsent-sends.js";
@@ -184,20 +194,58 @@ function useHeldComposerDrafts() {
   return useHeld(useCallback(heldComposerDrafts(accountId ?? ""), [accountId]));
 }
 
-export function useWorkspaceDraftsCount(workspaceId: string | undefined): number | undefined {
-  const drafts = useWorkspaceDrafts(workspaceId);
-  const held = useHeldComposerDrafts();
-
-  return workspaceId !== undefined && standingHolds(held.standing) ? drafts.length : undefined;
+interface WorkspaceDraftsRead {
+  readonly workspaceId: string | undefined;
+  readonly cloud: readonly ComposerDraftLiveRow[];
+  readonly agents: readonly ListedAgent[];
+  readonly inboxOn: boolean;
+  readonly inboxItems: AppInboxItems | undefined;
+  readonly holds: boolean;
 }
 
-export function useWorkspaceDrafts(
-  workspaceId: string | undefined,
+function workspaceDraftsOf(
+  read: WorkspaceDraftsRead,
+  localAgents: LocalDraftsSnapshot,
+  localInbox: LocalDraftsSnapshot,
 ): readonly ListedComposerDraft[] {
+  const { workspaceId, cloud, agents, inboxOn, inboxItems } = read;
+
+  if (workspaceId === undefined) return [];
+
+  const workspaceAgentIds = new Set(
+    agents
+      .filter((agent) => agent.workspaceId === workspaceId && agent.archivedAt === undefined)
+      .map((agent) => agent.id),
+  );
+
+  const cleared = new Map<string, number>();
+
+  for (const [key, at] of localAgents.cleared) cleared.set(key, at);
+
+  for (const [key, at] of localInbox.cleared) {
+    const prev = cleared.get(key);
+
+    if (prev === undefined || at > prev) cleared.set(key, at);
+  }
+
+  return mergeWorkspaceDrafts({
+    workspaceId,
+    cloud,
+    local: [...localAgents.drafts, ...localInbox.drafts],
+    clearedLocal: cleared,
+    agentIds: workspaceAgentIds,
+    inboxOn,
+    inboxItemOf: (place) =>
+      findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
+  });
+}
+
+function useWorkspaceDraftsRead(workspaceId: string | undefined): WorkspaceDraftsRead {
   const held = useHeldComposerDrafts();
+  const holds = standingHolds(held.standing);
   const cloud = heldValue(held) ?? NO_CLOUD_DRAFTS;
-  const localAgents = useLocalAgentDrafts();
-  const localInbox = useLocalInboxDrafts();
+  const localAgents = useLocalDraftAgents();
+  const localInbox = useLocalInboxDraftAgents();
   const inboxItems = useDraftsSentInboxItems();
   const inboxOn = useInboxShown();
 
@@ -215,45 +263,52 @@ export function useWorkspaceDrafts(
       }
     }
 
-    for (const draft of localAgents.drafts) ids.add(draft.place.agentId);
+    for (const agentId of localAgents) ids.add(agentId);
 
-    for (const draft of localInbox.drafts) ids.add(draft.place.agentId);
+    for (const agentId of localInbox) ids.add(agentId);
 
     return [...ids];
-  }, [cloud, localAgents.drafts, localInbox.drafts, workspaceId]);
+  }, [cloud, localAgents, localInbox, workspaceId]);
 
   const agents = useAgentRowsOf(candidateAgentIds);
 
-  return useMemo(() => {
-    if (workspaceId === undefined) return [];
+  return useMemo(
+    () => ({ workspaceId, cloud, agents, inboxOn, inboxItems, holds }),
+    [workspaceId, cloud, agents, inboxOn, inboxItems, holds],
+  );
+}
 
-    const workspaceAgentIds = new Set(
-      agents
-        .filter((agent) => agent.workspaceId === workspaceId && agent.archivedAt === undefined)
-        .map((agent) => agent.id),
-    );
+export function useWorkspaceDrafts(
+  workspaceId: string | undefined,
+): readonly ListedComposerDraft[] {
+  const read = useWorkspaceDraftsRead(workspaceId);
+  const localAgents = useLocalAgentDrafts();
+  const localInbox = useLocalInboxDrafts();
 
-    const cleared = new Map<string, number>();
+  return useMemo(
+    () => workspaceDraftsOf(read, localAgents, localInbox),
+    [read, localAgents, localInbox],
+  );
+}
 
-    for (const [key, at] of localAgents.cleared) cleared.set(key, at);
+function heardLocalDrafts(listener: () => void): () => void {
+  const agents = heardDrafts(listener);
+  const inbox = heardLocalInboxDrafts(listener);
 
-    for (const [key, at] of localInbox.cleared) {
-      const prev = cleared.get(key);
+  return () => {
+    agents();
+    inbox();
+  };
+}
 
-      if (prev === undefined || at > prev) cleared.set(key, at);
-    }
+export function useWorkspaceDraftsCount(workspaceId: string | undefined): number | undefined {
+  const read = useWorkspaceDraftsRead(workspaceId);
 
-    return mergeWorkspaceDrafts({
-      workspaceId,
-      cloud,
-      local: [...localAgents.drafts, ...localInbox.drafts],
-      clearedLocal: cleared,
-      agentIds: workspaceAgentIds,
-      inboxOn,
-      inboxItemOf: (place) =>
-        findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
-    });
-  }, [workspaceId, cloud, localAgents, localInbox, agents, inboxOn, inboxItems]);
+  return useSyncExternalStore(heardLocalDrafts, () =>
+    read.workspaceId !== undefined && read.holds
+      ? workspaceDraftsOf(read, localAgentDrafts(), localInboxDraftsNow()).length
+      : undefined,
+  );
 }
 
 export interface SentMessagesRead {

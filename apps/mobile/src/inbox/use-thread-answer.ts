@@ -245,6 +245,10 @@ const clearedInboxAt = new Map<string, number>();
 
 const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
 
+const NO_INBOX_DRAFT_AGENTS: ReadonlySet<string> = new Set();
+
+const inboxDraftAgents = heldValue<ReadonlySet<string>>(NO_INBOX_DRAFT_AGENTS);
+
 const keptInboxFiles = new Map<
   string,
   { readonly place: InboxDraftPlace; readonly files: readonly AgentAttachment[] }
@@ -388,6 +392,10 @@ function clearInboxPicks(
   syncInboxDraftChange(place, remaining, workspaceId, revision);
 }
 
+function sameAgents(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
+  return one.size === other.size && [...one].every((agentId) => other.has(agentId));
+}
+
 function publishLocalInboxDrafts(): void {
   const entries: ListedComposerDraft[] = [];
 
@@ -414,6 +422,12 @@ function publishLocalInboxDrafts(): void {
   }
 
   keepInboxFiles();
+  const drafting = new Set(entries.map((draft) => draft.place.agentId));
+
+  if (!sameAgents(inboxDraftAgents.read(), drafting)) {
+    inboxDraftAgents.set(drafting.size === 0 ? NO_INBOX_DRAFT_AGENTS : drafting);
+  }
+
   localInboxDrafts.set(
     entries.length === 0 && clearedInboxAt.size === 0
       ? EMPTY_LOCAL_INBOX_DRAFTS
@@ -423,6 +437,14 @@ function publishLocalInboxDrafts(): void {
 
 export function useLocalInboxDrafts(): LocalDraftsSnapshot {
   return useHeldValue(localInboxDrafts);
+}
+
+export const heardLocalInboxDrafts = localInboxDrafts.subscribe;
+
+export const localInboxDraftsNow = localInboxDrafts.read;
+
+export function useLocalInboxDraftAgents(): ReadonlySet<string> {
+  return useHeldValue(inboxDraftAgents);
 }
 
 export function discardInboxDraft(place: InboxDraftPlace): void {
@@ -650,6 +672,7 @@ export function clearInboxDraftsOnSignOut(): void {
   inboxDraftMeta.clear();
   clearedInboxAt.clear();
   keptInboxFiles.clear();
+  inboxDraftAgents.set(NO_INBOX_DRAFT_AGENTS);
   localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
   sends.set(new Map());
   refusedMessagesKept.clear();
