@@ -27,7 +27,7 @@ export function CatchUpHighlightProvider({
   return createElement(CatchUpHighlightContext.Provider, { value: highlight }, children);
 }
 
-export function useCatchUpHighlight(): CatchUpHighlight {
+function useCatchUpHighlight(): CatchUpHighlight {
   return useContext(CatchUpHighlightContext);
 }
 
