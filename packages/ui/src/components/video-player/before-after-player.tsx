@@ -12,6 +12,7 @@ import {
 import { playheadText } from "@repo/features/time-format";
 import { useMemo, useRef, useState } from "react";
 import { ExpandIcon, PauseIcon, PlayIcon } from "../../icons/lucide-glyphs.js";
+import { motionHeld } from "../../motion-timing.js";
 import { usePlayingFrames } from "../../playing-frames.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, IconButton } from "../button/button.js";
@@ -140,6 +141,7 @@ export function BeforeAfterPlayer({
   const [speed, setSpeedState] = useState<number>(NORMAL_SPEED);
 
   const viewer = place === VIDEO_PLAYER_PLACE.VIEWER;
+  const [starts] = useState(() => viewer && !motionHeld());
 
   const paired = useMemo(
     () => pairRecordingMarks(beforeMarks, afterMarks),
@@ -328,10 +330,12 @@ export function BeforeAfterPlayer({
             className={`block h-auto w-full cursor-press object-contain ${viewer ? "max-h-full" : "max-h-video-player"}`}
             src={beforeUrl}
             aria-label={`${beforeHeading}: ${label}`}
+            autoPlay={starts}
             muted
             playsInline
             preload={viewer ? "auto" : "metadata"}
             onClick={togglePlay}
+            onPlay={() => setPlaying(true)}
             onLoadedMetadata={syncDuration}
             onDurationChange={syncDuration}
             onTimeUpdate={readPlayhead}
@@ -344,10 +348,12 @@ export function BeforeAfterPlayer({
             className={`block h-auto w-full cursor-press object-contain ${viewer ? "max-h-full" : "max-h-video-player"}`}
             src={afterUrl}
             aria-label={`${afterHeading}: ${label}`}
+            autoPlay={starts}
             muted
             playsInline
             preload={viewer ? "auto" : "metadata"}
             onClick={togglePlay}
+            onPlay={() => setPlaying(true)}
             onLoadedMetadata={syncDuration}
             onDurationChange={syncDuration}
             onTimeUpdate={readPlayhead}

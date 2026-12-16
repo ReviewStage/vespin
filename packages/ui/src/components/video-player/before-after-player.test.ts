@@ -133,6 +133,37 @@ describe("BeforeAfterPlayer", () => {
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
 
+  it("starts playing in the viewer like a single video, and waits for a press inline", () => {
+    const props = {
+      beforeDataUrl: SAMPLE_VIDEO_DATA_URL,
+      afterDataUrl: SAMPLE_VIDEO_DATA_URL,
+      label: "Invite acceptance flow",
+    };
+
+    const viewer = mount(
+      createElement(BeforeAfterPlayer, { ...props, place: VIDEO_PLAYER_PLACE.VIEWER }),
+    );
+
+    const viewerVideos = [...viewer.querySelectorAll("video")];
+
+    expect(viewerVideos.map((video) => video.autoplay)).toEqual([true, true]);
+
+    act(() => {
+      viewerVideos[1]?.dispatchEvent(new Event("play"));
+    });
+
+    expect(viewer.querySelector('button[aria-label="Pause"]')).not.toBeNull();
+
+    const inline = mount(
+      createElement(BeforeAfterPlayer, { ...props, place: VIDEO_PLAYER_PLACE.INLINE }),
+    );
+
+    expect([...inline.querySelectorAll("video")].map((video) => video.autoplay)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it("keeps advancing the shared clock from the active clip when the longer clip finishes first", () => {
     const host = mount(
       createElement(BeforeAfterPlayer, {
