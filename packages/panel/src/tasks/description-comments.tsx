@@ -200,6 +200,7 @@ import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
+import { pagePinGroups } from "./page-pin-groups.js";
 import {
   type HeldComment,
   PAGE_REVIEW_WORDS,
@@ -3264,6 +3265,21 @@ function underElement(room: HTMLElement | null, box: FrameBox | undefined): Fram
   return inWindow(room, box.bottom <= foot ? box : { ...box, bottom: Math.max(box.top, 0) });
 }
 
+function lowestBox(
+  paths: readonly string[],
+  marks: ReadonlyMap<string, FrameBox | null>,
+): FrameBox | undefined {
+  let lowest: FrameBox | undefined;
+
+  for (const path of paths) {
+    const box = marks.get(path) ?? undefined;
+
+    if (box !== undefined && (lowest === undefined || box.bottom > lowest.bottom)) lowest = box;
+  }
+
+  return lowest;
+}
+
 function keptPin(pins: Map<string, HTMLElement>, path: string) {
   return (node: HTMLElement | null) => {
     if (node === null) pins.delete(path);
@@ -3738,7 +3754,7 @@ export function PageCommentLayer({
   open: readonly string[] | undefined;
   floats: boolean;
   onOpen: (threads: readonly string[] | undefined) => void;
-  onHint: (path: string | undefined) => void;
+  onHint: (paths: readonly string[] | undefined) => void;
   onReply: (selected: PagePicked) => void;
   onWholePage: () => void;
   onStopPick: () => void;
@@ -3757,7 +3773,11 @@ export function PageCommentLayer({
   const full = { ...doors, control, review };
   const byElement = threadsByElement(control.threads);
   const opened = control.threads.filter((thread) => open?.includes(thread.id) === true);
-  const at = opened[0]?.page?.element;
+
+  const openPaths = opened.flatMap((thread) =>
+    thread.page?.element === undefined ? [] : [thread.page.element],
+  );
+
   const layer = useRef<HTMLDivElement>(null);
   const sheet = useSheetRoom(layer);
   const sheeted = floats && sheet && opened.length > 0;
@@ -3778,13 +3798,17 @@ export function PageCommentLayer({
     if (heldOpen !== undefined && heldThere.length === 0) setHeldOpen(undefined);
   }, [heldOpen, heldThere.length]);
 
-  const pins = [...(pinsHidden ? [] : byElement)].flatMap(([path, threads]) => {
-    const box = marks.get(path);
+  const pins = pagePinGroups(
+    [...(pinsHidden ? [] : byElement)].flatMap(([path, threads]) => {
+      const box = marks.get(path);
 
-    if (box === undefined || box === null || box.bottom < 0) return [];
+      if (box === undefined || box === null || box.bottom < 0) return [];
 
-    return [{ path, threads, box }];
-  });
+      return [{ path, threads, box }];
+    }),
+  );
+
+  const pinned = new Set(pins.flatMap((pin) => pin.paths));
 
   const heldMarks = [...heldByElement(pinsHidden ? [] : (review?.held ?? []))].flatMap(
     ([path, held]) => {
@@ -3792,15 +3816,19 @@ export function PageCommentLayer({
 
       if (box === undefined || box === null || box.bottom < 0) return [];
 
-      return [{ path, held, box, step: byElement.has(path) ? HELD_PIN_STEP : 0 }];
+      return [{ path, held, box, step: pinned.has(path) ? HELD_PIN_STEP : 0 }];
     },
   );
 
+  const pointed = heldMarks.some((mark) => mark.path === over)
+    ? over
+    : pins.find((pin) => over !== undefined && pin.paths.includes(over))?.path;
+
   usePointedPin(
-    over,
+    pointed,
     {
-      held: heldMarks.some((mark) => mark.path === over),
-      posted: pins.some((pin) => pin.path === over),
+      held: heldMarks.some((mark) => mark.path === pointed),
+      posted: pins.some((pin) => pin.path === pointed),
     },
     heldPins.current,
     postedPins.current,
@@ -3809,9 +3837,7 @@ export function PageCommentLayer({
   const draftMark = draftPinAt(
     drafted,
     marks,
-    (path) =>
-      Number(!pinsHidden && byElement.has(path)) +
-      Number(heldMarks.some((mark) => mark.path === path)),
+    (path) => Number(pinned.has(path)) + Number(heldMarks.some((mark) => mark.path === path)),
   );
 
   return (
@@ -3835,11 +3861,11 @@ export function PageCommentLayer({
                   onOpen(undefined);
                   setHeldOpen(heldOpen === path ? undefined : path);
                 }}
-                onHint={(over) => onHint(over ? path : undefined)}
+                onHint={(over) => onHint(over ? [path] : undefined)}
               />
             </span>
           ))}
-      {pins.map(({ path, threads, box }) => (
+      {pins.map(({ path, paths, threads, box }) => (
         <span
           key={path}
           ref={keptPin(postedPins.current, path)}
@@ -3859,9 +3885,9 @@ export function PageCommentLayer({
                   : threads.map((thread) => thread.id),
               );
             }}
-            onHint={(over) => onHint(over ? path : undefined)}
+            onHint={(over) => onHint(over ? paths : undefined)}
             stands={pinPlace(box, 0).stands}
-            cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
+            cardAt={() => underElement(room.current, lowestBox(paths, marks))}
           />
         </span>
       ))}
@@ -3878,17 +3904,19 @@ export function PageCommentLayer({
               onOpen(undefined);
               onReopen(draftMark.at);
             }}
-            onHint={(over) => onHint(over ? drafted.element?.path : undefined)}
+            onHint={(over) =>
+              onHint(over && drafted.element !== undefined ? [drafted.element.path] : undefined)
+            }
           />
         </span>
       )}
       <RectFloat
         open={floats && !sheet && !pinsHidden && opened.length > 0}
         anchor={() =>
-          at === undefined
+          openPaths[0] === undefined
             ? inWindow(room.current, PAGE_TOP)
-            : (underElement(room.current, marks.get(at) ?? undefined) ??
-              pinBox(postedPins.current, at))
+            : (underElement(room.current, lowestBox(openPaths, marks)) ??
+              pinBox(postedPins.current, openPaths[0]))
         }
         side={POPOVER_SIDE.BELOW}
         least={COMMENT_CARD_LEAST}
