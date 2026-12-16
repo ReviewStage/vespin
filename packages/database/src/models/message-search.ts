@@ -302,6 +302,46 @@ function ordered(
 
 const NULL_TEXT = sql<string | null>`null::text`;
 
+const AUTHOR_WEIGHT = { OWN: 4, ADDRESSED: 2, OTHER: 1, TASK: 0.5 } as const;
+
+const STARTER_NAME = "starter";
+
+const STARTER = alias(inboxMessage, STARTER_NAME);
+
+const FROM_STARTER = sql`${inboxMessage} as ${sql.identifier(STARTER_NAME)}`;
+
+const weightOf = (weight: number): SQL => sql`${weight}::float8`;
+
+function boosted(score: SQL<number>, weight: SQL): SQL<number> {
+  return sql<number>`(${score} * ${weight})::float8`.mapWith(Number);
+}
+
+const ITEM_ADDRESSEE = sql<
+  string | null
+>`(select ${member.userId} from ${member} where ${member.organizationId} = ${inboxItem.organizationId} and ${member.userId} = ${inboxItem.addresseeId})`;
+
+const ITEM_ASSIGNEE = sql<
+  string | null
+>`(select ${task.assigneeId} from ${task} inner join ${member} on ${member.organizationId} = ${task.organizationId} and ${member.userId} = ${task.assigneeId} where ${task.id} = ${inboxItem.taskId})`;
+
+const ITEM_WAITS_ON = sql<string>`coalesce(${ITEM_ADDRESSEE}, ${ITEM_ASSIGNEE}, ${inboxItem.userId})`;
+
+const THREAD_STARTER = sql<
+  string | null
+>`(select ${STARTER.userId} from ${FROM_STARTER} where ${STARTER.agentId} = ${inboxMessage.agentId} and ${STARTER.chatId} = ${inboxMessage.threadRoot} and ${STARTER.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER})`;
+
+const CHAT_OWNER = sql<string>`coalesce(${agentTable.servesUserId}, ${agentTable.userId})`;
+
+function messageWeight(userId: string, isItem: SQL): SQL {
+  const addressee = sql`coalesce(${inboxMessage.addresseeId}, (case when ${isItem} then ${ITEM_WAITS_ON} when ${inboxMessage.threadRoot} is not null then ${THREAD_STARTER} end), ${CHAT_OWNER})`;
+
+  return sql`(case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} and ${inboxMessage.userId} = ${userId} then ${weightOf(AUTHOR_WEIGHT.OWN)} when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} and ${addressee} = ${userId} then ${weightOf(AUTHOR_WEIGHT.ADDRESSED)} else ${weightOf(AUTHOR_WEIGHT.OTHER)} end)`;
+}
+
+function itemWeight(userId: string): SQL {
+  return sql`(case when ${ITEM_WAITS_ON} = ${userId} then ${weightOf(AUTHOR_WEIGHT.ADDRESSED)} else ${weightOf(AUTHOR_WEIGHT.OTHER)} end)`;
+}
+
 function inWorkspace(column: SQLWrapper, search: MessageSearch): SQL | undefined {
   return search.workspaceId === undefined ? undefined : sql`${column} = ${search.workspaceId}`;
 }
@@ -325,9 +365,14 @@ interface SourceAsk {
 function messagesFound({ search, match, keyed, without }: SourceAsk) {
   const document = searchDocument(inboxMessage.text);
   const trigrams = [searchTrigram(inboxMessage.text)];
-  const score = match.score(weightedAsTitle(document), trigrams, inboxMessage.createdAt);
   const kind = MESSAGE_KIND(search.userId);
   const isItem = sql`${kind} = ${MESSAGE_SEARCH_KIND.INBOX_THREAD}`;
+
+  const score = boosted(
+    match.score(weightedAsTitle(document), trigrams, inboxMessage.createdAt),
+    messageWeight(search.userId, isItem),
+  );
+
   const placeId = sql<string>`(case when ${isItem} then ${inboxItem.id}::text else ${MESSAGE_AGENT}::text end)`;
   const inPlace = ordered(match, score, inboxMessage.createdAt, inboxMessage.id, search.sort);
 
@@ -400,7 +445,11 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
 function itemsFound({ search, match, keyed, without }: SourceAsk) {
   const document = searchDocument(inboxItem.title);
   const trigrams = [searchTrigram(inboxItem.title)];
-  const score = match.score(weightedAsTitle(document), trigrams, inboxItem.postedAt);
+
+  const score = boosted(
+    match.score(weightedAsTitle(document), trigrams, inboxItem.postedAt),
+    itemWeight(search.userId),
+  );
 
   return Database.use((db) =>
     db
@@ -459,7 +508,11 @@ function taskField(
 function tasksFound({ search, match, keyed, without }: SourceAsk, query: SQL | undefined) {
   const document = taskSearchDocument(task);
   const trigrams = [searchTrigram(task.name), searchTrigram(task.description)];
-  const score = match.score(document, trigrams, task.updatedAt);
+
+  const score = boosted(
+    match.score(document, trigrams, task.updatedAt),
+    weightOf(AUTHOR_WEIGHT.TASK),
+  );
 
   return Database.use((db) =>
     db
