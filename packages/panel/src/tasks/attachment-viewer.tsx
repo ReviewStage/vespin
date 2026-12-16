@@ -816,14 +816,14 @@ export function AttachmentViewer({
   const { readerId } = useMemberDirectory();
   const openComments = commentsControl?.threads.filter(openThread).length;
 
-  const unreadComments =
+  const unreadOpen =
     commentsControl === undefined || readerId === undefined
       ? undefined
       : unreadOpenThreads(commentsControl.threads, readerId);
 
   useEffect(() => {
     if (openComments !== undefined) recountComments();
-  }, [openComments, unreadComments, recountComments]);
+  }, [openComments, unreadOpen, recountComments]);
 
   const [selecting, setSelecting] = useState(withComments);
   const resetFor = useRef({ at, mediaId });
