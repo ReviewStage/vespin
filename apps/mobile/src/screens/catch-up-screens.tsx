@@ -86,6 +86,7 @@ import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
+import { lowerKeyboard } from "../native-interactions-module.js";
 import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -97,7 +98,6 @@ import { inboxNotRead, olderLine, useChatAskPlace, useThreadDrawn } from "./inbo
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
-  readonly focus: () => void;
   readonly refuse: () => void;
 }
 
@@ -106,7 +106,6 @@ interface DeckDoors {
   readonly left: (id: string, left: CatchUpLeft, later?: LaterSubject) => void;
   readonly gone: (id: string) => void;
   readonly returning: (id: string, back: Promise<boolean | undefined> | undefined) => void;
-  readonly focusChange: (id: string, focused: boolean) => void;
 }
 
 type PlannedLeave =
@@ -197,7 +196,6 @@ function DeckThreadCard({
   const [own, setOwn] = useState(false);
   const [told, setTold] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
-  const [focusAsk, setFocusAsk] = useState(0);
   const [composerFocused, setComposerFocused] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
@@ -255,7 +253,6 @@ function DeckThreadCard({
   useEffect(() => {
     keep(id, {
       card,
-      focus: () => setFocusAsk((count) => count + 1),
       refuse: () => setTold(true),
     });
 
@@ -497,11 +494,7 @@ function DeckThreadCard({
                 allowNewThread={false}
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
-                focusAsk={focusAsk}
-                onFocusChange={(focused) => {
-                  setComposerFocused(focused);
-                  doors.focusChange(id, focused);
-                }}
+                onFocusChange={setComposerFocused}
                 onDictatingChange={setDictating}
               />
             }
@@ -635,14 +628,11 @@ export function CatchUpScreen() {
   const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
-  const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
   const redirected = useRef(false);
   const heldRoute = useHeldRoute();
   const barRoom = useBarRoom();
-  const typing = keyboardUp || focusedId !== undefined;
   const frontRef = useRef<string | undefined>(undefined);
-  const typingRef = useRef(typing);
   const steppedRef = useRef<string | undefined>(undefined);
   const pressGate = useRef(catchUpPressGate());
 
@@ -678,6 +668,7 @@ export function CatchUpScreen() {
         else cards.current.set(id, door);
       },
       left: (id, left, subject) => {
+        lowerKeyboard();
         pressGate.current.left(id);
         setRun((was) => catchUpLeave(was, id, left));
         setLeaving(id);
@@ -708,9 +699,6 @@ export function CatchUpScreen() {
       returning: (id, back) => {
         pressGate.current.returning(id, back);
       },
-      focusChange: (id, focused) => {
-        setFocusedId((was) => (focused ? id : was === id ? undefined : was));
-      },
     }),
     [setRun],
   );
@@ -736,21 +724,8 @@ export function CatchUpScreen() {
   const front = deck?.front;
 
   useLayoutEffect(() => {
-    typingRef.current = typing;
     frontRef.current = front;
   });
-
-  useEffect(() => {
-    if (!typingRef.current) return;
-
-    if (front === undefined) {
-      setFocusedId(undefined);
-
-      return;
-    }
-
-    cards.current.get(front)?.focus();
-  }, [front]);
 
   const nextBack = run === undefined ? undefined : catchUpBack(run, stillAsks, stillOpen);
   const nextBackId = nextBack?.id;

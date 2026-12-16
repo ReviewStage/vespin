@@ -16,7 +16,7 @@
   "apps/mobile/src/screens/agent-screens.tsx": 1,
   "apps/mobile/src/screens/app-sidebar-pane.tsx": 2,
   "apps/mobile/src/screens/automation-editor-screens.tsx": 3,
-  "apps/mobile/src/screens/catch-up-screens.tsx": 2,
+  "apps/mobile/src/screens/catch-up-screens.tsx": 1,
   "apps/mobile/src/screens/dms-screens.tsx": 1,
   "apps/mobile/src/screens/manager-thread-screens.tsx": 1,
   "apps/mobile/src/screens/pull-request-screens.tsx": 3,
