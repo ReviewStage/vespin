@@ -31,7 +31,7 @@ import {
   selectQueuedMessageSends,
 } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
-import { heldValue } from "@repo/host/held-read";
+import { heldValue, standingHolds } from "@repo/host/held-read";
 import { BUZZ, buzz, type DraftsSentAgentLook } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -177,12 +177,24 @@ export function useWorkspaceUnsentSends(
   }, [unsent, agents, inboxItems, workspaceId]);
 }
 
+function useHeldComposerDrafts() {
+  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
+
+  return useHeld(useCallback(heldComposerDrafts(accountId ?? ""), [accountId]));
+}
+
+export function useWorkspaceDraftsCount(workspaceId: string | undefined): number | undefined {
+  const drafts = useWorkspaceDrafts(workspaceId);
+  const held = useHeldComposerDrafts();
+
+  return workspaceId !== undefined && standingHolds(held.standing) ? drafts.length : undefined;
+}
+
 export function useWorkspaceDrafts(
   workspaceId: string | undefined,
 ): readonly ListedComposerDraft[] {
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
-  const accountId = account === undefined ? undefined : signedInAccountId(account);
-  const held = useHeld(useCallback(heldComposerDrafts(accountId ?? ""), [accountId]));
+  const held = useHeldComposerDrafts();
   const cloud = heldValue(held) ?? NO_CLOUD_DRAFTS;
   const localAgents = useLocalAgentDrafts();
   const localInbox = useLocalInboxDrafts();
