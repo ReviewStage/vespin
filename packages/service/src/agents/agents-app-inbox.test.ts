@@ -1113,7 +1113,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "an automation created from a proposal's editor runs on the machine the proposal named, when the member owns it",
+    "an automation created from a proposal's editor runs on the machine the proposal named, when the member owns it and only one open card names it",
     () =>
       Effect.gen(function* () {
         const { owner, task, post, ask } = yield* openInbox();
@@ -1131,31 +1131,33 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
         };
 
-        const editedOn = (deviceId: string) =>
+        const editedOn = (deviceId: string, cards = 1) =>
           Effect.gen(function* () {
             const subject = randomUUID();
 
-            const posted = yield* post({
-              key: `propose-${subject}`,
-              title: "A proposal",
-              body: "Approve it to create it.",
-              ask: {
-                type: INBOX_ASK.SETUP,
-                card: SETUP_CARD.CONFIRM,
-                key: PROPOSAL_SETUP_KEY.AUTOMATION,
+            for (const copy of Array.from({ length: cards }, (_, index) => index)) {
+              const posted = yield* post({
+                key: `propose-${subject}-${copy}`,
                 title: "A proposal",
-                change: { from: "", to: "created" },
-                subject,
-                proposal: {
-                  kind: SETUP_PROPOSAL_KIND.AUTOMATION,
-                  request: automation,
-                  runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+                body: "Approve it to create it.",
+                ask: {
+                  type: INBOX_ASK.SETUP,
+                  card: SETUP_CARD.CONFIRM,
+                  key: PROPOSAL_SETUP_KEY.AUTOMATION,
+                  title: "A proposal",
+                  change: { from: "", to: "created" },
+                  subject,
+                  proposal: {
+                    kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+                    request: automation,
+                    runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+                  },
                 },
-              },
-              needsReply: false,
-            });
+                needsReply: false,
+              });
 
-            assert.ok(Result.isSuccess(posted));
+              assert.ok(Result.isSuccess(posted));
+            }
 
             const made = yield* ask(
               request(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
@@ -1176,10 +1178,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           });
 
         assert.deepEqual(
-          { owned: yield* editedOn(studio), unowned: yield* editedOn(randomUUID()) },
+          {
+            owned: yield* editedOn(studio),
+            unowned: yield* editedOn(randomUUID()),
+            twoCards: yield* editedOn(studio, 2),
+          },
           {
             owned: Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: studio }),
             unowned: Option.some(null),
+            twoCards: Option.some(null),
           },
         );
       }),
