@@ -260,6 +260,7 @@ export function PictureBlock({
   comparison,
   fit = PICTURE_FIT.DOCUMENT,
   openComments = 0,
+  unreadComments,
   onOpenComments,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
@@ -274,6 +275,7 @@ export function PictureBlock({
   comparison?: RecordingComparison | undefined;
   fit?: PictureFit | undefined;
   openComments?: number | undefined;
+  unreadComments?: boolean | undefined;
   onOpenComments?: (() => void) | undefined;
 }): React.JSX.Element {
   const read =
@@ -352,6 +354,7 @@ export function PictureBlock({
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
         <PictureCommentCount
           count={openComments}
+          unread={unreadComments}
           onPress={
             openCommentsOf === undefined
               ? undefined

@@ -31,6 +31,7 @@ const FEW = [
     from: "#7aa7f4",
     to: "#3d5ac8",
     openComments: 2,
+    unreadComments: true,
   },
   {
     words: "On a phone",
@@ -39,6 +40,7 @@ const FEW = [
     from: "#7af4b3",
     to: "#3dc87e",
     openComments: 0,
+    unreadComments: false,
   },
 ] as const;
 
@@ -75,6 +77,7 @@ function PictureSets(): React.JSX.Element {
                 words={each.words}
                 caption={each.caption}
                 openComments={each.openComments}
+                unreadComments={each.unreadComments}
                 onOpen={open}
               />
             ))}
@@ -159,10 +162,18 @@ function PictureSets(): React.JSX.Element {
           <OpenedLine opened={opened} />
         </div>
       </CatalogSection>
-      <CatalogSection id="picture-sets-comments" title="One picture with its open comments counted">
-        <PictureCommentCount count={3}>
-          <PictureStandIn state={PICTURE_STATE.READING} words="Invite dialog" />
-        </PictureCommentCount>
+      <CatalogSection
+        id="picture-sets-comments"
+        title="Pictures with their open comments counted, read and unread"
+      >
+        <div className="catalog-stack">
+          <PictureCommentCount count={3}>
+            <PictureStandIn state={PICTURE_STATE.READING} words="Invite dialog" />
+          </PictureCommentCount>
+          <PictureCommentCount count={2} unread>
+            <PictureStandIn state={PICTURE_STATE.READING} words="Members page" />
+          </PictureCommentCount>
+        </div>
       </CatalogSection>
       <CatalogSection
         id="picture-sets-stand-in"

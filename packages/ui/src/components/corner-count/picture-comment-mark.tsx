@@ -6,6 +6,13 @@ export function openCommentsLabel(count: number): string {
   return count === 1 ? "1 open comment" : `${count} open comments`;
 }
 
+function markLabel(count: number, unread: boolean): string {
+  return unread ? `${openCommentsLabel(count)}, unread` : openCommentsLabel(count);
+}
+
+const UNREAD_DOT =
+  "ui-picture-comment-unread pointer-events-none absolute -top-ui-4 -right-ui-4 size-corner-badge-glyph rounded-disc border-2 border-ground bg-accent-ink";
+
 const MARK =
   "ui-picture-comment-mark absolute top-ui-6 right-ui-6 inline-flex items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-ui-12";
 
@@ -14,9 +21,11 @@ const MARK_PRESS =
 
 export function PictureCommentMark({
   count,
+  unread = false,
   onPress,
 }: {
   count: number;
+  unread?: boolean | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
 }): React.JSX.Element | null {
   if (count <= 0) return null;
@@ -25,7 +34,8 @@ export function PictureCommentMark({
     <>
       <CommentsIcon aria-hidden="true" />
       <span aria-hidden="true">{cappedCount(count)}</span>
-      <span className="sr-only">{openCommentsLabel(count)}</span>
+      <span className="sr-only">{markLabel(count, unread)}</span>
+      {unread ? <span className={UNREAD_DOT} aria-hidden="true" /> : null}
     </>
   );
 

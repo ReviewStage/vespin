@@ -20,7 +20,7 @@ import {
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
-import { useOpenMediaComments } from "./media-comment-counts.js";
+import { useMediaCommentCounts } from "./media-comment-counts.js";
 
 const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
 
@@ -99,7 +99,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
   const [viewing, setViewing] = useState<number | undefined>(undefined);
   const openable = files.filter((file) => chipBase64(file) !== "");
   const open = (file: FileChip) => setViewing(openable.indexOf(file));
-  const openComments = useOpenMediaComments(files.map((file) => file.mediaId));
+  const comments = useMediaCommentCounts(files.map((file) => file.mediaId));
 
   const viewer =
     viewing === undefined ? null : (
@@ -128,7 +128,7 @@ export const AttachedFileChips = memo(function AttachedFileChips({
           file={file}
           onOpen={() => open(file)}
           uploading={uploading}
-          openComments={openComments[index]}
+          openComments={comments[index]?.open}
         />
       ))}
       {viewer}
