@@ -22,7 +22,14 @@ import { runAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
+import {
+  appWindowAt,
+  drawAppWindow,
+  layAppState,
+  letAppWindowGo,
+  settleWindow,
+  stepAppWindowBack,
+} from "../testing/app-window.js";
 import { settleQueries, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
@@ -245,7 +252,13 @@ const MESSAGE_HIT: MessageSearchHit = {
 };
 
 const MESSAGE_HITS: readonly MessageSearchHit[] = [
-  MESSAGE_HIT,
+  {
+    ...MESSAGE_HIT,
+    context: {
+      before: "the deploy went red twice overnight",
+      after: "merging once the last check lands",
+    },
+  },
   { ...MESSAGE_HIT, rank: 1, id: "message-2", chatId: "chat-2", snippet: "flaky again today" },
   {
     ...MESSAGE_HIT,
@@ -377,15 +390,17 @@ test("message hits show three in All and every place in Messages, open their tas
     expect.stringContaining("the flaky deploy check passed on retry"),
     expect.stringContaining("flaky again today"),
     expect.stringContaining("the deploy job is flaky when two previews start"),
+    "See all results",
   ]);
 
   chooseFilter("Messages");
   await settleWindow();
 
-  expect(groupsShown().map((group) => group.heading)).toEqual([
+  expect(groupsShown().map((group) => group.heading || group.rows.join())).toEqual([
     "Manager chat · Release Manager",
     `Task · ACME-17 ${TASKS[1].name}`,
     "Manager chat · Ops Manager",
+    "See all results",
   ]);
 
   const marked = document.querySelector('[role="option"] mark');
@@ -433,5 +448,158 @@ test("message hits from Inbox stay hidden while Inbox is off", async () => {
 
   expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
     expect.stringContaining("the flaky deploy check passed on retry"),
+    "See all results",
   ]);
+});
+
+function pressNamed(name: string): void {
+  const pressed = [
+    ...document.querySelectorAll<HTMLElement>("button, [role='option'], [role='radio']"),
+  ].find(
+    (each) =>
+      each.getAttribute("aria-label")?.startsWith(name) === true ||
+      each.textContent?.trim() === name,
+  );
+
+  if (pressed === undefined) throw new Error(`nothing named ${name} to press`);
+  act(() => {
+    pressed.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+}
+
+interface SearchShown {
+  readonly at: string | undefined;
+  readonly typed: string | undefined;
+  readonly lit: readonly string[];
+  readonly sort: string | undefined;
+  readonly top: number | undefined;
+  readonly heads: readonly string[];
+  readonly around: readonly string[];
+}
+
+function searchShown(): SearchShown {
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Search messages"]');
+  const sort = document.querySelector('[aria-label="Sort"] [role="radio"][aria-checked="true"]');
+
+  return {
+    at: appWindowAt(),
+    typed: field?.value,
+    lit: [...document.querySelectorAll('[data-lit="true"]')].map((chip) => chip.textContent ?? ""),
+    sort: sort?.textContent ?? undefined,
+    top: document.querySelector(".ui-collection-page-scroll")?.scrollTop,
+    heads: [...document.querySelectorAll(".ui-list-group-head")].map(
+      (head) => head.textContent ?? "",
+    ),
+    around: [...document.querySelectorAll(".ui-context-line")].map(
+      (line) => line.textContent ?? "",
+    ),
+  };
+}
+
+async function pauseForSearch(): Promise<void> {
+  for (const pause of [250, 0, 0, 0]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(pause);
+    });
+    await settleQueries();
+  }
+}
+
+test("See all carries the query to Search, whose chips, sort and scroll stand again after a hit is opened and left", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1280, 800),
+  );
+
+  const asked: unknown[] = [];
+  const selected: string[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.AGENTS_MESSAGE_SEARCH) {
+        asked.push(request.payload);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { hits: MESSAGE_HITS } });
+      }
+
+      if (request.kind === ACT_KIND.TASKS_SELECT) {
+        selected.push(request.payload.taskId);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: true });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  handState({}, { tasks: LISTED });
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}`);
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  act(() => {
+    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+  });
+  typeInPalette("flaky from:agents");
+  await pauseForSearch();
+  pressNamed("See all results");
+  await pauseForSearch();
+  await settleWindow();
+  const carried = searchShown();
+  pressNamed("Newest");
+  await pauseForSearch();
+  vi.useRealTimers();
+  await settleWindow();
+
+  const scroller = document.querySelector(".ui-collection-page-scroll");
+
+  if (scroller === null) throw new Error("the Search view scrolls");
+  act(() => {
+    scroller.scrollTop = 120;
+    scroller.dispatchEvent(new Event("scroll"));
+  });
+
+  const sorted = searchShown();
+
+  const taskHit = [...document.querySelectorAll(".ui-list-row")].find((row) =>
+    row.textContent?.startsWith("Description"),
+  );
+
+  act(() => {
+    taskHit?.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await settleWindow();
+  const left = appWindowAt();
+  await stepAppWindowBack();
+  const back = searchShown();
+  const newest = asked.at(-1);
+  pressNamed("Best match");
+
+  expect({ carried, sorted, left, selected, back, asked: newest, resorted: searchShown() }).toEqual(
+    {
+      carried: {
+        at: `/${ACME.slug}/search`,
+        typed: "flaky from:agents",
+        lit: ["From: Any agent"],
+        sort: "Best match",
+        top: 0,
+        heads: [
+          "Manager chat · Release Manager",
+          `Task · ACME-17 ${TASKS[1].name}`,
+          "Manager chat · Ops Manager",
+        ],
+        around: ["the deploy went red twice overnight", "merging once the last check lands"],
+      },
+      sorted: expect.objectContaining({ sort: "Newest", top: 120 }),
+      left: expect.not.stringMatching(/\/search$/u),
+      selected: [TASKS[1].id],
+      back: { ...sorted },
+      asked: {
+        query: "flaky",
+        filters: JSON.stringify({ from: [{ kind: "agents" }] }),
+        sort: "newest",
+        workspaceId: ACME.id,
+      },
+      resorted: expect.objectContaining({ sort: "Best match", top: 0 }),
+    },
+  );
 });

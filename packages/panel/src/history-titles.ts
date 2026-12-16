@@ -26,6 +26,8 @@ export { DRAFTS_AND_SENT_WORDS };
 
 export const SETTINGS_WORDS = "Settings";
 
+export const SEARCH_WORDS = "Search";
+
 export const ADMIN_WORDS = "Admin";
 
 export const AUTOMATIONS_WORDS = "Automations";

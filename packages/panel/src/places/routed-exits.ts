@@ -1,5 +1,6 @@
 import { Store, useSelector } from "@tanstack/react-store";
 import { createContext, createElement, type ReactNode, useContext, useState } from "react";
+import { type MessageSearchKept, NO_MESSAGE_SEARCH_KEPT } from "../tasks/message-search-kept.js";
 import type { InboxChoice } from "../tasks/use-tasks-tab.js";
 import type { StepsBehind } from "./narrow-backs.js";
 
@@ -15,6 +16,7 @@ export interface RoutedMemory {
   readonly personNames: Store<ReadonlyMap<string, string>>;
   readonly personLanding: Store<PersonLandings>;
   readonly settingsMachine: Store<MachineLandings>;
+  readonly messageSearch: Store<MessageSearchKept>;
 }
 
 interface PersonLandings {
@@ -87,6 +89,7 @@ export function RoutedExitsProvider({ children }: { readonly children?: ReactNod
       personNames: new Store<ReadonlyMap<string, string>>(new Map()),
       personLanding: new Store<PersonLandings>({ asks: 0, at: undefined }),
       settingsMachine: new Store<MachineLandings>({ asks: 0, at: undefined }),
+      messageSearch: new Store<MessageSearchKept>(NO_MESSAGE_SEARCH_KEPT),
     },
   }));
 

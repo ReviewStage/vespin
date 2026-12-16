@@ -174,7 +174,13 @@ import {
   type MessageSearchHit,
   type MessageSearchParams,
 } from "@repo/features/message-search-live";
-import { MESSAGE_SEARCH_SORT } from "@repo/features/message-search-query";
+import {
+  MESSAGE_SEARCH_FROM,
+  MESSAGE_SEARCH_IN,
+  MESSAGE_SEARCH_SORT,
+  type MessageSearchWireFilters,
+  messageSearchFiltersSchema,
+} from "@repo/features/message-search-query";
 import {
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -231,7 +237,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Array as Arr, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -6354,6 +6360,57 @@ function byPlace(hits: readonly FixtureMessageHit[]): readonly FixtureMessageHit
   );
 }
 
+const decodeFixtureFilters = Schema.decodeUnknownOption(
+  Schema.fromJsonString(messageSearchFiltersSchema),
+);
+
+function namedLike(name: string | null, wanted: string): boolean {
+  return name?.toLowerCase().includes(wanted.toLowerCase()) === true;
+}
+
+function fixtureFromMatches(
+  hit: FixtureMessageHit,
+  from: NonNullable<MessageSearchWireFilters["from"]>[number],
+): boolean {
+  switch (from.kind) {
+    case MESSAGE_SEARCH_FROM.AGENTS:
+      return hit.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+    case MESSAGE_SEARCH_FROM.AGENT:
+      return hit.authorKind === MANAGER_CHAT_AUTHOR.AGENT && namedLike(hit.authorName, from.name);
+    case MESSAGE_SEARCH_FROM.MEMBER:
+      return hit.authorKind === MANAGER_CHAT_AUTHOR.PERSON && namedLike(hit.authorName, from.name);
+  }
+}
+
+function fixtureInMatches(
+  hit: FixtureMessageHit,
+  place: NonNullable<MessageSearchWireFilters["in"]>[number],
+): boolean {
+  switch (place.kind) {
+    case MESSAGE_SEARCH_IN.INBOX:
+      return hit.kind === MESSAGE_SEARCH_KIND.INBOX_THREAD;
+    case MESSAGE_SEARCH_IN.MANAGER:
+      return (
+        (hit.kind === MESSAGE_SEARCH_KIND.MANAGER_CHAT ||
+          hit.kind === MESSAGE_SEARCH_KIND.MANAGER_THREAD) &&
+        namedLike(hit.placeName, place.name)
+      );
+    case MESSAGE_SEARCH_IN.TASK:
+      return hit.taskNumber !== null && place.key.endsWith(`-${hit.taskNumber}`);
+  }
+}
+
+function fixtureFiltersMatch(hit: FixtureMessageHit, filters: MessageSearchWireFilters): boolean {
+  const { from = [], in: places = [], after, before } = filters;
+
+  return (
+    (from.length === 0 || from.some((each) => fixtureFromMatches(hit, each))) &&
+    (places.length === 0 || places.some((each) => fixtureInMatches(hit, each))) &&
+    (after === undefined || hit.at >= after) &&
+    (before === undefined || hit.at < before)
+  );
+}
+
 function fixtureMessageSearch({
   query,
   filters,
@@ -6364,10 +6421,14 @@ function fixtureMessageSearch({
 
   if (words.length === 0 && filters === undefined) return { hits: [] };
 
+  const wanted =
+    filters === undefined ? {} : Option.getOrElse(decodeFixtureFilters(filters), () => ({}));
+
   const found = FIXTURE_MESSAGE_HITS.filter(
     (hit) =>
       (workspaceId === undefined || hit.workspaceId === workspaceId) &&
-      fixtureFinds(hit.snippet, words),
+      fixtureFinds(hit.snippet, words) &&
+      fixtureFiltersMatch(hit, wanted),
   );
 
   const ordered =

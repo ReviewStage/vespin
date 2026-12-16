@@ -54,6 +54,7 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import {
   reachInRun,
   VIRTUAL_ROWS_ANCHOR,
+  type VirtualRowMeasurements,
   type VirtualRowPlace,
   VirtualRows,
   type VirtualRowsHandle,
@@ -294,6 +295,8 @@ export interface ListRun {
   readonly gap?: number | undefined;
   readonly overscan?: number | undefined;
   readonly handle?: RefObject<VirtualRowsHandle | null> | undefined;
+  readonly measurements?: VirtualRowMeasurements | undefined;
+  readonly onMeasurements?: ((measured: VirtualRowMeasurements) => void) | undefined;
   readonly row: (index: number, place: VirtualRowPlace) => ReactNode;
 }
 
@@ -389,6 +392,8 @@ export function List({
           aria-label={label}
           onPointerDown={onPointerDown}
           handle={handle}
+          measurements={run.measurements}
+          onMeasurements={run.onMeasurements}
           block={{
             ...(!joinsWalk && roving),
             id,
@@ -514,6 +519,30 @@ export function ListHeads({
         ) : null}
       </div>
     </div>
+  );
+}
+
+const GROUP_HEAD_CLASS =
+  "ui-list-group-head flex min-w-0 items-center gap-icon-gap px-row-inset pt-ui-12 pb-ui-4 text-muted-foreground [&_svg]:size-control-icon [&_svg]:flex-none";
+
+export function ListGroupHead({
+  label,
+  leading,
+  place,
+}: {
+  label: ReactNode;
+  leading?: ReactNode;
+  place?: VirtualRowPlace | undefined;
+}): React.JSX.Element {
+  const { ref: placeRef, style, ...placed } = place ?? {};
+
+  return (
+    <li {...placed} ref={placeRef} className={GROUP_HEAD_CLASS} style={style}>
+      {leading}
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP} truncate>
+        {label}
+      </Text>
+    </li>
   );
 }
 

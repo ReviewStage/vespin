@@ -671,7 +671,11 @@ function SidebarColumn({
     sidebar.staged,
   );
 
-  const standingIn = inInbox || inAutomations || inBoard || inPerson || inDrafts || inAdmin;
+  const inSearch = onTasks && !inAdmin && place === ROUTED_PLACE.SEARCH;
+
+  const standingIn =
+    inInbox || inAutomations || inBoard || inPerson || inDrafts || inSearch || inAdmin;
+
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 

@@ -43,6 +43,7 @@ import {
   prefetchAgentPlaces,
   prefetchDescriptionComments,
 } from "./desktop/pages-on-demand.js";
+import { SearchPlace } from "./desktop/search-place.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
 import { DocumentPlaces } from "./places/scroll-kept.js";
 import { movesNowhere } from "./places/window-steps.js";
@@ -169,6 +170,16 @@ const draftsRoute = createRoute({
     throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
   },
   component: DraftsPlace,
+});
+
+const searchRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "search",
+  beforeLoad: ({ context, params }) => {
+    if (workspaceRouteStands(params.workspace, context.access)) return;
+    throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
+  },
+  component: SearchPlace,
 });
 
 const machinesRoute = createRoute({
@@ -613,6 +624,7 @@ const routeTree = rootRoute.addChildren([
       ]),
       personRoute,
       draftsRoute,
+      searchRoute,
       adminRoute.addChildren([
         adminIndexRoute,
         adminSectionRoute,

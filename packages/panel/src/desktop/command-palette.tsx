@@ -12,7 +12,6 @@ import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   MESSAGE_HIT_OPENING,
   MESSAGE_HIT_WORDS,
@@ -180,7 +179,7 @@ import {
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
-import { useAutomationsDoor, useInboxDoor } from "../places/routed-doors.js";
+import { useAutomationsDoor, useInboxDoor, useSearchDoor } from "../places/routed-doors.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsPageShown } from "../settings/settings-rows.js";
@@ -209,6 +208,8 @@ import { fileLook } from "../tasks/file-look.js";
 import { FileCard } from "../tasks/file-ref.js";
 import { refusalLine } from "../tasks/file-tab-model.js";
 import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item-parts.js";
+import { useOpenMessageHit } from "../tasks/message-hit-open.js";
+import { MESSAGE_SEARCH_VIEW_WORDS } from "../tasks/message-search-view-model.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
@@ -520,10 +521,12 @@ interface UndrawnRow {
   readonly draw: () => PaletteRow;
 }
 
+const SEE_ALL_GROUP = "see-all-messages";
+
 interface DrawnSection {
   readonly id: string;
   readonly counted: PaletteSectionId;
-  readonly label: string;
+  readonly label?: string | undefined;
   readonly labelPrivate?: boolean | undefined;
   readonly rows: readonly PaletteRow[];
   readonly note?: ReactNode;
@@ -1944,6 +1947,8 @@ const PaletteBody = memo(function PaletteBody({
 
   const automationsDoor = useAutomationsDoor(tasks);
   const inboxDoor = useInboxDoor(tasks);
+  const searchDoor = useSearchDoor(tasks);
+  const openHit = useOpenMessageHit(tasks);
   const collections = useTaskListCollections();
 
   const { placeLeave } = tasks;
@@ -2289,34 +2294,14 @@ const PaletteBody = memo(function PaletteBody({
     () => readonly (readonly PaletteRow[])[]
   >;
 
-  const openMessageHit = (opening: MessageHitOpening) =>
-    onTasks(() => {
-      switch (opening.kind) {
-        case MESSAGE_HIT_OPENING.CHAT:
-        case MESSAGE_HIT_OPENING.THREAD:
-          tasks.agentView.onOpen(opening.agentId);
-          tasks.onRevealMessage(
-            {
-              kind: LINK_DESTINATION.MESSAGE,
-              agentId: opening.agentId,
-              messageId: opening.messageId,
-            },
-            opening.kind === MESSAGE_HIT_OPENING.THREAD,
-          );
+  const openMessageHit = (opening: MessageHitOpening) => onTasks(() => openHit(opening));
 
-          return;
-        case MESSAGE_HIT_OPENING.INBOX:
-          inboxDoor.openItem(
-            opening.taskId === undefined
-              ? { itemId: opening.itemId, opened: true }
-              : { taskId: opening.taskId, itemId: opening.itemId, opened: true },
-          );
-
-          return;
-        case MESSAGE_HIT_OPENING.TASK:
-          tasks.onSelect(opening.taskId);
-      }
-    });
+  const seeAllRow = (): PaletteRow => ({
+    icon: <GLYPH.SEARCH />,
+    label: MESSAGE_SEARCH_VIEW_WORDS.SEE_ALL,
+    terms: [MESSAGE_SEARCH_VIEW_WORDS.SEE_ALL],
+    onChoose: () => onTasks(() => searchDoor.open(query)),
+  });
 
   const workspaceName = tasks.workspace?.name;
 
@@ -2470,9 +2455,11 @@ const PaletteBody = memo(function PaletteBody({
     const notice = messagesAsked ? messagesNotice(messageSearch) : undefined;
 
     if (filter === PALETTE_FILTER.ALL) {
-      const rows = messageHits
+      const hits = messageHits
         .slice(0, KIND_ROWS.ALL_MESSAGES)
         .map((opened) => messageRowOf(opened, false));
+
+      const rows = hits.length === 0 ? hits : [...hits, seeAllRow()];
 
       return rows.length === 0 && notice === undefined
         ? []
@@ -2494,17 +2481,20 @@ const PaletteBody = memo(function PaletteBody({
         : [kindSection({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })];
     }
 
-    return places.map((place, at) => ({
-      id: place.placeId,
-      counted: PALETTE_FILTER.MESSAGES,
-      label: messageHitPlaceHeading(place, workspaceName),
-      labelPrivate: true,
-      rows: place.hits.map((opened) => messageRowOf(opened, true)),
-      note:
-        at === 0 && notice?.kind === PALETTE_NOTICE.FAILED
-          ? noteOf({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })
-          : undefined,
-    }));
+    return [
+      ...places.map((place, at) => ({
+        id: place.placeId,
+        counted: PALETTE_FILTER.MESSAGES,
+        label: messageHitPlaceHeading(place, workspaceName),
+        labelPrivate: true,
+        rows: place.hits.map((opened) => messageRowOf(opened, true)),
+        note:
+          at === 0 && notice?.kind === PALETTE_NOTICE.FAILED
+            ? noteOf({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })
+            : undefined,
+      })),
+      { id: SEE_ALL_GROUP, counted: PALETTE_FILTER.MESSAGES, rows: [seeAllRow()] },
+    ];
   };
 
   const rank = (): readonly CommandGroup[] => {

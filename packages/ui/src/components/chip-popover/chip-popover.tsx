@@ -17,6 +17,18 @@ import {
   SearchableMenu,
 } from "../searchable-menu/searchable-menu.js";
 
+export const CHIP_POPOVER_LOOK = {
+  TOOLBAR: "toolbar",
+  FILTER: "filter",
+} as const;
+
+type ChipPopoverLook = (typeof CHIP_POPOVER_LOOK)[keyof typeof CHIP_POPOVER_LOOK];
+
+const POPOVER_CHIP_LOOK = {
+  [CHIP_POPOVER_LOOK.TOOLBAR]: CHIP_LOOK.TOOLBAR,
+  [CHIP_POPOVER_LOOK.FILTER]: CHIP_LOOK.FILTER,
+} as const;
+
 export interface ChipPopoverFact {
   readonly label: string;
   readonly icon: ReactNode;
@@ -86,6 +98,8 @@ export function ChipPopover({
   words,
   said,
   iconOnly = false,
+  look = CHIP_POPOVER_LOOK.TOOLBAR,
+  lit = false,
   ...body
 }: {
   label: string;
@@ -93,6 +107,8 @@ export function ChipPopover({
   words: string;
   said?: string | undefined;
   iconOnly?: boolean | undefined;
+  look?: ChipPopoverLook | undefined;
+  lit?: boolean | undefined;
 } & ChipPopoverBody): React.JSX.Element {
   const { menu } = body;
   const [open, setOpenTo] = useState(false);
@@ -104,6 +120,7 @@ export function ChipPopover({
   };
 
   const drawn = useDisclosure(open);
+  const named = look === CHIP_POPOVER_LOOK.FILTER ? words : `${label}: ${words}`;
   const head = body.title === undefined ? undefined : { title: body.title, facts: body.facts };
   const popoverId = useId();
   const box = useRef<HTMLSpanElement>(null);
@@ -125,10 +142,12 @@ export function ChipPopover({
     >
       <Chip
         ref={chip}
-        look={CHIP_LOOK.TOOLBAR}
+        look={POPOVER_CHIP_LOOK[look]}
+        lit={lit}
+        chevron={look === CHIP_POPOVER_LOOK.FILTER}
         width={CHIP_WIDTH.AUTO}
         iconOnly={iconOnly}
-        aria-label={said === undefined ? `${label}: ${words}` : `${label}: ${words}, ${said}`}
+        aria-label={said === undefined ? named : `${named}, ${said}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}

@@ -64,6 +64,7 @@ interface ChipFace {
 
 type ButtonChipProps = ChipFace & {
   chevron?: boolean;
+  lit?: boolean | undefined;
   busy?: boolean | undefined;
   onRemove?: never;
   href?: never;
@@ -160,6 +161,7 @@ function chipClasses(
   { look, tone, width = CHIP_WIDTH.AUTO, size = CHIP_SIZE.CONTROL, iconOnly = false }: ChipFace,
   removable: boolean,
   busy: boolean,
+  lit = false,
 ): string {
   const compact = size === CHIP_SIZE.COMPACT;
   const toned = tone !== undefined;
@@ -172,7 +174,7 @@ function chipClasses(
           removable && !filterish ? TONED_OPEN : TONED_HOVER,
           look === CHIP_LOOK.TOOLBAR || look === CHIP_LOOK.FIELD ? TONED_PRESS : "",
         ]
-      : [removable && filterish ? REMOVABLE_FILTER_FACE : LOOK_FACE[look]];
+      : [(removable || lit) && filterish ? REMOVABLE_FILTER_FACE : LOOK_FACE[look]];
 
   const inset = compact
     ? look === CHIP_LOOK.PILL
@@ -306,14 +308,27 @@ export function Chip(props: ChipProps): React.JSX.Element {
   if (props.onRemove !== undefined) return <RemovableChip {...props} />;
 
   if (props.href !== undefined) return <LinkChip {...props} />;
-  const { look, tone, width, size, iconOnly, chevron = false, busy, children, ...button } = props;
+
+  const {
+    look,
+    tone,
+    width,
+    size,
+    iconOnly,
+    chevron = false,
+    lit = false,
+    busy,
+    children,
+    ...button
+  } = props;
 
   return (
     <button
       type="button"
       {...button}
-      className={chipClasses({ look, tone, width, size, iconOnly }, false, busy === true)}
+      className={chipClasses({ look, tone, width, size, iconOnly }, false, busy === true, lit)}
       aria-busy={busy === true ? true : undefined}
+      data-lit={lit ? "true" : undefined}
       {...faceAttributes({ look, tone, width, size, iconOnly })}
     >
       <span className={faceClasses({ look, size, iconOnly }, busy === true)}>

@@ -1,6 +1,7 @@
 import {
   AVATAR_SIZE,
   Avatar,
+  CHIP_POPOVER_LOOK,
   ChipPopover,
   type ChipPopoverFact,
   MENU_ROW_WHY,
@@ -154,6 +155,38 @@ function Followers(): React.JSX.Element {
   );
 }
 
+const SENDERS: readonly MenuRow[] = [
+  { id: "anyone", label: "Anyone" },
+  { id: "agents", label: "Any agent", icon: <GLYPH.AGENT aria-hidden="true" /> },
+  ...MEMBERS.map((member) => ({
+    id: member.id,
+    label: member.name,
+    icon: face(member.id, member.name),
+  })),
+];
+
+function FilterChip(): React.JSX.Element {
+  const [from, setFrom] = useState("anyone");
+  const picked = SENDERS.find((row) => row.id === from);
+
+  return (
+    <ChipPopover
+      label="From"
+      look={CHIP_POPOVER_LOOK.FILTER}
+      lit={from !== "anyone"}
+      glyph={<GLYPH.PERSON aria-hidden="true" />}
+      words={from === "anyone" || picked === undefined ? "From" : `From: ${picked.label}`}
+      menu={{
+        rows: SENDERS,
+        value: from,
+        placeholder: "From",
+        noMatch: "No one matches",
+        onPick: setFrom,
+      }}
+    />
+  );
+}
+
 function ChipPopovers(): React.JSX.Element {
   return (
     <>
@@ -183,6 +216,11 @@ function ChipPopovers(): React.JSX.Element {
       >
         <div className="catalog-glyph-line catalog-chip-popover-stage">
           <Followers />
+        </div>
+      </CatalogSection>
+      <CatalogSection id="chip-popover-filter" title="A filter, lit once it holds a value">
+        <div className="catalog-glyph-line catalog-chip-popover-stage">
+          <FilterChip />
         </div>
       </CatalogSection>
     </>
