@@ -2040,6 +2040,7 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   pullRequest: {
     ...INVITES_PULL_REQUEST,
     author: "ada",
+    authorAvatarUrl: PICTURE.ADA,
     changedFiles: 14,
     openedAt: LANDED - 3 * HOUR,
     baseRef: "main",
