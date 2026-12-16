@@ -1886,7 +1886,7 @@ function ManagerChatTabBody({
   })();
 
   return (
-    <AgentTabFrame label={name}>
+    <AgentTabFrame label={name} drops>
       <AgentPicturesProvider value={pictures}>
         <UndeliveredLines value={marks}>
           {log}
@@ -2288,7 +2288,7 @@ function ManagerThreadTabBody({
   return (
     <ManagerAsksProvider value={asks}>
       <AsksInThreadProvider value>
-        <AgentTabFrame label={TAB_WORDS.THREAD}>
+        <AgentTabFrame label={TAB_WORDS.THREAD} drops>
           <AgentPicturesProvider value={pictures}>
             <UndeliveredLines value={marks}>
               {log}
