@@ -48,6 +48,7 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
+  AUTOMATION_SCOPE,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
@@ -80,6 +81,7 @@ import {
   PROPOSAL_SETUP_KEY,
   type ProposalSetupKey,
   SETUP_PROPOSAL_KIND,
+  setupProposalOf,
 } from "@repo/features/setup-proposal-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
@@ -141,8 +143,10 @@ import {
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
+import { runCreateOrProposeAutomation } from "./automation-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { runCreateOrProposeManager } from "./coder-host/manager-create.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
@@ -1910,6 +1914,119 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         },
       );
     }),
+  );
+
+  it.effect(
+    "an automation the Manager proposes is made only when the member presses Create on its card, as the card showed it, and a proposed Manager's card shows its instructions",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, message, run } = yield* managerOpened;
+
+        const proposed = yield* run(
+          runCreateOrProposeAutomation(
+            managerCall(manager),
+            unparsedWire({
+              name: "Morning triage",
+              prompt: "Triage the issues opened overnight.",
+              trigger: {
+                kind: AUTOMATION_TRIGGER.SCHEDULE,
+                cron: SCHEDULE_PRESET.WEEKDAYS,
+                timezone: "UTC",
+              },
+              repositories: [],
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: AGENT_DEFAULT_CHOICE.effort,
+              scope: AUTOMATION_SCOPE.PERSONAL,
+              archiveSuccessful: false,
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+              propose: true,
+            }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(proposed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(proposed));
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no card was posted");
+        const open = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+        assert.ok(open.ask.type === INBOX_ASK.SETUP && open.ask.subject !== undefined);
+        const subject = open.ask.subject;
+        const before = Option.isSome(yield* readAutomation(owner, subject));
+
+        const pressed = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: open.id, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.deepEqual(
+          {
+            key: open.ask.key,
+            title: open.ask.title,
+            facts: open.ask.facts,
+            before,
+            pressed: pressed.status,
+            made: Option.map(yield* readAutomation(owner, subject), (one) => one.name),
+          },
+          {
+            key: PROPOSAL_SETUP_KEY.AUTOMATION,
+            title: "New automation: Morning triage",
+            facts: [
+              { label: "When", words: "Weekdays at 9:00 AM" },
+              { label: "Where", words: "A new agent, in no repository" },
+              { label: "Does", words: "Triage the issues opened overnight." },
+              { label: "Runs", words: "In the cloud" },
+            ],
+            before: false,
+            pressed: HOSTED_HTTP_STATUS.OK,
+            made: Option.some("Morning triage"),
+          },
+        );
+
+        const managerProposed = yield* run(
+          runCreateOrProposeManager(
+            { ...managerCall(manager), clientKey: randomUUID() },
+            unparsedWire({
+              name: "Release desk",
+              instructions: "Own the desktop and iOS releases.",
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: AGENT_DEFAULT_CHOICE.effort,
+              propose: true,
+            }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(
+          managerProposed.status,
+          ACTION_RESULT_STATUS.ACCEPTED,
+          JSON.stringify(managerProposed),
+        );
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const managerCard = cards.find((card) => card.id !== itemId) ?? assert.fail("no card");
+        const asked = Option.getOrThrow(yield* readOpenAsk(owner, managerCard.id)).ask;
+        assert.ok(asked.type === INBOX_ASK.SETUP);
+
+        assert.deepEqual(
+          [asked.key, asked.title, asked.facts?.[0], setupProposalOf(asked)?.kind],
+          [
+            PROPOSAL_SETUP_KEY.MANAGER,
+            "New Manager: Release desk",
+            { label: "Instructions", words: "Own the desktop and iOS releases." },
+            SETUP_PROPOSAL_KIND.MANAGER,
+          ],
+        );
+      }),
   );
 
   it.effect(
