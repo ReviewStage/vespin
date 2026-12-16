@@ -216,6 +216,8 @@ export {
   type DraftsSentAgentLook,
   SentMessageRow,
   type SentMessageRowProps,
+  UnsentMessageRow,
+  type UnsentMessageRowProps,
 } from "./drafts-sent-row.js";
 
 export { EditHistorySheet } from "./edit-history-sheet.js";

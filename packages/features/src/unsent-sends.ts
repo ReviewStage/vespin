@@ -8,7 +8,7 @@ export const UNSENT_SEND_STATE = {
   FAILED: "failed",
 } as const;
 
-type UnsentSendState = (typeof UNSENT_SEND_STATE)[keyof typeof UNSENT_SEND_STATE];
+export type UnsentSendState = (typeof UNSENT_SEND_STATE)[keyof typeof UNSENT_SEND_STATE];
 
 export const UNSENT_SEND_KIND = {
   INBOX_MESSAGE: "inbox-message",
@@ -70,7 +70,7 @@ interface UnsentChatSend extends UnsentSendBase {
   readonly broadcast?: boolean | undefined;
 }
 
-type UnsentSend = UnsentInboxSend | UnsentChatSend;
+export type UnsentSend = UnsentInboxSend | UnsentChatSend;
 
 export interface UnsentSendsInput {
   readonly queued: readonly QueuedSendInput[];

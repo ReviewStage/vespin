@@ -6,11 +6,13 @@ import {
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { DRAFTS_SENT_WORDS } from "@repo/features/drafts-sent-model";
+import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { plainWords } from "@repo/features/plain-words";
 import { sinceHeard } from "@repo/features/time-format";
-import { countWords } from "@repo/features/words";
+import { UNSENT_SEND_STATE, type UnsentSendState } from "@repo/features/unsent-sends";
+import { countWords, VERB } from "@repo/features/words";
 import type { ReactElement } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
@@ -31,10 +33,13 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { UndeliveredStatusLabel } from "./undelivered-mark.js";
 
-const PREVIEW_LINES = { STANDARD: 2, ACCESSIBILITY: 5 } as const;
+const PREVIEW_LINES = { COMPACT: 1, STANDARD: 2, ACCESSIBILITY: 5 } as const;
 
 const PLACE_PART = " · ";
+
+const UNSENT_PLACE_PART = " — ";
 
 const FILE_NOUN = { one: "file", many: "files" } as const;
 
@@ -68,22 +73,48 @@ export type SentMessageRowProps = RowActs & {
   readonly onOpenAgent?: (() => void) | undefined;
 };
 
+export type UnsentMessageRowProps = RowActs & {
+  readonly id: string;
+  readonly state: UnsentSendState;
+  readonly place: string;
+  readonly context?: string | undefined;
+  readonly body: string;
+  readonly status?: string | undefined;
+  readonly newThread?: boolean | undefined;
+  readonly at: number;
+  readonly attachmentCount?: number | undefined;
+  readonly agent?: DraftsSentAgentLook | undefined;
+  readonly retrying?: boolean | undefined;
+  readonly onOpen?: (() => void) | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onDiscard?: (() => void) | undefined;
+  readonly onOpenAgent?: (() => void) | undefined;
+};
+
 function MessageListRowBody({
   place,
   context,
+  contextSeparator = PLACE_PART,
   body,
   picks,
   attachmentCount = 0,
   agent,
   end,
+  dimmed = false,
+  compact = false,
+  foot,
 }: {
   readonly place: string;
   readonly context: string | undefined;
+  readonly contextSeparator?: string | undefined;
   readonly body: string;
   readonly picks?: readonly string[] | undefined;
   readonly attachmentCount?: number | undefined;
   readonly agent: DraftsSentAgentLook | undefined;
   readonly end: ReactElement;
+  readonly dimmed?: boolean | undefined;
+  readonly compact?: boolean | undefined;
+  readonly foot?: ReactElement | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
@@ -91,18 +122,28 @@ function MessageListRowBody({
   const plain = plainWords(body).trim();
   const pickLine = picks !== undefined && picks.length > 0 ? picks.join(PLACE_PART) : undefined;
   const fileWords = attachmentCount > 0 ? countWords(attachmentCount, FILE_NOUN) : undefined;
+  const titleInk = dimmed ? colors.TEXT_MUTED : colors.TEXT;
+  const bodyInk = dimmed ? colors.TEXT_MUTED : colors.TEXT_BODY;
+
+  const previewLimit = large
+    ? PREVIEW_LINES.ACCESSIBILITY
+    : compact
+      ? PREVIEW_LINES.COMPACT
+      : PREVIEW_LINES.STANDARD;
 
   const heading = (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-        foregroundStyle(colors.TEXT),
+        foregroundStyle(titleInk),
         ...(large ? [] : [lineLimit(1)]),
       ]}
     >
       <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>{place}</Text>
       {context === undefined ? null : (
-        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{`${PLACE_PART}${context}`}</Text>
+        <Text
+          modifiers={[foregroundStyle(colors.TEXT_MUTED)]}
+        >{`${contextSeparator}${context}`}</Text>
       )}
     </Text>
   );
@@ -141,8 +182,8 @@ function MessageListRowBody({
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT_BODY),
-              lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
+              foregroundStyle(bodyInk),
+              lineLimit(previewLimit),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
             ]}
           >
@@ -159,6 +200,7 @@ function MessageListRowBody({
             </Text>
           </HStack>
         )}
+        {foot ?? null}
       </VStack>
     </HStack>
   );
@@ -350,6 +392,118 @@ export function SentMessageRow(props: SentMessageRowProps) {
         />
       }
       heard={props.heard ?? sentHeard(props, now)}
+      vertical={ROW_INSET.ACTIVITY_VERTICAL}
+      rule={false}
+    />
+  );
+}
+
+function unsentHeard(props: UnsentMessageRowProps, now: number): RowHeard {
+  const plain = plainWords(props.body).trim();
+
+  return {
+    label: plain !== "" ? plain : props.place,
+    value: [props.place, props.context, props.status, sinceHeard(props.at, now)],
+  };
+}
+
+function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | undefined {
+  if (props.menu !== undefined) return props.menu;
+
+  const primary = [
+    ...(props.onRetry === undefined || props.retrying === true
+      ? []
+      : [
+          {
+            label: VERB.TRY_AGAIN,
+            symbol: GLYPH.RETRY,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onRetry,
+          },
+        ]),
+    ...(props.onOpen === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN,
+            symbol: GLYPH.OPEN,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpen,
+          },
+        ]),
+    ...(props.onOpenAgent === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN_AGENT,
+            symbol: GLYPH.AGENT,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpenAgent,
+          },
+        ]),
+  ];
+
+  const destructive =
+    props.onDiscard === undefined || props.retrying === true
+      ? []
+      : [
+          {
+            label: UNDELIVERED_WORDS.DELETE,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: props.onDiscard,
+          },
+        ];
+
+  const groups: LongPressGroup[] = [
+    ...(primary.length > 0 ? [primary] : []),
+    ...(destructive.length > 0 ? [destructive] : []),
+  ];
+
+  return groups.length > 0 ? groups : undefined;
+}
+
+export function UnsentMessageRow(props: UnsentMessageRowProps) {
+  const now = useMinute();
+  const failed = props.state === UNSENT_SEND_STATE.FAILED;
+
+  const trailingActions =
+    props.trailingActions ??
+    (props.onDiscard === undefined || props.retrying === true
+      ? undefined
+      : [
+          {
+            label: UNDELIVERED_WORDS.DELETE,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: props.onDiscard,
+          },
+        ]);
+
+  return (
+    <RowFrame
+      {...props}
+      id={props.id}
+      testId={ROW_TEST_ID.UNSENT}
+      menu={unsentMenu(props)}
+      trailingActions={trailingActions}
+      row={
+        <MessageListRowBody
+          place={props.place}
+          context={props.context}
+          contextSeparator={UNSENT_PLACE_PART}
+          body={props.body}
+          attachmentCount={props.attachmentCount}
+          agent={props.agent}
+          dimmed={!failed}
+          compact
+          end={<RowTime at={props.at} />}
+          foot={
+            failed ? <UndeliveredStatusLabel newThread={props.newThread === true} /> : undefined
+          }
+        />
+      }
+      heard={props.heard ?? unsentHeard(props, now)}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
     />

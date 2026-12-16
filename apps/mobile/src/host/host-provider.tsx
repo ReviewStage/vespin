@@ -73,6 +73,7 @@ import {
   launchStreamTurn,
   launchStubsAuthServer,
   launchTurnChanges,
+  launchUnsentSends,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -396,6 +397,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureFlipMarks: launchFlipMarks(),
     fixtureInboxPriority: launchInboxPriority(),
     fixtureQueuedAnswers: launchQueuedAnswers(),
+    fixtureUnsentSends: launchUnsentSends(),
     fixtureHoldTasksRead: launchHoldsTasksRead(),
     fixtureResetCredits: launchResetCredits(),
     fixtureDescriptionDiagram: launchDescriptionDiagram(),

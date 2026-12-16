@@ -7,11 +7,18 @@ import {
   type DraftsTab,
   draftPickSummary,
   draftPlaceTitle,
+  initialDraftsTab,
   type ListedComposerDraft,
   sentPlaceTitle,
   sentPreviewText,
+  unsentAgentId,
+  unsentCanRetry,
+  unsentPlaceTitle,
+  unsentPreviewText,
+  unsentStatusLine,
 } from "@repo/features/drafts-sent-model";
 import type { SentRow } from "@repo/features/sent-wire";
+import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "@repo/features/unsent-sends";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ConfirmAsk,
@@ -25,6 +32,7 @@ import {
   RowList,
   Screen,
   SentMessageRow,
+  UnsentMessageRow,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
@@ -39,11 +47,16 @@ import {
   useDraftsSentInboxItems,
   useSentMessages,
   useWorkspaceDrafts,
+  useWorkspaceUnsentSends,
 } from "../drafts/use-drafts-sent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 
 function draftKey(draft: ListedComposerDraft): string {
   return draft.placeKey;
+}
+
+function unsentKey(send: UnsentSend): string {
+  return send.key;
 }
 
 function sentKey(sent: SentRow): string {
@@ -53,6 +66,7 @@ function sentKey(sent: SentRow): string {
 function draftsTabs(
   tab: DraftsTab,
   draftCount: number,
+  unsentCount: number,
   setTab: (next: DraftsTab) => void,
 ): ListScopes {
   return {
@@ -63,6 +77,12 @@ function draftsTabs(
         count: draftCount > 0 ? draftCount : undefined,
         selected: tab === DRAFTS_TAB.DRAFTS,
         onPress: () => setTab(DRAFTS_TAB.DRAFTS),
+      },
+      {
+        label: DRAFTS_TAB_WORDS[DRAFTS_TAB.UNSENT],
+        count: unsentCount > 0 ? unsentCount : undefined,
+        selected: tab === DRAFTS_TAB.UNSENT,
+        onPress: () => setTab(DRAFTS_TAB.UNSENT),
       },
       {
         label: DRAFTS_TAB_WORDS[DRAFTS_TAB.SENT],
@@ -77,20 +97,26 @@ export function DraftsScreen() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const workspaceId = chosen?.id;
-  const [tab, setTab] = useState<DraftsTab>(DRAFTS_TAB.DRAFTS);
+  const inboxItems = useDraftsSentInboxItems();
+  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
+  const [tab, setTab] = useState<DraftsTab>(() => initialDraftsTab(unsent.failedCount));
   const [deleting, setDeleting] = useState<ListedComposerDraft | undefined>(undefined);
 
   const drafts = useWorkspaceDrafts(workspaceId);
   const sent = useSentMessages(workspaceId, tab === DRAFTS_TAB.SENT);
-  const agents = useDraftsSentAgents(drafts, sent.messages);
-  const inboxItems = useDraftsSentInboxItems();
+  const agents = useDraftsSentAgents(drafts, sent.messages, unsent.all, inboxItems);
   const actions = useDraftsSentActions(workspaceId, inboxItems);
 
-  const scopes = draftsTabs(tab, drafts.length, setTab);
+  const scopes = draftsTabs(tab, drafts.length, unsent.totalCount, setTab);
 
   const draftsByKey = useMemo(
     () => new Map(drafts.map((draft) => [draft.placeKey, draft])),
     [drafts],
+  );
+
+  const unsentByKey = useMemo(
+    () => new Map(unsent.all.map((send) => [send.key, send])),
+    [unsent.all],
   );
 
   const sentById = useMemo(
@@ -106,6 +132,14 @@ export function DraftsScreen() {
         <EmptyState
           title={DRAFTS_SENT_WORDS.NO_DRAFTS}
           description={DRAFTS_SENT_WORDS.NO_DRAFTS_LINE}
+          symbol={GLYPH.DRAFTS_AND_SENT}
+        />
+      ) : undefined
+    ) : tab === DRAFTS_TAB.UNSENT ? (
+      unsent.totalCount === 0 ? (
+        <EmptyState
+          title={DRAFTS_SENT_WORDS.NO_UNSENT}
+          description={DRAFTS_SENT_WORDS.NO_UNSENT_LINE}
           symbol={GLYPH.DRAFTS_AND_SENT}
         />
       ) : undefined
@@ -126,6 +160,45 @@ export function DraftsScreen() {
       />
     ) : undefined;
 
+  const renderUnsentRow = (send: UnsentSend) => {
+    const item =
+      send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE
+        ? findWorkspaceInboxItem(inboxItems, send.itemId, undefined, send.taskId)
+        : undefined;
+
+    const agentId = unsentAgentId(send, item?.agentId);
+    const agent = agentId === undefined ? undefined : agents.get(agentId);
+    const failed = send.state === UNSENT_SEND_STATE.FAILED;
+
+    const canRetry =
+      unsentCanRetry(send) &&
+      !(
+        send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE &&
+        send.startsThread === true &&
+        item === undefined
+      );
+
+    return (
+      <UnsentMessageRow
+        id={send.key}
+        state={send.state}
+        place={agentPlaceName(agent, null)}
+        context={unsentPlaceTitle(send, item?.title)}
+        body={unsentPreviewText(send)}
+        status={unsentStatusLine(send)}
+        newThread={send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.startsThread === true}
+        at={send.at}
+        attachmentCount={send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? send.files : 0}
+        agent={agentLookOf(agent)}
+        retrying={actions.retryingUnsent.has(send.key)}
+        onOpen={() => actions.openUnsent(send)}
+        onRetry={canRetry ? () => actions.retryUnsent(send) : undefined}
+        onDiscard={failed ? () => actions.discardUnsent(send) : undefined}
+        onOpenAgent={agentId === undefined ? undefined : () => actions.openAgent(agentId)}
+      />
+    );
+  };
+
   return (
     <>
       <Stack.Screen options={{ title: DRAFTS_AND_SENT_WORDS, headerLargeTitleEnabled: false }} />
@@ -141,6 +214,10 @@ export function DraftsScreen() {
               const draft = draftsByKey.get(id);
 
               if (draft !== undefined) actions.openDraft(draft);
+            } else if (tab === DRAFTS_TAB.UNSENT) {
+              const send = unsentByKey.get(id);
+
+              if (send !== undefined) actions.openUnsent(send);
             } else {
               const row = sentById.get(id);
 
@@ -179,6 +256,13 @@ export function DraftsScreen() {
                     />
                   );
                 }}
+              </RowForEach>
+            </ListSection>
+          ) : null}
+          {tab === DRAFTS_TAB.UNSENT && unsent.all.length > 0 ? (
+            <ListSection>
+              <RowForEach data={unsent.all} keyOf={unsentKey}>
+                {renderUnsentRow}
               </RowForEach>
             </ListSection>
           ) : null}

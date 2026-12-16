@@ -163,6 +163,7 @@ export interface MobileHostOptions {
   readonly fixtureFlipMarks?: boolean | undefined;
   readonly fixtureInboxPriority?: boolean | undefined;
   readonly fixtureQueuedAnswers?: boolean | undefined;
+  readonly fixtureUnsentSends?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
   readonly fixtureResetCredits?: boolean | undefined;
   readonly fixtureDescriptionDiagram?: boolean | undefined;
@@ -373,6 +374,7 @@ const stagedFixture = (
   turnChanges: boolean,
   inboxPriority: boolean,
   queuedAnswers: boolean,
+  unsentSends: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -396,6 +398,7 @@ const stagedFixture = (
         turnChanges,
         inboxPriority,
         queuedAnswers,
+        unsentSends,
       );
       yield* publishAppStateChanges(
         state,
@@ -620,6 +623,7 @@ export function composeMobile(
               options.fixtureTurnChanges === true,
               options.fixtureInboxPriority === true,
               options.fixtureQueuedAnswers === true,
+              options.fixtureUnsentSends === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

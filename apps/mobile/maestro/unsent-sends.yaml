@@ -1,0 +1,62 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      unsentSends: "true"
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+    commands:
+      - repeat:
+          times: 3
+          while:
+            notVisible:
+              id: "home-tile-drafts"
+          commands:
+            - swipe:
+                start: "85%, 18%"
+                end: "15%, 18%"
+                duration: 400
+            - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-drafts"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - takeScreenshot: home-unsent-badge
+      - tapOn:
+          id: "home-tile-drafts"
+      - extendedWaitUntil:
+          visible: "Please post the release notes.*"
+          timeout: 15000
+      - assertVisible: "Approved.*"
+      - assertVisible: "Hold off on the rollout.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: unsent-list
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Please post the release notes.*"
+            ITEM: "Try again"
+      - tapOn: "Try again"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Please post the release notes.*"
+      - takeScreenshot: unsent-after-retry
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Approved.*"
+            ITEM: "Delete"
+      - tapOn: "Delete"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Approved.*"
+      - assertVisible: "Hold off on the rollout.*"
+      - takeScreenshot: unsent-after-discard

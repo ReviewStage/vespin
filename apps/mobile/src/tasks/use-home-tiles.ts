@@ -13,7 +13,11 @@ import { useMemo } from "react";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { DRAFTS_ROUTE } from "../drafts/drafts-routes.js";
-import { useWorkspaceDrafts } from "../drafts/use-drafts-sent.js";
+import {
+  useDraftsSentInboxItems,
+  useWorkspaceDrafts,
+  useWorkspaceUnsentSends,
+} from "../drafts/use-drafts-sent.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useCatchUpCount } from "../inbox/use-inbox-feed.js";
 import { SPLIT_TAB } from "../split-route.js";
@@ -75,6 +79,8 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
   const catchUp = useCatchUpCount();
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const drafts = useWorkspaceDrafts(workspaceId).length;
+  const inboxItems = useDraftsSentInboxItems();
+  const unsent = useWorkspaceUnsentSends(workspaceId, inboxItems);
   const tasksRead = useListRead();
 
   const tasks = useTaskWindow(
@@ -104,10 +110,26 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
         ? undefined
         : tasks.filter((task) => !taskFinished(task)).length;
 
-    return homeTiles({ catchUp, drafts, automations, tasks: openTasks }).flatMap((tile) => {
+    return homeTiles({
+      catchUp,
+      drafts,
+      unsent: unsent.totalCount,
+      automations,
+      tasks: openTasks,
+    }).flatMap((tile) => {
       const shown = tileShown(tile, opens);
 
       return shown === undefined ? [] : [shown];
     });
-  }, [router, own, activityShown, catchUp, drafts, automations, tasks, tasksRead]);
+  }, [
+    router,
+    own,
+    activityShown,
+    catchUp,
+    drafts,
+    unsent.totalCount,
+    automations,
+    tasks,
+    tasksRead,
+  ]);
 }

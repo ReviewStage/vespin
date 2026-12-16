@@ -2,19 +2,29 @@ import { describe, expect, it } from "vitest";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "./composer-draft-wire.js";
 import {
   DRAFTS_SENT_WORDS,
+  DRAFTS_TAB,
   draftHasContent,
   draftPickSummary,
   draftPlaceTitle,
+  initialDraftsTab,
   type ListedComposerDraft,
   mergeWorkspaceDrafts,
   sentDestination,
   sentPlaceTitle,
   sentPreviewText,
   sortComposerDrafts,
+  unsentAgentId,
+  unsentCanRetry,
+  unsentPlaceTitle,
+  unsentPreviewText,
+  unsentStatusLine,
+  workspaceUnsentSends,
 } from "./drafts-sent-model.js";
+import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import { INBOX_REPLY, INBOX_STATUS } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
+import { UNSENT_SEND_KIND, UNSENT_SEND_STATE, type UnsentSend } from "./unsent-sends.js";
 
 const AGENT_1 = "11111111-1111-4111-8111-111111111111";
 const AGENT_2 = "22222222-2222-4222-8222-222222222222";
@@ -445,5 +455,122 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       ["inbox:item-worded", "Still typing a note", []],
       ["inbox:item-open", "", ["Continue"]],
     ]);
+  });
+});
+
+describe("unsent sends helpers", () => {
+  it("defaults to Unsent when failed sends exist and Drafts otherwise", () => {
+    expect(initialDraftsTab(0)).toBe(DRAFTS_TAB.DRAFTS);
+    expect(initialDraftsTab(2)).toBe(DRAFTS_TAB.UNSENT);
+  });
+
+  it("formats unsent place titles, previews, status lines, and retry eligibility", () => {
+    const queuedInbox: UnsentSend = {
+      kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+      key: "q-inbox",
+      state: UNSENT_SEND_STATE.QUEUED,
+      itemId: "item-1",
+      taskId: null,
+      text: "",
+      answers: {
+        ask: "ask-1",
+        reply: INBOX_REPLY.ANSWERED,
+        choices: ["Approve"],
+        steps: [0, 1],
+      },
+      files: 0,
+      filesLost: false,
+      at: 1000,
+    };
+
+    const failedFilesLost: UnsentSend = {
+      kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+      key: "f-files",
+      state: UNSENT_SEND_STATE.FAILED,
+      itemId: "item-2",
+      taskId: "task-1",
+      text: "  ",
+      files: 2,
+      filesLost: true,
+      at: 2000,
+      why: "No answer",
+    };
+
+    const failedChat: UnsentSend = {
+      kind: UNSENT_SEND_KIND.CHAT_SEND,
+      key: "f-chat",
+      state: UNSENT_SEND_STATE.FAILED,
+      agentId: AGENT_1,
+      threadRoot: "root-1",
+      text: "Check the deploy",
+      at: 3000,
+    };
+
+    expect(unsentPlaceTitle(queuedInbox, "Deploy approval")).toBe("Deploy approval");
+    expect(unsentPlaceTitle(queuedInbox)).toBe(DRAFTS_SENT_WORDS.REPLY);
+    expect(unsentPlaceTitle(failedChat)).toBe(DRAFTS_SENT_WORDS.THREAD);
+    expect(unsentPlaceTitle({ ...failedChat, threadRoot: undefined })).toBeUndefined();
+
+    expect(unsentPreviewText(queuedInbox)).toBe("Approve, 2 checked");
+    expect(unsentPreviewText(failedFilesLost)).toBe("2 files");
+    expect(unsentPreviewText(failedChat)).toBe("Check the deploy");
+
+    expect(unsentStatusLine(queuedInbox)).toBeUndefined();
+    expect(unsentStatusLine(failedFilesLost)).toBe(UNDELIVERED_FILES_LOST);
+    expect(unsentStatusLine(failedChat)).toBe(UNDELIVERED_WORDS.NOT_DELIVERED);
+    expect(unsentStatusLine({ ...failedChat, why: "You can't do this on this agent." })).toBe(
+      UNDELIVERED_WORDS.NOT_DELIVERED,
+    );
+
+    expect(unsentCanRetry(queuedInbox)).toBe(false);
+    expect(unsentCanRetry(failedFilesLost)).toBe(false);
+    expect(unsentCanRetry(failedChat)).toBe(true);
+
+    expect(unsentAgentId(failedChat, AGENT_2)).toBe(AGENT_1);
+    expect(unsentAgentId(queuedInbox, AGENT_2)).toBe(AGENT_2);
+    expect(unsentAgentId(queuedInbox)).toBeUndefined();
+  });
+
+  it("filters unsent sends by workspace while keeping sends whose workspace is not yet known", () => {
+    const sends: readonly UnsentSend[] = [
+      {
+        kind: UNSENT_SEND_KIND.CHAT_SEND,
+        key: "ws-1",
+        state: UNSENT_SEND_STATE.FAILED,
+        agentId: AGENT_1,
+        text: "Mine",
+        at: 1000,
+      },
+      {
+        kind: UNSENT_SEND_KIND.CHAT_SEND,
+        key: "ws-2",
+        state: UNSENT_SEND_STATE.FAILED,
+        agentId: AGENT_2,
+        text: "Other",
+        at: 2000,
+      },
+      {
+        kind: UNSENT_SEND_KIND.INBOX_MESSAGE,
+        key: "ws-unknown",
+        state: UNSENT_SEND_STATE.QUEUED,
+        itemId: "item-unknown",
+        taskId: null,
+        text: "Unloaded",
+        files: 0,
+        filesLost: false,
+        at: 3000,
+      },
+    ];
+
+    const workspaces = new Map([
+      ["ws-1", WORKSPACE_1],
+      ["ws-2", "workspace-2"],
+    ]);
+
+    expect(
+      workspaceUnsentSends(sends, WORKSPACE_1, (send) => workspaces.get(send.key)).map(
+        (send) => send.key,
+      ),
+    ).toEqual(["ws-1", "ws-unknown"]);
   });
 });
