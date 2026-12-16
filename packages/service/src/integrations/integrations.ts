@@ -134,14 +134,19 @@ export function integrationDialect(provider: IntegrationProvider): McpDialect {
   return dialect ?? MCP_DIALECT.SESSION;
 }
 
+export function readsOnly(tool: McpToolSchema | undefined): boolean {
+  return tool?.annotations?.readOnlyHint === true;
+}
+
 export function toolCallDialect(
   provider: IntegrationProvider,
   tool: McpToolSchema | undefined,
 ): McpDialect {
   const dialect = integrationDialect(provider);
-  const readOnly = tool?.annotations?.readOnlyHint === true;
 
-  return dialect === MCP_DIALECT.STATELESS_ELICITING && readOnly ? MCP_DIALECT.SESSION : dialect;
+  return dialect === MCP_DIALECT.STATELESS_ELICITING && readsOnly(tool)
+    ? MCP_DIALECT.SESSION
+    : dialect;
 }
 
 export const INTEGRATION = {

@@ -10,6 +10,7 @@ import {
   markedAsk as markedAskOf,
   SETTLED_WORD,
   sameHeld,
+  toolAlwaysWords,
 } from "@repo/features/agent-approval-model";
 import {
   AGENT_PERMISSION_MODE,
@@ -107,6 +108,7 @@ const MODE_CHANGE_FAILED = PERMISSION_MODE_WORDS.CHANGE_FAILED;
 const WIRE_ANSWER = {
   [APPROVAL_ACTION.ALLOW]: APPROVAL_ANSWER.ALLOW,
   [APPROVAL_ACTION.ALLOW_FOR_AGENT]: APPROVAL_ANSWER.ALLOW_FOR_AGENT,
+  [APPROVAL_ACTION.ALLOW_FOR_TOOL]: APPROVAL_ANSWER.ALLOW_FOR_TOOL,
   [APPROVAL_ACTION.DENY]: APPROVAL_ANSWER.DENY,
 } as const satisfies Record<ApprovalAction, ApprovalAnswer>;
 
@@ -457,6 +459,7 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               : allowedCommandWords(ask.approval.commandPrefix)
           }
           offer={OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)]}
+          toolAlways={toolAlwaysWords(ask.approval)}
           onAnswer={ask.onAnswer}
         />
       ) : undefined,

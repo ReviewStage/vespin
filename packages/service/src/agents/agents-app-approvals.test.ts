@@ -15,9 +15,12 @@ import {
   APPROVAL_ANSWER,
   APPROVAL_STATUS,
   approvalAnswerAnswerSchema,
+  CONNECTION_CHOICE,
   PERMISSION_MODE_APPLIES,
+  TOOL_ALWAYS_SERVED,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, agentAnswerSchema } from "@repo/features/agent-wire";
+import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { NO_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -43,6 +46,7 @@ const asked = (
   started: Effect.Success<ReturnType<typeof messagedAgent>>,
   requestId: string,
   connection?: string,
+  choices?: readonly string[],
 ) =>
   Effect.gen(function* () {
     yield* recordApprovalAsked({
@@ -57,6 +61,7 @@ const asked = (
       input: { command: "git push --force" },
       commandPrefix: null,
       ...(connection === undefined ? undefined : { connection }),
+      ...(choices === undefined ? undefined : { choices }),
       at: new Date(yield* Clock.currentTimeMillis),
     });
     const pending = yield* listPendingApprovals(started.owner, started.agent.id);
@@ -201,6 +206,55 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
         );
 
         assert.equal(answered.approval.status, APPROVAL_STATUS.ALLOWED);
+        assert.deepEqual(agentSessions.answered, []);
+      }),
+  );
+
+  it.effect(
+    "Always allow for a tool Google offered reads as such to a client that knows it, and as Always allowed to an older one",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const started = yield* messagedAgent(agentSessions, { running: true });
+        const { agent, ask, owner } = started;
+
+        const approvalId = yield* asked(started, "request-gmail-read", "gmail", [
+          CONNECTION_CHOICE.ALLOW_ONCE,
+          CONNECTION_CHOICE.ALLOW_TOOL_ALWAYS,
+          CONNECTION_CHOICE.DENY_ONCE,
+        ]);
+
+        const answering = (answer: string) =>
+          request(approvalPath(approvalId), owner, {
+            method: "POST",
+            id: agent.id,
+            body: { answer },
+          });
+
+        const answered = readAnswer(
+          approvalAnswerAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(answering(APPROVAL_ANSWER.ALLOW_FOR_TOOL)),
+        );
+
+        const fromOlder = answering(APPROVAL_ANSWER.ALLOW);
+        fromOlder.headers.set(CLIENT_HEADER.CLIENT, "desktop/1.0.0");
+        fromOlder.headers.set(
+          CLIENT_HEADER.API_VERSION,
+          String(TOOL_ALWAYS_SERVED.API_VERSION - 1),
+        );
+        const older = yield* ask(fromOlder);
+
+        expect([answered.approval.status, older]).toEqual([
+          APPROVAL_STATUS.ALLOWED_FOR_TOOL,
+          {
+            status: HOSTED_HTTP_STATUS.CONFLICT,
+            body: {
+              error: HOSTED_API_ERROR.APPROVAL_SETTLED,
+              approvalStatus: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+            },
+          },
+        ]);
         assert.deepEqual(agentSessions.answered, []);
       }),
   );

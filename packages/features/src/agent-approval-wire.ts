@@ -39,6 +39,7 @@ export const APPROVAL_STATUS = {
   PENDING: "pending",
   ALLOWED: "allowed",
   ALLOWED_FOR_AGENT: "allowed_for_agent",
+  ALLOWED_FOR_TOOL: "allowed_for_tool",
   DENIED: "denied",
   EXPIRED: "expired",
 } as const;
@@ -62,6 +63,7 @@ export type ApprovalSettledBy = (typeof APPROVAL_SETTLED_BY)[keyof typeof APPROV
 export const APPROVAL_ANSWER = {
   ALLOW: "allow",
   ALLOW_FOR_AGENT: "allow_for_agent",
+  ALLOW_FOR_TOOL: "allow_for_tool",
   DENY: "deny",
 } as const;
 
@@ -72,13 +74,19 @@ const approvalAnswerSchema = EffectSchema.Literals(Object.values(APPROVAL_ANSWER
 export const APPROVAL_STATUS_OF_ANSWER = {
   [APPROVAL_ANSWER.ALLOW]: APPROVAL_STATUS.ALLOWED,
   [APPROVAL_ANSWER.ALLOW_FOR_AGENT]: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+  [APPROVAL_ANSWER.ALLOW_FOR_TOOL]: APPROVAL_STATUS.ALLOWED_FOR_TOOL,
   [APPROVAL_ANSWER.DENY]: APPROVAL_STATUS.DENIED,
 } as const satisfies Record<ApprovalAnswer, ApprovalStatus>;
 
 export const CONNECTION_CHOICE = {
   ALLOW_ONCE: "ALLOW_ONCE",
   ALLOW_OWNER_ALWAYS: "ALLOW_OWNER_ALWAYS",
+  ALLOW_TOOL_ALWAYS: "ALLOW_TOOL_ALWAYS",
   DENY_ONCE: "DENY_ONCE",
+} as const;
+
+export const TOOL_ALWAYS_SERVED = {
+  API_VERSION: 30,
 } as const;
 
 export const APPROVAL_BOUNDS = {

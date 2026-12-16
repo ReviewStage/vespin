@@ -35,6 +35,7 @@ import {
   type IntegrationDefinition,
   integrationDialect,
   integrationInstructions,
+  readsOnly,
   toolCallDialect,
 } from "./integrations.js";
 import {
@@ -525,7 +526,14 @@ export function callConnectionTool(
         ? undefined
         : yield* memberChoice(
             admitted,
-            { connectionName: connection.value.connectionName, provider, tool, input, toolUseId },
+            {
+              connectionName: connection.value.connectionName,
+              provider,
+              tool,
+              readOnly: readsOnly(knownTool),
+              input,
+              toolUseId,
+            },
             confirming,
           );
 

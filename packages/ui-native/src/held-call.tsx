@@ -1,4 +1,4 @@
-import { HStack, Image, VStack } from "@expo/ui/swift-ui";
+import { HStack, Image, ViewThatFits, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   foregroundStyle,
@@ -25,6 +25,7 @@ import { TYPE_ROLE } from "./tokens/type.js";
 export const HELD_ANSWER = {
   ALLOW: APPROVAL_ANSWER.ALLOW,
   ALLOW_FOR_AGENT: APPROVAL_ANSWER.ALLOW_FOR_AGENT,
+  ALLOW_FOR_TOOL: APPROVAL_ANSWER.ALLOW_FOR_TOOL,
   DENY: APPROVAL_ANSWER.DENY,
 } as const;
 
@@ -46,6 +47,7 @@ export type HeldCall = {
   readonly note: string | undefined;
   readonly command: string | undefined;
   readonly offer: HeldOffer;
+  readonly toolAlways: string | undefined;
   readonly onAnswer: (answer: HeldAnswer, why?: string) => void;
 };
 
@@ -68,8 +70,9 @@ function ApprovalPresses({
   answering,
   command,
   offer,
+  toolAlways,
   onAnswer,
-}: Pick<HeldCall, "answering" | "command" | "offer" | "onAnswer">) {
+}: Pick<HeldCall, "answering" | "command" | "offer" | "toolAlways" | "onAnswer">) {
   const large = useAccessibilitySize();
   const colors = useColors();
   const out = answering !== undefined;
@@ -86,6 +89,9 @@ function ApprovalPresses({
 
   const allow =
     answering === HELD_ANSWER.ALLOW ? APPROVAL_PRESS_WORDS.ALLOWING : APPROVAL_PRESS_WORDS.ALLOW;
+
+  const tool =
+    answering === HELD_ANSWER.ALLOW_FOR_TOOL ? APPROVAL_PRESS_WORDS.ALLOWING : toolAlways;
 
   const presses = (
     <>
@@ -105,6 +111,15 @@ function ApprovalPresses({
           onPress={() => onAnswer(HELD_ANSWER.ALLOW_FOR_AGENT)}
         />
       )}
+      {tool === undefined ? null : (
+        <Button
+          key={tool}
+          label={tool}
+          look={BUTTON_LOOK.OUTLINED}
+          disabled={out}
+          onPress={() => onAnswer(HELD_ANSWER.ALLOW_FOR_TOOL)}
+        />
+      )}
       <Button
         key={allow}
         label={allow}
@@ -114,12 +129,19 @@ function ApprovalPresses({
     </>
   );
 
-  const row = large ? (
+  const stacked = (
     <VStack alignment="leading" spacing={SPACE.S2}>
       {presses}
     </VStack>
+  );
+
+  const row = large ? (
+    stacked
   ) : (
-    <HStack spacing={SPACE.S2}>{presses}</HStack>
+    <ViewThatFits axes="horizontal">
+      <HStack spacing={SPACE.S2}>{presses}</HStack>
+      {stacked}
+    </ViewThatFits>
   );
 
   if (command === undefined) return row;
@@ -166,6 +188,7 @@ export function HeldCallBody({ held }: { readonly held: HeldCall }) {
           answering={held.answering}
           command={held.command}
           offer={held.offer}
+          toolAlways={held.toolAlways}
           onAnswer={held.onAnswer}
         />
       ) : null}
@@ -175,7 +198,7 @@ export function HeldCallBody({ held }: { readonly held: HeldCall }) {
 
 type HeldCallBannerProps = Pick<
   HeldCall,
-  "answering" | "note" | "command" | "offer" | "onAnswer"
+  "answering" | "note" | "command" | "offer" | "toolAlways" | "onAnswer"
 > & {
   readonly waiting: string;
   readonly asks: string;
@@ -188,6 +211,7 @@ export function HeldCallBanner({
   note,
   command,
   offer,
+  toolAlways,
   onAnswer,
 }: HeldCallBannerProps) {
   const colors = useColors();
@@ -223,7 +247,13 @@ export function HeldCallBanner({
         {asks}
       </Text>
       {note === undefined ? null : <AskNote words={note} />}
-      <ApprovalPresses answering={answering} command={command} offer={offer} onAnswer={onAnswer} />
+      <ApprovalPresses
+        answering={answering}
+        command={command}
+        offer={offer}
+        toolAlways={toolAlways}
+        onAnswer={onAnswer}
+      />
     </VStack>
   );
 }

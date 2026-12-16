@@ -23,7 +23,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
+import { ALWAYS_ALLOW, alwaysAllowOf, toolAlwaysWords } from "@repo/features/agent-approval-model";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
@@ -298,6 +298,14 @@ const GOOGLE_ASKS = new Map([
       choices: ["ALLOW_ONCE", "ALLOW_OWNER_ALWAYS", "DENY_ONCE"],
     },
   ],
+  [
+    "search_threads",
+    {
+      message: "This agent wants to read 8 external items.",
+      title: "Allow Vespin to use search_threads?",
+      choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "DENY_ONCE"],
+    },
+  ],
 ]);
 
 function googleAnswer(params: typeof GoogleParamsSchema.Type) {
@@ -373,6 +381,11 @@ const TOOLS_PAGE = {
     },
     {
       name: "get_thread",
+      inputSchema: { type: "object" },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    {
+      name: "search_threads",
       inputSchema: { type: "object" },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -672,7 +685,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
   );
 
   it.effect(
-    "a Gmail call Google holds for confirmation runs once the member allows it in the agent's approval",
+    "a Gmail send Google holds runs once the member allows it, and never offers or replays Google's Always allow for the tool",
     () =>
       Effect.gen(function* () {
         const member = yield* memberWith(GMAIL);
@@ -693,12 +706,13 @@ it.layer(SUITE)("the integrations' door", (it) => {
           ask?.ask.description,
           "Send an email to sam@example.com, outside your organization?",
         );
+        assert.equal(ask === undefined ? "missing" : toolAlwaysWords(ask.ask), undefined);
 
         yield* answerApproval({
           userId: member.userId,
           agentId: member.agentId,
           approvalId: ask?.id ?? "",
-          status: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+          status: APPROVAL_STATUS.ALLOWED_FOR_TOOL,
           at: yield* DateTime.nowAsDate,
         });
         yield* TestClock.adjust(Duration.seconds(1));
@@ -762,6 +776,39 @@ it.layer(SUITE)("the integrations' door", (it) => {
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
         assert.equal(replayedChoice(calls), "ALLOW_OWNER_ALWAYS");
         assert.deepEqual(calls.map(declaredElicitation), [false, true, true]);
+      }),
+  );
+
+  it.effect(
+    "a Gmail read Google holds offers Google's own Always allow for the tool and hands that choice back to Google",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: GoogleCall[] = [];
+
+        const called = yield* Effect.forkChild(
+          callConnectionTool(member.admitted, GMAIL, "search_threads", { query: "invoice" }).pipe(
+            Effect.provide(googleServices(calls)),
+          ),
+        );
+
+        const [ask] = yield* askedOf(member);
+        assert.ok(ask !== undefined);
+        assert.equal(toolAlwaysWords(ask.ask), "Always allow search threads (up to 90 days)");
+        assert.equal(alwaysAllowOf(ask.ask), ALWAYS_ALLOW.NONE);
+
+        yield* answerApproval({
+          userId: member.userId,
+          agentId: member.agentId,
+          approvalId: ask.id,
+          status: APPROVAL_STATUS.ALLOWED_FOR_TOOL,
+          at: yield* DateTime.nowAsDate,
+        });
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
+        assert.equal(replayedChoice(calls), "ALLOW_TOOL_ALWAYS");
       }),
   );
 

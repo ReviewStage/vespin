@@ -11,6 +11,7 @@ import {
   pressedAsk,
   SETTLED_WORD,
   sameHeld,
+  toolAlwaysWords,
   waitingOnYouWords,
 } from "@repo/features/agent-approval-model";
 import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
@@ -46,6 +47,7 @@ interface WaitingBanner {
   readonly note: string | undefined;
   readonly command: string | undefined;
   readonly offer: HeldOffer;
+  readonly toolAlways: string | undefined;
   readonly onAnswer: HeldCall["onAnswer"];
 }
 
@@ -105,6 +107,7 @@ function heldCallOf(ask: Held, answer: HeldCall["onAnswer"]): HeldCall {
     note: ask.error,
     command: commandOf(ask),
     offer: offerOf(ask),
+    toolAlways: toolAlwaysWords(ask.approval),
     onAnswer: answer,
   };
 }
@@ -254,6 +257,7 @@ export function useAgentApprovals(
               note: oldest.error,
               command: commandOf(oldest),
               offer: offerOf(oldest),
+              toolAlways: toolAlwaysWords(oldest.approval),
               onAnswer: (press, why) => answer(oldest.approval.id, press, why),
             },
       messageSent,

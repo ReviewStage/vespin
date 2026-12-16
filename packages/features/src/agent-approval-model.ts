@@ -1,3 +1,4 @@
+import { parseMcpToolName } from "@repo/agent-runner/protocol";
 import {
   type AgentPendingApproval,
   APPROVAL_STATUS,
@@ -51,6 +52,7 @@ export const SETTLED_WORD = {
   [APPROVAL_STATUS.PENDING]: undefined,
   [APPROVAL_STATUS.ALLOWED]: HELD_WORDS.ALLOWED,
   [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: HELD_WORDS.ALLOWED_FOR_AGENT,
+  [APPROVAL_STATUS.ALLOWED_FOR_TOOL]: HELD_WORDS.ALLOWED_FOR_AGENT,
   [APPROVAL_STATUS.DENIED]: HELD_WORDS.DENIED,
   [APPROVAL_STATUS.EXPIRED]: HELD_WORDS.EXPIRED,
 } as const satisfies Record<ApprovalStatus, string | undefined>;
@@ -69,6 +71,27 @@ export function alwaysAllowOf(approval: AgentPendingApproval): AlwaysAllow {
   return approval.choices?.includes(CONNECTION_CHOICE.ALLOW_OWNER_ALWAYS) === true
     ? ALWAYS_ALLOW.SENDERS
     : ALWAYS_ALLOW.NONE;
+}
+
+const TOOL_ALWAYS_WORDS = {
+  BEFORE: `${APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT} `,
+  AFTER: " (up to 90 days)",
+} as const;
+
+const TOOL_WORD_BREAK = /_+/gu;
+
+export function toolAlwaysWords(approval: AgentPendingApproval): string | undefined {
+  if (
+    approval.connection === undefined ||
+    approval.choices?.includes(CONNECTION_CHOICE.ALLOW_TOOL_ALWAYS) !== true
+  ) {
+    return undefined;
+  }
+
+  const tool = parseMcpToolName(approval.toolName)?.tool ?? approval.toolName;
+  const words = tool.replace(TOOL_WORD_BREAK, " ").trim();
+
+  return `${TOOL_ALWAYS_WORDS.BEFORE}${words === "" ? tool : words}${TOOL_ALWAYS_WORDS.AFTER}`;
 }
 
 export interface HeldAsk<Answering, Failure> {

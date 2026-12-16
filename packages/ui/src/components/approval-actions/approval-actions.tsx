@@ -14,6 +14,7 @@ import { TextField } from "../text-field/text-field.js";
 export const APPROVAL_ACTION = {
   ALLOW: "allow",
   ALLOW_FOR_AGENT: "allow_for_agent",
+  ALLOW_FOR_TOOL: "allow_for_tool",
   DENY: "deny",
 } as const;
 
@@ -127,6 +128,7 @@ export function ApprovalActions({
   command,
   commandPlace = APPROVAL_COMMAND_PLACE.IN_PRESS,
   offer = APPROVAL_OFFER.ONCE_OR_ALWAYS,
+  toolAlways,
   onAnswer,
 }: {
   answering?: ApprovalAction | undefined;
@@ -136,6 +138,7 @@ export function ApprovalActions({
   command?: string | undefined;
   commandPlace?: ApprovalCommandPlace | undefined;
   offer?: ApprovalOffer | undefined;
+  toolAlways?: string | undefined;
   onAnswer: (action: ApprovalAction, message?: string) => void;
 }): React.JSX.Element {
   const [denying, setDenying] = useState(false);
@@ -183,6 +186,17 @@ export function ApprovalActions({
                   <CommandWords variant={TEXT_VARIANT.LABEL}>{command}</CommandWords>
                 </>
               )}
+            </Button>
+          )}
+          {toolAlways === undefined ? null : (
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              disabled={out && answering !== APPROVAL_ACTION.ALLOW_FOR_TOOL}
+              busy={answering === APPROVAL_ACTION.ALLOW_FOR_TOOL}
+              busyLabel={WORDS.ALLOWING}
+              onClick={() => onAnswer(APPROVAL_ACTION.ALLOW_FOR_TOOL)}
+            >
+              {toolAlways}
             </Button>
           )}
           <Button variant={BUTTON_VARIANT.OUTLINE} disabled={out} onClick={() => setDenying(true)}>

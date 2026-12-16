@@ -33,6 +33,7 @@ const CHOICE_OF_STATUS = {
   [APPROVAL_STATUS.PENDING]: undefined,
   [APPROVAL_STATUS.ALLOWED]: CONNECTION_CHOICE.ALLOW_ONCE,
   [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: CONNECTION_CHOICE.ALLOW_OWNER_ALWAYS,
+  [APPROVAL_STATUS.ALLOWED_FOR_TOOL]: CONNECTION_CHOICE.ALLOW_TOOL_ALWAYS,
   [APPROVAL_STATUS.DENIED]: CONNECTION_CHOICE.DENY_ONCE,
   [APPROVAL_STATUS.EXPIRED]: undefined,
 } as const satisfies Record<ApprovalStatus, string | undefined>;
@@ -41,6 +42,7 @@ const KEPT_STATUS = {
   [APPROVAL_STATUS.PENDING]: APPROVAL_STATUS.EXPIRED,
   [APPROVAL_STATUS.ALLOWED]: APPROVAL_STATUS.ALLOWED,
   [APPROVAL_STATUS.ALLOWED_FOR_AGENT]: APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+  [APPROVAL_STATUS.ALLOWED_FOR_TOOL]: APPROVAL_STATUS.ALLOWED_FOR_TOOL,
   [APPROVAL_STATUS.DENIED]: APPROVAL_STATUS.DENIED,
   [APPROVAL_STATUS.EXPIRED]: APPROVAL_STATUS.EXPIRED,
 } as const satisfies Record<ApprovalStatus, ApprovalStatus>;
@@ -49,6 +51,7 @@ export interface ConfirmedCall {
   readonly connectionName: string;
   readonly provider: IntegrationProvider;
   readonly tool: string;
+  readonly readOnly: boolean;
   readonly input: WireRecord;
   readonly toolUseId: string | undefined;
 }
@@ -60,14 +63,31 @@ function titleOf(call: ConfirmedCall, confirming: McpConfirmation): string {
   return cutText(markdownPlainText(asked), APPROVAL_BOUNDS.MAX_TEXT_CHARS);
 }
 
-function offeredStatus(status: ApprovalStatus, confirming: McpConfirmation): ApprovalStatus {
-  const always = CHOICE_OF_STATUS[APPROVAL_STATUS.ALLOWED_FOR_AGENT];
+const ALWAYS_STATUSES: ReadonlySet<ApprovalStatus> = new Set([
+  APPROVAL_STATUS.ALLOWED_FOR_AGENT,
+  APPROVAL_STATUS.ALLOWED_FOR_TOOL,
+]);
 
-  if (status !== APPROVAL_STATUS.ALLOWED_FOR_AGENT || confirming.choices.includes(always)) {
+function offeredStatus(status: ApprovalStatus, confirming: McpConfirmation): ApprovalStatus {
+  const choice = CHOICE_OF_STATUS[status];
+
+  if (
+    !ALWAYS_STATUSES.has(status) ||
+    (choice !== undefined && confirming.choices.includes(choice))
+  ) {
     return status;
   }
 
   return APPROVAL_STATUS.ALLOWED;
+}
+
+function offeredTo(call: ConfirmedCall, confirming: McpConfirmation): McpConfirmation {
+  if (call.readOnly) return confirming;
+
+  return {
+    ...confirming,
+    choices: confirming.choices.filter((choice) => choice !== CONNECTION_CHOICE.ALLOW_TOOL_ALWAYS),
+  };
 }
 
 function settledOf(read: Option.Option<AskedApprovalAnswer>): boolean {
@@ -98,9 +118,10 @@ function answerOf(
 export function memberChoice(
   admitted: AdmittedConversation,
   call: ConfirmedCall,
-  confirming: McpConfirmation,
+  prompt: McpConfirmation,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
+    const confirming = offeredTo(call, prompt);
     const { conversationId } = admitted.target;
     const [turnId] = yield* runningTurnIds(conversationId);
 

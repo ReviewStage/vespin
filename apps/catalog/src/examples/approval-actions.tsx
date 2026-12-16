@@ -1,4 +1,11 @@
-import { APPROVAL_ACTION, APPROVAL_COMMAND_PLACE, ApprovalActions, GAP, Stack } from "@repo/ui";
+import {
+  APPROVAL_ACTION,
+  APPROVAL_COMMAND_PLACE,
+  APPROVAL_OFFER,
+  ApprovalActions,
+  GAP,
+  Stack,
+} from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -6,6 +13,7 @@ import { CatalogSection } from "../section";
 const GIVEN = {
   [APPROVAL_ACTION.ALLOW]: "Allowed",
   [APPROVAL_ACTION.ALLOW_FOR_AGENT]: "Always allowed",
+  [APPROVAL_ACTION.ALLOW_FOR_TOOL]: "Always allowed",
   [APPROVAL_ACTION.DENY]: "Denied",
 } as const;
 
@@ -36,6 +44,23 @@ function ApprovalActionsExample(): React.JSX.Element {
           <ApprovalActions
             command="pnpm test *"
             commandPlace={APPROVAL_COMMAND_PLACE.UNDER}
+            onAnswer={() => undefined}
+          />
+        </Stack>
+      </CatalogSection>
+      <CatalogSection
+        id="approval-actions-connection"
+        title="A connection's own Always allow choices"
+      >
+        <Stack gap={GAP.BLOCK}>
+          <ApprovalActions
+            offer={APPROVAL_OFFER.ONCE}
+            toolAlways="Always allow search threads (up to 90 days)"
+            onAnswer={() => undefined}
+          />
+          <ApprovalActions
+            offer={APPROVAL_OFFER.ONCE_OR_SENDERS}
+            toolAlways="Always allow get event (up to 90 days)"
             onAnswer={() => undefined}
           />
         </Stack>

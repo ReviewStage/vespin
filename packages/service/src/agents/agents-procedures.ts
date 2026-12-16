@@ -50,6 +50,7 @@ import {
   type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
+import { presentedClient } from "@repo/features/client-identity";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
@@ -740,7 +741,13 @@ export function agentsProcedures(
     answerApproval: signedIn.answerApproval.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
 
-      return yield* answeredApproval(userId, agent, input.params.approval, input.body);
+      return yield* answeredApproval(
+        userId,
+        agent,
+        input.params.approval,
+        input.body,
+        presentedClient(context.request.headers)?.apiVersion,
+      );
     }),
     stop: signedIn.stop.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
