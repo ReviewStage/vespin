@@ -283,11 +283,14 @@ export type TaskRowFace =
 export function taskRowFace(
   task: TaskSummary,
   readerId: string | undefined,
-  soleMember: boolean,
+  memberCount: number | undefined,
 ): TaskRowFace | undefined {
   const { assignee } = task;
 
-  if (assignee === undefined) return soleMember ? undefined : { kind: TASK_ROW_FACE.NOBODY };
+  if (assignee === undefined)
+    return memberCount !== undefined && memberCount > 1
+      ? { kind: TASK_ROW_FACE.NOBODY }
+      : undefined;
 
   if (assignee.userId === readerId) return undefined;
 

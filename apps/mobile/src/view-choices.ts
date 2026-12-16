@@ -45,6 +45,7 @@ export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly workspaceId: string | null | undefined;
   readonly value: Option.Option<ViewChoiceValue<Key>>;
   readonly answered: boolean;
+  readonly held: boolean;
   readonly accountId: string | undefined;
   readonly choose: (value: ViewChoiceValue<Key> | null) => Promise<boolean>;
 }
@@ -126,6 +127,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     workspaceId,
     value,
     answered: workspaceId !== undefined && live !== undefined,
+    held: workspaceId !== undefined && choices.standing !== HELD_STANDING.NEVER,
     accountId,
     choose,
   };

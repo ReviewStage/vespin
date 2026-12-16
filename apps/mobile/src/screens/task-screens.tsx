@@ -1579,7 +1579,8 @@ type TasksTreeProps = {
 function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh }: TasksTreeProps) {
   const { tree } = listing;
   const listRead = useListRead();
-  const read = useWholeListRead() ? listRead : LIST_READ.READING;
+  const settled = listing.treeViewKnown || listRead === LIST_READ.FAILED;
+  const read = useWholeListRead() && settled ? listRead : LIST_READ.READING;
   const shows = listShows(!treeEmpty(tree), read);
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
   const router = useRouter();

@@ -18,6 +18,7 @@ const KEPT = deviceKept<KeptTreeViews>("tasksTreeViews", keptTreeViewsSchema);
 export interface TreeViewControl {
   readonly view: TaskListView;
   readonly ready: boolean;
+  readonly known: boolean;
   readonly change: (part: Partial<TaskListView>) => void;
 }
 
@@ -62,16 +63,17 @@ export function useTreeView(workspaceId: string | undefined): TreeViewControl {
   useKeptViewMovedUp(workspaceId, choice);
 
   const view = Option.getOrElse(choice.value, () => DEFAULT_TASK_LIST_VIEW);
-  const { answered: ready, choose } = choice;
+  const { answered: ready, held: known, choose } = choice;
 
   return useMemo(
     () => ({
       view,
       ready,
+      known,
       change: (part: Partial<TaskListView>) => {
         if (ready) void choose({ ...view, ...part });
       },
     }),
-    [view, ready, workspaceId],
+    [view, ready, known, workspaceId],
   );
 }
