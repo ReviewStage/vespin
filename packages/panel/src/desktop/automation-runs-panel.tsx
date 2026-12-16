@@ -306,7 +306,7 @@ function RunsBody({
             onRetry={onRetry}
             placement={ERROR_STATE_PLACEMENT.CENTERED}
           >
-            Its runs could not be read.
+            Couldn't load its runs.
           </ErrorState>
         ) : runs.runs.length === 0 ? (
           <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
@@ -338,7 +338,7 @@ function RunsBody({
                 onRetry={onRetryOlder}
                 placement={ERROR_STATE_PLACEMENT.ROWS}
               >
-                Older runs could not be read.
+                Couldn't load older runs.
               </ErrorState>
             ) : null}
           </>

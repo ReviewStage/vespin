@@ -1315,7 +1315,7 @@ export function DiffExcerpt({ rows }: { readonly rows: readonly ExcerptRow[] }) 
 }
 
 function unreadWords(alt: string): string {
-  return `${alt.trim() === "" ? "This picture" : alt} ${MEDIA_READ_WORDS.COULD_NOT_READ}`;
+  return MEDIA_READ_WORDS.UNLOADED(alt.trim() === "" ? "this picture" : alt);
 }
 
 type PictureProps = {

@@ -69,10 +69,6 @@ const AND = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" })
 
 const OR = new Intl.ListFormat("en-US", { style: "long", type: "disjunction" });
 
-function sentenceStart(words: string): string {
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 function nounFor(count: number, noun: Noun): string {
   return PLURAL.select(count) === "one" ? noun.one : noun.many;
 }
@@ -140,7 +136,7 @@ export function noneYetWords(noun: Noun): string {
 }
 
 export function readFailedWords(thing: string): string {
-  return `${sentenceStart(thing)} could not be read.`;
+  return `Couldn't load ${thing}.`;
 }
 
 export function pasteCutWords(limit: number): string {

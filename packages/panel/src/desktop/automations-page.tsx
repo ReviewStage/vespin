@@ -143,7 +143,7 @@ const CREATE_WITH_AGENT = CREATE_WITH_AGENT_WORDS.TITLE;
 
 const ASK_CHIEF_FOR_AUTOMATION = CREATE_WITH_AGENT_WORDS.ASK_CHIEF;
 
-const UNREAD_LINE = "The automations could not be read.";
+const UNREAD_LINE = "Couldn't load the automations.";
 
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
 
@@ -152,10 +152,10 @@ const KEPT_FOLDS = keptKey(
   Schema.fromJsonString(Schema.Array(Schema.Literals(Object.values(AUTOMATION_LIST_GROUP)))),
 );
 
-const RUNS_UNREAD_LINE = "The runs could not be read.";
+const RUNS_UNREAD_LINE = "Couldn't load the runs.";
 const READING_RUNS = loadingWords("the runs");
 
-const WORKSPACES_UNREAD_LINE = "The workspaces could not be read.";
+const WORKSPACES_UNREAD_LINE = "Couldn't load the workspaces.";
 
 const NO_WORKSPACE_HINT = "Choose a workspace first";
 

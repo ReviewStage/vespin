@@ -35,7 +35,7 @@ function EmptyStates(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="empty-state-no-glyph" title="No glyph">
         <div className="catalog-frame catalog-empty-room">
-          <EmptyState>The history could not be read.</EmptyState>
+          <EmptyState>Couldn't load the history.</EmptyState>
         </div>
       </CatalogSection>
       <CatalogSection id="empty-state-narrow" title="Narrow pane, long words">

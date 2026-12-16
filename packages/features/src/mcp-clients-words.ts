@@ -9,7 +9,7 @@ const CONNECTED_APP: Noun = { one: "connected app", many: "connected apps" };
 export const MCP_CLIENTS_WORDS = {
   TITLE: "MCP",
   CAPTION: `Use ${PRODUCT_NAME} from Claude Code, Cursor, ChatGPT, and other AI apps.`,
-  READ_FAILED: "The connected apps could not be read.",
+  READ_FAILED: "Couldn't load the connected apps.",
   NONE: noneYetWords(CONNECTED_APP),
   UNNAMED: "Unnamed app",
   DISCONNECT: "Disconnect",

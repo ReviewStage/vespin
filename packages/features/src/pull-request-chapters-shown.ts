@@ -66,7 +66,7 @@ export function chaptersModelLabel(model: string): string {
 export const CHAPTERS_WORDS = {
   CHAPTERS: "Chapters",
   READING: "Loading chapters",
-  FAILED: "The chapters could not be read.",
+  FAILED: "Couldn't load the chapters.",
   NO_PULL_REQUEST: "No pull request yet.",
   NO_CHAPTERS: "No chapters yet.",
   generate: (runsOn: ChaptersRunsOn | undefined) =>
@@ -90,7 +90,8 @@ export const CHAPTERS_FAILURE_WORDS = {
   [PULL_REQUEST_CHAPTERS_FAILURE_KIND.TIMEOUT]: "Generating chapters took too long.",
   [PULL_REQUEST_CHAPTERS_FAILURE_KIND.MODEL_REFUSED]:
     "The model declined to chapter this pull request.",
-  [PULL_REQUEST_CHAPTERS_FAILURE_KIND.INVALID_ANSWER]: "The model's chapters could not be read.",
+  [PULL_REQUEST_CHAPTERS_FAILURE_KIND.INVALID_ANSWER]:
+    "Couldn't make sense of the model's chapters.",
   [PULL_REQUEST_CHAPTERS_FAILURE_KIND.UNEXPECTED]: "The chapters could not be generated.",
 } as const satisfies Record<
   (typeof PULL_REQUEST_CHAPTERS_FAILURE_KIND)[keyof typeof PULL_REQUEST_CHAPTERS_FAILURE_KIND],

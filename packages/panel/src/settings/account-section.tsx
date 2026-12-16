@@ -43,7 +43,7 @@ import { MenuRow } from "./menu-row.js";
 
 const TOKEN_LABEL = "GitHub personal access token";
 
-const TOKEN_READ_FAILED = "The token could not be read.";
+const TOKEN_READ_FAILED = "Couldn't load the token.";
 
 const SIGN_OUT_FAILED = "The account could not be signed out. Try again.";
 

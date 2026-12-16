@@ -137,7 +137,7 @@ const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
 const READ_WORDS = {
   READING: "Loading the thread",
-  FAILED: "The thread could not be read.",
+  FAILED: "Couldn't load the thread.",
   RETRY: TRY_AGAIN_WORDS,
 } as const;
 

@@ -68,7 +68,7 @@ function goneWords(words: string, why: string): string {
 }
 
 function failedWords(words: string): string {
-  return `${words === "" ? "This picture" : words} ${MEDIA_READ_WORDS.COULD_NOT_READ}`;
+  return MEDIA_READ_WORDS.UNLOADED(words === "" ? "this picture" : words);
 }
 
 function FailedStandIn({

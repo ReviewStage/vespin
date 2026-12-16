@@ -81,7 +81,7 @@ export function FileChip({
   const said = unread ? MEDIA_READ_WORDS.FILE_FAILED : kind;
 
   const heard = unread
-    ? `${name} ${MEDIA_READ_WORDS.COULD_NOT_READ}`
+    ? MEDIA_READ_WORDS.UNLOADED(name)
     : [name, kind, size].filter((part) => part !== undefined).join(", ");
 
   const fact = { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED };

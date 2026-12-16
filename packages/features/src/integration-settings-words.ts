@@ -9,7 +9,7 @@ import {
 import { VERB } from "./words.js";
 
 export const INTEGRATIONS_PAGE_WORDS = {
-  READ_FAILED: "Your integrations could not be read.",
+  READ_FAILED: "Couldn't load your integrations.",
   NONE_OFFERED: "No integrations available",
   SEARCH: "Search integrations",
   NO_MATCH: (query: string) => `No integrations match “${query.trim()}”`,

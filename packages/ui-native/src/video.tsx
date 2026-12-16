@@ -347,7 +347,7 @@ export function Video({
       <MediaBox frame={frame}>
         <MediaFailed
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
-          heard={`${label} ${MEDIA_READ_WORDS.COULD_NOT_READ}`}
+          heard={MEDIA_READ_WORDS.UNLOADED(label)}
           onRetry={onRetry}
           elsewhere={
             onOpenElsewhere === undefined

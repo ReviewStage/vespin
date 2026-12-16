@@ -3,7 +3,7 @@ export const MEDIA_READ_WORDS = {
   VIDEO_FAILED: "Couldn't load video",
   AUDIO_FAILED: "Couldn't load audio",
   FILE_FAILED: "Couldn't load file",
-  COULD_NOT_READ: "could not be read.",
+  UNLOADED: (name: string) => `Couldn't load ${name}.`,
   NOT_AVAILABLE: "not available",
-  FILES_FAILED: "Some files could not be read.",
+  FILES_FAILED: "Couldn't load some files.",
 } as const;

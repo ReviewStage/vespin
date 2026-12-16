@@ -287,7 +287,7 @@ test("a read that failed says so in the list's place with Try again, and never t
 
   act(() => retry.click());
 
-  assert.match(list.textContent ?? "", /Your repositories could not be read\./u);
+  assert.match(list.textContent ?? "", /Couldn't load your repositories\./u);
   assert.doesNotMatch(list.textContent ?? "", /No models match/u);
   assert.deepEqual(retried, ["retry"]);
 });

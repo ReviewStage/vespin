@@ -170,7 +170,7 @@ function SettingsSections(): React.JSX.Element {
           <SettingsSection title="Members">
             <SettingsLine>
               <ErrorState failure={CATALOG_FAILURE} onRetry={() => undefined}>
-                The members could not be read.
+                Couldn't load the members.
               </ErrorState>
             </SettingsLine>
           </SettingsSection>

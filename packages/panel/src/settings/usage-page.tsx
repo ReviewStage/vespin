@@ -54,8 +54,8 @@ const WORDS = {
   ALL_PROVIDERS: "All providers",
   SEARCH_PROVIDERS: "Search providers",
   NO_PROVIDERS_MATCH: "No providers match",
-  MEMBERS_READ_FAILED: "Members could not be read, so usage by member is left out.",
-  TOKENS_READ_FAILED: "Tokens could not be read.",
+  MEMBERS_READ_FAILED: "Couldn't load members, so usage by member is left out.",
+  TOKENS_READ_FAILED: "Couldn't load tokens.",
 } as const;
 
 const ROW_SKELETON: SettingsRowSkeletonLayout = {

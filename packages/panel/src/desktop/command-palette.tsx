@@ -384,7 +384,7 @@ type FilesRead =
 
 const NO_REPOSITORY_LINE = "Open a task with a repository to search its files.";
 
-const FILES_MISSED_LINE = "The files could not be read.";
+const FILES_MISSED_LINE = "Couldn't load the files.";
 
 const READING_LINE = loadingWords(`the repository's ${TERM.FILE.many}`);
 
@@ -392,14 +392,14 @@ const TASKS_READING_LINE = loadingWords(`your ${TERM.TASK.many}`);
 const TASKS_FAILED_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
 const INBOX_READING_LINE = loadingWords("your inbox");
-const INBOX_FAILED_LINE = "Your inbox could not be read.";
+const INBOX_FAILED_LINE = "Couldn't load your inbox.";
 
 const SNIPPET_REACH = 40;
 
 const PEOPLE_READING_LINE = loadingWords(`the workspace's ${TERM.MEMBER.many}`);
-const PEOPLE_FAILED_LINE = "The workspace's members could not be read.";
+const PEOPLE_FAILED_LINE = "Couldn't load the workspace's members.";
 
-const AUTOMATIONS_FAILED_LINE = "Your automations could not be read.";
+const AUTOMATIONS_FAILED_LINE = "Couldn't load your automations.";
 
 const PALETTE_NOTICE = {
   SAID: "said",

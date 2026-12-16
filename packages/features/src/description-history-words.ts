@@ -20,7 +20,7 @@ export const VERSION_HISTORY_WORDS = {
   RESTORED: "Version restored",
   RESTORE_REFUSED: "The version could not be restored. Try again.",
   UNDO_REFUSED: "The restore could not be undone. Try again.",
-  UNREAD: "The history could not be read.",
+  UNREAD: "Couldn't load the history.",
   OLDER_UNREAD: "Could not read older versions.",
   VERSION_UNREAD: "Could not read this version.",
   NO_CHANGE: "This version changed nothing from the one before it.",

@@ -27,7 +27,7 @@ function ErrorStates(): React.JSX.Element {
       <CatalogSection id="error-state-inline" title="Among rows">
         <div className="catalog-frame">
           <ErrorState failure={CATALOG_FAILURE} onRetry={stay}>
-            Your tasks could not be read.
+            Couldn't load your tasks.
           </ErrorState>
         </div>
       </CatalogSection>
@@ -38,7 +38,7 @@ function ErrorStates(): React.JSX.Element {
             onRetry={stay}
             placement={ERROR_STATE_PLACEMENT.ROWS}
           >
-            Your tasks could not be read.
+            Couldn't load your tasks.
           </ErrorState>
         </div>
       </CatalogSection>
@@ -49,7 +49,7 @@ function ErrorStates(): React.JSX.Element {
             placement={ERROR_STATE_PLACEMENT.CENTERED}
             onRetry={stay}
           >
-            The changes could not be read.
+            Couldn't load the changes.
           </ErrorState>
         </div>
       </CatalogSection>
@@ -61,7 +61,7 @@ function ErrorStates(): React.JSX.Element {
               placement={ERROR_STATE_PLACEMENT.CENTERED}
               onRetry={stay}
             >
-              The changes could not be read.
+              Couldn't load the changes.
             </ErrorState>
           </ServiceReached>
         </div>
@@ -158,7 +158,7 @@ function ErrorStates(): React.JSX.Element {
       <CatalogSection id="error-state-narrow" title="Narrow pane, long words">
         <div className="catalog-frame catalog-error-narrow">
           <ErrorState failure={CATALOG_FAILURE} onRetry={stay}>
-            The questions your agents asked while you were away could not be read.
+            Couldn't load the questions your agents asked while you were away.
           </ErrorState>
         </div>
       </CatalogSection>
@@ -172,7 +172,7 @@ function ErrorStates(): React.JSX.Element {
       <CatalogSection id="error-state-retry-button" title="Try again beside a failure's words">
         <div className="catalog-frame catalog-error-narrow">
           <Inline gap={GAP.CONTROL}>
-            <Text>The agents could not be read.</Text>
+            <Text>Couldn't load the agents.</Text>
             <RetryButton onRetry={stay} />
           </Inline>
         </div>

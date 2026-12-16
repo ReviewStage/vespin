@@ -917,7 +917,7 @@ function SidebarColumn({
       onRetry={tasks.onRetryList}
       placement={ERROR_STATE_PLACEMENT.ROWS}
     >
-      Your agents could not be read.
+      Couldn't load your agents.
     </ErrorState>
   ) : null;
 

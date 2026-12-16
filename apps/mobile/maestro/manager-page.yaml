@@ -21,7 +21,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: ".*What ships in the invitations release.*"
     timeout: 60000
-- assertNotVisible: "The page could not be read."
+- assertNotVisible: "Couldn't load the page."
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-page

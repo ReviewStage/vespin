@@ -1097,7 +1097,7 @@ function DescriptionDocument({
   ) {
     const line =
       region.kind === TASK_REGION.FAILED
-        ? "The task could not be read."
+        ? "Couldn't load the task."
         : region.kind === TASK_REGION.READING
           ? undefined
           : "Choose a task, or start a new one.";

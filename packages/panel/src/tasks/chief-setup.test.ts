@@ -217,7 +217,7 @@ afterEach(() => {
 test("the reader's Chief of Staff, where the models' read failed with none listed, says so with Try again over its box and holds Send, its older pages unread", async () => {
   const { container, sent } = await openChief();
 
-  assert.match(container.textContent ?? "", /could not be read/u);
+  assert.match(container.textContent ?? "", /Couldn't load/u);
   assert.ok(
     [...container.querySelectorAll("button")].some((button) => button.textContent === "Try again"),
     "the note offers Try again",

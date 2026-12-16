@@ -23,7 +23,7 @@ import { unreadShown } from "../failure-report.js";
 import { CREATOR, OlderRunsFoot, RunRow } from "./automation-runs-panel.js";
 import type { OlderWorkspaceRuns, WorkspaceRunsRead } from "./use-automation-runs.js";
 
-const OLDER_RUNS_UNREAD_LINE = "The earlier runs could not be read.";
+const OLDER_RUNS_UNREAD_LINE = "Couldn't load the earlier runs.";
 
 const SHOWN_TONE = {
   [RUNS_SHOWN.ALL]: undefined,

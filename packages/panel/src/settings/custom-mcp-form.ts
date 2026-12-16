@@ -19,7 +19,7 @@ export const CUSTOM_MCP_WORDS = {
   SECTION: "Custom MCP servers",
   ADD: "Add custom MCP server",
   NONE: noneYetWords({ one: "custom MCP server", many: "custom MCP servers" }),
-  READ_FAILED: "Your MCP servers could not be read.",
+  READ_FAILED: "Couldn't load your MCP servers.",
   READING: "your MCP servers",
   REMOVE: "Remove",
   NAME: "Name",

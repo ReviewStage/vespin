@@ -552,7 +552,7 @@ final class MediaView: UIView {
   }
 
   private func failedWords() -> String {
-    "\(run.alt.isEmpty ? "This picture" : run.alt) could not be read."
+    "Couldn't load \(run.alt.isEmpty ? "this picture" : run.alt)."
   }
 
   private func layPlay() {

@@ -172,10 +172,7 @@ const shipsImage = new Set(
 const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
 
 function besideOutput(output: string): readonly BundledFile[] {
-  return [
-    ...(shipsImage.has(output) ? agentImage : []),
-    ...(nativeBinaries.get(output) ?? []),
-  ];
+  return [...(shipsImage.has(output) ? agentImage : []), ...(nativeBinaries.get(output) ?? [])];
 }
 
 for (const [file, output] of Object.entries(metafile.outputs).filter(

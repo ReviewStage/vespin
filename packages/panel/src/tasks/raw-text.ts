@@ -7,7 +7,7 @@ export const RAW_TEXT_WORDS = {
   TITLE: "Raw text",
   TEXT: "Text",
   ASK: "Ask",
-  VERSIONS_UNREAD: "Earlier versions could not be read.",
+  VERSIONS_UNREAD: "Couldn't load earlier versions.",
 } as const;
 
 export interface RawBlock {

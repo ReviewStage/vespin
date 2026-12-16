@@ -522,7 +522,7 @@ function PageSource({
         onRetry={onRetry}
         placement={ERROR_STATE_PLACEMENT.CENTERED}
       >
-        The page's source could not be read.
+        Couldn't load the page's source.
       </ErrorState>
     );
   }

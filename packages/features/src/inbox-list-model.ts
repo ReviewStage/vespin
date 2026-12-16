@@ -84,7 +84,7 @@ export const READING_INBOX = loadingWords("your inbox");
 
 export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
-export const INBOX_NOT_READ = "The inbox could not be read.";
+export const INBOX_NOT_READ = "Couldn't load the inbox.";
 
 export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 

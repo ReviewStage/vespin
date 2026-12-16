@@ -8,7 +8,7 @@ import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { type ConnectFailure, unrunnableModel } from "./agent-model.js";
 
 const MODELS_UNREAD =
-  "The models your Chief of Staff runs on could not be read. Send waits until they are.";
+  "Couldn't load the models your Chief of Staff runs on. Send waits until they load.";
 
 interface ChiefBox {
   readonly sendable: boolean;

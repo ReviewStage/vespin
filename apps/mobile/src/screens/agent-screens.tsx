@@ -300,7 +300,7 @@ const UNLISTED_AGENT = "Agent";
 const TRANSCRIPT_WORDS = {
   READING: "Loading the transcript",
   EMPTY: TRANSCRIPT_EMPTY_LINE,
-  FAILED: "The transcript could not be read.",
+  FAILED: "Couldn't load the transcript.",
   RETRY: TRY_AGAIN_WORDS,
 } as const;
 

@@ -43,7 +43,7 @@ import {
 } from "./page-comment-screens.js";
 
 const PAGE_WORDS = {
-  FAILED: "The page could not be read.",
+  FAILED: "Couldn't load the page.",
   MORE: "More",
   TRY_AGAIN: TRY_AGAIN_WORDS,
   COMMENTS: "Comments",

@@ -18,7 +18,7 @@ const WORDS = {
   OWN_WHOSE: "Your",
   MEMBER_WHOSE: "This member's",
   memberWhose: (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`),
-  READ_FAILED: "Activity could not be read.",
+  READ_FAILED: "Couldn't load activity.",
 } as const;
 
 function AgentsCalendar({

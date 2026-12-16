@@ -208,7 +208,7 @@ function PersonSection({
   );
 }
 
-const ITEMS_NOT_READ = "Some inbox items could not be read.";
+const ITEMS_NOT_READ = "Couldn't load some inbox items.";
 
 const AUTOMATION_NOUN = { one: "automation", many: "automations" } as const satisfies Noun;
 
@@ -1064,7 +1064,7 @@ function PersonColumn({
                 failure={readFailedShown(FAILURE_SURFACE.PERSON_TASKS_READ, tasks.listFailure)}
                 onRetry={tasks.onRetryList}
               >
-                {`${you ? "Your" : "Their"} tasks could not be read.`}
+                {`Couldn't load ${you ? "your" : "their"} tasks.`}
               </ErrorState>
             </div>
           ) : !tasksShown ? (

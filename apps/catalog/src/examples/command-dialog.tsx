@@ -31,7 +31,7 @@ function paletteGroups(close: () => void): CommandGroup[] {
           onSelect: close,
         },
       ],
-      note: "Archived tasks could not be read.",
+      note: "Couldn't load archived tasks.",
     },
     {
       id: "actions",

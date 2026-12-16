@@ -51,12 +51,12 @@ export const INVITED_ROLE_WORDS = {
 export const INVITE_ADMIN_OWNER_ONLY = "Only the owner can invite an admin.";
 
 export const WORKSPACE_READ_FAILED = {
-  CONNECTIONS: "The workspace's Slack and Sentry could not be read.",
-  MEMBERS: "The members could not be read.",
-  INVITATIONS: "The invitations could not be read.",
-  LINEAR: "The workspace's Linear could not be read.",
-  SENTRY: "The workspace's Sentry could not be read.",
-  SLACK_BOT: "The workspace's Slack bot could not be read.",
+  CONNECTIONS: "Couldn't load the workspace's Slack and Sentry.",
+  MEMBERS: "Couldn't load the members.",
+  INVITATIONS: "Couldn't load the invitations.",
+  LINEAR: "Couldn't load the workspace's Linear.",
+  SENTRY: "Couldn't load the workspace's Sentry.",
+  SLACK_BOT: "Couldn't load the workspace's Slack bot.",
 } as const;
 
 export const LEAVE_WORDS = {

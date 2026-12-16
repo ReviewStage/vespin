@@ -155,7 +155,7 @@ import {
 import { useTabViews } from "./strip-tabs.js";
 import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
-const NOT_READ = "This agent could not be read.";
+const NOT_READ = "Couldn't load this agent.";
 
 const OWN_AGENT_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.COPY_CONTENT,

@@ -140,7 +140,7 @@ function automationNarrowLine(automation: AutomationSummary, trigger: string, no
 
 export const AUTOMATION_PHONE_WORDS = {
   TITLE: "Automations",
-  FAILED: "The automations could not be read.",
+  FAILED: "Couldn't load the automations.",
   EMPTY: noneYetWords(TERM.AUTOMATION),
   MADE_ELSEWHERE: `Automations are made and changed in ${PRODUCT_NAME} on the desktop or the web.`,
   GONE: AUTOMATION_SAVE_REFUSAL_WORDS[AUTOMATION_CALL_FAILURE.NOT_FOUND],
@@ -152,9 +152,9 @@ export const AUTOMATION_PHONE_WORDS = {
   PROMPT: "Prompt",
   RUNS: "Recent runs",
   NO_RUNS: NO_RUNS_WORDS,
-  RUNS_FAILED: "The runs could not be read.",
+  RUNS_FAILED: "Couldn't load the runs.",
   READING_RUNS: loadingWords("the runs"),
-  OLDER_RUNS_FAILED: "Older runs could not be read.",
+  OLDER_RUNS_FAILED: "Couldn't load older runs.",
   NEVER_RAN: "Hasn't run yet",
   NO_REPOSITORY: "Works in no repository",
   MORE: "More",

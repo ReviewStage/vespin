@@ -95,7 +95,7 @@ import { SwitchRow } from "./switch-row.js";
 import { VoiceSection } from "./voice-section.js";
 
 const PAGE_LINE = {
-  FAILED: "The default could not be read.",
+  FAILED: "Couldn't load the default.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   WRITE_FAILED: DEFAULT_SAVE_FAILED_NOTE,
 } as const;

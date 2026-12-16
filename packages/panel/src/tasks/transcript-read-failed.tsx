@@ -3,8 +3,8 @@ import { ERROR_STATE_PLACEMENT, ErrorState } from "@repo/ui";
 import { FLOATING_OVER_LOG_CLASS } from "@repo/ui/conversation";
 import { failureShown, unreadShown } from "../failure-report.js";
 
-const TRANSCRIPT_FAILED_LINE = "The transcript could not be read.";
-const OLDER_FAILED_LINE = "Earlier messages could not be read.";
+const TRANSCRIPT_FAILED_LINE = "Couldn't load the transcript.";
+const OLDER_FAILED_LINE = "Couldn't load earlier messages.";
 
 export function TranscriptReadFailed({
   failedWith,

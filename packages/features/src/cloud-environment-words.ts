@@ -19,7 +19,7 @@ export const SANDBOX_SIZE_WORDS = {
   CAPTION: "Running cloud agents switch to a new size the next time they start.",
   SIZE: "Size",
   LOCKED: "Only an owner or admin can change this",
-  READ_FAILED: "The sandbox size could not be read.",
+  READ_FAILED: "Couldn't load the sandbox size.",
 } as const;
 
 const VARIABLE: Noun = { one: "variable", many: "variables" };
@@ -27,7 +27,7 @@ const VARIABLE: Noun = { one: "variable", many: "variables" };
 export const VARIABLE_WORDS = {
   CAPTION: "Cloud agents, setup scripts, and run actions start with these.",
   NONE: noneYetWords(VARIABLE),
-  READ_FAILED: "The variables could not be read.",
+  READ_FAILED: "Couldn't load the variables.",
   ADDED: "Added",
   UPDATED: "Updated",
   BY: "by",
@@ -50,7 +50,7 @@ export const CLOUD_SCRIPT_WORDS = {
   INSTALL_NAME: "Install script",
   SETUP_CAPTION: "Run in each new cloud sandbox after its repository is checked out.",
   SETUP_NONE: "No setup scripts yet",
-  READ_FAILED: "The scripts could not be read.",
+  READ_FAILED: "Couldn't load the scripts.",
   NOT_RUN_SINCE: "Hasn't run since it was saved.",
 } as const;
 

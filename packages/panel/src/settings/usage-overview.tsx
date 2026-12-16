@@ -100,7 +100,7 @@ const WORDS = {
   NO_PRIOR: "No usage before to compare",
   notCompared: (days: number) => `Couldn't compare with the ${days} days before`,
   UNREAD: "Couldn't be read",
-  TOKENS_READ_FAILED: "Usage could not be read.",
+  TOKENS_READ_FAILED: "Couldn't load usage.",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
   against: (move: string, days: number) => `${move} against the ${days} days before`,
