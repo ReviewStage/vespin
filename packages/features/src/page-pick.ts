@@ -389,8 +389,21 @@ export const PAGE_PICK_SCRIPT = `(() => {
   addEventListener("resize", moved);
   new MutationObserver(moved).observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
 
-  // The element shown, scrolled into what the page shows of itself: above what a sheet over its foot covers, where one does, as a scroll margin as deep as it.
+  const room = { on: false, kept: "" };
+  const makeRoom = (covered) => {
+    const root = document.documentElement;
+    if (covered > 0) {
+      if (!room.on) room.kept = root.style.paddingBottom;
+      room.on = true;
+      root.style.paddingBottom = covered + "px";
+    } else if (room.on) {
+      room.on = false;
+      root.style.paddingBottom = room.kept;
+    }
+  };
+
   const showAbove = (element, covered) => {
+    makeRoom(covered);
     if (element === null) return;
     const kept = element.style.scrollMarginBottom;
     if (covered > 0) element.style.scrollMarginBottom = covered + "px";

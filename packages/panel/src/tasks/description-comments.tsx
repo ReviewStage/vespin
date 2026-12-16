@@ -3856,7 +3856,7 @@ export function PageCommentLayer({
         <ThreadSheet
           threads={sheetThreads}
           doors={full}
-          onClose={closeOpened}
+          onClose={() => onOpen(undefined)}
           onCovered={onCovered}
         />
       </OverPane>

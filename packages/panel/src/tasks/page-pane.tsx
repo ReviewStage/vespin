@@ -315,13 +315,14 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
     marks: readonly PageMark[];
   }>({ picking: false, shown: undefined, covered: 0, hinted: undefined, marks: [] });
 
-  const { picking, shown, covered, hinted, marks } = asks;
+  const { picking, shown, hinted, marks } = asks;
+  const covered = shown === undefined ? 0 : asks.covered;
   useEffect(() => {
     if (picking !== told.current.picking) {
       post({ type: PAGE_PICK_TYPE, act: picking ? PAGE_PICK_ACT.START : PAGE_PICK_ACT.STOP });
     }
 
-    if (shown !== told.current.shown || (shown !== undefined && covered !== told.current.covered)) {
+    if (shown !== told.current.shown || covered !== told.current.covered) {
       post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown ?? "", covered });
     }
 
