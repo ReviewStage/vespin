@@ -166,7 +166,9 @@ import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
+  MESSAGE_SEARCH_LIMITS,
   type MessageSearchActAnswer,
+  type MessageSearchContext,
   type MessageSearchHit,
   type MessageSearchParams,
 } from "@repo/features/message-search-live";
@@ -449,12 +451,6 @@ const MANAGER_ASKED = {
   DOCS: "4a7b2d95",
   FLAKE: "5b8c3ea6",
   SWEEP: "6c9d4fb7",
-} as const;
-
-const MANAGER_ASKED_TEXT = {
-  FLAKE: "And have an agent find out why the rounding test flakes. No task needed for that.",
-  SWEEP:
-    "Clear the release backlog: docs trims, the Terminal timeout, the flaky tests and the webhook work. Ask me anything you need decided.",
 } as const;
 
 function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
@@ -3419,7 +3415,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: ADA.userId,
       authorName: ADA.name,
-      text: MANAGER_ASKED_TEXT.SWEEP,
+      text: "Clear the release backlog: docs trims, the Terminal timeout, the flaky tests and the webhook work. Ask me anything you need decided.",
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -3435,7 +3431,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: ADA.userId,
       authorName: ADA.name,
-      text: MANAGER_ASKED_TEXT.FLAKE,
+      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -6125,150 +6121,213 @@ const LINK_PREVIEWS: ReadonlyMap<string, LinkPreviewView> = new Map([
 
 type FixtureMessageHit = Omit<MessageSearchHit, "rank" | "marks">;
 
-const RELEASE_CHAT = {
-  kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
-  field: MESSAGE_SEARCH_FIELD.MESSAGE,
-  placeId: AGENT.MANAGER,
-  placeName: "Release manager",
-  workspaceId: FIXTURE_IDS.WORKSPACE,
-  agentId: AGENT.MANAGER,
-  threadRoot: null,
-  itemId: null,
-  taskId: null,
-  taskNumber: null,
-  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-  authorUserId: ADA.userId,
-  authorName: ADA.name,
-} as const;
+function fixtureContextLine(text: string | undefined): string | null {
+  const line = text
+    ?.split("\n")
+    .map((each) => each.replace(/\s+/gu, " ").trim())
+    .find((each) => each !== "");
 
-const TAX_THREAD = {
-  kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
-  field: MESSAGE_SEARCH_FIELD.MESSAGE,
-  placeId: fixtureId(22),
-  placeName: "Where the invoice's tax rounds",
-  workspaceId: FIXTURE_IDS.WORKSPACE,
-  agentId: AGENT.ROUNDING,
-  chatId: null,
-  threadRoot: null,
-  itemId: fixtureId(22),
-  taskId: TASK.ROUNDING,
-  taskNumber: 41,
-  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-  authorUserId: null,
-  authorName: "Fix ledger rounding",
-} as const;
+  if (line === undefined) return null;
+  const characters = Array.from(line);
 
-const TASK_FOUND = {
-  kind: MESSAGE_SEARCH_KIND.TASK,
-  field: MESSAGE_SEARCH_FIELD.DESCRIPTION,
-  workspaceId: FIXTURE_IDS.WORKSPACE,
-  agentId: null,
-  chatId: null,
-  threadRoot: null,
-  itemId: null,
-  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-  authorUserId: ADA.userId,
-  authorName: ADA.name,
-} as const;
+  return characters.length <= MESSAGE_SEARCH_LIMITS.CONTEXT_CHARS
+    ? line
+    : `${characters
+        .slice(0, MESSAGE_SEARCH_LIMITS.CONTEXT_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
+function fixtureContext<Said extends { readonly id: string; readonly text: string }>(
+  stream: readonly Said[],
+  id: string,
+): MessageSearchContext {
+  const said = stream.filter((each) => each.id === id || each.text.trim() !== "");
+  const at = said.findIndex((each) => each.id === id);
+
+  return {
+    before: fixtureContextLine(said[at - 1]?.text),
+    after: fixtureContextLine(said[at + 1]?.text),
+  };
+}
+
+function chatHit(chatId: string, n: number): FixtureMessageHit {
+  const messages = MANAGER_CHAT.messages.toSorted((first, second) => first.seq - second.seq);
+  const message = messages.find((each) => each.id === chatId);
+
+  if (message === undefined) throw new Error(`No fixture chat message ${chatId}`);
+
+  const root = message.threadRoot;
+
+  const stream = messages.filter((each) =>
+    root === null ? each.threadRoot === null : each.threadRoot === root || each.id === root,
+  );
+
+  return {
+    kind: root === null ? MESSAGE_SEARCH_KIND.MANAGER_CHAT : MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+    field: MESSAGE_SEARCH_FIELD.MESSAGE,
+    id: fixtureId(n),
+    placeId: AGENT.MANAGER,
+    placeName: RELEASE_MANAGER_NAME,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    agentId: AGENT.MANAGER,
+    chatId,
+    threadRoot: root,
+    itemId: null,
+    taskId: null,
+    taskNumber: null,
+    authorKind: message.authorKind,
+    authorUserId: message.authorUserId,
+    authorName: message.authorName,
+    at: message.createdAt,
+    snippet: message.text,
+    context: fixtureContext(stream, chatId),
+  };
+}
+
+interface FixtureHitPlace {
+  readonly items: readonly InboxItem[];
+  readonly itemId: string;
+  readonly agentName: string;
+  readonly task: { readonly id: string; readonly number: number } | null;
+}
+
+function itemHits(place: FixtureHitPlace, ...ns: readonly number[]): readonly FixtureMessageHit[] {
+  const item = place.items.find((each) => each.id === place.itemId);
+
+  if (item === undefined) throw new Error(`No fixture Inbox item ${place.itemId}`);
+
+  const thread = (item.thread ?? []).toSorted(
+    (first, second) => first.createdAt - second.createdAt,
+  );
+
+  return ns.map((n) => {
+    const message = thread.find((each) => each.id === fixtureId(n));
+
+    if (message === undefined) throw new Error(`No fixture Inbox message ${n}`);
+
+    const member = message.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.member : undefined;
+
+    return {
+      kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+      field: MESSAGE_SEARCH_FIELD.MESSAGE,
+      id: message.id,
+      placeId: item.id,
+      placeName: item.title,
+      workspaceId: FIXTURE_IDS.WORKSPACE,
+      agentId: item.agentId,
+      chatId: null,
+      threadRoot: null,
+      itemId: item.id,
+      taskId: place.task?.id ?? null,
+      taskNumber: place.task?.number ?? null,
+      authorKind: member === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: member?.userId ?? null,
+      authorName: member?.name ?? place.agentName,
+      at: message.createdAt,
+      snippet: message.text,
+      context: fixtureContext(thread, message.id),
+    };
+  });
+}
+
+function taskHit(taskId: string): FixtureMessageHit {
+  const task = OWN_TASKS.find((each) => each.id === taskId);
+
+  if (task === undefined) throw new Error(`No fixture task ${taskId}`);
+
+  return {
+    kind: MESSAGE_SEARCH_KIND.TASK,
+    field: MESSAGE_SEARCH_FIELD.TITLE,
+    id: task.id,
+    placeId: task.id,
+    placeName: task.name,
+    workspaceId: task.workspaceId,
+    agentId: null,
+    chatId: null,
+    threadRoot: null,
+    itemId: null,
+    taskId: task.id,
+    taskNumber: task.number ?? null,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: task.createdBy?.userId ?? null,
+    authorName: task.createdBy?.name ?? null,
+    at: task.updatedAt,
+    snippet: task.name,
+  };
+}
+
+const ROUNDING_TASK = { id: TASK.ROUNDING, number: 41 } as const;
+
+const ROUNDING_AGENT = "Fix ledger rounding";
 
 const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
-  {
-    ...RELEASE_CHAT,
-    id: fixtureId(9101),
-    chatId: MANAGER_ASKED.SWEEP,
-    at: MANAGER_STARTED + 23 * MINUTE,
-    snippet: MANAGER_ASKED_TEXT.SWEEP,
-    context: { before: MANAGER_ASKED_TEXT.FLAKE, after: null },
-  },
-  {
-    ...RELEASE_CHAT,
-    kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD,
-    id: fixtureId(9102),
-    chatId: "c81f0b37",
-    threadRoot: MANAGER_THREAD_ROOT,
-    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-    authorUserId: null,
-    authorName: "Release manager",
-    at: MANAGER_STARTED + 5 * MINUTE,
-    snippet: "The pipeline went green once the flaky invite check was retried.",
-    context: { before: "Which pull request is it?", after: "Merge it, the dialog looks right." },
-  },
-  {
-    ...RELEASE_CHAT,
-    id: fixtureId(9103),
-    chatId: MANAGER_ASKED.FLAKE,
-    at: MANAGER_STARTED + 22 * MINUTE,
-    snippet: "Find out why the rounding test is flaky in the pipeline.",
-    context: {
-      before: "Set up a Manager to look after the docs site.",
-      after: MANAGER_ASKED_TEXT.SWEEP,
+  chatHit(MANAGER_ASKED.SWEEP, 9101),
+  chatHit(MANAGER_ASKED.FLAKE, 9103),
+  chatHit("c81f0b37", 9102),
+  chatHit("f2b8d415", 9104),
+  ...itemHits(
+    {
+      items: ROUNDING_ITEMS,
+      itemId: fixtureId(22),
+      agentName: ROUNDING_AGENT,
+      task: ROUNDING_TASK,
     },
-  },
-  {
-    ...TAX_THREAD,
-    id: fixtureId(320),
-    at: LANDED - 3 * DAY,
-    snippet: "The tax check is flaky on the nightly pipeline, so a total can come out a cent off.",
-    context: {
-      before: "Two invoices this week came out a cent apart.",
-      after: "Tax now rounds once, after the flaky pipeline step was split out.",
+    320,
+    321,
+  ),
+  ...itemHits(
+    {
+      items: ROUNDING_ITEMS,
+      itemId: fixtureId(23),
+      agentName: ROUNDING_AGENT,
+      task: ROUNDING_TASK,
     },
-  },
-  {
-    ...TAX_THREAD,
-    id: fixtureId(321),
-    at: LANDED - 3 * DAY + 2 * MINUTE,
-    snippet: "Tax now rounds once, after the flaky pipeline step was split out.",
-    context: {
-      before: "The tax check is flaky on the nightly pipeline, so a total can come out a cent off.",
-      after: null,
+    330,
+    331,
+  ),
+  ...itemHits(
+    {
+      items: AGENT_INBOXES[AGENT.MANAGER],
+      itemId: fixtureId(60),
+      agentName: RELEASE_MANAGER_NAME,
+      task: null,
     },
-  },
-  {
-    ...TASK_FOUND,
-    id: TASK.ROUNDING,
-    placeId: TASK.ROUNDING,
-    placeName: "Ledger rounding",
-    taskId: TASK.ROUNDING,
-    taskNumber: 41,
-    at: LANDED - 4 * DAY,
-    snippet: "Rounding drifts a cent when the pipeline retries a flaky ledger test.",
-  },
-  {
-    ...TASK_FOUND,
-    id: TASK.DIGEST,
-    placeId: TASK.DIGEST,
-    placeName: "Weekly digest email",
-    taskId: TASK.DIGEST,
-    taskNumber: 43,
-    at: LANDED - 25 * MINUTE,
-    snippet: "Send the digest once the pipeline finishes, and leave out flaky runs.",
-  },
+    600,
+  ),
+  ...itemHits(
+    {
+      items: AGENT_INBOXES[AGENT.MANAGER],
+      itemId: fixtureId(62),
+      agentName: RELEASE_MANAGER_NAME,
+      task: null,
+    },
+    620,
+    621,
+  ),
+  taskHit(TASK.ROUNDING),
+  taskHit(TASK.DIGEST),
 ];
+
+function fixtureWordsOf(text: string): readonly (readonly [number, number])[] {
+  return [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)].map(
+    (match) => [match.index, match.index + match[0].length] as const,
+  );
+}
 
 function fixtureMarks(snippet: string, words: readonly string[]): MessageSearchHit["marks"] {
   const lower = snippet.toLowerCase();
 
-  const found = words.flatMap((word) => {
-    const spans: (readonly [number, number])[] = [];
+  return fixtureWordsOf(snippet).filter(([start, end]) =>
+    words.some((word) => lower.slice(start, end).startsWith(word)),
+  );
+}
 
-    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
-      spans.push([at, at + word.length]);
-    }
+function fixtureFinds(snippet: string, words: readonly string[]): boolean {
+  const lower = snippet.toLowerCase();
+  const said = fixtureWordsOf(snippet).map(([start, end]) => lower.slice(start, end));
 
-    return spans;
-  });
-
-  const kept: [number, number][] = [];
-
-  for (const [start, end] of found.toSorted((first, second) => first[0] - second[0])) {
-    const last = kept.at(-1);
-
-    if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
-    else kept.push([start, end]);
-  }
-
-  return kept;
+  return words.every((word) => said.some((each) => each.startsWith(word)));
 }
 
 function byPlace(hits: readonly FixtureMessageHit[]): readonly FixtureMessageHit[] {
@@ -6276,7 +6335,9 @@ function byPlace(hits: readonly FixtureMessageHit[]): readonly FixtureMessageHit
 
   for (const hit of hits) places.set(hit.placeId, [...(places.get(hit.placeId) ?? []), hit]);
 
-  return [...places.values()].flat();
+  return [...places.values()].flatMap((placed) =>
+    placed.slice(0, MESSAGE_SEARCH_LIMITS.HITS_A_PLACE),
+  );
 }
 
 function fixtureMessageSearch({
@@ -6285,18 +6346,14 @@ function fixtureMessageSearch({
   sort,
   workspaceId,
 }: MessageSearchParams): MessageSearchActAnswer {
-  const words = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter((word) => word !== "");
+  const words = fixtureWordsOf(query).map(([start, end]) => query.slice(start, end).toLowerCase());
 
   if (words.length === 0 && filters === undefined) return { hits: [] };
 
   const found = FIXTURE_MESSAGE_HITS.filter(
     (hit) =>
       (workspaceId === undefined || hit.workspaceId === workspaceId) &&
-      words.every((word) => hit.snippet.toLowerCase().includes(word)),
+      fixtureFinds(hit.snippet, words),
   );
 
   const ordered =
