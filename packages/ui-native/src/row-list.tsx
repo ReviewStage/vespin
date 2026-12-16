@@ -367,12 +367,13 @@ function TallyRow({
   readonly order: ListFilters["order"];
 }) {
   const colors = useColors();
+  const inset = useRowInset();
 
   return (
     <HStack
       alignment="center"
       modifiers={[
-        padding({ horizontal: SPACE.S4, bottom: SPACE.S1 }),
+        padding({ horizontal: inset.margin, bottom: SPACE.S1 }),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
         listRowBackground("clear"),
         listRowSeparator("hidden"),
@@ -398,12 +399,13 @@ function TallyRow({
 
 function FilterRow({ filters }: { readonly filters: ListFilters }) {
   const stacked = useAccessibilitySize();
+  const inset = useRowInset();
 
   const each = filters.filters.map((filter) => (
     <FilterChip key={filter.menu.label} label={filter.label} set={filter.set} menu={filter.menu} />
   ));
 
-  const edge = padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 });
+  const edge = padding({ horizontal: inset.margin, top: SPACE.S1, bottom: SPACE.S2 });
 
   const chips = (
     <HStack

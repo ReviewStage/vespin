@@ -30,6 +30,7 @@ import {
   ListRow,
   ListSection,
   ROW_AT_LOOK,
+  SECTION_LOOK,
 } from "@repo/ui-native";
 import { type ComponentProps, useMemo } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
@@ -158,7 +159,12 @@ export function MessageHitSections({
   if (hits.length === 0) return null;
 
   return (
-    <ListSection title={titled ? title : undefined} count={total} {...cut}>
+    <ListSection
+      look={SECTION_LOOK.GROUP}
+      title={titled ? title : undefined}
+      count={total}
+      {...cut}
+    >
       {hits.map((opened) => (
         <MessageHitRow
           key={opened.hit.id}

@@ -71,10 +71,12 @@ import {
   MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowLook,
+  PartedSections,
   RowForEach,
   RowList,
   type RowSubmenu,
   Screen,
+  SECTION_LOOK,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -396,7 +398,7 @@ function GoToSection({
   const words = GO_TO_LOOK_WORDS[look];
 
   return (
-    <ListSection title={words.title}>
+    <ListSection title={words.title} look={SECTION_LOOK.GROUP}>
       {places.map((place) => (
         <LinkRow
           key={place}
@@ -622,7 +624,7 @@ function FoundList({
 
   return (
     <RowList
-      look={LIST_LOOK.DETAIL}
+      look={LIST_LOOK.PLAIN}
       searched={query}
       filters={filters}
       selected={picked?.picked}
@@ -635,103 +637,115 @@ function FoundList({
       }}
       empty={empty}
     >
-      {shown.agents.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
-          count={found.agents.length}
-          {...cut(SEARCH_SECTION.AGENTS)}
-        >
-          {shown.agents.map((line) => (
-            <TaskAgentRow
-              key={line.agent.id}
-              line={line}
-              task={line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)}
-              named
-              asking={asking}
-            />
-          ))}
-        </ListSection>
-      )}
-      {shown.inbox.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.INBOX] : undefined}
-          count={found.inbox.length}
-          {...cut(SEARCH_SECTION.INBOX)}
-        >
-          <InboxItemRows
-            listed={shown.inbox}
-            readerId={found.readerId}
-            pictureOf={pictureOf}
-            onMark={mark}
-            laterMenu={laterMenu}
-            onResolve={resolve}
-          />
-        </ListSection>
-      )}
-      <MessageHitSections
-        hits={shown.messages ?? []}
-        total={found.messages.length}
-        titled={titled}
-        title={SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES]}
-        cut={cut(SEARCH_SECTION.MESSAGES)}
-        workspaceName={listing.workspace?.name}
-        pictureOf={pictureOf}
-      />
-      {shown.settings.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
-          count={found.settings.length}
-          {...cut(SEARCH_SECTION.SETTINGS)}
-        >
-          {shown.settings.map((view) => (
-            <FoundSettingsRow key={view} view={view} />
-          ))}
-        </ListSection>
-      )}
-      {shown.automations.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS] : undefined}
-          count={found.automations.length}
-          {...cut(SEARCH_SECTION.AUTOMATIONS)}
-        >
-          {shown.automations.map((automation) => (
-            <FoundAutomationRow
-              key={automation.id}
-              automation={automation}
-              beside={picked !== undefined}
-              onOpen={() => onOpen(automation.id)}
-            />
-          ))}
-        </ListSection>
-      )}
-      {shown.tasks.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
-          count={found.tasks.length}
-          {...cut(SEARCH_SECTION.TASKS)}
-        >
-          <TaskRows tasks={shown.tasks} listing={listing} />
-        </ListSection>
-      )}
-      {shown.people.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
-          count={found.people.length}
-          {...cut(SEARCH_SECTION.PEOPLE)}
-        >
-          {shown.people.map((member) => (
-            <FoundPersonRow
-              key={member.userId}
-              member={member}
+      <PartedSections>
+        {shown.agents.length === 0 ? null : (
+          <ListSection
+            look={SECTION_LOOK.GROUP}
+            title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
+            count={found.agents.length}
+            {...cut(SEARCH_SECTION.AGENTS)}
+          >
+            {shown.agents.map((line) => (
+              <TaskAgentRow
+                key={line.agent.id}
+                line={line}
+                task={
+                  line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)
+                }
+                named
+                asking={asking}
+              />
+            ))}
+          </ListSection>
+        )}
+        {shown.inbox.length === 0 ? null : (
+          <ListSection
+            look={SECTION_LOOK.GROUP}
+            title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.INBOX] : undefined}
+            count={found.inbox.length}
+            {...cut(SEARCH_SECTION.INBOX)}
+          >
+            <InboxItemRows
+              listed={shown.inbox}
               readerId={found.readerId}
-              look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
-              onOpen={() => onOpen(member.userId)}
+              pictureOf={pictureOf}
+              onMark={mark}
+              laterMenu={laterMenu}
+              onResolve={resolve}
             />
-          ))}
-        </ListSection>
-      )}
-      {searchRow}
-      {after}
+          </ListSection>
+        )}
+        {(shown.messages ?? []).length === 0 ? null : (
+          <MessageHitSections
+            hits={shown.messages ?? []}
+            total={found.messages.length}
+            titled={titled}
+            title={SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES]}
+            cut={cut(SEARCH_SECTION.MESSAGES)}
+            workspaceName={listing.workspace?.name}
+            pictureOf={pictureOf}
+          />
+        )}
+        {shown.settings.length === 0 ? null : (
+          <ListSection
+            look={SECTION_LOOK.GROUP}
+            title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
+            count={found.settings.length}
+            {...cut(SEARCH_SECTION.SETTINGS)}
+          >
+            {shown.settings.map((view) => (
+              <FoundSettingsRow key={view} view={view} />
+            ))}
+          </ListSection>
+        )}
+        {shown.automations.length === 0 ? null : (
+          <ListSection
+            look={SECTION_LOOK.GROUP}
+            title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS] : undefined}
+            count={found.automations.length}
+            {...cut(SEARCH_SECTION.AUTOMATIONS)}
+          >
+            {shown.automations.map((automation) => (
+              <FoundAutomationRow
+                key={automation.id}
+                automation={automation}
+                beside={picked !== undefined}
+                onOpen={() => onOpen(automation.id)}
+              />
+            ))}
+          </ListSection>
+        )}
+        {shown.tasks.length === 0 ? null : (
+          <ListSection
+            look={SECTION_LOOK.GROUP}
+            title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
+            count={found.tasks.length}
+            {...cut(SEARCH_SECTION.TASKS)}
+          >
+            <TaskRows tasks={shown.tasks} listing={listing} />
+          </ListSection>
+        )}
+        {shown.people.length === 0 ? null : (
+          <ListSection
+            look={SECTION_LOOK.GROUP}
+            title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
+            count={found.people.length}
+            {...cut(SEARCH_SECTION.PEOPLE)}
+          >
+            {shown.people.map((member) => (
+              <FoundPersonRow
+                key={member.userId}
+                member={member}
+                readerId={found.readerId}
+                look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
+                onOpen={() => onOpen(member.userId)}
+              />
+            ))}
+          </ListSection>
+        )}
+        {searchRow}
+        {after}
+      </PartedSections>
     </RowList>
   );
 }
@@ -757,57 +771,64 @@ function useRecentScreen(opens: SearchOpens) {
 
   const results = (
     <RowList
-      look={LIST_LOOK.DETAIL}
+      look={LIST_LOOK.PLAIN}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
         await Promise.all([refresh(), refreshTasks()]);
       }}
     >
-      {recent.rows.length === 0 ? null : (
-        <ListSection
-          title={RECENT_WORDS.TITLE}
-          act={{
-            label: RECENT_WORDS.CLEAR,
-            heard: RECENT_WORDS.CLEAR_HEARD,
-            onPress: forgetRecentOpened,
-          }}
-        >
-          <RowForEach data={recent.rows} keyOf={(row) => row.id}>
-            {(row) => {
-              switch (row.kind) {
-                case SEARCH_FOUND_KIND.TASKS:
-                  return <TaskListRow task={row.row} listing={listing} keyed={false} />;
-                case SEARCH_FOUND_KIND.INBOX:
-                  return (
-                    <InboxItemRow
-                      listed={row.row}
-                      readerId={recent.readerId}
-                      pictureOf={pictureOf}
-                      onMark={mark}
-                      laterMenu={later.threadMenu}
-                      onResolve={resolve}
-                    />
-                  );
-                case SEARCH_FOUND_KIND.AGENTS:
-                  return (
-                    <TaskAgentRow
-                      line={row.row}
-                      task={
-                        row.row.agent.taskId === null
-                          ? undefined
-                          : recent.tasksById.get(row.row.agent.taskId)
-                      }
-                      named
-                      asking={asking}
-                    />
-                  );
-              }
-            }}
-          </RowForEach>
-        </ListSection>
-      )}
-      <StartSections managers={managers} asking={asking} goTo={goTo} />
+      <StartSections
+        managers={managers}
+        asking={asking}
+        goTo={goTo}
+        recent={
+          recent.rows.length === 0 ? null : (
+            <ListSection
+              look={SECTION_LOOK.GROUP}
+              title={RECENT_WORDS.TITLE}
+              act={{
+                label: RECENT_WORDS.CLEAR,
+                heard: RECENT_WORDS.CLEAR_HEARD,
+                onPress: forgetRecentOpened,
+              }}
+            >
+              <RowForEach data={recent.rows} keyOf={(row) => row.id}>
+                {(row) => {
+                  switch (row.kind) {
+                    case SEARCH_FOUND_KIND.TASKS:
+                      return <TaskListRow task={row.row} listing={listing} keyed={false} />;
+                    case SEARCH_FOUND_KIND.INBOX:
+                      return (
+                        <InboxItemRow
+                          listed={row.row}
+                          readerId={recent.readerId}
+                          pictureOf={pictureOf}
+                          onMark={mark}
+                          laterMenu={later.threadMenu}
+                          onResolve={resolve}
+                        />
+                      );
+                    case SEARCH_FOUND_KIND.AGENTS:
+                      return (
+                        <TaskAgentRow
+                          line={row.row}
+                          task={
+                            row.row.agent.taskId === null
+                              ? undefined
+                              : recent.tasksById.get(row.row.agent.taskId)
+                          }
+                          named
+                          asking={asking}
+                        />
+                      );
+                  }
+                }}
+              </RowForEach>
+            </ListSection>
+          )
+        }
+      />
     </RowList>
   );
 
@@ -818,15 +839,18 @@ function StartSections({
   managers,
   asking,
   goTo,
+  recent,
 }: {
   readonly managers: readonly ListedAgent[];
   readonly asking: AgentAsking;
   readonly goTo: ReturnType<typeof useGoTo>;
+  readonly recent?: ReactNode;
 }) {
   return (
-    <>
+    <PartedSections>
+      {recent}
       {managers.length === 0 ? null : (
-        <ListSection title={GO_TO_WORDS.MANAGERS}>
+        <ListSection title={GO_TO_WORDS.MANAGERS} look={SECTION_LOOK.GROUP}>
           {managers.map((agent) => (
             <ManagerTaskRow
               key={agent.id}
@@ -838,7 +862,7 @@ function StartSections({
         </ListSection>
       )}
       <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
-    </>
+    </PartedSections>
   );
 }
 
@@ -854,7 +878,7 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
 
   return (
     <Screen>
-      <RowList look={LIST_LOOK.DETAIL} onSelect={open}>
+      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
         <StartSections managers={managers} asking={asking} goTo={goTo} />
       </RowList>
     </Screen>
