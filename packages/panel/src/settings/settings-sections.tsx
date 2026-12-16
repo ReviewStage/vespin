@@ -255,15 +255,16 @@ const SETTINGS_SECTIONS = {
   [SECTION.BILLING_DAILY]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.BILLING,
-    head: "Usage by day",
-    words: "billing usage by day daily chart month history past months spend cost graph",
+    head: "Spend by day",
+    words: "billing spend by day usage daily chart month history past months spend cost graph",
     drawn: billingOn,
   },
   [SECTION.BILLING_REPOSITORIES]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.BILLING,
-    head: "Usage by repository",
-    words: "billing usage by repository repositories repo project cost spend sessions minutes",
+    head: "Spend by repository",
+    words:
+      "billing spend by repository usage repositories repo project cost spend sessions minutes",
     drawn: billingOn,
   },
   [SECTION.BILLING_AGENTS]: {
@@ -276,15 +277,15 @@ const SETTINGS_SECTIONS = {
   [SECTION.BILLING_MEMBERS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.BILLING,
-    head: "Usage by member",
-    words: "billing usage by member members people team who spend cost this month breakdown",
+    head: "Spend by member",
+    words: "billing spend by member usage members people team who spend cost this month breakdown",
     drawn: billingShown,
   },
   [SECTION.BILLING_OWN]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.BILLING,
-    head: "Your usage",
-    words: "billing usage my own this month cost spend cloud agents",
+    head: "Your spend",
+    words: "billing your spend usage my own this month cost cloud agents",
     drawn: ownBillingShown,
   },
   [SECTION.BILLING_STATUS]: {
