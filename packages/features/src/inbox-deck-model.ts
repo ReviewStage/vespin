@@ -20,10 +20,15 @@ interface DeckStanding {
   readonly open: boolean;
 }
 
+interface DeckHandled {
+  readonly ask: string | undefined;
+  readonly through: number;
+}
+
 export interface InboxDeck {
   readonly order: readonly string[];
   readonly admitted: ReadonlyMap<string, DeckStanding>;
-  readonly handled: ReadonlyMap<string, string | undefined>;
+  readonly handled: ReadonlyMap<string, DeckHandled>;
   readonly shown: ReadonlySet<string>;
   readonly skipped: ReadonlyMap<string, string | undefined>;
   readonly passSettled: ReadonlySet<string>;
@@ -143,7 +148,11 @@ function handledNow<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   card: DeckCard<Holder, Item>,
 ): boolean {
-  return deck.handled.has(card.key) && deck.handled.get(card.key) === deckCardAsk(card);
+  const handled = deck.handled.get(card.key);
+
+  return (
+    handled !== undefined && handled.ask === deckCardAsk(card) && card.activityAt <= handled.through
+  );
 }
 
 function skippedNow<Holder, Item extends InboxRow>(
@@ -167,13 +176,15 @@ function unskippedFrom<Holder, Item extends InboxRow>(
   });
 }
 
+function wanted<Holder, Item extends InboxRow>(card: DeckCard<Holder, Item>): boolean {
+  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+}
+
 function actionable<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
   now: number,
 ): boolean {
-  if (cardPutOff(card, now)) return false;
-
-  return card.unread || card.need !== undefined || deckCardAsk(card) !== undefined;
+  return !cardPutOff(card, now) && wanted(card);
 }
 
 function settledSinceAdmitted<Holder, Item extends InboxRow>(
@@ -187,6 +198,21 @@ function settledSinceAdmitted<Holder, Item extends InboxRow>(
   if (standing.open && !cardOpen(card)) return true;
 
   return standing.ask !== undefined && deckCardAsk(card) === undefined;
+}
+
+function deckLets<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+  now: number,
+  holding: string | undefined,
+): boolean {
+  if (handledNow(deck, card)) return true;
+
+  if (card.key === holding) return false;
+
+  if (settledSinceAdmitted(deck, card) && !card.unread) return true;
+
+  return !wanted(card) && !cardPutOff(card, now);
 }
 
 function deckGrown<Holder, Item extends InboxRow>(
@@ -217,13 +243,14 @@ function deckRemaining<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   cards: readonly DeckCard<Holder, Item>[],
   now: number,
+  holding: string | undefined,
 ): readonly DeckCard<Holder, Item>[] {
   const byKey = new Map(cards.map((card) => [card.key, card] as const));
 
   return deck.order.flatMap((key) => {
     const card = byKey.get(key);
 
-    if (card === undefined || handledNow(deck, card) || settledSinceAdmitted(deck, card)) return [];
+    if (card === undefined || deckLets(deck, card, now, holding)) return [];
 
     return cardPutOff(card, now) ? [] : [card];
   });
@@ -280,11 +307,12 @@ export function deckView<Holder, Item extends InboxRow>(
   ordered: readonly DeckCard<Holder, Item>[],
   place: DeckPlace,
   now: number,
+  holding?: string,
 ): DeckView<Holder, Item> {
   const grown = deckGrown(deck, ordered, now);
-  const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now));
+  const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now, holding));
   const { remaining } = requeued;
-  const settledKeys = deckSettledKeys(grown, ordered);
+  const settledKeys = deckSettledKeys(grown, ordered, now, holding);
   const next = deckPassTidied(deckShown(requeued.deck, remaining), settledKeys);
   const placed = deckPlaceAt(remaining, place);
   const unskipped = unskippedFrom(next, remaining, placed);
@@ -326,6 +354,8 @@ export function deckPassAgain<Holder, Item extends InboxRow>(
 function deckSettledKeys<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   cards: readonly DeckCard<Holder, Item>[],
+  now: number,
+  holding: string | undefined,
 ): ReadonlySet<string> {
   const byKey = new Map(cards.map((card) => [card.key, card] as const));
 
@@ -333,7 +363,7 @@ function deckSettledKeys<Holder, Item extends InboxRow>(
     deck.order.filter((key) => {
       const card = byKey.get(key);
 
-      return card !== undefined && (handledNow(deck, card) || settledSinceAdmitted(deck, card));
+      return card !== undefined && deckLets(deck, card, now, holding);
     }),
   );
 }
@@ -392,7 +422,9 @@ export function deckHandled<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   card: DeckCard<Holder, Item>,
 ): InboxDeck {
-  return { ...deck, handled: new Map(deck.handled).set(card.key, deckCardAsk(card)) };
+  const handled = { ask: deckCardAsk(card), through: card.activityAt };
+
+  return { ...deck, handled: new Map(deck.handled).set(card.key, handled) };
 }
 
 export function deckUnhandled<Holder, Item extends InboxRow>(

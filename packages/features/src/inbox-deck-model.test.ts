@@ -203,6 +203,114 @@ test("a Manager thread with no Inbox item joins the deck, in the order it is han
   expect(shown(EMPTY_INBOX_DECK, cardsOf([], [managerThread(false)])).keys).toEqual([]);
 });
 
+test("a Manager card the reader answers stays on show until they move on, and comes back only when something new lands", () => {
+  const chatId = "a1b2c3d4";
+  const quiet = managerThread(true);
+  const thread = { ...quiet, rootId: chatId, root: { ...quiet.root, id: chatId } };
+
+  const askOf = (said: readonly InboxMessage[], status: InboxStatus) =>
+    inboxRowOf({
+      ...item("ask", said, { status, unread: false }),
+      agentId: thread.agentId,
+      key: chatId,
+      thread: said,
+    });
+
+  const answer: InboxMessage = {
+    id: "m-answer",
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: { userId: READER, name: "Dana Reyes" },
+    text: "Approve to merge.",
+    createdAt: 30,
+  };
+
+  const settledAsk = {
+    ...asked("m-ask", 10),
+    ask: { type: INBOX_ASK.DO, steps: ["Approve."], status: INBOX_ASK_STATUS.ANSWERED },
+  };
+
+  const other = item("other", [asked("o1", 5)]);
+  const asking = cardsOf([askOf([asked("m-ask", 10)], INBOX_STATUS.OPEN), other], [thread]);
+  const first = deckView(EMPTY_INBOX_DECK, asking, DECK_START, NOW);
+  const onThread = deckPlaceOf(first.remaining, 1) ?? DECK_START;
+
+  expect(onThread.key).toBe("1");
+
+  const answered = cardsOf([askOf([settledAsk, answer], INBOX_STATUS.ANSWERED), other], [thread]);
+  const held = deckView(first.deck, answered, onThread, NOW, onThread.key);
+
+  expect(held.current?.key, "the answered card stays on show").toBe("1");
+
+  const card = held.current;
+
+  if (card === undefined) throw new Error("the answered card left the deck");
+  const skipped = deckView(deckSkipped(held.deck, card), answered, held.place, NOW, held.place.key);
+  const after = deckView(skipped.deck, answered, skipped.place, NOW, skipped.place.key);
+
+  expect(
+    after.remaining.map((each) => each.key),
+    "it leaves once moved past",
+  ).toEqual(["other"]);
+  expect(shown(EMPTY_INBOX_DECK, answered).keys, "it stays gone from a fresh deck").toEqual([
+    "other",
+  ]);
+
+  const reply = {
+    ...thread.root,
+    id: "b2c3d4e5",
+    seq: 2,
+    clientKey: "b2c3d4e5",
+    threadRoot: chatId,
+    text: "Merged.",
+    createdAt: 40,
+  };
+
+  const landed = cardsOf(
+    [askOf([settledAsk, answer], INBOX_STATUS.ANSWERED), other],
+    [{ ...thread, latestSeq: 2, replyCount: 1, lastActivityAt: 40, replies: [reply] }],
+  );
+
+  expect(
+    deckView(after.deck, landed, after.place, NOW, after.place.key).remaining.map(
+      (each) => each.key,
+    ),
+    "a reply landing after the answer brings it back",
+  ).toEqual(["other", "1"]);
+});
+
+test("a card read on its own leaves once let go, though put off or done before, and comes back on a new reply", () => {
+  const read = item("read", [said("r1", 10)], { status: INBOX_STATUS.ANSWERED, unread: true });
+  const first = deckView(EMPTY_INBOX_DECK, cardsOf([read]), DECK_START, NOW, "read");
+  const card = first.current;
+
+  if (card === undefined) throw new Error("the read card was not admitted");
+  const done = deckHandled(first.deck, card);
+  const quiet = item("read", [said("r1", 10)], { status: INBOX_STATUS.ANSWERED, unread: false });
+
+  expect(deckView(done, cardsOf([quiet]), first.place, NOW).remaining).toEqual([]);
+
+  const replied = item("read", [said("r1", 10), said("r2", 40)], {
+    status: INBOX_STATUS.ANSWERED,
+    unread: true,
+  });
+
+  expect(
+    deckView(done, cardsOf([replied]), first.place, NOW).remaining.map((each) => each.key),
+    "a reply after Done brings it back",
+  ).toEqual(["read"]);
+
+  const putOff = item("read", [said("r1", 10)], {
+    status: INBOX_STATUS.ANSWERED,
+    unread: false,
+    remindAt: NOW + 60_000,
+  });
+
+  expect(
+    deckView(first.deck, cardsOf([putOff]), first.place, NOW).pass.done,
+    "a card put off is not counted done",
+  ).toBe(0);
+});
+
 test("the place stays on its card as a card ahead of it leaves, and a step wraps around the deck", () => {
   const rows = ["one", "two", "three"].map((id, at) => item(id, [asked(`${id}-ask`, at + 10)]));
   const first = deckView(EMPTY_INBOX_DECK, cardsOf(rows), DECK_START, NOW);
