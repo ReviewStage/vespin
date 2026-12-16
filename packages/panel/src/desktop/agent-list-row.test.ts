@@ -188,7 +188,7 @@ function Chat({ agentId, took }: { agentId: string; took: string[] }): null {
   return null;
 }
 
-function droppedOnRow(agent: AgentSummary): { opened: boolean; took: readonly string[] } {
+function droppedOnRow(agent: AgentSummary) {
   writeAppState(stateWith({}, {}));
   const agents = agentsControl();
   const container = document.body.appendChild(document.createElement("ul"));
