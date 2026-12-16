@@ -1,16 +1,9 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { RUN_PROFILE, type RunProfile } from "../../packages/host/src/app-state.ts";
-import {
-  FIXTURE_STAGE,
-  FIXTURE_STAGES,
-  type FixtureStage,
-  fixtureStageApplies,
-  fixtureStageNamed,
-} from "../../packages/host/src/fixture-stage.ts";
+import type { RunProfile } from "../../packages/host/src/app-state.ts";
+import type { FixtureStage } from "../../packages/host/src/fixture-stage.ts";
 import {
   FIRST_LOAD_TIMEOUT_MS,
   loadPlaywright,
@@ -25,12 +18,17 @@ import {
   waitForAppReady,
 } from "./driver.ts";
 import { CLIENT, type Step } from "./scenes.ts";
+import {
+  profileNamed,
+  REPOSITORY_ROOT,
+  stageNamed,
+  WEB_ROOT,
+  webFixtureUrl,
+} from "./see-fixture.ts";
 import { formatFeatureMap } from "./see-map.ts";
 import { parseStep } from "./see-steps.ts";
 import { type Frame, PHONE_FRAME, WIDE_FRAME } from "./viewport.ts";
 
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const WEB_ROOT = path.join(REPOSITORY_ROOT, "apps", "web");
 const DEFAULT_OUT_ROOT = path.join(REPOSITORY_ROOT, "artifacts", "see");
 
 const VIEWPORT = { DESKTOP: "desktop", PHONE: "phone" } as const;
@@ -104,47 +102,6 @@ function wantedValues<Value extends string>(
   }
 
   return allowed.filter((value) => named.includes(value));
-}
-
-function profileNamed(name: string): RunProfile {
-  const matched = Object.values(RUN_PROFILE).find((profile) => profile === name);
-
-  if (matched === undefined) {
-    throw new Error(
-      `Unknown profile "${name}". Run \`pnpm see --list\` to see available profiles.`,
-    );
-  }
-
-  return matched;
-}
-
-function stageNamed(name: string | undefined, profile: RunProfile): FixtureStage | undefined {
-  if (name === undefined) return undefined;
-  const matched = fixtureStageNamed(name);
-
-  if (matched === undefined) {
-    throw new Error(
-      `Unknown stage "${name}" (expected one of ${Object.values(FIXTURE_STAGE).join(", ")})`,
-    );
-  }
-
-  if (!fixtureStageApplies(matched, profile)) {
-    const supported = FIXTURE_STAGES[matched].profiles.join(", ");
-
-    throw new Error(
-      `Stage "${matched}" does not apply to profile "${profile}" (supported: ${supported})`,
-    );
-  }
-
-  return matched;
-}
-
-function webFixtureUrl(base: string, profile: RunProfile, stage: FixtureStage | undefined): string {
-  const params = new URLSearchParams({ fixture: profile });
-
-  if (stage !== undefined) params.set("stage", stage);
-
-  return new URL(`app?${params}`, base).toString();
 }
 
 async function captureShot(

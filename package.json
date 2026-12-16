@@ -28,6 +28,7 @@
     "probe:claude-code": "pnpm --filter @repo/claude-code-probe probe",
     "release:macos": "./scripts/release-macos.sh",
     "see": "tsx tools/polish/see.ts",
+    "tips:clips": "tsx tools/polish/tip-clips.ts",
     "start": "pnpm --filter @repo/desktop start",
     "test": "node scripts/turbo.mjs run test:vitest --concurrency=1",
     "typecheck": "pnpm --recursive --if-present run typecheck"
