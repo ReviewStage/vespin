@@ -199,7 +199,9 @@ export const descriptionCommentThread = pgTable(
   "description_comment_thread",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    workspaceId: text("workspace_id").references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     taskId: uuid("task_id").references(() => task.id, { onDelete: "cascade" }),
     attachmentId: uuid("attachment_id").references(() => attachment.id, { onDelete: "cascade" }),
     scope: text("scope").$type<DescriptionCommentScope>().notNull(),
@@ -249,7 +251,9 @@ export const descriptionComment = pgTable(
     threadId: uuid("thread_id")
       .notNull()
       .references(() => descriptionCommentThread.id, { onDelete: "cascade" }),
-    workspaceId: text("workspace_id").references(() => organization.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     taskId: uuid("task_id").references(() => task.id, { onDelete: "cascade" }),
     seq: integer("seq").notNull(),
     kind: text("kind").$type<DescriptionCommentEntryKind>().notNull(),

@@ -37,7 +37,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { sectionAt } from "@repo/features/description-sections";
 import { isUuid } from "@repo/wire";
-import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseClient } from "../core/query.js";
@@ -435,7 +435,7 @@ const findPictureCommentCounts = SqlSchema.findAll({
 const findThreadHome = SqlSchema.findOneOption({
   Request: Schema.Struct({ threadId: Schema.String }),
   Result: Schema.Struct({
-    workspaceId: Schema.NullOr(Schema.String),
+    workspaceId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     attachmentId: Schema.NullOr(Schema.String),
   }),
@@ -500,20 +500,17 @@ const findThreadOpener = SqlSchema.findOneOption({
 });
 
 const KeyAskSchema = Schema.Struct({
-  workspaceId: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
+  workspaceId: Schema.String,
   clientKey: Schema.String,
 });
 
 type KeyAsk = typeof KeyAskSchema.Type;
 
-function keyedIn({ workspaceId, taskId, clientKey }: KeyAsk): SQL {
-  const within = or(
-    workspaceId === null ? undefined : eq(descriptionComment.workspaceId, workspaceId),
-    taskId === null ? undefined : eq(descriptionComment.taskId, taskId),
+function keyedIn({ workspaceId, clientKey }: KeyAsk): SQL | undefined {
+  return and(
+    eq(descriptionComment.clientKey, clientKey),
+    eq(descriptionComment.workspaceId, workspaceId),
   );
-
-  return and(eq(descriptionComment.clientKey, clientKey), within ?? sql`false`) ?? sql`false`;
 }
 
 const findKeyedThread = SqlSchema.findOneOption({
@@ -764,7 +761,7 @@ interface EntryPlace extends CommentPlace {
 }
 
 function keyAskOf(place: CommentPlace, clientKey: string): KeyAsk {
-  return { workspaceId: place.workspaceId, taskId: place.taskId, clientKey };
+  return { workspaceId: place.workspaceId, clientKey };
 }
 
 export type StoredCommentFile = StoredNamedFile<AgentAttachment["mediaType"]>;
@@ -1534,13 +1531,12 @@ function homeReached(
   taskId: string | null,
   attachmentId: string | null,
   reach: Reach,
-): TaskStoreEffect<Option.Option<{ readonly home: ThreadHome; readonly workspaceId: string }>> {
+): TaskStoreEffect<Option.Option<ThreadHome>> {
   return Effect.gen(function* () {
     if (taskId !== null) {
       const onTask = yield* taskReached(userId, taskId, reach);
 
-      if (Option.isSome(onTask))
-        return Option.some({ home: { taskId }, workspaceId: onTask.value });
+      if (Option.isSome(onTask)) return Option.some({ taskId });
     }
 
     if (attachmentId === null) return Option.none();
@@ -1550,10 +1546,7 @@ function homeReached(
         ? yield* lockPicture({ userId, attachmentId })
         : yield* findPicture({ userId, attachmentId });
 
-    return Option.map(pictureReached(picture, undefined), (reached) => ({
-      home: { attachmentId },
-      workspaceId: reached.workspaceId,
-    }));
+    return Option.map(pictureReached(picture, undefined), () => ({ attachmentId }));
   });
 }
 
@@ -1570,13 +1563,11 @@ function threadReached(
     const { taskId, attachmentId } = found.value;
     const reached = yield* homeReached(userId, taskId, attachmentId, reach);
 
-    return Option.flatMap(reached, ({ home, workspaceId: of }) => {
-      const homedIn = found.value.workspaceId ?? of;
-
-      return workspaceId === undefined || homedIn === workspaceId
-        ? Option.some({ home, taskId, workspaceId: homedIn, threadId })
-        : Option.none();
-    });
+    return Option.flatMap(reached, (home) =>
+      workspaceId === undefined || found.value.workspaceId === workspaceId
+        ? Option.some({ home, taskId, workspaceId: found.value.workspaceId, threadId })
+        : Option.none(),
+    );
   });
 }
 
@@ -1707,10 +1698,7 @@ export function withdrawDescriptionCommentAsk(
 ): TaskStoreEffect<void> {
   return inTransaction(
     Effect.gen(function* () {
-      const taken = yield* findKeyedThread({ workspaceId: null, taskId, clientKey });
-
-      if (Option.isNone(taken)) return;
-      yield* Database.use((db) =>
+      const removed = yield* Database.use((db) =>
         db
           .delete(descriptionComment)
           .where(
@@ -1719,9 +1707,15 @@ export function withdrawDescriptionCommentAsk(
               eq(descriptionComment.clientKey, clientKey),
               eq(descriptionComment.kind, DESCRIPTION_COMMENT_ENTRY.ASKED),
             ),
-          ),
+          )
+          .returning({ threadId: descriptionComment.threadId }),
       );
-      yield* movedOn(taken.value.threadId, yield* DateTime.nowAsDate);
+
+      const now = yield* DateTime.nowAsDate;
+
+      for (const threadId of new Set(removed.map((row) => row.threadId))) {
+        yield* movedOn(threadId, now);
+      }
     }),
   );
 }
