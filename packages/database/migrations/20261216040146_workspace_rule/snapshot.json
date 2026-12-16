@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "4462002a-504f-4c6d-9b1e-e311b314d64f",
-  "prevIds": ["b3042d77-de02-435a-9e97-58d39024f522", "cbc1b89e-9ad9-4db0-97f9-3979978c4bb8"],
+  "id": "e41508cb-8a5a-4338-9237-0de31bdd72f7",
+  "prevIds": ["ecb0d00b-65bb-4ca5-97de-6b21a64c8a8c"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -954,6 +954,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "workspace_rule",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "workspace_sandbox_provider",
       "entityType": "tables",
       "schema": "public"
@@ -1003,12 +1009,6 @@
     {
       "isRlsEnabled": false,
       "name": "workspace_unchecked_app_repository",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "workspace_rule",
       "entityType": "tables",
       "schema": "public"
     },
@@ -4703,7 +4703,7 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -4885,7 +4885,7 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -12025,6 +12025,19 @@
       "table": "inbox_message"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "intent",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
       "type": "jsonb",
       "typeSchema": null,
       "notNull": false,
@@ -13788,6 +13801,22 @@
       "generated": null,
       "identity": null,
       "name": "text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "memory"
+    },
+    {
+      "type": "tsvector",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": {
+        "as": "to_tsvector('english', text)",
+        "type": "stored"
+      },
+      "identity": null,
+      "name": "search",
       "entityType": "columns",
       "schema": "public",
       "table": "memory"
@@ -20077,6 +20106,162 @@
       "table": "workspace_preference"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "added_by_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "pinned_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "edited_by_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "edited_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -20738,162 +20923,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_unchecked_app_repository"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "gen_random_uuid()",
-      "generated": null,
-      "identity": null,
-      "name": "id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "text",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "state",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "added_by_user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "pinned_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "edited_by_user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "edited_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "task_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_rule"
     },
     {
       "type": "text",
@@ -25180,6 +25209,27 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "search",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "gin",
+      "concurrently": false,
+      "name": "memory_search",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "memory"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "memory_id",
           "isExpression": false,
           "asc": true,
@@ -26937,6 +26987,83 @@
           "opclass": null
         },
         {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "pinned_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_rule_organization_state",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"agent_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_rule_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"task_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "workspace_rule_task",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
           "value": "lower(\"repository\")",
           "isExpression": true,
           "asc": true,
@@ -27079,83 +27206,6 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "workspace_unchecked_app_repository"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "organization_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "state",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "pinned_at",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "workspace_rule_organization_state",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"agent_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "workspace_rule_agent",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "task_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"task_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "workspace_rule_task",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "workspace_rule"
     },
     {
       "nameExplicit": false,
@@ -31169,6 +31219,71 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "workspace_rule_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["added_by_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_added_by_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["edited_by_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_edited_by_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "workspace_rule_task_id_task_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_rule"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "workspace_sandbox_provider_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -31316,71 +31431,6 @@
       "entityType": "fks",
       "schema": "public",
       "table": "workspace_unchecked_app_repository"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["organization_id"],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "workspace_rule_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["added_by_user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_added_by_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["edited_by_user_id"],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_edited_by_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_agent_id_agent_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["task_id"],
-      "schemaTo": "public",
-      "tableTo": "task",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "workspace_rule_task_id_task_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "workspace_rule"
     },
     {
       "nameExplicit": false,
@@ -32660,6 +32710,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "workspace_rule_pkey",
+      "schema": "public",
+      "table": "workspace_rule",
+      "entityType": "pks"
+    },
+    {
       "columns": ["organization_id"],
       "nameExplicit": false,
       "name": "workspace_sandbox_provider_pkey",
@@ -32721,14 +32779,6 @@
       "name": "workspace_unchecked_app_repository_pkey",
       "schema": "public",
       "table": "workspace_unchecked_app_repository",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "workspace_rule_pkey",
-      "schema": "public",
-      "table": "workspace_rule",
       "entityType": "pks"
     },
     {
@@ -33353,20 +33403,6 @@
       "table": "usage_charge"
     },
     {
-      "value": "\"provider\" <> 'host'",
-      "name": "workspace_sandbox_provider_cloud",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "workspace_sandbox_provider"
-    },
-    {
-      "value": "\"vcpus\" in (2, 4, 8)",
-      "name": "workspace_sandbox_size_vcpus",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "workspace_sandbox_size"
-    },
-    {
       "value": "\"state\" in ('pinned', 'proposed')",
       "name": "workspace_rule_state",
       "entityType": "checks",
@@ -33379,6 +33415,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "workspace_rule"
+    },
+    {
+      "value": "\"provider\" <> 'host'",
+      "name": "workspace_sandbox_provider_cloud",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "workspace_sandbox_provider"
+    },
+    {
+      "value": "\"vcpus\" in (2, 4, 8)",
+      "name": "workspace_sandbox_size_vcpus",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "workspace_sandbox_size"
     }
   ],
   "renames": []
