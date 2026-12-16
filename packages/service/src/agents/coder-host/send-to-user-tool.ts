@@ -120,11 +120,11 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     describeWire(
       managerChatIntentSchema,
       "What the message is for, so it reaches people the right way:\n" +
-        `- \`${MANAGER_CHAT_INTENT.ASK}\`: a person must decide, answer, approve, or do something; always the intent of a message with an ask.\n` +
-        `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: replies to what a person asked or said.\n` +
-        `- \`${MANAGER_CHAT_INTENT.RESULT}\`: reports work that finished, or its outcome.\n` +
-        `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something broke, is stuck, or needs a person's attention soon, with nothing to answer.\n` +
-        `- \`${MANAGER_CHAT_INTENT.QUIET}\`: a progress note or aside no one needs to read right away.`,
+        `- \`${MANAGER_CHAT_INTENT.ASK}\`: a person must decide, answer, approve, or do something, which goes on an ask; always the intent of a message with an ask.\n` +
+        `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: answers what a person asked.\n` +
+        `- \`${MANAGER_CHAT_INTENT.RESULT}\`: finished work a person can use.\n` +
+        `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something went wrong or changed, with nothing to answer.\n` +
+        `- \`${MANAGER_CHAT_INTENT.QUIET}\`: an "On it" line, a handoff, or a note that something small merged or is done; it leaves no Inbox card.`,
     ),
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
