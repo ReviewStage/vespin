@@ -15,6 +15,7 @@ import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/feature
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
@@ -304,7 +305,16 @@ function chooseFilter(label: string): void {
   act(() => chip?.click());
 }
 
-test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
+interface MessagePalette {
+  readonly asked: readonly unknown[];
+  readonly selected: readonly string[];
+  readonly counted: readonly { readonly name: string; readonly properties: unknown }[];
+}
+
+async function searchMessagesInPalette(
+  hits: readonly MessageSearchHit[],
+  inboxOn: boolean,
+): Promise<MessagePalette> {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 1280, 800),
   );
@@ -317,7 +327,7 @@ test("message hits show three in All and every place in Messages, open their tas
       if (request.kind === ACT_KIND.AGENTS_MESSAGE_SEARCH) {
         asked.push(request.payload);
 
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { hits: MESSAGE_HITS } });
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { hits } });
       }
 
       if (request.kind === ACT_KIND.TASKS_SELECT) {
@@ -330,7 +340,7 @@ test("message hits show three in All and every place in Messages, open their tas
     },
   });
 
-  handState({}, { tasks: LISTED });
+  handState({}, { tasks: LISTED, settings: appSettingsWire(settingsView({ inbox: inboxOn })) });
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}`);
 
@@ -354,6 +364,12 @@ test("message hits show three in All and every place in Messages, open their tas
 
   vi.useRealTimers();
   await settleWindow();
+
+  return { asked, selected, counted };
+}
+
+test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
+  const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS, true);
 
   expect(asked).toEqual([{ query: "flaky", workspaceId: ACME.id }]);
 
@@ -398,4 +414,24 @@ test("message hits show three in All and every place in Messages, open their tas
   ]);
 
   expect(selected).toEqual([TASKS[1].id]);
+});
+
+test("message hits from Inbox stay hidden while Inbox is off", async () => {
+  const inboxHit: MessageSearchHit = {
+    ...MESSAGE_HIT,
+    id: "inbox-message",
+    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+    placeId: "inbox-thread",
+    placeName: "Rollout plan",
+    agentId: null,
+    chatId: null,
+    itemId: "inbox-thread",
+    snippet: "a flaky rollout step",
+  };
+
+  await searchMessagesInPalette([inboxHit, MESSAGE_HIT], false);
+
+  expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
+    expect.stringContaining("the flaky deploy check passed on retry"),
+  ]);
 });

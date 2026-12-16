@@ -67,7 +67,10 @@ export function useMessageSearch(
     ],
     queryFn: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, settled ?? { query: "" }),
     enabled: settled !== undefined,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === (settled?.workspaceId ?? null)
+        ? keepPreviousData(previous)
+        : undefined,
     retry: false,
   });
 
@@ -75,7 +78,7 @@ export function useMessageSearch(
 
   if (wanted === undefined) return { hits: NO_HITS, reading: false, failed: false, onRetry };
 
-  const answer = read.data;
+  const answer = settled?.workspaceId === workspaceId ? read.data : undefined;
   const busy = waiting || read.isFetching;
   const failed = read.isError || (answer !== undefined && "failure" in answer);
 

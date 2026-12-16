@@ -2135,7 +2135,14 @@ const PaletteBody = memo(function PaletteBody({
     open && tasks.signedIn && (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.MESSAGES);
 
   const messageSearch = useMessageSearch(sought, tasks.workspace?.id, messagesAsked);
-  const messageHits = useMemo(() => openedMessageHits(messageSearch.hits), [messageSearch.hits]);
+
+  const messageHits = useMemo(
+    () =>
+      openedMessageHits(messageSearch.hits).filter(
+        ({ opening }) => inboxOn || opening.kind !== MESSAGE_HIT_OPENING.INBOX,
+      ),
+    [messageSearch.hits, inboxOn],
+  );
 
   const automationsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AUTOMATIONS || tokens.length > 0);
