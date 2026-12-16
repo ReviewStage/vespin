@@ -125,6 +125,7 @@ import {
   withQuote,
 } from "./comment-focus.js";
 import type { PageComments } from "./description-comments.js";
+import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { PageOutline, usePageOutline } from "./page-outline.js";
 import {
@@ -476,6 +477,7 @@ function PageFrame({
         }}
       />
       {loaded ? null : <PageSkeleton />}
+      <FramePictures key={src} frame={frame} />
       {children}
     </div>
   );

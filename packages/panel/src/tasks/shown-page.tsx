@@ -19,7 +19,7 @@ import { Option, Schema } from "effect";
 import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { appPlatform } from "../app-platform.js";
 import { readKept, writeKept } from "../kept-storage.js";
-
+import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
 import { useFrameLinks } from "./page-pane.js";
 import { PAGE_SANDBOX } from "./page-sandbox.js";
@@ -258,6 +258,7 @@ function PageVersionFrame({
         frame={{ title, src, sandbox: PAGE_SANDBOX, lazy: true }}
       />
       {replyDoor === undefined ? null : <FrameReply frame={frame} onReply={replyDoor} />}
+      <FramePictures frame={frame} />
     </div>
   );
 }

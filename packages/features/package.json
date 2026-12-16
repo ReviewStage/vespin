@@ -484,6 +484,7 @@
     "./page-outline": "./src/page-outline.js",
     "./parsed-url": "./src/parsed-url.js",
     "./page-pick": "./src/page-pick.js",
+    "./page-picture": "./src/page-picture.js",
     "./page-size": "./src/page-size.js",
     "./page-theme": "./src/page-theme.js",
     "./page-zoom": "./src/page-zoom.js",
