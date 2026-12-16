@@ -32,7 +32,7 @@ export const WORKSPACE_RULE_QUERY = {
   ID: "id",
 } as const;
 
-export const workspaceRuleIdSchema = wireUuidSchema;
+const workspaceRuleIdSchema = wireUuidSchema;
 
 const workspaceRuleTextSchema = trimmedText(WORKSPACE_RULE_BOUNDS.MAX_CHARS);
 
@@ -43,7 +43,7 @@ const workspaceRuleSourceSchema = EffectSchema.Struct({
   taskName: EffectSchema.NullOr(EffectSchema.String),
 });
 
-export const workspaceRuleSchema = EffectSchema.Struct({
+const workspaceRuleSchema = EffectSchema.Struct({
   id: workspaceRuleIdSchema,
   text: EffectSchema.String,
   state: literalsReadingUnknown(Object.values(WORKSPACE_RULE_STATE), WORKSPACE_RULE_STATE.PROPOSED),
