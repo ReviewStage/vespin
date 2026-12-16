@@ -291,6 +291,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         attachments: inboxMessage.attachments,
         threadRoot: inboxMessage.threadRoot,
         broadcast: inboxMessage.broadcast,
+        intent: chatColumns.intent,
         turnId: columnAs<string | null>(inboxMessage.turnId),
         lineId: columnAs<string | null>(inboxMessage.lineId),
         growing: inboxMessage.growing,

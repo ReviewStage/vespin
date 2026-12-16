@@ -80,6 +80,27 @@ export function literalsReadingUnknown<const Values extends ReadonlyArray<string
     );
 }
 
+export function literalsOrNullReadingUnknown<const Values extends ReadonlyArray<string>>(
+  values: Values,
+) {
+  const known: ReadonlySet<string | null> = new Set(values);
+  const mark: ReadMark = { tolerant: true, inner: undefined, items: false };
+
+  return Schema.declare(
+    (input: unknown): input is Values[number] | null => input === null || Predicate.isString(input),
+  )
+    .annotate({ [READ_MARK]: mark })
+    .pipe(
+      Schema.decodeTo(
+        Schema.NullOr(Schema.Literals(values)),
+        SchemaTransformation.transform({
+          decode: (word): Values[number] | null => (known.has(word) ? word : null),
+          encode: (word): Values[number] | null => word,
+        }),
+      ),
+    );
+}
+
 export function readingUnknownAs<Type, Encoded>(
   schema: Schema.Codec<Type, Encoded>,
   fallback: Type,

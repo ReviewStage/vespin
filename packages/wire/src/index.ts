@@ -60,6 +60,7 @@ export { LEGACY_APP_WORD, literalsReadingLegacy } from "./legacy-app-word.js";
 export {
   arrayReadingKnown,
   itemKind,
+  literalsOrNullReadingUnknown,
   literalsReadingUnknown,
   optionalReadingUnknown,
   type ReadSetPath,

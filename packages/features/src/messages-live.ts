@@ -16,6 +16,7 @@ import {
   type ManagerChatLiveMessage,
   type ManagerChatThreadSummary,
   managerChatAttachmentSchema,
+  managerChatIntentRowField,
   managerChatMessageOf,
   managerChatReactionKindSchema,
 } from "./manager-chat-live.js";
@@ -89,6 +90,7 @@ const messageRowSchema = EffectSchema.Struct({
   attachments: EffectSchema.Array(managerChatAttachmentSchema),
   threadRoot: EffectSchema.NullOr(EffectSchema.String),
   broadcast: EffectSchema.Boolean,
+  ...managerChatIntentRowField,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
   growing: EffectSchema.Boolean,
@@ -212,6 +214,7 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     attachments: row.attachments,
     threadRoot: row.threadRoot,
     broadcast: row.broadcast,
+    ...(row.intent === undefined ? undefined : { intent: row.intent }),
     turnId: row.turnId,
     lineId: row.lineId,
     inboxMessageId: row.itemId !== null && member ? row.id : null,

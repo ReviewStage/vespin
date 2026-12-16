@@ -3,7 +3,9 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
+  type ManagerChatIntent,
   managerChatAttachmentSchema,
+  managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { MESSAGE_CHANNEL } from "@repo/wire";
@@ -82,6 +84,7 @@ const ManagerChatMessageSchema = Schema.Struct({
   attachments: Schema.Array(managerChatAttachmentSchema),
   threadRoot: Schema.NullOr(Schema.String),
   broadcast: Schema.Boolean,
+  intent: Schema.NullOr(managerChatIntentSchema),
   turnId: Schema.NullOr(Schema.String),
   lineId: Schema.NullOr(Schema.String),
   inboxMessageId: Schema.NullOr(Schema.String),
@@ -103,6 +106,7 @@ export interface ManagerChatWrite {
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo: string | null;
   readonly broadcast: boolean;
+  readonly intent?: ManagerChatIntent | null | undefined;
   readonly turnId: string | null;
   readonly lineId: string | null;
   readonly inboxMessageId?: string | null | undefined;
@@ -150,6 +154,7 @@ const MESSAGE_COLUMNS = {
   attachments: chatColumns.attachments,
   threadRoot: chatColumns.threadRoot,
   broadcast: chatColumns.broadcast,
+  intent: chatColumns.intent,
   turnId: chatColumns.turnId,
   lineId: chatColumns.lineId,
   inboxMessageId: chatColumns.inboxMessageId,
@@ -304,6 +309,7 @@ const insertMessage = SqlSchema.findAll({
     attachments: Schema.Array(managerChatAttachmentSchema),
     threadRoot: Schema.NullOr(Schema.String),
     broadcast: Schema.Boolean,
+    intent: Schema.NullOr(managerChatIntentSchema),
     turnId: Schema.NullOr(Schema.String),
     lineId: Schema.NullOr(Schema.String),
     inboxMessageId: Schema.NullOr(Schema.String),
@@ -809,6 +815,7 @@ const insertedLine = Effect.fnUntraced(function* (
       attachments: [],
       threadRoot: null,
       broadcast: false,
+      intent: null,
       turnId: null,
       lineId: null,
       inboxMessageId: null,
@@ -863,7 +870,7 @@ export function writeManagerChatMessage(
   userId: string,
   write: ManagerChatWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
-  const { agentId, inReplyTo, inboxMessageId = null, now, ...row } = write;
+  const { agentId, inReplyTo, inboxMessageId = null, intent = null, now, ...row } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -894,6 +901,7 @@ export function writeManagerChatMessage(
         const [inserted] = yield* insertMessage({
           ...row,
           agentId,
+          intent,
           threadRoot,
           inboxMessageId,
           now,

@@ -29,7 +29,12 @@ import {
   type InboxAskPosted,
   inboxThreadPostInputSchema,
 } from "@repo/features/inbox-wire";
-import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_INTENT,
+  type ManagerChatAttachment,
+  type ManagerChatIntent,
+  managerChatIntentSchema,
+} from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
@@ -109,6 +114,17 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(SEND_TO_USER_ID_CHARS)),
       "The parent message's id, to make this message a reply in its thread.",
+    ),
+  ),
+  intent: Schema.optionalKey(
+    describeWire(
+      managerChatIntentSchema,
+      "What the message is for, so it reaches people the right way:\n" +
+        `- \`${MANAGER_CHAT_INTENT.ASK}\`: a person must decide, answer, approve, or do something; always the intent of a message with an ask.\n` +
+        `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: replies to what a person asked or said.\n` +
+        `- \`${MANAGER_CHAT_INTENT.RESULT}\`: reports work that finished, or its outcome.\n` +
+        `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something broke, is stuck, or needs a person's attention soon, with nothing to answer.\n` +
+        `- \`${MANAGER_CHAT_INTENT.QUIET}\`: a progress note or aside no one needs to read right away.`,
     ),
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
@@ -535,9 +551,13 @@ export function sentToUser(
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
   }
 
+  const intent: ManagerChatIntent | undefined =
+    ask === undefined ? send.intent : MANAGER_CHAT_INTENT.ASK;
+
   const said = {
     clientKey: call.clientKey,
     ...(threadTs === undefined ? undefined : { inReplyTo: threadTs }),
+    ...(intent === undefined ? undefined : { intent }),
   };
 
   const poster = posterOf(manager);
