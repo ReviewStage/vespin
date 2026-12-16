@@ -8,7 +8,6 @@ import {
   type EntityOf,
   type KnownNames,
 } from "@repo/features/entity-kind";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -94,17 +93,8 @@ function AgentEntityMark({
   const { tiles } = at;
   const tile = tiles?.tileOf(agent.agentId);
   const face = useAgentFace(agent.agentId);
-  const status = useAgentStatus(agent.agentId);
 
-  if (face !== undefined) {
-    return (
-      <ManagerFace
-        face={face}
-        size={MANAGER_FACE_SIZE.WORDS}
-        working={status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING}
-      />
-    );
-  }
+  if (face !== undefined) return <ManagerFace face={face} size={MANAGER_FACE_SIZE.WORDS} />;
 
   const harnessless =
     tile === undefined || (tile.kind === ACTOR_KIND.AGENT && tile.provider === undefined);

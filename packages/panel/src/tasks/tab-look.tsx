@@ -156,9 +156,15 @@ export function SubagentMark({ model }: { model: string | undefined }) {
   );
 }
 
-export function AgentGlyph({ agent }: { agent: AgentStanding | undefined }) {
+export function AgentGlyph({
+  agent,
+  showsManagerWork = false,
+}: {
+  agent: AgentStanding | undefined;
+  showsManagerWork?: boolean;
+}) {
   if (agent?.face !== undefined) {
-    return <ManagerGlyph face={agent.face} status={agent.status} />;
+    return <ManagerGlyph face={agent.face} status={agent.status} showsWork={showsManagerWork} />;
   }
 
   const provider = agent === undefined ? undefined : providerOf(agent.model);
@@ -170,13 +176,16 @@ export function AgentGlyph({ agent }: { agent: AgentStanding | undefined }) {
 export function ManagerGlyph({
   face,
   status,
+  showsWork = false,
 }: {
   face: ManagerFaceValue;
   status: AgentStatus | undefined;
+  showsWork?: boolean;
 }): React.JSX.Element {
-  const showsWork = useFacesShowWork();
+  const facesShowWork = useFacesShowWork();
   const given = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
-  const state = given === GLYPH_STATE.WORKING && !showsWork ? GLYPH_STATE.REST : given;
+  const resting = !showsWork || !facesShowWork;
+  const state = given === GLYPH_STATE.WORKING && resting ? GLYPH_STATE.REST : given;
   const working = state === GLYPH_STATE.WORKING;
 
   const drawn = <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} working={working} />;

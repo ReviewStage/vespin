@@ -9,7 +9,6 @@ import {
 import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
@@ -430,8 +429,7 @@ function useMentionState(
         built.set(agent.target, {
           kind: CHIP_MARK.MANAGER,
           face: summary.face,
-          working:
-            summary.status !== undefined && agentGlyphState(summary.status) === GLYPH_STATE.WORKING,
+          working: false,
         });
       } else {
         const harness = summary.model === undefined ? undefined : providerOf(summary.model);

@@ -1,6 +1,4 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { AgentStatus } from "@repo/features/agent-wire";
-import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
@@ -74,10 +72,6 @@ export function useAskedAppIcon(app: string | undefined): string | undefined {
   return reads && icon !== undefined && icon !== null ? `data:image/png;base64,${icon}` : undefined;
 }
 
-function isWorking(status: AgentStatus): boolean {
-  return agentGlyphState(status) === GLYPH_STATE.WORKING;
-}
-
 export function useChipMarks(): ChipMarkOf {
   const marks = useTaskListMarks();
 
@@ -94,9 +88,7 @@ export function useChipMarks(): ChipMarkOf {
         managerFace: (agentId) => {
           const agent = marks.agent(agentId);
 
-          return agent?.face === undefined
-            ? undefined
-            : { face: agent.face, working: isWorking(agent.status) };
+          return agent?.face === undefined ? undefined : { face: agent.face, working: false };
         },
         member,
         workspace: (slug) => {

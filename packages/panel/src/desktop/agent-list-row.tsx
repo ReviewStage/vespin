@@ -269,7 +269,7 @@ export function AgentListRow({
         finalFocus={() => edit.current?.field()}
       />
     ) : (
-      <AgentGlyph agent={agent} />
+      <AgentGlyph agent={agent} showsManagerWork={look === AGENT_ROW_LOOK.SIDEBAR} />
     );
 
   const waiting = <WaitingCount count={waits + asked} />;
