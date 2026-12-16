@@ -14,6 +14,7 @@ import {
   CornerCount,
   TextButton,
   Tooltip,
+  VisuallyHidden,
 } from "@repo/ui";
 import {
   openThread,
@@ -237,6 +238,7 @@ export function CommentsToggle({
           <CornerCount count={unread} place={CORNER_COUNT_PLACE.INLINE}>
             <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
           </CornerCount>
+          {unread === 0 ? null : <VisuallyHidden>{unreadLabel("", unread)}</VisuallyHidden>}
         </TextButton>
       </Tooltip>
     </span>
