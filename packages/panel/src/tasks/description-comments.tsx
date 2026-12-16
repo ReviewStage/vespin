@@ -3732,7 +3732,7 @@ export function PageCommentLayer({
               key={path}
               ref={keptPin(heldPins.current, path)}
               className="page-comment-pin"
-              style={{ left: Math.max(box.left - step, 0), top: Math.max(box.top, 0) }}
+              style={{ left: Math.max(box.left, 0), top: Math.max(box.top, 0) + step }}
             >
               <HeldPin
                 held={held}
@@ -3778,8 +3778,8 @@ export function PageCommentLayer({
         <span
           className="page-comment-pin"
           style={{
-            left: Math.max(draftMark.box.left - draftMark.step, 0),
-            top: Math.max(draftMark.box.top, 0),
+            left: Math.max(draftMark.box.left, 0),
+            top: Math.max(draftMark.box.top, 0) + draftMark.step,
           }}
         >
           <DraftPin
