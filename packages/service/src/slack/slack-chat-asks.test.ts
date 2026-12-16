@@ -1,6 +1,7 @@
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -135,4 +136,68 @@ it.each([
   for (const words of drawn) expect(blocks).toContain(words);
 
   for (const words of unsaid) expect(blocks).not.toContain(words);
+});
+
+it("draws an open form as one input per field, each pick preset to and marked as the recommendation, and a Submit", () => {
+  const { thread = [], ...rest } = answeredItem(
+    {
+      type: INBOX_ASK.ANSWER,
+      fields: [
+        {
+          type: INBOX_FIELD.SELECT,
+          label: "Where it lives",
+          options: ["A new Status tab", "A pinned page"],
+          recommended: "A pinned page",
+        },
+        { type: INBOX_FIELD.BOOLEAN, label: "Page on-call too", recommended: "Yes" },
+        { type: INBOX_FIELD.NUMBER, label: "Retries" },
+      ],
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+    { reply: INBOX_REPLY.SUBMITTED },
+  );
+
+  const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
+  const blocks = chatAskBlocks({ item }, NO_PLACE);
+  const inputs = blocks.filter((block) => block["type"] === "input");
+  const preset = { text: { type: "plain_text", text: "A pinned page · Recommended" }, value: "1" };
+  const yes = { text: { type: "plain_text", text: "Yes · Recommended" }, value: "0" };
+
+  expect(inputs.map((block) => block["label"])).toEqual([
+    { type: "plain_text", text: "Where it lives" },
+    { type: "plain_text", text: "Page on-call too" },
+    { type: "plain_text", text: "Retries" },
+  ]);
+  expect(inputs.map((block) => block["element"])).toEqual([
+    expect.objectContaining({ type: "static_select", initial_option: preset }),
+    expect.objectContaining({ type: "radio_buttons", initial_option: yes }),
+    expect.objectContaining({ type: "number_input" }),
+  ]);
+  expect(blocks).toContainEqual({
+    type: "actions",
+    elements: [expect.objectContaining({ text: { type: "plain_text", text: "Submit" } })],
+  });
+});
+
+it("keeps a form too long for a Slack message as a list, its Yes/No recommendation marked", () => {
+  const { thread = [], ...rest } = answeredItem(
+    {
+      type: INBOX_ASK.ANSWER,
+      fields: [
+        { type: INBOX_FIELD.BOOLEAN, label: "Page on-call too", recommended: "No" },
+        ...Array.from({ length: 49 }, (_, at) => ({
+          type: INBOX_FIELD.TEXT,
+          label: `Note ${at + 1}`,
+        })),
+      ],
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+    { reply: INBOX_REPLY.SUBMITTED },
+  );
+
+  const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
+  const blocks = chatAskBlocks({ item }, NO_PLACE);
+
+  expect(blocks.some((block) => block["type"] === "input")).toBe(false);
+  expect(JSON.stringify(blocks)).toContain("• Page on-call too: Yes / **No** · Recommended");
 });

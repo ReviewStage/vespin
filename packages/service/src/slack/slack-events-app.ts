@@ -7,8 +7,15 @@ import {
 } from "@repo/database/models/slack-manager-app-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { wireUuidSchema } from "@repo/features";
-import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
-import { INBOX_ASK, INBOX_REPLY, type InboxItem, knownAsk } from "@repo/features/inbox-wire";
+import { INBOX_MISSING } from "@repo/features/inbox-ask-words";
+import { EMPTY_INBOX_DRAFT, inboxMissing, inboxThreadSend } from "@repo/features/inbox-draft";
+import {
+  INBOX_ASK,
+  INBOX_REPLY,
+  type InboxAnswers,
+  type InboxItem,
+  knownAsk,
+} from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import {
@@ -66,6 +73,7 @@ import {
   SlackChoiceSchema,
   type SlackPresser,
   slackAnswerer,
+  slackFormValues,
   slackStepsOf,
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
@@ -136,6 +144,10 @@ const BlockActionsSchema = Schema.Struct({
             selected_options: Schema.optionalKey(
               Schema.Array(Schema.Struct({ value: Schema.String })),
             ),
+            selected_option: Schema.optionalKey(
+              Schema.NullOr(Schema.Struct({ value: Schema.String })),
+            ),
+            value: Schema.optionalKey(Schema.NullOr(Schema.String)),
           }),
         ),
       ),
@@ -267,6 +279,36 @@ function sentTicks(item: InboxItem, choice: SlackChoice, press: BlockActions) {
   return answers?.ask === choice.ask ? answers : undefined;
 }
 
+interface PressNote {
+  readonly note: string;
+}
+
+function sentForm(
+  item: InboxItem,
+  choice: SlackChoice,
+  press: BlockActions,
+): InboxAnswers | PressNote {
+  const ask = askIn(item, choice.ask);
+
+  if (ask?.type !== INBOX_ASK.ANSWER) return { note: PRESS_NOTE.RETRY };
+  const thread = item.thread ?? [];
+
+  const draft = {
+    ...EMPTY_INBOX_DRAFT,
+    values: slackFormValues(ask.fields ?? [], press.state?.values ?? {}),
+  };
+
+  const answers = inboxThreadSend(thread, draft)?.answers;
+
+  if (answers?.ask === choice.ask) return answers;
+  const missing = inboxMissing(thread, draft);
+
+  return {
+    note:
+      missing?.kind === INBOX_MISSING.FIELD ? PRESS_NOTE.FILL_IN(missing.label) : PRESS_NOTE.RETRY,
+  };
+}
+
 const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   member: string,
   choice: SlackChoice,
@@ -275,6 +317,8 @@ const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const item = yield* pressedItem(member, choice.item);
 
   if (item === undefined) return undefined;
+
+  if (choice.reply === INBOX_REPLY.SUBMITTED) return sentForm(item, choice, press);
 
   if (choice.reply !== undefined) return sentTicks(item, choice, press);
 
@@ -299,6 +343,7 @@ const PRESS_NOTE = {
   RETRY: "This ask changed as you tapped, so your tap didn't answer it. Try again.",
   UNREACHABLE: `This ask can't be answered from Slack. Open it in ${PRODUCT_NAME}.`,
   NOTHING_PICKED: "Tick at least one option, then press Submit.",
+  FILL_IN: (label: string) => `Fill in ${slackLiteral(label)}, then press Submit.`,
   NOT_YOURS: (name: string | undefined) =>
     `This ask waits on ${name === undefined ? "someone else" : slackLiteral(name)}, so your tap didn't answer it. Reply in the thread to add what you think.`,
 } as const;
@@ -413,6 +458,8 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (answers === undefined) {
     return yield* tell(choice.reply === undefined ? PRESS_NOTE.NOTHING_PICKED : PRESS_NOTE.RETRY);
   }
+
+  if ("note" in answers) return yield* tell(answers.note);
 
   const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, choice.item, {
     text: "",
