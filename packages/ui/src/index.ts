@@ -528,6 +528,8 @@ export * from "./components/time/time-clock.js";
 
 export * from "./components/timeline/timeline.js";
 
+export * from "./components/tip-card/tip-card.js";
+
 export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";

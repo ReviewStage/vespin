@@ -181,6 +181,7 @@ import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
 import { THUMB_STRIPS_EXAMPLE } from "./examples/thumb-strips";
 import { TIMELINE_EXAMPLE } from "./examples/timeline";
 import { TIMES_EXAMPLE } from "./examples/times";
+import { TIP_CARDS_EXAMPLE } from "./examples/tip-cards";
 import { TOASTS_EXAMPLE } from "./examples/toasts";
 import { TOOLBARS_EXAMPLE } from "./examples/toolbars";
 import { TOOLTIPS_EXAMPLE } from "./examples/tooltips";
@@ -273,6 +274,7 @@ export const EXAMPLES: readonly Example[] = [
   INLINE_EDITS_EXAMPLE,
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
+  TIP_CARDS_EXAMPLE,
   SUGGESTION_CARDS_EXAMPLE,
   MACHINE_CARDS_EXAMPLE,
   SWATCHES_EXAMPLE,
