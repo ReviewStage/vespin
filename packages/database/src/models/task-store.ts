@@ -57,7 +57,7 @@ import {
 } from "../core/query.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
-import { attachment } from "../schemas/attachment.js";
+import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
@@ -1621,6 +1621,18 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   );
   yield* Database.use((db) =>
     db.update(attachment).set({ organizationId }).where(eq(attachment.taskId, taskId)),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(descriptionCommentThread)
+      .set({ workspaceId: organizationId })
+      .where(eq(descriptionCommentThread.taskId, taskId)),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(descriptionComment)
+      .set({ workspaceId: organizationId })
+      .where(eq(descriptionComment.taskId, taskId)),
   );
   yield* Database.use((db) =>
     db

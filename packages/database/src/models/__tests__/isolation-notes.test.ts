@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "@effect/vitest";
 import { AGENT_ATTACHMENT_TYPE, AGENT_KIND } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -20,8 +21,8 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
+import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
-import { descriptionCommentThread } from "../../schemas/description-comment.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -30,7 +31,9 @@ import {
   joinWorkspace,
   openAccount,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
   startTask,
   storedAttachmentOf,
@@ -38,6 +41,7 @@ import {
 import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
 import { createAgent } from "../agent-store.js";
+import { keepConversationPicture } from "../conversation-pictures.js";
 import {
   DESCRIPTION_ATTACHMENT_KEEP,
   type DescriptionAttachmentToKeep,
@@ -45,15 +49,21 @@ import {
   readDescriptionAttachment,
 } from "../description-attachments.js";
 import {
+  actOnCommentThread,
   actOnDescriptionCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
   moveDescriptionCommentAnchors,
+  readCommentThread,
+  readCommentThreadFile,
   readDescriptionCommentFile,
   readDescriptionCommentThreads,
+  readMediaCommentCounts,
+  readMediaCommentThreads,
   readTaskMediaCommentCounts,
   startDescriptionCommentThread,
+  startMediaCommentThread,
 } from "../description-comments.js";
 import {
   deleteDroppedManagerChat,
@@ -83,7 +93,7 @@ import {
   readMemorySources,
   rememberMemory,
 } from "../memory-store.js";
-import { createTask, saveDescriptionText } from "../task-store.js";
+import { createTask, saveDescriptionText, updateTask } from "../task-store.js";
 import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
 
 it.layer(getTestDB())(
@@ -728,6 +738,332 @@ it.layer(getTestDB())(
             expect(mixedAnchor._tag).toBe("Failure");
             expect(negativeTimestamp._tag).toBe("Failure");
             expect(regionWithoutMedia._tag).toBe("Failure");
+          }),
+      );
+    });
+
+    describe("a picture's comment threads", () => {
+      const member = (userId: string): DescriptionCommentWriterRef => ({
+        actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+        userId,
+      });
+
+      const keepPicture = (userId: string, conversationId: string) =>
+        Effect.map(
+          keepConversationPicture(
+            { userId, conversationId },
+            {
+              stored: storedAttachmentOf(1_000),
+              sha256: randomUUID().replaceAll("-", "").repeat(2),
+              contentType: CONVERSATION_MEDIA_TYPE.PNG,
+              width: 1200,
+              height: 720,
+            },
+          ),
+          (kept) => Option.getOrThrow(kept).id,
+        );
+
+      const conversationOf = (agentId: string) =>
+        Effect.map(
+          Database.use((db) =>
+            db
+              .select({ conversationId: agentTable.conversationId })
+              .from(agentTable)
+              .where(eq(agentTable.id, agentId)),
+          ),
+          ([row]) => row?.conversationId ?? "",
+        );
+
+      const commentOn = (mediaId: string, words: string) => ({
+        clientKey: randomUUID(),
+        media: { id: mediaId, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+        words,
+      });
+
+      function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
+        if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
+          throw new Error(JSON.stringify(outcome));
+        }
+
+        return outcome.answer.thread;
+      }
+
+      const idsOf = (threads: Option.Option<readonly DescriptionCommentThread[]>) =>
+        Option.map(threads, (read) => read.map((thread) => thread.id).toSorted());
+
+      it.effect(
+        "a thread on a Manager's chat picture reads and takes replies for whoever sees the Manager, and for no one kept from a Chief of Staff's chat or outside the workspace",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const outsider = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            const elsewhere = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const manager = yield* openManagerAgent(owner, workspace);
+            const chief = yield* openChiefOfStaff(owner, workspace);
+            const shared = yield* keepPicture(owner, manager.conversationId);
+            const hidden = yield* keepPicture(owner, chief.conversationId);
+
+            const onShared = threadOf(
+              yield* startMediaCommentThread(member(teammate), {
+                ...commentOn(shared, "Crop this."),
+                attachments: [
+                  {
+                    name: "crop.pdf",
+                    mediaType: AGENT_ATTACHMENT_TYPE.PDF,
+                    stored: storedAttachmentOf(100),
+                  },
+                ],
+              }),
+            );
+
+            const fileId = onShared.entries[0]?.files?.[0]?.attachmentId ?? "";
+
+            const onHidden = threadOf(
+              yield* startMediaCommentThread(member(owner), commentOn(hidden, "Only mine.")),
+            );
+
+            expect(onShared.media).toEqual({
+              id: shared,
+              region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+            });
+            expect(idsOf(yield* readMediaCommentThreads(owner, shared))).toEqual(
+              Option.some([onShared.id]),
+            );
+            expect(idsOf(yield* readMediaCommentThreads(owner, hidden))).toEqual(
+              Option.some([onHidden.id]),
+            );
+
+            const replied = threadOf(
+              yield* actOnCommentThread(member(owner), onShared.id, {
+                action: DESCRIPTION_COMMENT_ACTION.REPLY,
+                clientKey: randomUUID(),
+                words: "Done.",
+              }),
+            );
+
+            expect(replied.entries.map((entry) => [entry.writer.by?.userId, entry.words])).toEqual([
+              [teammate, "Crop this."],
+              [owner, "Done."],
+            ]);
+            expect(yield* readMediaCommentCounts(teammate, [shared, hidden])).toEqual({
+              [shared]: { open: 1, total: 1 },
+            });
+            expect(yield* readMediaCommentCounts(owner, [shared, hidden])).toEqual({
+              [shared]: { open: 1, total: 1 },
+              [hidden]: { open: 1, total: 1 },
+            });
+            expect(yield* readMediaCommentCounts(outsider, [shared, hidden])).toEqual({});
+            expect(
+              Option.map(yield* readCommentThreadFile(owner, fileId), (file) => file.contentType),
+            ).toEqual(Option.some(AGENT_ATTACHMENT_TYPE.PDF));
+            expect(Option.isNone(yield* readCommentThreadFile(outsider, fileId))).toBe(true);
+
+            const kept = [
+              { reader: teammate, picture: hidden, thread: onHidden.id },
+              { reader: outsider, picture: shared, thread: onShared.id },
+              { reader: outsider, picture: hidden, thread: onHidden.id },
+            ];
+
+            for (const { reader, picture, thread } of kept) {
+              expect(Option.isNone(yield* readMediaCommentThreads(reader, picture))).toBe(true);
+              expect(Option.isNone(yield* readCommentThread(reader, thread))).toBe(true);
+              expect(
+                (yield* startMediaCommentThread(member(reader), commentOn(picture, "Let me in.")))
+                  .status,
+              ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA);
+              expect(
+                (yield* actOnCommentThread(member(reader), thread, {
+                  action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+                })).status,
+              ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_THREAD);
+            }
+
+            expect(Option.isNone(yield* readMediaCommentThreads(owner, shared, elsewhere))).toBe(
+              true,
+            );
+            expect(
+              (yield* startMediaCommentThread(
+                member(owner),
+                commentOn(shared, "Wrong workspace."),
+                elsewhere,
+              )).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA);
+            expect(
+              Option.map(yield* readCommentThread(owner, onHidden.id), (thread) => [
+                thread.status,
+                thread.entries.length,
+              ]),
+            ).toEqual(Option.some([DESCRIPTION_COMMENT_STATUS.OPEN, 1]));
+          }),
+      );
+
+      it.effect(
+        "a thread on a task agent's picture stands on the task too, moves with the task to another workspace, and is deleted with the picture",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+
+            const { id: taskId } = yield* createTask(owner, {
+              organizationId: workspace,
+              name: "Invites",
+            });
+
+            const agentId = yield* openTaskAgent(owner, workspace, taskId);
+            const picture = yield* keepPicture(owner, yield* conversationOf(agentId));
+
+            const fromPicture = threadOf(
+              yield* startMediaCommentThread(member(teammate), commentOn(picture, "Wrong color.")),
+            );
+
+            const fromTask = threadOf(
+              yield* startDescriptionCommentThread(
+                member(owner),
+                taskId,
+                commentOn(picture, "And the font."),
+              ),
+            );
+
+            const both = Option.some([fromPicture.id, fromTask.id].toSorted());
+
+            expect(
+              idsOf(yield* readDescriptionCommentThreads(owner, taskId, { mediaId: picture })),
+            ).toEqual(both);
+            expect(idsOf(yield* readMediaCommentThreads(teammate, picture))).toEqual(both);
+            expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
+              [picture]: { open: 2, total: 2 },
+            });
+
+            const elsewhere = yield* openWorkspace(owner);
+            yield* updateTask(owner, taskId, { organizationId: elsewhere });
+
+            expect(
+              Option.map(yield* readCommentThread(owner, fromTask.id, elsewhere), (thread) => [
+                thread.id,
+                thread.entries.length,
+              ]),
+            ).toEqual(Option.some([fromTask.id, 1]));
+            expect(
+              (yield* actOnCommentThread(
+                member(owner),
+                fromPicture.id,
+                {
+                  action: DESCRIPTION_COMMENT_ACTION.REPLY,
+                  clientKey: randomUUID(),
+                  words: "Moved.",
+                },
+                elsewhere,
+              )).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.DONE);
+            expect(Option.isNone(yield* readCommentThread(owner, fromTask.id, workspace))).toBe(
+              true,
+            );
+
+            yield* Database.use((db) => db.delete(attachment).where(eq(attachment.id, picture)));
+
+            expect(
+              idsOf(yield* readDescriptionCommentThreads(owner, taskId, { mediaId: picture })),
+            ).toEqual(Option.some([]));
+            expect(Option.isNone(yield* readCommentThread(owner, fromPicture.id))).toBe(true);
+            expect(Option.isNone(yield* readCommentThread(owner, fromTask.id))).toBe(true);
+          }),
+      );
+
+      it.effect(
+        "a media thread whose id names no picture of its own task keeps its task and reads there as before, and a teammate who cannot reach the task reaches none of its threads through a picture",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const outsider = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const manager = yield* openManagerAgent(owner);
+            const elsewhere = yield* keepPicture(owner, manager.conversationId);
+            const inWorkspace = yield* openManagerAgent(owner, workspace);
+            const shared = yield* keepPicture(owner, inWorkspace.conversationId);
+
+            const { id: taskId } = yield* createTask(owner, {
+              organizationId: workspace,
+              name: "Invites",
+              repository: "acme/relay",
+              githubAccess: GITHUB_ACCESS.TOKEN,
+            });
+
+            const named = [randomUUID(), `picture-${randomUUID()}`, elsewhere, shared];
+
+            const started = yield* Effect.forEach(named, (mediaId) =>
+              Effect.map(
+                startDescriptionCommentThread(
+                  member(owner),
+                  taskId,
+                  commentOn(mediaId, "Where did it go?"),
+                ),
+                threadOf,
+              ),
+            );
+
+            for (const [index, mediaId] of named.entries()) {
+              expect(
+                idsOf(yield* readDescriptionCommentThreads(owner, taskId, { mediaId })),
+              ).toEqual(Option.some([started[index]?.id]));
+            }
+
+            expect(Option.isNone(yield* readMediaCommentThreads(owner, named[0] ?? ""))).toBe(true);
+            expect(idsOf(yield* readMediaCommentThreads(owner, elsewhere))).toEqual(
+              Option.some([]),
+            );
+            expect(idsOf(yield* readMediaCommentThreads(teammate, shared))).toEqual(
+              Option.some([]),
+            );
+            expect(yield* readMediaCommentCounts(teammate, [shared])).toEqual({});
+            expect(Option.isNone(yield* readCommentThread(teammate, started[3]?.id ?? ""))).toBe(
+              true,
+            );
+
+            const transcript = yield* keepPicture(
+              owner,
+              yield* conversationOf(yield* openTaskAgent(owner, workspace, taskId)),
+            );
+
+            const onTranscript = threadOf(
+              yield* startMediaCommentThread(member(owner), commentOn(transcript, "Off by one.")),
+            );
+
+            expect(idsOf(yield* readMediaCommentThreads(owner, transcript))).toEqual(
+              Option.some([onTranscript.id]),
+            );
+            expect(Option.isNone(yield* readMediaCommentThreads(teammate, transcript))).toBe(true);
+            expect(yield* readMediaCommentCounts(teammate, [transcript])).toEqual({});
+            expect(Option.isNone(yield* readCommentThread(teammate, onTranscript.id))).toBe(true);
+            expect(
+              (yield* actOnCommentThread(member(teammate), onTranscript.id, {
+                action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+              })).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_THREAD);
+            expect(
+              (yield* startMediaCommentThread(member(teammate), commentOn(transcript, "Me too.")))
+                .status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA);
+
+            const thread = started[0]?.id ?? "";
+
+            const resolved = threadOf(
+              yield* actOnCommentThread(member(owner), thread, {
+                action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+              }),
+            );
+
+            expect(resolved.status).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
+            expect(
+              Option.map(yield* readCommentThread(owner, thread), (read) => read.media?.id),
+            ).toEqual(Option.some(named[0]));
+            expect(Option.isNone(yield* readCommentThread(outsider, thread))).toBe(true);
           }),
       );
     });
