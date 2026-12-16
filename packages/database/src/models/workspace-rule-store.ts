@@ -8,6 +8,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { TXID_RETURNING } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { workspaceRule } from "../schemas/workspace-rule.js";
@@ -70,7 +71,9 @@ type RuleRefused =
 export type WorkspaceRuleOutcome<
   Kept extends RuleKept = RuleKept,
   Refused extends RuleRefused = RuleRefused,
-> = { readonly kind: Kept; readonly rule: StoredWorkspaceRule } | { readonly kind: Refused };
+> =
+  | { readonly kind: Kept; readonly rule: StoredWorkspaceRule; readonly txid?: string }
+  | { readonly kind: Refused };
 
 const RuleRowSchema = Schema.Struct({
   id: Schema.String,
@@ -99,6 +102,12 @@ const ROW_COLUMNS = {
   createdAt: workspaceRule.createdAt,
   updatedAt: workspaceRule.updatedAt,
 };
+
+const WrittenRuleRowSchema = Schema.Struct({ ...RuleRowSchema.fields, txid: Schema.String });
+
+type WrittenRuleRow = typeof WrittenRuleRowSchema.Type;
+
+const WRITTEN_COLUMNS = { ...ROW_COLUMNS, ...TXID_RETURNING };
 
 const RuleKeySchema = Schema.Struct({ organizationId: Schema.String, id: Schema.String });
 
@@ -173,7 +182,7 @@ const insertRule = SqlSchema.findOneOption({
     pinnedAt: Schema.NullOr(Schema.Date),
     now: Schema.Date,
   }),
-  Result: RuleRowSchema,
+  Result: WrittenRuleRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -189,7 +198,7 @@ const insertRule = SqlSchema.findOneOption({
           createdAt: write.now,
           updatedAt: write.now,
         })
-        .returning(ROW_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
 });
 
@@ -200,7 +209,7 @@ const updateRuleText = SqlSchema.findOneOption({
     editedByUserId: Schema.String,
     now: Schema.Date,
   }),
-  Result: RuleRowSchema,
+  Result: WrittenRuleRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -217,7 +226,7 @@ const updateRuleText = SqlSchema.findOneOption({
             eq(workspaceRule.id, write.id),
           ),
         )
-        .returning(ROW_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
 });
 
@@ -229,7 +238,7 @@ const pinProposedRule = SqlSchema.findOneOption({
     pinnedAt: Schema.Date,
     now: Schema.Date,
   }),
-  Result: RuleRowSchema,
+  Result: WrittenRuleRowSchema,
   execute: (write) =>
     Database.use((db) =>
       db
@@ -248,13 +257,13 @@ const pinProposedRule = SqlSchema.findOneOption({
             eq(workspaceRule.state, WORKSPACE_RULE_STATE.PROPOSED),
           ),
         )
-        .returning(ROW_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
 });
 
 const deleteRule = SqlSchema.findOneOption({
   Request: RuleKeySchema,
-  Result: RuleRowSchema,
+  Result: WrittenRuleRowSchema,
   execute: (key) =>
     Database.use((db) =>
       db
@@ -262,7 +271,7 @@ const deleteRule = SqlSchema.findOneOption({
         .where(
           and(eq(workspaceRule.organizationId, key.organizationId), eq(workspaceRule.id, key.id)),
         )
-        .returning(ROW_COLUMNS),
+        .returning(WRITTEN_COLUMNS),
     ),
 });
 
@@ -284,11 +293,11 @@ function storedOf(row: typeof RuleRowSchema.Type): StoredWorkspaceRule {
 
 function keptAs<Kept extends RuleKept>(
   kind: Kept,
-  row: Option.Option<typeof RuleRowSchema.Type>,
+  row: Option.Option<WrittenRuleRow>,
 ): WorkspaceRuleOutcome<Kept, typeof WORKSPACE_RULE_OUTCOME.NOT_FOUND> {
   return Option.match(row, {
     onNone: () => ({ kind: WORKSPACE_RULE_OUTCOME.NOT_FOUND }),
-    onSome: (kept) => ({ kind, rule: storedOf(kept) }),
+    onSome: (kept) => ({ kind, rule: storedOf(kept), txid: kept.txid }),
   });
 }
 
@@ -598,9 +607,16 @@ export function approveWorkspaceRule(
         const same = ruleWithWords(stateOf(rules, WORKSPACE_RULE_STATE.PINNED), words);
 
         if (same !== undefined) {
-          yield* deleteRule({ organizationId, id });
+          const dropped = yield* deleteRule({ organizationId, id });
 
-          return { kind: WORKSPACE_RULE_OUTCOME.ALREADY_PINNED, rule: same };
+          return {
+            kind: WORKSPACE_RULE_OUTCOME.ALREADY_PINNED,
+            rule: same,
+            ...Option.match(dropped, {
+              onNone: () => undefined,
+              onSome: ({ txid }) => ({ txid }),
+            }),
+          };
         }
 
         if (pinnedCount(rules) >= WORKSPACE_RULE_BOUNDS.MAX_PINNED) return FULL;

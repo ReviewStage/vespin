@@ -992,6 +992,11 @@ export function fakeService(tasks: Task[]): FakeService {
       setAppRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      addRule: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      editRule: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      approveRule: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      deleteRule: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      dismissRule: () => Effect.succeed(UNANSWERED_WORKSPACE),
       saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
       deleteVariable: () =>
         Effect.andThen(

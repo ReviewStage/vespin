@@ -71,6 +71,7 @@ export const workspaceRuleWriteAnswerSchema = EffectSchema.Struct({
     WORKSPACE_RULE_WRITTEN.EDITED,
   ),
   rule: workspaceRuleSchema,
+  txid: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type WorkspaceRuleWriteAnswer = typeof workspaceRuleWriteAnswerSchema.Type;

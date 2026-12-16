@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { andList } from "@repo/features/words";
 import { workspaceInvitationSchema } from "@repo/features/workspace-invitation-wire";
+import { WORKSPACE_RULE_BOUNDS } from "@repo/features/workspace-rule-wire";
 import {
   formerMemberSchema,
   WORKSPACE_BOUNDS,
@@ -51,6 +52,9 @@ export function accountDeleteWorkspacesWords(
 
 export const WORKSPACE_NOT_PERMITTED_REFUSAL =
   "Your role in this workspace does not allow that." as const;
+
+export const WORKSPACE_RULES_FULL_REFUSAL =
+  `This workspace already has ${WORKSPACE_RULE_BOUNDS.MAX_PINNED} rules. Delete or merge one first.` as const;
 
 export const WORKSPACE_SLUG_REFUSAL = {
   [WORKSPACE_SLUG_PROBLEM.MALFORMED]: `Use lowercase letters and numbers, with single hyphens between them, up to ${WORKSPACE_BOUNDS.MAX_SLUG_CHARS} characters.`,

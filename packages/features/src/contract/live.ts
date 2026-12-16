@@ -63,6 +63,7 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "../workspace-live.js";
+import { WORKSPACE_RULES_READ } from "../workspace-rules-live.js";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "../workspace-sandbox-moved-live.js";
 
 export const liveContract = {
@@ -113,6 +114,7 @@ export const liveContract = {
   [WORKSPACE_INTEGRATIONS_READ.name]: liveProcedure(WORKSPACE_INTEGRATIONS_READ),
   [WORKSPACE_SANDBOX_MOVED_READ.name]: liveProcedure(WORKSPACE_SANDBOX_MOVED_READ),
   [WORKSPACE_ENVIRONMENT_READ.name]: liveProcedure(WORKSPACE_ENVIRONMENT_READ),
+  [WORKSPACE_RULES_READ.name]: liveProcedure(WORKSPACE_RULES_READ),
   [PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(PULL_REQUEST_CHAPTERS_READ),
   [REPOSITORY_PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(
     REPOSITORY_PULL_REQUEST_CHAPTERS_READ,

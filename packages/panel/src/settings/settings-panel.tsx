@@ -37,6 +37,7 @@ import { McpSection } from "./mcp-clients-section.js";
 import { MemorySection, WORKSPACE_MEMORY_SCOPE } from "./memory-page.js";
 import { PreferencesPage } from "./preferences-page.js";
 import { PrivacySection } from "./privacy-section.js";
+import { RulesSection } from "./rules-page.js";
 import { settingsRowsInput, shownWorkspace } from "./settings-rows.js";
 import { WindowShortcutSections } from "./shortcuts-page.js";
 import { SkillsPage } from "./skills-page.js";
@@ -172,6 +173,16 @@ export function SettingsPanel({
         <MemorySection
           signedIn={signedIn}
           scope={WORKSPACE_MEMORY_SCOPE}
+          workspace={workspace ? shownWorkspace(workspace) : undefined}
+          readerId={signedIn ? account.id : undefined}
+          workspacesFailed={workspace?.listFailed ?? false}
+          onRetryWorkspaces={workspace?.onRetryList}
+        />
+      ) : null}
+
+      {view === SETTINGS_VIEW.RULES ? (
+        <RulesSection
+          signedIn={signedIn}
           workspace={workspace ? shownWorkspace(workspace) : undefined}
           readerId={signedIn ? account.id : undefined}
           workspacesFailed={workspace?.listFailed ?? false}

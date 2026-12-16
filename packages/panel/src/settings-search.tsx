@@ -235,6 +235,17 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       : undefined,
     input.accountDrawn
       ? {
+          id: SETTINGS_SEARCH_ROW.RULES,
+          label: "Rules",
+          page: SETTINGS_VIEW.RULES,
+          haystack: [
+            "Rules",
+            "pinned rules instructions always every agent manager follow propose pin",
+          ],
+        }
+      : undefined,
+    input.accountDrawn
+      ? {
           id: SETTINGS_SEARCH_ROW.AGENT_MODEL,
           label: "Model",
           page: SETTINGS_VIEW.AGENTS,

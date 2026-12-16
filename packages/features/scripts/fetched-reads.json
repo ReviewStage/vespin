@@ -176,6 +176,10 @@
       "family": "workspace",
       "state": "snapshot"
     },
+    "workspaceRules": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
     "workspaceSandboxSetup": {
       "family": "workspace",
       "state": "fetched"

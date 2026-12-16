@@ -127,6 +127,7 @@ import { workspaceIntegrationsRead } from "./reads/workspace-integrations.js";
 import { workspaceInvitationsRead } from "./reads/workspace-invitations.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
 import { workspaceMemoriesRead } from "./reads/workspace-memories.js";
+import { workspaceRulesRead } from "./reads/workspace-rules.js";
 import { workspaceSandboxMovedRead } from "./reads/workspace-sandbox-moved.js";
 import { workspacesRead } from "./reads/workspaces.js";
 
@@ -1072,6 +1073,8 @@ export function liveProcedures(
     workspaceEnvironment: signedIn.workspaceEnvironment.effect(
       answerBoundRead(workspaceEnvironmentRead),
     ),
+
+    workspaceRules: signedIn.workspaceRules.effect(answerBoundRead(workspaceRulesRead)),
 
     pullRequestChapters: signedIn.pullRequestChapters.effect(
       answerBoundRead(pullRequestChaptersRead),

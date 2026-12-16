@@ -285,6 +285,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   SHORTCUTS: "shortcuts",
   CONNECTIONS: "connections",
   MEMORY: "memory",
+  RULES: "rules",
   AGENTS: "agents",
   HOSTS: "hosts",
   MACHINES: "machines",

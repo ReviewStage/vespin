@@ -395,6 +395,7 @@ export const MANAGER_EXCLUSIONS = {
     workspaceIntegrations: SCREEN_ONLY,
     workspaceSandboxMoved: SCREEN_ONLY,
     workspaceEnvironment: SCREEN_ONLY,
+    workspaceRules: SCREEN_ONLY,
     pullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestMoved: SCREEN_ONLY,
@@ -581,4 +582,5 @@ export const MANAGER_ROW_EXCLUSIONS = {
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_INSTALL]: CODING_AGENT,
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_SETUP]: CODING_AGENT,
   [SETTINGS_SEARCH_ROW.ENVIRONMENT_RUN_ACTIONS]: CODING_AGENT,
+  [SETTINGS_SEARCH_ROW.RULES]: NOT_YET_BUILT,
 } as const satisfies ManagerRowExclusions;

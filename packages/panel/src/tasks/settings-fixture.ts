@@ -67,6 +67,7 @@ import {
 } from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
+import { WORKSPACE_RULE_STATE, type WorkspaceRule } from "@repo/features/workspace-rule-wire";
 import {
   RUN_ACTION_AVAILABILITY,
   type RunActionPut,
@@ -100,6 +101,7 @@ import {
   type AppWorkspaceIntegrations,
   type AppWorkspaceInvitations,
   type AppWorkspaceMembers,
+  type AppWorkspaceRules,
   EVERY_WORKSPACE,
   RUN_PROFILE,
   WORKSPACE_OWN_MEMORIES,
@@ -253,6 +255,7 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_MCP, { page: SETTINGS_VIEW.MCP }],
   [RUN_PROFILE.SETTINGS_SKILLS, { page: SETTINGS_VIEW.SKILLS, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.ACME }],
+  [RUN_PROFILE.SETTINGS_RULES, { page: SETTINGS_VIEW.RULES, workspaceId: WORKSPACE.ACME }],
 ]);
 
 const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
@@ -322,7 +325,9 @@ export function settingsTasksView(
 
   return {
     ...list,
-    ...(profile === RUN_PROFILE.SETTINGS_MEMORY || profile === RUN_PROFILE.SETTINGS_AGENTS
+    ...(profile === RUN_PROFILE.SETTINGS_MEMORY ||
+    profile === RUN_PROFILE.SETTINGS_AGENTS ||
+    profile === RUN_PROFILE.SETTINGS_RULES
       ? { taskAgents: [...(list.taskAgents ?? []), ...MEMORY_AGENTS] }
       : undefined),
     workspaces: list.workspaces.map((workspace) => ({
@@ -1962,6 +1967,123 @@ const STAGED_TOKEN_REPOSITORIES: AppTokenRepositories = {
   [WORKSPACE.PERSONAL]: { rows: [] },
 };
 
+function rule(
+  id: string,
+  text: string,
+  addedBy: Person,
+  agoDays: number,
+  patch: Partial<WorkspaceRule> = {},
+): WorkspaceRule {
+  const at = NOW - agoDays * DAY;
+
+  return {
+    id,
+    text,
+    state: WORKSPACE_RULE_STATE.PINNED,
+    addedBy,
+    pinnedAt: at,
+    editedBy: null,
+    editedAt: null,
+    source: null,
+    createdAt: at,
+    updatedAt: at,
+    ...patch,
+  };
+}
+
+function proposedRule(
+  id: string,
+  text: string,
+  agentId: string,
+  agentName: string,
+  agoHours: number,
+) {
+  return rule(id, text, ADA, 0, {
+    state: WORKSPACE_RULE_STATE.PROPOSED,
+    addedBy: null,
+    pinnedAt: null,
+    source: { agentId, agentName, ...USAGE_ALERTS },
+    createdAt: NOW - agoHours * HOUR,
+    updatedAt: NOW - agoHours * HOUR,
+  });
+}
+
+const PINNED_RULES: readonly WorkspaceRule[] = [
+  rule(
+    "3a7e1c5b-9d2f-4b6a-8c0e-1f3a5b7c9d01",
+    "Never push to `main`; open a pull request from a branch named `agent/<slug>`.",
+    MAYA,
+    21,
+  ),
+  rule(
+    "4b8f2d6c-0e3a-4c7b-9d1f-2a4b6c8d0e12",
+    "Run `pnpm check:affected` before you push, and say in the pull request what you ran.",
+    ADA,
+    14,
+    { editedBy: THEO, editedAt: NOW - 3 * DAY, updatedAt: NOW - 3 * DAY },
+  ),
+  rule(
+    "5c9a3e7d-1f4b-4d8c-8e2a-3b5c7d9e1f23",
+    "Every request to the payments provider goes through `billing/client.ts`; never call its SDK from a job or a route.",
+    THEO,
+    9,
+    {
+      addedBy: MAYA,
+      source: {
+        agentId: MEMORY_AGENT.CODEX,
+        agentName: "fix(billing): retry the nightly export",
+        ...USAGE_ALERTS,
+      },
+    },
+  ),
+  rule(
+    "6d0b4f8e-2a5c-4e9d-9f3b-4c6d8e0f2a34",
+    "Write dates to customers in their own time zone, never as UTC.",
+    ADA,
+    4,
+  ),
+];
+
+const PROPOSED_RULES: readonly WorkspaceRule[] = [
+  proposedRule(
+    "7e1c5a9f-3b6d-4f0e-8a4c-5d7e9f1a3b45",
+    "Generate migrations with `pnpm db:generate`; never write one by hand.",
+    MEMORY_AGENT.CLAUDE,
+    "feat(service): usage alerts at 80%",
+    2,
+  ),
+  proposedRule(
+    "8f2d6b0a-4c7e-4a1f-9b5d-6e8f0a2b4c56",
+    "Ask before deleting a customer's data, even in a test workspace.",
+    MEMORY_AGENT.CODEX,
+    "fix(billing): retry the nightly export",
+    26,
+  ),
+];
+
+let stagedRules: AppWorkspaceRules | undefined;
+
+function rulesStaged(): AppWorkspaceRules {
+  if (stagedRules !== undefined) return stagedRules;
+  const shift = Date.now() - NOW;
+
+  const shifted = (each: WorkspaceRule): WorkspaceRule => ({
+    ...each,
+    pinnedAt: each.pinnedAt === null ? null : each.pinnedAt + shift,
+    editedAt: each.editedAt === null ? null : each.editedAt + shift,
+    createdAt: each.createdAt + shift,
+    updatedAt: each.updatedAt + shift,
+  });
+
+  stagedRules = {
+    [WORKSPACE.ACME]: {
+      rows: { pinned: PINNED_RULES.map(shifted), proposed: PROPOSED_RULES.map(shifted) },
+    },
+  };
+
+  return stagedRules;
+}
+
 let stagedMemories: AppMemories | undefined;
 
 function memoriesStaged(): AppMemories {
@@ -2071,6 +2193,7 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
     [LIVE_READ.WORKSPACE_INVITATIONS]: HELD_INVITATIONS,
     [LIVE_READ.INTEGRATION_TOOLS]: STAGED_TOOLS,
     [LIVE_READ.MEMORIES]: memoriesStaged(),
+    [LIVE_READ.WORKSPACE_RULES]: rulesStaged(),
     [LIVE_READ.MODELS]: STAGED_MODELS,
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: STAGED_WORKSPACE_INTEGRATIONS,
     [LIVE_READ.SLACK_CHANNELS]: STAGED_SLACK_CHANNELS,

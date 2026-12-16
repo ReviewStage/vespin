@@ -27,6 +27,7 @@ export const SETTINGS_SEARCH_ROW = {
   DELETE_ACCOUNT: "delete-account",
   MICROPHONE: "microphone",
   MEMORY: "memory",
+  RULES: "rules",
   AGENT_MODEL: "agent-model",
   AGENT_EFFORT: "agent-effort",
   AGENT_FAST: "agent-fast",

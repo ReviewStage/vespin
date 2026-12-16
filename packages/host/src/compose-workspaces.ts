@@ -67,6 +67,8 @@ import {
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import type { WorkspaceRuleWriteAnswer } from "@repo/features/workspace-rule-wire";
+import { WORKSPACE_RULES_READ } from "@repo/features/workspace-rules-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import {
   type WorkspaceSandboxSetupAnswer,
@@ -108,6 +110,7 @@ import {
   ALREADY_INVITED_REFUSAL,
   GITHUB_LAST_SIGN_IN_REFUSAL,
   WORKSPACE_NOT_PERMITTED_REFUSAL,
+  WORKSPACE_RULES_FULL_REFUSAL,
   WORKSPACE_SLUG_REFUSAL,
 } from "./acts.js";
 import type { AppRepositoryWrites } from "./app-repository-writes.js";
@@ -163,6 +166,14 @@ import {
   workspaceRows,
   workspaceWrite,
 } from "./workspace-rows.js";
+import {
+  heldWorkspaceRules,
+  type RuleWritten,
+  ruleAdded,
+  ruleEdited,
+  rulePinned,
+  ruleRemoved,
+} from "./workspace-rules-follow.js";
 import { workspaceSandbox } from "./workspace-sandbox.js";
 import { workspacesMoves } from "./workspaces-follow.js";
 
@@ -178,6 +189,7 @@ type TasksWorkspaceAppRepositoryAnswer =
 
 const WORKSPACE_REFUSAL: Partial<Record<WorkspaceCallFailure, string>> = {
   [WORKSPACE_CALL_FAILURE.NOT_PERMITTED]: WORKSPACE_NOT_PERMITTED_REFUSAL,
+  [WORKSPACE_CALL_FAILURE.WORKSPACE_RULES_FULL]: WORKSPACE_RULES_FULL_REFUSAL,
   [WORKSPACE_CALL_FAILURE.ALREADY_INVITED]: ALREADY_INVITED_REFUSAL,
   [WORKSPACE_CALL_FAILURE.SLUG_MALFORMED]: WORKSPACE_SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.MALFORMED],
   [WORKSPACE_CALL_FAILURE.SLUG_RESERVED]: WORKSPACE_SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.RESERVED],
@@ -224,6 +236,11 @@ export interface WorkspacesClient {
     | "putVariable"
     | "saveVariables"
     | "deleteVariable"
+    | "addRule"
+    | "editRule"
+    | "approveRule"
+    | "deleteRule"
+    | "dismissRule"
     | "sandboxSetup"
     | "machines"
     | "putInstallScript"
@@ -983,6 +1000,7 @@ interface WorkspaceParts {
   readonly integrated: Effect.Success<ReturnType<typeof workspaceIntegrations>>;
   readonly sandbox: Effect.Success<ReturnType<typeof workspaceSandboxPart>>;
   readonly environment: Effect.Success<ReturnType<typeof workspaceEnvironment>>;
+  readonly rules: Effect.Success<ReturnType<typeof workspaceRules>>;
   readonly personMachines: Effect.Success<ReturnType<typeof workspacePersonMachines>>;
   readonly billing: Effect.Success<ReturnType<typeof workspaceBilling>>;
   readonly billingUsage: Effect.Success<ReturnType<typeof workspaceBillingUsage>>;
@@ -1593,6 +1611,98 @@ function workspaceEnvironmentActs(
   };
 }
 
+function workspaceRules(reach: WorkspacesReach) {
+  const { dependencies } = reach;
+  const { kernel, client } = dependencies;
+
+  return heldWorkspaceRules({
+    gate: reach.gate,
+    reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+    seal: (workspaceId) =>
+      workspaceSeal(reach, (userId, poll, after) =>
+        client.workspaces.liveRead(
+          WORKSPACE_RULES_READ,
+          { userId, workspaceId },
+          poll ? { after } : undefined,
+        ),
+      ),
+    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_RULES_FOLLOW),
+    pool: dependencies.pool,
+    held: dependencies.held,
+  });
+}
+
+type RuleResult = WorkspaceCallResult<WorkspaceRuleWriteAnswer>;
+
+function ruleAnswered(result: RuleResult): Effect.Effect<WorkspaceRuleWriteAnswer, ActRefused> {
+  return result.ok ? Effect.succeed(result.answer) : workspaceRefused(result.failure, result.cause);
+}
+
+function workspaceRuleActs(
+  reach: WorkspacesReach,
+): Pick<
+  HostActTable<typeof WORKSPACE_ACTS>,
+  | "WORKSPACE_RULE_ADD"
+  | "WORKSPACE_RULE_EDIT"
+  | "WORKSPACE_RULE_DELETE"
+  | "WORKSPACE_RULE_APPROVE"
+  | "WORKSPACE_RULE_DISMISS"
+> {
+  const { dependencies, served, gate } = reach;
+  const { client, pool, kernel } = dependencies;
+
+  const sent = (
+    call: Effect.Effect<RuleResult, never, HttpClient.HttpClient>,
+  ): Effect.Effect<RuleWritten<RuleResult>> =>
+    gate()
+      ? Effect.map(
+          served(call),
+          (result): RuleWritten<RuleResult> =>
+            result.ok ? { answer: result, written: result.answer } : { refused: result },
+        )
+      : Effect.succeed({ refused: { ok: false, failure: WORKSPACE_UNANSWERED.failure } });
+
+  const writer = () => ({ by: dependencies.member(), at: kernel.now() });
+
+  return {
+    WORKSPACE_RULE_ADD: declaredWrite(
+      pool,
+      ruleAdded(({ workspaceId, text }) => sent(client.workspaces.addRule(workspaceId, text))),
+      { answered: ruleAnswered },
+    ),
+    WORKSPACE_RULE_EDIT: declaredWrite(
+      pool,
+      ruleEdited(({ workspaceId, id, text }) =>
+        sent(client.workspaces.editRule(workspaceId, id, text)),
+      ),
+      {
+        read: (asked) => Effect.sync(() => ({ ...asked, ...writer() })),
+        answered: ruleAnswered,
+      },
+    ),
+    WORKSPACE_RULE_APPROVE: declaredWrite(
+      pool,
+      rulePinned(({ workspaceId, id, text }) =>
+        sent(client.workspaces.approveRule(workspaceId, id, text)),
+      ),
+      {
+        read: (asked) => Effect.sync(() => ({ ...asked, ...writer() })),
+        answered: ruleAnswered,
+      },
+    ),
+    WORKSPACE_RULE_DELETE: declaredWrite(
+      pool,
+      ruleRemoved(({ workspaceId, id }) => sent(client.workspaces.deleteRule(workspaceId, id))),
+      { answered: ruleAnswered },
+    ),
+    WORKSPACE_RULE_DISMISS: declaredWrite(
+      pool,
+      ruleRemoved(({ workspaceId, id }) => sent(client.workspaces.dismissRule(workspaceId, id))),
+      { answered: ruleAnswered },
+    ),
+  };
+}
+
 function workspaceMachinesActs(
   reach: WorkspacesReach,
 ): Pick<HostActTable<typeof WORKSPACE_ACTS>, "WORKSPACE_MACHINES_READ"> {
@@ -1877,6 +1987,7 @@ function workspaceFollowActs({
   integrated,
   sandbox,
   environment,
+  rules,
   personMachines,
   billing,
   billingUsage,
@@ -1901,6 +2012,10 @@ function workspaceFollowActs({
     WORKSPACE_ENVIRONMENT_FOLLOW: {
       hold: ({ workspaceId }) => environment.held.hold(workspaceId),
       retry: ({ workspaceId }) => environment.held.retry(workspaceId),
+    },
+    WORKSPACE_RULES_FOLLOW: {
+      hold: ({ workspaceId }) => rules.hold(workspaceId),
+      retry: ({ workspaceId }) => rules.retry(workspaceId),
     },
     WORKSPACE_SLACK_CHANNELS_FOLLOW: {
       hold: ({ workspaceId }) => slackChannels.hold(workspaceId),
@@ -1952,6 +2067,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const integrated = yield* workspaceIntegrations(reach);
   const sandbox = yield* workspaceSandboxPart(reach);
   const environment = yield* workspaceEnvironment(reach);
+  const rules = yield* workspaceRules(reach);
   const github = yield* githubStanding(reach);
   const personMachines = yield* workspacePersonMachines(reach);
   const billing = yield* workspaceBilling(reach);
@@ -1964,6 +2080,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     integrated,
     sandbox,
     environment,
+    rules,
     personMachines,
     billing,
     billingUsage,
@@ -1989,6 +2106,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       ...workspaceConnectionActs(reach),
       ...workspaceSettingActs(reach, parts),
       ...workspaceEnvironmentActs(reach, parts),
+      ...workspaceRuleActs(reach),
       ...workspaceSandboxActs(reach, parts),
       ...workspaceBillingActs(reach),
       ...workspaceMachinesActs(reach),
@@ -2009,6 +2127,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* integrated.slackChannels.open;
       yield* sandbox.open;
       yield* environment.held.open;
+      yield* rules.open;
       yield* personMachines.open;
       yield* billing.open;
       yield* billingUsage.open;
@@ -2030,6 +2149,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* integrated.slackChannels.end;
       yield* sandbox.end;
       yield* environment.held.end;
+      yield* rules.end;
       yield* personMachines.end;
       yield* billing.end;
       yield* billingUsage.end;

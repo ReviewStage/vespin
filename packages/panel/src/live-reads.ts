@@ -323,6 +323,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_ENVIRONMENT]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_RULES]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_RULES_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_TOOLS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.SHOWN_AGENTS]: ([agentId = ""]) =>
@@ -457,6 +459,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INTEGRATION_TOOLS,
   LIVE_READ.WORKSPACE_INTEGRATIONS,
   LIVE_READ.WORKSPACE_ENVIRONMENT,
+  LIVE_READ.WORKSPACE_RULES,
   LIVE_READ.WORKSPACE_TOOLS,
   LIVE_READ.SHOWN_AGENTS,
   LIVE_READ.MCP_CLIENTS,
@@ -1044,6 +1047,9 @@ export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
 export const workspaceEnvironmentQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_ENVIRONMENT, oneId(workspaceId));
 
+export const workspaceRulesQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_RULES, oneId(workspaceId));
+
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
 
@@ -1207,6 +1213,8 @@ export const workspaceIntegrationsRetryMutation = () =>
 
 export const workspaceEnvironmentRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY);
+
+export const workspaceRulesRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_RULES_RETRY);
 
 export const mcpClientsRetryMutation = () => actMutation(ACT_KIND.MCP_CLIENTS_RETRY);
 

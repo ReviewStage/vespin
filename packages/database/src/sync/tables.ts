@@ -62,6 +62,7 @@ import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-v
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { workspacePreference } from "../schemas/workspace-preference.js";
+import { workspaceRule } from "../schemas/workspace-rule.js";
 import {
   workspaceInstallScript,
   workspaceRepositoryRunAction,
@@ -778,6 +779,10 @@ export const memoryRecallSync = defineSyncTable(memoryRecall, {
   topics: [{ kind: TOPIC.MEMORY, column: memoryRecall.organizationId }],
 });
 
+export const workspaceRuleSync = defineSyncTable(workspaceRule, {
+  topics: [{ kind: TOPIC.WORKSPACE_RULES, column: workspaceRule.organizationId }],
+});
+
 export const integrationInstallationSync = defineSyncTable(integrationInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: integrationInstallation.organizationId }],
 });
@@ -979,6 +984,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   githubPullRequestMoveSync,
   memorySync,
   memoryRecallSync,
+  workspaceRuleSync,
   installedSkillSync,
   workspaceEnvironmentVariableSync,
   integrationInstallationSync,

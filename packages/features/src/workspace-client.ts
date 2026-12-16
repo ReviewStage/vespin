@@ -69,6 +69,14 @@ import {
   workspaceInviteRequestSchema,
 } from "./workspace-invitation-wire.js";
 import {
+  WORKSPACE_RULE_QUERY,
+  type WorkspaceRuleWriteAnswer,
+  workspaceRuleAddRequestSchema,
+  workspaceRuleApproveRequestSchema,
+  workspaceRuleEditRequestSchema,
+  workspaceRuleKeySchema,
+} from "./workspace-rule-wire.js";
+import {
   type RunActionPut,
   type WorkspaceSandboxSetupAnswer,
   workspaceInstallScriptPutRequestSchema,
@@ -561,6 +569,86 @@ export class HostedWorkspaceClient {
       hostedCall(this.#hosted.workspaceEnvironment.put, admitted),
       (answer) => answer,
     );
+  }
+
+  addRule(
+    workspaceId: string,
+    text: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceRuleWriteAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceRuleAddRequestSchema)({ workspaceId, text }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(hostedCall(this.#hosted.workspaceRules.add, admitted), (answer) => answer);
+  }
+
+  editRule(
+    workspaceId: string,
+    id: string,
+    text: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceRuleWriteAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceRuleEditRequestSchema)({ workspaceId, id, text }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(hostedCall(this.#hosted.workspaceRules.edit, admitted), (answer) => answer);
+  }
+
+  approveRule(
+    workspaceId: string,
+    id: string,
+    text: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceRuleWriteAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceRuleApproveRequestSchema)({
+        workspaceId,
+        id,
+        ...(text === undefined ? undefined : { text }),
+      }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(hostedCall(this.#hosted.workspaceRules.approve, admitted), (answer) => answer);
+  }
+
+  deleteRule(
+    workspaceId: string,
+    id: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceRuleWriteAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceRuleKeySchema)({
+        [WORKSPACE_RULE_QUERY.WORKSPACE_ID]: workspaceId,
+        [WORKSPACE_RULE_QUERY.ID]: id,
+      }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaceRules.delete, { query: admitted }),
+      (answer) => answer,
+    );
+  }
+
+  dismissRule(
+    workspaceId: string,
+    id: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceRuleWriteAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceRuleKeySchema)({
+        [WORKSPACE_RULE_QUERY.WORKSPACE_ID]: workspaceId,
+        [WORKSPACE_RULE_QUERY.ID]: id,
+      }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(hostedCall(this.#hosted.workspaceRules.dismiss, admitted), (answer) => answer);
   }
 
   machines(

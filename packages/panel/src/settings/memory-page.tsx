@@ -46,9 +46,6 @@ import {
   ChoiceBar,
   CONFIRM_LOSS,
   ConfirmDialog,
-  DIALOG_SIZE,
-  Dialog,
-  type DialogHandle,
   EmptyState,
   GAP,
   Inline,
@@ -87,22 +84,19 @@ import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { type RefObject, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import { memoriesQuery, memoriesRetryMutation } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
-import { useHandedWords } from "../tasks/box-words.js";
 import { linkChip } from "../tasks/mention-chip.js";
-import { MessageBox, useMessageBox } from "../tasks/message-box.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
@@ -118,6 +112,7 @@ import {
   PeopleFilterChips,
   toggled,
 } from "./people-filter.js";
+import { WordsCard, type WordsCardWords } from "./words-card.js";
 
 export type MemorySectionScope =
   | { readonly kind: typeof MEMORY_SCOPE.WORKSPACE }
@@ -514,83 +509,13 @@ interface Editing {
   readonly opening: number;
 }
 
-const FIELD_SELECTOR = EDITOR_ROOT_SELECTOR;
-
-const CARD_SELECTOR = '[aria-modal="true"]';
-
-function MemoryCard({
-  open,
-  editing,
-  onChange,
-  onSave,
-  onDismiss,
-  onExited,
-}: {
-  open: boolean;
-  editing: Editing;
-  onChange: (text: string) => void;
-  onSave: () => void;
-  onDismiss: () => void;
-  onExited: () => void;
-}): React.JSX.Element {
-  const dialog = useRef<DialogHandle>(null);
-  const titleId = useId();
-  const body = useRef<HTMLDivElement>(null);
-
-  const field = useMemo(
-    (): RefObject<HTMLElement | null> => ({
-      get current() {
-        const card = body.current?.closest<HTMLElement>(CARD_SELECTOR) ?? null;
-
-        return body.current?.querySelector<HTMLElement>(FIELD_SELECTOR) ?? card;
-      },
-    }),
-    [],
-  );
-
-  const title = editing.replaces === undefined ? MEMORY_EDITOR_WORDS.ADD : MEMORY_EDITOR_WORDS.EDIT;
-
-  const box = useMessageBox({
-    draft: useHandedWords(editing.text),
-    setDraft: onChange,
+function cardWords(editing: Editing): WordsCardWords {
+  return {
+    title: editing.replaces === undefined ? MEMORY_EDITOR_WORDS.ADD : MEMORY_EDITOR_WORDS.EDIT,
     placeholder: MEMORY_EDITOR_WORDS.PLACEHOLDER,
-    label: title,
+    save: MEMORY_EDITOR_WORDS.SAVE,
     maxLength: MEMORY_BOUNDS.MAX_CHARS,
-    onSubmit: onSave,
-    onLeave: () => dialog.current?.dismiss(),
-    enterWrites: true,
-    takesFiles: false,
-    focusedByOwner: true,
-  });
-
-  return (
-    <Dialog
-      open={open}
-      size={DIALOG_SIZE.COMPOSER}
-      labelledBy={titleId}
-      ref={dialog}
-      initialFocus={field}
-      replayUnmasked
-      onDismiss={onDismiss}
-      onExited={onExited}
-    >
-      <div className="memory-card flex min-h-0 flex-col gap-block-gap" ref={body}>
-        <Text variant={TEXT_VARIANT.DIALOG} as={TEXT_ELEMENT.H2} id={titleId}>
-          {title}
-        </Text>
-        <ReplayMask>
-          <MessageBox
-            box={box}
-            className="memory-field"
-            send={{
-              label: MEMORY_EDITOR_WORDS.SAVE,
-              empty: editing.text.trim() === "",
-            }}
-          />
-        </ReplayMask>
-      </div>
-    </Dialog>
-  );
+  };
 }
 
 function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>) {
@@ -633,10 +558,11 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
 
   const card =
     held === undefined ? null : (
-      <MemoryCard
+      <WordsCard
         key={held.opening}
         open={editing !== undefined}
-        editing={held}
+        words={cardWords(held)}
+        text={held.text}
         onChange={(text) => setEditing((was) => (was === undefined ? was : { ...was, text }))}
         onSave={save}
         onDismiss={() => setEditing(undefined)}

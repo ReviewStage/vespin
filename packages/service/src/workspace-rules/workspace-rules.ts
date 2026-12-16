@@ -108,7 +108,11 @@ function writeAnswered(
 
       if (rule === undefined) return yield* Effect.die("a written rule reads back");
 
-      return { outcome: outcome.kind, rule } satisfies WorkspaceRuleWriteAnswer;
+      return {
+        outcome: outcome.kind,
+        rule,
+        ...(outcome.txid === undefined ? undefined : { txid: outcome.txid }),
+      } satisfies WorkspaceRuleWriteAnswer;
     }),
   );
 }

@@ -94,6 +94,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_WORKSPACE_INTEGRATIONS: "/api/live/workspace-integrations",
   LIVE_WORKSPACE_SANDBOX_MOVED: "/api/live/workspace-sandbox-moved",
   LIVE_WORKSPACE_ENVIRONMENT: "/api/live/workspace-environment",
+  LIVE_WORKSPACE_RULES: "/api/live/workspace-rules",
   LIVE_HOSTS: "/api/live/hosts",
   LIVE_MACHINES: "/api/live/machines",
   LIVE_MACHINE_ASKS: "/api/live/machine-asks",

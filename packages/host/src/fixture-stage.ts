@@ -9,6 +9,11 @@ import {
   type TasksPageAnswer,
   type TasksPageParams,
 } from "@repo/features/tasks-view";
+import {
+  WORKSPACE_RULE_BOUNDS,
+  WORKSPACE_RULE_STATE,
+  type WorkspaceRule,
+} from "@repo/features/workspace-rule-wire";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
@@ -107,6 +112,7 @@ export function fixtureNewestPage(pageId: string): TasksPageAnswer {
 
 export const FIXTURE_STAGE = {
   THREAD_DRAFT: "thread-draft",
+  RULES_FULL: "rules-full",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -173,12 +179,70 @@ function applyThreadDraft(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+const FILLER_RULES = [
+  "Keep each pull request to one concern; split a refactor from the change it enables.",
+  "Name a branch after its Conventional Commits type, such as `fix/<slug>`.",
+  "Write American English in code, comments, and copy.",
+  "Use the design tokens for every color and size; never a literal.",
+  "Log no customer data, token, or secret.",
+  "Add a test only where it catches a regression nothing else would.",
+] as const;
+
+function fillerRule(index: number, at: number, addedBy: WorkspaceRule["addedBy"]): WorkspaceRule {
+  const hex = index.toString(16).padStart(12, "0");
+
+  return {
+    id: `9a3e7c1b-5d8f-4a2c-9e6b-${hex}`,
+    text: FILLER_RULES[index % FILLER_RULES.length] ?? FILLER_RULES[0],
+    state: WORKSPACE_RULE_STATE.PINNED,
+    addedBy,
+    pinnedAt: at,
+    editedBy: null,
+    editedAt: null,
+    source: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
+function applyRulesFull(state: AppStateSnapshot): AppStateSnapshot {
+  const held = state[LIVE_READ.WORKSPACE_RULES];
+
+  const full = Object.fromEntries(
+    Object.entries(held).map(([workspaceId, each]) => {
+      const rows = each.rows;
+
+      if (rows === undefined) return [workspaceId, each];
+      const first = rows.pinned[0];
+      const at = first?.createdAt ?? 0;
+
+      const filler = Array.from(
+        { length: Math.max(0, WORKSPACE_RULE_BOUNDS.MAX_PINNED - rows.pinned.length) },
+        (_, index) => fillerRule(index, at - (index + 1) * 3_600_000, first?.addedBy ?? null),
+      );
+
+      return [
+        workspaceId,
+        { ...each, rows: { ...rows, pinned: [...filler.reverse(), ...rows.pinned] } },
+      ];
+    }),
+  );
+
+  return { ...state, [LIVE_READ.WORKSPACE_RULES]: full };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
     profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE, RUN_PROFILE.INBOX_PRIORITY],
     description: "Pre-populate an unsent reply draft on the top Inbox thread",
     apply: applyThreadDraft,
+  },
+  [FIXTURE_STAGE.RULES_FULL]: {
+    name: FIXTURE_STAGE.RULES_FULL,
+    profiles: [RUN_PROFILE.SETTINGS_RULES],
+    description: "Fill the workspace's pinned rules to the limit of 25",
+    apply: applyRulesFull,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 

@@ -2,6 +2,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { RULES_PAGE_WORDS } from "@repo/features/workspace-rules-words";
 import { PULL_REQUEST_FOOTER_WORDS } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
@@ -144,6 +145,8 @@ export const SECTION = {
   PERMISSIONS: "permissions",
   NOTIFICATIONS: "notifications",
   YOUR_SOUNDS: "your-sounds",
+  RULES_PROPOSED: "rules-proposed",
+  RULES_PINNED: "rules-pinned",
   APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
@@ -182,6 +185,14 @@ const SETTINGS_SECTIONS = {
   [SECTION.YOUR_SOUNDS]: {
     found: SECTION_FOUND.PAGE,
     head: "Your sounds",
+  },
+  [SECTION.RULES_PROPOSED]: {
+    found: SECTION_FOUND.PAGE,
+    head: RULES_PAGE_WORDS.PROPOSED,
+  },
+  [SECTION.RULES_PINNED]: {
+    found: SECTION_FOUND.PAGE,
+    head: RULES_PAGE_WORDS.PINNED,
   },
   [SECTION.MEMBERS]: {
     found: SECTION_FOUND.HEAD,

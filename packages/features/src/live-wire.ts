@@ -188,6 +188,7 @@ export const LIVE_READ = {
   WORKSPACE_SANDBOX_SETUP: "workspaceSandboxSetup",
   WORKSPACE_SANDBOX_SIZE: "workspaceSandboxSize",
   WORKSPACE_ENVIRONMENT: "workspaceEnvironment",
+  WORKSPACE_RULES: "workspaceRules",
   SLACK_CHANNELS: "slackChannels",
   TOKEN_REPOSITORIES: "tokenRepositories",
   WORKSPACE_PHOTOS: "workspacePhotos",

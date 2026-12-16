@@ -50,6 +50,13 @@ import {
 } from "@repo/features/workspace-environment-wire";
 import { workspaceInvitationSchema } from "@repo/features/workspace-invitation-wire";
 import {
+  workspaceRuleAddRequestSchema,
+  workspaceRuleApproveRequestSchema,
+  workspaceRuleEditRequestSchema,
+  workspaceRuleKeySchema,
+  workspaceRuleWriteAnswerSchema,
+} from "@repo/features/workspace-rule-wire";
+import {
   workspaceInstallScriptPutRequestSchema,
   workspaceRepositorySetupPutRequestSchema,
   workspaceRunActionsPutRequestSchema,
@@ -296,6 +303,41 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),
+  WORKSPACE_RULE_ADD: hostAct({
+    input: workspaceRuleAddRequestSchema,
+    output: workspaceRuleWriteAnswerSchema,
+    refusal: "Could not add that rule on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_RULE_EDIT: hostAct({
+    input: workspaceRuleEditRequestSchema,
+    output: workspaceRuleWriteAnswerSchema,
+    refusal: "Could not edit that rule on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_RULE_DELETE: hostAct({
+    input: workspaceRuleKeySchema,
+    output: workspaceRuleWriteAnswerSchema,
+    refusal: "Could not delete that rule on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_RULE_APPROVE: hostAct({
+    input: workspaceRuleApproveRequestSchema,
+    output: workspaceRuleWriteAnswerSchema,
+    refusal: "Could not pin that rule on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_RULE_DISMISS: hostAct({
+    input: workspaceRuleKeySchema,
+    output: workspaceRuleWriteAnswerSchema,
+    refusal: "Could not dismiss that rule on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
   WORKSPACE_SANDBOX_SETUP_READ: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: workspaceSandboxSetupAnswerSchema,
@@ -444,6 +486,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_ENVIRONMENT_RETRY",
       refusal: "Could not read that workspace's environment again on this system.",
+    },
+  }),
+  WORKSPACE_RULES_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_RULES,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's rules on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_RULES_RETRY",
+      refusal: "Could not read that workspace's rules again on this system.",
     },
   }),
   WORKSPACE_SLACK_CHANNELS_FOLLOW: liveFollow({

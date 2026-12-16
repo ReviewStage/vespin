@@ -16,6 +16,7 @@ export const TOPIC = {
   WORKSPACE_AUTOMATIONS: "workspace-automations",
   WORKSPACE_MANAGER_CHATS: "workspace-manager-chats",
   MEMORY: "memory",
+  WORKSPACE_RULES: "workspace-rules",
   WORKSPACE_INTEGRATIONS: "workspace-integrations",
   WORKSPACE_SKILLS: "workspace-skills",
   WORKSPACE_ENVIRONMENT: "workspace-environment",
