@@ -317,6 +317,16 @@ type RowHolder = { readonly name: string } & (
     }
 );
 
+export type RowLead =
+  | {
+      readonly agent: {
+        readonly face?: ManagerFaceValue | undefined;
+        readonly harness?: ModelProvider | undefined;
+      };
+      readonly status?: undefined;
+    }
+  | { readonly agent?: undefined; readonly status: TaskStatus };
+
 export const THREAD_ROW_LOOK = {
   INBOX: "inbox",
   PLACE: "place",
@@ -334,6 +344,7 @@ type ListRowProps = RowActs & {
   readonly summaryMarks?: readonly MatchRange[] | undefined;
   readonly summaryWraps?: boolean | undefined;
   readonly glyph?: Glyph | undefined;
+  readonly lead?: RowLead | undefined;
   readonly unread?: boolean | undefined;
   readonly done?: boolean | undefined;
   readonly face?: Face | undefined;
@@ -1171,6 +1182,21 @@ function HolderMark({
   return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
 }
 
+function LeadMark({ lead }: { readonly lead: RowLead }) {
+  const leadWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
+
+  if (lead.agent === undefined) return <TaskStatusMark status={lead.status} />;
+
+  return (
+    <AgentTile
+      harness={lead.agent.harness}
+      face={lead.agent.face}
+      size={leadWidth}
+      look={AGENT_TILE_LOOK.BARE}
+    />
+  );
+}
+
 function GroupedLineGlyph({
   line,
   glyph = GLYPH.INBOX,
@@ -1358,10 +1384,12 @@ export function ListRow(props: ListRowProps) {
         unread={unread}
         faded={done}
         lead={
-          task === undefined ? (
-            <GroupedLineGlyph line={line} glyph={props.glyph} />
-          ) : (
+          task !== undefined ? (
             <HolderMark task={task} size={MARK_SIZE.ROW_RAIL} />
+          ) : props.lead !== undefined ? (
+            <LeadMark lead={props.lead} />
+          ) : (
+            <GroupedLineGlyph line={line} glyph={props.glyph} />
           )
         }
         title={title}
@@ -1471,6 +1499,7 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
       summary?.trim(),
       task?.name,
       task?.status === undefined ? undefined : TASK_STATUS_WORDS[task.status],
+      props.lead?.status === undefined ? undefined : TASK_STATUS_WORDS[props.lead.status],
       face?.name,
       due !== undefined
         ? `${REMIND_WORDS.DUE} ${dueText(due, moment)}`

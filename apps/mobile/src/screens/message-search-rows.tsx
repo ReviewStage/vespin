@@ -8,8 +8,10 @@ import {
 } from "@repo/features/message-search-filters-model";
 import { MESSAGE_SEARCH_FIELD } from "@repo/features/message-search-live";
 import {
+  MESSAGE_HIT_ICON,
   MESSAGE_HIT_OPENING,
   type MessageHitOpening,
+  messageHitIcon,
   messageHitMarks,
   messageHitPlaceHeading,
   messageHitPlaces,
@@ -17,7 +19,7 @@ import {
   type OpenedMessageHit,
 } from "@repo/features/message-search-model";
 import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
-import { agentName } from "@repo/features/model-label";
+import { agentName, providerOf } from "@repo/features/model-label";
 import {
   type FieldMenu,
   GLYPH,
@@ -39,8 +41,37 @@ const MESSAGE_HIT_GLYPH = {
   [MESSAGE_HIT_OPENING.TASK]: GLYPH.TASK,
 } as const satisfies Record<MessageHitOpening["kind"], Glyph>;
 
+type HitLead = Pick<ComponentProps<typeof ListRow>, "lead" | "line" | "glyph">;
+
+function hitLead(opened: OpenedMessageHit): HitLead {
+  const icon = messageHitIcon(opened.hit);
+
+  switch (icon.kind) {
+    case MESSAGE_HIT_ICON.MANAGER_OR_AGENT:
+      return {
+        lead: {
+          agent: {
+            face: icon.face,
+            harness: icon.model === undefined ? undefined : providerOf(icon.model),
+          },
+        },
+      };
+
+    case MESSAGE_HIT_ICON.TASK:
+      return icon.status === undefined
+        ? { glyph: MESSAGE_HIT_GLYPH[opened.opening.kind] }
+        : { lead: { status: icon.status } };
+
+    case MESSAGE_HIT_ICON.INBOX:
+      return { line: icon.line, glyph: GLYPH.THREAD };
+
+    case MESSAGE_HIT_ICON.GENERIC:
+      return { glyph: MESSAGE_HIT_GLYPH[opened.opening.kind] };
+  }
+}
+
 function MessageHitRow({
-  opened: { hit, opening },
+  opened,
   title,
   wraps,
   pictureOf,
@@ -50,6 +81,7 @@ function MessageHitRow({
   readonly wraps: boolean;
   readonly pictureOf: PictureOf;
 }) {
+  const { hit } = opened;
   const userId = hit.authorUserId ?? undefined;
   const author = hit.field === MESSAGE_SEARCH_FIELD.MESSAGE ? hit.authorName : null;
 
@@ -60,7 +92,7 @@ function MessageHitRow({
       summary={hit.snippet}
       summaryMarks={messageHitMarks(hit)}
       summaryWraps={wraps}
-      glyph={MESSAGE_HIT_GLYPH[opening.kind]}
+      {...hitLead(opened)}
       at={hit.at}
       face={
         author === null
