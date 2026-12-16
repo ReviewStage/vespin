@@ -131,6 +131,7 @@ import {
   threadsByElement,
   withQuote,
 } from "./comment-focus.js";
+import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
 import type { PageComments } from "./description-comments.js";
 import { FramePictures } from "./frame-pictures.js";
 import { useFrameKeys } from "./page-keys.js";
@@ -657,7 +658,7 @@ function zoomActions(zoom: number, press: (key: PageZoomKey) => void): MenuActio
 function useCommenting(place: DescriptionCommentPlace | undefined) {
   const drafts = useDraftWriter();
   const kept = useKeptDraft(place);
-  const [column, setColumn] = useState(false);
+  const [column, changeColumn] = useCommentsColumn(COMMENTS_COLUMN.PAGE);
   const [picking, setPicking] = useState(false);
   const [pending, setPending] = useState<PageCommentOn | undefined>(undefined);
   const [open, setOpen] = useState<readonly string[] | undefined>(undefined);
@@ -700,7 +701,7 @@ function useCommenting(place: DescriptionCommentPlace | undefined) {
     picking,
     pending,
     open,
-    toggleColumn: () => setColumn(!column),
+    toggleColumn: () => changeColumn((was) => !was),
     startPick: () => {
       setOpen(undefined);
       setPicking(true);

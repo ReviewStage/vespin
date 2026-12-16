@@ -84,6 +84,7 @@ import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import { COMMENTS_FILTER, type CommentsFilter } from "./comment-focus.js";
+import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
 import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { useRecountMediaComments } from "./media-comment-counts.js";
@@ -781,7 +782,8 @@ export function AttachmentViewer({
   const [opened] = useState({ at, url: file?.url });
   const [railOpen, setRailOpen] = useState(true);
   const [commenting, setCommenting] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(withComments);
+  const [commentsOpen, changeCommentsOpen] = useCommentsColumn(COMMENTS_COLUMN.MEDIA, withComments);
+  const toggleComments = () => changeCommentsOpen((was) => !was);
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
@@ -1028,7 +1030,7 @@ export function AttachmentViewer({
                                   : VIEWER_LABEL.SHOW_COMMENTS
                               }
                               expanded={commentsOpen}
-                              onClick={() => setCommentsOpen((was) => !was)}
+                              onClick={toggleComments}
                               icon={<MessageSquareTextIcon aria-hidden="true" />}
                             />
                           </>
@@ -1068,7 +1070,7 @@ export function AttachmentViewer({
                                   columnOpen: commentsOpen,
                                   allRegions,
                                   onToggle: toggleCommenting,
-                                  onToggleColumn: () => setCommentsOpen((was) => !was),
+                                  onToggleColumn: toggleComments,
                                   onToggleAllRegions: () => keepAllRegions(!allRegions),
                                 },
                               }),
@@ -1135,7 +1137,7 @@ export function AttachmentViewer({
                           commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS
                         }
                         expanded={commentsOpen}
-                        onClick={() => setCommentsOpen((was) => !was)}
+                        onClick={toggleComments}
                         icon={<MessageSquareTextIcon aria-hidden="true" />}
                       />
                       <PlaceMore
