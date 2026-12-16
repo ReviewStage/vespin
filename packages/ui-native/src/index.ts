@@ -395,6 +395,7 @@ export {
   FACE_KIND,
   type Face,
   type FaceKind,
+  FacesAtRest,
   FailedMark,
   NeedsYouDot,
   TaskStatusMark,

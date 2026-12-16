@@ -49,6 +49,7 @@ import {
   CatchUpFace,
   CatchUpSlot,
   EmptyState,
+  FacesAtRest,
   type FeedCardEarlier,
   feedCardSlice,
   GLYPH,
@@ -819,7 +820,7 @@ export function CatchUpScreen() {
   };
 
   return (
-    <>
+    <FacesAtRest>
       <Stack.Screen options={options} />
       {closes ? (
         <Stack.Toolbar placement="left">
@@ -863,6 +864,6 @@ export function CatchUpScreen() {
           </DeckFlying>
         </DeckFront>
       </FocusedCatchUpDeck>
-    </>
+    </FacesAtRest>
   );
 }

@@ -4,7 +4,15 @@ import type { NewLineMark } from "@repo/features/new-line-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { FILL_ELEMENT, Fill, SideSplit, TOOLBAR_CORNERS, Toolbar, useSideSplit } from "@repo/ui";
+import {
+  FacesAtRest,
+  FILL_ELEMENT,
+  Fill,
+  SideSplit,
+  TOOLBAR_CORNERS,
+  Toolbar,
+  useSideSplit,
+} from "@repo/ui";
 import {
   type InboxThreadStripTab,
   pageTab,
@@ -429,48 +437,50 @@ const DrawnInbox = memo(function DrawnInbox({
                   active={tasks.shown && !sideFocused && !split.sideHeld}
                   hidden={sidePanel.fullScreen}
                 >
-                  <SideSplit
-                    split={split}
-                    side={threadPane}
-                    main={
-                      <>
-                        <ThreadDoorsProvider value={threadDoors}>
-                          <InboxViewPanes
-                            view={view}
-                            tasks={tasks}
-                            agents={named}
-                            groups={shownGroups}
-                            whole={shownWhole}
-                            marks={marks}
-                            reading={reading}
-                            failed={failed}
-                            onRetry={onRetry}
-                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                            keysAside={sideFocused || split.sideHeld}
-                            head={head}
-                            onViewThread={viewThread}
-                            onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
-                            mailThread={mailThread}
-                            feed={{
-                              workspaceId,
-                              focus: chosen?.item.id,
-                              onFeedKeys: feedKeys,
-                              pagesOlder: tasks.listRead,
-                            }}
-                          />
-                        </ThreadDoorsProvider>
-                        {view === INBOX_HEAD_VIEW.LATER ? (
-                          <Fill
-                            as={FILL_ELEMENT.SECTION}
-                            aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
-                          >
-                            {head}
-                            <LaterList onOpen={openLater} />
-                          </Fill>
-                        ) : null}
-                      </>
-                    }
-                  />
+                  <FacesAtRest>
+                    <SideSplit
+                      split={split}
+                      side={threadPane}
+                      main={
+                        <>
+                          <ThreadDoorsProvider value={threadDoors}>
+                            <InboxViewPanes
+                              view={view}
+                              tasks={tasks}
+                              agents={named}
+                              groups={shownGroups}
+                              whole={shownWhole}
+                              marks={marks}
+                              reading={reading}
+                              failed={failed}
+                              onRetry={onRetry}
+                              shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                              keysAside={sideFocused || split.sideHeld}
+                              head={head}
+                              onViewThread={viewThread}
+                              onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                              mailThread={mailThread}
+                              feed={{
+                                workspaceId,
+                                focus: chosen?.item.id,
+                                onFeedKeys: feedKeys,
+                                pagesOlder: tasks.listRead,
+                              }}
+                            />
+                          </ThreadDoorsProvider>
+                          {view === INBOX_HEAD_VIEW.LATER ? (
+                            <Fill
+                              as={FILL_ELEMENT.SECTION}
+                              aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
+                            >
+                              {head}
+                              <LaterList onOpen={openLater} />
+                            </Fill>
+                          ) : null}
+                        </>
+                      }
+                    />
+                  </FacesAtRest>
                 </PageFind>
                 {drawing.panel === undefined ? null : (
                   <ChosenPageAsk

@@ -10,6 +10,7 @@ import {
   CHOICE_BAR_SIZE,
   ChevronDownIcon,
   ChoiceBar,
+  FacesAtRest,
   FILL_ELEMENT,
   Fill,
   MailIcon,
@@ -373,22 +374,24 @@ export function ManagerInboxViews({
   });
 
   return (
-    <InboxViewPanes
-      view={choice.view}
-      tasks={tasks}
-      agents={agents}
-      groups={groups}
-      whole={whole}
-      marks={marks}
-      reading={inbox.reading}
-      failed={inbox.failed}
-      onRetry={inbox.onRetry}
-      shown={shown}
-      keysAside={keysAside}
-      head={null}
-      onLeave={() => choice.onTurn(INBOX_HEAD_VIEW.FEED)}
-      feed={{ managerId, focus, onFeedKeys }}
-      mailThread={mailThread}
-    />
+    <FacesAtRest>
+      <InboxViewPanes
+        view={choice.view}
+        tasks={tasks}
+        agents={agents}
+        groups={groups}
+        whole={whole}
+        marks={marks}
+        reading={inbox.reading}
+        failed={inbox.failed}
+        onRetry={inbox.onRetry}
+        shown={shown}
+        keysAside={keysAside}
+        head={null}
+        onLeave={() => choice.onTurn(INBOX_HEAD_VIEW.FEED)}
+        feed={{ managerId, focus, onFeedKeys }}
+        mailThread={mailThread}
+      />
+    </FacesAtRest>
   );
 }

@@ -9,7 +9,7 @@ import { type ReactNode, useId } from "react";
 import type { KawaiiProps } from "react-kawaii";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
-import { WorkingMark } from "../working-mark/working-mark.js";
+import { useFacesShowWork, WorkingMark } from "../working-mark/working-mark.js";
 import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-characters.js";
 
 export const MANAGER_FACE_SIZE = {
@@ -96,13 +96,15 @@ function WorkingBadge(): React.JSX.Element {
 export function ManagerFace({
   face,
   size,
-  working = false,
+  working: asked = false,
 }: {
   face: ManagerFaceValue;
   size: ManagerFaceSize;
   working?: boolean | undefined;
 }): React.JSX.Element {
   const maskId = useId().replace(/[^\w-]/g, "");
+  const showsWork = useFacesShowWork();
+  const working = asked && showsWork;
 
   return (
     <span

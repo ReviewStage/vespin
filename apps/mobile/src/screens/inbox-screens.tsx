@@ -113,6 +113,7 @@ import {
   CHIP_MARK,
   ChipPullRequestsProvider,
   EmptyState,
+  FacesAtRest,
   type FeedListSection,
   GLYPH,
   GlassDock,
@@ -1544,10 +1545,10 @@ export function AgentInboxList({
   const held = useInboxHeld(id);
 
   return (
-    <>
+    <FacesAtRest>
       <AgentFeedStack held={held} agentId={id} views={views} />
       {held.later.sheet}
-    </>
+    </FacesAtRest>
   );
 }
 
@@ -1627,7 +1628,7 @@ export function InboxThreadScreen() {
   useOpenDrawnCount(PRODUCT_SURFACE.THREAD, listed !== undefined);
 
   return (
-    <>
+    <FacesAtRest>
       {listed !== undefined && (chat === undefined || chat.placed) ? (
         <ThreadDetail
           listed={listed}
@@ -1648,6 +1649,6 @@ export function InboxThreadScreen() {
           </Screen>
         </>
       )}
-    </>
+    </FacesAtRest>
   );
 }

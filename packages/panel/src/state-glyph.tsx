@@ -1,5 +1,5 @@
 import { GLYPH_STATE, type GlyphState, glyphStateWords } from "@repo/features/glyph-state";
-import { FailedMark as FailedRowMark, Tooltip, WorkingMark } from "@repo/ui";
+import { FailedMark as FailedRowMark, Tooltip, useFacesShowWork, WorkingMark } from "@repo/ui";
 import type { ReactNode } from "react";
 
 export function StateGlyph({
@@ -9,9 +9,14 @@ export function StateGlyph({
   glyph?: ReactNode;
   state: GlyphState;
 }): React.JSX.Element {
-  if (state !== GLYPH_STATE.WORKING) {
+  const showsWork = useFacesShowWork();
+
+  if (state !== GLYPH_STATE.WORKING || (glyph !== undefined && !showsWork)) {
     return (
-      <span className="state-glyph" data-state={state}>
+      <span
+        className="state-glyph"
+        data-state={state === GLYPH_STATE.WORKING ? GLYPH_STATE.REST : state}
+      >
         {glyph}
       </span>
     );

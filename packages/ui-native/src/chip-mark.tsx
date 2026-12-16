@@ -25,7 +25,7 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, TILE_ROUNDING } from "./mark-look.js";
-import { WorkingMark } from "./marks.js";
+import { useFacesShowWork, WorkingMark } from "./marks.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
@@ -236,6 +236,7 @@ export function ChipMarkView({
   readonly colors: BrandColors;
 }) {
   const dark = useColorScheme() === "dark";
+  const showsWork = useFacesShowWork();
 
   const scaled = (address: string | undefined) =>
     address === undefined ? undefined : accountPictureAt(address, size * PixelRatio.get());
@@ -292,7 +293,7 @@ export function ChipMarkView({
 
       return (
         <Photo
-          source={{ uri: managerFaceAsset(mark.face, mark.working) }}
+          source={{ uri: managerFaceAsset(mark.face, mark.working && showsWork) }}
           style={{ width: size, height: size }}
           resizeMode="contain"
           accessibilityElementsHidden
@@ -319,7 +320,7 @@ export function ChipMarkView({
         />
       );
     case CHIP_MARK.AUTOMATION:
-      if (mark.working) {
+      if (mark.working && showsWork) {
         return (
           <InlineHost style={{ width: size, height: size }}>
             <WorkingMark side={size} />

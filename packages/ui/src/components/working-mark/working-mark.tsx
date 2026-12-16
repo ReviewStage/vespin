@@ -1,3 +1,4 @@
+import { createContext, type ReactNode, useContext } from "react";
 import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
 
 const CELL = 3;
@@ -51,4 +52,14 @@ export function WorkingMark(): React.JSX.Element {
       ))}
     </span>
   );
+}
+
+const FacesShowWorkContext = createContext(true);
+
+export function FacesAtRest({ children }: { children: ReactNode }): React.JSX.Element {
+  return <FacesShowWorkContext.Provider value={false}>{children}</FacesShowWorkContext.Provider>;
+}
+
+export function useFacesShowWork(): boolean {
+  return useContext(FacesShowWorkContext);
 }

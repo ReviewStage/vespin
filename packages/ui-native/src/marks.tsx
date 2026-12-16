@@ -40,7 +40,7 @@ import {
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
 import { identityLetter } from "@repo/features/workspace-tile";
-import { memo, useContext, useState } from "react";
+import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
@@ -398,10 +398,20 @@ const FACE_DISC_MARK_SCALE = 2 / 3;
 
 const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
 
+const FacesShowWorkContext = createContext(true);
+
+export function FacesAtRest({ children }: { readonly children: ReactNode }) {
+  return <FacesShowWorkContext value={false}>{children}</FacesShowWorkContext>;
+}
+
+export function useFacesShowWork(): boolean {
+  return useContext(FacesShowWorkContext);
+}
+
 export const ManagerFace = memo(function ManagerFace({
   face,
   size,
-  working = false,
+  working: asked = false,
   seat = MANAGER_FACE_SEAT.MARK,
 }: {
   readonly face: ManagerFaceValue;
@@ -409,6 +419,8 @@ export const ManagerFace = memo(function ManagerFace({
   readonly working?: boolean | undefined;
   readonly seat?: ManagerFaceSeat | undefined;
 }) {
+  const showsWork = useFacesShowWork();
+  const working = asked && showsWork;
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
