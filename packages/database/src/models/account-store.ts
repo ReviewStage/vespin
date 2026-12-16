@@ -31,6 +31,7 @@ import {
   type PullRequestOpen,
   SOUND_WHEN_LIST,
   type SoundWhen,
+  tipsSeenUnion,
   WORKING_STYLE_LIST,
   type WorkingStyle,
 } from "@repo/settings";
@@ -77,10 +78,12 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   turnNotifications?: boolean;
   onboardingSurvey?: string;
   introsSeen?: string;
+  tipsSeen?: string;
   githubWakesOff?: string;
   newAgentServersOff?: string;
   workspaceOrder?: string;
   inbox?: boolean;
+  showTips?: boolean;
   agent?: ModelChoice;
   chaptersModel?: ChaptersPick;
   experiments?: ExperimentChoices;
@@ -118,10 +121,12 @@ const PREFERENCE_COLUMNS = {
   turnNotifications: accountPreference.turnNotifications,
   onboardingSurvey: accountPreference.onboardingSurvey,
   introsSeen: accountPreference.introsSeen,
+  tipsSeen: accountPreference.tipsSeen,
   githubWakesOff: accountPreference.githubWakesOff,
   newAgentServersOff: accountPreference.newAgentServersOff,
   workspaceOrder: accountPreference.workspaceOrder,
   inbox: accountPreference.inbox,
+  showTips: accountPreference.showTips,
   agentModel: accountPreference.agentModel,
   agentEffort: accountPreference.agentEffort,
   agentContextWindow: accountPreference.agentContextWindow,
@@ -147,10 +152,12 @@ const PreferenceRowSchema = Schema.Struct({
   turnNotifications: Schema.NullOr(Schema.Boolean),
   onboardingSurvey: Schema.NullOr(Schema.String),
   introsSeen: Schema.NullOr(Schema.String),
+  tipsSeen: Schema.NullOr(Schema.String),
   githubWakesOff: Schema.NullOr(Schema.String),
   newAgentServersOff: Schema.NullOr(Schema.String),
   workspaceOrder: Schema.NullOr(Schema.String),
   inbox: Schema.NullOr(Schema.Boolean),
+  showTips: Schema.NullOr(Schema.Boolean),
   agentModel: Schema.NullOr(Schema.String),
   agentEffort: Schema.NullOr(Schema.String),
   agentContextWindow: Schema.NullOr(contextWindowSchema),
@@ -180,6 +187,7 @@ function diffDisplayOf(row: PreferenceRow): Partial<Record<DiffDisplayField, str
 
 function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
   const introsSeen = introsSeenUnion(row.introsSeen ?? undefined, undefined);
+  const tipsSeen = tipsSeenUnion(row.tipsSeen ?? undefined, undefined);
 
   return {
     preferences:
@@ -201,10 +209,12 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
           : { turnNotifications: row.turnNotifications }),
         ...(row.onboardingSurvey ? { onboardingSurvey: row.onboardingSurvey } : undefined),
         ...(introsSeen === undefined ? undefined : { introsSeen }),
+        ...(tipsSeen === undefined ? undefined : { tipsSeen }),
         ...(row.githubWakesOff ? { githubWakesOff: row.githubWakesOff } : undefined),
         ...(row.newAgentServersOff ? { newAgentServersOff: row.newAgentServersOff } : undefined),
         ...(row.workspaceOrder ? { workspaceOrder: row.workspaceOrder } : undefined),
         ...(row.inbox === null ? undefined : { inbox: row.inbox }),
+        ...(row.showTips === null ? undefined : { showTips: row.showTips }),
         ...diffDisplayOf(row),
       }) ?? {},
     agent: storedAgentChoice(row),
@@ -342,10 +352,12 @@ const PreferenceWriteSchema = Schema.Struct({
   turnNotifications: Schema.optionalKey(Schema.Boolean),
   onboardingSurvey: Schema.optionalKey(Schema.String),
   introsSeen: Schema.optionalKey(Schema.String),
+  tipsSeen: Schema.optionalKey(Schema.String),
   githubWakesOff: Schema.optionalKey(Schema.String),
   newAgentServersOff: Schema.optionalKey(Schema.String),
   workspaceOrder: Schema.optionalKey(Schema.String),
   inbox: Schema.optionalKey(Schema.Boolean),
+  showTips: Schema.optionalKey(Schema.Boolean),
   lineNumbers: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   diffLayout: Schema.optionalKey(Schema.String),
@@ -386,8 +398,8 @@ function writtenColumns(write: PreferenceWrite) {
   };
 }
 
-function introsSeenUnionSql(written: string) {
-  return sql`(select jsonb_agg(id order by id)::text from (select jsonb_array_elements_text(coalesce(${accountPreference.introsSeen}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as ids)`;
+function seenIdsUnionSql(column: AnyPgColumn, written: string) {
+  return sql`(select jsonb_agg(id order by id)::text from (select jsonb_array_elements_text(coalesce(${column}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as ids)`;
 }
 
 const upsertPreference = SqlSchema.findOne({
@@ -405,7 +417,10 @@ const upsertPreference = SqlSchema.findOne({
           }),
       ...(write.introsSeen === undefined
         ? undefined
-        : { introsSeen: introsSeenUnionSql(write.introsSeen) }),
+        : { introsSeen: seenIdsUnionSql(accountPreference.introsSeen, write.introsSeen) }),
+      ...(write.tipsSeen === undefined
+        ? undefined
+        : { tipsSeen: seenIdsUnionSql(accountPreference.tipsSeen, write.tipsSeen) }),
     };
 
     return Database.use((db) =>

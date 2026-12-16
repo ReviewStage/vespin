@@ -60,6 +60,8 @@ export const APP_SETTING_ID = {
   NEW_AGENT_SERVERS_OFF: "new_agent_servers_off",
   WORKSPACE_ORDER: "workspace_order",
   INBOX: "inbox_on",
+  TIPS_SEEN: "tips_seen",
+  SHOW_TIPS: "show_tips",
   DEVELOPER_MODE: "developer_mode",
 } as const;
 

@@ -407,6 +407,7 @@ export const PRODUCT_EXPERIMENT = {
   INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
   INBOX_MAIL_VIEW: "inbox-mail-view",
+  TIPS: "tips",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",

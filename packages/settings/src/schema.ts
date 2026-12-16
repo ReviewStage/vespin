@@ -45,6 +45,7 @@ import {
   INLINE_DIFF,
   INLINE_DIFF_LABEL,
 } from "./diff-view.js";
+import { EXPERIMENT, experimentOn } from "./experiments.js";
 import { isGitHubWakesOffJson } from "./github-wakes.js";
 import { isIntrosSeenJson } from "./intros.js";
 import {
@@ -94,6 +95,7 @@ import {
 import { isSetupPlaceJson } from "./setup-place.js";
 import { isSoundWhen, SOUND_WHEN, SOUND_WHEN_LABEL, SOUND_WHEN_LIST } from "./sound-when.js";
 import { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
+import { isTipsSeenJson } from "./tips.js";
 import {
   isLiveVoice,
   OFFERED_VOICE_LIST,
@@ -554,6 +556,14 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     guard: isIntrosSeenJson,
   }),
+  tipsSeen: hiddenSetting({
+    field: "tipsSeen",
+    id: APP_SETTING_ID.TIPS_SEEN,
+    page: SETTINGS_PAGE.ACCOUNT,
+    order: 935,
+    sideEffect: SETTING_SIDE_EFFECT.NONE,
+    guard: isTipsSeenJson,
+  }),
   githubWakesOff: hiddenSetting({
     field: "githubWakesOff",
     id: APP_SETTING_ID.GITHUB_WAKES_OFF,
@@ -589,6 +599,20 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
+  }),
+  showTips: accountToggleSetting({
+    field: "showTips",
+    id: APP_SETTING_ID.SHOW_TIPS,
+    label: "Show tips",
+    detail: "Show a tip about a feature you haven't tried at the bottom of the sidebar.",
+    default: true,
+    page: SETTINGS_PAGE.PREFERENCES,
+    section: SETTING_SECTION.GENERAL,
+    order: 307,
+    sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.JUST_DO,
+    visible: (view) =>
+      view.accountDrawn && experimentOn(view.settings.experiments, EXPERIMENT.TIPS),
   }),
   lineNumbers: accountToggleSetting({
     field: "lineNumbers",

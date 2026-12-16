@@ -17,6 +17,7 @@ import type {
   StoredSettingValue,
 } from "./schema-types.js";
 import { SETTING_ROWS } from "./schema-types.js";
+import { tipsSeenUnion } from "./tips.js";
 
 type GuardValue<Definition> = Definition extends {
   guard(value: UnparsedWireValue): SettingGuardResult<infer Value>;
@@ -80,10 +81,12 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.turnNotifications.field,
   APP_SETTING_SCHEMA.onboardingSurvey.field,
   APP_SETTING_SCHEMA.introsSeen.field,
+  APP_SETTING_SCHEMA.tipsSeen.field,
   APP_SETTING_SCHEMA.githubWakesOff.field,
   APP_SETTING_SCHEMA.newAgentServersOff.field,
   APP_SETTING_SCHEMA.workspaceOrder.field,
   APP_SETTING_SCHEMA.inbox.field,
+  APP_SETTING_SCHEMA.showTips.field,
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly AppSettingField[];
 
@@ -181,14 +184,22 @@ function sharedOf(preferences: AccountPreferences): AccountPreferences {
   return shared;
 }
 
-function withIntrosSeen(
+function withSeenUnions(
   preferences: AccountPreferences,
-  introsSeen: string | undefined,
+  one: AccountPreferences,
+  other: AccountPreferences | undefined,
 ): AccountPreferences {
   const rest = { ...preferences };
   delete rest.introsSeen;
+  delete rest.tipsSeen;
+  const introsSeen = introsSeenUnion(one.introsSeen, other?.introsSeen);
+  const tipsSeen = tipsSeenUnion(one.tipsSeen, other?.tipsSeen);
 
-  return introsSeen === undefined ? rest : { ...rest, introsSeen };
+  return {
+    ...rest,
+    ...(introsSeen === undefined ? undefined : { introsSeen }),
+    ...(tipsSeen === undefined ? undefined : { tipsSeen }),
+  };
 }
 
 export function accountPreferencesParts(preferences: AccountPreferences): AccountPreferencesParts {
@@ -220,7 +231,7 @@ export function snapshotAccountPreferences(
   const shared = sharedWritten ? sharedOf(remote) : sharedOf(local);
   const merged = { ...shared, ...ownChoices(local), ...ownChoices(remote) };
 
-  return withIntrosSeen(merged, introsSeenUnion(local.introsSeen, remote.introsSeen));
+  return withSeenUnions(merged, local, remote);
 }
 
 export function accountPreferencesToWrite(
@@ -238,7 +249,7 @@ export function accountPreferencesToWrite(
   // SAFETY: each value is the device's own choice or the preference's default.
   const chosen = written as AccountPreferences;
 
-  return withIntrosSeen(chosen, introsSeenUnion(local.introsSeen, baseline?.introsSeen));
+  return withSeenUnions(chosen, local, baseline);
 }
 
 export function accountPreferencesToPush(
