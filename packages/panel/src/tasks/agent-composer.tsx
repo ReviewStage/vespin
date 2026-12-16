@@ -43,6 +43,7 @@ import { modEnterSends } from "../enter-sends.js";
 import { failureShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
+import { useSteadyDoor } from "../steady-door.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
@@ -52,6 +53,7 @@ import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
 import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
+import { useTakesPaneDrops } from "./drop-pane.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
 import {
   FOLD_WIDTH,
@@ -347,6 +349,8 @@ export function AgentComposer({
   );
 
   const { editor, room, frame, files } = box;
+  const takeDrop = useSteadyDoor(box.take);
+  const inPane = useTakesPaneDrops(held || !takesFiles ? undefined : takeDrop);
   const sendHeld = held || !sendable || files.reading;
 
   const empty =
@@ -583,7 +587,7 @@ export function AgentComposer({
       data-status={status}
       data-closed={closed ? "" : undefined}
       inPlace={inPlace}
-      {...files.drop.target}
+      {...(inPane ? undefined : files.drop.target)}
     >
       {over}
       <MessageBox

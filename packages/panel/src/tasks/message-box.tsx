@@ -65,7 +65,7 @@ import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
 import { DictateButton, DictationStrip } from "./dictation-strip.js";
 import { useWordFiles } from "./file-chips.js";
-import { useHandedDrops } from "./handed-drops.js";
+import { type HandedDrop, useHandedDrops } from "./handed-drops.js";
 import { copiedFiles, linkedFiles } from "./pasted-files.js";
 import type { DictationControl } from "./use-dictation.js";
 
@@ -164,6 +164,7 @@ export interface MessageBoxControl<Uploaded extends UploadedAttachment = never> 
   readonly quiet: () => void;
   readonly folds: (below: FoldWidth) => boolean;
   readonly handBack: (set: (open: boolean) => void) => (open: boolean) => void;
+  readonly take: (drop: HandedDrop) => boolean;
   readonly [DRAWN]: Drawn<Uploaded>;
 }
 
@@ -498,24 +499,27 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     options.pooledAs,
     files.attachments,
   ]);
+
+  const take = (drop: HandedDrop) => {
+    const handle = editor.current;
+
+    if (handle === undefined || options.held === true || !takesFiles) return false;
+    files.attach(drop.files);
+
+    if (drop.words !== undefined && !files.pasteText(drop.words)) {
+      const before = words.get();
+      const gap = before === "" || /\s$/u.test(before) ? "" : " ";
+      handle.markEnd().insert(`${gap}${drop.words}`);
+    }
+
+    handle.focus();
+
+    return true;
+  };
+
   useHandedDrops(
     options.takesDropsFor,
-    (drop) => {
-      const handle = editor.current;
-
-      if (handle === undefined) return false;
-      files.attach(drop.files);
-
-      if (drop.words !== undefined && !files.pasteText(drop.words)) {
-        const before = words.get();
-        const gap = before === "" || /\s$/u.test(before) ? "" : " ";
-        handle.markEnd().insert(`${gap}${drop.words}`);
-      }
-
-      handle.focus();
-
-      return true;
-    },
+    take,
     bundle.data !== undefined && options.held !== true && takesFiles,
   );
   const { placeholder, keywords = NO_KEYWORDS, ...picked } = options;
@@ -557,6 +561,7 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     quiet: () => setSaid(undefined),
     folds: (below) => fold !== undefined && fold <= below,
     handBack,
+    take,
     [DRAWN]: {
       options,
       words,

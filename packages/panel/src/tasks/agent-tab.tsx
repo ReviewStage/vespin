@@ -3270,7 +3270,7 @@ function AgentTabView({
   const stop = useSteadyDoor(onStop);
 
   return (
-    <AgentTabFrame ref={tab} label={name}>
+    <AgentTabFrame ref={tab} label={name} drops>
       <CallPlaceProvider owner={macOwner} route={callRoute}>
         <AgentPicturesProvider value={pictures}>
           <ComputerAppsProvider value={computerApps}>
