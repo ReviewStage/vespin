@@ -175,6 +175,7 @@ export const RUN_PROFILE = {
   AUTOMATIONS: "automations",
   AUTOMATIONS_EDITOR: "automations-editor",
   AUTOMATIONS_RUNS: "automations-runs",
+  LIVED_IN: "lived-in",
 } as const;
 
 export type RunProfile = (typeof RUN_PROFILE)[keyof typeof RUN_PROFILE];

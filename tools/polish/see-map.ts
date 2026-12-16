@@ -180,6 +180,10 @@ const PROFILE_FEATURE = {
     surface: "Automations runs",
     entry: "packages/panel/src/desktop/automation-runs-panel.tsx",
   },
+  [RUN_PROFILE.LIVED_IN]: {
+    surface: "Lived-in workspace",
+    entry: "packages/panel/src/tasks/lived-in-fixture.ts",
+  },
 } as const satisfies Record<RunProfile, ProfileFeature>;
 
 export interface FeatureMapRow {
