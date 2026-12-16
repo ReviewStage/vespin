@@ -52,10 +52,7 @@ export function InboxItemBox({
     retry,
     openPage: (page) =>
       openLink(
-        linkOf(
-          { kind: LINK_DESTINATION.PAGE, taskId: page.place.taskId, pageId: page.pageId },
-          workspaceStep,
-        ),
+        linkOf({ kind: LINK_DESTINATION.PAGE, ...page.place, pageId: page.pageId }, workspaceStep),
       ),
     openLink,
     openVideoElsewhere: () =>

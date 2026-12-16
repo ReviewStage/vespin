@@ -9,6 +9,7 @@ import {
 import { LINK_DESTINATION, readLink } from "./link-grammar.js";
 import { chatAsksByMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
+import type { PagePlace } from "./page-wire.js";
 
 export const PAGE_ASK_WORDS = {
   LABEL: "Ask on this page",
@@ -21,11 +22,19 @@ const WEB_TARGET = /https?:\/\/[^\s<>()[\]"'`]+/gu;
 
 const SENTENCE_END = /[.,;:!?]+$/u;
 
-export function textLinksPage(text: string, pageId: string): boolean {
+function ownedBy(place: PagePlace, home: PagePlace | undefined): boolean {
+  if (home === undefined) return true;
+
+  return "taskId" in home
+    ? "taskId" in place && place.taskId === home.taskId
+    : "agentId" in place && place.agentId === home.agentId;
+}
+
+export function textLinksPage(text: string, pageId: string, home?: PagePlace): boolean {
   return [...text.matchAll(WEB_TARGET)].some(([target]) => {
     const place = readLink(target.replace(SENTENCE_END, ""))?.place;
 
-    return place?.kind === LINK_DESTINATION.PAGE && place.pageId === pageId;
+    return place?.kind === LINK_DESTINATION.PAGE && place.pageId === pageId && ownedBy(place, home);
   });
 }
 

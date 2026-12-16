@@ -460,6 +460,10 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const unlinked = yield* post(agent, decide(managerPage.id));
         assert.equal(refusalOf(unlinked), INBOX_REFUSAL.TASKLESS_PAGE);
 
+        const elsewhere = `https://vespin.dev/acme/agent/${other.agentId}/page/${managerPage.id}`;
+        const misrouted = yield* post(agent, decide(managerPage.id, elsewhere));
+        assert.equal(refusalOf(misrouted), INBOX_REFUSAL.TASKLESS_PAGE);
+
         const posted = yield* post(agent, decide(taskPage.id));
         assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
         const item = yield* onlyItem(agent);

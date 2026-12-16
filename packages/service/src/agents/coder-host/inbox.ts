@@ -1019,11 +1019,11 @@ function keptOptionPage(
         });
       }
 
-      if (!textLinksPage(body, page.id)) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
+      const place = { agentId: home.agentId };
 
-      return Result.succeed({
-        media: { type: INBOX_OPTION_MEDIA.AGENT_PAGE, ...shown, place: { agentId: home.agentId } },
-      });
+      if (!textLinksPage(body, page.id, place)) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
+
+      return Result.succeed({ media: { type: INBOX_OPTION_MEDIA.AGENT_PAGE, ...shown, place } });
     }),
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(Result.fail(INBOX_REFUSAL.UNAVAILABLE))),
