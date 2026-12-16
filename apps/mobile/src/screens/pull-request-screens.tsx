@@ -1462,6 +1462,7 @@ function PullRequestPage({
                 mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
                 title={PULL_REQUEST_READ_WORDS.earlierCount(conversation.earlier)}
                 opens={url}
+                rule={false}
               />
             ) : (
               <MarkRow
@@ -1475,6 +1476,7 @@ function PullRequestPage({
                       : PULL_REQUEST_READ_WORDS.earlierToRead(conversation.earlier)
                 }
                 onShown={older.onRead}
+                rule={false}
               />
             )}
             {conversation.conversation.flatMap((entry) => [

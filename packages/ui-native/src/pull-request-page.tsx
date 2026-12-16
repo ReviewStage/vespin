@@ -530,6 +530,7 @@ type MarkRowProps = {
   readonly pushes?: boolean | undefined;
   readonly count?: RowCount | undefined;
   readonly onShown?: (() => void) | undefined;
+  readonly rule?: boolean | undefined;
 };
 
 function ShownRow({
@@ -604,6 +605,7 @@ export function MarkRow({
   pushes,
   count,
   onShown,
+  rule,
 }: MarkRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
@@ -651,6 +653,7 @@ export function MarkRow({
   const framed = (
     <RowFrame
       id={id}
+      rule={rule}
       row={row}
       heard={{
         label: title,
