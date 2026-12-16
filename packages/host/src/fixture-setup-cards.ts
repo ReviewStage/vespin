@@ -83,18 +83,9 @@ const DIGEST_ASK: Omit<SetupAsk, "type"> = {
   card: SETUP_CARD.CONFIRM,
   key: PROPOSAL_SETUP_KEY.AUTOMATION,
   title: "New automation: Daily PR digest",
-  detail: "Weekdays at 9:00 AM, in a new agent",
+  detail: "Weekdays at 9:00 AM",
   change: { from: "", to: "Daily PR digest" },
   subject: "5e7c0a12-0000-4ab7-92df-00000000d1a1",
-  facts: [
-    { label: "When", words: "Weekdays at 9:00 AM" },
-    { label: "Where", words: "A new agent in acme/storefront" },
-    {
-      label: "Does",
-      words:
-        "Summarize the pull requests merged yesterday, grouped by area, and name the three open ones that most need a reviewer.",
-    },
-  ],
   proposal: DIGEST_PROPOSAL,
 };
 
@@ -105,14 +96,8 @@ const RELEASE_ASK: Omit<SetupAsk, "type"> = {
   card: SETUP_CARD.CONFIRM,
   key: PROPOSAL_SETUP_KEY.MANAGER,
   title: "New Manager: Release Manager",
-  detail: "Cuts and ships desktop and iOS releases end to end.",
   change: { from: "", to: "Release Manager" },
   subject: "5e7c0a12-0000-4ab7-92df-00000000d1a2",
-  facts: [
-    { label: "Owns", words: "Desktop and iOS releases, end to end" },
-    { label: "Instructions", words: RELEASE_INSTRUCTIONS },
-    { label: "Runs", words: "In the cloud" },
-  ],
   proposal: {
     kind: SETUP_PROPOSAL_KIND.MANAGER,
     request: {

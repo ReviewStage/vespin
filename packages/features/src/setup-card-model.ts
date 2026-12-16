@@ -263,7 +263,7 @@ function cardOf(
     standing,
     account: rest.account,
     title: rest.title,
-    detail: open && facts.facts !== undefined ? undefined : rest.detail,
+    detail: rest.detail,
     act: rest.act,
     quiet: rest.quiet,
     dismissable: rest.dismissable,

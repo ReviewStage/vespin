@@ -11,11 +11,9 @@ import {
   type InboxSetupReadAsk,
   SETUP_ACT,
   SETUP_NAMED,
-  SETUP_PRESS,
   type SetupAct,
   setupAnsweredWords,
   setupAskCard,
-  setupPressedCard,
   setupResultCard,
 } from "./setup-card-model.js";
 import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "./setup-proposal-wire.js";
@@ -256,16 +254,5 @@ describe("a proposal card", () => {
         "Ada created the Manager Release desk with their own edits",
       ],
     });
-  });
-
-  it("shows why a failed Create was refused beside its facts", () => {
-    const asked = { ask: proposed(false), reply: undefined };
-    const failed = setupPressedCard(asked, { kind: SETUP_PRESS.FAILED, why: "The name is taken" });
-
-    expect([setupAskCard(proposed(false), undefined).detail, failed.facts, failed.detail]).toEqual([
-      undefined,
-      facts,
-      expect.stringContaining("The name is taken"),
-    ]);
   });
 });

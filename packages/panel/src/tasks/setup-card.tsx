@@ -421,7 +421,6 @@ function SetupCardDrawn({
             card.detail
           )
         }
-        facts={card.facts}
         descriptionWraps={install !== undefined || installed !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
