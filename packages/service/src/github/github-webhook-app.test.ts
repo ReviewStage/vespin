@@ -88,6 +88,10 @@ interface PullRequestFixture {
   headBranch?: string;
   githubDown?: boolean;
   enqueueAnswered?: boolean;
+  runs?: readonly { name: string; status: string; conclusion: string | null }[];
+  suites?: readonly { slug: string; status: string; runs: number }[];
+  required?: readonly string[];
+  workflows?: number;
 }
 
 function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
@@ -162,10 +166,39 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
     }
 
     if (path === `/commits/${HEAD_SHA}/check-runs`) {
+      const runs = pull.runs ?? [
+        { name: "build", status: "completed", conclusion: pull.conclusion },
+      ];
+
+      return Response.json({ total_count: runs.length, check_runs: runs });
+    }
+
+    if (path === `/commits/${HEAD_SHA}/check-suites` && pull.suites !== undefined) {
       return Response.json({
-        total_count: 1,
-        check_runs: [{ name: "build", status: "completed", conclusion: pull.conclusion }],
+        total_count: pull.suites.length,
+        check_suites: pull.suites.map((suite) => ({
+          status: suite.status,
+          app: { slug: suite.slug },
+          latest_check_runs_count: suite.runs,
+        })),
       });
+    }
+
+    if (path === "/rules/branches/main" && pull.required !== undefined) {
+      return Response.json([
+        { type: "pull_request", parameters: { required_approving_review_count: 0 } },
+        {
+          type: "required_status_checks",
+          parameters: {
+            required_status_checks: pull.required.map((context) => ({ context })),
+            strict_required_status_checks_policy: false,
+          },
+        },
+      ]);
+    }
+
+    if (path === "/actions/workflows" && pull.workflows !== undefined) {
+      return Response.json({ total_count: pull.workflows, workflows: [] });
     }
 
     if (path === `/commits/${HEAD_SHA}/status`) {
@@ -904,6 +937,138 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         0,
       );
     }),
+  );
+  it.effect(
+    "waits for the head's real CI before telling the agent every check finished, then tells it once",
+    () =>
+      Effect.gen(function* () {
+        const reviewers = [
+          { name: "CodeRabbit", status: "completed", conclusion: "neutral" },
+          { name: "cubic · AI code reviewer", status: "completed", conclusion: "neutral" },
+        ];
+
+        const reviewerSuites = [
+          { slug: "coderabbitai", status: "completed", runs: 1 },
+          { slug: "cubic-dev-ai", status: "completed", runs: 1 },
+          { slug: "greptile-apps", status: "queued", runs: 0 },
+        ];
+
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          runs: reviewers,
+          suites: reviewerSuites,
+          required: ["CI"],
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const wake = checksCompletedWakeOf(
+          "check_run",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_run: {
+              head_sha: HEAD_SHA,
+              completed_at: "2026-12-16T11:22:12Z",
+              app: { slug: "coderabbitai", id: 347_564 },
+              check_suite: { head_branch: ref },
+              pull_requests: [{ number: 41, head: { ref } }],
+            },
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        const woken = () =>
+          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        expect(yield* woken()).toBe(0);
+
+        pull.suites = [...reviewerSuites, { slug: "github-actions", status: "queued", runs: 0 }];
+        expect(yield* woken()).toBe(0);
+
+        pull.runs = [
+          ...reviewers,
+          { name: "Turnstile Select plan", status: "completed", conclusion: "success" },
+        ];
+        pull.suites = [
+          ...reviewerSuites,
+          { slug: "github-actions", status: "in_progress", runs: 1 },
+        ];
+        expect(yield* woken()).toBe(0);
+        expect((yield* agentQueueNow(agent.id)).messages).toHaveLength(0);
+
+        pull.runs = [
+          ...pull.runs,
+          { name: "Lint", status: "completed", conclusion: "success" },
+          { name: "CI", status: "completed", conclusion: "success" },
+        ];
+        pull.suites = [...reviewerSuites, { slug: "github-actions", status: "completed", runs: 3 }];
+        yield* woken();
+        yield* woken();
+
+        const told = (yield* agentQueueNow(agent.id)).messages;
+        expect(told).toHaveLength(1);
+        expect(told[0]?.text).toContain(HEAD_SHA);
+      }),
+  );
+  it.effect(
+    "without required checks, waits for a GitHub Actions suite where the repository runs workflows",
+    () =>
+      Effect.gen(function* () {
+        const reviewer = { name: "CodeRabbit", status: "completed", conclusion: "neutral" };
+
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          runs: [reviewer],
+          suites: [{ slug: "coderabbitai", status: "completed", runs: 1 }],
+          workflows: 2,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const wake = checksCompletedWakeOf(
+          "status",
+          {
+            state: "success",
+            sha: HEAD_SHA,
+            updated_at: "2026-12-16T11:22:12Z",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            sender: { login: "octo-member", id: 4242 },
+            branches: [{ name: ref }],
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        const woken = () =>
+          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        expect(yield* woken()).toBe(0);
+
+        pull.runs = [reviewer, { name: "build", status: "completed", conclusion: "success" }];
+        pull.suites = [
+          { slug: "coderabbitai", status: "completed", runs: 1 },
+          { slug: "github-actions", status: "completed", runs: 1 },
+        ];
+        expect(yield* woken()).toBe(1);
+      }),
   );
   it.effect(
     "cancels only CI wakeups on check-failed and cancels all pending wakeups on merged or closed without skipping wakes",

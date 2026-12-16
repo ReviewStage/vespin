@@ -88,6 +88,8 @@ const FAILING_STATUS_STATES: ReadonlySet<string> = new Set(["failure", "error"])
 
 const COMPLETED = "completed";
 const PENDING_STATUS_STATE = "pending";
+const ACTIONS_APP_SLUG = "github-actions";
+const REQUIRED_STATUS_CHECKS_RULE = "required_status_checks";
 
 const RUN_CONCLUSION: ReadonlyMap<string, GitHubCheckConclusion> = new Map(
   Object.values(GITHUB_CHECK_CONCLUSION).map((conclusion) => [conclusion, conclusion]),
@@ -166,6 +168,48 @@ const CheckRunsSchema = Schema.Struct({
     }),
   ),
 });
+
+const CheckSuitesSchema = Schema.Struct({
+  check_suites: Schema.Array(
+    Schema.Struct({
+      status: Schema.NullOr(Schema.String),
+      latest_check_runs_count: Schema.optionalKey(Schema.Number),
+      app: Schema.optionalKey(
+        Schema.NullOr(Schema.Struct({ slug: Schema.optionalKey(Schema.String) })),
+      ),
+    }),
+  ),
+});
+
+const RequiredContextSchema = Schema.Struct({ context: Schema.String });
+
+const RequiredCheckRulesSchema = Schema.Array(
+  Schema.Struct({
+    type: Schema.String,
+    parameters: Schema.optionalKey(
+      Schema.Struct({
+        required_status_checks: Schema.optionalKey(Schema.Array(RequiredContextSchema)),
+      }),
+    ),
+  }),
+);
+
+const BranchProtectionSchema = Schema.Struct({
+  protection: Schema.optionalKey(
+    Schema.Struct({
+      required_status_checks: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            contexts: Schema.optionalKey(Schema.Array(Schema.String)),
+            checks: Schema.optionalKey(Schema.Array(RequiredContextSchema)),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+
+const WorkflowsSchema = Schema.Struct({ total_count: Schema.Number });
 
 const FILES_PER_PAGE = 100;
 
@@ -388,6 +432,7 @@ export interface HeadChecks {
   readonly failing: boolean;
   readonly pending: boolean;
   readonly any: boolean;
+  readonly actionsSuite: boolean;
   readonly outcomes: readonly string[];
   readonly checks: readonly HeadCheck[];
 }
@@ -420,6 +465,7 @@ function readChecks<A>(
     failing: false,
     pending: false,
     any: false,
+    actionsSuite: false,
     outcomes: [],
     checks: [],
   };
@@ -453,6 +499,7 @@ export function headChecksOf(
       ),
       pending: answer.check_runs.some((run) => run.status !== COMPLETED),
       any: answer.check_runs.length > 0,
+      actionsSuite: false,
       outcomes: answer.check_runs.map((run) =>
         JSON.stringify(["run", run.id ?? null, run.status, run.conclusion]),
       ),
@@ -473,6 +520,7 @@ export function headChecksOf(
       failing: answer.statuses.some((status) => FAILING_STATUS_STATES.has(status.state)),
       pending: answer.statuses.some((status) => status.state === PENDING_STATUS_STATE),
       any: answer.statuses.length > 0,
+      actionsSuite: false,
       outcomes: answer.statuses.map((status) =>
         JSON.stringify(["status", status.context ?? null, status.state, status.updated_at ?? null]),
       ),
@@ -485,13 +533,116 @@ export function headChecksOf(
     }),
   );
 
-  return Effect.map(Effect.all([runs, statuses]), ([a, b]) => ({
-    failing: a.failing || b.failing,
-    pending: a.pending || b.pending,
-    any: a.any || b.any,
-    outcomes: [...a.outcomes, ...b.outcomes].toSorted(),
-    checks: [...a.checks, ...b.checks],
+  const suites = readChecks(
+    "check suites",
+    bearer.client.request("GET /repos/{owner}/{repo}/commits/{ref}/check-suites", commit),
+    CheckSuitesSchema,
+    (answer) => ({
+      failing: false,
+      pending: answer.check_suites.some(
+        (suite) =>
+          suite.status !== COMPLETED &&
+          (suite.app?.slug === ACTIONS_APP_SLUG || (suite.latest_check_runs_count ?? 0) > 0),
+      ),
+      any: false,
+      actionsSuite: answer.check_suites.some((suite) => suite.app?.slug === ACTIONS_APP_SLUG),
+      outcomes: [],
+      checks: [],
+    }),
+  );
+
+  return Effect.map(Effect.all([runs, statuses, suites]), (read) => ({
+    failing: read.some((each) => each.failing),
+    pending: read.some((each) => each.pending),
+    any: read.some((each) => each.any),
+    actionsSuite: read.some((each) => each.actionsSuite),
+    outcomes: read.flatMap((each) => each.outcomes).toSorted(),
+    checks: read.flatMap((each) => each.checks),
   }));
+}
+
+export interface HeadCiRule {
+  readonly required: readonly string[];
+  readonly runsActions: boolean;
+}
+
+function readOr<A>(
+  what: string,
+  request: Effect.Effect<{ readonly data: unknown }, GitHubFailure>,
+  schema: Schema.Decoder<A>,
+  fallback: A,
+): Read<A> {
+  return githubRead(request, schema).pipe(
+    Effect.catchTag("GitHubNotFound", () => Effect.succeed(fallback)),
+    Effect.catchTag("GitHubForbidden", () =>
+      Effect.as(Effect.logWarning(`the GitHub App may not read a repository's ${what}`), fallback),
+    ),
+  );
+}
+
+export const headCiRuleOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  bearer: GitHubBearer,
+  fullName: string,
+  branch: string,
+): Effect.fn.Return<HeadCiRule, PullRequestReadFailure> {
+  const parts = repositoryParts(fullName);
+
+  const [rules, branchRead] = yield* Effect.all([
+    readOr(
+      "branch rules",
+      bearer.client.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
+        ...parts,
+        branch,
+        per_page: CHECKS_PER_PAGE,
+      }),
+      RequiredCheckRulesSchema,
+      [],
+    ),
+    readOr(
+      "branch protection",
+      bearer.client.request("GET /repos/{owner}/{repo}/branches/{branch}", { ...parts, branch }),
+      BranchProtectionSchema,
+      {},
+    ),
+  ]);
+
+  const protection = branchRead.protection?.required_status_checks;
+
+  const required = [
+    ...new Set([
+      ...rules.flatMap((rule) =>
+        rule.type === REQUIRED_STATUS_CHECKS_RULE
+          ? (rule.parameters?.required_status_checks ?? []).map((check) => check.context)
+          : [],
+      ),
+      ...(protection?.contexts ?? []),
+      ...(protection?.checks ?? []).map((check) => check.context),
+    ]),
+  ];
+
+  if (required.length > 0) return { required, runsActions: false };
+
+  const workflows = yield* readOr(
+    "workflows",
+    bearer.client.request("GET /repos/{owner}/{repo}/actions/workflows", {
+      ...parts,
+      per_page: NEWEST_ONE,
+    }),
+    WorkflowsSchema,
+    { total_count: 0 },
+  );
+
+  return { required, runsActions: workflows.total_count > 0 };
+});
+
+export function headCiRan(checks: HeadChecks, rule: HeadCiRule): boolean {
+  if (!checks.any || checks.pending) return false;
+
+  if (rule.required.length > 0) {
+    return rule.required.every((name) => checks.checks.some((check) => check.name === name));
+  }
+
+  return !rule.runsActions || checks.actionsSuite;
 }
 
 export function checkSummaryOf(

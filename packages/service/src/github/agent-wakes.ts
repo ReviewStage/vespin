@@ -57,7 +57,7 @@ import type { SessionsForAccount } from "../automations/automation-runs.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { readDelivery } from "../triggers/trigger-source.js";
-import type { GitHubApp } from "./github-app.js";
+import type { GitHubApp, GitHubRepositoryToken } from "./github-app.js";
 import { type AutoMergeHold, pullRequestAutoMergeHold } from "./pull-request-merging.js";
 import {
   type GitHubReviewLineComment,
@@ -66,6 +66,9 @@ import {
   type HeadChecks,
   headCheckFailed,
   headChecksOf,
+  headCiRan,
+  headCiRuleOf,
+  type PullRequestReadFailure,
   RENDERED_BODY,
   type RenderedBody,
   renderedBody,
@@ -984,16 +987,34 @@ function agentIsWoken(
 
 type WakeServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry;
 
+type HeadChecksRead = Effect.Effect<Option.Option<HeadChecks>, PullRequestReadFailure>;
+
+const keepHeadChecks = (_reached: GitHubRepositoryToken, checks: HeadChecks): HeadChecksRead =>
+  Effect.succeed(Option.some(checks));
+
+function ranHeadChecks(reached: GitHubRepositoryToken, checks: HeadChecks): HeadChecksRead {
+  if (!checks.any || checks.pending) return Effect.succeed(Option.none());
+
+  return Effect.map(
+    headCiRuleOf(reached.bearer, reached.repository.fullName, reached.repository.defaultBranch),
+    (rule) => (headCiRan(checks, rule) ? Option.some(checks) : Option.none()),
+  );
+}
+
 function headChecksFor(
   told: OwnedAgent,
   sha: string | undefined,
+  settle: (reached: GitHubRepositoryToken, checks: HeadChecks) => HeadChecksRead = keepHeadChecks,
 ): Effect.Effect<Option.Option<HeadChecks>, never, WakeServices> {
   if (!hasRepository(told.agent) || sha === undefined) return Effect.succeed(Option.none());
   const { repository } = told.on;
 
   return agentPullRequestReach(told.userId, told.agent, repository).pipe(
-    Effect.flatMap(({ bearer }) => headChecksOf(bearer, repository, sha)),
-    Effect.map(Option.some),
+    Effect.flatMap((reached) =>
+      Effect.flatMap(headChecksOf(reached.bearer, repository, sha), (checks) =>
+        settle(reached, checks),
+      ),
+    ),
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning("github webhook: a head's checks could not be read", {
@@ -1013,10 +1034,7 @@ function checksOfWake(
 
   switch (wake.kind) {
     case AGENT_WAKE.CHECKS_COMPLETED:
-      return Effect.map(
-        headChecksFor(told, wake.sha),
-        Option.filter((checks) => checks.any && !checks.pending),
-      );
+      return headChecksFor(told, wake.sha, ranHeadChecks);
     case AGENT_WAKE.CHECK_FAILED:
       return headChecksFor(told, wake.sha).pipe(
         Effect.timeoutOption(FAILED_CHECKS_GRACE),
