@@ -164,24 +164,23 @@ function SourceWords({
   return (
     <>
       <ActorLine>
-        {` ${RULE_LINE_WORDS.BY} `}
+        {`${RULE_LINE_WORDS.BY} `}
         <MentionChip
           mention={{ kind: MENTION_KIND.AGENT, agentId: source.agentId }}
           name={source.agentName}
           workspaceStep={workspaceStep}
         />
+        {source.taskId === null || source.taskName === null ? null : "\u00a0"}
       </ActorLine>
       {source.taskId === null || source.taskName === null ? null : (
-        <>
-          <ActorLine>
-            {` ${RULE_LINE_WORDS.FROM} `}
-            <MentionChip
-              mention={{ kind: MENTION_KIND.TASK, taskId: source.taskId }}
-              name={source.taskName}
-              workspaceStep={workspaceStep}
-            />
-          </ActorLine>
-        </>
+        <ActorLine>
+          {`${RULE_LINE_WORDS.FROM} `}
+          <MentionChip
+            mention={{ kind: MENTION_KIND.TASK, taskId: source.taskId }}
+            name={source.taskName}
+            workspaceStep={workspaceStep}
+          />
+        </ActorLine>
       )}
     </>
   );
@@ -211,18 +210,17 @@ function PinnedLines({
           <Time at={rule.pinnedAt ?? rule.createdAt} look={TIME_LOOK.PROVENANCE} />
           {` ${RULE_LINE_WORDS.BY} `}
           <ActorRef actor={actorOf(rule.addedBy)} />
+          {rule.source === null ? null : "\u00a0"}
         </ActorLine>
         {rule.source === null ? null : (
-          <>
-            <ActorLine>
-              {` ${RULE_LINE_WORDS.FROM} `}
-              <MentionChip
-                mention={{ kind: MENTION_KIND.AGENT, agentId: rule.source.agentId }}
-                name={rule.source.agentName}
-                workspaceStep={workspaceStep}
-              />
-            </ActorLine>
-          </>
+          <ActorLine>
+            {`${RULE_LINE_WORDS.FROM} `}
+            <MentionChip
+              mention={{ kind: MENTION_KIND.AGENT, agentId: rule.source.agentId }}
+              name={rule.source.agentName}
+              workspaceStep={workspaceStep}
+            />
+          </ActorLine>
         )}
       </SettingsRowStateLine>
       {rule.editedAt === null ? null : (
@@ -251,6 +249,7 @@ function ProposedLine({
       <ActorLine>
         {`${RULE_LINE_WORDS.PROPOSED} `}
         <Time at={rule.createdAt} look={TIME_LOOK.AGO} />
+        {rule.source === null ? null : "\u00a0"}
       </ActorLine>
       {rule.source === null ? null : (
         <SourceWords source={rule.source} workspaceStep={workspaceStep} />

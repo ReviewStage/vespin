@@ -9,7 +9,7 @@ export const RULES_PAGE_WORDS = {
   PINNED: "Pinned",
   PROPOSED: "Proposed by agents",
   ADD: "Add rule",
-  FULL: `A workspace holds at most ${WORKSPACE_RULE_BOUNDS.MAX_PINNED} rules. Delete or edit one to make room.`,
+  FULL: `A workspace holds at most ${WORKSPACE_RULE_BOUNDS.MAX_PINNED} rules. Delete or merge one to make room.`,
 } as const;
 
 export function rulesMeterWords(pinned: number): string {
