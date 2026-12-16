@@ -714,6 +714,7 @@
       "paths": [
         "packages/ui-native/src/context-menu.tsx",
         "packages/ui-native/src/chip-pull-requests.tsx",
+        "packages/ui-native/src/chip-hold.ts",
         "apps/mobile/src/tasks/use-chip-pull-requests.ts"
       ],
       "flows": ["pull-request-chip", "keep", "message-menu"]
@@ -982,7 +983,14 @@
         "apps/mobile/src/agents/use-messages-made.ts",
         "apps/mobile/src/tasks/use-origin-trail.ts"
       ],
-      "flows": ["spawn-trail", "manager-chat", "manager-thread", "tasks", "pull-request"]
+      "flows": [
+        "spawn-trail",
+        "manager-chat",
+        "manager-thread",
+        "tasks",
+        "pull-request",
+        "pull-request-chip"
+      ]
     }
   ]
 }

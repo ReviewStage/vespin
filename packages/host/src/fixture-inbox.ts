@@ -5019,23 +5019,35 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   ].join("\n"),
 );
 
-const BEFORE_PULL_REQUEST_CHIPS = fixtureId(117);
+const CATCH_UP_PULL_REQUEST_CHIP_MESSAGE = agentSaid(
+  100,
+  12 * MINUTE + MINUTE / 2,
+  "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) sends the invite; withdrawing one is next.",
+);
+
+const PULL_REQUEST_CHIPS_LAID = [
+  { before: fixtureId(117), message: PULL_REQUEST_CHIPS_MESSAGE },
+  { before: fixtureId(101), message: CATCH_UP_PULL_REQUEST_CHIP_MESSAGE },
+] as const;
+
+function pullRequestChipsLaid(item: InboxItem): InboxItem {
+  const thread = item.thread ?? [];
+
+  const laid = thread.flatMap((each) => {
+    const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);
+
+    return placed === undefined || thread.some(({ id }) => id === placed.message.id)
+      ? [each]
+      : [placed.message, each];
+  });
+
+  return laid.length === thread.length ? item : { ...item, thread: laid };
+}
 
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 
-  const laid = feedItemsChanged(state, (item) => {
-    const thread = item.thread ?? [];
-    const at = thread.findIndex((message) => message.id === BEFORE_PULL_REQUEST_CHIPS);
-
-    if (at < 0 || thread.some((message) => message.id === PULL_REQUEST_CHIPS_MESSAGE.id))
-      return item;
-
-    return {
-      ...item,
-      thread: [...thread.slice(0, at), PULL_REQUEST_CHIPS_MESSAGE, ...thread.slice(at)],
-    };
-  });
+  const laid = feedItemsChanged(state, pullRequestChipsLaid);
 
   return {
     ...laid,
