@@ -9,7 +9,7 @@ import { shellQuoted } from "@repo/features/shell-quote";
 import type { DescriptionRevisionLine } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import { openThreadsText } from "../../tasks/comment-tools.js";
-import { HandedRuleSchema } from "./workspace-rules-lines.js";
+import { type HandedRule, HandedRuleSchema } from "./workspace-rules-lines.js";
 
 const TURN_MESSAGE_LEAD = {
   TASK: "The task as it stands as this turn opens, handed to you as data because it is new to you or changed since you last read it:",
@@ -60,6 +60,8 @@ export const TurnHandedSchema = Schema.Struct({
   workingStyle: Schema.optionalKey(Schema.String),
   rules: Schema.optionalKey(Schema.Array(HandedRuleSchema)),
   prefixRules: Schema.optionalKey(Schema.Array(HandedRuleSchema)),
+  prefixWorkingStyle: Schema.optionalKey(Schema.String),
+  toldPrompt: Schema.optionalKey(Schema.Boolean),
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.optionalKey(Schema.Boolean),
@@ -72,6 +74,49 @@ export const TurnHandedSchema = Schema.Struct({
 });
 
 export type TurnHanded = typeof TurnHandedSchema.Type;
+
+export interface PromptHeld {
+  readonly rules: readonly HandedRule[];
+  readonly workingStyle: string;
+}
+
+export function promptHeldOf(handed: TurnHanded): PromptHeld | undefined {
+  if (handed.prefixWorkingStyle === undefined) return undefined;
+
+  return { rules: handed.prefixRules ?? [], workingStyle: handed.prefixWorkingStyle };
+}
+
+export function handedToldPrompt(handed: TurnHanded): TurnHanded {
+  const { rules: _rules, workingStyle: _workingStyle, ...kept } = handed;
+
+  return { ...kept, toldPrompt: true };
+}
+
+export function handedWithPrompt(handed: TurnHanded, held: PromptHeld | undefined): TurnHanded {
+  const {
+    toldPrompt,
+    prefixRules: _prefixRules,
+    prefixWorkingStyle: _prefixWorkingStyle,
+    ...kept
+  } = handed;
+
+  if (held === undefined) return toldPrompt === true ? kept : handed;
+
+  const told =
+    toldPrompt === true
+      ? {
+          ...(held.rules.length === 0 ? undefined : { rules: held.rules }),
+          workingStyle: held.workingStyle,
+        }
+      : undefined;
+
+  return {
+    ...kept,
+    ...told,
+    ...(held.rules.length === 0 ? undefined : { prefixRules: held.rules }),
+    prefixWorkingStyle: held.workingStyle,
+  };
+}
 
 export function handedToFreshSession(handed: TurnHanded): TurnHanded {
   return {
@@ -91,6 +136,13 @@ export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
     ...(handed.prefixRules === undefined
       ? undefined
       : { rules: handed.prefixRules, prefixRules: handed.prefixRules }),
+    ...(handed.prefixWorkingStyle === undefined
+      ? undefined
+      : {
+          workingStyle: handed.prefixWorkingStyle,
+          prefixWorkingStyle: handed.prefixWorkingStyle,
+        }),
+    ...(handed.toldPrompt === true ? { toldPrompt: true } : undefined),
   };
 }
 

@@ -16,7 +16,6 @@ import {
   RunnerConfigSchema,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
-import { recordNativeHanded } from "@repo/database/models/agent-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { runnerLine } from "@repo/database/schemas/runner-line";
@@ -32,6 +31,7 @@ import type { UnparsedWireValue, WireValue } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
+import { landNativeTurnHandedValue } from "../agents/coder-host/turn-message.js";
 import { EXCESS_KEYS } from "../core.js";
 
 const AGENT_TAG = "agentId";
@@ -338,7 +338,7 @@ export const runnerTook = (agentId: string) =>
       if (line.lineId === null) continue;
       const handed = yield* acceptRunnerLine(line.userId, agentId, line.lineId);
 
-      if (Option.isSome(handed)) yield* recordNativeHanded(line, handed.value);
+      if (Option.isSome(handed)) yield* landNativeTurnHandedValue(line, handed.value);
     }
 
     yield* db

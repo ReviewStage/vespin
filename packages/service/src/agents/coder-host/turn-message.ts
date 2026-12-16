@@ -29,8 +29,12 @@ import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
 import {
   handedAfterCompaction,
+  handedToldPrompt,
+  handedWithPrompt,
   memoriesWithLead,
   movedWords,
+  type PromptHeld,
+  promptHeldOf,
   resizedWords,
   savedByAnotherSince,
   TURN_ASK,
@@ -172,12 +176,13 @@ const memoriesOf = (agent: Agent, words: string) =>
     Effect.catch(() => Effect.succeed(undefined)),
   );
 
-const workingStyleOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
+const workingStyleOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
+    if (handed.toldPrompt === true) return { style: undefined, text: undefined };
     const preferences = yield* readAccountPreferences(agent.userId);
     const style = workingStyleFrom(preferences?.preferences.workingStyle);
 
-    if (turn.fresh === true || handed.workingStyle === style) return { style, text: undefined };
+    if (handed.workingStyle === style) return { style, text: undefined };
     const standing = yield* standingOfAgent(Option.some(agent));
 
     const text = workingStyleChangedWords(agent, standing, style);
@@ -188,24 +193,23 @@ const workingStyleOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
     Effect.orElseSucceed(() => ({ style: handed.workingStyle, text: undefined })),
   );
 
-const rulesOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
+const rulesOf = (agent: Agent, handed: TurnHanded) =>
   Effect.gen(function* () {
+    if (handed.toldPrompt === true) return { rules: [], text: undefined };
     const pinned = yield* listPinnedWorkspaceRules(agent.organizationId);
     const rules: readonly HandedRule[] = pinned.map(({ id, text }) => ({ id, text }));
 
-    if (turn.fresh === true) return { rules, prefixRules: rules, text: undefined };
-
-    const text = rulesChangedWords(handed.rules ?? [], rules);
-
-    return { rules, prefixRules: handed.prefixRules ?? [], text };
+    return { rules, text: rulesChangedWords(handed.rules ?? [], rules) };
   }).pipe(
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => ({
-      rules: handed.rules ?? [],
-      prefixRules: handed.prefixRules ?? [],
-      text: undefined,
-    })),
+    Effect.orElseSucceed(() => ({ rules: handed.rules ?? [], text: undefined })),
   );
+
+const promptBased = (turn: CoderTurn, handed: TurnHanded, held: Option.Option<PromptHeld>) => {
+  const told = turn.fresh === true ? handedToldPrompt(handed) : handed;
+
+  return Option.isSome(held) ? handedWithPrompt(told, held.value) : told;
+};
 
 function turnReplyOf(agent: Agent): TurnReply {
   return agent.kind === AGENT_KIND.MANAGER ? TURN_REPLY.SEND_TO_USER : TURN_REPLY.LAST_MESSAGE;
@@ -228,13 +232,14 @@ const turnAskOf = (
   });
 };
 
-export function coderTurnMessage(
+export function coderTurnMessage<R = never>(
   admitted: AdmittedConversation,
   agent: Agent,
   turn: CoderTurn,
   handed: TurnHanded,
   now: number,
-): Effect.Effect<CoderTurnMessage, never, DatabaseServices> {
+  prompt: Effect.Effect<Option.Option<PromptHeld>, never, R> = Effect.succeedNone,
+): Effect.Effect<CoderTurnMessage, never, DatabaseServices | R> {
   return Effect.gen(function* () {
     const zoned = { ...admitted, timeZone: yield* developerZone(admitted) };
     const task = yield* taskOf(zoned, agent, turn, handed, now);
@@ -248,15 +253,20 @@ export function coderTurnMessage(
     const resized = handed.resized === undefined ? undefined : resizedWords(handed.resized);
     const moved = handed.moved === undefined ? undefined : movedWords(handed.moved);
     const taskHanded = task === undefined ? handed.task : task.key;
-    const workingStyle = yield* workingStyleOf(agent, turn, handed);
-    const rules = yield* rulesOf(agent, turn, handed);
+    const based = promptBased(turn, handed, yield* prompt);
+    const workingStyle = yield* workingStyleOf(agent, based);
+    const rules = yield* rulesOf(agent, based);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
       ...(turn.spoken === true ? { spoken: true } : undefined),
       ...(workingStyle.style === undefined ? undefined : { workingStyle: workingStyle.style }),
       ...(rules.rules.length === 0 ? undefined : { rules: rules.rules }),
-      ...(rules.prefixRules.length === 0 ? undefined : { prefixRules: rules.prefixRules }),
+      ...(based.prefixRules === undefined ? undefined : { prefixRules: based.prefixRules }),
+      ...(based.prefixWorkingStyle === undefined
+        ? undefined
+        : { prefixWorkingStyle: based.prefixWorkingStyle }),
+      ...(based.toldPrompt === true ? { toldPrompt: true } : undefined),
     };
 
     const parts = [kind, moved, resized, workingStyle.text, rules.text, standing, memories].filter(
@@ -320,6 +330,43 @@ export function recordNativeTurnHanded(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
+}
+
+export function recordNativePromptHeld(
+  target: ConversationTarget,
+  held: PromptHeld,
+  fresh: boolean,
+): Effect.Effect<void, never, DatabaseServices> {
+  return heldNativeTurnHanded(target).pipe(
+    Effect.flatMap((handed) =>
+      recordNativeTurnHanded(
+        target,
+        handedWithPrompt(fresh ? handedToldPrompt(handed) : handed, held),
+      ),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
+export function landNativeTurnHanded(
+  target: ConversationTarget,
+  handed: TurnHanded,
+): Effect.Effect<void, never, DatabaseServices> {
+  return Effect.flatMap(readNativeTurnHanded(target), (standing) =>
+    recordNativeTurnHanded(target, handedWithPrompt(handed, promptHeldOf(standing))),
+  );
+}
+
+export function landNativeTurnHandedValue(
+  target: ConversationTarget,
+  kept: WireValue,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  const read = readHanded(kept);
+
+  return Result.isSuccess(read)
+    ? landNativeTurnHanded(target, read.success)
+    : recordNativeHanded(target, kept);
 }
 
 export function compactNativeTurnHanded(

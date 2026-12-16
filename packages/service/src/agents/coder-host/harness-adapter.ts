@@ -1,4 +1,4 @@
-import { type Harness, RUNNER_HARNESS, type RunnerConfig } from "@repo/agent-runner/protocol";
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { WireValue } from "@repo/wire";
 import type { Effect } from "effect";
@@ -16,6 +16,7 @@ import type { CommandRoute } from "./harness-commands.js";
 import type {
   HarnessAhead,
   HarnessLaunch,
+  LaunchConfig,
   RunnerServices,
   RunnerSessionsOptions,
 } from "./runner-sessions.js";
@@ -39,7 +40,7 @@ interface HarnessAdapter {
     resume: string | undefined,
     firstSequence: number,
     rewindBefore: string | undefined,
-  ) => Effect.Effect<RunnerConfig, AdapterFailure, RunnerServices>;
+  ) => Effect.Effect<LaunchConfig, AdapterFailure, RunnerServices>;
   readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, AdapterFailure, RunnerServices>;
   readonly signInFiles?: (
     agent: Agent,

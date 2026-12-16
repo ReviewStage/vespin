@@ -39,6 +39,7 @@ import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-command
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
+  type LaunchConfig,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -164,6 +165,8 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
       const cacheHour = payer === AGENT_PAYER.API_KEY;
 
+      const instructions = yield* options.instructions(agent, layout);
+
       const written: ClaudeCodeConfig = {
         harness: RUNNER_HARNESS.CLAUDE_CODE,
         cwd: layout.checkoutPath,
@@ -173,7 +176,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         ...(effort === undefined ? undefined : { effort }),
         ...(model.speed === MODEL_SPEED.FAST ? { fast: true } : undefined),
         ...(cacheHour ? { promptCacheHour: true } : undefined),
-        append: yield* options.instructions(agent, layout),
+        append: instructions.text,
         ...(resume === undefined ? undefined : { resume }),
         ...(rewindBefore === undefined ? undefined : { rewindBefore }),
         firstSequence,
@@ -188,7 +191,9 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         ...(yield* launchAllowedCommands(agent, mode)),
       };
 
-      return written;
+      const launched: LaunchConfig = { config: written, held: instructions.held };
+
+      return launched;
     });
 
   const ahead = (agent: Agent) => {
