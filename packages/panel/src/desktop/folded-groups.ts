@@ -24,6 +24,7 @@ const STORAGE_KEY = {
   FILE_TREE_WIDTH: "app.fileTreeWidth",
   PAGE_COMMENTS_WIDTH: "app.pageCommentsWidth",
   PAGE_ASK_HEIGHT: "app.pageAskHeight",
+  PAGE_PINS_HIDDEN: "app.pageCommentPinsHidden",
 } as const;
 
 export const FILE_TREE_WIDTH = {
@@ -68,6 +69,7 @@ const KEPT = {
   FILE_TREE_WIDTH: keptKey(STORAGE_KEY.FILE_TREE_WIDTH, storedWidth),
   PAGE_COMMENTS_WIDTH: keptKey(STORAGE_KEY.PAGE_COMMENTS_WIDTH, storedWidth),
   PAGE_ASK_HEIGHT: keptKey(STORAGE_KEY.PAGE_ASK_HEIGHT, storedWidth),
+  PAGE_PINS_HIDDEN: keptKey(STORAGE_KEY.PAGE_PINS_HIDDEN, storedFlag),
   RUNS_PANEL: keptKey(STORAGE_KEY.RUNS_PANEL, storedRunsPanel),
 } as const;
 
@@ -197,6 +199,18 @@ export function usePageCommentsWidth(): FileTreeWidth {
   const onResize = useCallback((asked: number) => keep(clampPageCommentsWidth(asked)), [keep]);
 
   return { width: clampPageCommentsWidth(kept), onResize };
+}
+
+export interface PagePinsHidden {
+  hidden: boolean;
+  toggle: () => void;
+}
+
+export function usePagePinsHidden(): PagePinsHidden {
+  const [hidden, , change] = useKept(KEPT.PAGE_PINS_HIDDEN, false);
+  const toggle = useCallback(() => change((was) => !was), [change]);
+
+  return { hidden, toggle };
 }
 
 export interface PageAskHeight {
