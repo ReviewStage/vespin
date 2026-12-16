@@ -282,12 +282,16 @@ function deploymentProviderConfig(
 ): Config.Config<SandboxProviderKey> {
   const placeable = entries.flatMap((entry) => (entry.cloudPlaceable ? [entry.key] : []));
 
+  const fallback = placeable.includes(DEFAULT_SANDBOX_PROVIDER)
+    ? DEFAULT_SANDBOX_PROVIDER
+    : (placeable[0] ?? DEFAULT_SANDBOX_PROVIDER);
+
   return Config.schema(
     Schema.Trim.pipe(
       Schema.decodeTo(Schema.Literals(placeable), SchemaTransformation.passthroughSupertype()),
     ),
     DEPLOYMENT_PROVIDER_CONFIG,
-  ).pipe(Config.withDefault(DEFAULT_SANDBOX_PROVIDER));
+  ).pipe(Config.withDefault(fallback));
 }
 
 export function sandboxRegistryLayer<E, R>(

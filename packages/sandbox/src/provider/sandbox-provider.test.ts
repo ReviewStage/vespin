@@ -2,9 +2,9 @@ import { assert, it } from "@effect/vitest";
 import { Sandbox as InstaboxSandbox } from "@insforge/instabox-sdk";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Sandbox as VercelSandbox } from "@vercel/sandbox";
-import { Duration, Effect, Schema } from "effect";
+import { ConfigProvider, Duration, Effect, Layer, Schema } from "effect";
 import { afterEach, vi } from "vitest";
-import { sandboxRegistry } from "../registry.js";
+import { SandboxRegistry, sandboxRegistry, sandboxRegistryLayer } from "../registry.js";
 import { PUT_AWAY, type PutAway } from "../vocabulary.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
 
@@ -140,4 +140,31 @@ it.effect("a non-persistent Vercel box sets no automatic snapshot retention poli
       persistent: false,
     });
   }),
+);
+
+it.effect(
+  "defaults the cloud registry to Instabox when INSTABOX_API_KEY is set and falls back to Vercel when unset",
+  () =>
+    Effect.gen(function* () {
+      const registryFor = (env: Record<string, string>) =>
+        SandboxRegistry.pipe(
+          Effect.provide(
+            sandboxRegistryLayer(cloudSandboxEntries, { unextendedCap: Duration.hours(1) }).pipe(
+              Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+            ),
+          ),
+        );
+
+      const configured = yield* registryFor({ INSTABOX_API_KEY: "fixture-instabox-key" });
+      const unconfigured = yield* registryFor({});
+      const blank = yield* registryFor({ INSTABOX_API_KEY: "   " });
+
+      assert.deepStrictEqual(
+        [configured.deploymentDefault, unconfigured.deploymentDefault, blank.deploymentDefault],
+        [SANDBOX_PROVIDER.INSTABOX, SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.VERCEL],
+      );
+      assert.isDefined(configured.entry(SANDBOX_PROVIDER.INSTABOX));
+      assert.isUndefined(unconfigured.entry(SANDBOX_PROVIDER.INSTABOX));
+      assert.isUndefined(blank.entry(SANDBOX_PROVIDER.INSTABOX));
+    }),
 );
