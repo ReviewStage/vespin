@@ -23,6 +23,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
 import {
   IDLE_TASKS_VIEW,
@@ -403,6 +404,12 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
   };
 
   expect(read, "Mail opens no thread on its own").toEqual([]);
+  expect(
+    rows().map((row) =>
+      row.querySelector(".actor-mark [data-provider]")?.getAttribute("data-provider"),
+    ),
+    "each row draws its agent's own mark, as its messages do",
+  ).toEqual([MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.ANTHROPIC]);
   expect(dotted()).toEqual([BUTTON.id, SUBJECT.id]);
   expect(document.body.textContent).toContain("Choose a thread");
 
