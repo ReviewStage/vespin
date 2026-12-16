@@ -129,6 +129,17 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
+    "a cloud agent in a repository is told how to wait for, or clone, a checkout still being copied in the background, and one in no repository is not",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* cloudCoderInstructions("acme/relay")).toContain(
+          "`git clone https://github.com/acme/relay.git /workspace/repository`",
+        );
+        expect(yield* cloudCoderInstructions(null)).not.toContain("being cloned onto your machine");
+      }),
+  );
+
+  it.effect(
     "an uncustomized Chief of Staff and template Manager receive live starter instructions until custom instructions are written",
     () =>
       Effect.gen(function* () {

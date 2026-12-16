@@ -6,9 +6,11 @@ import { hasRepository, readAgent } from "@repo/database/models/agent-store";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox, type SandboxRunning, type SandboxService, UP_STATUSES } from "@repo/sandbox";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
+import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
 import type { RepositoryCredential } from "./github-credential.js";
+import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
@@ -40,7 +42,19 @@ const AGENT_COPY = {
 
 const COPY_BEAT = { kind: AGENT_SANDBOX_BEAT_KIND.COPY, holder: "repository-copy" } as const;
 
-const HELD_SCRIPT = `for git in ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*/.git; do [ -d "$git" ] && dirname "$git"; done; exit 0`;
+const { PATH: SANDBOX_PATH } = REPOSITORY_SANDBOX_CONTRACT;
+
+const CHECKOUT_AWAITED = "checkout-awaited";
+
+const HELD_SCRIPT = [
+  `for git in ${SANDBOX_PATH.WORKSPACE}/*/*/.git; do [ -d "$git" ] && dirname "$git"; done`,
+  `if [ -d ${SANDBOX_PATH.CHECKOUT} ] && [ ! -L ${SANDBOX_PATH.CHECKOUT} ] && [ ! -e ${SANDBOX_PATH.CHECKOUT}/.git ]; then echo ${CHECKOUT_AWAITED}; fi`,
+  "exit 0",
+].join("\n");
+
+function checkoutFolderOf(path: string): string {
+  return path.slice(SANDBOX_PATH.WORKSPACE.length + 1);
+}
 
 interface AgentCopyRepository extends RepositoryCopy {
   readonly fullName: string;
@@ -86,13 +100,15 @@ const heldIn = (api: SandboxService, place: SandboxRunning) =>
       args: ["-c", HELD_SCRIPT],
     });
 
-    const prefix = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/`;
+    const prefix = `${SANDBOX_PATH.WORKSPACE}/`;
+    const lines = ran.stdout.split("\n");
 
-    return new Set(
-      ran.stdout
-        .split("\n")
-        .flatMap((line) => (line.startsWith(prefix) ? [line.slice(prefix.length)] : [])),
-    );
+    return {
+      folders: new Set(
+        lines.flatMap((line) => (line.startsWith(prefix) ? [line.slice(prefix.length)] : [])),
+      ),
+      checkoutAwaited: lines.includes(CHECKOUT_AWAITED),
+    };
   });
 
 const credentialsKept = (
@@ -154,26 +170,50 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     { concurrency: "unbounded" },
   );
 
-  const own = hasRepository(agent.value) ? workspaceFolderOf(agent.value.repository) : undefined;
+  const checkout = hasRepository(agent.value) ? agent.value : undefined;
+  const own = checkout === undefined ? undefined : workspaceFolderOf(checkout.repository);
 
-  const missing = wanted.filter((each) => {
-    const folder = workspaceFolderOf(each.fullName);
+  const ownCopied =
+    checkout !== undefined && runsInCloudSandbox(checkout) && held.checkoutAwaited
+      ? [{ fullName: checkout.repository, member: agentMember(checkout) }]
+      : [];
 
-    return folder !== own && !held.has(folder);
-  });
+  const missing = [
+    ...ownCopied,
+    ...wanted.filter((each) => {
+      const folder = workspaceFolderOf(each.fullName);
+
+      return folder !== own && !held.folders.has(folder);
+    }),
+  ];
 
   if (missing.length === 0) return null;
   const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
 
-  const copies = reached.map(
-    ({ each, token }): AgentCopyRepository => ({
-      folder: workspaceFolderOf(token.repository.fullName),
+  const copies = reached.map(({ each, token }): AgentCopyRepository => {
+    const folder = workspaceFolderOf(token.repository.fullName);
+    const { defaultBranch } = token.repository;
+
+    const into =
+      checkout !== undefined && ownCopied.length > 0 && folder === own ? checkout : undefined;
+
+    return {
+      folder,
       url: `https://github.com/${token.repository.fullName}.git`,
-      branch: token.repository.defaultBranch,
+      branch: into?.startBranch ?? defaultBranch,
       fullName: each.fullName,
       member: each.member,
-    }),
-  );
+      ...(into === undefined
+        ? undefined
+        : {
+            checkout: {
+              into: checkoutFolderOf(SANDBOX_PATH.CHECKOUT),
+              recordedAs: into.repository,
+              fallback: defaultBranch,
+            },
+          }),
+    };
+  });
 
   yield* Effect.forEach(
     unreached,
@@ -297,6 +337,7 @@ export const agentCopyEnded = Effect.fn("web/agentCopyEnded")(function* (copy: A
 });
 
 interface AgentRepositoryCopiesService {
+  readonly inBackground: boolean;
   readonly started: (agentId: string, userId: string, sessionId: string) => Effect.Effect<boolean>;
 }
 
@@ -304,6 +345,7 @@ export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesServ
   "@repo/service/AgentRepositoryCopies",
   {
     defaultValue: () => ({
+      inBackground: false,
       started: (agentId) =>
         Effect.as(
           Effect.logDebug("an agent's repositories are copied only on a Vercel deployment").pipe(
@@ -313,6 +355,11 @@ export const AgentRepositoryCopies = Context.Reference<AgentRepositoryCopiesServ
         ),
     }),
   },
+);
+
+export const copiesInBackground = Effect.map(
+  AgentRepositoryCopies,
+  (copies) => copies.inBackground,
 );
 
 export const agentRepositoryCopyStarted = (agentId: string, userId: string, sessionId: string) =>

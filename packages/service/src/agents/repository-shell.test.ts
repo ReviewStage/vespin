@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -225,5 +225,32 @@ it.effect(
 
       expect(Exit.isFailure(exit)).toBe(true);
       expect(calls).toEqual(["agent/merged-base"]);
+    }),
+);
+
+it.effect(
+  "cloning into the empty working folder a runner already stands in fills that same folder rather than replacing it",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      yield* Effect.promise(() => upstream(root, env));
+      const checkout = join(root, "repository");
+      yield* Effect.promise(() => mkdir(checkout));
+      const before = yield* Effect.promise(() => stat(checkout));
+
+      yield* cloneRepository(
+        localSandbox(root, env),
+        { fullName: REPOSITORY, defaultBranch: "main" },
+        Redacted.make("token"),
+      );
+
+      const after = yield* Effect.promise(() => stat(checkout));
+
+      expect({
+        sameFolder: after.ino === before.ino,
+        readme: yield* Effect.promise(() => readFile(join(checkout, "README.md"), "utf8")),
+        status: yield* Effect.promise(() => git(checkout, env, "status", "--porcelain")),
+      }).toEqual({ sameFolder: true, readme: "relay\n", status: "" });
     }),
 );

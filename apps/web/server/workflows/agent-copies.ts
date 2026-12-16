@@ -32,5 +32,6 @@ const copyStarted = (agentId: string, userId: string, sessionId: string) =>
   );
 
 export const agentRepositoryCopiesLayer = Layer.succeed(AgentRepositoryCopies, {
+  inBackground: true,
   started: copyStarted,
 });

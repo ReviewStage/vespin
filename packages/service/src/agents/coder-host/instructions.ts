@@ -27,7 +27,7 @@ import {
 } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import { runsInCloudSandbox, runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -103,6 +103,7 @@ function asksInChat(standing: AgentStanding): boolean {
 
 export interface CoderMachine {
   readonly local: boolean;
+  readonly copiesCheckout?: boolean;
   readonly checkoutPath: string;
   readonly sharedFiles: string;
 }
@@ -127,6 +128,20 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
           "Your checkout is a git worktree of the machine's one clone, whose branches the machine's other agents share, so it starts detached (on an unborn branch where the repository is empty) and you cut your own branch to commit on; if git says a branch is checked out in another worktree, work detached with `git switch --detach origin/<branch>` and push with `git push origin HEAD:<branch>`.",
         ]
       : []),
+  ];
+}
+
+function checkoutCopyLines(
+  machine: CoderMachine,
+  repository: string | null,
+  startBranch: string | null,
+): string[] {
+  if (machine.copiesCheckout !== true || repository === null) return [];
+  const { WORKSPACE, CHECKOUT_FAILED } = REPOSITORY_SANDBOX_CONTRACT.PATH;
+  const branch = startBranch === null ? "" : ` --branch ${startBranch}`;
+
+  return [
+    `Where \`${machine.checkoutPath}/.git\` is not there yet, your repository is still being cloned onto your machine in the background and lands whole in that folder: write nothing there until it does, and once it lands, read its \`AGENTS.md\` or \`CLAUDE.md\`, which were not there when you started. Where \`${WORKSPACE}/${CHECKOUT_FAILED}\` stands instead, that clone failed, in git's words in that file; then, or where nothing has landed after five minutes, clone it there yourself with \`git clone${branch} https://github.com/${repository}.git ${machine.checkoutPath}\`, since its credential stands at your machine's network and no token goes in the command.`,
   ];
 }
 
@@ -337,6 +352,7 @@ export function coderInstructions(
       : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, repository !== null),
+    ...checkoutCopyLines(machine, repository, startBranch),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
     ...(publishes
       ? publishLines(
@@ -544,6 +560,7 @@ function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext):
     context.harness,
     {
       local: !runsInSandbox(agent),
+      copiesCheckout: runsInCloudSandbox(agent),
       checkoutPath: context.place?.checkoutPath ?? SANDBOX_MACHINE.checkoutPath,
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },

@@ -61,6 +61,7 @@ import {
   DEVICE_LEASE,
   MAC_PRESENCE,
 } from "@repo/features/agent-wire";
+import { CHECKOUT_IDENTITY_VARIABLE } from "@repo/features/checkout-identity";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -2710,6 +2711,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const asked: string[] = [];
 
         const copies = Layer.succeed(AgentRepositoryCopies, {
+          inBackground: false,
           started: (agentId) => Effect.sync(() => asked.push(agentId) > 0),
         });
 
@@ -2740,6 +2742,47 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.ok(api.runs.some(isClone));
         assert.deepEqual(asked, row.fails ? [] : [agent.id]);
+      }),
+  );
+
+  it.effect(
+    "a new repository agent with no seed, on a deployment that copies in the background, starts its runner without cloning and leaves its checkout and commit identity to that copy",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const asked: string[] = [];
+
+        const copies = Layer.succeed(AgentRepositoryCopies, {
+          inBackground: true,
+          started: (agentId) => Effect.sync(() => asked.push(agentId) > 0),
+        });
+
+        const { agent, sessions } = yield* repositoryAgent(
+          api,
+          relayInstallation(),
+          false,
+          savePlan,
+          copies,
+        );
+
+        yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+
+        const handsIdentity = (env: Readonly<Record<string, string>>) =>
+          Object.hasOwn(env, CHECKOUT_IDENTITY_VARIABLE.EMAIL);
+
+        assert.deepEqual(
+          {
+            cloned: api.runs.some(isClone),
+            identitySetNow: api.runs.some((run) => handsIdentity(run.env)),
+            identityAwaitsCheckout: api.commands.some(
+              (command) =>
+                handsIdentity(command.env) &&
+                command.args.some((arg) => arg.includes(`${CODER.CHECKOUT_PATH}/.git`)),
+            ),
+            asked,
+          },
+          { cloned: false, identitySetNow: false, identityAwaitsCheckout: true, asked: [agent.id] },
+        );
       }),
   );
 

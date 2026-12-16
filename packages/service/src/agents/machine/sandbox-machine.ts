@@ -34,6 +34,7 @@ import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandb
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { CHECKOUT_IDENTITY_SCRIPT, checkoutIdentityEnv } from "@repo/features/checkout-identity";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import {
   CLOUD_SETUP_SCRIPT,
@@ -74,7 +75,7 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { logBlobStoreFailure } from "../../storage/blob-store.js";
-import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
+import { agentRepositoryCopyStarted, copiesInBackground } from "../agent-repository-copy.js";
 import {
   type AgentSandbox,
   agentSandboxOf,
@@ -94,6 +95,7 @@ import { AGENT_USER_SUDO, agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
+  type AgentCheckoutPlan,
   type AgentRepositoryRead,
   agentCheckoutPlan,
   agentGitHubCredential,
@@ -175,7 +177,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
-import { runsOnHostVm } from "./in-sandbox.js";
+import { runsInCloudSandbox, runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
 import {
   copyUploaded,
@@ -272,6 +274,45 @@ function sharedCheckout(path: string): string {
 const CHECKOUT_GIT_PATH = `${CODER.CHECKOUT_PATH}/.git`;
 
 const CHECKOUT_CONFIG_PATH = `${CHECKOUT_GIT_PATH}/config`;
+
+const CHECKOUT_AWAIT = {
+  SECONDS: Duration.toSeconds(Duration.hours(6)),
+  STEP_SECONDS: 2,
+  IDENTITY_TRIES: 5,
+} as const;
+
+const CHECKOUT_FAILED_PATH = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT_FAILED}`;
+
+const CHECKOUT_AWAIT_STOP = { ON_FAILURE: "on-failure", ON_LANDING: "on-landing" } as const;
+
+type CheckoutAwaitStop = (typeof CHECKOUT_AWAIT_STOP)[keyof typeof CHECKOUT_AWAIT_STOP];
+
+function checkoutAwaited(script: string, stop: CheckoutAwaitStop): string {
+  return [
+    "waited=0",
+    `until [ -e ${CHECKOUT_GIT_PATH} ]; do`,
+    ...(stop === CHECKOUT_AWAIT_STOP.ON_FAILURE
+      ? [`  if [ -e ${CHECKOUT_FAILED_PATH} ]; then exit 1; fi`]
+      : []),
+    `  if [ "$waited" -ge ${CHECKOUT_AWAIT.SECONDS} ]; then exit 1; fi`,
+    `  sleep ${CHECKOUT_AWAIT.STEP_SECONDS}`,
+    `  waited=$((waited + ${CHECKOUT_AWAIT.STEP_SECONDS}))`,
+    "done",
+    script,
+  ].join("\n");
+}
+
+const IDENTITY_AWAITED_SCRIPT = checkoutAwaited(
+  [
+    "tries=0",
+    'until bash -c "$1"; do',
+    "  tries=$((tries + 1))",
+    `  if [ "$tries" -ge ${CHECKOUT_AWAIT.IDENTITY_TRIES} ]; then exit 1; fi`,
+    `  sleep ${CHECKOUT_AWAIT.STEP_SECONDS}`,
+    "done",
+  ].join("\n"),
+  CHECKOUT_AWAIT_STOP.ON_LANDING,
+);
 
 const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not be read";
 
@@ -1171,11 +1212,16 @@ function machineOver(
     sandbox: RepositorySandbox,
     read: AgentRepositoryRead,
     attempt: CreateAttempt,
+    cloning: boolean,
   ) =>
     Effect.gen(function* () {
       const { from } = attempt;
 
-      if (from === CREATED_FROM.IMAGE) return yield* cloneAgentRepository(agent, sandbox, read);
+      if (from === CREATED_FROM.IMAGE) {
+        return yield* cloning
+          ? openWorkingFolder(sandbox)
+          : cloneAgentRepository(agent, sandbox, read);
+      }
 
       if (from === CREATED_FROM.WORKSPACE) {
         const folder = workspaceFolderOf(read.fullName);
@@ -1238,6 +1284,7 @@ function machineOver(
     opened: SandboxRunning,
     setup: SandboxSetup | undefined,
     github?: RepositoryCredential,
+    awaitsCheckout = false,
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
@@ -1263,7 +1310,12 @@ function machineOver(
 
       const commandId = yield* api.start(opened, {
         command: "bash",
-        args: ["-c", setupRunScript(Object.keys(held))],
+        args: [
+          "-c",
+          awaitsCheckout
+            ? checkoutAwaited(setupRunScript(Object.keys(held)), CHECKOUT_AWAIT_STOP.ON_FAILURE)
+            : setupRunScript(Object.keys(held)),
+        ],
         cwd: CODER.CHECKOUT_PATH,
         env: environment,
         user: AGENT_USER,
@@ -1306,6 +1358,7 @@ function machineOver(
     checkout: AgentCheckoutReads,
     attempt: CreateAttempt,
     opened: SandboxRunning,
+    cloning: boolean,
   ) =>
     Effect.gen(function* () {
       const sandbox = checkoutIn(opened);
@@ -1313,7 +1366,7 @@ function machineOver(
         recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
         context,
       );
-      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt);
+      yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt, cloning);
 
       yield* setUp(
         context,
@@ -1322,8 +1375,27 @@ function machineOver(
         opened,
         yield* checkout.setup,
         repositoryCredentialOf(checkout.read),
+        cloning,
       );
     });
+
+  const identityAwaited = (opened: SandboxRunning, plan: AgentCheckoutPlan) =>
+    api
+      .start(opened, {
+        command: "bash",
+        args: ["-c", IDENTITY_AWAITED_SCRIPT, "identity", CHECKOUT_IDENTITY_SCRIPT],
+        cwd: CODER.CHECKOUT_PATH,
+        env: checkoutIdentityEnv(plan.identity),
+        user: AGENT_USER,
+      })
+      .pipe(
+        Effect.asVoid,
+        Effect.catch((failure) =>
+          Effect.logWarning(
+            `A checkout cloned in the background was not handed its identity: ${failure._tag}`,
+          ),
+        ),
+      );
 
   const setUpFailedDeleted = (name: string) =>
     api
@@ -1382,10 +1454,15 @@ function machineOver(
       if (!created || checkout === undefined) {
         yield* recordedOpen;
 
-        return { ...opened, created, from: attempt.from, checkedOut: Effect.void };
+        return { ...opened, created, from: attempt.from, checkedOut: Effect.void, cloning: false };
       }
 
-      const checkedOut = checkedOutIn(context, later, checkout, attempt, opened).pipe(
+      const cloning =
+        attempt.from === CREATED_FROM.IMAGE &&
+        runsInCloudSandbox(agent) &&
+        (yield* copiesInBackground);
+
+      const checkedOut = checkedOutIn(context, later, checkout, attempt, opened, cloning).pipe(
         launchStepTimed(LAUNCH_STEP.CHECKOUT),
         Effect.tapError(() => setUpFailedDeleted(opened.name)),
         Effect.andThen(recordedOpen),
@@ -1393,7 +1470,7 @@ function machineOver(
         Effect.provideContext(context),
       );
 
-      return { ...opened, created, from: attempt.from, checkedOut };
+      return { ...opened, created, from: attempt.from, checkedOut, cloning };
     });
 
   const openedFromFirst = (
@@ -1601,18 +1678,19 @@ function machineOver(
             ),
           );
 
-          const [{ name, running, created, from, checkedOut }, [plan, beside]] = yield* Effect.all(
-            [
-              openedCheckout(
-                agent,
-                ask.session,
-                ask.repositoryToken,
-                ask.setup ?? Effect.succeed(undefined),
-              ),
-              Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
-            ],
-            { concurrency: "unbounded" },
-          );
+          const [{ name, running, created, from, checkedOut, cloning }, [plan, beside]] =
+            yield* Effect.all(
+              [
+                openedCheckout(
+                  agent,
+                  ask.session,
+                  ask.repositoryToken,
+                  ask.setup ?? Effect.succeed(undefined),
+                ),
+                Effect.all([Fiber.join(identifying), ask.beside], { concurrency: "unbounded" }),
+              ],
+              { concurrency: "unbounded" },
+            );
 
           const copyContext = yield* Effect.context<DatabaseServices | Sandbox | SandboxRegistry>();
 
@@ -1634,7 +1712,11 @@ function machineOver(
             ),
             Effect.andThen(plan),
             Effect.flatMap((read) =>
-              read === undefined ? Effect.void : finishCheckoutWith(repositorySandbox, read),
+              read === undefined
+                ? Effect.void
+                : cloning
+                  ? identityAwaited({ name, running }, read)
+                  : finishCheckoutWith(repositorySandbox, read),
             ),
           );
 

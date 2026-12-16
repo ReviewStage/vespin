@@ -1,5 +1,5 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
-import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
+import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
   type SandboxService,
   type SandboxTarget,
@@ -13,6 +13,8 @@ import {
   type RepositoryCredential,
 } from "./github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { LANDED_INTO_FUNCTION } from "./repository-shell.js";
+import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 const REPOSITORY_COPY = {
   RUNS: "/tmp/vespin-copies",
@@ -33,10 +35,17 @@ export const COPY_STATE = { RUNNING: "running", DONE: "done", DEAD: "dead" } as 
 
 type CopyState = (typeof COPY_STATE)[keyof typeof COPY_STATE];
 
+interface CheckoutCopy {
+  readonly into: string;
+  readonly recordedAs: string;
+  readonly fallback: string;
+}
+
 export interface RepositoryCopy {
   readonly folder: string;
   readonly url: string;
   readonly branch: string;
+  readonly checkout?: CheckoutCopy | undefined;
 }
 
 export interface CopyOutcome {
@@ -98,19 +107,56 @@ const TAB = "$(printf '\\t')";
 
 const NOT_MOVED = "the clone could not be moved into its folder";
 
+const { PATH: SANDBOX_PATH } = REPOSITORY_SANDBOX_CONTRACT;
+
+const CHECKOUT_COPY_LINES = [
+  'if [ -n "$into" ]; then',
+  "  checkout_failed() {",
+  `    outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
+  `    mkdir -p ${SANDBOX_STATE_FOLDER} && cp "$said" ${SANDBOX_PATH.CHECKOUT_FAILED}`,
+  "    exit 0",
+  "  }",
+  `  if [ -e "$into/.git" ]; then outcome "$index" ${COPY_OUTCOME.LANDED}; exit 0; fi`,
+  '  partial="$folder.copying"',
+  '  mkdir -p "$(dirname "$folder")"',
+  '  set -- "$branch"',
+  '  if [ "$fallback" != "$branch" ]; then set -- "$branch" "$fallback"; fi',
+  "  status=1",
+  '  for want in "$@"; do',
+  '    rm -rf "$partial"',
+  '    if git clone --quiet -c core.sharedRepository=group --no-checkout --single-branch --branch "$want" "$url" "$partial" 2>> "$said"; then status=0; break; fi',
+  '    rm -rf "$partial"',
+  "    status=0",
+  '    { git init --quiet --shared=group "$partial" && git -C "$partial" remote add origin "$url" && (cd "$partial" && on_branch "$want"); } 2>> "$said" || status=$?',
+  `    if [ "$status" -ne ${CHECKOUT_BRANCH_EXIT.MISSING} ]; then break; fi`,
+  "  done",
+  '  if [ "$status" -ne 0 ]; then rm -rf "$partial"; checkout_failed; fi',
+  '  if ! landed_into "$partial" "$into" 2>> "$said"; then rm -rf "$partial"; checkout_failed; fi',
+  '  rm -rf "$partial"',
+  '  git -C "$into" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$want" 2>/dev/null',
+  `  ${LINK_SANDBOX_STATE_FOLDER}`,
+  `  mkdir -p ${SANDBOX_STATE_FOLDER} && printf '%s' "$recorded" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
+  '  if [ ! -e "$folder" ] && [ ! -L "$folder" ]; then ln -s "$PWD/$into" "$folder"; fi',
+  `  outcome "$index" ${COPY_OUTCOME.LANDED}`,
+  "  exit 0",
+  "fi",
+];
+
 const COPY_ONE_SCRIPT = [
   "set -u",
   "umask 0002",
   CHECKOUT_BRANCH_FUNCTIONS,
+  LANDED_INTO_FUNCTION,
   "outcome() {",
   `  printf '%s\\n%s\\n' "$folder" "$2" > "$run/${COPY_FILE.OUTCOMES}/$1.part"`,
   `  if [ -n "\${3:-}" ]; then tail -c ${REPOSITORY_COPY.REASON_CHARS} "$3" >> "$run/${COPY_FILE.OUTCOMES}/$1.part"; fi`,
   `  mv "$run/${COPY_FILE.OUTCOMES}/$1.part" "$run/${COPY_FILE.OUTCOMES}/$1"`,
   "}",
-  `IFS="${TAB}" read -r index folder url branch <<LINE`,
+  `IFS="${TAB}" read -r index folder url branch into recorded fallback <<LINE`,
   "$1",
   "LINE",
   'said="$run/said.$index"',
+  ...CHECKOUT_COPY_LINES,
   'if [ -d "$folder/.git" ]; then',
   `  if [ "$held" != "${COPY_HELD.REFRESH}" ]; then outcome "$index" ${COPY_OUTCOME.LANDED}; exit 0; fi`,
   `  if (cd "$folder" && git remote set-url origin "$url" && on_branch "$branch") 2> "$said"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
@@ -230,7 +276,19 @@ function credentialsPath(run: string): string {
 }
 
 function manifestOf(copies: readonly RepositoryCopy[]): string {
-  return copies.map((copy) => `${copy.folder}\t${copy.url}\t${copy.branch}\n`).join("");
+  return copies
+    .map((copy) =>
+      [
+        copy.folder,
+        copy.url,
+        copy.branch,
+        ...(copy.checkout === undefined
+          ? []
+          : [copy.checkout.into, copy.checkout.recordedAs, copy.checkout.fallback]),
+      ].join("\t"),
+    )
+    .map((line) => `${line}\n`)
+    .join("");
 }
 
 function outcomeOf(record: string): CopyOutcome | undefined {
