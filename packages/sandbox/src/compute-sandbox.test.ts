@@ -186,6 +186,20 @@ it.effect.each([
     keepsDetail: false,
   },
   {
+    said: "a 409 running a command during an active stop operation is sandbox ending",
+    call: MEMORY_CALL.RUN,
+    message: "machine has an active stop operation",
+    answered: "SandboxEnding",
+    keepsDetail: false,
+  },
+  {
+    said: "a 409 writing a file during an active stop operation is sandbox ending",
+    call: MEMORY_CALL.WRITE,
+    message: "machine has an active stop operation",
+    answered: "SandboxEnding",
+    keepsDetail: false,
+  },
+  {
     said: "a 409 creating a sandbox is still a taken name",
     call: MEMORY_CALL.CREATE,
     message: "the name is taken",
@@ -200,12 +214,18 @@ it.effect.each([
 
     const failure = yield* call === MEMORY_CALL.CREATE
       ? Effect.flip(memory.service.create(CREATE_ASK))
-      : Effect.flip(
-          memory.service.run(memory.stand({ name: NAME }).name, {
-            command: "echo",
-            args: ["hi"],
-          }),
-        );
+      : call === MEMORY_CALL.WRITE
+        ? Effect.flip(
+            memory.service.writeFiles(memory.stand({ name: NAME }).name, [
+              { path: "/tmp/fixture/manifest", contents: new Uint8Array(), mode: 0o644 },
+            ]),
+          )
+        : Effect.flip(
+            memory.service.run(memory.stand({ name: NAME }).name, {
+              command: "echo",
+              args: ["hi"],
+            }),
+          );
 
     expect(failure._tag).toBe(answered);
     expect(failure.message.includes(message)).toBe(keepsDetail);
