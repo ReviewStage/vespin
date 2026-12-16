@@ -2,6 +2,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
+  type InboxAskPosted,
   type InboxSetupAsk,
   SETUP_CARD,
   type SetupCard,
@@ -256,6 +257,16 @@ export function setupCardPosted(
   text: string,
   sandbox: InboxSandboxDoor,
 ) {
+  return chatAskPosted(call, ask, ask.title, text, sandbox);
+}
+
+export function chatAskPosted(
+  call: AgentCall,
+  ask: InboxAskPosted,
+  title: string,
+  text: string,
+  sandbox: InboxSandboxDoor,
+) {
   const manager = callerAgent(call.caller);
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
@@ -269,7 +280,7 @@ export function setupCardPosted(
 
     const send: ChatSend = {
       text,
-      title: ask.title,
+      title,
       ask,
       to: writtenMention({ kind: MENTION_KIND.PERSON, userId: manager.userId }, "member", step),
       ...(thread === undefined ? undefined : { thread_ts: thread }),

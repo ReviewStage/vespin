@@ -24,17 +24,21 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { addWorkspaceRule, listWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { turns } from "@repo/database/schemas/storage";
 import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
+  openRunningTurn,
   openWorkspace,
   startTask,
+  type TestLineSender,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
@@ -83,6 +87,7 @@ import {
 } from "@repo/features/setup-proposal-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
+import { WORKSPACE_RULE_BOUNDS } from "@repo/features/workspace-rule-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -140,11 +145,14 @@ import {
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
+import { RULE_CHOICE } from "../workspace-rules/rule-asks.js";
+import { approveRule } from "../workspace-rules/workspace-rules.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { runAgentPinRule, runAgentProposeRule } from "./rule-tools.js";
 import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
 import { runWorkspaceSetup } from "./workspace-setup-tool.js";
@@ -1839,6 +1847,170 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         workspaceId: manager.organizationId,
       });
     }),
+  );
+
+  const RULE = "Never force-push to main.";
+
+  const ruleOpened = Effect.gen(function* () {
+    const opened = yield* managerOpened;
+    const { manager, run, db } = opened;
+    const sandbox = () => assert.fail("the sandbox was opened");
+
+    const propose = (input: WireBoundaryInput) =>
+      run(runAgentProposeRule(managerCall(manager), unparsedWire(input), sandbox, false));
+
+    const pin = (input: WireBoundaryInput) =>
+      run(runAgentPinRule(managerCall(manager), unparsedWire(input)));
+
+    const rules = Effect.map(listWorkspaceRules(manager.organizationId), (rows) =>
+      rows.map(({ text, state, addedByUserId }) => ({ text, state, addedByUserId })),
+    );
+
+    const asked = Effect.gen(function* () {
+      const [item] = yield* db
+        .select({ id: inboxItem.id, status: inboxItem.status })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      return item ?? assert.fail("no ask was posted");
+    });
+
+    const choose = (choice: string, text = "") =>
+      Effect.gen(function* () {
+        const { id } = yield* asked;
+        const askId = Option.getOrThrow(yield* readOpenAsk(opened.owner, id)).id;
+
+        return yield* opened.message(id, {
+          text,
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: [choice] },
+        });
+      });
+
+    const turnOpenedBy = (sender: TestLineSender) =>
+      Effect.andThen(
+        db
+          .update(turns)
+          .set({ queuedAt: new Date(0) })
+          .where(eq(turns.conversationId, manager.conversationId)),
+        openRunningTurn({ userId: manager.userId, conversationId: manager.conversationId }, [
+          sender,
+        ]),
+      );
+
+    return { ...opened, propose, pin, rules, asked, choose, turnOpenedBy };
+  });
+
+  it.effect.each([
+    {
+      outcome: "Pin rule pins the proposal in the member's name",
+      choice: RULE_CHOICE.PIN,
+      words: "",
+      pinned: RULE,
+    },
+    {
+      outcome: "Edit, then pin pins the member's own words",
+      choice: RULE_CHOICE.EDIT,
+      words: "Never force-push to main or a release branch.",
+      pinned: "Never force-push to main or a release branch.",
+    },
+    {
+      outcome: "Not now dismisses the proposal",
+      choice: RULE_CHOICE.NOT_NOW,
+      words: "",
+      pinned: undefined,
+    },
+  ])("a proposed rule waits on its ask, and $outcome", ({ choice, words, pinned }) =>
+    Effect.gen(function* () {
+      const { owner, propose, rules, asked, choose } = yield* ruleOpened;
+      const proposed = yield* propose({
+        text: RULE,
+        why: "A force-push lost a teammate's commits.",
+      });
+
+      expect(proposed).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        outcome: "proposed",
+      });
+      expect(yield* rules).toEqual([{ text: RULE, state: "proposed", addedByUserId: null }]);
+
+      yield* choose(choice, words);
+
+      expect(yield* rules).toEqual(
+        pinned === undefined ? [] : [{ text: pinned, state: "pinned", addedByUserId: owner }],
+      );
+      expect((yield* asked).status).toBe(INBOX_STATUS.ANSWERED);
+    }),
+  );
+
+  it.effect("Edit, then pin with no words is refused, and the proposal and its ask stand", () =>
+    Effect.gen(function* () {
+      const { propose, rules, asked, choose } = yield* ruleOpened;
+      yield* propose({ text: RULE });
+      const refused = yield* choose(RULE_CHOICE.EDIT);
+
+      expect(refused.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+      expect(yield* rules).toEqual([{ text: RULE, state: "proposed", addedByUserId: null }]);
+      expect((yield* asked).status).toBe(INBOX_STATUS.OPEN);
+    }),
+  );
+
+  it.effect("pinning a proposal from Settings settles its open ask", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run, propose, rules, asked } = yield* ruleOpened;
+
+      yield* propose({ text: RULE });
+
+      const [proposal] = yield* listWorkspaceRules(manager.organizationId);
+      const id = proposal?.id ?? assert.fail("no rule");
+
+      yield* run(approveRule(owner, manager.organizationId, id, undefined));
+
+      expect(yield* rules).toEqual([{ text: RULE, state: "pinned", addedByUserId: owner }]);
+      expect((yield* asked).status).toBe(INBOX_STATUS.CLOSED);
+    }),
+  );
+
+  it.effect(
+    "pin_rule pins only on a turn a member's own words opened, in that member's name, and both tools refuse at the cap",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, pin, propose, rules, turnOpenedBy } = yield* ruleOpened;
+
+        yield* turnOpenedBy({ automation: "Nightly triage" });
+        const byAutomation = yield* pin({ text: RULE });
+        yield* turnOpenedBy({ member: owner });
+        const byMember = yield* pin({ text: RULE });
+
+        expect(byAutomation.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(byMember).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          outcome: "pinned",
+        });
+        expect(yield* pin({ text: "never force-push to main" })).toMatchObject({
+          outcome: "already_pinned",
+          rule: { text: RULE },
+        });
+        expect(yield* rules).toEqual([{ text: RULE, state: "pinned", addedByUserId: owner }]);
+
+        for (let at = 1; at < WORKSPACE_RULE_BOUNDS.MAX_PINNED; at += 1) {
+          yield* addWorkspaceRule(manager.organizationId, owner, `Rule number ${at}.`);
+        }
+
+        const full = [
+          yield* pin({ text: "One more rule." }),
+          yield* propose({ text: "One more rule." }),
+        ];
+
+        expect(full.map((answer) => answer.status)).toEqual([
+          ACTION_RESULT_STATUS.REJECTED,
+          ACTION_RESULT_STATUS.REJECTED,
+        ]);
+        expect(full.map((answer) => String(answer.reason).includes("Delete or merge"))).toEqual([
+          true,
+          true,
+        ]);
+      }),
   );
 
   it.effect("a skill the Manager removes stays until the member presses Remove on its card", () =>

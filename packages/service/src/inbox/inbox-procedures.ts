@@ -54,6 +54,7 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable, pathUuid } from "../http/http
 import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import { ruleAnswerWrite } from "../workspace-rules/rule-answers.js";
 import { handOffAsMember } from "./hand-off.js";
 import { inboxRankedNow } from "./inbox-rerank.js";
 import {
@@ -213,11 +214,13 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const { answers, text, attachments } = sent;
   const open = yield* hostedStoreOrUnavailable(readOpenAsk(userId, itemId));
+  const asked = Option.isSome(open) ? yield* hostedStoreOrUnavailable(askOfAlias(answers.ask)) : "";
+  const answering = Option.filter(open, ({ id }) => id === asked);
   const setup = Option.filter(open, ({ ask }) => ask.type === INBOX_ASK.SETUP);
 
   const confirming =
     Option.isSome(setup) &&
-    setup.value.id === (yield* hostedStoreOrUnavailable(askOfAlias(answers.ask))) &&
+    setup.value.id === asked &&
     inboxAnswersRefusal(setup.value.ask, answers, text, attachments) === undefined
       ? Option.map(yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId)), ({ item }) => ({
           agentId: item.agentId,
@@ -225,9 +228,15 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
         }))
       : Option.none();
 
+  const ruled =
+    Option.isSome(answering) &&
+    inboxAnswersRefusal(answering.value.ask, answers, text, attachments) === undefined
+      ? yield* ruleAnswerWrite(userId, itemId, answering.value.ask, answers, text)
+      : Effect.void;
+
   const write = Option.isSome(confirming)
     ? yield* confirmedSetupWrite(userId, confirming.value.agentId, confirming.value.ask, answers)
-    : Effect.void;
+    : ruled;
 
   const recorded = yield* answerRecorded(userId, itemId, sent);
 

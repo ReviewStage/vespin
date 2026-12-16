@@ -7,6 +7,7 @@ import {
   listWorkspaceRules,
   readWorkspaceRuleSources,
   type StoredWorkspaceRule,
+  sameRuleWords,
   WORKSPACE_RULE_OUTCOME,
   type WorkspaceRuleOutcome,
   type WorkspaceRuleStoreEffect,
@@ -25,6 +26,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { proposalOf, RULE_SETTLED, settleRuleAsks } from "./rule-asks.js";
 
 const REFUSAL_OF = {
   [WORKSPACE_RULE_OUTCOME.NOT_FOUND]: HOSTED_REFUSAL.NOT_FOUND,
@@ -134,8 +136,35 @@ export function readWorkspaceRules(userId: string, workspaceId: string) {
   );
 }
 
+function settledAfter<A, E, R>(
+  workspaceId: string,
+  find: (rule: StoredWorkspaceRule) => boolean,
+  write: Effect.Effect<A, E, R>,
+  reason: (answer: A) => (typeof RULE_SETTLED)[keyof typeof RULE_SETTLED] | undefined,
+) {
+  return Effect.gen(function* () {
+    const proposal = yield* hostedStoreOrUnavailable(proposalOf(workspaceId, find));
+    const answer = yield* write;
+    const settled = reason(answer);
+
+    if (settled !== undefined) yield* settleRuleAsks(proposal, settled);
+
+    return answer;
+  });
+}
+
+const PINNED = (answer: WorkspaceRuleWriteAnswer) =>
+  answer.rule.state === WORKSPACE_RULE_STATE.PINNED ? RULE_SETTLED.PINNED : undefined;
+
+const DISMISSED = () => RULE_SETTLED.DISMISSED;
+
 export function addRule(userId: string, workspaceId: string, text: string) {
-  return writeAnswered(userId, workspaceId, addWorkspaceRule(workspaceId, userId, text));
+  return settledAfter(
+    workspaceId,
+    (rule) => sameRuleWords(rule.text, text),
+    writeAnswered(userId, workspaceId, addWorkspaceRule(workspaceId, userId, text)),
+    PINNED,
+  );
 }
 
 export function editRule(userId: string, workspaceId: string, id: string, text: string) {
@@ -148,13 +177,28 @@ export function approveRule(
   id: string,
   text: string | undefined,
 ) {
-  return writeAnswered(userId, workspaceId, approveWorkspaceRule(workspaceId, userId, id, text));
+  return settledAfter(
+    workspaceId,
+    (rule) => rule.id === id,
+    writeAnswered(userId, workspaceId, approveWorkspaceRule(workspaceId, userId, id, text)),
+    PINNED,
+  );
 }
 
 export function deleteRule(userId: string, workspaceId: string, id: string) {
-  return writeAnswered(userId, workspaceId, deleteWorkspaceRule(workspaceId, id));
+  return settledAfter(
+    workspaceId,
+    (rule) => rule.id === id,
+    writeAnswered(userId, workspaceId, deleteWorkspaceRule(workspaceId, id)),
+    DISMISSED,
+  );
 }
 
 export function dismissRule(userId: string, workspaceId: string, id: string) {
-  return writeAnswered(userId, workspaceId, dismissWorkspaceRule(workspaceId, id));
+  return settledAfter(
+    workspaceId,
+    (rule) => rule.id === id,
+    writeAnswered(userId, workspaceId, dismissWorkspaceRule(workspaceId, id)),
+    DISMISSED,
+  );
 }

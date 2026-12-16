@@ -174,6 +174,12 @@ import {
   SHARE_PORT_TOOL,
 } from "../port-tools.js";
 import {
+  PIN_RULE_TOOL,
+  PROPOSE_RULE_TOOL,
+  runAgentPinRule,
+  runAgentProposeRule,
+} from "../rule-tools.js";
+import {
   EDIT_RUN_ACTION_TOOL,
   EDIT_SANDBOX_SETUP_TOOL,
   READ_SANDBOX_SETUP_TOOL,
@@ -295,6 +301,7 @@ type AgentToolRun = (
   call: AgentCall,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
+  standing: AgentStanding,
 ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpServices>;
 
 function agentDoor(run: AgentToolRun): Door {
@@ -318,7 +325,7 @@ function agentDoor(run: AgentToolRun): Door {
         summaryModel: seams.summaryModel,
       };
 
-      return yield* run(call, input, sandbox);
+      return yield* run(call, input, sandbox, standing);
     });
   };
 }
@@ -609,6 +616,15 @@ const CATALOG = [
   agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
   agentTool(LIST_MEMORIES_TOOL, runAgentListMemories),
   agentTool(FORGET_MEMORY_TOOL, runAgentForget),
+  agentTool(PIN_RULE_TOOL, runAgentPinRule),
+  agentTool(PROPOSE_RULE_TOOL, (call, input, sandbox, standing) =>
+    runAgentProposeRule(
+      call,
+      input,
+      sandbox,
+      OWN_THREAD_GATES.every((gate) => standing.open.has(gate)),
+    ),
+  ),
   commentTool(READ_COMMENTS_TOOL),
   commentTool(REPLY_TO_COMMENT_TOOL),
   commentTool(UPDATE_COMMENT_TOOL),

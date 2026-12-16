@@ -300,6 +300,10 @@ function sameWords(text: string): string {
     .replace(/[.!]+$/u, "");
 }
 
+export function sameRuleWords(one: string, other: string): boolean {
+  return sameWords(one) === sameWords(other);
+}
+
 function boundedText(text: string): Option.Option<string> {
   const trimmed = text.trim();
 

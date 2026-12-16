@@ -1294,6 +1294,20 @@ const SAVE_MEMORY_CALL: ToolReader = ({ input, output }) => {
   };
 };
 
+function ruleCall(kind: typeof CALL_KIND.PIN_RULE | typeof CALL_KIND.PROPOSE_RULE): ToolReader {
+  return ({ input, output }) => {
+    const text = stringAt(input, "text") ?? "";
+    const refused = memoryRefusal(output);
+
+    return {
+      kind,
+      subject: cardTitle(text),
+      input: markdownBlock(text),
+      output: refused === undefined ? undefined : textBlock(refused),
+    };
+  };
+}
+
 const SEARCH_MEMORY_CALL: ToolReader = ({ input, output }) => {
   const query = stringAt(input, "query") ?? "";
   const memories = recalledMemories(output);
@@ -1370,6 +1384,8 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.LIST_MACHINES]: ({ input, output }) =>
     namedCall(CALL_KIND.LIST_MACHINES, input, output, undefined),
   [AGENT_TOOL.SAVE_MEMORY]: SAVE_MEMORY_CALL,
+  [AGENT_TOOL.PIN_RULE]: ruleCall(CALL_KIND.PIN_RULE),
+  [AGENT_TOOL.PROPOSE_RULE]: ruleCall(CALL_KIND.PROPOSE_RULE),
   [AGENT_TOOL.SEARCH_MEMORY]: SEARCH_MEMORY_CALL,
   [AGENT_TOOL.LIST_MEMORIES]: ({ input, output }) =>
     namedCall(CALL_KIND.LIST_MEMORIES, input, output, undefined),

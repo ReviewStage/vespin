@@ -46,7 +46,20 @@ const FORGET_PROVENANCE_REFUSAL = {
   UNREADABLE: "Not forgotten: couldn't verify who wrote this turn. Carry on without it.",
 } as const;
 
-type ProvenanceRefusals = typeof MEMORY_PROVENANCE_REFUSAL | typeof FORGET_PROVENANCE_REFUSAL;
+const PIN_PROVENANCE_REFUSAL = {
+  AUTOMATION: `Not pinned: an automation opened this turn, so no member asked for this rule. Call ${AGENT_TOOL.PROPOSE_RULE} instead, for a member to approve.`,
+  WEB_READ: `Not pinned: this turn read the web, and a page's words may not set a rule for every agent. Call ${AGENT_TOOL.PROPOSE_RULE} instead, for a member to approve.`,
+  SLACK_TEAMMATE: `Not pinned: someone with no account in this workspace wrote on this turn from Slack, so no member asked for this rule. Call ${AGENT_TOOL.PROPOSE_RULE} instead, for a member to approve.`,
+  UNREADABLE: `Not pinned: couldn't verify who wrote this turn. Call ${AGENT_TOOL.PROPOSE_RULE} instead, for a member to approve.`,
+  NOT_MEMBER: `Not pinned: no member's own words opened this turn. Call ${AGENT_TOOL.PROPOSE_RULE} instead, for a member to approve.`,
+} as const;
+
+interface ProvenanceRefusals {
+  readonly AUTOMATION: string;
+  readonly WEB_READ: string;
+  readonly SLACK_TEAMMATE: string;
+  readonly UNREADABLE: string;
+}
 
 const WEB_READS: ReadonlySet<string> = new Set([
   AGENT_TOOL.READ_WEB_PAGE,
@@ -188,6 +201,48 @@ export function forgetProvenance(
       refusal: yield* refusalOf(agent, turn, FORGET_PROVENANCE_REFUSAL),
       source: sourceOf(agent, turn),
     };
+  });
+}
+
+export interface PinProvenance {
+  readonly refusal: string | undefined;
+  readonly memberId: string | undefined;
+}
+
+const openerMember = (agent: Agent, openers: MessageListRead) =>
+  Effect.gen(function* () {
+    const opener = openers.ok ? openers.value[0] : undefined;
+
+    if (opener === undefined) return undefined;
+
+    const senders = yield* lineSendersOf(
+      { userId: agent.userId, conversationId: agent.conversationId },
+      [opener.id],
+    );
+
+    const sent = senders.get(opener.id);
+
+    return sent?.kind === MESSAGE_SENDER.MEMBER ? sent.member?.userId : undefined;
+  });
+
+export function pinProvenance(
+  agent: Agent,
+): Effect.Effect<PinProvenance, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const turn = yield* turnUnderWay(agent);
+
+    if (turn === undefined) {
+      return { refusal: PIN_PROVENANCE_REFUSAL.NOT_MEMBER, memberId: undefined };
+    }
+
+    const refusal = yield* refusalOf(agent, turn, PIN_PROVENANCE_REFUSAL);
+
+    if (refusal !== undefined) return { refusal, memberId: undefined };
+    const memberId = yield* openerMember(agent, turn.openers);
+
+    return memberId === undefined
+      ? { refusal: PIN_PROVENANCE_REFUSAL.NOT_MEMBER, memberId: undefined }
+      : { refusal: undefined, memberId };
   });
 }
 
