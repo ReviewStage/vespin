@@ -21,6 +21,7 @@ import {
   holderName,
   type InboxAnyHolder,
   type InboxGroup,
+  inboxLatestMarkdown,
   inboxPreviewMarkdown,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -224,15 +225,17 @@ function TaskPreview({
   readerId,
   near,
   readImage,
+  markdown = inboxPreviewMarkdown,
 }: {
   holder: InboxAnyHolder;
   item: InboxRow;
   readerId: string | undefined;
   near: boolean;
   readImage: PictureReader;
+  markdown?: typeof inboxPreviewMarkdown;
 }): React.JSX.Element {
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
-  const { words, files } = inboxPreviewMarkdown(item, nameOf);
+  const { words, files } = markdown(item, nameOf);
 
   const onLine = new Set(
     clippedLineFiles(words, files, PREVIEW_CHARS).map((file) => file.attachmentId),
@@ -304,6 +307,7 @@ function ManagerThreadPreview({
       readerId={readerId}
       near={near}
       readImage={readImage}
+      markdown={inboxLatestMarkdown}
     />
   ) : (
     <ThreadPreview message={latest.message} readerId={readerId} near={near} />

@@ -489,11 +489,30 @@ export function inboxPreviewMarkdown(
     return { words: line.words, files: [] };
   }
 
-  const files = last.author === INBOX_MESSAGE_AUTHOR.AGENT ? [] : (last.files ?? []);
-  const names = files.map((file) => file.name);
-  const words = lastWords(item.digest, last, (text) => filesMarked(text.trim(), names));
+  return messageMarkdown(item.digest, last, nameOf);
+}
 
-  return { words: line.byAgent ? words : `${lineWriterName(line, nameOf)}: ${words}`, files };
+export function inboxLatestMarkdown(
+  item: InboxRow,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const last = item.digest.tail.at(-1);
+
+  return last === undefined ? { words: "", files: [] } : messageMarkdown(item.digest, last, nameOf);
+}
+
+function messageMarkdown(
+  digest: InboxDigest,
+  last: InboxMessage,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const byAgent = last.author === INBOX_MESSAGE_AUTHOR.AGENT;
+  const files = byAgent ? [] : (last.files ?? []);
+  const names = files.map((file) => file.name);
+  const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
+  const writer = last.slackAuthor?.name ?? nameOf(last.member);
+
+  return { words: byAgent ? words : `${writer}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
