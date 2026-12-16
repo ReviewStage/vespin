@@ -574,14 +574,13 @@ function carryWords(
   const moved = writer.heldAt((place) => Equal.equals(place, from));
 
   if (moved === undefined || (moved.text === "" && moved.attachments.length === 0)) return;
+  const words = left !== undefined && chatWordsSent(left, moved.text) ? "" : moved.text;
 
-  if (left === undefined || !chatWordsSent(left, moved.text)) {
-    writer.update(to, (was) => ({
-      ...was,
-      text: was.text === "" ? moved.text : `${was.text}\n${moved.text}`,
-      attachments: [...was.attachments, ...moved.attachments],
-    }));
-  }
+  writer.update(to, (was) => ({
+    ...was,
+    text: [was.text, words].filter((each) => each !== "").join("\n"),
+    attachments: [...was.attachments, ...moved.attachments],
+  }));
 
   writer.update(from, (was) => ({ ...was, text: "", attachments: [] }));
 }
