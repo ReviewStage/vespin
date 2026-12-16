@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { DRAFTS_AND_SENT_WORDS } from "./drafts-sent-model.js";
 import { fillInWords, INBOX_MISSING, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import { type InboxRow, threadNeedsReader } from "./inbox-digest.js";
@@ -18,6 +19,7 @@ import {
 } from "./inbox-list-model.js";
 import {
   answeredAsk,
+  answerOfBoolean,
   answerWords,
   INBOX_ASK,
   INBOX_FIELD,
@@ -28,6 +30,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "./inbox-wire.js";
+import { linkLabels } from "./mention-link.js";
 import { UNSENT_SEND_KIND, type UnsentSendsSummary } from "./unsent-sends.js";
 import { countWords } from "./words.js";
 
@@ -184,7 +187,31 @@ function entryAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
 function picksDetail(choices: readonly string[]): string {
   const [only] = choices;
 
-  return choices.length === 1 && only !== undefined ? only : `${choices.length} picked`;
+  return choices.length === 1 && only !== undefined ? linkLabels(only) : `${choices.length} picked`;
+}
+
+function noteDetail(note: string): string | undefined {
+  const plain = linkLabels(note).replace(/\s+/gu, " ").trim();
+
+  return plain === "" ? undefined : plain;
+}
+
+function fieldValueWords(value: string | number | boolean): string {
+  if (Predicate.isBoolean(value)) return answerOfBoolean(value);
+
+  return String(value).replace(/\s+/gu, " ").trim();
+}
+
+function valuesDetail(values: InboxDraft["values"]): string | undefined {
+  const parts = values
+    .map(({ label, value }) => {
+      const words = fieldValueWords(value);
+
+      return words === "" ? undefined : `${label}: ${words}`;
+    })
+    .filter((part): part is string => part !== undefined);
+
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 function blockedWords(thread: readonly InboxMessage[], draft: InboxDraft): string {
@@ -480,14 +507,23 @@ export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft):
     return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
   }
 
-  const detail = doing
+  const primary = doing
     ? sent.answers === undefined
       ? undefined
       : answerWords(answeredAsk(known, sent.answers))
     : draft.choices.length > 0
       ? picksDetail(draft.choices)
-      : known?.type === INBOX_ASK.DECIDE && draft.note.trim() !== ""
-        ? CATCH_UP_WORDS.ANSWER_IN_WORDS
+      : valuesDetail(draft.values);
+
+  const note = noteDetail(draft.note);
+
+  const parts = [primary, note].filter((part): part is string => part !== undefined);
+
+  const detail =
+    parts.length > 0
+      ? parts.join(" · ")
+      : draft.attachments.length > 0
+        ? countWords(draft.attachments.length, { one: "attachment", many: "attachments" })
         : undefined;
 
   return { kind: CATCH_UP_SEND.SENDS, draft, detail };

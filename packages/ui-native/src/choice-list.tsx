@@ -1,8 +1,11 @@
 import { Button, HStack, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityAddTraits,
   accessibilityLabel,
+  animation,
+  background,
   buttonStyle,
   foregroundStyle,
   frame,
@@ -11,10 +14,11 @@ import {
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { linkLabels } from "@repo/features/mention-link";
 import { Pressable } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AskRows, ROW_MARK, type RowMark, useAskRowPadding, useRowMarkWidth } from "./ask-card.js";
 import { RecommendedTag } from "./ask-recommended-tag.js";
 import { CHIP_SIZE } from "./button.js";
+import { useHighlightFill } from "./catch-up-highlight.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { font } from "./font.js";
 import { BUZZ, buzz } from "./haptics.js";
@@ -110,6 +114,8 @@ function ChoiceRow({
 }) {
   const rowPadding = useAskRowPadding();
   const stacked = useAccessibilitySize();
+  const reduceMotion = useReduceMotion();
+  const highlight = useHighlightFill(picked);
   const stepped = useSteppedBack();
   const markSize = useScaledSize(MARK_SIZE.GLYPH);
   const tag = recommended ? <RecommendedTag /> : null;
@@ -159,6 +165,8 @@ function ChoiceRow({
       modifiers={[
         padding(rowPadding),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ...(highlight.fill === undefined ? [] : [background(highlight.fill)]),
+        ...(reduceMotion ? [] : [animation(Animation.default, highlight.level)]),
       ]}
     >
       <HStack spacing={GLYPH_GAP.ROW}>

@@ -14,11 +14,14 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityAddTraits,
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
+  animation,
+  background,
   buttonStyle,
   fixedSize,
   foregroundStyle,
@@ -52,11 +55,13 @@ import {
   useState,
 } from "react";
 import { Pressable } from "react-native";
+import { useReduceMotion } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { RecommendedTag } from "./ask-recommended-tag.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { Card, useCardLook } from "./card.js";
+import { useHighlightFill } from "./catch-up-highlight.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
@@ -508,6 +513,8 @@ function StepRow({
   readonly onOpenLink: (address: string) => void;
 }) {
   const rowPadding = useAskRowPadding();
+  const reduceMotion = useReduceMotion();
+  const highlight = useHighlightFill(ticked);
   const heard = linkLabels(step);
   const stepped = useSteppedBack();
   const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
@@ -520,6 +527,8 @@ function StepRow({
       modifiers={[
         padding(rowPadding),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ...(highlight.fill === undefined ? [] : [background(highlight.fill)]),
+        ...(reduceMotion ? [] : [animation(Animation.default, highlight.level)]),
       ]}
     >
       {onPress === undefined ? (
@@ -647,6 +656,12 @@ function TypedFieldRow({
   readonly onFocused: (field: TextFieldRef | null, focused: boolean) => void;
 }) {
   const rowPadding = useAskRowPadding();
+  const reduceMotion = useReduceMotion();
+
+  const highlight = useHighlightFill(
+    Predicate.isString(field.value) ? field.value.trim() !== "" : field.value !== undefined,
+  );
+
   const colors = useColors();
   const text = useNativeState(Predicate.isString(field.value) ? field.value : "");
   const fieldRef = useRef<TextFieldRef>(null);
@@ -666,7 +681,15 @@ function TypedFieldRow({
   };
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S1} modifiers={[padding(rowPadding)]}>
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
+      modifiers={[
+        padding(rowPadding),
+        ...(highlight.fill === undefined ? [] : [background(highlight.fill)]),
+        ...(reduceMotion ? [] : [animation(Animation.default, highlight.level)]),
+      ]}
+    >
       <FieldWords
         label={field.label}
         optional={false}
@@ -706,6 +729,8 @@ function SelectOptionRow({
   readonly onPress: () => void;
 }) {
   const rowPadding = useAskRowPadding();
+  const reduceMotion = useReduceMotion();
+  const highlight = useHighlightFill(picked);
   const colors = useColors();
 
   return (
@@ -722,6 +747,8 @@ function SelectOptionRow({
         modifiers={[
           padding(rowPadding),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ...(highlight.fill === undefined ? [] : [background(highlight.fill)]),
+          ...(reduceMotion ? [] : [animation(Animation.default, highlight.level)]),
         ]}
       >
         <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT)]}>

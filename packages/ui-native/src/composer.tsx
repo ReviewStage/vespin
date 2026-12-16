@@ -17,6 +17,7 @@ import {
   accessibilityIdentifier,
   accessibilityLabel,
   animation,
+  background,
   buttonStyle,
   fixedSize,
   foregroundStyle,
@@ -25,6 +26,7 @@ import {
   type ModifierConfig,
   onGeometryChange,
   padding,
+  strokeBorder,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ProductKeySurface } from "@repo/features/analytics";
@@ -47,6 +49,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
+import { useHighlightFill } from "./catch-up-highlight.js";
 import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
@@ -73,7 +76,15 @@ import type { NativeBareHighlight } from "./pill-field-native.js";
 import { replayPrivate } from "./replay-private.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { useColors } from "./tokens/colors.js";
-import { COMPOSER_SIZE, MARK_SIZE, PRESS_SIZE, ROUND_EDGE, SPACE } from "./tokens/space.js";
+import {
+  BAR_RADIUS,
+  CARD_SIZE,
+  COMPOSER_SIZE,
+  MARK_SIZE,
+  PRESS_SIZE,
+  ROUND_EDGE,
+  SPACE,
+} from "./tokens/space.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
@@ -1282,10 +1293,13 @@ function GlassComposer({
   readonly margin: boolean;
 }) {
   const { onDropPictures } = props;
+  const colors = useColors();
+  const reduceMotion = useReduceMotion();
   const parts = useComposerParts(props);
   const motion = useComposerMotion(parts.apart);
   const box = props.look === COMPOSER_LOOK.BOX;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+  const highlight = useHighlightFill(!margin && (props.words ?? "").trim() !== "");
 
   const sendDictation = useDictationSend(
     props.dictation,
@@ -1300,6 +1314,22 @@ function GlassComposer({
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
     ...motion,
+    ...(highlight.fill === undefined
+      ? []
+      : [
+          background(
+            highlight.fill,
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: BAR_RADIUS }),
+          ),
+          strokeBorder({
+            content: colors.DECK_ACCENT,
+            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+            shape: "roundedRectangle",
+            cornerRadius: BAR_RADIUS,
+            style: { lineWidth: CARD_SIZE.EDGE },
+          }),
+        ]),
+    ...(reduceMotion ? [] : [animation(Animation.default, highlight.level)]),
     ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
     ...swap,
