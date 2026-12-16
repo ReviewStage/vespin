@@ -95,8 +95,6 @@ export interface ManagerSpec {
   readonly effort: string;
   readonly createdAgo: number;
   readonly saidAgo: number;
-  readonly setup: readonly [ask: string, answer: string];
-  readonly chief: readonly [ask: string, answer: string];
   readonly doing: string;
   readonly stories: readonly StorySpec[];
   readonly asks: readonly InboxSpec[];
@@ -129,14 +127,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 26 * DAY,
     saidAgo: 9 * MINUTE,
-    setup: [
-      "Set up a Manager for releases. It cuts every desktop, host, CLI and iOS release.",
-      "Done: Releases is in your Managers. It writes CHANGELOG.md, tags each release, and checks every build reached its testers.",
-    ],
-    chief: [
-      "When does v0.64.0 go out?",
-      "Tonight at 7 PM Eastern, once you OK it in your Inbox. Releases has the changelog and six screenshots ready; iOS follows when TestFlight testers have the build.",
-    ],
     doing: "Releases has v0.64.0 ready and waits on your OK to tag it.",
     stories: [
       {
@@ -295,14 +285,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 24 * DAY,
     saidAgo: 14 * MINUTE,
-    setup: [
-      "Set up a Manager for bugs. It reads Sentry every night and fixes what it can.",
-      "Done: Bug Fixer is in your Managers. It sweeps Sentry at 2 AM, starts an agent on each new issue, and asks before closing anything.",
-    ],
-    chief: [
-      "Anything on fire?",
-      "Nothing users can see. Bug Fixer has a sandbox resume race that refused 41 commands overnight; its fix is in review.",
-    ],
     doing: "Bug Fixer is fixing a sandbox resume race Sentry caught overnight.",
     stories: [
       {
@@ -476,14 +458,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 22 * DAY,
     saidAgo: 32 * MINUTE,
-    setup: [
-      "Set up a Manager for infra. It watches CI, sandboxes and what they cost.",
-      "Done: Infra & costs is in your Managers. It reads CI, the sandbox fleet and the Vercel bill, and asks before any change that costs money.",
-    ],
-    chief: [
-      "Are we OK on sandbox costs this month?",
-      "Yes: $1,140 so far against a $1,600 budget. Infra & costs wants to keep paused sandboxes 20 minutes instead of 10, for about $9 a day; it's in your Inbox.",
-    ],
     doing: "Infra & costs is chasing two flaky tests that kicked six PRs out of the merge queue.",
     stories: [
       {
@@ -646,14 +620,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "high",
     createdAgo: 20 * DAY,
     saidAgo: 41 * MINUTE,
-    setup: [
-      "Set up a Manager for the iOS app. It ships TestFlight builds and fixes what testers report.",
-      "Done: iOS engineer is in your Managers. It runs the iOS flows on the Mac mini, cuts ios-v* builds, and reads TestFlight feedback each morning.",
-    ],
-    chief: [
-      "Is the iOS build ready for testers?",
-      "Almost. iOS engineer built ios-v0.1.14 with the autocorrect fix; it waits on your OK to send it to TestFlight.",
-    ],
     doing: "iOS engineer built ios-v0.1.14 and wants to send it to TestFlight.",
     stories: [
       {
@@ -799,14 +765,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 18 * DAY,
     saidAgo: 22 * MINUTE,
-    setup: [
-      "Set up a Manager for product. It works through what members ask for, starting with the Inbox.",
-      "Done: Product is in your Managers. It turns feedback into tasks and asks before changing what lands where in the Inbox.",
-    ],
-    chief: [
-      "What's left for keyboard triage?",
-      "Only the e key. Product needs your call on whether it resolves a card or archives it.",
-    ],
     doing: "Product is adding j, k and e to Focus.",
     stories: [
       {
@@ -948,14 +906,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 15 * DAY,
     saidAgo: 55 * MINUTE,
-    setup: [
-      "Set up a Manager for Dev Rel. It keeps the landing page, launch posts and demos current.",
-      "Done: Dev Rel is in your Managers. It posts before and after pictures for every change to the landing page.",
-    ],
-    chief: [
-      "Can the landing page go out with v0.64.0?",
-      "Yes, if you pick the hero picture. Dev Rel has the page ready and asks whether to lead with Managers or the Inbox.",
-    ],
     doing: "Dev Rel is bringing the landing page up to date.",
     stories: [
       {
@@ -1102,14 +1052,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "high",
     createdAgo: 17 * DAY,
     saidAgo: 2 * HOUR,
-    setup: [
-      "Set up a Manager for how our agents work. It keeps their guides, prompts and the CLI docs current.",
-      "Done: Agent ergonomics is in your Managers. It reads every merged PR for anything an agent guide should say, and asks before changing a system prompt.",
-    ],
-    chief: [
-      "Do the docs cover replying from the CLI yet?",
-      "Agent ergonomics wrote the guide this morning. It waits on your OK to publish, since it's the first guide for outside agents.",
-    ],
     doing: "Agent ergonomics wrote the CLI thread replies guide and wants to publish it.",
     stories: [
       {
@@ -1233,14 +1175,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 12 * DAY,
     saidAgo: 75 * MINUTE,
-    setup: [
-      "Set up a Manager for code health. It reviews anything that touches credentials or what leaves the app.",
-      "Done: Code health is in your Managers. It reviews PRs that touch credentials, Sentry or session replay, and asks before any change to what we collect.",
-    ],
-    chief: [
-      "Did anything risky merge this week?",
-      "No. Code health reviewed four PRs that touched credentials or Sentry and asked for one change, now made. It wants your call on crash reports from helper processes.",
-    ],
     doing: "Code health is dropping crash reports from processes we didn't start.",
     stories: [
       {
@@ -1342,14 +1276,6 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     effort: "medium",
     createdAgo: 10 * DAY,
     saidAgo: 65 * MINUTE,
-    setup: [
-      "Set up a Manager for feedback. It reads #feedback and watches where new members get stuck.",
-      "Done: Feedback is in your Managers. It triages #feedback three times a day and asks before changing anything a new member sees first.",
-    ],
-    chief: [
-      "How are new members finding the app?",
-      "Most start a Manager in their first hour. Feedback added sidebar tips for the features they miss, and asks whether new accounts get them on by default.",
-    ],
     doing: "Feedback shipped sidebar tips and is renaming agents in plain words.",
     stories: [
       {

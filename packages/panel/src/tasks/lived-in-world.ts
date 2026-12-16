@@ -44,8 +44,8 @@ import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
 import {
   type ChiefExchange,
   LIVED_IN_CHIEF_EXCHANGES,
-  LIVED_IN_CHIEF_MERGEABLE,
   LIVED_IN_CHIEF_ROLLUP,
+  LIVED_IN_CHIEF_THREADS,
 } from "./lived-in-chief.js";
 import {
   LIVED_IN_ME,
@@ -105,7 +105,6 @@ interface CastStory {
 interface LivedInCast {
   readonly managers: readonly ManagerSpec[];
   readonly stories: readonly CastStory[];
-  readonly chief: readonly ChiefExchange[];
 }
 
 const DEFAULT_CAST = {
@@ -119,7 +118,6 @@ const DEFAULT_CAST = {
   ],
   solo: [31, 32, 33],
   quiet: [51, 52, 53, 54, 55],
-  chief: [LIVED_IN_CHIEF_ROLLUP, LIVED_IN_CHIEF_MERGEABLE],
 } as const;
 
 function picked<Item>(
@@ -128,19 +126,6 @@ function picked<Item>(
   keyOf: (item: Item) => string | number,
 ): readonly Item[] {
   return wanted.flatMap((key) => items.filter((item) => keyOf(item) === key));
-}
-
-function chiefPair(managers: readonly ManagerSpec[], variant: number): readonly ChiefExchange[] {
-  const fits = seededShuffle(LIVED_IN_CHIEF_EXCHANGES, variant + 303).filter(
-    (exchange) =>
-      exchange.requires === undefined ||
-      managers.some((manager) => manager.key === exchange.requires),
-  );
-
-  const newer = fits.find((exchange) => exchange.recent === true);
-  const older = fits.find((exchange) => exchange.recent !== true);
-
-  return [older, newer].filter((exchange) => exchange !== undefined);
 }
 
 const SOLO_HOMES = [
@@ -176,11 +161,6 @@ function livedInCast(variant: number): LivedInCast {
       ? picked(LIVED_IN_QUIET_TASKS, DEFAULT_CAST.quiet, (each) => each.n)
       : seededShuffle(LIVED_IN_QUIET_TASKS, variant + 202).slice(0, 4);
 
-  const chief =
-    variant === 0
-      ? picked(LIVED_IN_CHIEF_EXCHANGES, DEFAULT_CAST.chief, (each) => each.key)
-      : chiefPair(managers, variant);
-
   return {
     managers,
     stories: [
@@ -188,7 +168,6 @@ function livedInCast(variant: number): LivedInCast {
       ...solo.map((story) => ({ story, manager: soloHome(managers) })),
       ...quiet.map((story) => ({ story, manager: undefined })),
     ],
-    chief,
   };
 }
 
@@ -269,14 +248,8 @@ const TASK_INBOX_ITEMS: ReadonlyMap<string, readonly InboxItem[]> = new Map(
   }),
 );
 
-const CHIEF_ASKS: readonly InboxItem[] = CAST.chief.flatMap((exchange, index) =>
-  exchange.opens === undefined
-    ? []
-    : [inboxItem(0xf00 + index, CHIEF_OF_STAFF_ID, exchange.opens, "DEAN")],
-);
-
 const AGENT_INBOX_ITEMS = {
-  [CHIEF_OF_STAFF_ID]: CHIEF_ASKS,
+  [CHIEF_OF_STAFF_ID]: [],
   ...Object.fromEntries(
     CAST.managers.map((manager) => [
       managerIdOf(manager),
@@ -553,6 +526,7 @@ export interface LivedInChatLine {
   readonly slack?: true | undefined;
   readonly at?: number | undefined;
   readonly clientKey?: string | undefined;
+  readonly replies?: readonly LivedInChatLine[] | undefined;
 }
 
 function chatLines(
@@ -564,10 +538,21 @@ function chatLines(
   const idPrefix = chatNumber === 0 ? "c0" : `m${chatNumber}`;
   const thread = `${SLACK_ARCHIVE}/p1765900${chatNumber.toString().padStart(3, "0")}000100`;
 
-  return lines.map((line, index) => {
+  const placed = lines.flatMap((line) => [
+    { line, root: undefined },
+    ...(line.replies ?? []).map((reply) => ({ line: reply, root: line })),
+  ]);
+
+  const idOf = (seq: number) => `${idPrefix}${seq.toString(16).padStart(6, "0")}`;
+  const rootSeq = new Map<LivedInChatLine, number>();
+
+  return placed.map(({ line, root }, index) => {
     const seq = index + 1;
-    const id = `${idPrefix}${seq.toString(16).padStart(6, "0")}`;
+    const id = idOf(seq);
     const person = line.from === undefined ? undefined : refOf(line.from);
+    const rootAt = root === undefined ? undefined : rootSeq.get(root);
+
+    if (root === undefined) rootSeq.set(line, seq);
 
     return {
       id,
@@ -578,7 +563,7 @@ function chatLines(
       authorName: person?.name ?? agentName,
       text: line.text,
       attachments: [],
-      threadRoot: null,
+      threadRoot: rootAt === undefined ? null : idOf(rootAt),
       broadcast: false,
       turnId: null,
       lineId: null,
@@ -616,52 +601,17 @@ function answerOf(exchange: ChiefExchange): string {
   return exchange.key === LIVED_IN_CHIEF_ROLLUP ? rollupAnswer() : exchange.answer;
 }
 
-const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-
-function standupAnswer(): string {
-  const asks = [...TASK_INBOX_ITEMS.values(), ...Object.values(AGENT_INBOX_ITEMS)]
-    .flat()
-    .filter(asking);
-
-  const lead = CAST.managers[0]?.stories.flatMap((story) => story.inbox ?? [])[0];
-  const first = lead?.title ?? asks[0]?.title;
-  const count = NUMBER_WORDS[asks.length] ?? String(asks.length);
-
-  return `${count} things wait in your Inbox${first === undefined ? "" : `, "${first}" first`}. ${WORKING.length} agents are at work.`;
-}
-
 function chiefLines(): readonly LivedInChatLine[] {
-  const [older, newer] = CAST.chief;
-  const [lead, second] = CAST.managers;
-
-  return [
-    ...(lead === undefined
-      ? []
-      : [
-          { ago: 6 * DAY, text: lead.setup[0], from: "DEAN" as const },
-          { ago: 6 * DAY - 2 * MINUTE, text: lead.setup[1] },
-        ]),
-    ...(older === undefined
-      ? []
-      : [
-          { ago: 2 * DAY, text: older.ask, from: "DEAN" as const },
-          { ago: 2 * DAY - 3 * MINUTE, text: answerOf(older) },
-        ]),
-    ...(second === undefined
-      ? []
-      : [
-          { ago: 5 * HOUR, text: second.chief[0], from: "DEAN" as const },
-          { ago: 5 * HOUR - 2 * MINUTE, text: second.chief[1] },
-        ]),
-    ...(newer === undefined
-      ? []
-      : [
-          { ago: 66 * MINUTE, text: newer.ask, from: "DEAN" as const },
-          { ago: 64 * MINUTE, text: answerOf(newer) },
-        ]),
-    { ago: 20 * MINUTE, text: "Anything need me before standup?", from: "DEAN" },
-    { ago: 18 * MINUTE, text: standupAnswer() },
-  ];
+  return LIVED_IN_CHIEF_THREADS.map((thread) => ({
+    ago: thread.ago,
+    text: thread.text,
+    from: thread.from,
+    replies: thread.replies.map((reply) => ({
+      ago: reply.ago,
+      text: reply.text,
+      from: reply.from,
+    })),
+  }));
 }
 
 interface ChatSource {

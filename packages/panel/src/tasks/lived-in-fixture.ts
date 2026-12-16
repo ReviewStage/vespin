@@ -4,10 +4,16 @@ import { INBOX_TAKE_BACK, type InboxItem } from "@repo/features/inbox-wire";
 import { acknowledgedNow, closedNow, takenBackNow } from "@repo/features/inbox-writes";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppStateSnapshot, OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
+import {
+  type AppManagerChatThread,
+  type AppStateSnapshot,
+  OWN_TRANSCRIPT,
+  RUN_PROFILE,
+} from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { fixtureMoved } from "./fixture-moves.js";
 import {
@@ -170,6 +176,22 @@ const LAID_STATES = new WeakMap<
   { readonly revision: number; readonly laid: AppStateSnapshot }
 >();
 
+function threadReads(
+  messages: readonly ManagerChatLiveMessage[],
+): Readonly<Record<string, { readonly rows: AppManagerChatThread }>> {
+  return Object.fromEntries(
+    messages.flatMap((root) => {
+      if (root.threadRoot !== null) return [];
+      const replies = messages.filter((message) => message.threadRoot === root.id);
+
+      if (replies.length === 0) return [];
+      const read = { rows: { messages: replies, root } };
+
+      return [root.id, ...replies.map((reply) => reply.id)].map((id) => [id, read] as const);
+    }),
+  );
+}
+
 export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
   if (!isLivedIn(state.run.profile)) return state;
   const kept = LAID_STATES.get(state);
@@ -183,6 +205,8 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
   const agentInboxes = Object.fromEntries(
     Object.entries(livedInAgentInboxes()).map(([agentId, items]) => [agentId, settledItems(items)]),
   );
+
+  const chats = Object.entries(livedInManagerChats(SENT));
 
   const documents = Object.fromEntries(
     LIVED_IN_TASKS.flatMap((task) => {
@@ -227,9 +251,11 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     },
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
-      ...Object.fromEntries(
-        Object.entries(livedInManagerChats(SENT)).map(([agentId, rows]) => [agentId, { rows }]),
-      ),
+      ...Object.fromEntries(chats.map(([agentId, rows]) => [agentId, { rows }])),
+    },
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
+      ...Object.fromEntries(chats.map(([agentId, rows]) => [agentId, threadReads(rows.messages)])),
     },
     [LIVE_READ.HELD_TASK]: { ...state[LIVE_READ.HELD_TASK], ...documents },
     [LIVE_READ.TRANSCRIPT]: { ...state[LIVE_READ.TRANSCRIPT], ...transcripts },
