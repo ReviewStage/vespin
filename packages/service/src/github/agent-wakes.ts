@@ -71,6 +71,7 @@ import {
   renderedBody,
   reviewLineComments,
 } from "./pull-requests.js";
+import { unqueuedPullRequestRecheckArmed } from "./unqueued-pull-requests.js";
 
 const AGENT_WAKE = {
   REVIEW: "review",
@@ -1470,7 +1471,7 @@ function pullRequestNumberOf(
   );
 }
 
-const UNHELD: AutoMergeHold = { armed: false, unresolvedThreads: 0 };
+const UNHELD: AutoMergeHold = { armed: false, queued: false, unresolvedThreads: 0 };
 
 function threadsWords(count: number): string {
   return count === 1 ? "1 review thread is" : `${count} review threads are`;
@@ -1489,8 +1490,17 @@ function autoMergeHoldFor(
 
     if (number === undefined) return UNHELD;
     const { bearer } = yield* agentPullRequestReach(userId, agent, repository);
+    const hold = yield* pullRequestAutoMergeHold(bearer, repository, number);
+    const leftUnqueued = hold.armed && !hold.queued && hold.unresolvedThreads === 0;
 
-    return yield* pullRequestAutoMergeHold(bearer, repository, number);
+    if (leftUnqueued && wake.sha !== undefined) {
+      yield* unqueuedPullRequestRecheckArmed(
+        { userId, agentId: agent.id, repository, number, headSha: wake.sha },
+        yield* Clock.currentTimeMillis,
+      );
+    }
+
+    return hold;
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(

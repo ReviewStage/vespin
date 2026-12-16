@@ -16,6 +16,7 @@ export const DUE_CHECK_KIND = {
   QUIET_TASK: "quiet-task",
   HOST_VM_IDLE: "host-vm-idle",
   INBOX_RANK: "inbox-rank",
+  UNQUEUED_PULL_REQUEST: "unqueued-pull-request",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

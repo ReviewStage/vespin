@@ -12,6 +12,7 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
 import { updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -32,6 +33,7 @@ import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
+import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
@@ -55,6 +57,7 @@ import {
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
+import { unqueuedPullRequestDueCheck } from "./unqueued-pull-requests.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -81,6 +84,7 @@ interface PullRequestFixture {
   checksForbidden?: boolean;
   autoMerge?: boolean;
   unresolvedThreads?: number;
+  mergeStateStatus?: string;
 }
 
 function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
@@ -102,6 +106,10 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
   return (sent: SentToGitHub): Response | undefined => {
     const url = new URL(sent.url);
 
+    if (url.pathname === "/graphql" && sent.method === "POST" && sent.body.includes("mutation")) {
+      return Response.json({ data: { enqueuePullRequest: { mergeQueueEntry: { position: 1 } } } });
+    }
+
     if (url.pathname === "/graphql" && sent.method === "POST") {
       const mergeQueueEntry = pull.queued === true ? { position: 1 } : null;
       const autoMergeRequest = pull.autoMerge === true ? { mergeMethod: "SQUASH" } : null;
@@ -114,7 +122,19 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
       };
 
       return Response.json({
-        data: { repository: { pullRequest: { mergeQueueEntry, autoMergeRequest, reviewThreads } } },
+        data: {
+          repository: {
+            pullRequest: {
+              id: `PR_${number}`,
+              state: pull.state.toUpperCase(),
+              headRefOid: HEAD_SHA,
+              mergeStateStatus: pull.mergeStateStatus ?? "CLEAN",
+              mergeQueueEntry,
+              autoMergeRequest,
+              reviewThreads,
+            },
+          },
+        },
       });
     }
 
@@ -739,6 +759,131 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(held?.text).toContain("None failed, but 2 review threads are still open");
         expect(held?.text).toContain("resolveReviewThread");
       }),
+  );
+  it.effect(
+    "queues an armed pull request with green checks that GitHub left unqueued once its recheck comes due",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          autoMerge: true,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+        const armed: DueCheck[] = [];
+        const services = Layer.mergeAll(github.layer, HARNESS.layer);
+
+        const wake = checksCompletedWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "success",
+              updated_at: "2026-12-15T19:50:13Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: 41 }],
+            },
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        expect(
+          yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provideService(DueCheckListener, {
+              heard: (check) => Effect.sync(() => void armed.push(check)),
+            }),
+            Effect.provide(services),
+          ),
+        ).toBe(0);
+
+        const [recheck] = armed;
+        expect(armed).toHaveLength(1);
+        expect(recheck?.kind).toBe(DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST);
+        expect(recheck?.dueAt).toBeGreaterThanOrEqual(now + 180_000);
+
+        if (recheck === undefined) throw new Error("expected an armed recheck");
+
+        const enqueues = () =>
+          github.sent.filter((sent) => sent.body.includes("enqueuePullRequest"));
+
+        const recheckOutcome = Effect.map(
+          Effect.provide(unqueuedPullRequestDueCheck.handle(recheck.id, recheck.dueAt), services),
+          (answered) => answered.outcome,
+        );
+
+        pull.mergeStateStatus = "BLOCKED";
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.mergeStateStatus = "CLEAN";
+        pull.queued = true;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.queued = false;
+        pull.autoMerge = false;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        expect(enqueues()).toHaveLength(0);
+
+        pull.autoMerge = true;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.ACTED);
+
+        const [enqueue] = enqueues();
+        expect(enqueues()).toHaveLength(1);
+        expect(JSON.parse(enqueue?.body ?? "{}").variables).toEqual({
+          pullRequestId: "PR_41",
+          expectedHeadOid: HEAD_SHA,
+        });
+      }),
+  );
+  it.effect("arms no queue recheck for a pull request without auto-merge armed", () =>
+    Effect.gen(function* () {
+      const pull: PullRequestFixture = { state: "open", merged: false, conclusion: "success" };
+      const { github, ref, agent } = yield* openAgent(pull);
+      const now = yield* Clock.currentTimeMillis;
+      yield* beginAgentBoot(agent.id, new Date(now), undefined);
+      yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+      const armed: DueCheck[] = [];
+
+      const wake = checksCompletedWakeOf(
+        "check_suite",
+        {
+          action: "completed",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          check_suite: {
+            head_branch: ref,
+            head_sha: HEAD_SHA,
+            conclusion: "success",
+            updated_at: "2026-12-15T19:50:13Z",
+            app: { slug: "github-actions", id: 15_368 },
+            pull_requests: [{ number: 41 }],
+          },
+        },
+        now,
+      );
+
+      if (wake === undefined) throw new Error("expected checks-completed wake");
+
+      expect(
+        yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+          Effect.provideService(DueCheckListener, {
+            heard: (check) => Effect.sync(() => void armed.push(check)),
+          }),
+          Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+        ),
+      ).toBe(1);
+
+      expect(armed).toHaveLength(0);
+      expect(github.sent.filter((sent) => sent.body.includes("enqueuePullRequest"))).toHaveLength(
+        0,
+      );
+    }),
   );
   it.effect(
     "cancels only CI wakeups on check-failed and cancels all pending wakeups on merged or closed without skipping wakes",
