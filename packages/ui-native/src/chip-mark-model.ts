@@ -1,4 +1,4 @@
-import { type ComputerApps, computerAppNamed } from "@repo/features/agent-parts";
+import { type ComputerApp, type ComputerApps, computerAppNamed } from "@repo/features/agent-parts";
 import { type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
 import {
   AUTOMATION_RUN_STANDING,
@@ -166,6 +166,39 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
     default:
       return undefined;
   }
+}
+
+function sameApp(held: ComputerApp | undefined, built: ComputerApp): boolean {
+  return (
+    held !== undefined &&
+    held.id === built.id &&
+    held.name === built.name &&
+    held.bundleId === built.bundleId &&
+    held.icon === built.icon &&
+    held.window === built.window &&
+    held.machine === built.machine
+  );
+}
+
+function sameApps(
+  held: ReadonlyMap<string, ComputerApp>,
+  built: ReadonlyMap<string, ComputerApp>,
+): boolean {
+  return held.size === built.size && [...built].every(([key, app]) => sameApp(held.get(key), app));
+}
+
+export function keptComputerApps(held: ComputerApps, built: ComputerApps): ComputerApps {
+  const same =
+    sameApps(held.byCall, built.byCall) &&
+    sameApps(held.bySpelling, built.bySpelling) &&
+    held.byMachine.size === built.byMachine.size &&
+    [...built.byMachine].every(([machine, apps]) => {
+      const was = held.byMachine.get(machine);
+
+      return was !== undefined && sameApps(was, apps);
+    });
+
+  return same ? held : built;
 }
 
 export function withKeptAppIcons(

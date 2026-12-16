@@ -1,5 +1,9 @@
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
-import { computerAppsOf, TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
+import {
+  type ComputerApps,
+  computerAppsOf,
+  TRANSCRIPT_EMPTY_LINE,
+} from "@repo/features/agent-parts";
 import {
   AGENT_PORTS_WORDS,
   PORT_ACT,
@@ -111,6 +115,7 @@ import {
   type Glyph,
   glyphSymbol,
   HeadNote,
+  keptComputerApps,
   keptMembers,
   LatestFoot,
   ListSection,
@@ -235,6 +240,7 @@ import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-place-address.js";
+import { useRefusedAgent } from "../agents/use-refused-agent.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
@@ -288,6 +294,20 @@ const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 const NO_SURFACES = [] as const;
 
 const MEDIA_REACH = 5;
+
+function keptAppsHeld(
+  held: ComputerApps | undefined,
+  built: ComputerApps | undefined,
+): ComputerApps | undefined {
+  return held === undefined || built === undefined ? built : keptComputerApps(held, built);
+}
+
+function keptMembersHeld(
+  held: ReadonlySet<string> | undefined,
+  built: ReadonlySet<string> | undefined,
+): ReadonlySet<string> | undefined {
+  return held === undefined || built === undefined ? built : keptMembers(held, built);
+}
 
 const TRANSCRIPT_OPEN = {
   family: SURFACE_FAMILY.TRANSCRIPTS,
@@ -1250,6 +1270,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const messageLink = useMessageLink(id, shown?.workspaceId, ownSending);
+  const refusedAgent = useRefusedAgent(agent);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
@@ -1259,7 +1280,7 @@ const AgentConversation = memo(function AgentConversation({
         return sent?.refused === undefined
           ? undefined
           : {
-              why: messageRefusalWords(sent.refused, agent, readerId),
+              why: messageRefusalWords(sent.refused, refusedAgent, readerId),
               newThread: false,
               onRetry: () => undeliveredActs.current?.retry(lineId),
               onEdit: () => undeliveredActs.current?.edit(lineId),
@@ -1273,14 +1294,16 @@ const AgentConversation = memo(function AgentConversation({
       const whole = undeliveredWhole(line);
 
       return {
-        why: whole ? messageRefusalWords(line.refused, agent, readerId) : UNDELIVERED_FILES_LOST,
+        why: whole
+          ? messageRefusalWords(line.refused, refusedAgent, readerId)
+          : UNDELIVERED_FILES_LOST,
         newThread: false,
         onRetry: whole ? () => undeliveredActs.current?.retry(lineId) : undefined,
         onEdit: () => undeliveredActs.current?.edit(lineId),
         onDelete: () => undeliveredActs.current?.drop(lineId),
       };
     },
-    [chat, chatSending, sending, agent, readerId],
+    [chat, chatSending, sending, refusedAgent, readerId],
   );
 
   const composer = useMemo(
@@ -1304,12 +1327,15 @@ const AgentConversation = memo(function AgentConversation({
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
   const markOf = useChipMarkOf();
 
+  const computerApps = useKept(
+    useMemo(() => (messages === undefined ? undefined : computerAppsOf(messages)), [messages]),
+    keptAppsHeld,
+  );
+
   const keptMarks = useMemo(
     () =>
-      messages === undefined
-        ? markOf
-        : withKeptAppIcons(markOf, computerAppsOf(messages), pictures.refOf),
-    [markOf, messages, pictures.refOf],
+      computerApps === undefined ? markOf : withKeptAppIcons(markOf, computerApps, pictures.refOf),
+    [markOf, computerApps, pictures.refOf],
   );
 
   const failed = chat
@@ -1429,9 +1455,12 @@ const AgentConversation = memo(function AgentConversation({
   const emptyLine = blank ? blankAgentLine(callStands, talk.stage) : TRANSCRIPT_WORDS.EMPTY;
   const otherCall = useStandingCallCard(id);
 
-  const chatMessages = useMemo(
-    () => (chat ? new Set((chatPage?.messages ?? []).map((message) => message.id)) : undefined),
-    [chat, chatPage?.messages],
+  const chatMessages = useKept(
+    useMemo(
+      () => (chat ? new Set((chatPage?.messages ?? []).map((message) => message.id)) : undefined),
+      [chat, chatPage?.messages],
+    ),
+    keptMembersHeld,
   );
 
   const resolveOf = useChatMessageResolve(chat ? id : undefined);
