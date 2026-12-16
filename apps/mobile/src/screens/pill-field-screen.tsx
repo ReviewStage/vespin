@@ -64,7 +64,7 @@ const MANAGER_FACES = new Map([
 const MARKS: ChipMarkOf = (entity) =>
   chipMarkOf(entity, {
     taskStatus: (taskId) => (taskId === "t-ios" ? TASK_STATUS.IN_PROGRESS : undefined),
-    agentModel: (agentId) => (agentId === "a-refresh" ? "claude-opus-5-5" : undefined),
+    agentModel: (agentId) => (agentId === "a-refresh" ? "anthropic/claude-opus-5.5" : undefined),
     managerFace: (agentId) => {
       const face = MANAGER_FACES.get(agentId);
 
