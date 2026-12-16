@@ -16,6 +16,7 @@ import {
   markSessionSnapshotTaking,
   openedSessionSandbox,
   promoteSessionSnapshotTaking,
+  recordSessionSandboxPaused,
   recordSessionSnapshotTaken,
   recordSessionSnapshotTakingId,
   reserveSessionSnapshotTakingClaimed,
@@ -1104,13 +1105,27 @@ const snapshotsKept = (api: SandboxService, name: string) =>
       sandboxProviderCan(standing.provider, SANDBOX_CAPABILITY.SNAPSHOT),
   );
 
+export const recordedSessionSandboxPaused = (
+  sessionId: string,
+  sandboxName: string,
+): Effect.Effect<void, never, DatabaseServices> =>
+  Effect.flatMap(DateTime.nowAsDate, (at) =>
+    recordSessionSandboxPaused(sessionId, sandboxName, at),
+  ).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a paused sandbox was not recorded: ${failure._tag}`),
+    ),
+  );
+
 const pausedForLater = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
 ) =>
-  withSessionClaim(place.session, api.pause(place), Duration.zero).pipe(
-    Effect.mapError(sandboxErrorOfClaimed),
-  );
+  withSessionClaim(
+    place.session,
+    Effect.andThen(api.pause(place), recordedSessionSandboxPaused(place.session, place.name)),
+    Duration.zero,
+  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
 
 const replacedReleased = (api: SandboxService, saved: SessionSnapshotRecord, savedAs: string) =>
   saved.kept && saved.replaced !== undefined && saved.replaced !== savedAs

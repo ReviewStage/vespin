@@ -90,6 +90,7 @@ export interface FoundPlace {
   readonly agentId: string | undefined;
   readonly name: MachineName;
   readonly running: MachinePlace | undefined;
+  readonly ended?: boolean | undefined;
   readonly runner: RecordedRunner | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
