@@ -134,6 +134,7 @@ import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/
 import { useSelector } from "@tanstack/react-store";
 import { Equal } from "effect";
 import {
+  type CSSProperties,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -182,8 +183,9 @@ import {
   PAGE_COMMENT_WORDS,
   type PageCommentOn,
   PendingSetter,
+  type PinPlace,
   pageDraftOn,
-  pinStands,
+  pinPlace,
   threadsByElement,
   useCommentFocus,
 } from "./comment-focus.js";
@@ -3574,6 +3576,10 @@ export function HeldComments({
 
 const HELD_PIN_STEP = 28;
 
+function pinAt(place: PinPlace): CSSProperties {
+  return { left: place.left, top: place.top, translate: `max(-100%, ${-place.left}px) 0` };
+}
+
 export function HeldPin({
   held,
   open,
@@ -3827,13 +3833,12 @@ export function PageCommentLayer({
               key={path}
               ref={keptPin(heldPins.current, path)}
               className="page-comment-pin"
-              data-stands={pinStands(box)}
-              style={{ left: Math.max(box.left - step, 0), top: Math.max(box.top, 0) }}
+              style={pinAt(pinPlace(box, step))}
             >
               <HeldPin
                 held={held}
                 open={heldOpen === path}
-                stands={pinStands(box)}
+                stands={pinPlace(box, step).stands}
                 cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
                 onOpen={() => {
                   if (review.editing) return;
@@ -3849,8 +3854,7 @@ export function PageCommentLayer({
           key={path}
           ref={keptPin(postedPins.current, path)}
           className="page-comment-pin"
-          data-stands={pinStands(box)}
-          style={{ left: Math.max(box.left, 0), top: Math.max(box.top, 0) }}
+          style={pinAt(pinPlace(box, 0))}
         >
           <PagePin
             threads={threads}
@@ -3866,24 +3870,17 @@ export function PageCommentLayer({
               );
             }}
             onHint={(over) => onHint(over ? path : undefined)}
-            stands={pinStands(box)}
+            stands={pinPlace(box, 0).stands}
             cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
           />
         </span>
       ))}
       {drafted === undefined || draftMark === undefined ? null : (
-        <span
-          className="page-comment-pin"
-          data-stands={pinStands(draftMark.box)}
-          style={{
-            left: Math.max(draftMark.box.left - draftMark.step, 0),
-            top: Math.max(draftMark.box.top, 0),
-          }}
-        >
+        <span className="page-comment-pin" style={pinAt(pinPlace(draftMark.box, draftMark.step))}>
           <DraftPin
             words={drafted.words}
             files={drafted.attachments}
-            stands={pinStands(draftMark.box)}
+            stands={pinPlace(draftMark.box, draftMark.step).stands}
             cardAt={() => underElement(room.current, draftMark.at ?? PAGE_TOP)}
             onOpen={() => {
               if (review?.editing === true) return;
