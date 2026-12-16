@@ -22,6 +22,17 @@
     text-align: center;
   }
 
+  .ui-corner-count[data-place="inline"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ui-space-4);
+  }
+
+  .ui-corner-count[data-place="inline"] > .ui-corner-count-mark {
+    position: static;
+    box-shadow: none;
+  }
+
   .ui-corner-dot[data-place="cutout"] {
     --corner-dot-radius: calc(var(--spacing-corner-dot-cutout) / 2);
     --corner-dot-hole: calc(var(--corner-dot-radius) + 1.5px);

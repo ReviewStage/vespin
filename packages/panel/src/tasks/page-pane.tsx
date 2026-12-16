@@ -37,6 +37,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
+  CornerCount,
   cn,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
@@ -129,6 +130,8 @@ import {
   type PageCommentOn,
   pageDraftPlace,
   threadsByElement,
+  unreadComments,
+  unreadLabel,
   withQuote,
 } from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
@@ -885,6 +888,10 @@ function PagePaneBody({
   const toggleLabel = showingSource ? "View page" : "View source";
   const toggleView = () => setView(showingSource ? PAGE_VIEW.PAGE : PAGE_VIEW.SOURCE);
   const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
+
+  const unreadThreads =
+    comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
+
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
@@ -1082,10 +1089,14 @@ function PagePaneBody({
               )}
             />
           ) : null}
-          <Tooltip label={commentsLabel}>
+          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)}>
             <IconButton
-              icon={<MessageSquareTextIcon aria-hidden="true" />}
-              label={commentsLabel}
+              icon={
+                <CornerCount count={unreadThreads}>
+                  <MessageSquareTextIcon aria-hidden="true" />
+                </CornerCount>
+              }
+              label={unreadLabel(commentsLabel, unreadThreads)}
               aria-expanded={commenting.column}
               onClick={commenting.toggleColumn}
             />
