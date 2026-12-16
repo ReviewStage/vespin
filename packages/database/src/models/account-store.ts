@@ -398,8 +398,10 @@ function writtenColumns(write: PreferenceWrite) {
   };
 }
 
+const SEEN_IDS_STORED_MAX = 64;
+
 function seenIdsUnionSql(column: AnyPgColumn, written: string) {
-  return sql`(select jsonb_agg(id order by id)::text from (select jsonb_array_elements_text(coalesce(${column}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as ids)`;
+  return sql`(select jsonb_agg(id order by id)::text from (select id from (select jsonb_array_elements_text(coalesce(${column}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as merged order by id limit ${SEEN_IDS_STORED_MAX}) as ids)`;
 }
 
 const upsertPreference = SqlSchema.findOne({
