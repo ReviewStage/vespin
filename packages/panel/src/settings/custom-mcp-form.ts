@@ -16,9 +16,9 @@ import { noneYetWords } from "@repo/features/words";
 import { Schema } from "effect";
 
 export const CUSTOM_MCP_WORDS = {
-  SECTION: "Custom servers",
-  ADD: "Add MCP server",
-  NONE: noneYetWords({ one: "custom server", many: "custom servers" }),
+  SECTION: "Custom MCP servers",
+  ADD: "Add custom MCP server",
+  NONE: noneYetWords({ one: "custom MCP server", many: "custom MCP servers" }),
   READ_FAILED: "Your MCP servers could not be read.",
   READING: "your MCP servers",
   REMOVE: "Remove",
