@@ -489,11 +489,30 @@ export function inboxPreviewMarkdown(
     return { words: line.words, files: [] };
   }
 
-  const files = last.author === INBOX_MESSAGE_AUTHOR.AGENT ? [] : (last.files ?? []);
-  const names = files.map((file) => file.name);
-  const words = lastWords(item.digest, last, (text) => filesMarked(text.trim(), names));
+  return messageMarkdown(item.digest, last, nameOf);
+}
 
-  return { words: line.byAgent ? words : `${lineWriterName(line, nameOf)}: ${words}`, files };
+export function inboxLatestMarkdown(
+  item: InboxRow,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const last = item.digest.tail.at(-1);
+
+  return last === undefined ? { words: "", files: [] } : messageMarkdown(item.digest, last, nameOf);
+}
+
+function messageMarkdown(
+  digest: InboxDigest,
+  last: InboxMessage,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const byAgent = last.author === INBOX_MESSAGE_AUTHOR.AGENT;
+  const files = byAgent ? [] : (last.files ?? []);
+  const names = files.map((file) => file.name);
+  const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
+  const writer = last.slackAuthor?.name ?? `${nameOf(last.member)}${writeViaWords(last.via)}`;
+
+  return { words: byAgent ? words : `${writer}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
@@ -596,6 +615,14 @@ function firstWords(text: string): string {
   );
 }
 
+function answerPreviewWords(answers: InboxAnswers, ask: InboxReadAsk | undefined): string {
+  const answered = answeredAsk(ask, answers);
+
+  return answered.reply === INBOX_REPLY.CHOSE && answered.picks.length > 0
+    ? answered.picks.map((pick) => pick.label).join(", ")
+    : answerWords(answered);
+}
+
 function lastWords(
   digest: InboxDigest,
   last: InboxMessage,
@@ -605,7 +632,7 @@ function lastWords(
   const answers = last.answers;
 
   if (answers === undefined) return words === "" ? (filesWords(last.files) ?? "") : words;
-  const stamp = sentStamp(answers, digest.answeredAsk).words;
+  const stamp = answerPreviewWords(answers, digest.answeredAsk);
 
   return words === "" ? stamp : `${stamp}${PREVIEW_PART}${words}`;
 }

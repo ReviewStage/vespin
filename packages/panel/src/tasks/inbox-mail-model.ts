@@ -1,5 +1,9 @@
 import { type DeckCard, deckCardAsk } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
+import type { FeedManagerThread } from "@repo/features/inbox-feed-model";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
+import { writeViaOf, writeViaWords } from "@repo/features/write-via";
 
 export interface MailPick {
   readonly key: string | undefined;
@@ -127,4 +131,53 @@ export function mailHeld<Item extends Dated>(
   const at = below === -1 ? rest.length : below;
 
   return [...rest.slice(0, at), item, ...rest.slice(at)];
+}
+
+export const MAIL_LATEST = {
+  CHAT: "chat",
+  ASK: "ask",
+} as const;
+
+export type MailLatest<Holder, Item extends InboxRow> =
+  | { readonly kind: typeof MAIL_LATEST.CHAT; readonly message: ManagerThreadMessage }
+  | { readonly kind: typeof MAIL_LATEST.ASK; readonly holder: Holder; readonly item: Item };
+
+function askSaidAt(item: InboxRow): number {
+  return Math.max(-Infinity, ...item.digest.tail.map((message) => message.createdAt));
+}
+
+export function mailLatest<Holder, Item extends InboxRow>(
+  card: Pick<FeedManagerThread<Holder, Item>, "thread" | "asks">,
+): MailLatest<Holder, Item> {
+  const { root, askedEarlier, replies } = card.thread;
+
+  const message = [...askedEarlier, ...replies].reduce(
+    (newest, each) => (each.createdAt >= newest.createdAt ? each : newest),
+    root,
+  );
+
+  const [ask] = card.asks.toSorted((one, other) => askSaidAt(other.item) - askSaidAt(one.item));
+
+  return ask === undefined || askSaidAt(ask.item) <= message.createdAt
+    ? { kind: MAIL_LATEST.CHAT, message }
+    : { kind: MAIL_LATEST.ASK, holder: ask.holder, item: ask.item };
+}
+
+const MAIL_WRITER = { YOU: "You" } as const;
+
+export function mailChatWriter(
+  message: Pick<
+    ManagerThreadMessage,
+    "authorKind" | "authorUserId" | "authorName" | "viaClientId" | "viaName"
+  >,
+  readerId: string | undefined,
+): string | undefined {
+  if (message.authorKind === MANAGER_CHAT_AUTHOR.AGENT) return undefined;
+
+  const name =
+    readerId !== undefined && message.authorUserId === readerId
+      ? MAIL_WRITER.YOU
+      : message.authorName;
+
+  return `${name}${writeViaWords(writeViaOf(message))}`;
 }

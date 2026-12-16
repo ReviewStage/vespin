@@ -1,13 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxLatestMarkdown, inboxMemberName } from "@repo/features/inbox-list-model";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxAskStatus,
+  type InboxMessage,
+  type InboxStatus,
+} from "@repo/features/inbox-wire";
+import { describe, expect, it } from "vitest";
+import { messageRow, THREADS_MANAGER, threadRow } from "../testing/manager-threads.js";
+import {
+  MAIL_LATEST,
   MAIL_START,
   MAIL_STEP,
+  mailChatWriter,
   mailHeld,
   mailHoldOf,
+  mailLatest,
   mailPicked,
   mailPickOf,
   mailStep,
 } from "./inbox-mail-model.js";
+import { threadViewOf } from "./use-feed-threads.js";
 
 function threads(...keys: readonly string[]): readonly { readonly key: string }[] {
   return keys.map((key) => ({ key }));
@@ -90,5 +108,97 @@ describe("mailHeld", () => {
 
     expect(mailHeld(left, left, hold, stays)).toEqual(left);
     expect(mailHeld(left, listed, hold, (item) => item.key === "b")).toEqual(left);
+  });
+});
+
+describe("mailLatest", () => {
+  const reader = { userId: "user-reader", name: "Reader" };
+  const askId = "5d8f0c4e-1b7a-4f6e-9c2d-3a8b7e1f0c55";
+  const pictures = { ...messageRow("pictures", 3, "root"), text: "Before and after pictures" };
+  const thread = threadViewOf(threadRow("root", [messageRow("plan", 2, "root"), pictures]));
+  const nameOf = (member: typeof reader | undefined) => inboxMemberName(member, reader.userId);
+
+  function asked(status: InboxAskStatus): InboxMessage {
+    return {
+      id: askId,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Before and after pictures",
+      createdAt: pictures.createdAt,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Approve to merge" }, { label: "Request changes" }],
+        status,
+      },
+    };
+  }
+
+  function askItem(status: InboxStatus, thread: readonly InboxMessage[]) {
+    return inboxRowOf({
+      id: "item-merge",
+      agentId: THREADS_MANAGER,
+      key: "item-merge",
+      revision: thread.length,
+      version: INBOX_WIRE_VERSION,
+      title: "Approve to merge?",
+      needsReply: false,
+      status,
+      postedAt: pictures.createdAt,
+      updatedAt: Math.max(...thread.map((message) => message.createdAt)),
+      thread,
+    });
+  }
+
+  const answered = askItem(INBOX_STATUS.ANSWERED, [
+    asked(INBOX_ASK_STATUS.ANSWERED),
+    {
+      id: "answer",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: reader,
+      text: "",
+      createdAt: pictures.createdAt + 1,
+      answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve to merge"] },
+    },
+  ]);
+
+  it("previews the reader's answer to an ask, not the agent's message before it", () => {
+    const latest = mailLatest({ thread, asks: [{ holder: "manager", item: answered }] });
+
+    expect(latest.kind === MAIL_LATEST.ASK && inboxLatestMarkdown(latest.item, nameOf).words).toBe(
+      "You: Approve to merge",
+    );
+  });
+
+  it("previews the agent's follow-up on an ask still open, not the ask's options again", () => {
+    const followUp = {
+      id: "follow-up",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Checks just went green, too.",
+      createdAt: pictures.createdAt + 2,
+    };
+
+    const open = askItem(INBOX_STATUS.OPEN, [asked(INBOX_ASK_STATUS.OPEN), followUp]);
+    const latest = mailLatest({ thread, asks: [{ holder: "manager", item: open }] });
+
+    expect(latest.kind === MAIL_LATEST.ASK && inboxLatestMarkdown(latest.item, nameOf).words).toBe(
+      followUp.text,
+    );
+  });
+
+  it("previews a newer chat reply after the answer, written by the reader as You", () => {
+    const later = {
+      ...messageRow("thanks", 9, "root"),
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      userId: reader.userId,
+      name: reader.name,
+      createdAt: pictures.createdAt + 5,
+    };
+
+    const replied = threadViewOf(threadRow("root", [pictures, later]));
+    const latest = mailLatest({ thread: replied, asks: [{ holder: "manager", item: answered }] });
+
+    expect(latest.kind === MAIL_LATEST.CHAT && latest.message.text).toBe(later.text);
+    expect(latest.kind === MAIL_LATEST.CHAT && mailChatWriter(latest.message, reader.userId)).toBe(
+      "You",
+    );
   });
 });
