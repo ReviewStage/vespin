@@ -1213,11 +1213,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     key: LIVED_IN_MANAGER_KEY.SECURITY,
     n: 8,
     title: "Security",
-    face: {
-      character: MANAGER_FACE_CHARACTER.GHOST,
-      color: MANAGER_FACE_COLOR.GRAY,
-      glyph: "shield",
-    },
+    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.GRAY },
     owner: "MARCUS",
     createdAgo: 12 * DAY,
     saidAgo: 75 * MINUTE,

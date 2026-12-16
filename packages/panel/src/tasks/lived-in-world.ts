@@ -41,7 +41,7 @@ import type {
   AppInboxTaskHolding,
   AppTranscript,
 } from "@repo/host/app-state";
-import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
 import {
   type ChiefExchange,
   LIVED_IN_CHIEF_EXCHANGES,
@@ -116,7 +116,7 @@ const DEFAULT_CAST = {
     LIVED_IN_MANAGER_KEY.INFRA,
     LIVED_IN_MANAGER_KEY.MOBILE,
   ],
-  solo: [31, 32, 33, 34],
+  solo: [31, 9, 32, 33, 34],
   quiet: [51, 52, 53, 54, 55],
   chief: [LIVED_IN_CHIEF_ROLLUP, LIVED_IN_CHIEF_MERGEABLE],
 } as const;
@@ -137,7 +137,11 @@ export function livedInCast(variant: number): LivedInCast {
 
   const solo =
     variant === 0
-      ? picked(LIVED_IN_SOLO_STORIES, DEFAULT_CAST.solo, (each) => each.n)
+      ? picked(
+          [...LIVED_IN_SOLO_STORIES, ...LIVED_IN_MANAGERS.flatMap((manager) => manager.stories)],
+          DEFAULT_CAST.solo,
+          (each) => each.n,
+        )
       : seededShuffle(LIVED_IN_SOLO_STORIES, variant + 101).slice(0, 3 + (variant % 2));
 
   const quiet =
@@ -384,7 +388,12 @@ function listedAgent({ story, manager }: CastStory): readonly ListedAgent[] {
       title: agent.title,
       createdAt,
       status: agent.status,
-      turnId: null,
+      ...(agent.status === AGENT_STATUS.RUNNING
+        ? {
+            turnId: livedId(9, story.n),
+            turn: { id: livedId(9, story.n), queuedAt: createdAt, status: TURN_STATUS.RUNNING },
+          }
+        : { turnId: null }),
       runStartedAt: createdAt,
       startedBy: refOf(agent.startedBy),
       runtime: AGENT_RUNTIME.CLAUDE_CODE,
@@ -625,7 +634,7 @@ function rollupAnswer(): string {
   const lines = CAST.managers.map((manager) => manager.doing);
 
   return [
-    `You have ${CAST.managers.length} Managers, and ${WORKING.length} of their agents are at work.`,
+    `You have ${CAST.managers.length} Managers, and ${WORKING.filter(({ manager }) => manager !== undefined).length} of their agents are at work.`,
     ...lines,
     ...(waiting?.asks[0] === undefined
       ? []
@@ -646,10 +655,11 @@ function standupAnswer(): string {
     .flat()
     .filter(asking);
 
-  const first = CAST.managers.flatMap((manager) => manager.asks)[0] ?? asks[0];
+  const lead = CAST.managers[0]?.stories.flatMap((story) => story.inbox ?? [])[0];
+  const first = lead?.title ?? asks[0]?.title;
   const count = NUMBER_WORDS[asks.length] ?? String(asks.length);
 
-  return `${count} asks wait in your Inbox${first === undefined ? "" : `; start with "${first.title}"`}. ${WORKING.length} agents are at work.`;
+  return `${count} things wait in your Inbox${first === undefined ? "" : `, "${first}" first`}. ${WORKING.length} agents are at work.`;
 }
 
 function chiefLines(): readonly ChatLine[] {
