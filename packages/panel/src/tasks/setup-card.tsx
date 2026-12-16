@@ -514,6 +514,7 @@ export function SetupAskCard({
       case SETUP_ACT.DISCONNECT:
       case SETUP_ACT.INVITE:
       case SETUP_ACT.CANCEL:
+      case SETUP_ACT.CREATE:
         return answers ? () => answer(INBOX_REPLY.APPROVED) : undefined;
       case SETUP_ACT.OPEN_SETTINGS:
         return openSettings;

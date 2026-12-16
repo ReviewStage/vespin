@@ -20,6 +20,13 @@ import {
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "./integration-wire.js";
+import {
+  PROPOSAL_SETUP_KEY,
+  SETUP_PROPOSAL_KIND,
+  type SetupProposal,
+  setupProposalName,
+  setupProposalOf,
+} from "./setup-proposal-wire.js";
 import { skillInstallOf } from "./skill-install.js";
 import { SETUP_RESULT, type SetupResult } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
@@ -50,6 +57,7 @@ export const SETUP_ACT = {
   DISCONNECT: "disconnect",
   INVITE: "invite",
   CANCEL: "cancel",
+  CREATE: "create",
 } as const;
 
 export type SetupAct = (typeof SETUP_ACT)[keyof typeof SETUP_ACT];
@@ -66,6 +74,7 @@ export const SETUP_ACT_WORDS = {
   [SETUP_ACT.DISCONNECT]: "Disconnect",
   [SETUP_ACT.INVITE]: "Invite",
   [SETUP_ACT.CANCEL]: "Cancel",
+  [SETUP_ACT.CREATE]: "Create",
 } as const satisfies Record<SetupAct, string>;
 
 export const SETUP_CARD_WORDS = {
@@ -95,7 +104,8 @@ type VerbAct =
   | typeof SETUP_ACT.REVOKE
   | typeof SETUP_ACT.DISCONNECT
   | typeof SETUP_ACT.INVITE
-  | typeof SETUP_ACT.CANCEL;
+  | typeof SETUP_ACT.CANCEL
+  | typeof SETUP_ACT.CREATE;
 
 const VERB_DONE = {
   [SETUP_ACT.INSTALL]: "Installed",
@@ -104,6 +114,7 @@ const VERB_DONE = {
   [SETUP_ACT.DISCONNECT]: "Disconnected",
   [SETUP_ACT.INVITE]: "Invited",
   [SETUP_ACT.CANCEL]: "Canceled",
+  [SETUP_ACT.CREATE]: "Created",
 } as const satisfies Record<VerbAct, string>;
 
 const SKILLS_WORD = "skills";
@@ -118,6 +129,15 @@ const SETUP_PRESS_WORDS = {
   CHANGED: "changed",
   DID: "did",
   UNHEARD: "no answer came back",
+  OWN_EDITS: "with their own edits",
+} as const;
+
+const PROPOSAL_WORDS = {
+  YOUR_EDITS: "With your edits",
+  KIND: {
+    [SETUP_PROPOSAL_KIND.AUTOMATION]: "the automation",
+    [SETUP_PROPOSAL_KIND.MANAGER]: "the Manager",
+  },
 } as const;
 
 const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
@@ -132,6 +152,8 @@ const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
   [WORKSPACE_SETUP_KEY.VARIABLE_DELETE, SETUP_ACT.REMOVE],
   [WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE, SETUP_ACT.REMOVE],
   [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETUP_ACT.REVOKE],
+  [PROPOSAL_SETUP_KEY.AUTOMATION, SETUP_ACT.CREATE],
+  [PROPOSAL_SETUP_KEY.MANAGER, SETUP_ACT.CREATE],
 ]);
 
 export const SETUP_NAMED = {
@@ -157,7 +179,14 @@ export interface SetupNamed {
   readonly name: string;
 }
 
+interface SetupFact {
+  readonly label: string;
+  readonly words: string;
+}
+
 export interface SetupCardView {
+  readonly facts: readonly SetupFact[] | undefined;
+  readonly proposal: SetupProposal | undefined;
   readonly named: SetupNamed | undefined;
   readonly key: string;
   readonly provider: IntegrationProvider | undefined;
@@ -183,6 +212,8 @@ export interface SetupCardFacts {
   readonly detail?: string | undefined;
   readonly change?: { readonly from: InboxFieldValue; readonly to: InboxFieldValue } | undefined;
   readonly subject?: string | undefined;
+  readonly facts?: readonly SetupFact[] | undefined;
+  readonly proposal?: unknown;
 }
 
 function namedOf(facts: SetupCardFacts): SetupNamed | undefined {
@@ -214,11 +245,18 @@ function changeWords(facts: SetupCardFacts, words: SetupCardWords): string | und
 function cardOf(
   facts: SetupCardFacts,
   standing: SetupStanding,
-  rest: Omit<SetupCardView, "key" | "provider" | "standing" | "account" | "gear" | "named"> & {
+  rest: Omit<
+    SetupCardView,
+    "key" | "provider" | "standing" | "account" | "gear" | "named" | "facts" | "proposal"
+  > & {
     readonly account?: string | undefined;
   },
 ): SetupCardView {
+  const open = standing === SETUP_STANDING.OPEN;
+
   return {
+    facts: open ? facts.facts : undefined,
+    proposal: open ? setupProposalOf(facts) : undefined,
     named: namedOf(facts),
     key: facts.key,
     provider: integrationProviderFromWire(facts.key),
@@ -243,7 +281,17 @@ interface VerbDone {
   readonly listed: string;
 }
 
+function proposalDone(facts: SetupCardFacts): VerbDone {
+  const proposal = setupProposalOf(facts);
+
+  if (proposal === undefined) return { what: facts.title, detail: undefined, listed: facts.title };
+  const name = setupProposalName(proposal);
+
+  return { what: name, detail: undefined, listed: `${PROPOSAL_WORDS.KIND[proposal.kind]} ${name}` };
+}
+
 function verbDone(facts: SetupCardFacts, verb: VerbAct): VerbDone {
+  if (verb === SETUP_ACT.CREATE) return proposalDone(facts);
   const install = verb === SETUP_ACT.INSTALL ? skillInstallOf(facts) : undefined;
   const skills = install?.skills ?? [];
   const [only] = skills;
@@ -268,7 +316,7 @@ function openCard(facts: SetupCardFacts, words: SetupCardWords): SetupCardView {
 
   if (verb !== undefined) {
     return cardOf(facts, SETUP_STANDING.OPEN, {
-      title: `${SETUP_ACT_WORDS[verb]} ${facts.title}`,
+      title: verb === SETUP_ACT.CREATE ? facts.title : `${SETUP_ACT_WORDS[verb]} ${facts.title}`,
       detail: facts.detail,
       act: verb,
       quiet: false,
@@ -324,6 +372,16 @@ function settledCard(
   const applied = reply === INBOX_REPLY.APPROVED;
   const change = facts.change;
   const verb = verbOf(facts);
+
+  if (reply === INBOX_REPLY.DONE && verb === SETUP_ACT.CREATE) {
+    return cardOf(facts, SETUP_STANDING.APPLIED, {
+      title: `${VERB_DONE[verb]} ${proposalDone(facts).what}`,
+      detail: PROPOSAL_WORDS.YOUR_EDITS,
+      act: undefined,
+      quiet: false,
+      dismissable: false,
+    });
+  }
 
   if (applied && verb !== undefined) {
     const done = verbDone(facts, verb);
@@ -452,6 +510,10 @@ export function setupAnsweredWords(
 
   if (reply === INBOX_REPLY.APPROVED && verb !== undefined) {
     return `${member} ${VERB_DONE[verb].toLowerCase()} ${verbDone(ask, verb).listed}`;
+  }
+
+  if (reply === INBOX_REPLY.DONE && verb === SETUP_ACT.CREATE) {
+    return `${member} ${VERB_DONE[verb].toLowerCase()} ${proposalDone(ask).listed} ${SETUP_PRESS_WORDS.OWN_EDITS}`;
   }
 
   if (reply === INBOX_REPLY.APPROVED && ask.change !== undefined) {

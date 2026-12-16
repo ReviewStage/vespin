@@ -9,6 +9,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, startTask } from "@repo/database/testing";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
   type AgentTranscriptMessage,
@@ -575,6 +576,7 @@ export const standing = (
 
         if (
           pathname === WORKSPACE_AGENTS ||
+          pathname === HOSTED_SERVICE_PATH.MANAGERS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
