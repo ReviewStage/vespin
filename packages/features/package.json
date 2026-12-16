@@ -137,6 +137,7 @@
     "./ios-chief-ask-link": "./src/ios-chief-ask-link.js",
     "./ios-menu-commands": "./src/ios-menu-commands.js",
     "./ios-place-words": "./src/ios-place-words.js",
+    "./ios-share-chats": "./src/ios-share-chats.js",
     "./ios-share-destinations": "./src/ios-share-destinations.js",
     "./ios-share-extension": "./src/ios-share-extension.js",
     "./ios-share-page-model": "./src/ios-share-page-model.js",

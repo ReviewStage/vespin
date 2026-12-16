@@ -1,6 +1,7 @@
 import { arrayReadingKnown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { type ClientIdentity, clientHeaders } from "./client-identity.js";
+import type { KeptShareChats } from "./ios-share-chats.js";
 import {
   drawableManagerFace,
   MANAGER_FACE_CHARACTER,
@@ -92,6 +93,7 @@ interface ShareSnapshot {
   readonly chief?: ShareChief | undefined;
   readonly service: ShareService;
   readonly destinations?: ShareDestinations | undefined;
+  readonly chats?: KeptShareChats | undefined;
 }
 
 export const SHARE_DRAFT_PICTURE_FILES = [
@@ -217,6 +219,7 @@ export function shareSnapshotOf(
   workspaceName: string | undefined,
   service: { readonly origin: string; readonly client: ClientIdentity },
   destinations: ShareDestinations | undefined,
+  chats?: KeptShareChats | undefined,
 ): ShareSnapshot {
   const chief = destinations?.chief;
 
@@ -227,6 +230,7 @@ export function shareSnapshotOf(
       : { chief: { id: chief.id, workspaceName } }),
     service: { origin: service.origin, headers: clientHeaders(service.client) },
     ...(destinations === undefined ? undefined : { destinations }),
+    ...(chats === undefined || Object.keys(chats).length === 0 ? undefined : { chats }),
   };
 }
 

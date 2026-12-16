@@ -1,0 +1,79 @@
+import { Schema as EffectSchema, Option } from "effect";
+import { type AgentTranscriptMessage, agentTranscriptMessageSchema } from "./agent-wire.js";
+import { type ManagerChatLiveMessage, managerChatLiveMessageSchema } from "./manager-chat-live.js";
+
+export const SHARE_CHAT_KIND = {
+  MANAGER: "manager",
+  AGENT: "agent",
+} as const;
+
+export const SHARE_CHAT_BOUNDS = {
+  CHATS: 13,
+  MESSAGES: 30,
+} as const;
+
+const shareChatSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(SHARE_CHAT_KIND.MANAGER),
+    messages: EffectSchema.Array(managerChatLiveMessageSchema),
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(SHARE_CHAT_KIND.AGENT),
+    messages: EffectSchema.Array(agentTranscriptMessageSchema),
+  }),
+]);
+
+export type ShareChat =
+  | {
+      readonly kind: typeof SHARE_CHAT_KIND.MANAGER;
+      readonly messages: readonly ManagerChatLiveMessage[];
+    }
+  | {
+      readonly kind: typeof SHARE_CHAT_KIND.AGENT;
+      readonly messages: readonly AgentTranscriptMessage[];
+    };
+
+export type KeptShareChats = Readonly<Record<string, typeof shareChatSchema.Encoded>>;
+
+const encodeChat = EffectSchema.encodeUnknownOption(shareChatSchema);
+const decodeChat = EffectSchema.decodeUnknownOption(shareChatSchema);
+
+function shareChatOf(chat: ShareChat): ShareChat {
+  return chat.kind === SHARE_CHAT_KIND.MANAGER
+    ? { kind: chat.kind, messages: chat.messages.slice(0, SHARE_CHAT_BOUNDS.MESSAGES) }
+    : { kind: chat.kind, messages: chat.messages.slice(-SHARE_CHAT_BOUNDS.MESSAGES) };
+}
+
+export function keptShareChats(chats: ReadonlyMap<string, ShareChat>): KeptShareChats {
+  return Object.fromEntries(
+    [...chats].slice(0, SHARE_CHAT_BOUNDS.CHATS).flatMap(([id, chat]) =>
+      Option.match(encodeChat(shareChatOf(chat)), {
+        onNone: () => [],
+        onSome: (encoded) => [[id, encoded] as const],
+      }),
+    ),
+  );
+}
+
+const decodeHeld = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(
+    EffectSchema.Struct({
+      chats: EffectSchema.optionalKey(
+        EffectSchema.Record(EffectSchema.String, EffectSchema.Unknown),
+      ),
+    }),
+  ),
+);
+
+export function shareChatsRead(json: string): ReadonlyMap<string, ShareChat> {
+  const held = Option.getOrUndefined(decodeHeld(json))?.chats ?? {};
+
+  return new Map(
+    Object.entries(held).flatMap(([id, chat]) =>
+      Option.match(decodeChat(chat), {
+        onNone: () => [],
+        onSome: (decoded): [[string, ShareChat]] => [[id, decoded]],
+      }),
+    ),
+  );
+}
