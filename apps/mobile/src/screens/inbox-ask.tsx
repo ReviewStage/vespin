@@ -199,7 +199,7 @@ function OpenAskControls({
     <ResolvableAsk
       head={{
         glyph: ASK_GLYPH[ask.type],
-        words: askHeadWords(ask, ask.type === INBOX_ASK.DO ? shownTicks(ask, draft) : undefined),
+        words: askHeadWords(ask),
       }}
       resolve={{ label: RESOLVE, onPress: answer.resolve }}
     >
@@ -240,7 +240,7 @@ export function threadAskHead(item: InboxItem): ThreadAsking["head"] | undefined
 
   if (ask === undefined || !controlsStand(item)) return undefined;
 
-  return { glyph: ASK_GLYPH[ask.type], words: askHeadWords(ask, undefined) };
+  return { glyph: ASK_GLYPH[ask.type], words: askHeadWords(ask) };
 }
 
 export function threadAsking(
@@ -336,9 +336,7 @@ function AskControls({
         recommended={recommended}
         picked={picks}
         multiple={ask.multiple === true}
-        title={
-          inPlace !== undefined && ask.multiple === true ? askHeadWords(ask, undefined) : undefined
-        }
+        title={inPlace !== undefined && ask.multiple === true ? askHeadWords(ask) : undefined}
         look={inPlace !== undefined ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
         onChange={pick}
         repository={doors.repository}
@@ -398,7 +396,7 @@ function AnswerEditControls({ answering }: { readonly answering: AnswerEditing }
     <ResolvableAsk
       head={{
         glyph: ASK_GLYPH[ask.type],
-        words: askHeadWords(ask, ask.type === INBOX_ASK.DO ? shownTicks(ask, draft) : undefined),
+        words: askHeadWords(ask),
       }}
       resolve={undefined}
     >

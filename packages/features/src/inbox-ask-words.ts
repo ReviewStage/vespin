@@ -6,21 +6,12 @@ const PART = " · ";
 
 const SUMMARY_NAMES_MOST = 4;
 
-export function askHeadWords(
-  ask: InboxAsk | InboxAskRead,
-  ticked: readonly number[] | undefined,
-): string {
+export function askHeadWords(ask: InboxAsk | InboxAskRead): string {
   switch (ask.type) {
     case INBOX_ASK.DECIDE:
       return ask.multiple === true ? "Pick any" : "Pick one";
-    case INBOX_ASK.DO: {
-      const shown = Math.max(ask.steps.length, 1);
-
-      if (ticked === undefined || shown === 1) return "Steps";
-      const count = new Set(ticked.filter((at) => at < shown)).size;
-
-      return `Steps${PART}${count} of ${shown}`;
-    }
+    case INBOX_ASK.DO:
+      return STEP_WORDS.LIST;
 
     case INBOX_ASK.ANSWER:
       return ask.fields === undefined ? "Your answer" : "Fill in";
@@ -43,7 +34,7 @@ function askNames(ask: InboxAsk | InboxAskRead): readonly string[] {
 }
 
 export function askSummaryWords(ask: InboxAsk | InboxAskRead): string {
-  const head = askHeadWords(ask, undefined);
+  const head = askHeadWords(ask);
   const names = askNames(ask);
   const shown = names.slice(0, SUMMARY_NAMES_MOST);
   const rest = names.length - shown.length;
@@ -104,7 +95,9 @@ export const STEP_WORDS = {
   SELECT_ALL: "Select all",
 } as const;
 
-export function stepsDoneWords(done: number, total: number): string {
+export function stepsDoneWords(ticked: Iterable<number>, total: number): string {
+  const done = new Set([...ticked].filter((at) => at >= 0 && at < total)).size;
+
   return `${done} of ${total} done`;
 }
 
