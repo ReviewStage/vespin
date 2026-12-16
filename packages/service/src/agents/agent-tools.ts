@@ -2419,7 +2419,7 @@ function startInputRefusal(
 
 interface StartValues {
   readonly choice: ModelChoice | undefined;
-  readonly permissionMode: AgentPermissionMode | undefined;
+  readonly permissionMode: AgentPermissionMode;
   readonly runsOn: typeof START_RUNS_ON.Type | undefined;
 }
 
@@ -2455,9 +2455,7 @@ function startValuesOf(
 
   return Result.succeed({
     choice: named ?? (fromAgent ? undefined : { model: calling.model, effort: calling.effort }),
-    permissionMode:
-      asked.permissionMode ??
-      (calling.kind === AGENT_KIND.MANAGER ? undefined : permissionModeOf(calling)),
+    permissionMode: asked.permissionMode ?? permissionModeOf(calling),
     runsOn: asked.runsOn ?? ownPlace,
   });
 }
@@ -2591,14 +2589,11 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
-      const modeRefused =
-        permissionMode === undefined
-          ? undefined
-          : startModeRefusal(
-              choice?.model ?? landing?.success.model,
-              permissionMode,
-              asked.success.permissionMode === undefined,
-            );
+      const modeRefused = startModeRefusal(
+        choice?.model ?? landing?.success.model,
+        permissionMode,
+        asked.success.permissionMode === undefined,
+      );
 
       if (modeRefused !== undefined) return agentToolRejected(modeRefused);
 

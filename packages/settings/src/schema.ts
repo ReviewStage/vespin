@@ -444,7 +444,6 @@ export const APP_SETTING_SCHEMA = {
     field: "agentPermissionMode",
     id: APP_SETTING_ID.AGENT_PERMISSION_MODE,
     label: "Default permissions",
-    detail: "For coding agents. Managers always run with full access.",
     values: PERMISSION_MODE_LIST,
     token: (choice) => choice,
     optionLabel: (choice) => PERMISSION_MODE_LABEL[choice],

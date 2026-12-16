@@ -52,7 +52,6 @@ import {
   refreshAgentThreadsAfterResponse,
   refreshManagedLiveActivitiesAfterResponse,
 } from "../push/live-activities.js";
-import { permissionModeFor } from "./coder-host/permission-mode.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
@@ -166,11 +165,7 @@ const writtenChanges = (
 
         if (permissionMode !== undefined) {
           last = yield* kept(
-            yield* updateAgentPermissionModeCommitted(
-              userId,
-              agent.id,
-              permissionModeFor(agent.kind, permissionMode),
-            ),
+            yield* updateAgentPermissionModeCommitted(userId, agent.id, permissionMode),
           );
         }
 

@@ -1085,7 +1085,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   expect(slackGuestFollowers).toEqual([]);
 });
 
-test("a worker a Manager starts naming no permission mode takes its member's Default permissions, never the Manager's own Full access", async () => {
+test("a worker a Manager starts naming no permission mode inherits the Manager's own permission mode", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -1095,16 +1095,54 @@ test("a worker a Manager starts naming no permission mode takes its member's Def
     writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
   );
 
-  const started = await call(AGENT_TOOL.START_AGENT, {
-    model: OPUS,
-    effort: "low",
-    runsOn: IN_THE_CLOUD,
-    taskId: tasks.invitations,
-    branch: DEFAULT_BRANCH,
-    prompt: "Write the migration that adds the invitation's expiry.",
-  });
+  const fromFullAccess = await call(
+    AGENT_TOOL.START_AGENT,
+    {
+      model: OPUS,
+      effort: "low",
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Write the migration that adds the invitation's expiry.",
+    },
+    "manager-full-access",
+  );
 
-  expect((await storedStart(owner, started)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
+  expect((await storedStart(owner, fromFullAccess)).permissionMode).toBe(
+    AGENT_PERMISSION_MODE.FULL_ACCESS,
+  );
+
+  const askingManager = await managerOn(owner, workspaceId);
+
+  const askingAgent = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, askingManager.conversationId)),
+  );
+
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ permissionMode: AGENT_PERMISSION_MODE.ASK })
+        .where(eq(agentTable.id, askingAgent.id)),
+    ),
+  );
+
+  const askCall = await peerCaller(hostOf(), askingManager, agentSessions.services);
+
+  const fromAsk = await askCall(
+    AGENT_TOOL.START_AGENT,
+    {
+      model: OPUS,
+      effort: "low",
+      runsOn: IN_THE_CLOUD,
+      taskId: tasks.invitations,
+      branch: DEFAULT_BRANCH,
+      prompt: "Write the follow-up test for the invitation's expiry.",
+    },
+    "manager-ask",
+  );
+
+  expect((await storedStart(owner, fromAsk)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {

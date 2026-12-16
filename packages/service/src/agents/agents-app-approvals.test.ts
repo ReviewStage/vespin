@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { PERMISSION_MODE, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { listPendingApprovals, recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -110,7 +110,7 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
   );
 
   it.effect(
-    "a Manager stored on a mode that asks still launches in Full access, and a mode an older client sends it is taken as Full access",
+    "a Manager stored on a mode that asks launches in that mode, and PATCHing its mode stores the requested mode",
     () =>
       Effect.gen(function* () {
         const started = yield* messagedAgent(fakeAgentSessions(), undefined);
@@ -148,9 +148,9 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
         const kept = Option.getOrThrow(yield* readAgent(owner, agent.id)).permissionMode;
 
         expect([storedAsking, changed.agent.permissionMode, kept]).toEqual([
-          undefined,
-          undefined,
-          AGENT_PERMISSION_MODE.FULL_ACCESS,
+          { permissionMode: PERMISSION_MODE.ASK },
+          AGENT_PERMISSION_MODE.AUTO,
+          AGENT_PERMISSION_MODE.AUTO,
         ]);
       }),
   );
