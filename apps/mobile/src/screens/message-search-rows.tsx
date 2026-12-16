@@ -8,6 +8,8 @@ import {
 } from "@repo/features/message-search-filters-model";
 import { MESSAGE_SEARCH_FIELD } from "@repo/features/message-search-live";
 import {
+  MESSAGE_HIT_OPENING,
+  type MessageHitOpening,
   messageHitMarks,
   messageHitPlaceHeading,
   messageHitPlaces,
@@ -16,20 +18,36 @@ import {
 } from "@repo/features/message-search-model";
 import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
 import { agentName } from "@repo/features/model-label";
-import { type FieldMenu, type ListFilters, ListRow, ListSection } from "@repo/ui-native";
+import {
+  type FieldMenu,
+  GLYPH,
+  type Glyph,
+  type ListFilters,
+  ListRow,
+  ListSection,
+} from "@repo/ui-native";
 import { type ComponentProps, useMemo } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { type PictureOf, useHeldMembers } from "../member-pictures.js";
 
 const SORTS: readonly MessageSearchSort[] = Object.values(MESSAGE_SEARCH_SORT);
 
+const MESSAGE_HIT_GLYPH = {
+  [MESSAGE_HIT_OPENING.CHAT]: GLYPH.COMMENT,
+  [MESSAGE_HIT_OPENING.THREAD]: GLYPH.COMMENT,
+  [MESSAGE_HIT_OPENING.INBOX]: GLYPH.INBOX,
+  [MESSAGE_HIT_OPENING.TASK]: GLYPH.TASK,
+} as const satisfies Record<MessageHitOpening["kind"], Glyph>;
+
 function MessageHitRow({
-  opened: { hit },
+  opened: { hit, opening },
   title,
+  wraps,
   pictureOf,
 }: {
   readonly opened: OpenedMessageHit;
   readonly title: string;
+  readonly wraps: boolean;
   readonly pictureOf: PictureOf;
 }) {
   const userId = hit.authorUserId ?? undefined;
@@ -41,6 +59,8 @@ function MessageHitRow({
       title={title}
       summary={hit.snippet}
       summaryMarks={messageHitMarks(hit)}
+      summaryWraps={wraps}
+      glyph={MESSAGE_HIT_GLYPH[opening.kind]}
       at={hit.at}
       face={
         author === null
@@ -93,6 +113,7 @@ export function MessageHitSections({
             key={opened.hit.id}
             opened={opened}
             title={hitHeading(opened, workspaceName)}
+            wraps={false}
             pictureOf={pictureOf}
           />
         ))}
@@ -113,6 +134,7 @@ export function MessageHitSections({
               key={opened.hit.id}
               opened={opened}
               title={messageHitWho(opened.hit)}
+              wraps
               pictureOf={pictureOf}
             />
           ))}

@@ -71,7 +71,7 @@ import {
 } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { font } from "./font.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { HeldForMenu } from "./hosted-views.js";
@@ -179,8 +179,8 @@ export {
 };
 
 const ROW_LINES = {
-  STANDARD: { title: 1, line: 1 },
-  ACCESSIBILITY: { title: 3, line: 2 },
+  STANDARD: { title: 1, line: 1, wrapped: 2 },
+  ACCESSIBILITY: { title: 3, line: 2, wrapped: 4 },
 } as const;
 
 function useRowLines(): (typeof ROW_LINES)[keyof typeof ROW_LINES] {
@@ -332,6 +332,8 @@ type ListRowProps = RowActs & {
   readonly line?: InboxLineKind | undefined;
   readonly summary?: string | undefined;
   readonly summaryMarks?: readonly MatchRange[] | undefined;
+  readonly summaryWraps?: boolean | undefined;
+  readonly glyph?: Glyph | undefined;
   readonly unread?: boolean | undefined;
   readonly done?: boolean | undefined;
   readonly face?: Face | undefined;
@@ -1169,7 +1171,13 @@ function HolderMark({
   return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
 }
 
-function GroupedLineGlyph({ line }: { readonly line: InboxLineKind | undefined }) {
+function GroupedLineGlyph({
+  line,
+  glyph = GLYPH.INBOX,
+}: {
+  readonly line: InboxLineKind | undefined;
+  readonly glyph?: Glyph | undefined;
+}) {
   const colors = useColors();
   const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const look = line === undefined ? undefined : INBOX_LINE_LOOK[line];
@@ -1177,12 +1185,7 @@ function GroupedLineGlyph({ line }: { readonly line: InboxLineKind | undefined }
   if (look === undefined) {
     return (
       <RailWell size={railSize} fill={colors.CHIP_HOVER}>
-        <ToneGlyph
-          glyph={GLYPH.INBOX}
-          tone={STATUS_TONE.NEUTRAL}
-          textStyle={TYPE_ROLE.ROW_LINE}
-          hidden
-        />
+        <ToneGlyph glyph={glyph} tone={STATUS_TONE.NEUTRAL} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       </RailWell>
     );
   }
@@ -1356,7 +1359,7 @@ export function ListRow(props: ListRowProps) {
         faded={done}
         lead={
           task === undefined ? (
-            <GroupedLineGlyph line={line} />
+            <GroupedLineGlyph line={line} glyph={props.glyph} />
           ) : (
             <HolderMark task={task} size={MARK_SIZE.ROW_RAIL} />
           )
@@ -1396,7 +1399,7 @@ export function ListRow(props: ListRowProps) {
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
               foregroundStyle(unread && !done ? colors.TEXT : colors.TEXT_MUTED),
-              lineLimit(lines.line),
+              lineLimit(props.summaryWraps === true ? lines.wrapped : lines.line),
             ]}
           />
           <Spacer />

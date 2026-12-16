@@ -33,7 +33,12 @@ appId: dev.vespin.ios
 - assertVisible: "Release manager · thread"
 - takeScreenshot: search-messages-scope
 - tapOn: "From"
-- tapOn: "Agents"
+- extendedWaitUntil:
+    visible: "Anyone"
+    timeout: 10000
+- tapOn:
+    text: "Agents"
+    below: "Anyone"
 - waitForAnimationToEnd
 - assertVisible: "From: Agents"
 - assertVisible: "flaky from:agents"
