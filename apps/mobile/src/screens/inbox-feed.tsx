@@ -133,7 +133,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import {
   useManagerChatThread,
@@ -1943,10 +1943,21 @@ export function InboxFeedList({
     [read],
   );
 
-  const remind = useMemo(
-    () => ({ removeDue: laterRemoveDue(removeDue, later) }),
-    [removeDue, later],
+  const laterNow = useRef(later);
+
+  useEffect(() => {
+    laterNow.current = later;
+  });
+
+  const removeDueLater = useCallback<ReturnType<typeof useRemind>["removeDue"]>(
+    (on) =>
+      laterRemoveDue(removeDue, {
+        clearDue: (matches) => laterNow.current.clearDue(matches),
+      })(on),
+    [removeDue],
   );
+
+  const remind = useMemo(() => ({ removeDue: removeDueLater }), [removeDueLater]);
 
   const [reminders, setReminders] = useState(heldReminders);
   const left = useRef(false);

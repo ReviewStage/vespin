@@ -18,6 +18,7 @@ import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
+import { InboxFeedProvider } from "../inbox/use-inbox-feed.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
@@ -154,7 +155,9 @@ function KeptScreens() {
               <KeyHeardContext value={noteKey}>
                 <MentionSourceProvider>
                   <AgentListProvider>
-                    <AppFrame />
+                    <InboxFeedProvider>
+                      <AppFrame />
+                    </InboxFeedProvider>
                   </AgentListProvider>
                 </MentionSourceProvider>
               </KeyHeardContext>

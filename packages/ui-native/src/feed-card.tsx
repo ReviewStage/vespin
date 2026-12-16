@@ -585,13 +585,39 @@ export function FeedList<Entry>({
   const holds = holding !== undefined && rows.some((row) => row.key === holding.key);
   const lettingGo = holding !== undefined && holding.scope !== scope ? holding.key : undefined;
 
-  const fieldRowOf = useCallback(
-    (key: string): FieldRow => ({
-      heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
-      letGo: key === lettingGo,
-    }),
-    [scope, lettingGo],
-  );
+  const fieldRowOf = useMemo(() => {
+    const held = new Map<string, FieldRow>();
+
+    return (key: string): FieldRow => {
+      const kept = held.get(key);
+
+      if (kept !== undefined) return kept;
+
+      const row = {
+        heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
+        letGo: key === lettingGo,
+      };
+
+      held.set(key, row);
+
+      return row;
+    };
+  }, [scope, lettingGo]);
+
+  const entryRowOf = useMemo(() => {
+    const held = new Map<string, { readonly entry: Entry; readonly drawn: ReactElement }>();
+
+    return (key: string, entry: Entry): ReactElement => {
+      const kept = held.get(key);
+
+      if (kept?.entry === entry) return kept.drawn;
+
+      const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
+      held.set(key, { entry, drawn });
+
+      return drawn;
+    };
+  }, [card, swipesOf]);
 
   const keys = useMemo(
     () => rows.flatMap((row) => (row.kind === FEED_ROW.ENTRY ? [row.key] : [])),
@@ -634,7 +660,7 @@ export function FeedList<Entry>({
       }
 
       const { key, entry } = row;
-      const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
+      const drawn = entryRowOf(key, entry);
 
       return (
         <FootPlaceContext value={placeOf(key)}>
@@ -652,7 +678,7 @@ export function FeedList<Entry>({
         </FootPlaceContext>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey, fieldRowOf, placeOf],
+    [entryRowOf, onAtEnd, lastKey, fieldRowOf, placeOf],
   );
 
   return (
