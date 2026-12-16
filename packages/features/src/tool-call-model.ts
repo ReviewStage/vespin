@@ -713,8 +713,7 @@ function threadAskLines(ask: InboxAskRead): readonly string[] {
 function threadPostLines(post: InboxThreadPostRead): string {
   const first = post.body.split("\n").find((line) => line.trim() !== "") ?? "";
 
-  const ask =
-    post.ask === undefined ? [] : [askHeadWords(post.ask, undefined), ...threadAskLines(post.ask)];
+  const ask = post.ask === undefined ? [] : [askHeadWords(post.ask), ...threadAskLines(post.ask)];
 
   return [first, ...ask].join("\n");
 }
