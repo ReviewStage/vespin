@@ -59,13 +59,14 @@ import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-r
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { useRoutedMemory } from "../places/routed-exits.js";
 import { focusSearchField, Highlighted } from "../search-field.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { MESSAGE_HIT_GLYPH, useOpenMessageHit } from "../tasks/message-hit-open.js";
+import { useOpenMessageHit } from "../tasks/message-hit-open.js";
 import { keptForSort, keptForTyping } from "../tasks/message-search-kept.js";
 import {
   MESSAGE_SEARCH_ROW,
@@ -117,13 +118,6 @@ const SORT_ITEMS = [
   { value: MESSAGE_SEARCH_SORT.BEST, label: WORDS.BEST },
   { value: MESSAGE_SEARCH_SORT.NEWEST, label: WORDS.NEWEST },
 ] as const;
-
-const PLACE_GLYPH = {
-  [MESSAGE_SEARCH_KIND.MANAGER_CHAT]: <GLYPH.MANAGER />,
-  [MESSAGE_SEARCH_KIND.MANAGER_THREAD]: <GLYPH.MANAGER />,
-  [MESSAGE_SEARCH_KIND.INBOX_THREAD]: <EntityGlyph kind={ENTITY_KIND.INBOX} />,
-  [MESSAGE_SEARCH_KIND.TASK]: <EntityGlyph kind={ENTITY_KIND.PLAN} />,
-} as const;
 
 const SKELETON_ROWS = [
   { who: "7rem", lines: ["82%", "46%"] },
@@ -474,6 +468,16 @@ function SearchHead({
   );
 }
 
+function PlaceIcon({ place }: { place: MessageHitPlace }): React.JSX.Element {
+  const [first] = place.hits;
+
+  return first === undefined ? (
+    <EntityGlyph kind={ENTITY_KIND.MESSAGE} />
+  ) : (
+    <MessageHitIcon hit={first.hit} />
+  );
+}
+
 function HitRow({
   row,
   place,
@@ -491,7 +495,7 @@ function HitRow({
     return (
       <ListGroupHead
         place={place}
-        leading={PLACE_GLYPH[row.place.kind]}
+        leading={<PlaceIcon place={row.place} />}
         label={messageHitPlaceHeading(row.place, workspaceName)}
       />
     );
@@ -503,7 +507,7 @@ function HitRow({
     <ListRow
       place={place}
       placeKey={row.key}
-      leading={<EntityGlyph kind={MESSAGE_HIT_GLYPH[opening.kind]} />}
+      leading={<MessageHitIcon hit={hit} />}
       title={messageHitWho(hit)}
       description={
         <ContextLines before={hit.context?.before} after={hit.context?.after}>

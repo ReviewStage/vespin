@@ -208,7 +208,7 @@ import { fileLook } from "../tasks/file-look.js";
 import { FileCard } from "../tasks/file-ref.js";
 import { refusalLine } from "../tasks/file-tab-model.js";
 import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item-parts.js";
-import { MESSAGE_HIT_GLYPH, useOpenMessageHit } from "../tasks/message-hit-open.js";
+import { useOpenMessageHit } from "../tasks/message-hit-open.js";
 import { MESSAGE_SEARCH_VIEW_WORDS } from "../tasks/message-search-view-model.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";

@@ -1,15 +1,7 @@
-import { ENTITY_KIND, type EntityKind } from "@repo/features/entity-kind";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MESSAGE_HIT_OPENING, type MessageHitOpening } from "@repo/features/message-search-model";
 import { useInboxDoor } from "../places/routed-doors.js";
 import type { TasksControl } from "./use-tasks-tab.js";
-
-export const MESSAGE_HIT_GLYPH = {
-  [MESSAGE_HIT_OPENING.CHAT]: ENTITY_KIND.MESSAGE,
-  [MESSAGE_HIT_OPENING.THREAD]: ENTITY_KIND.MESSAGE,
-  [MESSAGE_HIT_OPENING.INBOX]: ENTITY_KIND.INBOX_ITEM,
-  [MESSAGE_HIT_OPENING.TASK]: ENTITY_KIND.PLAN,
-} as const satisfies Record<MessageHitOpening["kind"], EntityKind>;
 
 export function useOpenMessageHit(
   tasks: Pick<
