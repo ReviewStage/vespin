@@ -6,9 +6,9 @@ import {
 
 export const LIVED_IN_WORKSPACE_ID = "workspace-harbor";
 
-export const LIVED_IN_SLUG = "harbor";
+const LIVED_IN_SLUG = "harbor";
 
-export const LIVED_IN_ORG = "harbor-hq";
+const LIVED_IN_ORG = "harbor-hq";
 
 export const LIVED_IN_REPOSITORY = {
   WEB: `${LIVED_IN_ORG}/web`,
@@ -39,7 +39,7 @@ function person(
   return { userId, name, email: `${first}@harbor.example`, role, pictureUrl: portrait(file) };
 }
 
-export const LIVED_IN_PEOPLE = {
+const LIVED_IN_PEOPLE = {
   NORA: person("user-ada", "Nora Lin", "nora-lin", WORKSPACE_ROLE.OWNER),
   MARCUS: person("user-marcus", "Marcus Bell", "marcus-bell", WORKSPACE_ROLE.ADMIN),
   PRIYA: person("user-priya-nair", "Priya Nair", "priya-nair", WORKSPACE_ROLE.MEMBER),

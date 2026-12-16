@@ -88,7 +88,7 @@ export const LIVED_IN_AGENT = {
   SEARCH: livedId(1, 20),
 } as const;
 
-export const LIVED_IN_TASK = {
+const LIVED_IN_TASK = {
   SYNC: livedId(2, 1),
   FEED: livedId(2, 2),
   BOOKING: livedId(2, 3),
