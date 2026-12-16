@@ -258,7 +258,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 3 * DAY,
         text: "Cut releases end to end. Ask me only when something would break a client still installed.",
-        from: "CHARLES",
+        from: "DEAN",
       },
       {
         ago: 3 * DAY - 2 * MINUTE,
@@ -1214,7 +1214,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 5 * HOUR,
         text: "Write up the CLI thread replies before the release goes out.",
-        from: "CHARLES",
+        from: "DEAN",
       },
       { ago: 5 * HOUR - MINUTE, text: "Starting now; I'll post it in your Inbox to publish." },
     ],
@@ -1320,7 +1320,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 26 * HOUR,
         text: "Review anything that touches Sentry before it merges.",
-        from: "CHARLES",
+        from: "DEAN",
       },
       {
         ago: 26 * HOUR - MINUTE,
