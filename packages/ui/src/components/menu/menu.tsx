@@ -1726,17 +1726,13 @@ function swallowNextClick(): void {
     stop();
   };
 
-  const lifted = () => window.setTimeout(stop, 0);
-
   const stop = () => {
     window.removeEventListener("click", swallow, true);
-    window.removeEventListener("pointerup", lifted, true);
     window.removeEventListener("pointercancel", stop, true);
     window.removeEventListener("pointerdown", stop, true);
   };
 
   window.addEventListener("click", swallow, true);
-  window.addEventListener("pointerup", lifted, true);
   window.addEventListener("pointercancel", stop, true);
   window.addEventListener("pointerdown", stop, true);
 }
