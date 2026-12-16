@@ -22,6 +22,7 @@ import {
   accessibilityValue,
   background,
   buttonStyle,
+  contentTransition,
   controlSize,
   disabled as disabledModifier,
   fixedSize,
@@ -31,6 +32,7 @@ import {
   labelStyle,
   labelsHidden,
   lineLimit,
+  type ModifierConfig,
   menuIndicator,
   menuStyle,
   monospacedDigit,
@@ -135,6 +137,7 @@ type ButtonProps = {
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly accent?: ButtonAccent | undefined;
+  readonly modifiers?: readonly ModifierConfig[] | undefined;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -197,7 +200,7 @@ export function Button(props: ButtonProps) {
                     modifiers={[accessibilityHidden(true)]}
                   />
                 )}
-                <Text modifiers={[lineLimit(1)]}>{label}</Text>
+                <Text modifiers={[lineLimit(1), contentTransition("interpolate")]}>{label}</Text>
               </HStack>
             ),
           }
@@ -211,6 +214,7 @@ export function Button(props: ButtonProps) {
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
         disabledModifier(props.disabled === true),
         ...(props.selected === true ? [accessibilityAddTraits(["isSelected"])] : []),
+        ...(props.modifiers ?? []),
       ]}
     />
   );

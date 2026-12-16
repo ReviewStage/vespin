@@ -415,6 +415,15 @@ final class SwipeCardView: ExpoView {
     didSet { render() }
   }
 
+  var highlightKey: Int = 0 {
+    didSet {
+      guard highlightKey != oldValue else { return }
+      DispatchQueue.main.async { [weak self] in
+        self?.recaptureIfFrozen()
+      }
+    }
+  }
+
   var blocked: Side? {
     didSet { showSides() }
   }
@@ -656,7 +665,7 @@ final class SwipeCardView: ExpoView {
       phase = .dragging
       haptic.prepare()
       cancelReactTouches()
-      if rightOverlay { freeze() }
+      freeze()
       follow(recognizer.translation)
     case .changed:
       follow(recognizer.translation)
@@ -785,6 +794,25 @@ final class SwipeCardView: ExpoView {
     content.isHidden = true
   }
 
+  private func recaptureIfFrozen() {
+    guard content.isHidden, phase == .dragging else { return }
+    let saved = card.transform
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    card.transform = .identity
+    content.isHidden = false
+    content.layoutIfNeeded()
+    if let still = content.snapshotView(afterScreenUpdates: true) {
+      frozen.subviews.forEach { $0.removeFromSuperview() }
+      still.frame = frozen.bounds
+      frozen.addSubview(still)
+      frozenSize = content.bounds.size
+    }
+    content.isHidden = true
+    card.transform = saved
+    CATransaction.commit()
+  }
+
   private func thaw() {
     frozen.subviews.forEach { $0.removeFromSuperview() }
     frozenSize = .zero
@@ -884,6 +912,10 @@ public final class SwipeCardModule: Module {
 
       Prop("rightOverlay") { (view: SwipeCardView, shown: Bool?) in
         view.rightOverlay = shown ?? true
+      }
+
+      Prop("highlightKey") { (view: SwipeCardView, key: Int?) in
+        view.highlightKey = key ?? 0
       }
 
       Prop("right") { (view: SwipeCardView, side: SideRecord) in

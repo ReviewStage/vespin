@@ -1,6 +1,6 @@
-import { Host, HStack } from "@expo/ui/swift-ui";
-import { Animation, animation, tint } from "@expo/ui/swift-ui/modifiers";
-import { memo, type ReactNode, useEffect, useState } from "react";
+import { GlassEffectContainer, Host, HStack, Namespace } from "@expo/ui/swift-ui";
+import { Animation, animation, glassEffectId, tint } from "@expo/ui/swift-ui/modifiers";
+import { memo, type ReactNode, useEffect, useId, useState } from "react";
 import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
@@ -143,6 +143,8 @@ export const CatchUpEnd = memo(function CatchUpEnd({
   );
 });
 
+const FOOT_MORPH_MOTION = Animation.snappy({ duration: 0.28 });
+
 const CatchUpFoot = memo(function CatchUpFoot({
   acts,
   sendPreview,
@@ -152,6 +154,7 @@ const CatchUpFoot = memo(function CatchUpFoot({
 }) {
   const colors = useColors();
   const reduceMotion = useReduceMotion();
+  const namespaceId = useId();
   const previewing = sendPreview?.active === true;
 
   const morphLevel = !previewing
@@ -171,44 +174,40 @@ const CatchUpFoot = memo(function CatchUpFoot({
           ? sendPreview.label
           : `${sendPreview.label} · ${sendPreview.detail}`;
 
+  const shownActs = previewing ? acts.filter((act) => act.primary === true) : acts;
+
   return (
     <Host matchContents={{ vertical: true }} style={styles.foot}>
-      <HStack
-        spacing={SPACE.S3}
-        modifiers={reduceMotion ? [] : [animation(Animation.default, morphLevel)]}
-      >
-        {previewing && sendPreview !== undefined ? (
-          <Button
-            key="send-preview"
-            label={previewLabel}
-            symbol={!sendPreview.blocked && sendPreview.ready ? GLYPH.CHECK : undefined}
-            look={sendPreview.blocked ? BUTTON_LOOK.GLASS : BUTTON_LOOK.GLASS_PROMINENT}
-            accent={
-              sendPreview.blocked
-                ? undefined
-                : { fill: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT }
-            }
-            size={BUTTON_SIZE.LARGE}
-            wide
-          />
-        ) : (
-          acts.map((act) => (
-            <Button
-              key={act.label}
-              label={act.label}
-              look={act.primary === true ? BUTTON_LOOK.GLASS_PROMINENT : BUTTON_LOOK.GLASS}
-              accent={
-                act.primary === true
-                  ? { fill: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT }
-                  : undefined
-              }
-              size={BUTTON_SIZE.LARGE}
-              wide
-              onPress={act.onPress}
-            />
-          ))
-        )}
-      </HStack>
+      <Namespace id={namespaceId}>
+        <GlassEffectContainer spacing={SPACE.S3}>
+          <HStack
+            spacing={SPACE.S3}
+            modifiers={reduceMotion ? [] : [animation(FOOT_MORPH_MOTION, morphLevel)]}
+          >
+            {shownActs.map((act) => {
+              const morphing = previewing && act.primary === true && sendPreview !== undefined;
+              const blocked = morphing && sendPreview.blocked;
+              const filled = act.primary === true && !blocked;
+
+              return (
+                <Button
+                  key={act.label}
+                  label={morphing ? previewLabel : act.label}
+                  symbol={morphing && !blocked && sendPreview.ready ? GLYPH.CHECK : undefined}
+                  look={filled ? BUTTON_LOOK.GLASS_PROMINENT : BUTTON_LOOK.GLASS}
+                  accent={
+                    filled ? { fill: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT } : undefined
+                  }
+                  size={BUTTON_SIZE.LARGE}
+                  wide
+                  modifiers={[glassEffectId(act.primary === true ? "send" : "skip", namespaceId)]}
+                  onPress={morphing ? undefined : act.onPress}
+                />
+              );
+            })}
+          </HStack>
+        </GlassEffectContainer>
+      </Namespace>
     </Host>
   );
 });
