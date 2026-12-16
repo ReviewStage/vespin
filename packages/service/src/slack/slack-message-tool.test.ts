@@ -26,7 +26,7 @@ import {
   type RecordingMark,
 } from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
-import { mp4Bytes } from "@repo/wire/testing";
+import { mp4Bytes, webmBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
@@ -55,24 +55,6 @@ const CHANNEL = "C0001";
 const UPLOAD_URL = "https://files.slack.com/upload/v1/recording";
 
 const RECORDING_PATH = "recordings/flow.mp4";
-
-function ebmlElement(id: readonly number[], payload: Uint8Array): Uint8Array {
-  const size = new Uint8Array(8);
-  size[0] = 0x01;
-  new DataView(size.buffer).setUint32(4, payload.length);
-
-  return Uint8Array.from([...id, ...size, ...payload]);
-}
-
-function webmBytes(width: number, height: number): Uint8Array {
-  const docType = ebmlElement([0x42, 0x82], new TextEncoder().encode("webm"));
-  const video = ebmlElement([0xe0], Uint8Array.from([0xb0, 0x81, width, 0xba, 0x81, height]));
-
-  return Uint8Array.from([
-    ...ebmlElement([0x1a, 0x45, 0xdf, 0xa3], docType),
-    ...ebmlElement([0x16, 0x54, 0xae, 0x6b], ebmlElement([0xae], video)),
-  ]);
-}
 
 const POSTED_AT = new Date("2026-12-10T18:00:00Z");
 

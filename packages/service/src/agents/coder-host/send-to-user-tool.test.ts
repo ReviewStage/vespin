@@ -16,10 +16,12 @@ import {
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
+import { createTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { origin, originLink } from "@repo/database/schemas/origin";
+import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -28,6 +30,7 @@ import {
   takeAutomationLine,
   takeChatLine,
 } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -35,18 +38,21 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import type { WireBoundaryInput } from "@repo/wire";
-import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
+import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
 import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
+import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -175,6 +181,162 @@ const callOf = (caller: Agent, clientKey: string): AgentCall => {
 
 const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PATH})`;
 
+const MIRRORED_ROOT = "r0r0r0r0";
+
+const SLACK_UPLOAD_URL = "https://files.slack.test/upload";
+
+const mirroredSlackThread = (manager: Agent) =>
+  Effect.gen(function* () {
+    const thread = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
+    const completed: Readonly<Record<string, string>>[] = [];
+    const names: string[] = [];
+    const sent: Uint8Array[] = [];
+
+    const api: SlackWebApi = (method, args) => {
+      switch (method) {
+        case "auth.test":
+          return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
+        case "files.getUploadURLExternal":
+          if (args.filename !== undefined) names.push(args.filename);
+
+          return Effect.succeed({ ok: true, upload_url: SLACK_UPLOAD_URL, file_id: "F0001" });
+        case "files.completeUploadExternal":
+          completed.push(args);
+
+          return Effect.succeed({ ok: true, files: [{ id: "F0001" }] });
+        case "files.info":
+          return Effect.succeed({
+            ok: true,
+            file: { shares: { public: { C0001: [{ ts: "1700000000.000200" }] } } },
+          });
+        default:
+          return Effect.succeed({ ok: true, channel: "C0001", ts: "1700000000.000201" });
+      }
+    };
+
+    const transfer = slackFileTransferFake({}, (url, body) =>
+      Effect.promise(async () => {
+        const bytes = new Uint8Array(await new Response(body.stream).arrayBuffer());
+
+        if (url === SLACK_UPLOAD_URL) sent.push(bytes);
+      }),
+    );
+
+    yield* linkSlackInstallation({
+      organizationId: manager.organizationId,
+      teamId: "T0001",
+      teamName: "Team",
+      userId: manager.userId,
+    });
+    yield* recordSlackAgentThread({
+      organizationId: manager.organizationId,
+      ...thread,
+      agentId: manager.id,
+      userId: manager.userId,
+      origin: SLACK_THREAD_ORIGIN.START,
+    });
+
+    const root = yield* writeManagerChatMessage(manager.userId, {
+      agentId: manager.id,
+      id: MIRRORED_ROOT,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: manager.userId,
+      authorName: "Ada Lovelace",
+      text: "How does the form look?",
+      attachments: [],
+      inReplyTo: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date("2026-12-10T12:00:00Z"),
+    });
+
+    assert.equal(root.status, MANAGER_CHAT_OUTCOME.DONE);
+    yield* claimSlackThreadChatRoot({
+      organizationId: manager.organizationId,
+      ...thread,
+      agentId: manager.id,
+      root: MIRRORED_ROOT,
+    });
+
+    return { bot: slackBotOver(api, transfer), completed, names, sent };
+  });
+
+const workerOf = (manager: Agent) =>
+  Effect.gen(function* () {
+    const { id: taskId } = yield* createTask(manager.userId, {
+      organizationId: manager.organizationId,
+      name: "Invite flow",
+    });
+
+    const started = yield* createAgent(manager.userId, {
+      taskId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: null,
+      prompt: "Fix the invite flow.",
+      repository: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.CODER,
+    });
+
+    return Option.getOrThrow(started).agent;
+  });
+
+const KEPT_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 800, text: "Send the invite" },
+];
+
+const BURNED = mp4Bytes(20, 14);
+
+const keptRecording = (worker: Agent, bytes: Uint8Array, marks: readonly RecordingMark[]) =>
+  Effect.gen(function* () {
+    const blobKey = `kept/${randomUUID()}.webm`;
+    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
+
+    const kept = yield* keepStoredPictures(
+      { userId: worker.userId, conversationId: worker.conversationId },
+      [
+        {
+          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
+          sha256: sha256Hex(bytes),
+          contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+          width: 16,
+          height: 12,
+          marks,
+        },
+      ],
+    );
+
+    return Option.getOrThrow(kept)[0]?.id ?? "";
+  });
+
+const shownBy = (worker: Agent, pictures: readonly WireRecord[]) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    yield* db.insert(messages).values({
+      id: randomUUID(),
+      userId: worker.userId,
+      conversationId: worker.conversationId,
+      seq: 1,
+      clientId: randomUUID(),
+      placedAt: yield* DateTime.nowAsDate,
+      role: "assistant",
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: `call-${randomUUID()}`,
+          state: "output-available",
+          input: { images: [] },
+          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures },
+        },
+      ],
+    });
+  });
+
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
@@ -202,85 +364,98 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
   it.effect("a picture in a reply on a Slack-mirrored thread is shared in that Slack thread", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
-      const thread = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
-      const completed: Readonly<Record<string, string>>[] = [];
-
-      const api: SlackWebApi = (method, args) => {
-        switch (method) {
-          case "auth.test":
-            return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
-          case "files.getUploadURLExternal":
-            return Effect.succeed({
-              ok: true,
-              upload_url: "https://files.slack.test/upload",
-              file_id: "F0001",
-            });
-          case "files.completeUploadExternal":
-            completed.push(args);
-
-            return Effect.succeed({ ok: true, files: [{ id: "F0001" }] });
-          case "files.info":
-            return Effect.succeed({
-              ok: true,
-              file: { shares: { public: { C0001: [{ ts: "1700000000.000200" }] } } },
-            });
-          default:
-            return Effect.succeed({ ok: true, channel: "C0001", ts: "1700000000.000201" });
-        }
-      };
-
-      const transfer = slackFileTransferFake();
-      yield* linkSlackInstallation({
-        organizationId: manager.organizationId,
-        teamId: "T0001",
-        teamName: "Team",
-        userId: manager.userId,
-      });
-      yield* recordSlackAgentThread({
-        organizationId: manager.organizationId,
-        ...thread,
-        agentId: manager.id,
-        userId: manager.userId,
-        origin: SLACK_THREAD_ORIGIN.START,
-      });
-
-      const root = yield* writeManagerChatMessage(manager.userId, {
-        agentId: manager.id,
-        id: "r0r0r0r0",
-        clientKey: randomUUID(),
-        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: manager.userId,
-        authorName: "Ada Lovelace",
-        text: "How does the form look?",
-        attachments: [],
-        inReplyTo: null,
-        broadcast: false,
-        turnId: null,
-        lineId: null,
-        now: new Date("2026-12-10T12:00:00Z"),
-      });
-
-      assert.equal(root.status, MANAGER_CHAT_OUTCOME.DONE);
-      yield* claimSlackThreadChatRoot({
-        organizationId: manager.organizationId,
-        ...thread,
-        agentId: manager.id,
-        root: "r0r0r0r0",
-      });
+      const slack = yield* mirroredSlackThread(manager);
 
       const posted = yield* runSendToUser(
         callOf(manager, randomUUID()),
-        unparsedWire({ text: WITH_SCREENSHOT, thread_ts: "r0r0r0r0" }),
+        unparsedWire({ text: WITH_SCREENSHOT, thread_ts: MIRRORED_ROOT }),
         sandboxWithScreenshot,
-      ).pipe(Effect.provideService(SlackBot, slackBotOver(api, transfer)));
+      ).pipe(Effect.provideService(SlackBot, slack.bot));
 
       assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
       assert.deepEqual(
-        completed.map((args) => JSON.parse(args.files ?? "[]")),
+        slack.completed.map((args) => JSON.parse(args.files ?? "[]")),
         [[{ id: "F0001", title: "The form" }]],
       );
     }),
   );
+
+  it.effect(
+    "a worker's kept recording in a reply on a Slack-mirrored thread is shared as its burned MP4",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const worker = yield* workerOf(manager);
+        const id = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        yield* shownBy(worker, [{ id }]);
+        const slack = yield* mirroredSlackThread(manager);
+        const burns: (readonly RecordingMark[])[] = [];
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.resolve(null),
+            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+            burnedVideo: ({ marks }) => {
+              burns.push(marks);
+
+              return Promise.resolve(BURNED);
+            },
+          });
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: `The invite flow.\n\n![The flow](${id})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandbox,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+        expect(posted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(burns).toEqual([KEPT_MARKS]);
+        expect(slack.names).toEqual(["picture-1.mp4"]);
+        expect(slack.sent).toEqual([BURNED]);
+      }),
+  );
+
+  it.effect(
+    "two kept recordings each shown as the other's comparison are both shared side by side",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const worker = yield* workerOf(manager);
+        const one = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        const other = yield* keptRecording(worker, webmBytes(24, 12), KEPT_MARKS);
+        yield* shownBy(worker, [
+          { id: one, comparison: { beforeId: other } },
+          { id: other, comparison: { beforeId: one } },
+        ]);
+        const slack = yield* mirroredSlackThread(manager);
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.resolve(null),
+            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+            burnedComparisonVideo: () => Promise.resolve(BURNED),
+          });
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: `Both flows.\n\n![One](${one})\n\n![Other](${other})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandbox,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+        expect(posted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(slack.names).toEqual(["picture-1.mp4", "picture-2.mp4"]);
+        expect(slack.sent).toEqual([BURNED, BURNED]);
+      }),
+  );
+
   it.effect(
     "a picture the sandbox uploaded is kept in the chat as the one object it uploaded",
     () =>

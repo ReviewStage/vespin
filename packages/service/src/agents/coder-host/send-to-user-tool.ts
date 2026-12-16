@@ -9,7 +9,12 @@ import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { type KeptPicture, MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import {
+  CONVERSATION_MEDIA_TYPE,
+  isVideoType,
+  type KeptPicture,
+  MEDIA_EXTENSION,
+} from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -29,7 +34,7 @@ import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
-import type { WireRecord } from "@repo/wire";
+import { isLowercaseUuid, type WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
@@ -40,6 +45,7 @@ import {
   type KeptRecordingPair,
   sampleOf,
 } from "../../inbox/inbox-store.js";
+import { burnedKeptRecording, readReachedKeptMedia } from "../../slack/kept-recording-burn.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
@@ -349,30 +355,94 @@ const SLACK_PICTURE_NAME = "picture";
 
 const SLACK_EXTENSION: ReadonlyMap<string, string> = new Map(Object.entries(MEDIA_EXTENSION));
 
+const SLACK_MP4 = MEDIA_EXTENSION[CONVERSATION_MEDIA_TYPE.MP4];
+
+interface SlackStored {
+  readonly blobKey: string;
+  readonly byteCount: number;
+}
+
+interface SlackPicture {
+  readonly extension: string;
+  readonly title?: string;
+  readonly body: { readonly bytes: Uint8Array } | { readonly stored: SlackStored };
+  readonly before?: string | undefined;
+}
+
+interface KeptSlackVideo {
+  readonly stored: SlackStored;
+  readonly before?: string | undefined;
+}
+
+function keptSlackVideo(
+  manager: Agent,
+  sandbox: InboxSandboxDoor,
+  path: string,
+): Effect.Effect<KeptSlackVideo | undefined, never, DatabaseServices> {
+  if (!isLowercaseUuid(path)) return Effect.succeed(undefined);
+
+  return Effect.gen(function* () {
+    const media = yield* readReachedKeptMedia(manager, path);
+
+    if (Option.isNone(media) || !isVideoType(media.value.picture.contentType)) return undefined;
+    const { picture, comparison } = media.value;
+    const beforeId = comparison?.beforeId;
+
+    const before =
+      beforeId === undefined
+        ? undefined
+        : Option.getOrUndefined(yield* readReachedKeptMedia(manager, beforeId));
+
+    const burned = yield* burnedKeptRecording(sandbox, media.value, before, {});
+
+    if (burned !== undefined) {
+      const paired = before !== undefined && isVideoType(before.picture.contentType);
+
+      return { stored: burned, before: paired ? before.id : undefined };
+    }
+
+    const phone = picture.stored.phone;
+
+    return picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined
+      ? { stored: phone }
+      : undefined;
+  }).pipe(
+    withAttachmentUploads,
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
 function slackPictureOf(
-  conversationId: string,
-  attachment: ManagerChatAttachment,
-  number: number,
-): Effect.Effect<readonly SlackUpload[], StoreFailure | BlobStoreFailure, DatabaseServices> {
+  manager: Agent,
+  sandbox: InboxSandboxDoor,
+  { path, attachment }: ChatPicture,
+): Effect.Effect<SlackPicture | undefined, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const extension = SLACK_EXTENSION.get(attachment.mediaType);
 
-    if (!("id" in attachment) || extension === undefined) return [];
-    const stored = yield* readConversationPicture(conversationId, attachment.id);
+    if (!("id" in attachment) || extension === undefined) return undefined;
+    const title = attachment.caption ?? attachment.name;
+    const titled = title === undefined || title === "" ? undefined : { title };
+    const video = yield* keptSlackVideo(manager, sandbox, path);
 
-    if (Option.isNone(stored)) return [];
+    if (video !== undefined) {
+      return {
+        extension: SLACK_MP4,
+        ...titled,
+        body: { stored: video.stored },
+        before: video.before,
+      };
+    }
+
+    const stored = yield* readConversationPicture(manager.conversationId, attachment.id);
+
+    if (Option.isNone(stored)) return undefined;
     const bytes = yield* attachmentBytes(stored.value.body);
 
-    if (Option.isNone(bytes) || bytes.value.byteLength > SANDBOX_DOOR_MAX_BYTES) return [];
-    const title = attachment.caption ?? attachment.name;
+    if (Option.isNone(bytes) || bytes.value.byteLength > SANDBOX_DOOR_MAX_BYTES) return undefined;
 
-    return [
-      {
-        name: `${SLACK_PICTURE_NAME}-${number}.${extension}`,
-        ...(title === undefined || title === "" ? undefined : { title }),
-        bytes: bytes.value,
-      },
-    ];
+    return { extension, ...titled, body: { bytes: bytes.value } };
   });
 }
 
@@ -387,16 +457,34 @@ function sharedInSlack(text: string, pictures: readonly ChatPicture[]): readonly
     .map(({ each }) => each);
 }
 
-function slackPicturesOf(conversationId: string, pictures: readonly ChatPicture[]) {
-  return Effect.map(
-    Effect.forEach(pictures, (picture, index) =>
-      slackPictureOf(conversationId, picture.attachment, index + 1).pipe(
+function slackPicturesOf(
+  manager: Agent,
+  sandbox: InboxSandboxDoor,
+  pictures: readonly ChatPicture[],
+): Effect.Effect<readonly SlackUpload[], never, DatabaseServices> {
+  return Effect.gen(function* () {
+    const drawn = yield* Effect.forEach(pictures, (picture) =>
+      slackPictureOf(manager, sandbox, picture).pipe(
         Effect.tapError(logStoreFailure),
-        Effect.orElseSucceed((): readonly SlackUpload[] => []),
+        Effect.orElseSucceed(() => undefined),
+        Effect.map((slack) => ({ path: picture.path, slack })),
       ),
-    ),
-    (each) => each.flat(),
-  );
+    );
+
+    const paired = new Set(drawn.flatMap(({ slack }) => slack?.before ?? []));
+
+    return drawn
+      .flatMap(({ path, slack }) =>
+        slack === undefined || (slack.before === undefined && paired.has(path)) ? [] : [slack],
+      )
+      .map(
+        ({ extension, title, body }, index): SlackUpload => ({
+          name: `${SLACK_PICTURE_NAME}-${index + 1}.${extension}`,
+          ...(title === undefined ? undefined : { title }),
+          ...body,
+        }),
+      );
+  });
 }
 
 function posterOf(manager: Agent): ThreadPoster {
@@ -564,7 +652,7 @@ export function sentToUser(
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
         messageId: written.id,
-        pictures: slackPicturesOf(manager.conversationId, sharedInSlack(text, pictures)),
+        pictures: slackPicturesOf(manager, sandbox, sharedInSlack(text, pictures)),
       }));
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;
