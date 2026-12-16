@@ -207,7 +207,6 @@ const SAMPLE_VALUE = {
   newAgentServersOff: '["posthog"]',
   workspaceOrder: '["workspace-b","workspace-a"]',
   inbox: false,
-  showTips: false,
   lineNumbers: false,
   wordWrap: false,
   diffLayout: DIFF_LAYOUT.SPLIT,

@@ -181,3 +181,18 @@ it.layer(getTestDB())("the tips a member dismissed", (it) => {
     }),
   );
 });
+
+it.layer(getTestDB())("a write from a build that still sends Show tips", (it) => {
+  it.effect("is accepted, keeps the rest of the write, and stores nothing for Show tips", () =>
+    Effect.gen(function* () {
+      const { owner, ask } = yield* openAccounts;
+
+      assert.equal(
+        partOf(yield* ask(request(owner, { inbox: false, showTips: false })), "inbox"),
+        false,
+      );
+      assert.equal(partOf(yield* ask(request(owner, { showTips: true })), "showTips"), undefined);
+      assert.equal(partOf(yield* ask(request(owner)), "inbox"), false);
+    }),
+  );
+});

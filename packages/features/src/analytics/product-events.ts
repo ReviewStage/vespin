@@ -72,6 +72,7 @@ export const PRODUCT_EVENT = {
   COMMAND_PALETTE_PICK: "command_palette:pick",
   MENTION_PICKER_PICK: "mention_picker:pick",
   PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
+  TIP_STEP: "tip:step",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -103,6 +104,7 @@ export const PRODUCT_SURFACE_EVENT = {
   COMMAND_PALETTE_PICK: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
   MENTION_PICKER_PICK: PRODUCT_EVENT.MENTION_PICKER_PICK,
   PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
+  TIP_STEP: PRODUCT_EVENT.TIP_STEP,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -236,6 +238,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   CREDENTIAL_KIND: "credential_kind",
   REJECTION_STAGE: "rejection_stage",
   REJECTION_REASON: "rejection_reason",
+  TIP: "tip",
+  TIP_OUTCOME: "tip_outcome",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -680,6 +684,28 @@ export const PRODUCT_MENTION_SOURCE = {
 
 export type ProductMentionSource =
   (typeof PRODUCT_MENTION_SOURCE)[keyof typeof PRODUCT_MENTION_SOURCE];
+
+export const PRODUCT_TIP = {
+  COMMAND_PALETTE: "command-palette",
+  CHIEF_OF_STAFF: "chief-of-staff",
+  INBOX_KEYS: "inbox-keys",
+  MENTIONS: "mentions",
+  WORKING_STYLE: "working-style",
+  AUTOMATIONS: "automations",
+  SLACK_MANAGERS: "slack-managers",
+  IPHONE: "iphone",
+} as const;
+
+export type ProductTip = (typeof PRODUCT_TIP)[keyof typeof PRODUCT_TIP];
+
+export const PRODUCT_TIP_OUTCOME = {
+  SHOWN: "shown",
+  DISMISSED: "dismissed",
+  TRIED: "tried",
+  USED: "used",
+} as const;
+
+export type ProductTipOutcome = (typeof PRODUCT_TIP_OUTCOME)[keyof typeof PRODUCT_TIP_OUTCOME];
 
 export const PRODUCT_LANDING = {
   HOME: "home",
@@ -1244,6 +1270,8 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND]: CredentialSaveKind;
   [PRODUCT_EVENT_PROPERTY.REJECTION_STAGE]: KeyRejectionStage;
   [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: PastedKeyRejection;
+  [PRODUCT_EVENT_PROPERTY.TIP]: ProductTip;
+  [PRODUCT_EVENT_PROPERTY.TIP_OUTCOME]: ProductTipOutcome;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1368,6 +1396,8 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND]: Object.values(CREDENTIAL_SAVE_KIND),
   [PRODUCT_EVENT_PROPERTY.REJECTION_STAGE]: Object.values(KEY_REJECTION_STAGE),
   [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: Object.values(PASTED_KEY_REJECTION),
+  [PRODUCT_EVENT_PROPERTY.TIP]: Object.values(PRODUCT_TIP),
+  [PRODUCT_EVENT_PROPERTY.TIP_OUTCOME]: Object.values(PRODUCT_TIP_OUTCOME),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1496,6 +1526,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.REJECTION_STAGE,
     PRODUCT_EVENT_PROPERTY.REJECTION_REASON,
   ],
+  [PRODUCT_EVENT.TIP_STEP]: [PRODUCT_EVENT_PROPERTY.TIP, PRODUCT_EVENT_PROPERTY.TIP_OUTCOME],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {

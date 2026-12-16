@@ -14,6 +14,7 @@ import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
+import { noteCommandRun } from "./tips/command-log.js";
 import { appStateIn, selectCapability } from "./use-app-state.js";
 
 type CommandRun = {
@@ -95,6 +96,7 @@ export function runAppCommand(command: AppCommand): boolean {
 
   if (offer === undefined) return false;
   offer.current();
+  noteCommandRun(command);
 
   return true;
 }

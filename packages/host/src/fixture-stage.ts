@@ -9,6 +9,7 @@ import {
   type TasksPageAnswer,
   type TasksPageParams,
 } from "@repo/features/tasks-view";
+import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
 import { type AppStateSnapshot, RUN_PROFILE, type RunProfile } from "./app-state.js";
 import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
@@ -108,6 +109,7 @@ export function fixtureNewestPage(pageId: string): TasksPageAnswer {
 
 export const FIXTURE_STAGE = {
   THREAD_DRAFT: "thread-draft",
+  TIPS: "tips",
 } as const;
 
 export type FixtureStage = (typeof FIXTURE_STAGE)[keyof typeof FIXTURE_STAGE];
@@ -174,12 +176,35 @@ function applyThreadDraft(state: AppStateSnapshot): AppStateSnapshot {
   };
 }
 
+function applyTips(state: AppStateSnapshot): AppStateSnapshot {
+  const settings = state.settings ?? {
+    stored: APP_SETTING_DEFAULTS,
+    experiments: {},
+    accountRead: true,
+  };
+
+  return {
+    ...state,
+    settings: {
+      ...settings,
+      accountRead: true,
+      experiments: { ...settings.experiments, [EXPERIMENT.TIPS]: true },
+    },
+  };
+}
+
 export const FIXTURE_STAGES = {
   [FIXTURE_STAGE.THREAD_DRAFT]: {
     name: FIXTURE_STAGE.THREAD_DRAFT,
     profiles: [RUN_PROFILE.INBOX, RUN_PROFILE.INBOX_LARGE, RUN_PROFILE.INBOX_PRIORITY],
     description: "Pre-populate an unsent reply draft on the top Inbox thread",
     apply: applyThreadDraft,
+  },
+  [FIXTURE_STAGE.TIPS]: {
+    name: FIXTURE_STAGE.TIPS,
+    profiles: [RUN_PROFILE.TASKS, RUN_PROFILE.PERSON, RUN_PROFILE.INBOX],
+    description: "Show the sidebar's tip card at once, from the first tip in the list",
+    apply: applyTips,
   },
 } as const satisfies Record<FixtureStage, FixtureStageDefinition>;
 

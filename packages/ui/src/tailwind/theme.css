@@ -590,10 +590,12 @@
   --spacing-card: var(--ui-card-inset);
   --spacing-card-snug: var(--ui-card-inset-snug);
   --spacing-card-compact: var(--ui-card-inset-compact);
+  --spacing-card-thin: var(--ui-card-inset-thin);
   --spacing-card-head-block: var(--ui-space-4);
   --spacing-card-head-inline: var(--ui-space-12);
   --spacing-card-head-gap: var(--ui-space-8);
   --radius-card: var(--ui-card-radius);
+  --radius-card-thin-inner: calc(var(--ui-card-radius) - var(--ui-card-inset-thin));
   --radius-card-raised: var(--ui-radius-8);
   --shadow-card-soft: 0 1px 2px var(--ui-color-shadow-soft);
   --shadow-card-lift: 0 2px 6px var(--ui-color-shadow-soft);
@@ -704,6 +706,7 @@
   --color-on-attention: var(--ui-color-on-attention);
   --spacing-ui-48: var(--ui-space-48);
   --spacing-caption-leading: var(--ui-type-caption-leading);
+  --spacing-section-leading: var(--ui-type-section-leading);
   --spacing-bar-count-reach: calc(100% - var(--ui-space-8));
   --shadow-bar-count-ring: 0 0 0 var(--ui-space-2) var(--ui-color-ground);
   --spacing-bar-action: calc(var(--ui-space-48) + 2 * var(--ui-space-4));

@@ -395,6 +395,28 @@ function useAgentsDerived<Value>(
   return useSyncExternalStore(subscribe, read, read);
 }
 
+function firstStartedAt(agents: Iterable<ListedAgent>, userId: string): number | undefined {
+  let first: number | undefined;
+
+  for (const agent of agents) {
+    if (agent.startedBy?.userId === userId && (first === undefined || agent.createdAt < first)) {
+      first = agent.createdAt;
+    }
+  }
+
+  return first;
+}
+
+export function useFirstAgentStartedAt(userId: string | undefined): number | undefined {
+  const derive = useCallback(
+    (agents: Iterable<ListedAgent>) =>
+      userId === undefined ? undefined : firstStartedAt(agents, userId),
+    [userId],
+  );
+
+  return useAgentsDerived(derive, Object.is);
+}
+
 export function useManagerWorkspaces(): ReadonlyMap<string, string> {
   return useAgentsDerived(managerWorkspacesIn, sameWorkspaces);
 }

@@ -474,6 +474,8 @@ export * from "./components/side-split/side-split.js";
 
 export * from "./components/sidebar/sidebar.js";
 
+export * from "./components/sidebar-card/sidebar-card.js";
+
 export * from "./components/skeleton/skeleton.js";
 
 export * from "./components/slack-thread/slack-thread.js";
@@ -527,8 +529,6 @@ export * from "./components/time/time.js";
 export * from "./components/time/time-clock.js";
 
 export * from "./components/timeline/timeline.js";
-
-export * from "./components/tip-card/tip-card.js";
 
 export * from "./components/title-search/title-search.js";
 

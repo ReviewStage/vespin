@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 export const IDLE_TIMEOUT_MS = {
   SESSION_REPLAY: 3000,
   PREFETCH: 5000,
+  TIP: 5000,
 } as const;
 
 export function useWhenIdle(work: (() => void) | undefined, timeoutMs: number): void {

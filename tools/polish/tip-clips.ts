@@ -9,6 +9,7 @@ import {
   loadPlaywright,
   type PlaywrightBrowser,
   type PlaywrightPage,
+  recordAround,
   runStep,
   serveWeb,
   showSidebar,
@@ -136,11 +137,15 @@ function cropFor(box: Box, frame: { readonly width: number; readonly height: num
 }
 
 async function boxOf(page: PlaywrightPage, selector: string): Promise<Box | undefined> {
-  const target = page.locator(selector).first();
+  const boxes: Box[] = [];
 
-  if (!(await target.isVisible())) return undefined;
+  for (const target of await page.locator(selector).all()) {
+    const box = (await target.isVisible()) ? await target.boundingBox() : null;
 
-  return (await target.boundingBox()) ?? undefined;
+    if (box !== null && box.width > 0 && box.height > 0) boxes.push(box);
+  }
+
+  return union(boxes);
 }
 
 async function launchBrowser(): Promise<PlaywrightBrowser> {
@@ -167,47 +172,54 @@ async function record(
   const steps = recipe.steps.map(parseStep);
   const frame = { width: WIDE_FRAME.width, height: WIDE_FRAME.height };
   const problems: string[] = [];
-
-  const context = await browser.newContext({
-    viewport: frame,
-    colorScheme: theme,
-    recordVideo: { dir: videoDir, size: frame },
-  });
+  const video = path.join(videoDir, `${recipe.id}.${theme}.webm`);
+  const context = await browser.newContext({ viewport: frame, colorScheme: theme });
 
   try {
     await context.addInitScript(themedPageScript(theme));
-    const opened = performance.now();
     const page = await context.newPage();
-    const since = () => (performance.now() - opened) / 1000;
 
     await page.goto(webFixtureUrl(base, profile, stage), { timeout: FIRST_LOAD_TIMEOUT_MS });
     await waitForAppReady(page, problems);
 
     if (recipe.sidebar === true) await showSidebar(page, CLIENT.WEB, problems);
 
+    for (const step of (recipe.setup ?? []).map(parseStep)) {
+      const problem = await runStep(page, CLIENT.WEB, step);
+
+      if (problem !== undefined) throw new Error(`${recipe.id} (${theme}): ${problem}`);
+    }
+
     const boxes: Box[] = [];
     const first = await boxOf(page, recipe.crop);
 
     if (first !== undefined) boxes.push(first);
 
-    await page.waitForTimeout(LEAD_MS);
-    const stepsAt = since();
-    let posterSeconds = stepsAt;
+    const opened = performance.now();
+    let startSeconds = 0;
+    let posterSeconds = 0;
+    const since = () => (performance.now() - opened) / 1000;
 
-    for (const [index, step] of steps.entries()) {
-      if (index === steps.length - 1) posterSeconds = since();
-      const problem = await runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
+    await recordAround(page, { path: video, size: frame }, async () => {
+      await page.waitForTimeout(LEAD_MS);
+      const stepsAt = since();
+      startSeconds = stepsAt - LEAD_MS / 1000;
+      posterSeconds = stepsAt;
 
-      if (problem !== undefined) throw new Error(`${recipe.id} (${theme}): ${problem}`);
-      const box = await boxOf(page, recipe.crop);
+      for (const [index, step] of steps.entries()) {
+        if (index === steps.length - 1) posterSeconds = since();
+        const problem = await runStep(page, CLIENT.WEB, step, TYPE_DELAY_MS);
 
-      if (box !== undefined) boxes.push(box);
-    }
+        if (problem !== undefined) throw new Error(`${recipe.id} (${theme}): ${problem}`);
+        const box = await boxOf(page, recipe.crop);
 
-    const startSeconds = stepsAt - LEAD_MS / 1000;
-    const holdMs = (startSeconds + recipe.seconds - since()) * 1000 + TAIL_MS;
+        if (box !== undefined) boxes.push(box);
+      }
 
-    if (holdMs > 0) await page.waitForTimeout(holdMs);
+      const holdMs = (startSeconds + recipe.seconds - since()) * 1000 + TAIL_MS;
+
+      if (holdMs > 0) await page.waitForTimeout(holdMs);
+    });
 
     const box = union(boxes);
 
@@ -217,12 +229,7 @@ async function record(
 
     for (const problem of problems) say(`note: ${recipe.id} (${theme}): ${problem}`);
 
-    const video = page.video();
-
-    if (video === null) throw new Error(`${recipe.id} (${theme}): Playwright recorded no video`);
-    await context.close();
-
-    return { video: await video.path(), startSeconds, posterSeconds, crop: cropFor(box, frame) };
+    return { video, startSeconds, posterSeconds, crop: cropFor(box, frame) };
   } finally {
     await context.close();
   }

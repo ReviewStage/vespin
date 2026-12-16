@@ -45,7 +45,6 @@ import {
   INLINE_DIFF,
   INLINE_DIFF_LABEL,
 } from "./diff-view.js";
-import { EXPERIMENT, experimentOn } from "./experiments.js";
 import { isGitHubWakesOffJson } from "./github-wakes.js";
 import { isIntrosSeenJson } from "./intros.js";
 import {
@@ -599,20 +598,6 @@ export const APP_SETTING_SCHEMA = {
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
     visible: accountDrawn,
-  }),
-  showTips: accountToggleSetting({
-    field: "showTips",
-    id: APP_SETTING_ID.SHOW_TIPS,
-    label: "Show tips",
-    detail: "Show a tip about a feature you haven't tried at the bottom of the sidebar.",
-    default: true,
-    page: SETTINGS_PAGE.PREFERENCES,
-    section: SETTING_SECTION.GENERAL,
-    order: 307,
-    sideEffect: SETTING_SIDE_EFFECT.NONE,
-    tier: SETTING_TIER.JUST_DO,
-    visible: (view) =>
-      view.accountDrawn && experimentOn(view.settings.experiments, EXPERIMENT.TIPS),
   }),
   lineNumbers: accountToggleSetting({
     field: "lineNumbers",
