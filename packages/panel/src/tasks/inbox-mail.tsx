@@ -103,6 +103,7 @@ import {
 } from "./inbox-mail-model.js";
 import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
+import { AgentPlaceMentions, HolderPlaceMentions } from "./task-mentions.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -305,6 +306,24 @@ function Preview({
   );
 }
 
+function CardMentions({
+  card,
+  manager,
+  children,
+}: {
+  card: MailCard;
+  manager: ListedAgent | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) {
+    return <HolderPlaceMentions holder={card.holder}>{children}</HolderPlaceMentions>;
+  }
+
+  if (manager === undefined) return <>{children}</>;
+
+  return <AgentPlaceMentions agent={manager}>{children}</AgentPlaceMentions>;
+}
+
 function ThreadRow({
   card,
   current,
@@ -327,43 +346,45 @@ function ThreadRow({
   const title = useFeedTitle(card);
 
   return (
-    <ListRow
-      ink={LIST_ROW_INK.SIDEBAR}
-      leading={
-        <span className="inline-flex items-center gap-tight-gap">
-          <UnreadMark unread={card.unread} />
-          <span className="inline-flex size-manager-face-message items-center justify-center">
-            <SenderFace
-              card={card}
-              listed={listed}
-              name={name}
-              models={models}
-              readerId={readerId}
-            />
+    <CardMentions card={card} manager={listed}>
+      <ListRow
+        ink={LIST_ROW_INK.SIDEBAR}
+        leading={
+          <span className="inline-flex items-center gap-tight-gap">
+            <UnreadMark unread={card.unread} />
+            <span className="inline-flex size-manager-face-message items-center justify-center">
+              <SenderFace
+                card={card}
+                listed={listed}
+                name={name}
+                models={models}
+                readerId={readerId}
+              />
+            </span>
           </span>
-        </span>
-      }
-      title={
-        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.SECTION} truncate>
-          {name}
-        </Text>
-      }
-      description={
-        title === undefined ? undefined : (
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
-            {title.drawn}
+        }
+        title={
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.SECTION} truncate>
+            {name}
           </Text>
-        )
-      }
-      foot={<Preview card={card} readerId={readerId} readImage={readImage} />}
-      meta={<Time at={card.activityAt} />}
-      metaAt={LIST_ROW_META.TITLE}
-      leadingAt={LIST_ROW_LEADING_AT.SIDE}
-      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
-      unread={card.unread}
-      placeKey={card.key}
-      onPress={() => onPick(card.key)}
-    />
+        }
+        description={
+          title === undefined ? undefined : (
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
+              {title.drawn}
+            </Text>
+          )
+        }
+        foot={<Preview card={card} readerId={readerId} readImage={readImage} />}
+        meta={<Time at={card.activityAt} />}
+        metaAt={LIST_ROW_META.TITLE}
+        leadingAt={LIST_ROW_LEADING_AT.SIDE}
+        current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+        unread={card.unread}
+        placeKey={card.key}
+        onPress={() => onPick(card.key)}
+      />
+    </CardMentions>
   );
 }
 
