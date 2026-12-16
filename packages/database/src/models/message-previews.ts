@@ -1,4 +1,5 @@
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -7,6 +8,7 @@ import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { messages } from "../schemas/storage.js";
 import { InstantColumnSchema } from "./columns.js";
 import { inboxMessageReachableBy } from "./inbox-message-reach.js";
 
@@ -31,6 +33,13 @@ const LinkedMessageKeySchema = Schema.Struct({
   rowId: Schema.NullOr(Schema.String),
 });
 
+const slackLinePicture = sql<string | null>`case when ${inboxMessage.userId} is null then (
+  select nullif(${messages.metadata} ->> 'by_avatar', '') from ${messages}
+  where ${messages.id} = ${inboxMessage.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+    and ${messages.metadata} ->> 'by' is not null
+) end`;
+
 const findLinkedMessage = SqlSchema.findAll({
   Request: LinkedMessageKeySchema,
   Result: LinkedMessageSchema,
@@ -45,7 +54,10 @@ const findLinkedMessage = SqlSchema.findAll({
           authorName: sql<
             string | null
           >`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, ${user.name})`,
-          authorPicture: sql<string | null>`${inboxMessage.slackAuthor} ->> 'picture'`,
+          authorPicture: sql<string | null>`case
+            when ${inboxMessage.slackAuthor} is not null then ${inboxMessage.slackAuthor} ->> 'picture'
+            else ${slackLinePicture}
+          end`,
           text: inboxMessage.text,
           createdAt: inboxMessage.createdAt,
           threadTitle: inboxItem.title,
