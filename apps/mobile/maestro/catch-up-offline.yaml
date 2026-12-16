@@ -1,0 +1,86 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      catchUp: "true"
+      queuedAnswers: "true"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "catch-up-card"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "9 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "8 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "7 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "6 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "5 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "4 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "3 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "2 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "1 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "All caught up"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-offline-end
+- assertVisible: "(?s).*Waiting for connection · 3 answers queued\\..*"

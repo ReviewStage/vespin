@@ -15,6 +15,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -35,8 +36,10 @@ import {
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppMessageSends,
   type AppStateSnapshot,
   OWN_TRANSCRIPT,
+  QUEUED_MESSAGE_SEND_KIND,
   RUN_PROFILE,
   type RunProfile,
 } from "@repo/host/app-state";
@@ -718,6 +721,56 @@ function streamTurn(
   }, every);
 }
 
+const QUEUED_ANSWERS = new WeakSet<object>();
+
+const QUEUED_ANSWER_SENDS: AppMessageSends = {
+  queued: [
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "5d1e7a40-2b6c-4f3e-9a8d-1c0b2e3f4a51",
+      itemId: "queued-answer-item-1",
+      taskId: null,
+      text: "Ship it",
+      answers: {
+        ask: "6e2f8b51-3c7d-4a4f-8b9e-2d1c3f4a5b62",
+        reply: INBOX_REPLY.CHOSE,
+        choices: ["Ship it"],
+      },
+      at: 1,
+    },
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "7f3a9c62-4d8e-4b5a-9caf-3e2d4a5b6c73",
+      itemId: "queued-answer-item-2",
+      taskId: null,
+      text: "Yes",
+      answers: {
+        ask: "8a4bad73-5e9f-4c6b-8db0-4f3e5b6c7d84",
+        reply: INBOX_REPLY.APPROVED,
+        choices: [],
+      },
+      at: 2,
+    },
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "9b5cbe84-6fa0-4d7c-9ec1-5a4f6c7d8e95",
+      itemId: "queued-answer-item-3",
+      taskId: null,
+      text: "Wait until Monday",
+      answers: {
+        ask: "ac6dcf95-7ab1-4e8d-8fd2-6b5a7d8e9fa6",
+        reply: INBOX_REPLY.ANSWERED,
+        choices: [],
+      },
+      at: 3,
+    },
+  ],
+};
+
+function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppStateSnapshot {
+  return queuedAnswers ? { ...held, messageSends: QUEUED_ANSWER_SENDS } : held;
+}
+
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   updateNeeded = false,
@@ -733,8 +786,11 @@ export function stageFixture(
   noChiefOfStaff = false,
   turnChanges = false,
   inboxPriority = false,
+  queuedAnswers = false,
 ): void {
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (queuedAnswers) QUEUED_ANSWERS.add(state);
 
   if (emptyTasks) EMPTY_TASKS.add(state);
 
@@ -850,12 +906,15 @@ export function stageFixture(
   );
 
   const laid = {
-    ...withDescriptionDiagram(
-      withLongLists(
-        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-        LONG_LISTS.has(state),
+    ...withQueuedAnswers(
+      withDescriptionDiagram(
+        withLongLists(
+          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+          LONG_LISTS.has(state),
+        ),
+        DESCRIPTION_DIAGRAM.has(state),
       ),
-      DESCRIPTION_DIAGRAM.has(state),
+      QUEUED_ANSWERS.has(state),
     ),
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, updateNeeded),
