@@ -1297,14 +1297,18 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
   );
 });
 
-const channelManagerBot = Effect.fnUntraced(function* (organizationId: string, channelId: string) {
+const channelManagerBot = Effect.fnUntraced(function* (
+  organizationId: string,
+  channelId: string,
+  userId: string,
+) {
   const { channels } = yield* slackStartRepositories(organizationId);
   const managerId = channels.find((each) => each.channelId === channelId)?.managerId ?? null;
 
   if (managerId === null) return Option.none();
 
   const manager = Option.filter(
-    yield* readChosenIdHolder(managerId),
+    yield* readVisibleAgent(userId, managerId),
     (held) => held.organizationId === organizationId && held.archivedAt === null,
   );
 
@@ -1320,7 +1324,7 @@ const startWithChannelManager = Effect.fnUntraced(function* (
   organizationId: string,
   userId: string,
 ) {
-  const channelManager = yield* channelManagerBot(organizationId, addressed.channel);
+  const channelManager = yield* channelManagerBot(organizationId, addressed.channel, userId);
 
   if (Option.isNone(channelManager)) {
     yield* startFromSlack(bot, addressed, organizationId, userId);

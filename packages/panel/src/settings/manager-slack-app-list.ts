@@ -19,13 +19,13 @@ export function managersWithOwnApp(workspaceId: string) {
   return {
     queryKey: listQueryKey(workspaceId),
     queryFn: () => readManagerApps(workspaceId),
-    select: (answer: ListAnswer): ReadonlySet<string> =>
-      new Set(
-        "failure" in answer
-          ? []
-          : answer.managers
+    select: (answer: ListAnswer): ReadonlySet<string> | undefined =>
+      "failure" in answer
+        ? undefined
+        : new Set(
+            answer.managers
               .filter((manager) => manager.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED)
               .map((manager) => manager.agentId),
-      ),
+          ),
   };
 }

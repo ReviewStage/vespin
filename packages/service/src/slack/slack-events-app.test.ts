@@ -41,6 +41,7 @@ import {
 import {
   getTestDB,
   joinWorkspace,
+  openChiefOfStaff,
   openManagerAgent,
   openRunningTurn,
   startTask,
@@ -1109,7 +1110,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a mention in a channel given a Manager reaches that Manager rather than starting an agent, unless the Manager has its own Slack app",
+    "a mention in a channel given a Manager reaches that Manager rather than starting an agent, unless the Manager has its own Slack app or the member cannot see it",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -1165,6 +1166,20 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         assert.equal(yield* agents, before + 1);
         assert.equal((yield* heardByManager).length, 1);
+
+        const teammate = `user-${randomUUID()}`;
+        yield* database.insert(user).values({ id: teammate, name: "Theo", email: "t@app.test" });
+        yield* joinWorkspace(workspaceId, teammate);
+        const unseen = yield* openChiefOfStaff(teammate, workspaceId);
+        yield* writeSlackChannelAnswerer(workspaceId, "C0001", { managerId: unseen.id });
+        const unseenBefore = yield* agents;
+        yield* answer(Layer.succeed(SlackBot, shared), mention(member, `Ev${randomUUID()}`));
+
+        assert.equal(
+          yield* agents,
+          unseenBefore + 1,
+          "a Manager the member cannot see is not reached",
+        );
       }),
   );
 

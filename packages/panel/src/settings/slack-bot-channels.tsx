@@ -139,9 +139,9 @@ function useChannelManagers(workspaceId: string): readonly ListedAgent[] {
 
   return useMemo(
     () =>
-      managers === undefined
+      managers === undefined || ownApps === undefined
         ? NO_MANAGERS
-        : managers.filter((manager) => ownApps?.has(manager.id) !== true),
+        : managers.filter((manager) => !ownApps.has(manager.id)),
     [managers, ownApps],
   );
 }
