@@ -324,6 +324,46 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
   );
 
   it.effect(
+    "strips a commit-style prefix from a generated title and from a first-words title of at most four words",
+    () =>
+      Effect.gen(function* () {
+        const { owner, automation } = yield* openWebhookAutomation(
+          "fix(panel): mail unread dots vanish after a reload",
+        );
+
+        const firedAt = new Date("2026-12-11T20:34:00Z");
+
+        const generatedId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
+        const generated = Option.getOrThrow(yield* readAgent(owner, generatedId));
+        const commitStyle = scriptedTitleModel("feat(panel): mail unread dots");
+        yield* titleAgent(
+          commitStyle.model,
+          { userId: owner, conversationId: generated.conversationId },
+          generated,
+        );
+
+        expect(Option.getOrThrow(yield* readAgent(owner, generatedId)).title).toBe(
+          "Mail unread dots",
+        );
+        expect(
+          Option.getOrThrow(yield* readTaskHeader(owner, defined(generated.taskId))).name,
+        ).toBe("Mail unread dots");
+
+        const fallbackId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
+        const fallback = Option.getOrThrow(yield* readAgent(owner, fallbackId));
+        yield* titleAgent(
+          undefined,
+          { userId: owner, conversationId: fallback.conversationId },
+          fallback,
+        );
+
+        expect(Option.getOrThrow(yield* readAgent(owner, fallbackId)).title).toBe(
+          "Mail unread dots vanish",
+        );
+      }),
+  );
+
+  it.effect(
     "names an auto-created GitHub PR automation task from its subject title instead of a raw UTC timestamp",
     () =>
       Effect.gen(function* () {
