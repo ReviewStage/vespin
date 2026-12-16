@@ -10,7 +10,6 @@ import {
   tipChosen,
   tipDismissed,
   tipDue,
-  tipPassed,
 } from "./tip-schedule.js";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -20,7 +19,6 @@ const NOON = new Date(2026, 11, 16, 12).getTime();
 function worldAt(now: number, change: Partial<TipWorld> = {}): TipWorld {
   return {
     experiment: true,
-    showTips: true,
     staged: false,
     firstAgentAt: NOON - 30 * DAY_MS,
     seen: [],
@@ -83,13 +81,6 @@ describe("sidebar tips", () => {
     expect(shown.filter((tip) => tip === TIP.MENTIONS)).toEqual([TIP.MENTIONS]);
   });
 
-  test("Next tip moves to the next open tip without waiting a day", () => {
-    const world = worldAt(NOON);
-    const chosen = tipChosen(world, NO_TIP_SCHEDULE);
-
-    expect(standingTip(world, tipPassed(world, chosen))).toBe(TIP.CHIEF_OF_STAFF);
-  });
-
   test("skips a tip whose used signal fired, and hides it if it stands", () => {
     const before = worldAt(NOON);
     const chosen = tipChosen(before, NO_TIP_SCHEDULE);
@@ -102,16 +93,13 @@ describe("sidebar tips", () => {
     expect(standingTip(used, tipChosen(used, NO_TIP_SCHEDULE))).toBe(TIP.CHIEF_OF_STAFF);
   });
 
-  test("shows nothing while the Tips experiment or Show tips is off", () => {
+  test("shows nothing while the Tips experiment is off", () => {
     const chosen = tipChosen(worldAt(NOON), NO_TIP_SCHEDULE);
+    const world = worldAt(NOON, { experiment: false });
 
-    for (const off of [{ experiment: false }, { showTips: false }]) {
-      const world = worldAt(NOON, off);
-
-      expect(standingTip(world, chosen)).toBeUndefined();
-      expect(tipDue(world, NO_TIP_SCHEDULE)).toBe(false);
-      expect(tipChosen(world, NO_TIP_SCHEDULE)).toBe(NO_TIP_SCHEDULE);
-    }
+    expect(standingTip(world, chosen)).toBeUndefined();
+    expect(tipDue(world, NO_TIP_SCHEDULE)).toBe(false);
+    expect(tipChosen(world, NO_TIP_SCHEDULE)).toBe(NO_TIP_SCHEDULE);
   });
 
   test("slows to one tip a week after three in a row are dismissed untried", () => {

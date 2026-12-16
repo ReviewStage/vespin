@@ -703,8 +703,6 @@ export const PRODUCT_TIP_OUTCOME = {
   DISMISSED: "dismissed",
   TRIED: "tried",
   USED: "used",
-  NEXT: "next",
-  TURNED_OFF: "turned_off",
 } as const;
 
 export type ProductTipOutcome = (typeof PRODUCT_TIP_OUTCOME)[keyof typeof PRODUCT_TIP_OUTCOME];

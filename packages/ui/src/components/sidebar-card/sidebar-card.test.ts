@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { TipCard } from "./tip-card.js";
+import { SidebarCard } from "./sidebar-card.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -11,7 +11,7 @@ declare global {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const CLIP = { src: "/tips/clip.webm", poster: "/tips/clip.png" } as const;
+const CLIP = { src: "/cards/clip.webm", poster: "/cards/clip.png" } as const;
 
 const roots: Root[] = [];
 
@@ -32,12 +32,12 @@ function drawCard(shown: boolean): HTMLElement {
 
   act(() =>
     root.render(
-      createElement(TipCard, {
+      createElement(SidebarCard, {
         shown,
+        label: "Tip",
         title: "Open the palette",
         line: "Jump to any task or agent from one box.",
         clip: CLIP,
-        menu: [],
         onDismiss: () => undefined,
       }),
     ),

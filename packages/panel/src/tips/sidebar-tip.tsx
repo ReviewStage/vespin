@@ -16,7 +16,7 @@ import {
 } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND, type AppCommand } from "@repo/settings/shortcuts";
-import { type MenuEntry, TipCard, useMinute } from "@repo/ui";
+import { SidebarCard, useMinute } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -33,7 +33,6 @@ import { useCommandsRun } from "./command-log.js";
 import { TIP_CLIPS } from "./tip-clips.js";
 import {
   NO_TIP_SCHEDULE,
-  nextTipOffered,
   standingTip,
   TIP,
   TIP_ORDER,
@@ -42,7 +41,6 @@ import {
   tipChosen,
   tipDismissed,
   tipDue,
-  tipPassed,
   tipScheduleSchema,
   tipsOn,
   tipTried,
@@ -53,10 +51,7 @@ const TIP_WAIT_MS = 60_000;
 
 const TIP_SCHEDULE = keptKey("app.tipSchedule", Schema.fromJsonString(tipScheduleSchema));
 
-const TIP_MENU = {
-  NEXT: "Next tip",
-  OFF: "Don't show tips",
-} as const;
+const TIP_LABEL = "Tip";
 
 const SELECT_TIPS_EXPERIMENT = selectExperiment(EXPERIMENT.TIPS);
 
@@ -65,7 +60,6 @@ function selectTipSettings(state: AppStateSnapshot) {
 
   return {
     read: state.settings?.accountRead === true,
-    showTips: stored?.showTips !== false,
     seen: stored?.tipsSeen,
     styled: stored?.workingStyle !== undefined && stored.workingStyle !== WORKING_STYLE_DEFAULT,
   };
@@ -168,7 +162,6 @@ export function SidebarTip({
 
   const world: TipWorld = {
     experiment: experiment && settings?.read === true,
-    showTips: settings?.showTips === true,
     staged,
     firstAgentAt,
     seen: tipsSeenFrom(settings?.seen),
@@ -230,37 +223,13 @@ export function SidebarTip({
       ?.focus();
   };
 
-  const menu: MenuEntry[] = [
-    ...(nextTipOffered(world, schedule)
-      ? [
-          {
-            label: TIP_MENU.NEXT,
-            onSelect: () => {
-              const next = tipPassed(world, schedule);
-              setSchedule(next);
-              countTip(tip, PRODUCT_TIP_OUTCOME.NEXT);
-
-              if (next.tip !== undefined) countTip(next.tip, PRODUCT_TIP_OUTCOME.SHOWN);
-            },
-          },
-        ]
-      : []),
-    {
-      label: TIP_MENU.OFF,
-      onSelect: () => {
-        leave();
-        updateSetting({ field: APP_SETTING_SCHEMA.showTips.field, value: false });
-        countTip(tip, PRODUCT_TIP_OUTCOME.TURNED_OFF);
-      },
-    },
-  ];
-
   const action = words.action;
 
   return (
     <div ref={held} className="sidebar-tip pb-ui-8">
-      <TipCard
+      <SidebarCard
         shown
+        label={TIP_LABEL}
         title={words.title()}
         line={words.line()}
         clip={clip === undefined ? undefined : dark ? clip.dark : clip.light}
@@ -277,7 +246,6 @@ export function SidebarTip({
                 },
               }
         }
-        menu={menu}
         onDismiss={() => {
           leave();
           setSchedule(tipDismissed(schedule));

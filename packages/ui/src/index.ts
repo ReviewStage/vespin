@@ -473,62 +473,34 @@ export * from "./components/show-more-row/words-fold.js";
 export * from "./components/side-split/side-split.js";
 
 export * from "./components/sidebar/sidebar.js";
-
+export * from "./components/sidebar-card/sidebar-card.js";
 export * from "./components/skeleton/skeleton.js";
-
 export * from "./components/slack-thread/slack-thread.js";
-
 export * from "./components/slider/slider.js";
-
 export * from "./components/spinner/spinner.js";
-
 export * from "./components/split-bar/split-bar.js";
-
 export * from "./components/split-button/split-button.js";
-
 export * from "./components/status-dot/status-dot.js";
-
 export * from "./components/stepped-back/stepped-back.js";
-
 export * from "./components/steps/steps.js";
-
 export * from "./components/subject-line/subject-line.js";
-
 export * from "./components/suggestion-card/suggestion-card.js";
-
 export * from "./components/swatch/swatch.js";
-
 export * from "./components/switch/switch.js";
-
 export * from "./components/tab-notice/tab-notice.js";
-
 export * from "./components/tabs/tabs.js";
-
 export * from "./components/task-agents-mark/task-agents-mark.js";
-
 export * from "./components/task-row/task-row.js";
-
 export * from "./components/text/text.js";
-
 export * from "./components/text-button/text-button.js";
-
 export * from "./components/text-field/text-field.js";
-
 export * from "./components/text-link/outside-link.js";
-
 export * from "./components/text-link/text-link.js";
-
 export * from "./components/thumb-strip/thumb-strip.js";
-
 export * from "./components/tile-column/tile-column.js";
-
 export * from "./components/time/time.js";
-
 export * from "./components/time/time-clock.js";
-
 export * from "./components/timeline/timeline.js";
-
-export * from "./components/tip-card/tip-card.js";
 
 export * from "./components/title-search/title-search.js";
 

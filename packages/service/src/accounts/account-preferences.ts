@@ -367,13 +367,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     write.inbox = inbox;
   }
 
-  if (body.showTips !== undefined) {
-    const showTips = ownPreferenceFromWire("showTips", body.showTips);
-
-    if (showTips === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    write.showTips = showTips;
-  }
-
   for (const field of DIFF_DISPLAY_FIELDS) {
     if (body[field] === undefined) continue;
     const chosen = ownPreferenceFromWire(field, body[field]);
@@ -400,6 +393,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (experiments === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.experiments = experiments;
   }
+
+  if (Object.keys(write).length === 0) return yield* readOwnPreferences(seams, userId);
 
   const answeredBefore =
     write.onboardingSurvey === undefined

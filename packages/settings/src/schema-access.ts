@@ -86,7 +86,6 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.newAgentServersOff.field,
   APP_SETTING_SCHEMA.workspaceOrder.field,
   APP_SETTING_SCHEMA.inbox.field,
-  APP_SETTING_SCHEMA.showTips.field,
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly AppSettingField[];
 

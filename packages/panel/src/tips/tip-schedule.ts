@@ -65,7 +65,6 @@ export const NO_TIP_SCHEDULE: TipSchedule = { passed: [], quiet: 0 };
 
 export interface TipWorld {
   readonly experiment: boolean;
-  readonly showTips: boolean;
   readonly staged: boolean;
   readonly firstAgentAt: number | undefined;
   readonly seen: readonly string[];
@@ -85,7 +84,7 @@ function accountSettled(world: TipWorld): boolean {
 }
 
 export function tipsOn(world: TipWorld): boolean {
-  return world.experiment && world.showTips && (world.staged || accountSettled(world));
+  return world.experiment && (world.staged || accountSettled(world));
 }
 
 function tipsOpen(world: TipWorld): readonly Tip[] {
@@ -122,13 +121,12 @@ function paceAllows(world: TipWorld, schedule: TipSchedule): boolean {
   return world.now - schedule.chosenAt >= TIP_PACE.SLOW_MS;
 }
 
-function firstOpen(open: readonly Tip[], passed: readonly Tip[], after: Tip | undefined) {
-  const others = open.filter((tip) => tip !== after);
-  const fresh = others.find((tip) => !passed.includes(tip));
+function firstOpen(open: readonly Tip[], passed: readonly Tip[]) {
+  const fresh = open.find((tip) => !passed.includes(tip));
 
   if (fresh !== undefined) return { tip: fresh, passed };
 
-  const again = others[0];
+  const again = open[0];
 
   return { tip: again, passed: again === undefined ? passed : [] };
 }
@@ -151,7 +149,7 @@ export function tipChosen(world: TipWorld, schedule: TipSchedule): TipSchedule {
       ? schedule.passed
       : [...schedule.passed, left];
 
-  const chosen = firstOpen(tipsOpen(world), passed, undefined);
+  const chosen = firstOpen(tipsOpen(world), passed);
 
   if (chosen.tip === undefined) return schedule;
 
@@ -162,32 +160,6 @@ export function tipChosen(world: TipWorld, schedule: TipSchedule): TipSchedule {
     chosenAt: world.now,
     passed: chosen.passed,
   };
-}
-
-export function nextTipOffered(world: TipWorld, schedule: TipSchedule): boolean {
-  const standing = standingTip(world, schedule);
-
-  return standing !== undefined && tipsOpen(world).some((tip) => tip !== standing);
-}
-
-export function tipPassed(world: TipWorld, schedule: TipSchedule): TipSchedule {
-  const standing = standingTip(world, schedule);
-
-  if (standing === undefined) return schedule;
-
-  const passed = schedule.passed.includes(standing)
-    ? schedule.passed
-    : [...schedule.passed, standing];
-
-  const chosen = firstOpen(tipsOpen(world), passed, standing);
-
-  if (chosen.tip === undefined) {
-    const { tip: _tip, ...rest } = schedule;
-
-    return { ...rest, passed };
-  }
-
-  return { ...schedule, tip: chosen.tip, passed: chosen.passed };
 }
 
 export function tipDismissed(schedule: TipSchedule): TipSchedule {

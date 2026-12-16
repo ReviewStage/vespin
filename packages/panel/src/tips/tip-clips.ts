@@ -1,9 +1,9 @@
-import type { TipClip } from "@repo/ui";
+import type { SidebarCardClip } from "@repo/ui";
 import { TIP, type Tip } from "./tip-schedule.js";
 
 export interface ThemedTipClip {
-  readonly light: TipClip;
-  readonly dark: TipClip;
+  readonly light: SidebarCardClip;
+  readonly dark: SidebarCardClip;
 }
 
 export const TIP_CLIPS: Readonly<Partial<Record<Tip, ThemedTipClip>>> = {
