@@ -38,12 +38,19 @@ function draftLine(draft: Pick<Draft, "text" | "attachments">): string {
   return whole.length <= LINE_CHARS ? whole : `${whole.slice(0, LINE_CHARS).trimEnd()}…`;
 }
 
-function savedRow(kept: KeptDraft<SavedPlace>, pick: (place: SavedPlace) => void): MenuEntry {
+function savedRow(
+  kept: KeptDraft<SavedPlace>,
+  held: boolean,
+  pick: (place: SavedPlace) => void,
+): MenuEntry {
   return {
     key: kept.place.savedId,
     label: draftLine(kept),
     replayPrivate: true,
-    onSelect: () => pick(kept.place),
+    disabled: held,
+    onSelect: () => {
+      if (!held) pick(kept.place);
+    },
   };
 }
 
@@ -55,6 +62,7 @@ export interface SavedDraftsSend {
 export function useSavedDraftsSend(
   place: AgentDraftPlace | undefined,
   boxNow: () => Pick<Draft, "text" | "attachments">,
+  held: boolean,
 ): SavedDraftsSend {
   const drafts = useSavedDrafts(place);
   const menu = useMenu(place !== undefined);
@@ -74,11 +82,17 @@ export function useSavedDraftsSend(
           },
         ]
       : []),
-    ...drafts.saved.map((kept) => savedRow(kept, drafts.pick)),
+    ...drafts.saved.map((kept) => savedRow(kept, held, drafts.pick)),
   ];
 
   const saving: readonly MenuEntry[] = [
-    { label: SAVED_DRAFTS_WORDS.SAVE, disabled: !drafts.boxHolds, onSelect: drafts.save },
+    {
+      label: SAVED_DRAFTS_WORDS.SAVE,
+      disabled: held || !drafts.boxHolds,
+      onSelect: () => {
+        if (!held) drafts.save();
+      },
+    },
   ];
 
   return {

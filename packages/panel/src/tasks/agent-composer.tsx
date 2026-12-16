@@ -411,6 +411,7 @@ export function AgentComposer({
   const savedDrafts = useSavedDraftsSend(
     answer === undefined && !editingQueued && !closed ? composer.draftsAt : undefined,
     () => ({ text: words.get(), attachments: heldFiles }),
+    held || files.reading,
   );
 
   const refocus = useRef(false);

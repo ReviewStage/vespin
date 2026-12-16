@@ -466,9 +466,14 @@ export function useAgentComposer(input: {
       return;
     }
 
+    const stillAsked = (now: Draft) =>
+      now.text.trim() === text &&
+      now.attachments.length === attachments.length &&
+      now.attachments.every((file, at) => file === attachments[at]);
+
     void linkAsk.ask(text).then((shown) => {
-      if (shown === undefined || !mounted.current || kept.now().text.trim() !== text) return;
-      update((was) => (was.text.trim() === text ? EMPTY_DRAFT : was));
+      if (shown === undefined || !mounted.current || !stillAsked(kept.now())) return;
+      update((was) => (stillAsked(was) ? EMPTY_DRAFT : was));
       deliver({
         clientKey,
         text,

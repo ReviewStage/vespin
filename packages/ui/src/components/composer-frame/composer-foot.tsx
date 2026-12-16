@@ -305,9 +305,19 @@ const SendPlace = memo(function SendPlace({
   talk: ComposerTalk | undefined;
   refusalId: string;
 }): React.JSX.Element {
-  if (stop !== undefined) return <StopButton stop={stop} />;
-
   const { menu } = send;
+
+  if (stop !== undefined) {
+    const stopping = <StopButton stop={stop} />;
+
+    if (menu === undefined) return stopping;
+
+    return (
+      <SendSplit menu={menu} ready variant={BUTTON_VARIANT.INK}>
+        {stopping}
+      </SendSplit>
+    );
+  }
 
   if (talk !== undefined && send.empty && send.busy !== true) {
     const talking = (
