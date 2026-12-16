@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  choiceAtModel,
-  effortsOf,
-  offeredInWorkspace,
-  persistentStatusWords,
-} from "./model-effort.js";
+import { choiceAtModel, persistentStatusWords } from "./model-effort.js";
 import { type CatalogModel, MODEL_PROVIDER, PERSISTENT_EFFORT } from "./models-wire.js";
 
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -47,20 +42,6 @@ describe("choiceAtModel", () => {
       model: "openai/gpt-6-luna",
       effort: "xhigh",
     });
-  });
-});
-
-describe("offeredInWorkspace", () => {
-  it("offers persistent only where the workspace turned persistent reasoning on", () => {
-    const astra = MODELS[0]?.id ?? "";
-
-    expect(effortsOf(offeredInWorkspace(MODELS, { persistentReasoning: true }), astra)).toContain(
-      PERSISTENT_EFFORT.EFFORT,
-    );
-
-    for (const workspace of [{ persistentReasoning: false }, {}, undefined]) {
-      expect(effortsOf(offeredInWorkspace(MODELS, workspace), astra)).toEqual(EFFORTS);
-    }
   });
 });
 

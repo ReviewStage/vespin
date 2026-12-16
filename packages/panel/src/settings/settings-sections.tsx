@@ -2,10 +2,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import {
-  PERSISTENT_REASONING_WORDS,
-  PULL_REQUEST_FOOTER_WORDS,
-} from "@repo/features/workspace-settings-words";
+import { PULL_REQUEST_FOOTER_WORDS } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
@@ -111,7 +108,6 @@ export const SECTION = {
   MEMBERS: SETTINGS_SECTION.MEMBERS,
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
-  WORKSPACE_AGENTS: "workspace-agents",
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
@@ -206,13 +202,6 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.WORKSPACE,
     head: PULL_REQUEST_FOOTER_WORDS.HEADING,
     words: "footer started from agent requested by description GitHub",
-    drawn: workspaceShown,
-  },
-  [SECTION.WORKSPACE_AGENTS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.WORKSPACE,
-    head: PERSISTENT_REASONING_WORDS.HEADING,
-    words: "persistent reasoning effort long-running GPT Astra Codex",
     drawn: workspaceShown,
   },
   [SECTION.GITHUB_ACCOUNTS]: {

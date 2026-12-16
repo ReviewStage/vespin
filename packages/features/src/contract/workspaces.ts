@@ -19,7 +19,6 @@ import {
   workspaceMemberRemovalSchema,
   workspaceMemberRoleSchema,
   workspaceMembersAnswerSchema,
-  workspacePersistentReasoningSetRequestSchema,
   workspacePhotoSetRequestSchema,
   workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
@@ -99,17 +98,6 @@ export const workspacesContract = {
       }),
     )
     .input(exactInput(workspacePullRequestFooterSetRequestSchema))
-    .output(EffectSchema.flip(workspaceAnswerSchema)),
-  setPersistentReasoning: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
-    .meta(bodyCap(BODY_BYTES))
-    .meta(
-      openapi({
-        method: HTTP_METHOD.POST,
-        path: HOSTED_SERVICE_PATH.WORKSPACES_PERSISTENT_REASONING_SET,
-      }),
-    )
-    .input(exactInput(workspacePersistentReasoningSetRequestSchema))
     .output(EffectSchema.flip(workspaceAnswerSchema)),
   members: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))

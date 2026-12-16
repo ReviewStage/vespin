@@ -499,7 +499,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     machines: SCREEN_ONLY,
     setExperiment: INTERNAL,
     setPullRequestFooter: INTERNAL,
-    setPersistentReasoning: NOT_YET_BUILT,
     transfer: DESTRUCTIVE,
     leave: DESTRUCTIVE,
     delete: DESTRUCTIVE,

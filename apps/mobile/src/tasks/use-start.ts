@@ -2,12 +2,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import {
-  AGENT_KIND,
-  AGENT_MACHINE,
-  type AgentAttachment,
-  type AgentKind,
-} from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import {
@@ -15,8 +10,6 @@ import {
   effortDescription,
   effortLabel,
   effortsOf,
-  offeredInWorkspace,
-  withoutPersistent,
 } from "@repo/features/model-effort";
 import {
   modelSearchRows,
@@ -48,7 +41,6 @@ import {
   selectAgentDefault,
   selectModels,
   selectRepositoryList,
-  selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -148,28 +140,14 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
-export function useModelPick(
-  workspaceId: string | undefined,
-  seed?: ModelChoice,
-  kind: AgentKind = AGENT_KIND.CODER,
-): ModelPick {
+export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const workspace = workspaces?.find((each) => each.id === workspaceId);
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
-  const listed = read?.models ?? NO_MODELS;
-
-  const catalog = useMemo(
-    () =>
-      kind === AGENT_KIND.MANAGER
-        ? withoutPersistent(listed)
-        : offeredInWorkspace(listed, workspace),
-    [listed, workspace, kind],
-  );
+  const catalog = read?.models ?? NO_MODELS;
 
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;

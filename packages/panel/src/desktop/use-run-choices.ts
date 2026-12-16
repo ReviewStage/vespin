@@ -1,8 +1,9 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
+import { withoutPersistent } from "@repo/features/model-effort";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { pressMutation } from "../act-mutations.js";
 import { modelsRetryMutation } from "../live-reads.js";
@@ -31,6 +32,13 @@ export function useRunChoices(input: {
   const { mutate: refreshTasks } = useMutation(pressMutation(ACT_KIND.TASKS_REFRESH));
   const { workspaceId, repository, wantsAgents } = input;
   const offered = useOfferedModels();
+  const listed = offered.data?.models;
+
+  const models = useMemo(
+    () => (listed === undefined ? undefined : withoutPersistent(listed)),
+    [listed],
+  );
+
   const drawnDefault = useAgentDefault();
   const agents = useWorkspaceAgents(wantsAgents ? workspaceId : undefined, repository);
   const [words, setWords] = useState("");
@@ -65,7 +73,7 @@ export function useRunChoices(input: {
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
   return {
-    models: offered.data?.models,
+    models,
     modelsFailed: offered.isError,
     readModels,
     defaultChoice: drawnDefault.choice,

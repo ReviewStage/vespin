@@ -29,7 +29,6 @@ export interface AgentBox {
   readonly steers: boolean;
   readonly model: AgentModelControl | undefined;
   readonly models: readonly CatalogModel[] | undefined;
-  readonly offersPersistent: boolean;
   readonly modelsFailed: boolean;
   readonly readModels: () => void;
   readonly owner: Actor | undefined;
@@ -72,7 +71,6 @@ export function useAgentBox(input: {
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
   const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
   const permissionMode = agent?.kind === AGENT_KIND.MANAGER ? undefined : agent?.permissionMode;
-  const offersPersistent = agents.persistentOffered === true && agent?.kind !== AGENT_KIND.MANAGER;
 
   const switchReach = useMemo(
     () =>
@@ -140,7 +138,6 @@ export function useAgentBox(input: {
       steers,
       model,
       models,
-      offersPersistent,
       modelsFailed: agents.modelsFailed,
       readModels: agents.readModels,
       owner,
@@ -158,7 +155,6 @@ export function useAgentBox(input: {
       steers,
       model,
       models,
-      offersPersistent,
       agents.modelsFailed,
       agents.readModels,
       owner,

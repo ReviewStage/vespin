@@ -30,7 +30,6 @@ import {
   type ModelChoice,
   type ModelSpeed,
   NO_EFFORT,
-  PERSISTENT_EFFORT,
 } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
@@ -122,16 +121,6 @@ export function modelsNote(
   return models.length === 0 ? MENU_NOTE.NONE : undefined;
 }
 
-function effortsOffered(
-  efforts: readonly string[],
-  chosen: string | undefined,
-  offersPersistent: boolean,
-): readonly string[] {
-  return offersPersistent || chosen === PERSISTENT_EFFORT.EFFORT
-    ? efforts
-    : efforts.filter((effort) => effort !== PERSISTENT_EFFORT.EFFORT);
-}
-
 export function settledChoice(
   models: readonly CatalogModel[] | undefined,
   choice: ModelChoice | undefined,
@@ -155,7 +144,6 @@ export function ModelMenu(props: {
   onLeave: (left: EventTarget | null) => void;
   grouped?: boolean | undefined;
   offersFast?: boolean | undefined;
-  offersPersistent?: boolean | undefined;
   lastLine?: MenuLastLine | undefined;
   startsNew?: boolean | undefined;
   permissions?: AgentModeControl | undefined;
@@ -176,13 +164,7 @@ export function ModelMenu(props: {
       : undefined;
 
   const efforts =
-    models !== undefined && chosen !== undefined
-      ? effortsOffered(
-          effortsOf(models, chosen.model),
-          chosen.effort,
-          props.offersPersistent === true,
-        )
-      : [];
+    models !== undefined && chosen !== undefined ? effortsOf(models, chosen.model) : [];
 
   const windows =
     models !== undefined && chosen !== undefined

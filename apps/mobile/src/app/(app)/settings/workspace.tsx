@@ -15,7 +15,6 @@ import {
   INVITATION_WORDS,
   LEAVE_WORDS,
   MEMBER_WORDS,
-  PERSISTENT_REASONING_WORDS,
   PHOTO_WORDS,
   PULL_REQUEST_FOOTER_WORDS,
   TRANSFER_WORDS,
@@ -216,40 +215,6 @@ function PullRequestFooter({ workspace }: { readonly workspace: Workspace }) {
         detail={PULL_REQUEST_FOOTER_WORDS.DETAIL}
         on={workspace.pullRequestFooter !== false}
         disabled={!manages}
-        onChange={turn}
-      />
-    </ListSection>
-  );
-}
-
-function PersistentReasoning({ workspace }: { readonly workspace: Workspace }) {
-  const acts = useHostActs();
-  const write = useWrite();
-  const setting = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const [round, setRound] = useState(0);
-
-  const turn = (on: boolean) =>
-    void setting
-      .run(() =>
-        refusalOf(write, () =>
-          acts[ACT_KIND.WORKSPACE_PERSISTENT_REASONING_SET]({ workspaceId: workspace.id, on }),
-        ),
-      )
-      .then((landed) => {
-        if (!landed) setRound((last) => last + 1);
-      });
-
-  return (
-    <ListSection
-      title={PERSISTENT_REASONING_WORDS.HEADING}
-      footer={setting.refusal}
-      footerTone={footerToneOf(setting.refusal)}
-    >
-      <ToggleRow
-        key={round}
-        label={PERSISTENT_REASONING_WORDS.LABEL}
-        detail={PERSISTENT_REASONING_WORDS.DETAIL}
-        on={workspace.persistentReasoning === true}
         onChange={turn}
       />
     </ListSection>
@@ -477,7 +442,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
           ) : null}
           <WorkspaceConnections workspace={workspace} />
           <PullRequestFooter workspace={workspace} />
-          <PersistentReasoning workspace={workspace} />
           {owner && !personal && heir !== undefined ? (
             <ListSection
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}

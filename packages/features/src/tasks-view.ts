@@ -100,7 +100,6 @@ import {
   workspaceMemberRemovalSchema,
   workspaceMemberRoleSchema,
   workspaceMemberSchema,
-  workspacePersistentReasoningSetRequestSchema,
   workspacePhotoSetRequestSchema,
   workspacePullRequestFooterSetRequestSchema,
   workspaceRenameRequestSchema,
@@ -825,12 +824,6 @@ export const tasksWorkspacePullRequestFooterSetParamsSchema =
 
 export type TasksWorkspacePullRequestFooterSetParams =
   typeof tasksWorkspacePullRequestFooterSetParamsSchema.Type;
-
-export const tasksWorkspacePersistentReasoningSetParamsSchema =
-  workspacePersistentReasoningSetRequestSchema;
-
-export type TasksWorkspacePersistentReasoningSetParams =
-  typeof tasksWorkspacePersistentReasoningSetParamsSchema.Type;
 
 export const tasksWorkspaceSlugSetParamsSchema = workspaceSlugSetRequestSchema;
 

@@ -32,7 +32,6 @@ import {
   markThreadSeen,
   markThreadUnread,
 } from "@repo/database/models/thread-reads";
-import { readWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { withWriteReceipt } from "@repo/database/models/write-receipts";
 import { storeWriter } from "@repo/database/models/writer";
@@ -708,11 +707,7 @@ export function agentsProcedures(
         return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
       }
 
-      const persistent = yield* hostedStoreOrUnavailable(
-        readWorkspacePersistentReasoning(agent.organizationId),
-      );
-
-      const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body, persistent));
+      const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body, true));
       const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));
 
       return yield* committedAgent(userId, changed);

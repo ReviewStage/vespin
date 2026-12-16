@@ -150,22 +150,6 @@ export function offeredForClient<Model extends CatalogModel>(
     : withoutPersistent(offered);
 }
 
-export function persistentOffRefusal(offered: readonly OfferedModel[]): ModelChoiceRefused {
-  return new ModelChoiceRefused({
-    reason: MODEL_CHOICE_REFUSAL.UNKNOWN_EFFORT,
-    offered: withoutPersistent(offered),
-  });
-}
-
-export function persistentSettingRefused(choice: ModelChoice | undefined): boolean {
-  return (
-    choice?.effort === PERSISTENT_EFFORT.EFFORT &&
-    SUPPORTED_MODELS.some(
-      (model) => model.id === choice.model && model.efforts.includes(PERSISTENT_EFFORT.EFFORT),
-    )
-  );
-}
-
 export function currentChoiceOf(
   catalog: readonly OfferedModel[],
   choice: ModelChoice,

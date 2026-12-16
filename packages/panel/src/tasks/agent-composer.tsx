@@ -152,7 +152,6 @@ export function AgentComposer({
   composer,
   model,
   models,
-  offersPersistent = false,
   modelsFailed,
   readModels,
   usage,
@@ -204,7 +203,6 @@ export function AgentComposer({
   composer: AgentComposerControl;
   model: AgentModelControl | undefined;
   models: readonly CatalogModel[] | undefined;
-  offersPersistent?: boolean | undefined;
   modelsFailed: boolean;
   readModels: () => void;
   usage: AgentUsage | undefined;
@@ -546,7 +544,6 @@ export function AgentComposer({
         <AgentModelChip
           model={model}
           models={models}
-          offersPersistent={offersPersistent}
           modelsFailed={modelsFailed}
           readModels={readModels}
           usage={usage}
@@ -561,7 +558,6 @@ export function AgentComposer({
     [
       model,
       models,
-      offersPersistent,
       modelsFailed,
       readModels,
       usage,

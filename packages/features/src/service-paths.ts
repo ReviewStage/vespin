@@ -214,7 +214,6 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACES_PHOTO_SET: "/api/workspaces/photo/set",
   WORKSPACES_EXPERIMENT_SET: "/api/workspaces/experiment/set",
   WORKSPACES_PULL_REQUEST_FOOTER_SET: "/api/workspaces/pull-request-footer/set",
-  WORKSPACES_PERSISTENT_REASONING_SET: "/api/workspaces/persistent-reasoning/set",
   WORKSPACES_MEMBERS: "/api/workspaces/members",
   WORKSPACES_MACHINES: "/api/workspaces/machines",
   WORKSPACES_MEMBERS_REMOVE: "/api/workspaces/members/remove",

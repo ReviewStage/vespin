@@ -102,13 +102,6 @@ export const PULL_REQUEST_FOOTER_WORDS = {
   LOCKED: "Only an owner or admin can change this",
 } as const;
 
-export const PERSISTENT_REASONING_WORDS = {
-  HEADING: "Agents",
-  LABEL: "Persistent reasoning",
-  DETAIL:
-    "Let agents on GPT-6.3 Astra pick Persistent effort, which keeps working on long-running tasks.",
-} as const;
-
 export function transferQuestionTitle(workspace: string, heir: string | undefined): string {
   return `Transfer ownership of ${workspace}${heir === undefined ? "" : ` to ${heir}`}?`;
 }

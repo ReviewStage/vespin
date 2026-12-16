@@ -35,7 +35,6 @@ export function AgentModelChip({
   width,
   narrow = false,
   startsNew = false,
-  offersPersistent = false,
   permissions,
   asked,
 }: {
@@ -51,7 +50,6 @@ export function AgentModelChip({
   width?: ChipWidth | undefined;
   narrow?: boolean;
   startsNew?: boolean;
-  offersPersistent?: boolean | undefined;
   permissions?: AgentModeControl | undefined;
   asked?: number | undefined;
 }): React.JSX.Element {
@@ -131,7 +129,6 @@ export function AgentModelChip({
           onRetry={readModels}
           chosen={settledChoice(offered, model.choice)}
           startsNew={startsNew}
-          offersPersistent={offersPersistent}
           offersFast={runtimeModelRule(model.runtime, paidBy).fast}
           permissions={permissions}
           grouped={reach !== undefined}

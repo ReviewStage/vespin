@@ -1,8 +1,5 @@
 import { renameWorkspace, setWorkspaceLogo } from "@repo/database/models/organization-store";
-import {
-  setWorkspacePersistentReasoning,
-  setWorkspacePullRequestFooter,
-} from "@repo/database/models/workspace-preference-store";
+import { setWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { setWorkspaceSlug } from "@repo/database/models/workspace-slug-store";
 import {
   WORKSPACE_SLUG_PROBLEM,
@@ -89,18 +86,6 @@ export const workspacePullRequestFooterSet = Effect.fn("web/workspacePullRequest
       userId,
       workspace.id,
       SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
-    );
-
-    return { workspace: yield* answeredWorkspace(userId, workspace.id) };
-  },
-);
-
-export const workspacePersistentReasoningSet = Effect.fn("web/workspacePersistentReasoningSet")(
-  function* (userId: string, workspaceId: string, on: boolean) {
-    const workspace = yield* answeredWorkspace(userId, workspaceId);
-    const now = new Date(yield* Clock.currentTimeMillis);
-    yield* hostedStoreOrUnavailable(
-      setWorkspacePersistentReasoning({ organizationId: workspace.id, on, changedBy: userId, now }),
     );
 
     return { workspace: yield* answeredWorkspace(userId, workspace.id) };

@@ -6,7 +6,6 @@ import {
   rejectedFailure,
   remedyLabel,
 } from "@repo/features/failure-remedy";
-import { withoutPersistent } from "@repo/features/model-effort";
 import type { ModelChoice } from "@repo/features/models-wire";
 import {
   ANNOUNCE,
@@ -201,10 +200,7 @@ export function RefusalContinue({
   carry,
 }: {
   agent: Pick<AgentSummary, "id" | "model" | "effort" | "mac">;
-  control: Pick<
-    AgentsControl,
-    "continueAgent" | "models" | "persistentOffered" | "macs" | "modelsFailed" | "readModels"
-  >;
+  control: Pick<AgentsControl, "continueAgent" | "models" | "macs" | "modelsFailed" | "readModels">;
   carry: ContinueCarry | undefined;
 }): React.JSX.Element | null {
   const { busy, note, start } = useContinueStart(agent.id, control, carry);
@@ -216,12 +212,8 @@ export function RefusalContinue({
   const remedy = useRepositoryRemedy();
   const unavailable = useTakeoverUnavailable();
 
-  const offersPersistent = control.persistentOffered === true;
-
   const models = modelsRunOn(
-    control.models === undefined || offersPersistent
-      ? control.models
-      : withoutPersistent(control.models),
+    control.models,
     control.macs?.find((device) => device.deviceId === agent.mac?.deviceId),
   );
 
@@ -287,7 +279,6 @@ export function RefusalContinue({
           onRetry={control.readModels}
           chosen={settledChoice(models, choice)}
           startsNew
-          offersPersistent={offersPersistent}
           onChoose={setPicked}
           onClose={close}
           onLeave={(left) => {

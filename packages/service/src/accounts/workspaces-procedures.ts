@@ -24,7 +24,6 @@ import {
 } from "./workspace-member-operations.js";
 import {
   workspaceMembersRead,
-  workspacePersistentReasoningSet,
   workspacePhotoSet,
   workspacePullRequestFooterSet,
   workspaceRename,
@@ -128,9 +127,6 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
     }),
     setPullRequestFooter: account.setPullRequestFooter.effect(function* ({ context, input }) {
       return yield* workspacePullRequestFooterSet(context.userId, input.workspaceId, input.on);
-    }),
-    setPersistentReasoning: account.setPersistentReasoning.effect(function* ({ context, input }) {
-      return yield* workspacePersistentReasoningSet(context.userId, input.workspaceId, input.on);
     }),
   };
 }

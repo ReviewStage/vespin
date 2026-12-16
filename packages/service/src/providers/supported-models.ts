@@ -39,7 +39,7 @@ const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const CLAUDE_HAIKU_EFFORTS = ["none", ...CLAUDE_EFFORTS];
 const GPT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const GPT_NONE_EFFORTS = ["none", ...GPT_EFFORTS];
-const GPT_PERSISTENT_EFFORTS = [...GPT_EFFORTS, PERSISTENT_EFFORT.EFFORT];
+const GPT_PERSISTENT_EFFORTS = ["low", "medium", "high", "xhigh", PERSISTENT_EFFORT.EFFORT, "max"];
 const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"];
 const GEMINI_THREE_EFFORTS = GEMINI_EFFORTS.slice(0, 3);
 

@@ -157,7 +157,6 @@ export function useInboxListing(tasks: TasksControl) {
       onOpenApiKeys: () => undefined,
       onStarted: () => undefined,
       me: tasks.me,
-      workspace: tasks.workspace,
     }).control,
   );
 

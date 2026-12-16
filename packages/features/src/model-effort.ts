@@ -27,13 +27,6 @@ export function withoutPersistent<Model extends CatalogModel>(
   );
 }
 
-export function offeredInWorkspace<Model extends CatalogModel>(
-  offered: readonly Model[],
-  workspace: { readonly persistentReasoning?: boolean | undefined } | undefined,
-): readonly Model[] {
-  return workspace?.persistentReasoning === true ? offered : withoutPersistent(offered);
-}
-
 const EFFORT_DESCRIPTION: ReadonlyMap<string, string> = new Map([
   [PERSISTENT_EFFORT.EFFORT, "Keep working on long-running tasks"],
 ]);
