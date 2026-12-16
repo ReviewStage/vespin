@@ -22,9 +22,11 @@ internal struct SparedMarksModifier: ViewModifier, Record {
       endInset: endInset
     ) {
       ForEach(subviews: content) { subview in
-        subview.visualEffect { effect, proxy in
-          effect.opacity(SparedPlace.isSpared(proxy) ? 0 : 1)
-        }
+        subview
+          .visualEffect { effect, proxy in
+            effect.opacity(SparedPlace.isSpared(proxy) ? 0 : 1)
+          }
+          .accessibilityHidden(true)
       }
     }
     .coordinateSpace(.named(SparedPlace.space))
