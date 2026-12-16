@@ -86,6 +86,7 @@ import { followReassignedTask, followStartedTask } from "./task-follower-store.j
 import { forwardTaskNumber } from "./task-number-store.js";
 import {
   agentReachableBy,
+  chiefOfStaffReadableBy,
   isWorkspaceMember,
   reachableTask,
   readAccountNames,
@@ -1202,9 +1203,13 @@ function assigneeAdmitted(
 }
 
 const findAdmittedManager = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    organizationId: Schema.String,
+  }),
   Result: TaskIdRowSchema,
-  execute: ({ agentId, organizationId }) =>
+  execute: ({ userId, agentId, organizationId }) =>
     Database.use((db) =>
       db
         .select({ id: agentTable.id })
@@ -1216,24 +1221,27 @@ const findAdmittedManager = SqlSchema.findOneOption({
             isNull(agentTable.taskId),
             eq(agentTable.organizationId, organizationId),
             isNull(agentTable.archivedAt),
+            chiefOfStaffReadableBy(userId),
           ),
         ),
     ),
 });
 
 export function managerAdmitted(
+  userId: string,
   managerAgentId: string | null | undefined,
   organizationId: string,
 ): Effect.Effect<void, TaskStoreFailure | TaskManagerRefused, DatabaseServices> {
   if (managerAgentId === undefined || managerAgentId === null) return Effect.void;
 
   return Effect.flatMap(
-    findAdmittedManager({ agentId: managerAgentId, organizationId }),
+    findAdmittedManager({ userId, agentId: managerAgentId, organizationId }),
     (found) => (Option.isSome(found) ? Effect.void : Effect.fail(new TaskManagerRefused())),
   );
 }
 
 function startAdmitted<T extends NewTask>(
+  userId: string,
   started: T,
 ): Effect.Effect<
   T,
@@ -1243,11 +1251,12 @@ function startAdmitted<T extends NewTask>(
   return Effect.gen(function* () {
     const { organizationId, managerAgentId, inheritedManagerAgentId } = started;
     yield* assigneeAdmitted(started.assigneeId, organizationId);
-    yield* managerAdmitted(managerAgentId, organizationId);
+    yield* managerAdmitted(userId, managerAgentId, organizationId);
 
     if (managerAgentId !== undefined || inheritedManagerAgentId === undefined) return started;
 
     const inherited = yield* findAdmittedManager({
+      userId,
       agentId: inheritedManagerAgentId,
       organizationId,
     });
@@ -1293,7 +1302,7 @@ function startedValues(
   holding: readonly string[],
 ) {
   return Effect.gen(function* () {
-    const values = yield* insertOf(userId, yield* startAdmitted(started));
+    const values = yield* insertOf(userId, yield* startAdmitted(userId, started));
 
     if (holding.length > 0) yield* lockTasksForBlocks(userId, holding);
 
@@ -1398,7 +1407,7 @@ export function createTaskOnce(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const values = yield* insertOf(userId, yield* startAdmitted(started));
+        const values = yield* insertOf(userId, yield* startAdmitted(userId, started));
         const row = yield* insertTaskOnce(values);
 
         if (Option.isSome(row)) {
@@ -1939,7 +1948,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const managerKept = !moved && changes.managerAgentId === locked.value.managerAgentId;
 
-        if (!managerKept) yield* managerAdmitted(changes.managerAgentId, landsIn);
+        if (!managerKept) yield* managerAdmitted(userId, changes.managerAgentId, landsIn);
 
         const unmanaged =
           moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;

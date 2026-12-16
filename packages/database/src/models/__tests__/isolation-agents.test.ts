@@ -407,7 +407,7 @@ it.layer(getTestDB())(
         );
 
         it.effect(
-          "a member's Chief of Staff is read, listed, and found by its id's start by that member alone, while a teammate may still hand it a message by its id",
+          "a member's Chief of Staff is read, listed, found by its id's start, and handed a message by its id by that member alone",
           () =>
             Effect.gen(function* () {
               const ada = yield* openAccount;
@@ -443,6 +443,7 @@ it.layer(getTestDB())(
                     (yield* listVisibleAgentsByIdPrefix(dean, workspace, prefix, 5)).length,
                   ],
                   messageable: [
+                    found(yield* readMessageableAgent(ada, chief.id)),
                     found(yield* readMessageableAgent(dean, chief.id)),
                     found(yield* readMessageableAgent(outsider, chief.id)),
                   ],
@@ -455,7 +456,7 @@ it.layer(getTestDB())(
                   ],
                   listed: [[chief.id], []],
                   byPrefix: [1, 0],
-                  messageable: [Option.some(chief.id), Option.none()],
+                  messageable: [Option.some(chief.id), Option.none(), Option.none()],
                 },
               );
             }),

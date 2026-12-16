@@ -237,6 +237,22 @@ const chatAuthorOf = (
   }));
 };
 
+function sentByOwner(userId: string, agent: Agent, sender: LineSender): boolean {
+  if (userId !== agent.userId) return false;
+
+  switch (sender.kind) {
+    case MESSAGE_SENDER.MEMBER:
+      return sender.userId === agent.userId;
+    case MESSAGE_SENDER.AGENT:
+    case MESSAGE_SENDER.SLACK:
+    case MESSAGE_SENDER.GITHUB:
+      return false;
+    case MESSAGE_SENDER.APP:
+    case MESSAGE_SENDER.AUTOMATION:
+      return true;
+  }
+}
+
 const teammateLabel = (agent: Agent, sender: LineSender) => {
   if (
     sender.kind !== MESSAGE_SENDER.MEMBER ||
@@ -634,7 +650,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const keepsRefused = line.sender.kind === MESSAGE_SENDER.MEMBER || line.pressedBy !== undefined;
 
   const servers =
-    line.sender.kind === MESSAGE_SENDER.AGENT || reviewers
+    reviewers || !sentByOwner(userId, agent, line.sender)
       ? []
       : mentionedServers(
           line.serverWords ?? line.text,

@@ -38,6 +38,7 @@ import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
+import { runListSlackChannels, runReadSlack } from "./slack-agent-tools.js";
 import {
   SlackBot,
   SlackBotFailure,
@@ -47,6 +48,7 @@ import {
   slackBotOver,
 } from "./slack-bot.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
+import { SLACK_REACH_REFUSAL } from "./slack-reach.js";
 
 const TEAM = "T0001";
 
@@ -847,6 +849,59 @@ it.layer(getTestDB())("send_slack_message's show_media ids", (it) => {
         expect(seen.written.size).toBe(0);
         expect(sent).toEqual([]);
       }
+    }),
+  );
+});
+
+const PRIVATE_CHANNEL = "G0001";
+
+const slackWithPrivateChannel: SlackWebApi = (method, args) => {
+  switch (method) {
+    case "conversations.list":
+      return Effect.succeed({
+        ok: true,
+        channels: [
+          { id: CHANNEL, name: "release", is_member: true },
+          { id: PRIVATE_CHANNEL, name: "founders", is_member: true, is_private: true },
+        ],
+      });
+    case "conversations.history":
+      return Effect.succeed({
+        ok: true,
+        messages: [{ ts: "1700000000.000003", user: "U0002", text: `Said in ${args.channel}.` }],
+      });
+    default:
+      return slackWithChannel(method, args);
+  }
+};
+
+it.layer(getTestDB())("the shared Slack bot's private channels", (it) => {
+  it.effect("an agent neither lists nor reads a private channel, and reads a public one", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.CODER);
+      const call = { caller: { kind: AGENT_CALLER.AGENT, agent } } as const;
+      const bot = Effect.provideService(SlackBot, slackBotOver(slackWithPrivateChannel));
+
+      const listed = yield* runListSlackChannels(call, unparsedWire({})).pipe(bot);
+
+      const read = (channel: string) => runReadSlack(call, unparsedWire({ channel })).pipe(bot);
+
+      expect(listed).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        channels: [{ id: CHANNEL, name: "release", private: false }],
+      });
+      expect(yield* read(CHANNEL)).toMatchObject({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        channelId: CHANNEL,
+      });
+      expect(yield* read(PRIVATE_CHANNEL)).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+      });
+      expect(yield* read("founders")).toMatchObject({
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: SLACK_REACH_REFUSAL.PRIVATE_CHANNEL,
+      });
     }),
   );
 });

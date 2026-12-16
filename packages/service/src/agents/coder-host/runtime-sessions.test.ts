@@ -7,6 +7,7 @@ import {
   readAgent,
   readAgentByKey,
   readAgentRouting,
+  takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
@@ -489,6 +490,42 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             kept?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
             ["Also the emails."],
           );
+        }),
+    );
+
+    it.effect(
+      "a server a teammate's line mentions is never added to the agent, and one its starter's line mentions is",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, taskId } = yield* openTeam;
+          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const { native } = runtimes();
+          const writer = storeWriter({ tools: CODER_TOOL_SET });
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: agent.conversationId },
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+            new Date(0),
+          );
+          const text = "Look it up with [@docs-search](mention://mcp/docs-search).";
+
+          const sentBy = (userId: string) =>
+            Effect.gen(function* () {
+              const sessions = yield* routedSessions(userId).pipe(Effect.provide(native));
+
+              assert.equal(
+                yield* steerAgent(sessions, writer, userId, agent, {
+                  text,
+                  clientKey: randomUUID(),
+                  sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+                }),
+                STEER_OUTCOME.SENT,
+              );
+
+              return yield* takeAgentMentionedServers(owner, agent.conversationId);
+            });
+
+          assert.deepEqual(yield* sentBy(teammate), []);
+          assert.deepEqual(yield* sentBy(owner), ["docs-search"]);
         }),
     );
 

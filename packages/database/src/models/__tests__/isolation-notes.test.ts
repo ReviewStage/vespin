@@ -16,6 +16,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import {
   agentPageOwner,
   PAGE_SHOWER,
@@ -30,6 +31,7 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { attachment, descriptionCommentThread } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
+import { memory } from "../../schemas/memory.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -100,6 +102,7 @@ import {
 } from "../manager-chat-reactions.js";
 import { logMemoryRecalls, tallyMemoryRecalls } from "../memory-recall-store.js";
 import {
+  countMemoriesIn,
   forgetMemory,
   listMemories,
   MEMORY_FORGET,
@@ -1942,6 +1945,71 @@ it.layer(getTestDB())(
             assert.deepEqual(
               (yield* listMemories(workspaceId, managers(first))).map((kept) => kept.text),
               [DEPLOYS],
+            );
+          }),
+      );
+
+      it.effect(
+        "a full Manager's memory makes room from its own memories alone, leaving the workspace's and another Manager's",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, workspaceId } = yield* openTeam;
+            const first = yield* openManager(owner, workspaceId);
+            const second = yield* openManager(teammate, workspaceId);
+            const oldest = new Date(0);
+            const older = new Date(1_000);
+
+            yield* Database.use((db) =>
+              db.insert(memory).values([
+                {
+                  organizationId: workspaceId,
+                  userId: owner,
+                  managerId: null,
+                  text: TESTS_RUN,
+                  createdAt: oldest,
+                  updatedAt: oldest,
+                },
+                {
+                  organizationId: workspaceId,
+                  userId: teammate,
+                  managerId: second,
+                  text: DEPLOYS,
+                  createdAt: oldest,
+                  updatedAt: oldest,
+                },
+                ...Array.from({ length: MEMORY_BOUNDS.MAX_MEMORIES }, (_, place) => ({
+                  organizationId: workspaceId,
+                  userId: owner,
+                  managerId: first,
+                  text: `The first Manager's fact number ${place}.`,
+                  createdAt: older,
+                  updatedAt: new Date(older.getTime() + place),
+                })),
+              ]),
+            );
+
+            const kept = yield* rememberMemory(
+              workspaceId,
+              owner,
+              DEPLOYS_CORRECTED,
+              undefined,
+              undefined,
+              managers(first),
+            );
+
+            assert.ok("evicted" in kept, `nothing was written: ${kept.kind}`);
+            assert.deepEqual(
+              kept.evicted.map((gone) => gone.text),
+              ["The first Manager's fact number 0."],
+            );
+            assert.deepEqual(yield* wordsOf(workspaceId), [TESTS_RUN]);
+            assert.deepEqual(
+              (yield* listMemories(workspaceId, managers(second))).map((each) => each.text),
+              [DEPLOYS],
+            );
+            assert.equal(
+              yield* countMemoriesIn(workspaceId, managers(first)),
+              MEMORY_BOUNDS.MAX_MEMORIES,
             );
           }),
       );
