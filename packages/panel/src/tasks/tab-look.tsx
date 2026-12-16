@@ -21,6 +21,7 @@ import {
   HarnessMark,
   PlusIcon,
   TaskStatusMark,
+  useFacesShowWork,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -173,7 +174,9 @@ export function ManagerGlyph({
   face: ManagerFaceValue;
   status: AgentStatus | undefined;
 }): React.JSX.Element {
-  const state = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
+  const showsWork = useFacesShowWork();
+  const given = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
+  const state = given === GLYPH_STATE.WORKING && !showsWork ? GLYPH_STATE.REST : given;
   const working = state === GLYPH_STATE.WORKING;
 
   const drawn = <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} working={working} />;
