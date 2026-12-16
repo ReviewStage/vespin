@@ -29,7 +29,7 @@ import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { GITHUB_LINE_EVENT, MESSAGE_CHANNEL, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -85,6 +85,9 @@ interface PullRequestFixture {
   autoMerge?: boolean;
   unresolvedThreads?: number;
   mergeStateStatus?: string;
+  headBranch?: string;
+  githubDown?: boolean;
+  enqueueAnswered?: boolean;
 }
 
 function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
@@ -106,8 +109,14 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
   return (sent: SentToGitHub): Response | undefined => {
     const url = new URL(sent.url);
 
+    if (url.pathname === "/graphql" && pull.githubDown === true) {
+      return Response.json({ message: "Server Error" }, { status: 502 });
+    }
+
     if (url.pathname === "/graphql" && sent.method === "POST" && sent.body.includes("mutation")) {
-      return Response.json({ data: { enqueuePullRequest: { mergeQueueEntry: { position: 1 } } } });
+      const mergeQueueEntry = pull.enqueueAnswered === false ? null : { position: 1 };
+
+      return Response.json({ data: { enqueuePullRequest: { mergeQueueEntry } } });
     }
 
     if (url.pathname === "/graphql" && sent.method === "POST") {
@@ -127,6 +136,7 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
             pullRequest: {
               id: `PR_${number}`,
               state: pull.state.toUpperCase(),
+              headRefName: pull.headBranch ?? ref,
               headRefOid: HEAD_SHA,
               mergeStateStatus: pull.mergeStateStatus ?? "CLEAN",
               mergeQueueEntry,
@@ -827,11 +837,21 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         pull.queued = true;
         expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
         pull.queued = false;
+        pull.headBranch = "agent/someone-elses-branch";
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.headBranch = ref;
         pull.autoMerge = false;
         expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
         expect(enqueues()).toHaveLength(0);
-
         pull.autoMerge = true;
+        pull.githubDown = true;
+        expect(yield* Effect.exit(recheckOutcome)).toSatisfy(Exit.isFailure);
+        pull.githubDown = false;
+        pull.enqueueAnswered = false;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.enqueueAnswered = true;
+        github.sent.length = 0;
+
         expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.ACTED);
 
         const [enqueue] = enqueues();

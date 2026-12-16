@@ -244,6 +244,7 @@ const QUEUE_STANDING_QUERY = `query ${PULL_REQUEST_QUEUE_STANDING_OPERATION}($ow
     pullRequest(number: $number) {
       id
       state
+      headRefName
       headRefOid
       mergeStateStatus
       autoMergeRequest { mergeMethod }
@@ -259,6 +260,7 @@ const QueueStandingAnswerSchema = Schema.Struct({
         Schema.Struct({
           id: Schema.String,
           state: Schema.String,
+          headRefName: Schema.String,
           headRefOid: Schema.String,
           mergeStateStatus: Schema.String,
           autoMergeRequest: Schema.NullOr(
@@ -274,6 +276,7 @@ const QueueStandingAnswerSchema = Schema.Struct({
 export interface QueueStanding {
   readonly id: string;
   readonly open: boolean;
+  readonly headBranch: string;
   readonly headSha: string;
   readonly mergeStateStatus: string;
   readonly armed: boolean;
@@ -301,6 +304,7 @@ export const pullRequestQueueStanding = /* @__PURE__ */ Effect.fn("web/pullReque
     return Option.some({
       id: pull.id,
       open: pull.state === "OPEN",
+      headBranch: pull.headRefName,
       headSha: pull.headRefOid,
       mergeStateStatus: pull.mergeStateStatus,
       armed: pull.autoMergeRequest !== null,
