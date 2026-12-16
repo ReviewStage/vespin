@@ -91,7 +91,7 @@ interface PullRequestFixture {
   runs?: readonly { name: string; status: string; conclusion: string | null }[];
   suites?: readonly { slug: string; status: string; runs: number }[];
   required?: readonly string[];
-  workflows?: number;
+  workflows?: Readonly<Record<string, string>>;
 }
 
 function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
@@ -115,6 +115,17 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
 
     if (url.pathname === "/graphql" && pull.githubDown === true) {
       return Response.json({ message: "Server Error" }, { status: 502 });
+    }
+
+    if (url.pathname === "/graphql" && sent.body.includes("WorkflowFiles")) {
+      const entries = Object.entries(pull.workflows ?? {}).map(([name, text]) => ({
+        name,
+        object: { text },
+      }));
+
+      return Response.json({
+        data: { repository: { object: pull.workflows === undefined ? null : { entries } } },
+      });
     }
 
     if (url.pathname === "/graphql" && sent.method === "POST" && sent.body.includes("mutation")) {
@@ -195,10 +206,6 @@ function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
           },
         },
       ]);
-    }
-
-    if (path === "/actions/workflows" && pull.workflows !== undefined) {
-      return Response.json({ total_count: pull.workflows, workflows: [] });
     }
 
     if (path === `/commits/${HEAD_SHA}/status`) {
@@ -1020,45 +1027,56 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         expect(told[0]?.text).toContain(HEAD_SHA);
       }),
   );
-  it.effect(
-    "without required checks, waits for a GitHub Actions suite where the repository runs workflows",
-    () =>
-      Effect.gen(function* () {
-        const reviewer = { name: "CodeRabbit", status: "completed", conclusion: "neutral" };
 
-        const pull: PullRequestFixture = {
-          state: "open",
-          merged: false,
-          conclusion: "success",
-          runs: [reviewer],
-          suites: [{ slug: "coderabbitai", status: "completed", runs: 1 }],
-          workflows: 2,
-        };
+  const reviewedOnlyHead = (workflows: Readonly<Record<string, string>>) =>
+    Effect.gen(function* () {
+      const reviewer = { name: "CodeRabbit", status: "completed", conclusion: "neutral" };
 
-        const { github, ref, agent } = yield* openAgent(pull);
-        const now = yield* Clock.currentTimeMillis;
-        yield* beginAgentBoot(agent.id, new Date(now), undefined);
-        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+      const pull: PullRequestFixture = {
+        state: "open",
+        merged: false,
+        conclusion: "success",
+        runs: [reviewer],
+        suites: [{ slug: "coderabbitai", status: "completed", runs: 1 }],
+        workflows,
+      };
 
-        const wake = checksCompletedWakeOf(
-          "status",
-          {
-            state: "success",
-            sha: HEAD_SHA,
-            updated_at: "2026-12-16T11:22:12Z",
-            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
-            sender: { login: "octo-member", id: 4242 },
-            branches: [{ name: ref }],
-          },
-          now,
+      const { github, ref, agent } = yield* openAgent(pull);
+      const now = yield* Clock.currentTimeMillis;
+      yield* beginAgentBoot(agent.id, new Date(now), undefined);
+      yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+      const wake = checksCompletedWakeOf(
+        "status",
+        {
+          state: "success",
+          sha: HEAD_SHA,
+          updated_at: "2026-12-16T11:22:12Z",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          sender: { login: "octo-member", id: 4242 },
+          branches: [{ name: ref }],
+        },
+        now,
+      );
+
+      if (wake === undefined) throw new Error("expected checks-completed wake");
+
+      const woken = () =>
+        wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+          Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
         );
 
-        if (wake === undefined) throw new Error("expected checks-completed wake");
+      return { pull, reviewer, agent, woken };
+    });
 
-        const woken = () =>
-          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
-            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
-          );
+  it.effect(
+    "without required checks, waits for a GitHub Actions suite where a workflow runs on pull requests",
+    () =>
+      Effect.gen(function* () {
+        const { pull, reviewer, woken } = yield* reviewedOnlyHead({
+          "deploy.yml": "on:\n  push:\n    branches: [main]\njobs: {}\n",
+          "ci.yaml": "on:\n  pull_request_target:\n    branches: [main]\njobs: {}\n",
+        });
 
         expect(yield* woken()).toBe(0);
 
@@ -1068,6 +1086,35 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
           { slug: "github-actions", status: "completed", runs: 1 },
         ];
         expect(yield* woken()).toBe(1);
+      }),
+  );
+  it.effect(
+    "without required checks, tells the agent once where every workflow runs only outside pull requests",
+    () =>
+      Effect.gen(function* () {
+        const { agent, woken } = yield* reviewedOnlyHead({
+          "deploy.yml": [
+            "on:",
+            "  push:",
+            "    branches: [main]",
+            "  workflow_dispatch:",
+            "jobs:",
+            "  deploy:",
+            "    if: github.event.pull_request == null",
+            "    runs-on: ubuntu-latest",
+            "    steps: [{ run: echo pull_request }]",
+            "",
+          ].join("\n"),
+          "release.yml": "on: [release, schedule]\njobs: {}\n",
+          "README.md": "on: pull_request\n",
+        });
+
+        yield* woken();
+        yield* woken();
+
+        const told = (yield* agentQueueNow(agent.id)).messages;
+        expect(told).toHaveLength(1);
+        expect(told[0]?.text).toContain(HEAD_SHA);
       }),
   );
   it.effect(

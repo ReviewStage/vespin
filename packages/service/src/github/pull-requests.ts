@@ -37,7 +37,8 @@ import {
   isFailingConclusion,
   repositoryParts,
 } from "@repo/wire";
-import { Duration, Effect, Fiber, Option, Schema } from "effect";
+import { Duration, Effect, Fiber, Option, Result, Schema } from "effect";
+import { parse as parseYaml } from "yaml";
 import { type ConversationPaging, conversationPage } from "./conversation-pages.js";
 import { type GitHubBearer, githubRead, PAGING, readOptional } from "./github-app.js";
 import { MERGING_FIELDS, MergingFieldsSchema, mergingOf } from "./pull-request-merging.js";
@@ -209,7 +210,48 @@ const BranchProtectionSchema = Schema.Struct({
   ),
 });
 
-const WorkflowsSchema = Schema.Struct({ total_count: Schema.Number });
+const PULL_REQUEST_TRIGGERS: ReadonlySet<string> = new Set(["pull_request", "pull_request_target"]);
+const WORKFLOWS_FOLDER = ".github/workflows";
+const WORKFLOW_FILE = /\.ya?ml$/u;
+
+const WORKFLOW_FILES_QUERY = `query WorkflowFiles($owner: String!, $name: String!, $folder: String!) {
+  repository(owner: $owner, name: $name) {
+    object(expression: $folder) {
+      ... on Tree { entries { name object { ... on Blob { text } } } }
+    }
+  }
+}`;
+
+const WorkflowFilesSchema = Schema.Struct({
+  repository: Schema.NullOr(
+    Schema.Struct({
+      object: Schema.NullOr(
+        Schema.Struct({
+          entries: Schema.optionalKey(
+            Schema.Array(
+              Schema.Struct({
+                name: Schema.String,
+                object: Schema.NullOr(
+                  Schema.Struct({ text: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+                ),
+              }),
+            ),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+const decodeTriggerName = Schema.decodeUnknownOption(Schema.Struct({ on: Schema.String }));
+
+const decodeTriggerNames = Schema.decodeUnknownOption(
+  Schema.Struct({ on: Schema.Array(Schema.String) }),
+);
+
+const decodeTriggerMap = Schema.decodeUnknownOption(
+  Schema.Struct({ on: Schema.Record(Schema.String, Schema.Unknown) }),
+);
 
 const FILES_PER_PAGE = 100;
 
@@ -563,16 +605,11 @@ export function headChecksOf(
 
 export interface HeadCiRule {
   readonly required: readonly string[];
-  readonly runsActions: boolean;
+  readonly pullRequestActions: boolean;
 }
 
-function readOr<A>(
-  what: string,
-  request: Effect.Effect<{ readonly data: unknown }, GitHubFailure>,
-  schema: Schema.Decoder<A>,
-  fallback: A,
-): Read<A> {
-  return githubRead(request, schema).pipe(
+function readOr<A>(what: string, read: Read<A>, fallback: A): Read<A> {
+  return read.pipe(
     Effect.catchTag("GitHubNotFound", () => Effect.succeed(fallback)),
     Effect.catchTag("GitHubForbidden", () =>
       Effect.as(Effect.logWarning(`the GitHub App may not read a repository's ${what}`), fallback),
@@ -590,18 +627,22 @@ export const headCiRuleOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const [rules, branchRead] = yield* Effect.all([
     readOr(
       "branch rules",
-      bearer.client.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
-        ...parts,
-        branch,
-        per_page: CHECKS_PER_PAGE,
-      }),
-      RequiredCheckRulesSchema,
+      githubRead(
+        bearer.client.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
+          ...parts,
+          branch,
+          per_page: CHECKS_PER_PAGE,
+        }),
+        RequiredCheckRulesSchema,
+      ),
       [],
     ),
     readOr(
       "branch protection",
-      bearer.client.request("GET /repos/{owner}/{repo}/branches/{branch}", { ...parts, branch }),
-      BranchProtectionSchema,
+      githubRead(
+        bearer.client.request("GET /repos/{owner}/{repo}/branches/{branch}", { ...parts, branch }),
+        BranchProtectionSchema,
+      ),
       {},
     ),
   ]);
@@ -620,20 +661,42 @@ export const headCiRuleOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ]),
   ];
 
-  if (required.length > 0) return { required, runsActions: false };
+  if (required.length > 0) return { required, pullRequestActions: false };
 
   const workflows = yield* readOr(
     "workflows",
-    bearer.client.request("GET /repos/{owner}/{repo}/actions/workflows", {
-      ...parts,
-      per_page: NEWEST_ONE,
-    }),
-    WorkflowsSchema,
-    { total_count: 0 },
+    bearer.client.graphql(
+      WORKFLOW_FILES_QUERY,
+      { owner: parts.owner, name: parts.repo, folder: `${branch}:${WORKFLOWS_FOLDER}` },
+      WorkflowFilesSchema,
+    ),
+    { repository: null },
   );
 
-  return { required, runsActions: workflows.total_count > 0 };
+  const entries = workflows.repository?.object?.entries ?? [];
+
+  return {
+    required,
+    pullRequestActions: entries.some(
+      (entry) =>
+        WORKFLOW_FILE.test(entry.name) && workflowRunsOnPullRequests(entry.object?.text ?? ""),
+    ),
+  };
 });
+
+function workflowRunsOnPullRequests(text: string): boolean {
+  const parsed = Result.try(() => parseYaml(text));
+
+  if (Result.isFailure(parsed)) return false;
+
+  const triggers = Option.firstSomeOf([
+    Option.map(decodeTriggerName(parsed.success), ({ on }) => [on]),
+    Option.map(decodeTriggerNames(parsed.success), ({ on }) => on),
+    Option.map(decodeTriggerMap(parsed.success), ({ on }) => Object.keys(on)),
+  ]);
+
+  return Option.exists(triggers, (names) => names.some((name) => PULL_REQUEST_TRIGGERS.has(name)));
+}
 
 export function headCiRan(checks: HeadChecks, rule: HeadCiRule): boolean {
   if (!checks.any || checks.pending) return false;
@@ -642,7 +705,7 @@ export function headCiRan(checks: HeadChecks, rule: HeadCiRule): boolean {
     return rule.required.every((name) => checks.checks.some((check) => check.name === name));
   }
 
-  return !rule.runsActions || checks.actionsSuite;
+  return !rule.pullRequestActions || checks.actionsSuite;
 }
 
 export function checkSummaryOf(
