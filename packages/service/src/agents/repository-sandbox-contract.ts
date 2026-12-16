@@ -7,6 +7,7 @@ export const REPOSITORY_SANDBOX_CONTRACT = {
     SEED: "/seed",
     CHECKOUT: CLOUD_CHECKOUT_PATH,
     CHECKOUT_RECORD: `${SANDBOX_STATE_FOLDER}/repository`,
+    CHECKOUT_FAILED: `${SANDBOX_STATE_FOLDER}/checkout-failed`,
     SETUP_LOG: "/tmp/vespin-setup.log",
   },
   VARIABLE: {

@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -576,5 +576,92 @@ it.effect(
       expect(new TextDecoder().decode(stagedCredentials?.file.contents)).toContain(
         `https://github.com/acme/repository-with-a-long-name-${count - 1}.git`,
       );
+    }),
+);
+
+it.effect(
+  "a copy of the agent's own repository lands its start branch, or the default branch where that is gone, inside the working folder the runner stands in, and marks a failed clone",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const checkout = join(root, "workspace", "repository");
+      yield* Effect.promise(() => mkdir(checkout, { recursive: true }));
+      const before = yield* Effect.promise(() => stat(checkout));
+      const sandbox = localSandbox(root);
+
+      const landed: readonly RepositoryCopy[] = [
+        {
+          folder: "acme/relay",
+          url: yield* bareRepository(root, "relay"),
+          branch: "agent/merged-base",
+          checkout: { into: "repository", recordedAs: "Acme/Relay", fallback: "main" },
+        },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", landed, [], COPY_HELD.KEEP);
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+      const workspace = join(root, "workspace");
+
+      expect({
+        outcomes: progress.outcomes.map(({ folder, outcome }) => ({ folder, outcome })),
+        sameFolder: (yield* Effect.promise(() => stat(checkout))).ino === before.ino,
+        readme: yield* Effect.promise(() => readFile(join(checkout, "README.md"), "utf8")),
+        branch: (yield* Effect.promise(() =>
+          run("git", ["-C", checkout, "rev-parse", "--abbrev-ref", "HEAD"]),
+        )).stdout.trim(),
+        status: (yield* Effect.promise(() => run("git", ["-C", checkout, "status", "--porcelain"])))
+          .stdout,
+        linked: yield* Effect.promise(() => readlink(join(workspace, "acme", "relay"))),
+        recorded: yield* Effect.promise(() =>
+          readFile(join(workspace, ".agent", "repository"), "utf8"),
+        ),
+      }).toEqual({
+        outcomes: [{ folder: "acme/relay", outcome: COPY_OUTCOME.LANDED }],
+        sameFolder: true,
+        readme: "relay\n",
+        branch: "main",
+        status: "",
+        linked: checkout,
+        recorded: "Acme/Relay",
+      });
+
+      yield* Effect.promise(() => rm(join(workspace, "acme", "relay")));
+      const again = localSandbox(root);
+      yield* copiesStarted(again.api, again.target, "run-3", landed, [], COPY_HELD.KEEP);
+      yield* again.ended;
+      const held = yield* copyProgress(again.api, again.target, "run-3");
+
+      expect({
+        outcomes: held.outcomes.map(({ folder, outcome }) => ({ folder, outcome })),
+        linked: yield* Effect.promise(() => readlink(join(workspace, "acme", "relay"))),
+      }).toEqual({
+        outcomes: [{ folder: "acme/relay", outcome: COPY_OUTCOME.LANDED }],
+        linked: checkout,
+      });
+
+      const failed: readonly RepositoryCopy[] = [
+        {
+          folder: "acme/gone",
+          url: `file://${join(root, "remotes", "gone.git")}`,
+          branch: "main",
+          checkout: { into: "elsewhere", recordedAs: "acme/gone", fallback: "main" },
+        },
+      ];
+
+      const second = localSandbox(root);
+      yield* copiesStarted(second.api, second.target, "run-2", failed, [], COPY_HELD.KEEP);
+      yield* second.ended;
+      const unreached = yield* copyProgress(second.api, second.target, "run-2");
+
+      expect({
+        outcomes: unreached.outcomes.map(({ folder, outcome }) => ({ folder, outcome })),
+        marked: yield* Effect.promise(() =>
+          stat(join(workspace, ".agent", "checkout-failed")).then(() => true),
+        ),
+      }).toEqual({
+        outcomes: [{ folder: "acme/gone", outcome: COPY_OUTCOME.FAILED }],
+        marked: true,
+      });
     }),
 );

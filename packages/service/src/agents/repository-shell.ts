@@ -59,16 +59,35 @@ const CLONED_AT_BRANCH = [
 
 const UPSTREAM_NAMED = `git -C repository symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$${SANDBOX_VARIABLE.BRANCH}"`;
 
+export const LANDED_INTO_FUNCTION = [
+  "landed_into() {",
+  '  if [ -e "$2/.git" ]; then return 0; fi',
+  '  mkdir -p "$2"',
+  '  if git --git-dir="$1/.git" rev-parse --quiet --verify HEAD >/dev/null; then',
+  '    git --git-dir="$1/.git" --work-tree="$2" reset --hard --quiet || return 1',
+  "  fi",
+  '  mv -T "$1/.git" "$2/.git" 2>/dev/null || [ -e "$2/.git" ]',
+  "}",
+].join("\n");
+
 const CHECKOUT_SCRIPT = [
   "set -e",
   GROUP_WRITES,
   LINK_SANDBOX_STATE_FOLDER,
   CHECKOUT_BRANCH_FUNCTIONS,
-  `if [ "$(cat ${SANDBOX_PATH.CHECKOUT_RECORD} 2>/dev/null)" != "$${SANDBOX_VARIABLE.REPOSITORY}" ]; then rm -rf repository; fi`,
+  LANDED_INTO_FUNCTION,
+  `if [ "$(cat ${SANDBOX_PATH.CHECKOUT_RECORD} 2>/dev/null)" != "$${SANDBOX_VARIABLE.REPOSITORY}" ] && [ -e repository/.git ]; then rm -rf repository; fi`,
   'partial="repository.$$"',
   'rm -rf "$partial"',
   ...CLONED_AT_BRANCH,
-  'if [ -d repository ]; then rm -rf "$partial"; else mv "$partial" repository; fi',
+  "if [ -e repository/.git ]; then",
+  '  rm -rf "$partial"',
+  "elif [ -d repository ]; then",
+  '  landed_into "$partial" repository || { status=$?; rm -rf "$partial"; exit "$status"; }',
+  '  rm -rf "$partial"',
+  "else",
+  '  mv "$partial" repository',
+  "fi",
   UPSTREAM_NAMED,
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,

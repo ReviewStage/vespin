@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -14,6 +22,7 @@ import {
   connectWorkspaceGitHub,
   githubReaching,
   type InstallationFixture,
+  memberRepositoryJson,
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
@@ -91,7 +100,10 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         yield* recordedSandboxOpen(manager.id, SANDBOX_NAME);
         assert.equal(yield* held, false);
         yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
-          Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
+          Effect.provideService(AgentRepositoryCopies, {
+            inBackground: true,
+            started: () => Effect.succeed(true),
+          }),
           Effect.provide(sandbox.layer),
         );
 
@@ -360,6 +372,168 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         copy.copies.map((each) => each.folder),
         ["acme/monolith"],
       );
+    }),
+  );
+});
+
+it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) => {
+  it.effect(
+    "copies the agent's own repository first, on its start branch, into the working folder that has no checkout yet",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [
+            { owner: "Acme", name: "Monolith" },
+            { owner: "Acme", name: "Api" },
+          ],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ startBranch: "agent/work" })
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            command.ask.args[1]?.includes("/.git") === true
+              ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+              : undefined,
+        });
+
+        yield* recordedSandbox(agentId);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              sandbox.layer,
+              githubReaching([installation]).layer,
+              LOCAL_AGENT_ENVIRONMENT,
+            ),
+          ),
+        );
+
+        expect(
+          started?.copies.map(({ folder, branch, checkout }) => ({ folder, branch, checkout })),
+        ).toEqual([
+          {
+            folder: "acme/api",
+            branch: "agent/work",
+            checkout: { into: "repository", recordedAs: "acme/api", fallback: "main" },
+          },
+          { folder: "acme/monolith", branch: "main", checkout: undefined },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "copies a renamed repository once, into the working folder, though the workspace lists it under its new name",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [{ owner: "Acme", name: "Api" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository: "acme/old-api" })
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            command.ask.args[1]?.includes("/.git") === true
+              ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+              : undefined,
+        });
+
+        yield* recordedSandbox(agentId);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const github = githubReaching([installation], undefined, {}, (sent) =>
+          new URL(sent.url).pathname.toLowerCase() === "/repos/acme/old-api"
+            ? Response.json(memberRepositoryJson({ owner: "Acme", name: "Api" }, true))
+            : undefined,
+        );
+
+        const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+          Effect.provide(Layer.mergeAll(sandbox.layer, github.layer, LOCAL_AGENT_ENVIRONMENT)),
+        );
+
+        expect(started?.copies.map(({ folder, checkout }) => ({ folder, checkout }))).toEqual([
+          {
+            folder: "acme/api",
+            checkout: { into: "repository", recordedAs: "acme/old-api", fallback: "main" },
+          },
+        ]);
+      }),
+  );
+});
+
+it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
+  it.effect("marks the checkout failed so its setup and the agent stop waiting for it", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+
+      const installation: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Monolith" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, installation);
+      const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
+      const sandbox = memorySandbox({
+        run: (command) =>
+          command.ask.args[1]?.includes("/.git") === true && !command.ask.args.includes("failed")
+            ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+            : undefined,
+      });
+
+      yield* recordedSandbox(agentId);
+      sandbox.stand({ name: SANDBOX_NAME });
+
+      const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            sandbox.layer,
+            githubReaching([installation]).layer,
+            LOCAL_AGENT_ENVIRONMENT,
+          ),
+        ),
+      );
+
+      expect({
+        copied: started?.copies.map(({ folder }) => folder),
+        marked: sandbox.state.commands.some((each) =>
+          each.ask.args.some((arg) => arg.includes("/workspace/.agent/checkout-failed")),
+        ),
+      }).toEqual({ copied: ["acme/monolith"], marked: true });
     }),
   );
 });
