@@ -26,7 +26,6 @@ import { SqlClient } from "effect/sql";
 import {
   connectWorkspaceGitHub,
   GITHUB_APP_WITH_TOKENS,
-  GITHUB_FIXTURE_INSTALLATION_TOKEN,
   GITHUB_FIXTURE_MEMBER,
   githubReaching,
   type InstallationFixture,
@@ -205,6 +204,7 @@ interface CapturedReport {
 interface ProxyHarnessOptions {
   readonly sessionId: string;
   readonly name: string;
+  readonly repository?: string | null;
   readonly memberToken?: boolean;
   readonly onUpstream?: (sent: CapturedUpstream) => Response | Promise<Response>;
 }
@@ -233,7 +233,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       idempotencyKey: randomUUID(),
       model: "anthropic/claude-opus-5.5",
       effort: "high",
-      repository: "Acme/Relay",
+      repository: options.repository === undefined ? "Acme/Relay" : options.repository,
       githubAccess: options.memberToken ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP,
       descriptionSnapshot: null,
       prompt: null,
@@ -359,6 +359,7 @@ const proxyStanding = (options: ProxyHarnessOptions) =>
       logs,
       reports,
       mints,
+      installationToken: `ghs_fixture_listing_${id}`,
       running: record.running,
       agentId: agent.id,
       conversationId: agent.conversationId,
@@ -608,9 +609,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           );
           expect(first?.method).toBe("GET");
           expect(first?.redirect).toBe("manual");
-          expect(first?.headers.get("authorization")).toBe(
-            expectedBasic(GITHUB_FIXTURE_INSTALLATION_TOKEN),
-          );
+          expect(first?.headers.get("authorization")).toBe(expectedBasic(box.installationToken));
           expect(first?.headers.get("git-protocol")).toBe("version=2");
           expect(first?.headers.get("user-agent")).toBe("git/2.47.0");
           expect(first?.headers.get("cookie")).toBeNull();
@@ -618,9 +617,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           expect(second?.url).toBe(
             "https://github.com/Acme/Relay.git/info/refs?service=git-receive-pack",
           );
-          expect(second?.headers.get("authorization")).toBe(
-            expectedBasic(GITHUB_FIXTURE_INSTALLATION_TOKEN),
-          );
+          expect(second?.headers.get("authorization")).toBe(expectedBasic(box.installationToken));
         }),
       ),
   );
@@ -687,9 +684,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           expect(first?.headers.get("content-type")).toBe("application/x-git-upload-pack-request");
           expect(first?.headers.get("content-encoding")).toBe("gzip");
           expect(first?.headers.get("git-protocol")).toBe("version=2");
-          expect(first?.headers.get("authorization")).toBe(
-            expectedBasic(GITHUB_FIXTURE_INSTALLATION_TOKEN),
-          );
+          expect(first?.headers.get("authorization")).toBe(expectedBasic(box.installationToken));
 
           expect(second?.url).toBe("https://github.com/Acme/Relay.git/git-receive-pack");
           expect(second?.headers.get("content-type")).toBe(
@@ -1088,6 +1083,37 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
   );
 
   it.effect(
+    "injects the workspace-wide GitHub App write token for a repo-less coding agent and for another workspace repository",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const box = yield* proxyStanding({
+            sessionId: "wrun_proxy_repoless",
+            name: "agent-sandbox-proxy-repoless",
+            repository: null,
+          });
+
+          const token = yield* tokenUnder(SESSION_SECRET, {
+            session: "wrun_proxy_repoless",
+            name: "agent-sandbox-proxy-repoless",
+            running: box.running,
+          });
+
+          const answer = yield* box.send(
+            `${GIT_PROXY_PATH}/Acme/Other.git/info/refs?service=git-receive-pack`,
+            { headers: { authorization: `Bearer ${token}` } },
+          );
+
+          expect(answer.status).toBe(200);
+          expect(box.forwarded).toHaveLength(1);
+          expect(box.forwarded[0]?.headers.get("authorization")).toBe(
+            expectedBasic(box.installationToken),
+          );
+        }),
+      ),
+  );
+
+  it.effect(
     "scopes a member's own token to its agent's repository only, sending any other repository to GitHub with no credential",
     () =>
       Effect.scoped(
@@ -1132,11 +1158,7 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
           sessionId: "wrun_proxy_leak",
           name: "agent-sandbox-proxy-leak",
           onUpstream: (sent) =>
-            Promise.reject(
-              new Error(
-                `boom ${GITHUB_FIXTURE_INSTALLATION_TOKEN} ${sent.headers.get("authorization") ?? ""}`,
-              ),
-            ),
+            Promise.reject(new Error(`boom ${sent.headers.get("authorization") ?? ""}`)),
         });
 
         const token = yield* tokenUnder(SESSION_SECRET, {
@@ -1152,9 +1174,9 @@ it.layer(getTestDB())("a sandbox's git Smart HTTP proxy", (it) => {
 
         expect(answer.status).toBe(502);
         const joinedLogs = box.logs.join("\n");
-        const encodedBasic = expectedBasic(GITHUB_FIXTURE_INSTALLATION_TOKEN);
+        const encodedBasic = expectedBasic(box.installationToken);
 
-        for (const secret of [GITHUB_FIXTURE_INSTALLATION_TOKEN, encodedBasic, token]) {
+        for (const secret of [box.installationToken, encodedBasic, token]) {
           expect(answer.body).not.toContain(secret);
           expect(joinedLogs).not.toContain(secret);
         }

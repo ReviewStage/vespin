@@ -474,7 +474,10 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  readonly workspaceWriteToken: (organizationId: string) => Effect.Effect<
+  readonly workspaceWriteToken: (
+    organizationId: string,
+    owner?: string,
+  ) => Effect.Effect<
     Option.Option<{
       readonly bearer: GitHubBearer;
       readonly account: string | undefined;
@@ -482,7 +485,10 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  readonly workspaceReadToken: (organizationId: string) => Effect.Effect<
+  readonly workspaceReadToken: (
+    organizationId: string,
+    owner?: string,
+  ) => Effect.Effect<
     Option.Option<{
       readonly bearer: GitHubBearer;
       readonly account: string | undefined;
@@ -1699,10 +1705,15 @@ function githubAppServiceOver(
         return Result.succeed(token);
       });
 
-    const workspaceToken = (organizationId: string, grant: TokenGrant) =>
+    const workspaceToken = (organizationId: string, grant: TokenGrant, owner?: string) =>
       Effect.gen(function* () {
         const linked = yield* installationsOfWorkspace(organizationId);
-        const first = linked.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+        const running = linked.filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+
+        const first =
+          (owner === undefined
+            ? undefined
+            : running.find((one) => sameName(one.accountLogin, owner))) ?? running[0];
 
         if (first === undefined) return Option.none();
         const kept = yield* Cache.get(installations, first.installationId);
@@ -1844,8 +1855,10 @@ function githubAppServiceOver(
         repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.WRITE),
       repositoriesReadToken: (organizationId, fullNames, member) =>
         repositoriesToken(organizationId, fullNames, member, TOKEN_GRANT.READ),
-      workspaceWriteToken: (organizationId) => workspaceToken(organizationId, TOKEN_GRANT.WRITE),
-      workspaceReadToken: (organizationId) => workspaceToken(organizationId, TOKEN_GRANT.READ),
+      workspaceWriteToken: (organizationId, owner) =>
+        workspaceToken(organizationId, TOKEN_GRANT.WRITE, owner),
+      workspaceReadToken: (organizationId, owner) =>
+        workspaceToken(organizationId, TOKEN_GRANT.READ, owner),
       repositoriesPullRequestTokens: (organizationId, fullNames) =>
         Effect.gen(function* () {
           const byInstallation = new Map<number, ReachedThroughApp[]>();

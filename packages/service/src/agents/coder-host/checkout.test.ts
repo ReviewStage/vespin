@@ -8,29 +8,43 @@ import {
   readAgent,
 } from "@repo/database/models/agent-store";
 import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { createTask } from "@repo/database/models/task-store";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openAccount, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { COMMIT_AUTHOR } from "@repo/settings";
-import { Effect, Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
+import { expect } from "vitest";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
 import {
   connectWorkspaceGitHub,
+  GITHUB_APP_WITH_TOKENS,
   GITHUB_FIXTURE_BOT,
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
+  GITHUB_FIXTURE_MEMBER,
   githubReaching,
   handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
+  openTokenMember,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
+import { GIT_CREDENTIAL_ACCESS } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
   agentCheckoutPlan,
+  agentGitHubCredential,
   agentRepositoryRead,
   cloneAgentRepository,
   finishCheckoutWith,
@@ -299,6 +313,185 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           `Co-authored-by: ${DEVELOPER.name} <${DEVELOPER.id}+${DEVELOPER.login}@users.noreply.github.com>`,
           `Co-authored-by: ${BOT_IDENTITY.name} <${BOT_IDENTITY.email}>`,
         ]);
+      }),
+  );
+
+  it.effect(
+    "agentGitHubCredential mints workspace-wide GitHub App read and write tokens for both repo and repo-less coding agents",
+    () =>
+      Effect.gen(function* () {
+        const installation: InstallationFixture = {
+          id: 41,
+          login: RELAY.owner,
+          repositories: [RELAY, { owner: RELAY.owner, name: "api", defaultBranch: "main" }],
+        };
+
+        const {
+          agent: repoAgent,
+          target: repoTarget,
+          workspaceId,
+        } = yield* openAgent(installation);
+
+        const repoLessTask = yield* createTask(repoTarget.userId, {
+          name: "Workspace triage",
+          organizationId: workspaceId,
+        });
+
+        const repoLessStarted = yield* createAgent(repoTarget.userId, {
+          taskId: repoLessTask.id,
+          idempotencyKey: "start-repoless-1",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Workspace triage\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const repoLessAgent = Option.getOrThrow(repoLessStarted).agent;
+
+        const repoLessTarget = {
+          userId: repoTarget.userId,
+          conversationId: repoLessAgent.conversationId,
+        };
+
+        const github = githubReaching([installation]);
+
+        const [repoRead, repoWrite, repoLessRead, repoLessWrite] = yield* Effect.all([
+          agentGitHubCredential(repoTarget, repoAgent, GIT_CREDENTIAL_ACCESS.READ),
+          agentGitHubCredential(repoTarget, repoAgent, GIT_CREDENTIAL_ACCESS.WRITE),
+          agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.READ),
+          agentGitHubCredential(repoLessTarget, repoLessAgent, GIT_CREDENTIAL_ACCESS.WRITE),
+        ]).pipe(Effect.provide(github.layer));
+
+        for (const credential of [repoRead, repoWrite, repoLessRead, repoLessWrite]) {
+          expect(credential?.access).toEqual({ kind: GITHUB_ACCESS.APP });
+          expect(credential?.fullName).toBe(RELAY.owner);
+          expect(credential === undefined ? undefined : Redacted.value(credential.token)).toBe(
+            `ghs_fixture_listing_${installation.id}`,
+          );
+        }
+
+        const mints = github.sent
+          .filter((sent) => sent.url.endsWith("/access_tokens"))
+          .map((sent) => JSON.parse(sent.body));
+
+        expect(mints).toEqual([
+          { permissions: { contents: "read" } },
+          { permissions: { contents: "write", pull_requests: "write" } },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "agentGitHubCredential picks the matching installation in a multi-installation workspace and preserves member PAT handling",
+    () =>
+      Effect.gen(function* () {
+        const first: InstallationFixture = {
+          id: 51,
+          login: "Acme",
+          accountId: 5_100,
+          repositories: [RELAY],
+        };
+
+        const second: InstallationFixture = {
+          id: 52,
+          login: "Beta",
+          accountId: 5_200,
+          repositories: [{ owner: "Beta", name: "Core", defaultBranch: "main" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        assert.equal(yield* connectWorkspaceGitHub(workspaceId, first), LINK_OUTCOME.LINKED);
+        assert.equal(yield* connectWorkspaceGitHub(workspaceId, second), LINK_OUTCOME.LINKED);
+
+        const task = yield* createTask(owner, {
+          name: "Beta work",
+          organizationId: workspaceId,
+          repository: "Beta/Core",
+        });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: "start-beta-1",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Beta work\n",
+          prompt: null,
+          repository: "Beta/Core",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const betaAgent = Option.getOrThrow(started).agent;
+        const betaTarget = { userId: owner, conversationId: betaAgent.conversationId };
+        const multiGithub = githubReaching([first, second]);
+
+        const betaCredential = yield* agentGitHubCredential(
+          betaTarget,
+          betaAgent,
+          GIT_CREDENTIAL_ACCESS.WRITE,
+        ).pipe(Effect.provide(multiGithub.layer));
+
+        expect(betaCredential?.fullName).toBe("Beta");
+        expect(
+          multiGithub.sent.some((sent) => sent.url.endsWith("/installations/52/access_tokens")),
+        ).toBe(true);
+
+        const patOwner = yield* openTokenMember();
+        const patWorkspace = yield* openWorkspace(patOwner);
+
+        const patTask = yield* createTask(patOwner, {
+          name: "PAT work",
+          organizationId: patWorkspace,
+          repository: RELAY_FULL_NAME,
+        });
+
+        const patStarted = yield* createAgent(patOwner, {
+          taskId: patTask.id,
+          idempotencyKey: "start-pat-1",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# PAT work\n",
+          prompt: null,
+          repository: RELAY_FULL_NAME,
+          githubAccess: GITHUB_ACCESS.TOKEN,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const patAgent = Option.getOrThrow(patStarted).agent;
+        const patTarget = { userId: patOwner, conversationId: patAgent.conversationId };
+
+        const patGithub = githubReaching([], GITHUB_APP_WITH_TOKENS, {}, (sent) => {
+          if (new URL(sent.url).pathname === `/repos/${RELAY_FULL_NAME}`) {
+            return Response.json({
+              id: 12_345,
+              name: RELAY.name,
+              full_name: RELAY_FULL_NAME,
+              owner: { login: RELAY.owner, type: "Organization" },
+              private: true,
+              default_branch: RELAY.defaultBranch,
+              updated_at: "2026-10-01T00:00:00Z",
+              pushed_at: "2026-10-01T00:00:00Z",
+              html_url: `https://github.com/${RELAY_FULL_NAME}`,
+              permissions: { admin: false, push: true, pull: true },
+            });
+          }
+
+          return undefined;
+        });
+
+        const patCredential = yield* agentGitHubCredential(
+          patTarget,
+          patAgent,
+          GIT_CREDENTIAL_ACCESS.WRITE,
+        ).pipe(Effect.provide(patGithub.layer));
+
+        expect(patCredential?.access.kind).toBe(GITHUB_ACCESS.TOKEN);
+        expect(patCredential?.fullName).toBe(RELAY_FULL_NAME);
+        expect(patCredential === undefined ? undefined : Redacted.value(patCredential.token)).toBe(
+          GITHUB_FIXTURE_MEMBER.TOKEN,
+        );
       }),
   );
 });
