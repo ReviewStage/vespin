@@ -55,8 +55,10 @@ import {
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
   moveDescriptionCommentAnchors,
+  readCommentedPicture,
   readCommentThread,
   readCommentThreadFile,
+  readCommentThreadHome,
   readDescriptionCommentFile,
   readDescriptionCommentThreads,
   readMediaCommentCounts,
@@ -867,9 +869,24 @@ it.layer(getTestDB())(
               { reader: outsider, picture: hidden, thread: onHidden.id },
             ];
 
+            expect(yield* readCommentThreadHome(teammate, onShared.id)).toEqual(
+              Option.some({ taskId: null, workspaceId: workspace }),
+            );
+            expect(Option.isSome(yield* readCommentedPicture(teammate, shared, workspace))).toBe(
+              true,
+            );
+            expect(Option.isNone(yield* readCommentThreadHome(owner, onShared.id, elsewhere))).toBe(
+              true,
+            );
+            expect(Option.isNone(yield* readCommentedPicture(owner, shared, elsewhere))).toBe(true);
+
             for (const { reader, picture, thread } of kept) {
               expect(Option.isNone(yield* readMediaCommentThreads(reader, picture))).toBe(true);
               expect(Option.isNone(yield* readCommentThread(reader, thread))).toBe(true);
+              expect(Option.isNone(yield* readCommentThreadHome(reader, thread))).toBe(true);
+              expect(Option.isNone(yield* readCommentedPicture(reader, picture, workspace))).toBe(
+                true,
+              );
               expect(
                 (yield* startMediaCommentThread(member(reader), commentOn(picture, "Let me in.")))
                   .status,

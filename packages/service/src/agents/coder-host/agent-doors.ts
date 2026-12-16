@@ -264,25 +264,29 @@ export function runAgentComment(
     const found = yield* agentOfConversation(admitted);
 
     if (Result.isFailure(found)) return commentToolRejected(found.failure);
-    const taskId = commentedTaskOf(input);
+    const named = commentedTaskOf(input);
 
-    if (taskId === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK_NAMED);
+    if (Result.isFailure(named)) return commentToolRejected(named.failure);
 
-    const task = yield* agentTaskOf(admitted, found.success, taskId, {
+    const writer = {
+      actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+      userId: admitted.caller,
+      agentId: found.success.id,
+    } as const;
+
+    const workspaceId = found.success.organizationId;
+
+    if (named.success === undefined)
+      return yield* runCommentTool(name, { workspaceId, writer }, input);
+
+    const task = yield* agentTaskOf(admitted, found.success, named.success, {
       opening: "Not run",
       noTask: COMMENT_TOOL_REFUSAL.NO_TASK,
     });
 
     if (Result.isFailure(task)) return commentToolRejected(task.failure);
-    const agentId = found.success.id;
 
-    const writer = {
-      actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
-      userId: admitted.caller,
-      agentId,
-    } as const;
-
-    return yield* runCommentTool(name, { taskId: task.success, writer }, input);
+    return yield* runCommentTool(name, { taskId: task.success, workspaceId, writer }, input);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(commentToolRejected(COMMENT_TOOL_REFUSAL.UNAVAILABLE))),

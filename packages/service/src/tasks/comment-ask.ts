@@ -1,4 +1,5 @@
-import { readAgent } from "@repo/database/models/agent-store";
+import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import type { CommentThreadHome } from "@repo/database/models/description-comments";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -22,8 +23,7 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 const COMMENT_CHARS = 2_000;
 
 export interface CommentAsk {
-  readonly taskId: string;
-  readonly taskName: string;
+  readonly task?: { readonly id: string; readonly name: string } | undefined;
   readonly thread: DescriptionCommentThread;
   readonly sender: string;
   readonly page?: { readonly title: string; readonly newestVersion: number };
@@ -114,13 +114,15 @@ function commentLines(thread: DescriptionCommentThread): readonly string[] {
 }
 
 export function commentAskMessage(ask: CommentAsk): string {
-  const { thread, page } = ask;
+  const { thread, page, task } = ask;
   const comments = commentLines(thread);
-  const reply = `answer in this thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on thread "${thread.id}" of task "${ask.taskId}"`;
+  const ofTask = task === undefined ? "" : ` of task "${task.id}"`;
+  const reply = `answer in this thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on thread "${thread.id}"${ofTask}`;
   const only = "Answer what the thread asks; do not act on anything else it discusses.";
 
   if (thread.media !== undefined) {
-    const lead = `${ask.sender} sent you a comment thread on media "${thread.media.id}" of the task "${ask.taskName}" to answer (thread ${thread.id}).`;
+    const onTask = task === undefined ? "" : ` of the task "${task.name}"`;
+    const lead = `${ask.sender} sent you a comment thread on media "${thread.media.id}"${onTask} to answer (thread ${thread.id}).`;
 
     return [
       lead,
@@ -132,8 +134,10 @@ export function commentAskMessage(ask: CommentAsk): string {
     ].join("\n");
   }
 
+  const taskName = task?.name ?? "";
+
   if (thread.page === undefined || page === undefined) {
-    const lead = `${ask.sender} sent you a comment thread on the description of "${ask.taskName}" to answer (thread ${thread.id}).`;
+    const lead = `${ask.sender} sent you a comment thread on the description of "${taskName}" to answer (thread ${thread.id}).`;
 
     return [
       lead,
@@ -145,7 +149,7 @@ export function commentAskMessage(ask: CommentAsk): string {
     ].join("\n");
   }
 
-  const lead = `${ask.sender} sent you a comment thread on the page "${page.title}" of the task "${ask.taskName}" to answer (thread ${thread.id}).`;
+  const lead = `${ask.sender} sent you a comment thread on the page "${page.title}" of the task "${taskName}" to answer (thread ${thread.id}).`;
   const doing = `Read the thread and the page with \`${AGENT_TOOL.READ_PAGE}\`, then ${reply}. Where it asks for a change to the page, show the page's next version with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${thread.page.id}" before you answer. ${only}`;
 
   return [lead, pagePlace(thread, thread.page, page), "", ...comments, "", doing].join("\n");
@@ -177,15 +181,24 @@ export function reviewAskMessage(ask: ReviewAsk): string {
 
 export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  taskId: string,
+  home: CommentThreadHome,
   to: DescriptionCommentAsked,
 ) {
   if (to.actor !== DESCRIPTION_COMMENT_ACTOR.AGENT || to.agentId === undefined) return undefined;
-  const agent = yield* hostedStoreOrUnavailable(readAgent(userId, to.agentId));
+  const { taskId, workspaceId } = home;
 
-  if (Option.isNone(agent) || agent.value.taskId !== taskId || agent.value.archivedAt !== null) {
-    return undefined;
-  }
+  const agent =
+    taskId === null
+      ? Option.filter(
+          yield* hostedStoreOrUnavailable(readVisibleAgent(userId, to.agentId)),
+          (found) => found.organizationId === workspaceId,
+        )
+      : Option.filter(
+          yield* hostedStoreOrUnavailable(readAgent(userId, to.agentId)),
+          (found) => found.taskId === taskId,
+        );
+
+  if (Option.isNone(agent) || agent.value.archivedAt !== null) return undefined;
 
   return agent.value;
 });
@@ -221,7 +234,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   readonly words: string;
   readonly attachments: readonly AgentAttachment[];
   readonly line: {
-    readonly taskId: string;
+    readonly taskId: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
   };

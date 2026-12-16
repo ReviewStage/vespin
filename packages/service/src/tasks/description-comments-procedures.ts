@@ -1,16 +1,20 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
+  actOnCommentThread,
+  type CommentThreadHome,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentSubject,
   descriptionCommentStamps,
+  readCommentThreadHome,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
   readTaskMediaCommentCounts,
+  withdrawCommentThreadAsk,
   withdrawDescriptionCommentAsk,
 } from "@repo/database/models/description-comments";
 import { readPageById } from "@repo/database/models/task-pages";
-import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
+import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import {
@@ -99,7 +103,7 @@ function withTxid(
 
 export interface MentioningComment {
   readonly userId: string;
-  readonly taskId: string;
+  readonly workspaceId?: string | undefined;
   readonly words: string;
   readonly clientKey: string;
   readonly isReply: boolean;
@@ -112,6 +116,26 @@ type DescriptionCommentDone = Extract<
   { readonly status: typeof DESCRIPTION_COMMENT_OUTCOME.DONE }
 >;
 
+type TaskHome = CommentThreadHome & { readonly taskId: string };
+
+function threadHomeOf(comment: MentioningComment, thread: DescriptionCommentThread) {
+  return readCommentThreadHome(comment.userId, thread.id, comment.workspaceId).pipe(
+    Effect.map(Option.getOrUndefined),
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+}
+
+function reviewedOn(home: CommentThreadHome, comment: MentioningComment): TaskHome | undefined {
+  const { taskId } = home;
+
+  if (taskId === null || comment.along === undefined || comment.along.length === 0) {
+    return undefined;
+  }
+
+  return { ...home, taskId };
+}
+
 export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   outcome: DescriptionCommentDone,
   comment: MentioningComment,
@@ -120,16 +144,19 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!("thread" in answer)) return answer;
 
+  const { thread } = answer;
+  const home = yield* threadHomeOf(comment, thread);
+
+  if (home === undefined) return answer;
+
   if (outcome.repeated !== true) {
     yield* recordServerEventIn(
       SERVER_EVENT.DESCRIPTION_COMMENT,
       comment.userId,
-      readTaskWorkspace(comment.userId, comment.taskId),
+      Effect.succeed(Option.some(home.workspaceId)),
       { is_reply: comment.isReply },
     );
   }
-
-  const { thread } = answer;
 
   const own = thread.entries.some(
     (entry) =>
@@ -138,12 +165,14 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       entry.words === comment.words,
   );
 
+  const reviewed = reviewedOn(home, comment);
+
   const unsent =
     !own || comment.held === true
       ? []
-      : comment.along === undefined || comment.along.length === 0
-        ? yield* mentionsHandedOver(thread, comment)
-        : yield* reviewHandedOver(thread, comment, comment.along);
+      : reviewed === undefined || comment.along === undefined
+        ? yield* mentionsHandedOver(thread, comment, home)
+        : yield* reviewHandedOver(thread, comment, reviewed, comment.along);
 
   return unsent.length === 0 ? answer : { thread, unsent };
 });
@@ -226,8 +255,9 @@ function handedTo(
 const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
   comment: MentioningComment,
+  home: CommentThreadHome,
 ) {
-  const { userId, taskId } = comment;
+  const { userId } = comment;
 
   const writer = yield* pageWriterOf(userId, thread).pipe(
     Effect.catch(() => Effect.succeed(undefined)),
@@ -237,7 +267,7 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   const taking: { readonly to: DescriptionCommentAsked; readonly agent: CommentRecipient }[] = [];
 
   for (const { to, owed } of handedTo(thread, comment.words, writer)) {
-    const agent = yield* askableAgent(userId, taskId, to).pipe(
+    const agent = yield* askableAgent(userId, home, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
 
@@ -247,11 +277,11 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   yield* afterResponse(
     "a comment's hand-over",
-    Effect.flatMap(memberCommentFiles(userId, taskId, [thread]), (files) =>
+    Effect.flatMap(memberCommentFiles(userId, home, [thread]), (files) =>
       Effect.forEach(
         taking,
         ({ to, agent }) =>
-          handedOver(thread, comment, to, agent, files).pipe(
+          handedOver(thread, comment, home, to, agent, files).pipe(
             Effect.catch((refusal) =>
               Effect.logWarning(`a comment's hand-over was not taken: ${String(refusal)}`),
             ),
@@ -267,11 +297,12 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
 const handedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
   comment: MentioningComment,
+  home: CommentThreadHome,
   to: DescriptionCommentAsked,
   agent: CommentRecipient,
   files: readonly AgentAttachment[],
 ) {
-  const { userId, taskId } = comment;
+  const { userId } = comment;
 
   const ask = {
     action: DESCRIPTION_COMMENT_ACTION.ASK,
@@ -280,18 +311,18 @@ const handedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 
   const outcome = yield* hostedStoreOrUnavailable(
-    actOnDescriptionCommentThread(
+    actOnCommentThread(
       { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
-      taskId,
       thread.id,
       ask,
+      home.workspaceId,
     ),
   );
 
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) return;
   yield* askHandedOver({
     userId,
-    taskId,
+    home,
     thread: outcome.answer.thread,
     clientKey: ask.clientKey,
     words: comment.words,
@@ -304,24 +335,34 @@ function mentionKey(clientKey: string, to: DescriptionCommentAsked): string {
   return JSON.stringify({ comment: clientKey, actor: to.actor, agent: to.agentId ?? null });
 }
 
+const askedTaskOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  taskId: string | null,
+) {
+  if (taskId === null) return undefined;
+  const header = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
+
+  if (Option.isNone(header)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: taskId, name: header.value.name };
+});
+
 const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly userId: string;
-  readonly taskId: string;
+  readonly home: CommentThreadHome;
   readonly thread: DescriptionCommentThread;
   readonly clientKey: string;
   readonly words: string;
   readonly to: CommentRecipient;
   readonly files: readonly AgentAttachment[];
 }) {
-  const { userId, taskId, thread, clientKey, words, to, files } = input;
+  const { userId, home, thread, clientKey, words, to, files } = input;
 
   const asked = thread.entries.findLast(
     (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED && entry.writer.by?.userId === userId,
   );
 
-  const task = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
-
-  if (Option.isNone(task)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const task = yield* askedTaskOf(userId, home.taskId);
 
   const page =
     thread.page === undefined
@@ -329,8 +370,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
       : yield* hostedStoreOrUnavailable(readPageById(userId, thread.page.id, undefined));
 
   const text = commentAskMessage({
-    taskId,
-    taskName: task.value.name,
+    task,
     thread,
     sender: asked?.writer.by?.name ?? "A member",
     ...(page === undefined || Option.isNone(page)
@@ -342,7 +382,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   const shown = page === undefined ? undefined : Option.getOrUndefined(page)?.page;
 
   const line = {
-    taskId,
+    taskId: task?.id,
     quote:
       (thread.page !== undefined && thread.page.element === undefined) ||
       (thread.media !== undefined && thread.quote === "")
@@ -363,11 +403,11 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
     words,
     line,
     attachments: files,
-  }).pipe(Effect.onError(() => withdrawnAsk(taskId, clientKey)));
+  }).pipe(Effect.onError(() => withdrawnAsk(threadId, clientKey)));
 });
 
-function withdrawnAsk(taskId: string, clientKey: string) {
-  return withdrawDescriptionCommentAsk(taskId, clientKey).pipe(
+function withdrawnAsk(threadId: string, clientKey: string) {
+  return withdrawCommentThreadAsk(threadId, clientKey).pipe(
     Effect.tapError(logStoreFailure),
     Effect.ignore,
   );
@@ -401,6 +441,7 @@ function heldWordsOf(thread: DescriptionCommentThread, userId: string): string |
 const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
   comment: MentioningComment,
+  home: TaskHome,
   along: readonly string[],
 ) {
   const held: DescriptionCommentThread[] = [];
@@ -409,7 +450,7 @@ const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   for (const id of named) {
     const read = yield* hostedStoreOrUnavailable(
-      readDescriptionCommentThread(comment.userId, comment.taskId, id),
+      readDescriptionCommentThread(comment.userId, home.taskId, id),
     ).pipe(Effect.catch(() => Effect.succeed(Option.none<DescriptionCommentThread>())));
 
     if (Option.isSome(read)) held.push(read.value);
@@ -421,10 +462,11 @@ const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
 const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
   comment: MentioningComment,
+  home: TaskHome,
   along: readonly string[],
 ) {
-  const { userId, taskId } = comment;
-  const threads = yield* reviewThreads(thread, comment, along);
+  const { userId } = comment;
+  const threads = yield* reviewThreads(thread, comment, home, along);
 
   const writer = yield* pageWriterOf(userId, thread).pipe(
     Effect.catch(() => Effect.succeed(undefined)),
@@ -462,7 +504,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   }[] = [];
 
   for (const { to, owed, threads: theirs } of asked.values()) {
-    const agent = yield* askableAgent(userId, taskId, to).pipe(
+    const agent = yield* askableAgent(userId, home, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
 
@@ -475,7 +517,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.forEach(
       taking,
       ({ to, agent, threads: theirs }) =>
-        reviewAsked(theirs, comment, to, agent).pipe(
+        reviewAsked(theirs, comment, home, to, agent).pipe(
           Effect.catch((refusal) =>
             Effect.logWarning(`a review's hand-over was not taken: ${String(refusal)}`),
           ),
@@ -511,10 +553,12 @@ function reviewLineWords(threads: readonly DescriptionCommentThread[], userId: s
 const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   threads: readonly DescriptionCommentThread[],
   comment: MentioningComment,
+  home: TaskHome,
   to: DescriptionCommentAsked,
   agent: CommentRecipient,
 ) {
-  const { userId, taskId } = comment;
+  const { userId } = comment;
+  const { taskId } = home;
   const keys: string[] = [];
   const asked: DescriptionCommentThread[] = [];
 
@@ -554,7 +598,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   )?.writer.by?.name;
 
   const sent = threads.filter((thread) => asked.some((each) => each.id === thread.id));
-  const files = yield* memberCommentFiles(userId, taskId, sent);
+  const files = yield* memberCommentFiles(userId, home, sent);
 
   yield* handCommentAskOver({
     userId,
@@ -639,7 +683,6 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
 
       const body = yield* commentAnswer(outcome, {
         userId: context.userId,
-        taskId,
         words: start.words,
         clientKey: start.clientKey,
         isReply: false,
@@ -682,7 +725,6 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
 
       const body = yield* commentAnswer(outcome, {
         userId: context.userId,
-        taskId,
         words: action.words,
         clientKey: action.clientKey,
         isReply: true,
