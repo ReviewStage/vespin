@@ -159,7 +159,7 @@ it.layer(getTestDB())("the workspace's pinned rules", (it) => {
   );
 
   it.effect(
-    "a proposal in a pinned rule's words is answered with that rule, a dismissal takes a proposal and never a pinned rule, and over-long words are refused",
+    "a proposal or an edit in another rule's words is answered with that rule, a dismissal takes a proposal and never a pinned rule, and over-long words are refused",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openTeam;
@@ -171,9 +171,16 @@ it.layer(getTestDB())("the workspace's pinned rules", (it) => {
         });
 
         const proposed = ruleId(yield* proposeWorkspaceRule(workspaceId, TESTS, { agentId }));
+        yield* later;
+        const second = ruleId(yield* addWorkspaceRule(workspaceId, owner, DEPENDENCIES));
+        const edited = yield* editWorkspaceRule(workspaceId, owner, second, `${SCREENSHOTS}.`);
         const tooLong = "x".repeat(WORKSPACE_RULE_BOUNDS.MAX_CHARS + 1);
 
         expect(again).toMatchObject({
+          kind: WORKSPACE_RULE_OUTCOME.ALREADY_PINNED,
+          rule: { id: pinned },
+        });
+        expect(edited).toMatchObject({
           kind: WORKSPACE_RULE_OUTCOME.ALREADY_PINNED,
           rule: { id: pinned },
         });
@@ -190,7 +197,10 @@ it.layer(getTestDB())("the workspace's pinned rules", (it) => {
           WORKSPACE_RULE_OUTCOME.TEXT_OUT_OF_BOUNDS,
           WORKSPACE_RULE_OUTCOME.TEXT_OUT_OF_BOUNDS,
         ]);
-        expect(textsOf(yield* listPinnedWorkspaceRules(workspaceId))).toEqual([SCREENSHOTS]);
+        expect(textsOf(yield* listPinnedWorkspaceRules(workspaceId))).toEqual([
+          SCREENSHOTS,
+          DEPENDENCIES,
+        ]);
         expect(yield* listProposedWorkspaceRules(workspaceId)).toEqual([]);
       }),
   );

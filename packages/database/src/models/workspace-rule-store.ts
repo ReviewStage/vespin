@@ -308,6 +308,16 @@ function ruleWithWords(
   return rules.find((rule) => rule.id !== except && sameWords(rule.text) === words);
 }
 
+function answeredBy(rule: StoredWorkspaceRule) {
+  return {
+    kind:
+      rule.state === WORKSPACE_RULE_STATE.PINNED
+        ? WORKSPACE_RULE_OUTCOME.ALREADY_PINNED
+        : WORKSPACE_RULE_OUTCOME.ALREADY_PROPOSED,
+    rule,
+  };
+}
+
 function stateOf(rules: readonly StoredWorkspaceRule[], state: WorkspaceRuleState) {
   return rules.filter((rule) => rule.state === state);
 }
@@ -414,15 +424,7 @@ export function proposeWorkspaceRule(
         if (Option.isNone(from)) return NOT_FOUND;
         const same = ruleWithWords(rules, words);
 
-        if (same !== undefined) {
-          return {
-            kind:
-              same.state === WORKSPACE_RULE_STATE.PINNED
-                ? WORKSPACE_RULE_OUTCOME.ALREADY_PINNED
-                : WORKSPACE_RULE_OUTCOME.ALREADY_PROPOSED,
-            rule: same,
-          };
-        }
+        if (same !== undefined) return answeredBy(same);
 
         return keptAs(
           WORKSPACE_RULE_OUTCOME.PROPOSED,
@@ -447,7 +449,9 @@ export function editWorkspaceRule(
   text: string,
 ): WorkspaceRuleStoreEffect<
   WorkspaceRuleOutcome<
-    typeof WORKSPACE_RULE_OUTCOME.EDITED,
+    | typeof WORKSPACE_RULE_OUTCOME.EDITED
+    | typeof WORKSPACE_RULE_OUTCOME.ALREADY_PINNED
+    | typeof WORKSPACE_RULE_OUTCOME.ALREADY_PROPOSED,
     typeof WORKSPACE_RULE_OUTCOME.TEXT_OUT_OF_BOUNDS | typeof WORKSPACE_RULE_OUTCOME.NOT_FOUND
   >
 > {
@@ -467,6 +471,10 @@ export function editWorkspaceRule(
         if (target === undefined) return NOT_FOUND;
 
         if (target.text === words) return { kind: WORKSPACE_RULE_OUTCOME.EDITED, rule: target };
+
+        const same = ruleWithWords(rules, words, id);
+
+        if (same !== undefined) return answeredBy(same);
 
         return keptAs(
           WORKSPACE_RULE_OUTCOME.EDITED,
