@@ -2,6 +2,7 @@ import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { PLAYED_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { PICTURE_FILE_EXTENSIONS, pictureExtension } from "@repo/ui-native";
 import { Directory, File, Paths } from "expo-file-system";
+import { fileSafeName } from "./file-name.js";
 
 const WRITING_SUFFIX = ".writing";
 
@@ -37,10 +38,6 @@ function keptOf(file: File, extension: string): KeptMedia {
 }
 
 const writing = new Map<string, Promise<string>>();
-
-const PATH_PARTS = /[/\\:]/gu;
-
-const DOTS_ALONE = /^\.*$/u;
 
 const UNNAMED = "file";
 
@@ -113,8 +110,7 @@ export async function cachedFile(
   const owner = new Directory(Paths.cache, `${prefix}-${id}`);
   const folder = place === undefined ? owner : new Directory(owner, place);
   folder.create({ intermediates: true, idempotent: true });
-  const trimmed = name.replace(PATH_PARTS, "_").trim();
-  const safe = DOTS_ALONE.test(trimmed) ? UNNAMED : trimmed;
+  const safe = fileSafeName(name, UNNAMED);
   const pdf = mediaType === AGENT_ATTACHMENT_TYPE.PDF;
 
   const named =
