@@ -105,9 +105,10 @@ function generateSuggestion(
   model: LanguageModel,
   conversation: string,
 ): Effect.Effect<Option.Option<string>> {
-  return Effect.tryPromise(() =>
+  return Effect.tryPromise((abortSignal) =>
     generateText({
       model,
+      abortSignal,
       system: INSTRUCTIONS,
       prompt: `<conversation>\n${conversation}\n</conversation>`,
       maxOutputTokens: NEXT_MESSAGE.MAX_OUTPUT_TOKENS,
@@ -155,12 +156,17 @@ export function suggestWith(
 
     if (!recent.ok) return;
     const conversation = conversationEnd(recent.value);
+    const readMessage = recent.value.at(-1);
 
-    if (conversation.length === 0) return;
+    if (conversation.length === 0 || readMessage === undefined) return;
     const suggestion = yield* generateSuggestion(model, conversation);
 
     if (Option.isNone(suggestion)) return;
-    yield* keepTurnSuggestion(target, turn.turnId, suggestion.value);
+    yield* keepTurnSuggestion(target, {
+      turnId: turn.turnId,
+      readMessageId: readMessage.id,
+      suggestion: suggestion.value,
+    });
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a next message was not kept: ${failureKind(failure)}`),

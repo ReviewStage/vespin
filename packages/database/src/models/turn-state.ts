@@ -20,6 +20,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   gte,
   inArray,
@@ -425,6 +426,7 @@ const settleKept = SqlSchema.void({
           cancelRequestedBy: null,
           failure: null,
           failureDetail: null,
+          suggestion: null,
         })
         .where(
           and(
@@ -1283,6 +1285,7 @@ const writeSuggestion = SqlSchema.void({
   Request: Schema.Struct({
     turnId: Schema.String,
     conversationId: Schema.String,
+    readMessageId: Schema.String,
     suggestion: Schema.String,
   }),
   execute: (row) =>
@@ -1295,6 +1298,17 @@ const writeSuggestion = SqlSchema.void({
             eq(turns.id, row.turnId),
             eq(turns.conversationId, row.conversationId),
             eq(turns.status, TURN_STATUS.SETTLED),
+            exists(
+              db
+                .select({ id: messages.id })
+                .from(messages)
+                .where(
+                  and(
+                    eq(messages.conversationId, row.conversationId),
+                    eq(messages.id, row.readMessageId),
+                  ),
+                ),
+            ),
           ),
         ),
     ),
@@ -1302,10 +1316,9 @@ const writeSuggestion = SqlSchema.void({
 
 export function keepTurnSuggestion(
   target: TurnTarget,
-  turnId: string,
-  suggestion: string,
+  kept: { readonly turnId: string; readonly readMessageId: string; readonly suggestion: string },
 ): TurnStateEffect<void> {
-  return writeSuggestion({ turnId, conversationId: target.conversationId, suggestion });
+  return writeSuggestion({ ...kept, conversationId: target.conversationId });
 }
 
 export function forgetTurnSnapshotsOfSandbox(sandboxName: string): TurnStateEffect<void> {
