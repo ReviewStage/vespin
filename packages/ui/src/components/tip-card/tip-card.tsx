@@ -156,27 +156,8 @@ export function TipCard({
         className="ui-tip-card flex w-full min-w-0 flex-col gap-item-gap"
         aria-label={TIP_CARD_COPY.KICKER}
       >
-        {clip === undefined ? null : <TipClipArea clip={clip} />}
-        <div className="ui-tip-card-body flex min-w-0 items-start gap-tight-gap pb-tight-gap pl-item-gap">
-          <ReplayUnmask>
-            <span className="ui-tip-card-words flex min-w-0 flex-1 flex-col gap-tight-gap pt-tight-gap">
-              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-                {title}
-              </Text>
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-                {line}
-              </Text>
-              {action === undefined ? null : (
-                <span className="ui-tip-card-action">
-                  <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
-                    {action.label}
-                  </TextButton>
-                </span>
-              )}
-            </span>
-          </ReplayUnmask>
-          <span className="ui-tip-card-actions flex flex-none items-center">
-            {menu.length === 0 ? null : <TipMenu entries={menu} />}
+        <div className="ui-tip-card-head flex min-w-0 items-start gap-tight-gap pt-tight-gap">
+          <span className="ui-tip-card-dismiss flex h-section-leading flex-none items-center">
             <IconButton
               variant={BUTTON_VARIANT.QUIET}
               size={BUTTON_SIZE.COMPACT}
@@ -185,7 +166,34 @@ export function TipCard({
               onClick={onDismiss}
             />
           </span>
+          <ReplayUnmask>
+            <span className="ui-tip-card-title min-w-0 flex-1">
+              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+                {title}
+              </Text>
+            </span>
+          </ReplayUnmask>
+          {menu.length === 0 ? null : (
+            <span className="ui-tip-card-more flex h-section-leading flex-none items-center">
+              <TipMenu entries={menu} />
+            </span>
+          )}
         </div>
+        {clip === undefined ? null : <TipClipArea clip={clip} />}
+        <ReplayUnmask>
+          <span className="ui-tip-card-words flex min-w-0 flex-col gap-tight-gap px-item-gap pb-tight-gap">
+            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+              {line}
+            </Text>
+            {action === undefined ? null : (
+              <span className="ui-tip-card-action">
+                <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
+                  {action.label}
+                </TextButton>
+              </span>
+            )}
+          </span>
+        </ReplayUnmask>
       </Card>
     </Reveal>
   );

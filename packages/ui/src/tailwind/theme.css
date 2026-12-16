@@ -706,6 +706,7 @@
   --color-on-attention: var(--ui-color-on-attention);
   --spacing-ui-48: var(--ui-space-48);
   --spacing-caption-leading: var(--ui-type-caption-leading);
+  --spacing-section-leading: var(--ui-type-section-leading);
   --spacing-bar-count-reach: calc(100% - var(--ui-space-8));
   --shadow-bar-count-ring: 0 0 0 var(--ui-space-2) var(--ui-color-ground);
   --spacing-bar-action: calc(var(--ui-space-48) + 2 * var(--ui-space-4));
