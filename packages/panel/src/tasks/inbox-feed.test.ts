@@ -410,6 +410,10 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
     ),
     "each row draws its agent's own mark, as its messages do",
   ).toEqual([MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.ANTHROPIC]);
+  expect(
+    rows().map((row) => row.querySelector(".ui-list-row-title")?.textContent),
+    "each row names its agent, as its messages do",
+  ).toEqual([AGENT.title, AGENT.title]);
   expect(dotted()).toEqual([BUTTON.id, SUBJECT.id]);
   expect(document.body.textContent).toContain("Choose a thread");
 
