@@ -288,6 +288,46 @@ it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
     }),
   );
 
+  it.effect.each([
+    { name: "a sandbox that didn't open", failure: BOOT_FAILURE.MACHINE_UNAVAILABLE, boots: 2 },
+    { name: "a missed deadline", failure: BOOT_FAILURE.NO_RESPONSE, boots: 1 },
+    { name: "a sandbox refusal", failure: BOOT_FAILURE.SANDBOX_REFUSED, boots: 1 },
+  ])(
+    "a first launch failed by $name boots $boots times before its starter hears once",
+    ({ failure, boots }) =>
+      Effect.gen(function* () {
+        const agentSessions = recordingSessions();
+        const { member, agent } = yield* openStarted();
+        let booted = 0;
+
+        const failing = {
+          ...agentSessions.sessions,
+          boot: () =>
+            Effect.sync(() => {
+              booted += 1;
+
+              return {
+                outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                sessionId: `wrun_${randomUUID()}`,
+                up: Effect.succeed(failure),
+              } as const;
+            }),
+        };
+
+        yield* startBoot(failing, agent, {
+          id: randomUUID(),
+          sendKey: randomUUID(),
+          text: "Record the starter.",
+          attachments: [],
+          line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+        }).pipe(Effect.provide(githubReaching([]).layer));
+
+        expect(booted).toBe(boots);
+        expect(agentSessions.sent).toHaveLength(1);
+        expect(said(agentSessions)).toContain("failed to boot");
+      }),
+  );
+
   it.effect(
     "a private Chief of Staff hears that the agent it started for a teammate failed to boot",
     () =>
