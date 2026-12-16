@@ -181,6 +181,7 @@ function lookModifiers(
 export function Button(props: ButtonProps) {
   const { label, symbol, look = BUTTON_LOOK.PROMINENT, size = BUTTON_SIZE.REGULAR } = props;
   const colors = useColors();
+  const large = useAccessibilitySize();
   const accent = props.destructive !== true;
   const filled = accent && FILLED_LOOKS.has(look);
 
@@ -200,7 +201,15 @@ export function Button(props: ButtonProps) {
                     modifiers={[accessibilityHidden(true)]}
                   />
                 )}
-                <Text modifiers={[lineLimit(1), contentTransition("interpolate")]}>{label}</Text>
+                <Text
+                  modifiers={
+                    large
+                      ? [contentTransition("interpolate")]
+                      : [lineLimit(1), contentTransition("interpolate")]
+                  }
+                >
+                  {label}
+                </Text>
               </HStack>
             ),
           }

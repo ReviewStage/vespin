@@ -78,6 +78,7 @@ import { BarContent } from "./bar-content.js";
 import { agentTitleMark } from "./bar-title-model.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { Card } from "./card.js";
+import { CATCH_UP_HIGHLIGHT, CatchUpHighlightProvider } from "./catch-up-highlight.js";
 import { NewRule } from "./channel-row.js";
 import {
   ASK_SEEN_REACH,
@@ -997,11 +998,13 @@ export function MessageAnswer({
   if (stamp === undefined && answered === undefined && values === undefined) return null;
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S1}>
-      {stamp === undefined ? null : <AnswerStamp stamp={stamp} />}
-      {answered}
-      {values === undefined ? null : <AnswerValues values={values} />}
-    </VStack>
+    <CatchUpHighlightProvider highlight={CATCH_UP_HIGHLIGHT.NONE}>
+      <VStack alignment="leading" spacing={SPACE.S1}>
+        {stamp === undefined ? null : <AnswerStamp stamp={stamp} />}
+        {answered}
+        {values === undefined ? null : <AnswerValues values={values} />}
+      </VStack>
+    </CatchUpHighlightProvider>
   );
 }
 

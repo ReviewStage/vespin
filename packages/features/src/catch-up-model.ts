@@ -504,6 +504,17 @@ export function catchUpTally(
   return status === undefined ? summary : `${summary}\n${status}`;
 }
 
+function isEmptyDraft(draft: InboxDraft): boolean {
+  return (
+    draft.note.trim() === "" &&
+    draft.choices.length === 0 &&
+    draft.values.length === 0 &&
+    draft.attachments.length === 0 &&
+    draft.steps === undefined &&
+    draft.press === undefined
+  );
+}
+
 export interface CatchUpSendOptions {
   readonly revisited?: boolean | undefined;
   readonly edited?: boolean | undefined;
@@ -526,7 +537,12 @@ export function catchUpSend(
   const sent = inboxThreadSend(thread, draft, doing, doing);
 
   if (sent === undefined) {
-    if (ask === undefined || revisited) {
+    const emptyForThread =
+      ask === undefined
+        ? draft.note.trim() === "" && draft.attachments.length === 0
+        : revisited && isEmptyDraft(draft);
+
+    if (emptyForThread) {
       return { kind: CATCH_UP_SEND.ADVANCES };
     }
 

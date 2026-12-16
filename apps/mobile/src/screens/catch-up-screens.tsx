@@ -429,6 +429,7 @@ function DeckThreadCard({
     }
 
     if (sending.kind === CATCH_UP_SEND.SENDS && answer.send(sending.draft)) {
+      setSentDraft(sending.draft);
       doors.left(id, CATCH_UP_LEFT.SENT);
 
       return;
