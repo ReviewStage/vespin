@@ -149,23 +149,27 @@ export function commentAskMessage(ask: CommentAsk): string {
     ].join("\n");
   }
 
-  const lead = `${ask.sender} sent you a comment thread on the page "${page.title}" of the task "${taskName}" to answer (thread ${thread.id}).`;
+  const lead = `${ask.sender} sent you a comment thread on the page "${page.title}"${ofTaskNamed(task)} to answer (thread ${thread.id}).`;
   const doing = `Read the thread and the page with \`${AGENT_TOOL.READ_PAGE}\`, then ${reply}. Where it asks for a change to the page, show the page's next version with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${thread.page.id}" before you answer. ${only}`;
 
   return [lead, pagePlace(thread, thread.page, page), "", ...comments, "", doing].join("\n");
 }
 
+function ofTaskNamed(task: CommentAsk["task"]): string {
+  return task === undefined ? "" : ` of the task "${task.name}"`;
+}
+
 export interface ReviewAsk {
-  readonly taskId: string;
-  readonly taskName: string;
+  readonly task: CommentAsk["task"];
   readonly threads: readonly DescriptionCommentThread[];
   readonly sender: string;
   readonly page: { readonly id: string; readonly title: string; readonly newestVersion: number };
 }
 
 export function reviewAskMessage(ask: ReviewAsk): string {
-  const { threads, page } = ask;
-  const lead = `${ask.sender} sent you ${threads.length} comment threads on the page "${page.title}" of the task "${ask.taskName}" together, as one review to answer.`;
+  const { threads, page, task } = ask;
+  const lead = `${ask.sender} sent you ${threads.length} comment threads on the page "${page.title}"${ofTaskNamed(task)} together, as one review to answer.`;
+  const onTask = task === undefined ? "" : ` of task "${task.id}"`;
 
   const each = threads.flatMap((thread) => [
     "",
@@ -174,7 +178,7 @@ export function reviewAskMessage(ask: ReviewAsk): string {
     ...commentLines(thread),
   ]);
 
-  const doing = `Read the threads and the page with \`${AGENT_TOOL.READ_PAGE}\`, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread of task "${ask.taskId}". Where they ask for changes to the page, make them all, then show the page's next version once with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${page.id}" before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
+  const doing = `Read the threads and the page with \`${AGENT_TOOL.READ_PAGE}\`, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread${onTask}. Where they ask for changes to the page, make them all, then show the page's next version once with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${page.id}" before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
 
   return [lead, ...each, "", doing].join("\n");
 }

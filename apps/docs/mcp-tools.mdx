@@ -744,13 +744,13 @@ Generates chapters on your own key of the provider you name, Anthropic or OpenAI
 
 ### read_comments
 
-The comment threads on a task's description, or on one of its pages or media attachments where you name it, or on a picture or video alone, such as one in a Manager's chat.
+The comment threads on a task's description, or on one of its pages or media attachments where you name it, or on a page or a picture or video alone, such as a Manager's page or a picture in a Manager's chat.
 
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string | The workspace the task or picture stands in, by the slug list_workspaces answered: required with a task's key, and otherwise the workspace that must hold it; leave it out for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string | The task whose comments to act on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a picture or video that stands on no task, such as one in a Manager's chat. (1–64 characters) |
-| `page` | string | One of the task's pages, by the id a mention of it or a link to it names, to read its threads instead of the description's. (1–36 characters) |
+| `page` | string | A page, by the id a mention of it or a link to it names, to read its threads instead of the description's: one of the task's where you name taskId, or on its own any page the member can open, such as a Manager's or one shown on no task. (1–36 characters) |
 | `media` | string | A picture or video, by its id (a thread's mediaId), to read its threads instead of the description's: one of the task's where you name taskId, or on its own any your workspace shows you, such as one in a Manager's chat. (1–200 characters) |
 | `status` | `open` \| `resolved`, required | Which threads to read: open or resolved. |
 

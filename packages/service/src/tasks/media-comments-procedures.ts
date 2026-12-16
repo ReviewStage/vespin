@@ -1,6 +1,6 @@
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
   type CommentThreadHome,
+  DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   readCommentPicture,
   readCommentThread,
@@ -121,7 +121,7 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
 
         if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-        if (read.value.page === undefined || home.value.taskId === null) {
+        if (read.value.page === undefined) {
           return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
         }
       }

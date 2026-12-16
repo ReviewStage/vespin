@@ -9,6 +9,7 @@ import {
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
   readMediaCommentThreads,
+  readPageCommentThreads,
 } from "@repo/database/models/description-comments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -47,11 +48,11 @@ export const COMMENT_TOOL_REFUSAL = {
   NO_STATUS: `Name which threads to read as status: ${Object.values(DESCRIPTION_COMMENT_STATUS).join(" or ")}.`,
   NO_TASK_NAMED: `Name the task whose comments to act on as taskId, by ${TASK_REF_WORDS}, or leave it out for a picture's thread.`,
   NO_SUBJECT:
-    "Name whose threads to read: the task as taskId, or a picture or video on its own as media.",
-  PAGE_WITHOUT_TASK: "A page's threads are read on its task: name the task as taskId.",
+    "Name whose threads to read: the task as taskId, or a page or a picture or video on its own as page or media.",
   NO_THREAD: "No thread of this task has that id; read_comments lists them.",
   NO_THREAD_SEEN: "No thread you can open in your workspace has that id; read_comments lists them.",
   NO_MEDIA: "No picture or video you can open in your workspace has that id.",
+  NO_PAGE: `No page you can open in your workspace has that id; ${AGENT_TOOL.READ_PAGE} reads one by its id.`,
   NO_TASK: `No task of your workspace has that id; ${AGENT_TOOL.LIST_TASKS} names them.`,
   RESOLVED: `The thread is resolved; reopen it with ${AGENT_TOOL.UPDATE_COMMENT} before replying.`,
   UNAVAILABLE: "The comments could not be reached; try again.",
@@ -75,7 +76,7 @@ const READ_INPUT = Schema.Struct({
   page: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      `One of the task's pages, by the id ${AGENT_TOOL.SHOW_PAGE} answered or a mention of it names, to read its threads instead of the description's.`,
+      `A page, by the id ${AGENT_TOOL.SHOW_PAGE} answered or a mention of it names, to read its threads instead of the description's: one of the task's where you name taskId, or on its own any page of your workspace, such as a Manager's or one shown on no task.`,
     ),
   ),
   media: Schema.optionalKey(
@@ -115,7 +116,7 @@ const UPDATE_INPUT = Schema.Struct({
 export const READ_COMMENTS_TOOL = {
   name: AGENT_TOOL.READ_COMMENTS,
   description:
-    "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages or media attachments where you name page or media, or on a picture or video alone where you name media without taskId: each thread's id, the words of the description it is on and their section, " +
+    "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages or media attachments where you name page or media, or on a page or a picture or video alone where you name page or media without taskId: each thread's id, the words of the description it is on and their section, " +
     "whether those words were since deleted, and every comment with who wrote it, when, and the names of the files it carries. A page's thread names the version it was left on and the element it is on, by its words and its path, or none for the whole page. A media thread names mediaId, normalized mediaRegion when pinned to a box or point, and mediaTimestampMs when left on a video timestamp. The open threads or " +
     "the resolved ones, as status names. Reading asks nothing of you: reply only to a thread someone sent you.",
   inputSchema: READ_INPUT,
@@ -299,8 +300,13 @@ export function runCommentTool(
         }
 
         if (taskId === undefined) {
-          if (page !== undefined)
-            return commentToolRejected(COMMENT_TOOL_REFUSAL.PAGE_WITHOUT_TASK);
+          if (page !== undefined) {
+            const threads = yield* readPageCommentThreads(writer.userId, page, workspaceId);
+
+            if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_PAGE);
+
+            return threadsRead(threads.value, status);
+          }
 
           if (media === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_SUBJECT);
           const threads = yield* readMediaCommentThreads(writer.userId, media, workspaceId);

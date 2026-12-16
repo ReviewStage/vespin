@@ -29,6 +29,7 @@ import { mcpClientsContract } from "./mcp-clients.js";
 import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
 import { modelsContract } from "./models.js";
+import { pageCommentsContract } from "./page-comments.js";
 import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
@@ -96,6 +97,7 @@ export type HostedContract = {
   deviceAgents: typeof deviceAgentsContract;
   machineCommands: typeof machineCommandsContract;
   mediaComments: typeof mediaCommentsContract;
+  pageComments: typeof pageCommentsContract;
   mcpClients: typeof mcpClientsContract;
   messages: typeof messagesContract;
   models: typeof modelsContract;
@@ -153,6 +155,7 @@ export const hostedContract: HostedContract = {
   deviceAgents: deviceAgentsContract,
   machineCommands: machineCommandsContract,
   mediaComments: mediaCommentsContract,
+  pageComments: pageCommentsContract,
   mcpClients: mcpClientsContract,
   messages: messagesContract,
   models: modelsContract,

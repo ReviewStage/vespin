@@ -63,6 +63,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_TASK_HISTORY: "/api/live/task-history",
   LIVE_TASK_COMMENTS: "/api/live/task-comments",
   LIVE_MEDIA_COMMENTS: "/api/live/media-comments",
+  LIVE_PAGE_COMMENTS: "/api/live/page-comments",
   LIVE_TASK_BROWSER_TABS: "/api/live/task-browser-tabs",
   LIVE_AGENT_BROWSER_TABS: "/api/live/agent-browser-tabs",
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
@@ -151,6 +152,7 @@ export const HOSTED_SERVICE_PATH = {
   MODELS: "/api/models",
   TASKS: "/api/tasks",
   MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
+  PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
   REPOSITORY_PINS: "/api/repository-pins",
   TASK_SECTIONS: "/api/task-sections",
   GITHUB_REPOSITORIES: "/api/github/repositories",
@@ -267,6 +269,10 @@ export function descriptionAttachmentPath(taskId: string, attachmentId: string):
 
 export function mediaCommentsPath(attachmentId: string): string {
   return `/api/media/${encodeURIComponent(attachmentId)}/comments`;
+}
+
+export function pageCommentsPath(pageId: string): string {
+  return `/api/pages/${encodeURIComponent(pageId)}/comments`;
 }
 
 export function commentThreadPath(threadId: string): string {
