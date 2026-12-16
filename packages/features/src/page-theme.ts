@@ -84,7 +84,7 @@ export const PAGE_DEFAULT_STYLES =
   `:where(html){-webkit-text-size-adjust:100%}` +
   `:where(*){scrollbar-color:transparent transparent;scrollbar-width:thin}` +
   `:where(*:hover,*:focus-within){scrollbar-color:var(${PAGE_THEME_VARIABLE.SCROLLBAR}) transparent}` +
-  `:where(body){margin:0;background:transparent;color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-family:var(${PAGE_THEME_VARIABLE.FONT_SANS});font-size:var(${PAGE_THEME_VARIABLE.TEXT_SIZE});line-height:var(${PAGE_THEME_VARIABLE.TEXT_LEADING});-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}` +
+  `:where(body){margin:0;background:transparent;color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-family:var(${PAGE_THEME_VARIABLE.FONT_SANS});font-size:var(${PAGE_THEME_VARIABLE.TEXT_SIZE});line-height:var(${PAGE_THEME_VARIABLE.TEXT_LEADING});overflow-wrap:break-word;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}` +
   `:where(body>:first-child){margin-top:0}` +
   `:where(body>:last-child){margin-bottom:0}` +
   `:where(h1,h2,h3,h4){color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-weight:600;text-wrap:balance}` +
@@ -143,13 +143,95 @@ export const PAGE_THEME_SCRIPT = `(() => {
   const WIDE = ${JSON.stringify(PAGE_WIDE_CLASS)};
   const WORN = ${JSON.stringify(PAGE_THEME_WORN_EVENT)};
   const DEFAULTS = ${JSON.stringify(PAGE_DEFAULT_STYLES)};
+  const FIT_GRID = "data-vespin-fit-grid";
+  const SCROLL_X = "data-vespin-scroll-x";
   const READING =
     "html{container-type:inline-size}" +
     "body{max-width:var(${PAGE_THEME_VARIABLE.READING_WIDTH})}html>body{margin-inline:auto}" +
     ":where(body)." + WIDE + "{max-width:none}" +
     ":where(body) ." + WIDE + "{box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2)}" +
-    ":where(body ." + WIDE + "){justify-content:safe center}";
+    ":where(body ." + WIDE + "){justify-content:safe center}" +
+    "[" + FIT_GRID + "]>*{grid-column:auto!important;min-width:0}" +
+    "[" + SCROLL_X + "]{overflow-x:auto!important;overscroll-behavior-x:contain!important;max-width:100%!important;min-width:0!important}" +
+    "[" + SCROLL_X + "=inline]{display:inline-block!important;vertical-align:top}" +
+    "table[" + SCROLL_X + "]{display:block!important}";
+  const SKIP = { SCRIPT: 1, STYLE: 1, META: 1, LINK: 1, NOSCRIPT: 1 };
+  const CLIPPED = { auto: 1, scroll: 1, hidden: 1, clip: 1 };
+  const GROUP = { grid: 1, "inline-grid": 1, flex: 1, "inline-flex": 1 };
+  const SLACK = 1;
   let sheet = null;
+  let lastWidth = -1;
+  let lastScrollWidth = -1;
+
+  const markScroll = (el, style) => {
+    el.setAttribute(SCROLL_X, style.display === "inline" ? "inline" : "");
+  };
+
+  const fitGrids = (parent) => {
+    for (const child of parent.children) {
+      if (!(child instanceof HTMLElement) || SKIP[child.tagName]) continue;
+      const style = getComputedStyle(child);
+      if (CLIPPED[style.overflowX]) continue;
+      if ((style.display === "grid" || style.display === "inline-grid") && child.scrollWidth > child.clientWidth + SLACK) {
+        child.setAttribute(FIT_GRID, "");
+      }
+      fitGrids(child);
+    }
+  };
+
+  const containBox = (parent, left, right, rootWidth) => {
+    for (const child of parent.children) {
+      if (!(child instanceof HTMLElement) || SKIP[child.tagName]) continue;
+      const style = getComputedStyle(child);
+      const rect = child.getBoundingClientRect();
+      const wide = child.classList.contains(WIDE);
+      const boundLeft = wide ? 0 : left;
+      const boundRight = wide ? rootWidth : right;
+      const selfOver = rect.right > boundRight + SLACK || rect.left < boundLeft - SLACK;
+      if (selfOver) {
+        markScroll(child, style);
+        continue;
+      }
+      if (CLIPPED[style.overflowX]) continue;
+      if (child.scrollWidth <= child.clientWidth + SLACK) continue;
+      if (child.tagName === "TABLE" || child.tagName === "PRE" || GROUP[style.display] || child.children.length === 0) {
+        markScroll(child, style);
+        continue;
+      }
+      containBox(child, Math.max(boundLeft, rect.left), Math.min(boundRight, rect.right), rootWidth);
+      if (child.scrollWidth > child.clientWidth + SLACK && child.querySelector("." + WIDE) === null) {
+        markScroll(child, style);
+      }
+    }
+  };
+
+  const contain = (force) => {
+    const root = document.documentElement;
+    const body = document.body;
+    if (root === null || body === null) return;
+    const width = root.clientWidth;
+    if (width <= 0) return;
+    const widthChanged = width !== lastWidth;
+    if (!force && !widthChanged && (root.scrollWidth <= width + SLACK || root.scrollWidth === lastScrollWidth)) return;
+    lastWidth = width;
+    if (force || widthChanged) {
+      for (const el of body.querySelectorAll("[" + FIT_GRID + "]")) el.removeAttribute(FIT_GRID);
+      for (const el of body.querySelectorAll("[" + SCROLL_X + "]")) el.removeAttribute(SCROLL_X);
+    }
+    if (root.scrollWidth > width + SLACK) {
+      fitGrids(body);
+      if (root.scrollWidth > width + SLACK) containBox(body, 0, width, width);
+    }
+    lastScrollWidth = root.scrollWidth;
+  };
+
+  const watchContain = () => {
+    contain(true);
+    if (typeof ResizeObserver !== "function") return;
+    const sizes = new ResizeObserver(() => contain(false));
+    sizes.observe(document.documentElement);
+    if (document.body !== null) sizes.observe(document.body);
+  };
 
   const length = (value) => typeof value === "string" && value !== "" && VALUE.test(value);
   const wear = (scheme, variables, inset, narrowInset) => {
@@ -167,8 +249,13 @@ export const PAGE_THEME_SCRIPT = `(() => {
     let room = length(inset) ? "html:root{box-sizing:border-box;padding:" + inset + "}" : "";
     if (room !== "" && length(narrowInset)) room += "@media (max-width:479.98px){html:root{padding:" + narrowInset + "}}";
     sheet.textContent = ":root{" + rules + "}" + room + READING + DEFAULTS;
+    if (document.readyState !== "loading") contain(true);
     dispatchEvent(new Event(WORN));
   };
+
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", watchContain, { once: true });
+  else watchContain();
+  addEventListener("load", () => contain(true), { once: true });
 
   addEventListener("message", (event) => {
     if (event.source !== parent) return;
