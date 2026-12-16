@@ -352,6 +352,11 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
     if (marks.length > 0) post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.MARK, marks });
   }, [post]);
 
+  const show = useCallback(
+    (path: string) => post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path }),
+    [post],
+  );
+
   const unselect = useCallback(() => {
     setSaid((was) => ({ ...was, selected: undefined }));
     post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.UNSELECT });
@@ -406,7 +411,7 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
     return () => window.removeEventListener("message", hear);
   }, [frame]);
 
-  return { said, loaded, unselect };
+  return { said, loaded, show, unselect };
 }
 
 function useFrameFocus(frame: RefObject<HTMLIFrameElement | null>): void {
@@ -877,6 +882,8 @@ function PagePaneBody({
             commenting.setOpen(
               paths.flatMap((path) => openByElement.get(path)?.map((thread) => thread.id) ?? []),
             );
+
+            if (paths[0] !== undefined) framed.show(paths[0]);
           },
         };
 

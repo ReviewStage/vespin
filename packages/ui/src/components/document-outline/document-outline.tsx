@@ -56,7 +56,7 @@ const MARK =
 const MARK_DOT =
   "block size-ui-4 rounded-ui-full bg-accent-fill transition-transform duration-(--ui-duration-hover) ease-plain group-hover/mark:scale-150 group-focus-visible/mark:scale-150";
 
-const MERGE_SLOTS = 0.75;
+const MERGE_SLOTS = 1;
 
 const CARD =
   "ui-document-outline-card min-h-0 w-popover-narrow max-w-full overflow-y-auto overscroll-contain p-menu-inset";
@@ -186,7 +186,7 @@ export function outlineMarkGroupsOf(
   for (const { mark, slot } of sorted) {
     const open = groups.at(-1);
 
-    if (open !== undefined && slot - open.first < MERGE_SLOTS) {
+    if (open !== undefined && slot - open.last < MERGE_SLOTS) {
       open.keys.push(mark.key);
       open.last = slot;
       open.count += mark.count;

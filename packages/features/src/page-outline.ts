@@ -316,6 +316,9 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
       if (settled) release();
       soonScroll();
     }, { passive: true });
+    addEventListener("scroll", (event) => {
+      if (event.target !== document) soon();
+    }, { passive: true, capture: true });
     addEventListener("resize", soonScroll, { passive: true });
     for (const kind of RELEASES) addEventListener(kind, release, { passive: true });
   };

@@ -209,27 +209,22 @@ const PLACED: readonly OutlineHeading[] = [
   { key: "testing", words: "Testing", level: 2, at: 0.9 },
 ];
 
-test("a comment tick stands between the section ticks around its place in the page, and close ones merge", () => {
+test("a comment tick stands between the section ticks around its place in the page, and a run of close ones merges whole", () => {
   const lines = outlineLinesOf(PLACED);
 
   const groups = outlineMarkGroupsOf(lines, [
-    { key: "top", at: 0, count: 1 },
-    { key: "between", at: 0.2, count: 1 },
-    { key: "on", at: 0.5, count: 2 },
-    { key: "beside", at: 0.52, count: 1 },
+    { key: "first", at: 0.1, count: 1 },
+    { key: "middle", at: 0.3, count: 2 },
+    { key: "last", at: 0.5, count: 1 },
     { key: "end", at: 0.95, count: 1 },
   ]);
 
   expect(groups.map(({ keys, count }) => ({ keys, count }))).toEqual([
-    { keys: ["top"], count: 1 },
-    { keys: ["between"], count: 1 },
-    { keys: ["on", "beside"], count: 3 },
+    { keys: ["first", "middle", "last"], count: 4 },
     { keys: ["end"], count: 1 },
   ]);
-
-  for (const [at, slot] of [-0.5, 0.25, 1.025, 2.25].entries()) {
-    expect(groups[at]?.slot).toBeCloseTo(slot);
-  }
+  expect(groups[0]?.slot).toBeCloseTo(0.5);
+  expect(groups[1]?.slot).toBeCloseTo(2.25);
 
   expect(outlineMarkGroupsOf(outlineLinesOf(HEADINGS), [{ key: "on", at: 0.5, count: 1 }])).toEqual(
     [],
