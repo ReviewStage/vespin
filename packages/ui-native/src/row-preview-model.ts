@@ -5,18 +5,21 @@ import {
   type AgentStatus,
   CHECK_SUMMARY,
   type CheckSummary,
+  type GitHubPerson,
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { filesWords } from "@repo/features/changed-files";
 import { markersAsNames } from "@repo/features/file-marker";
+import { githubLoginName } from "@repo/features/github-login";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
   githubPageKey,
   type LinkStanding,
+  openerOf,
   PULL_REQUEST_MOMENT,
 } from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -277,7 +280,7 @@ type PullRequestPreviewFacts = {
   readonly checks?: CheckSummary | undefined;
   readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
   readonly files?: number | undefined;
-  readonly opener?: string | undefined;
+  readonly opener?: GitHubPerson | undefined;
   readonly openedAt?: number | undefined;
   readonly branches?: { readonly base: string; readonly head: string } | undefined;
 };
@@ -307,7 +310,16 @@ export function managerPreview(facts: ManagerPreviewFacts): RowPreview {
 
 export type SyncedPullRequest = Pick<
   AgentPullRequest,
-  "number" | "title" | "state" | "queued" | "checks" | "additions" | "deletions" | "author"
+  | "number"
+  | "title"
+  | "state"
+  | "queued"
+  | "checks"
+  | "additions"
+  | "deletions"
+  | "author"
+  | "authorAvatarUrl"
+  | "authorBot"
 > & {
   readonly url?: string | undefined;
   readonly changedFiles?: number | undefined;
@@ -327,6 +339,20 @@ export function syncedPullRequestAt<Synced extends { readonly url?: string | und
 
     return held?.number === asked.number && held.repository.toLowerCase() === repository;
   });
+}
+
+function syncedOpener(
+  synced: SyncedPullRequest | undefined,
+  read: GitHubPerson | undefined,
+): GitHubPerson | undefined {
+  const held = synced === undefined ? undefined : openerOf(synced);
+
+  if (held === undefined) return read;
+
+  if (held.avatarUrl !== undefined || read?.avatarUrl === undefined || read.login !== held.login)
+    return held;
+
+  return { ...held, avatarUrl: read.avatarUrl };
 }
 
 export function pullRequestChipPreview({
@@ -355,7 +381,7 @@ export function pullRequestChipPreview({
     checks: synced?.checks,
     lines: synced ?? read?.lines,
     files,
-    opener: synced?.author ?? standing?.opener?.login,
+    opener: syncedOpener(synced, standing?.opener),
     openedAt: when?.moment === PULL_REQUEST_MOMENT.OPENED ? when.at : undefined,
     branches: read?.branches,
   };
@@ -822,19 +848,27 @@ function face(
   picture: string | undefined,
   size: number,
   look: PreviewLook,
+  corner: number = size / 2,
 ): PreviewNode {
   const pinned = pinnedPictureUrl(picture);
 
   return {
     kind: PREVIEW_NODE.FACE,
     size,
-    corner: size / 2,
+    corner,
     hue: tileHue(name, look.dark),
     letter: identityLetter(name),
     letterSize: size * LETTER_SCALE,
     letterInk: ON_IDENTITY,
     picture: pinned === undefined ? undefined : accountPictureAt(pinned, size * look.pixelRatio),
   };
+}
+
+function openerFace(opener: GitHubPerson, look: PreviewLook): PreviewNode {
+  const size = MARK_SIZE.INLINE_GLYPH * look.scale;
+  const corner = opener.bot ? size * TILE_ROUNDING : size / 2;
+
+  return face(githubLoginName(opener), opener.avatarUrl, size, look, corner);
 }
 
 function agentRowEnd(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
@@ -1208,9 +1242,9 @@ function pullRequestNodes(
       : hoverRow(
           {
             look: HOVER_ROW_LOOK.DETAIL,
-            glyph: detailGlyph(GLYPH.PERSON, look.colors.TEXT_MUTED, look),
+            glyph: openerFace(opener, look),
             label: timedLineOf([
-              said(PULL_REQUEST_WORDS.OPENED_BY(opener)),
+              said(PULL_REQUEST_WORDS.OPENED_BY(opener.login)),
               moment(
                 PREVIEW_TIME.AGO,
                 open && facts.title === undefined ? facts.openedAt : undefined,
@@ -1276,7 +1310,7 @@ function pullRequestHeard(facts: PullRequestPreviewFacts): readonly PreviewPiece
     opener === undefined
       ? undefined
       : [
-          { words: PULL_REQUEST_HEARD.OPENED_BY(opener) },
+          { words: PULL_REQUEST_HEARD.OPENED_BY(opener.login) },
           ...(open && facts.openedAt !== undefined
             ? [{ words: " " }, { time: PREVIEW_TIME.HEARD, at: facts.openedAt }]
             : []),

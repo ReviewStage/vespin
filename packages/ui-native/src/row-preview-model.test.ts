@@ -93,7 +93,7 @@ describe("pullRequestChipPreview", () => {
     ).toMatchObject({
       title: "Resend an expired invite",
       checks: undefined,
-      opener: "octo-dev",
+      opener: { login: "octo-dev", bot: false },
       openedAt: 1_000,
       branches: { base: "main", head: "agent/resend" },
     });
@@ -268,6 +268,15 @@ function pillsIn(node: PreviewNode): readonly Extract<PreviewNode, { readonly ki
   return [];
 }
 
+function facesIn(node: PreviewNode): readonly Extract<PreviewNode, { readonly kind: "face" }>[] {
+  if (node.kind === "face") return [node];
+
+  if (node.kind === "column" || node.kind === "row" || node.kind === "wrap")
+    return node.nodes.flatMap(facesIn);
+
+  return [];
+}
+
 function hasSpacer(node: PreviewNode): boolean {
   if (node.kind === "spacer") return true;
 
@@ -276,6 +285,43 @@ function hasSpacer(node: PreviewNode): boolean {
 
   return false;
 }
+
+describe("pull request preview opener", () => {
+  const AVATAR = "https://avatars.githubusercontent.com/u/583231?v=4";
+
+  function openerFaces(preview: ReturnType<typeof pullRequestChipPreview>) {
+    expect(preview).toBeDefined();
+
+    return preview === undefined ? [] : facesIn(previewTree(preview, PREVIEW_LOOK).root);
+  }
+
+  it("draws the author's GitHub avatar beside who opened it, or their initial without one", () => {
+    const synced = openerFaces(
+      pullRequestChipPreview({
+        page: PAGE,
+        standing: STANDING,
+        synced: { ...SYNCED, author: "octo-dev", authorAvatarUrl: AVATAR, authorBot: false },
+      }),
+    );
+
+    const read = openerFaces(
+      pullRequestChipPreview({
+        page: PAGE,
+        standing: { ...STANDING, opener: { login: "octo-dev", bot: false, avatarUrl: AVATAR } },
+      }),
+    );
+
+    for (const faces of [synced, read]) {
+      expect(faces).toHaveLength(1);
+      expect(faces[0]?.letter).toBe("O");
+      expect(faces[0]?.picture).toMatch(/^https:\/\/avatars\.githubusercontent\.com\/u\/583231\?/);
+    }
+
+    expect(openerFaces(pullRequestChipPreview({ page: PAGE, standing: STANDING }))).toMatchObject([
+      { letter: "O", picture: undefined },
+    ]);
+  });
+});
 
 describe("previewTree hover card layout", () => {
   it("matches desktop hover cards across task, agent, manager, thread, and pull request previews", () => {
