@@ -207,6 +207,7 @@ import {
   type RowAction,
   type RowAsker,
   RowDisclosure,
+  type RowDrop,
   type RowFold,
   RowForEach,
   RowList,
@@ -252,7 +253,7 @@ import {
   useState,
 } from "react";
 import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
-import { useWorkspaceChief } from "../agents/chief-ask.js";
+import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
@@ -357,6 +358,7 @@ import {
   useTaskWrites,
   useWaiting,
 } from "../tasks/use-tasks.js";
+import { readDroppedItems } from "../use-attached-pictures.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
@@ -2725,8 +2727,16 @@ export function ManagerTaskRow({
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
+  const onDrop = (drop: RowDrop) => layDrop(agent.id, drop);
+
   if (face === undefined)
-    return <TaskAgentRow line={{ agent, waiting: 0, pullRequest: undefined }} asking={asking} />;
+    return (
+      <TaskAgentRow
+        line={{ agent, waiting: 0, pullRequest: undefined }}
+        asking={asking}
+        onDrop={onDrop}
+      />
+    );
 
   return (
     <TaskRow
@@ -2744,7 +2754,18 @@ export function ManagerTaskRow({
       link={link}
       {...acts}
       preview={managerPreview({ ...preview, face })}
+      onDrop={onDrop}
     />
+  );
+}
+
+function layDrop(agentId: string, drop: RowDrop): void {
+  if (drop.texts.length > 0) layOnAgent(agentId, { pasted: drop.texts });
+
+  if (drop.pictures.length + drop.files.length + drop.unreadable === 0) return;
+
+  void readDroppedItems(drop.pictures, drop.files, drop.unreadable).then((read) =>
+    layOnAgent(agentId, { read }),
   );
 }
 
@@ -2809,6 +2830,9 @@ function AgentLineRow({
   const platform = useDevicePlatform(agent.mac?.deviceId);
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
+  const onDrop =
+    agent.kind === AGENT_KIND.MANAGER ? (drop: RowDrop) => layDrop(agent.id, drop) : undefined;
+
   const pullRequestMenu: readonly LongPressGroup[] =
     pullRequest === undefined
       ? []
@@ -2852,6 +2876,7 @@ function AgentLineRow({
       link={link}
       {...acts}
       menu={[...pullRequestMenu, ...acts.menu]}
+      onDrop={onDrop}
       preview={agentPreview({
         name,
         harness,
@@ -2875,8 +2900,10 @@ export function TaskAgentRow({
   named = false,
   asking,
   nest,
+  onDrop,
 }: {
   readonly line: TaskAgentLine;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
   readonly nest?: AgentNest | undefined;
   readonly task?: TaskSummary | undefined;
   readonly named?: boolean | undefined;
@@ -2933,6 +2960,7 @@ export function TaskAgentRow({
             }
       }
       {...acts}
+      onDrop={onDrop}
       preview={agentPreview({
         name,
         harness,

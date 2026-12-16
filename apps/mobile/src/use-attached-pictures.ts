@@ -65,7 +65,7 @@ export interface HeldPicture {
   readonly address?: string | undefined;
 }
 
-interface ReadPicture {
+export interface ReadPicture {
   readonly data: string;
   readonly mediaType: AgentAttachmentType;
   readonly previewUri?: string | undefined;
@@ -353,6 +353,7 @@ export interface AttachedPictures {
   readonly attachCamera: () => void;
   readonly attachFiles: () => void;
   readonly drop: (uris: readonly string[], unreadable: number) => void;
+  readonly adopt: (contents: readonly (ReadPicture | undefined)[]) => void;
   readonly opening: boolean;
   readonly reading: boolean;
   readonly detach: (id: string) => void;
@@ -452,6 +453,20 @@ export async function dropPictures(
     ),
     ...Array.from({ length: unreadable }, () => null),
   ];
+}
+
+export async function readDroppedItems(
+  uris: readonly string[],
+  files: readonly PickedNativeFile[],
+  unreadable: number,
+  bounds: PictureBounds = MESSAGE_PICTURES,
+): Promise<readonly (ReadPicture | undefined)[]> {
+  const [pictures, read] = await Promise.all([
+    readDropped(uris, bounds),
+    Promise.all(files.map((file) => readPickedFile(file, bounds))),
+  ]);
+
+  return [...pictures, ...read, ...Array.from({ length: unreadable }, () => undefined)];
 }
 
 export function takePastedText(
@@ -809,6 +824,9 @@ export function useAttachedPictures(
     attachCamera,
     attachFiles,
     drop,
+    adopt: (contents) => {
+      if (contents.length > 0) add(contents, reserve(contents.length));
+    },
     opening,
     reading: reads > 0,
     detach: (id) => {

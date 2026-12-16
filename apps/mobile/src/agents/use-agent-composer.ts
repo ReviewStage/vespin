@@ -363,7 +363,20 @@ export function useAgentComposer(
         });
       }
 
+      const typedOut = (ask.pasted ?? []).filter((words) => !pictures.pasteText(words));
+
+      if (typedOut.length > 0) {
+        setWords((typed) => {
+          const next = typedOut.reduce(chiefWordsLaid, typed);
+          noteOwnDraft(next);
+
+          return next;
+        });
+      }
+
       if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+
+      if (ask.read !== undefined) pictures.adopt(ask.read);
     },
     () => setFocusAsk((count) => count + 1),
   );

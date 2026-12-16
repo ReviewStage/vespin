@@ -319,6 +319,8 @@ export { InlineHost } from "./inline-host.js";
 
 export { INTEGRATION_MARK_ASSET, type IntegrationMarkAsset } from "./integration-marks.js";
 
+export type { DroppedFile, RowDrop } from "./interactions.js";
+
 export {
   type HeldPicture,
   heldPicture,

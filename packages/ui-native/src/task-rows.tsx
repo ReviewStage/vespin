@@ -65,6 +65,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
@@ -336,6 +337,7 @@ type AgentRowProps = {
   readonly fold?: RowFold | undefined;
   readonly started?: StartedAgentsStanding | undefined;
   readonly unread?: boolean | undefined;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
 };
 
 const AGENT_UNREAD = "Unread";
@@ -559,6 +561,7 @@ export function AgentRow(props: AgentRowProps) {
       ]}
       preview={props.preview}
       question={props.question}
+      onDrop={props.onDrop}
       heard={agentHeard(props)}
     />
   );

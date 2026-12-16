@@ -15,11 +15,14 @@ import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import type { ReadPicture } from "../use-attached-pictures.js";
 import { useChiefOfStaff } from "./use-managers.js";
 
 export interface ChiefAsk {
   readonly words?: string | undefined;
   readonly pictures?: readonly string[] | undefined;
+  readonly pasted?: readonly string[] | undefined;
+  readonly read?: readonly (ReadPicture | undefined)[] | undefined;
 }
 
 interface OwedAsk {
@@ -56,7 +59,12 @@ function toldNow(): number {
 }
 
 function carries(ask: ChiefAsk): boolean {
-  return (ask.words?.trim() ?? "") !== "" || (ask.pictures?.length ?? 0) > 0;
+  return (
+    (ask.words?.trim() ?? "") !== "" ||
+    (ask.pictures?.length ?? 0) > 0 ||
+    (ask.pasted?.length ?? 0) > 0 ||
+    (ask.read?.length ?? 0) > 0
+  );
 }
 
 function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
@@ -65,9 +73,16 @@ function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
   if (!carries(ask)) return was;
 
   const words = [was.words, ask.words].filter((each) => (each?.trim() ?? "") !== "").join("\n\n");
-  const pictures = (ask.pictures?.length ?? 0) > 0 ? ask.pictures : was.pictures;
+  const pictures = [...new Set([...(was.pictures ?? []), ...(ask.pictures ?? [])])];
+  const pasted = [...(was.pasted ?? []), ...(ask.pasted ?? [])];
+  const read = [...(was.read ?? []), ...(ask.read ?? [])];
 
-  return { words, pictures };
+  return { words, pictures, pasted, read };
+}
+
+export function layOnAgent(agentId: string, ask: ChiefAsk): void {
+  laid.set(agentId, joined(laid.get(agentId), ask));
+  tell();
 }
 
 export function askChief(ask: ChiefAsk = {}): void {
@@ -125,8 +140,7 @@ export function useChiefAsks(): void {
   const asked = owed;
 
   const open = useEffectEvent((chiefId: string, ask: ChiefAsk) => {
-    laid.set(chiefId, joined(laid.get(chiefId), ask));
-    tell();
+    layOnAgent(chiefId, ask);
 
     if (APP_SIDEBAR) {
       if (shownAgent !== chiefId) pickAgent(chiefId);
