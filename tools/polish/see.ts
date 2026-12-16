@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -16,6 +15,7 @@ import {
   loadPlaywright,
   type PlaywrightBrowser,
   READY_TIMEOUT_MS,
+  recordAround,
   runStep,
   serveWeb,
   showSidebar,
@@ -154,26 +154,20 @@ async function captureShot(
   viewport: Viewport,
   theme: Theme,
   primary: boolean,
-  videoDir: string | undefined,
   consoleEntries: ConsoleEntry[],
   problems: string[],
 ): Promise<string> {
   const frame = VIEWPORT_FRAME[viewport];
   const shotName = `shot-${viewport}-${theme}.png`;
   const shotPath = path.join(plan.outDir, shotName);
-  const recordVideo = primary && plan.video && videoDir !== undefined;
+  const recorded = primary && plan.video;
 
   const context = await browser.newContext({
     viewport: { width: frame.width, height: frame.height },
     ...(frame.phone && { hasTouch: true, isMobile: true }),
     colorScheme: theme,
     reducedMotion: "reduce",
-    ...(recordVideo && {
-      recordVideo: { dir: videoDir, size: { width: frame.width, height: frame.height } },
-    }),
   });
-
-  let videoPath: Promise<string> | undefined;
 
   try {
     await context.addInitScript(stillPageScript(theme));
@@ -204,10 +198,20 @@ async function captureShot(
 
     if (plan.sidebar && !frame.phone) await showSidebar(page, CLIENT.WEB, problems);
 
-    for (const step of plan.steps) {
-      const problem = await runStep(page, CLIENT.WEB, step);
+    const act = async () => {
+      for (const step of plan.steps) {
+        const problem = await runStep(page, CLIENT.WEB, step);
 
-      if (problem !== undefined) problems.push(`${shotName}: ${problem}`);
+        if (problem !== undefined) problems.push(`${shotName}: ${problem}`);
+      }
+    };
+
+    if (recorded) {
+      const size = { width: frame.width, height: frame.height };
+
+      await recordAround(page, { path: path.join(plan.outDir, "run.webm"), size }, act);
+    } else {
+      await act();
     }
 
     await page.screenshot({ path: shotPath, animations: "disabled", caret: "hide" });
@@ -216,18 +220,8 @@ async function captureShot(
       const snapshot = await page.locator("body").ariaSnapshot({ timeout: READY_TIMEOUT_MS });
       writeFileSync(path.join(plan.outDir, "a11y.yaml"), `${snapshot.trimEnd()}\n`);
     }
-
-    if (recordVideo) {
-      const recorded = page.video();
-
-      if (recorded !== null) videoPath = recorded.path();
-    }
   } finally {
     await context.close();
-  }
-
-  if (videoPath !== undefined) {
-    copyFileSync(await videoPath, path.join(plan.outDir, "run.webm"));
   }
 
   return shotPath;
@@ -235,7 +229,6 @@ async function captureShot(
 
 async function runCapture(plan: CapturePlan): Promise<void> {
   const playwright = loadPlaywright(WEB_ROOT);
-  const videoDir = plan.video ? mkdtempSync(path.join(tmpdir(), "see-video-")) : undefined;
   const consoleEntries: ConsoleEntry[] = [];
   let browser: PlaywrightBrowser | undefined;
   let stopWeb: (() => Promise<void>) | undefined;
@@ -262,7 +255,6 @@ async function runCapture(plan: CapturePlan): Promise<void> {
           viewport,
           theme,
           primary,
-          videoDir,
           consoleEntries,
           problems,
         );
@@ -295,8 +287,6 @@ async function runCapture(plan: CapturePlan): Promise<void> {
 
     await browser?.close();
     await stopWeb?.();
-
-    if (videoDir !== undefined) rmSync(videoDir, { recursive: true, force: true });
   }
 }
 

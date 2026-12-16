@@ -20,6 +20,11 @@ const LOAD_SETTLE_MS = 1_200;
 const STEP_TIMEOUT_MS = 5_000;
 export const STEP_SETTLE_MS = 400;
 
+const RECORDING_CUT = {
+  LEAD_IN_MS: 500,
+  TAIL_MS: 500,
+} as const;
+
 const STILL_MOTION_CSS = `
 :root, body {
   --ui-duration-shape: 0s !important;
@@ -77,16 +82,25 @@ interface MediaOptions {
   readonly reducedMotion: "reduce";
 }
 
-interface RecordVideoOptions {
-  readonly dir: string;
-  readonly size?: { readonly width: number; readonly height: number };
+interface FrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+interface ScreencastOptions {
+  readonly path: string;
+  readonly size: FrameSize;
+}
+
+interface PlaywrightScreencast {
+  start(options: ScreencastOptions): Promise<object>;
+  stop(): Promise<void>;
 }
 
 interface ContextOptions extends Partial<MediaOptions> {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly hasTouch?: boolean;
   readonly isMobile?: boolean;
-  readonly recordVideo?: RecordVideoOptions;
 }
 
 interface ElectronLaunchOptions extends TimeoutOptions {
@@ -105,10 +119,6 @@ interface PlaywrightConsoleMessage {
   type(): string;
   text(): string;
   location(): PlaywrightConsoleLocation;
-}
-
-interface PlaywrightVideo {
-  path(): Promise<string>;
 }
 
 interface PlaywrightLocator {
@@ -131,7 +141,7 @@ export interface PlaywrightPage {
   evaluate<Result>(script: string): Promise<Result>;
   emulateMedia(options: MediaOptions): Promise<void>;
   screenshot(options: ScreenshotOptions): Promise<Buffer>;
-  video(): PlaywrightVideo | null;
+  screencast: PlaywrightScreencast;
   on(event: "pageerror", listener: (error: Error) => void): void;
   on(event: "console", listener: (message: PlaywrightConsoleMessage) => void): void;
   on(event: "crash", listener: () => void): void;
@@ -336,5 +346,23 @@ export async function waitForAppReady(page: PlaywrightPage, problems: string[]):
     await page.waitForFunction(READY_SCRIPT, undefined, { timeout: READING_TIMEOUT_MS });
   } catch {
     problems.push("still reading when shot");
+  }
+}
+
+export type RecordedPage = Pick<PlaywrightPage, "screencast" | "waitForTimeout">;
+
+export async function recordAround(
+  page: RecordedPage,
+  video: ScreencastOptions,
+  act: () => Promise<void>,
+): Promise<void> {
+  await page.screencast.start(video);
+
+  try {
+    await page.waitForTimeout(RECORDING_CUT.LEAD_IN_MS);
+    await act();
+    await page.waitForTimeout(RECORDING_CUT.TAIL_MS);
+  } finally {
+    await page.screencast.stop();
   }
 }

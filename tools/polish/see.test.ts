@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { RUN_PROFILE } from "../../packages/host/src/app-state.ts";
 import { FIXTURE_STAGE } from "../../packages/host/src/fixture-stage.ts";
+import { type RecordedPage, recordAround } from "./driver.ts";
 import { STEP } from "./scenes.ts";
 import { featureMapRows, formatFeatureMap } from "./see-map.ts";
 import { parseStep } from "./see-steps.ts";
@@ -76,5 +77,36 @@ describe("featureMapRows", () => {
     expect(formatted).toContain("inbox");
     expect(formatted).toContain("packages/panel/src/tasks/inbox-feed.tsx");
     expect(formatted).toContain(FIXTURE_STAGE.THREAD_DRAFT);
+  });
+});
+
+describe("recordAround", () => {
+  test("keeps a half-second lead-in and tail around the steps and none of the load before them", async () => {
+    let now = 0;
+    let startedAt: number | undefined;
+    const clips: { readonly startMs: number | undefined; readonly stopMs: number }[] = [];
+
+    const page: RecordedPage = {
+      screencast: {
+        start: async () => {
+          startedAt = now;
+
+          return {};
+        },
+        stop: async () => {
+          clips.push({ startMs: startedAt, stopMs: now });
+        },
+      },
+      waitForTimeout: async (ms) => {
+        now += ms;
+      },
+    };
+
+    now = 9_000;
+    await recordAround(page, { path: "run.webm", size: { width: 1280, height: 840 } }, async () => {
+      now += 1_200;
+    });
+
+    expect(clips).toEqual([{ startMs: 9_000, stopMs: 11_200 }]);
   });
 });
