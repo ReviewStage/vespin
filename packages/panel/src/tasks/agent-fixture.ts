@@ -31,6 +31,14 @@ import {
   REVIEW_DECISION,
   REVIEW_STATE,
 } from "@repo/features/agent-wire";
+import { KEPT_IMAGE_PROVIDER_KEY } from "@repo/features/conversation-picture-wire";
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER } from "@repo/features/page-wire";
@@ -60,9 +68,10 @@ import {
   type TaskTreeAnswer,
   type TaskTreeEntry,
 } from "@repo/features/task-wire";
-import type { ListedTasksView } from "@repo/features/tasks-view";
+import { COMMENT_SUBJECT, type ListedTasksView } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppDescriptionComments,
   type AppHeldById,
   type AppPages,
   type AppRepositoryFiles,
@@ -427,6 +436,56 @@ function followUp(input: {
   ];
 }
 
+const MEMBER_SHOT_ID = "fixture-picture-expired-page";
+
+const LONG_RUN_PICTURE = { WIDTH: 2_400, HEIGHT: 1_500 } as const;
+
+const MEMBER_SHOT_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: "c3d5e7f9-1a2b-4c3d-8e4f-5a6b7c8d9e01",
+    scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+    quote: "",
+    media: { id: MEMBER_SHOT_ID, region: { x: 0.3, y: 0.3, width: 0.35, height: 0.3 } },
+    section: "",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: "c3d5e7f9-1a2b-4c3d-8e4f-5a6b7c8d9e02",
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: {
+          actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+          by: { userId: GRACE_USER_ID, name: "Grace Hopper" },
+        },
+        words: "The button here should say when the new link expires.",
+        at: STARTED_AT + 55 * MINUTE,
+      },
+    ],
+    createdAt: STARTED_AT + 55 * MINUTE,
+    updatedAt: STARTED_AT + 55 * MINUTE,
+    revision: 1,
+  },
+];
+
+const STAGED_MEDIA_COMMENTS = new WeakMap<AppDescriptionComments, AppDescriptionComments>();
+
+function stagedMediaComments(held: AppDescriptionComments): AppDescriptionComments {
+  const kept = STAGED_MEDIA_COMMENTS.get(held);
+
+  if (kept !== undefined) return kept;
+
+  const laid = {
+    ...held,
+    [COMMENT_SUBJECT.MEDIA]: {
+      ...held[COMMENT_SUBJECT.MEDIA],
+      [MEMBER_SHOT_ID]: { rows: MEMBER_SHOT_THREADS },
+    },
+  };
+
+  STAGED_MEDIA_COMMENTS.set(held, laid);
+
+  return laid;
+}
+
 const DIGEST_AGENT = {
   id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
   title: "Send the weekly digest",
@@ -585,6 +644,27 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
       ),
     ],
   }),
+  {
+    id: "fixture-agent-member-shot",
+    role: MESSAGE_ROLE.USER,
+    parts: [
+      { type: "text", text: "This is the expired page I see on my laptop." },
+      {
+        type: "file",
+        mediaType: "image/png",
+        filename: "expired-page.png",
+        url: "",
+        providerMetadata: {
+          [KEPT_IMAGE_PROVIDER_KEY]: {
+            attachmentId: MEMBER_SHOT_ID,
+            width: LONG_RUN_PICTURE.WIDTH,
+            height: LONG_RUN_PICTURE.HEIGHT,
+          },
+        },
+      },
+    ],
+    sentAt: STARTED_AT + 50 * MINUTE,
+  },
 ];
 
 const TRANSCRIPT: AppTranscript = {
@@ -1093,6 +1173,15 @@ const ANSWERS: StagedAnswers = {
     failure: AGENT_CALL_FAILURE.NOT_FOUND,
   }),
   [ACT_KIND.AGENTS_PICTURE]: () => longRunPicture(),
+  [ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: ({ ids }) => ({
+    counts: Object.fromEntries(
+      ids.map((id) => {
+        const threads = MEMBER_SHOT_THREADS.filter((thread) => thread.media?.id === id);
+
+        return [id, { open: threads.length, total: threads.length }];
+      }),
+    ),
+  }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
   [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
     EDIT_HISTORY.get(subject) ?? { edits: [] },
@@ -1469,6 +1558,7 @@ export function agentAppState(
     ...state,
     ...stagedBranch(state, taskId),
     [LIVE_READ.PAGES]: staged,
+    [LIVE_READ.DESCRIPTION_COMMENTS]: stagedMediaComments(state[LIVE_READ.DESCRIPTION_COMMENTS]),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], stagedTranscript(stage)),
     [LIVE_READ.WORKSPACE_TOOLS]: stagedRunOnMac(state[LIVE_READ.WORKSPACE_TOOLS]),
     [LIVE_READ.PULL_REQUEST_PUBLISHED]: stagedPublished(state[LIVE_READ.PULL_REQUEST_PUBLISHED]),

@@ -971,7 +971,7 @@ export const heldTaskQuery = (taskId: string | undefined) =>
 
 function commentsFollowOf({ taskId, pageId, mediaId }: CommentSubject): CommentSubject {
   return {
-    taskId,
+    ...(taskId === undefined ? undefined : { taskId }),
     ...(pageId === undefined ? undefined : { pageId }),
     ...(mediaId === undefined ? undefined : { mediaId }),
   };
@@ -986,7 +986,7 @@ export const descriptionCommentsQuery = (subject: CommentSubject | undefined) =>
         ? [COMMENT_SUBJECT.PAGE, subject.pageId]
         : subject.mediaId !== undefined
           ? [COMMENT_SUBJECT.MEDIA, subject.mediaId]
-          : [COMMENT_SUBJECT.DESCRIPTION, subject.taskId],
+          : [COMMENT_SUBJECT.DESCRIPTION, subject.taskId ?? ""],
     subject === undefined ? undefined : { follow: commentsFollowOf(subject) },
   );
 

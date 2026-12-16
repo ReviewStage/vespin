@@ -105,6 +105,7 @@ import { ShellRoomContext, type StageRoom, useStageRoom } from "./stage-room.js"
 import { useSteadyDoor } from "./steady-door.js";
 import { useTaskListCollections } from "./task-list-collections.js";
 import { useTaskRoute } from "./task-route.js";
+import { MediaCommentsProvider } from "./tasks/media-comments-context.js";
 import { MessageRevealProvider } from "./tasks/message-links.js";
 import { type RepositoryRemedyDoors, RepositoryRemedyProvider } from "./tasks/repository-remedy.js";
 import { openRepositoryOnGitHub } from "./tasks/task-repository-menus.js";
@@ -261,16 +262,21 @@ export function App(): React.JSX.Element {
   const landed = useTasksFixtureLanded(fixtureMode);
   const account = useAppStateSlice(selectAccount);
   const accountKey = windowAccountOf(account);
+  const readerId = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
+
+  const mediaComments = useMemo(() => ({ doors: { agents: undefined, me: readerId } }), [readerId]);
 
   return (
     <TimeTicks>
       <OpenAiKeyProvider account={accountKey}>
         <WindowAccountContext value={accountKey}>
-          {landed ? (
-            <RoutedExitsProvider>
-              <AppWindow />
-            </RoutedExitsProvider>
-          ) : null}
+          <MediaCommentsProvider value={mediaComments}>
+            {landed ? (
+              <RoutedExitsProvider>
+                <AppWindow />
+              </RoutedExitsProvider>
+            ) : null}
+          </MediaCommentsProvider>
         </WindowAccountContext>
       </OpenAiKeyProvider>
     </TimeTicks>

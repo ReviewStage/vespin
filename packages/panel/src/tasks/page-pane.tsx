@@ -786,7 +786,9 @@ function PagePaneBody({
   const [view, setView] = useState<PageView>(PAGE_VIEW.PAGE);
 
   const commenting = useCommenting(
-    comments === undefined ? undefined : pageDraftPlace(comments.control.taskId, page.id),
+    comments?.control.taskId === undefined
+      ? undefined
+      : pageDraftPlace(comments.control.taskId, page.id),
   );
 
   const frame = useRef<HTMLIFrameElement>(null);

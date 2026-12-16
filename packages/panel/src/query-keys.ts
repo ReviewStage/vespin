@@ -51,6 +51,7 @@ export const QUERY_ROOT = {
   MAC_RESOURCES: "mac-resources",
   TASK_REVISION: TASK_REVISION_KEY_ROOT,
   PICTURE: "picture",
+  MEDIA_COMMENT_COUNTS: "media-comment-counts",
   SLACK_EMOJI: "slack-emoji",
   SENT: "sent",
 } as const;

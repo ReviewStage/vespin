@@ -9,13 +9,26 @@ import { sendAct } from "../act.js";
 import { pictureQuery } from "../picture-query.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
 
+const COMMENT_FILE_OWNER = "comment-file";
+
 function readDescriptionFile(taskId: string, attachmentId: string) {
   return sendAct(ACT_KIND.TASKS_PICTURE_READ, { taskId, attachmentId });
 }
 
-function useCommentFileReads(taskId: string, files: readonly DescriptionCommentFile[]): string[] {
+function readCommentFile(_owner: string, fileId: string) {
+  return sendAct(ACT_KIND.TASKS_COMMENT_FILE_READ, { fileId });
+}
+
+function useCommentFileReads(
+  taskId: string | undefined,
+  files: readonly DescriptionCommentFile[],
+): string[] {
   const reads = useQueries({
-    queries: files.map((file) => pictureQuery(taskId, file.attachmentId, readDescriptionFile)),
+    queries: files.map((file) =>
+      taskId === undefined
+        ? pictureQuery(COMMENT_FILE_OWNER, file.attachmentId, readCommentFile)
+        : pictureQuery(taskId, file.attachmentId, readDescriptionFile),
+    ),
     combine: (results) => results.map((result) => result.data),
   });
 
@@ -27,7 +40,7 @@ function useCommentFileReads(taskId: string, files: readonly DescriptionCommentF
 }
 
 export function useCommentFileChips(
-  taskId: string,
+  taskId: string | undefined,
   files: readonly DescriptionCommentFile[],
 ): FileChip[] {
   const urls = useCommentFileReads(taskId, files);
@@ -55,7 +68,7 @@ type UseCommentFileEntriesResult = {
 };
 
 export function useCommentFileEntries(
-  taskId: string,
+  taskId: string | undefined,
   files: readonly DescriptionCommentFile[],
 ): UseCommentFileEntriesResult {
   const urls = useCommentFileReads(taskId, files);

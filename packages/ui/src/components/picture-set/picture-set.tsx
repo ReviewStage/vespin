@@ -15,6 +15,7 @@ import { ImageOffIcon } from "../../icons/icons.js";
 import { PICTURE_STATE, type PictureState } from "../../picture-read.js";
 import type { ReportedFailure } from "../../reported-failure.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
+import { PictureCommentMark } from "../corner-count/picture-comment-mark.js";
 import { PictureTile } from "../picture-tile/picture-tile.js";
 import { RetryButton } from "../retry-button/retry-button.js";
 import { Spinner } from "../spinner/spinner.js";
@@ -185,6 +186,7 @@ export function PictureSetTile({
   why,
   onOpen,
   tileRef,
+  openComments = 0,
 }: {
   state: PictureState;
   width?: number | undefined;
@@ -194,6 +196,7 @@ export function PictureSetTile({
   why?: string | undefined;
   onOpen?: (() => void) | undefined;
   tileRef?: Ref<HTMLLIElement> | undefined;
+  openComments?: number | undefined;
 }): React.JSX.Element {
   const { many, more } = useContext(TilePlaceContext);
   const [drawn, setDrawn] = useState<number | undefined>(undefined);
@@ -215,6 +218,7 @@ export function PictureSetTile({
       className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
+      {more > 0 ? null : <PictureCommentMark count={openComments} />}
       {more > 0 && !failed ? (
         <span
           className="ui-picture-set-more absolute inset-0 grid place-items-center bg-veil text-dialog font-dialog text-on-veil"

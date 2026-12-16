@@ -23,10 +23,14 @@ export function messageFileChips(message: AgentTranscriptMessage): MessageFileCh
       url: isWireString(part.url) ? part.url : "",
     };
 
-    const pictureId = chipBase64(chip) === "" ? keptPictureIdOf(part.providerMetadata) : undefined;
+    const keptId = keptPictureIdOf(part.providerMetadata);
 
-    if (pictureId === undefined) return [chip];
+    if (keptId === undefined) return [chip];
 
-    return [{ ...chip, pictureId, ...keptPictureSizeOf(part.providerMetadata) }];
+    if (chipBase64(chip) !== "") return [{ ...chip, mediaId: keptId }];
+
+    return [
+      { ...chip, pictureId: keptId, mediaId: keptId, ...keptPictureSizeOf(part.providerMetadata) },
+    ];
   });
 }

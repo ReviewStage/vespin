@@ -1846,6 +1846,45 @@ it.effect(
 );
 
 it.effect(
+  "a picture with no task follows its own comments and draws the threads the service answers on it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-media-comments-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const shot = "manager-chat-picture";
+
+      const onShot = {
+        ...threadRow("2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f", 1),
+        scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+        mediaId: shot,
+      };
+
+      const parts = ["threads", "entries", "files"] as const;
+      const comments = polledLive<(typeof parts)[number], typeof NOT_FOUND_LIVE>(parts);
+
+      comments.set({ threads: [onShot], entries: [], files: [] });
+      service.mediaCommentLives[shot] = comments;
+
+      const launch = yield* syncedLaunch(directory, service);
+      yield* launch.follow("TASKS_COMMENTS_FOLLOW", { mediaId: shot });
+      yield* followSettled;
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* followSettled;
+
+      const told = launch.pushed.findLast(([kind]) => kind === LIVE_READ.DESCRIPTION_COMMENTS)?.[1];
+
+      // SAFETY: the host tells its held comments whole as this event's payload.
+      const drawn = (told as AppDescriptionComments | undefined)?.[COMMENT_SUBJECT.MEDIA][shot];
+
+      assert.deepEqual(
+        drawn?.rows?.map((thread) => thread.id),
+        [onShot.id],
+      );
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
   "with the tasks family synced, a page's comment threads the device kept are not drawn after a relaunch once its task is gone",
   () =>
     Effect.gen(function* () {

@@ -12,7 +12,8 @@ import { createContext, useContext } from "react";
 type CommentStarted = { readonly thread: DescriptionCommentThread } | { readonly note: string };
 
 export interface DescriptionCommentsControl {
-  readonly taskId: string;
+  readonly taskId: string | undefined;
+  readonly mediaId?: string;
   readonly threads: readonly DescriptionCommentThread[];
   readonly read: boolean;
   readonly failed: boolean;

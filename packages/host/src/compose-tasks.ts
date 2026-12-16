@@ -25,7 +25,7 @@ import {
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
-import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import { type FailureFacts, refusedFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import {
@@ -470,6 +470,10 @@ export type TasksClient = Pick<
   | "keepPicture"
   | "startComment"
   | "actOnComment"
+  | "startMediaComment"
+  | "actOnThread"
+  | "mediaCommentCounts"
+  | "readCommentFile"
   | "restore"
   | "repositories"
   | "setRepository"
@@ -1276,18 +1280,29 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const comments = yield* descriptionCommentReads({
     pool: dependencies.pool,
     seal: (subject, userId, poll, after, sync) =>
-      sealedLive(
-        TASK_COMMENTS_READ,
-        {
-          id: subject.taskId,
-          ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
-          ...(subject.mediaId === undefined ? undefined : { media: subject.mediaId }),
-          userId,
-          ...(sync === undefined ? undefined : { sync }),
-        },
-        poll,
-        after,
-      ),
+      subject.pageId === undefined && subject.mediaId !== undefined
+        ? sealedLive(
+            MEDIA_COMMENTS_READ,
+            {
+              id: subject.mediaId,
+              userId,
+              ...(sync === undefined ? undefined : { sync }),
+            },
+            poll,
+            after,
+          )
+        : sealedLive(
+            TASK_COMMENTS_READ,
+            {
+              id: subject.taskId ?? "",
+              ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
+              ...(subject.mediaId === undefined ? undefined : { media: subject.mediaId }),
+              userId,
+              ...(sync === undefined ? undefined : { sync }),
+            },
+            poll,
+            after,
+          ),
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
@@ -1297,11 +1312,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const commentWrites = descriptionCommentWrites({
     start: (taskId, start) =>
-      gate() ? served(client.startComment(taskId, start)) : Effect.succeed(COMMENT_UNANSWERED),
+      !gate()
+        ? Effect.succeed(COMMENT_UNANSWERED)
+        : taskId === undefined
+          ? served(client.startMediaComment(start))
+          : served(client.startComment(taskId, start)),
     act: (taskId, threadId, action) =>
-      gate()
-        ? served(client.actOnComment(taskId, threadId, action))
-        : Effect.succeed(COMMENT_UNANSWERED),
+      !gate()
+        ? Effect.succeed(COMMENT_UNANSWERED)
+        : taskId === undefined
+          ? served(client.actOnThread(threadId, action))
+          : served(client.actOnComment(taskId, threadId, action)),
     member: dependencies.member,
     now: kernel.now,
   });
@@ -3814,6 +3835,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     TASKS_COMMENT_START: declaredWrite(dependencies.pool, commentWrites.started),
     TASKS_COMMENT_ACT: declaredWrite(dependencies.pool, commentWrites.acted),
+    TASKS_MEDIA_COMMENT_COUNTS: ({ ids }) =>
+      gate()
+        ? served(client.mediaCommentCounts(ids))
+        : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
+    TASKS_COMMENT_FILE_READ: ({ fileId }) =>
+      gate()
+        ? served(client.readCommentFile(fileId))
+        : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     TASKS_PICTURE_KEEP: (read) =>
       gate()
         ? served(client.keepPicture(read.taskId, read.picture))
