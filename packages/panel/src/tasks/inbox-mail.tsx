@@ -12,7 +12,11 @@ import {
   type InboxDeck,
 } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
-import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import {
+  FEED_ENTRY,
+  type FeedManagerThread,
+  inboxFeedEntries,
+} from "@repo/features/inbox-feed-model";
 import {
   holderName,
   type InboxAnyHolder,
@@ -89,13 +93,16 @@ import {
 } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
+  MAIL_LATEST,
   MAIL_START,
   MAIL_STEP,
   type MailHold,
   type MailPick,
   type MailStep,
+  mailChatWriter,
   mailHeld,
   mailHoldOf,
+  mailLatest,
   mailListed,
   mailPicked,
   mailPickOf,
@@ -255,20 +262,51 @@ function TaskPreview({
 
 function ThreadPreview({
   message,
+  readerId,
   near,
 }: {
   message: ManagerThreadMessage;
+  readerId: string | undefined;
   near: boolean;
 }): React.JSX.Element {
   const files = previewChips(chatFileChips(message), near);
+  const writer = mailChatWriter(message, readerId);
 
-  const words = filesMarked(
+  const said = filesMarked(
     message.text.trim(),
     files.map((file) => file.name),
   );
 
+  const words = writer === undefined ? said : `${writer}: ${said}`;
+
   return (
     <SentMessageWords agentId={message.agentId} files={files} words={words} clip={PREVIEW_CHARS} />
+  );
+}
+
+function ManagerThreadPreview({
+  card,
+  readerId,
+  near,
+  readImage,
+}: {
+  card: FeedManagerThread<InboxAnyHolder, InboxRow>;
+  readerId: string | undefined;
+  near: boolean;
+  readImage: PictureReader;
+}): React.JSX.Element {
+  const latest = mailLatest(card);
+
+  return latest.kind === MAIL_LATEST.ASK ? (
+    <TaskPreview
+      holder={latest.holder}
+      item={latest.item}
+      readerId={readerId}
+      near={near}
+      readImage={readImage}
+    />
+  ) : (
+    <ThreadPreview message={latest.message} readerId={readerId} near={near} />
   );
 }
 
@@ -297,7 +335,12 @@ function Preview({
                 readImage={readImage}
               />
             ) : (
-              <ThreadPreview message={card.thread.replies.at(-1) ?? card.thread.root} near={near} />
+              <ManagerThreadPreview
+                card={card}
+                readerId={readerId}
+                near={near}
+                readImage={readImage}
+              />
             )}
           </span>
         </ReplayPrivate>

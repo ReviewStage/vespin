@@ -596,6 +596,14 @@ function firstWords(text: string): string {
   );
 }
 
+function answerPreviewWords(answers: InboxAnswers, ask: InboxReadAsk | undefined): string {
+  const answered = answeredAsk(ask, answers);
+
+  return answered.reply === INBOX_REPLY.CHOSE && answered.picks.length > 0
+    ? answered.picks.map((pick) => pick.label).join(", ")
+    : answerWords(answered);
+}
+
 function lastWords(
   digest: InboxDigest,
   last: InboxMessage,
@@ -605,7 +613,7 @@ function lastWords(
   const answers = last.answers;
 
   if (answers === undefined) return words === "" ? (filesWords(last.files) ?? "") : words;
-  const stamp = sentStamp(answers, digest.answeredAsk).words;
+  const stamp = answerPreviewWords(answers, digest.answeredAsk);
 
   return words === "" ? stamp : `${stamp}${PREVIEW_PART}${words}`;
 }
