@@ -129,6 +129,7 @@ import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/
 import { useSelector } from "@tanstack/react-store";
 import { Equal } from "effect";
 import {
+  type CSSProperties,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -177,6 +178,7 @@ import {
   PAGE_COMMENT_WORDS,
   type PageCommentOn,
   PendingSetter,
+  type PinPlace,
   pageDraftOn,
   pinPlace,
   threadsByElement,
@@ -3497,78 +3499,8 @@ export function HeldComments({
 
 const HELD_PIN_STEP = 28;
 
-const PIN_KIND = { POSTED: "posted", HELD: "held", DRAFT: "draft" } as const;
-
-type PinKind = (typeof PIN_KIND)[keyof typeof PIN_KIND];
-
-type PinWidths = Readonly<Record<PinKind, ReadonlyMap<string, number>>>;
-
-const NO_PIN_WIDTHS: PinWidths = {
-  [PIN_KIND.POSTED]: new Map(),
-  [PIN_KIND.HELD]: new Map(),
-  [PIN_KIND.DRAFT]: new Map(),
-};
-
-const DRAFT_PIN = "draft";
-
-interface PinSpot {
-  readonly kind: PinKind;
-  readonly path: string;
-}
-
-function withWidth(widths: PinWidths, spot: PinSpot, width: number): PinWidths {
-  if (widths[spot.kind].get(spot.path) === width) return widths;
-
-  return { ...widths, [spot.kind]: new Map(widths[spot.kind]).set(spot.path, width) };
-}
-
-interface MeasuredPins {
-  readonly widths: PinWidths;
-  readonly measured: (
-    pins: Map<string, HTMLElement>,
-    spot: PinSpot,
-  ) => (node: HTMLElement | null) => void;
-}
-
-function usePinWidths(): MeasuredPins {
-  const [widths, setWidths] = useState(NO_PIN_WIDTHS);
-  const [spots] = useState(() => new WeakMap<Element, PinSpot>());
-
-  const [observer] = useState(
-    () =>
-      new ResizeObserver((entries) =>
-        setWidths((kept) =>
-          entries.reduce((next, entry) => {
-            const spot = spots.get(entry.target);
-
-            return spot === undefined
-              ? next
-              : withWidth(next, spot, entry.target.getBoundingClientRect().width);
-          }, kept),
-        ),
-      ),
-  );
-
-  useEffect(() => () => observer.disconnect(), [observer]);
-
-  return {
-    widths,
-    measured: (pins, spot) => (node) => {
-      const kept = pins.get(spot.path);
-
-      if (kept !== undefined && kept !== node) observer.unobserve(kept);
-
-      if (node === null) {
-        pins.delete(spot.path);
-
-        return;
-      }
-
-      pins.set(spot.path, node);
-      spots.set(node, spot);
-      observer.observe(node);
-    },
-  };
+function pinAt(place: PinPlace): CSSProperties {
+  return { left: place.left, top: place.top, translate: `max(-100%, ${-place.left}px) 0` };
 }
 
 export function HeldPin({
@@ -3757,8 +3689,6 @@ export function PageCommentLayer({
   const at = opened[0]?.page?.element;
   const postedPins = useRef(new Map<string, HTMLElement>());
   const heldPins = useRef(new Map<string, HTMLElement>());
-  const draftPins = useRef(new Map<string, HTMLElement>());
-  const { widths, measured } = usePinWidths();
   const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
 
   const heldThere =
@@ -3800,80 +3730,63 @@ export function PageCommentLayer({
     (path) => Number(byElement.has(path)) + Number(heldMarks.some((mark) => mark.path === path)),
   );
 
-  const draftPlace =
-    draftMark === undefined
-      ? undefined
-      : pinPlace(draftMark.box, widths.draft.get(DRAFT_PIN) ?? 0, draftMark.step);
-
   return (
     <div className="page-comment-layer">
       {review === undefined
         ? null
-        : heldMarks.map(({ path, held, box, step }) => {
-            const place = pinPlace(box, widths.held.get(path) ?? 0, step);
-
-            return (
-              <span
-                key={path}
-                ref={measured(heldPins.current, { kind: PIN_KIND.HELD, path })}
-                className="page-comment-pin"
-                style={{ left: place.left, top: place.top }}
-              >
-                <HeldPin
-                  held={held}
-                  open={heldOpen === path}
-                  stands={place.stands}
-                  cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
-                  onOpen={() => {
-                    if (review.editing) return;
-                    onOpen(undefined);
-                    setHeldOpen(heldOpen === path ? undefined : path);
-                  }}
-                  onHint={(over) => onHint(over ? path : undefined)}
-                />
-              </span>
-            );
-          })}
-      {pins.map(({ path, threads, box }) => {
-        const place = pinPlace(box, widths.posted.get(path) ?? 0, 0);
-
-        return (
-          <span
-            key={path}
-            ref={measured(postedPins.current, { kind: PIN_KIND.POSTED, path })}
-            className="page-comment-pin"
-            style={{ left: place.left, top: place.top }}
-          >
-            <PagePin
-              threads={threads}
-              doors={doors}
-              open={threads.some((thread) => open?.includes(thread.id) === true)}
-              onOpen={() => {
-                if (review?.editing === true) return;
-                setHeldOpen(undefined);
-                onOpen(
-                  threads.some((thread) => open?.includes(thread.id) === true)
-                    ? undefined
-                    : threads.map((thread) => thread.id),
-                );
-              }}
-              onHint={(over) => onHint(over ? path : undefined)}
-              stands={place.stands}
-              cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
-            />
-          </span>
-        );
-      })}
-      {drafted === undefined || draftMark === undefined || draftPlace === undefined ? null : (
+        : heldMarks.map(({ path, held, box, step }) => (
+            <span
+              key={path}
+              ref={keptPin(heldPins.current, path)}
+              className="page-comment-pin"
+              style={pinAt(pinPlace(box, step))}
+            >
+              <HeldPin
+                held={held}
+                open={heldOpen === path}
+                stands={pinPlace(box, step).stands}
+                cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
+                onOpen={() => {
+                  if (review.editing) return;
+                  onOpen(undefined);
+                  setHeldOpen(heldOpen === path ? undefined : path);
+                }}
+                onHint={(over) => onHint(over ? path : undefined)}
+              />
+            </span>
+          ))}
+      {pins.map(({ path, threads, box }) => (
         <span
-          ref={measured(draftPins.current, { kind: PIN_KIND.DRAFT, path: DRAFT_PIN })}
+          key={path}
+          ref={keptPin(postedPins.current, path)}
           className="page-comment-pin"
-          style={{ left: draftPlace.left, top: draftPlace.top }}
+          style={pinAt(pinPlace(box, 0))}
         >
+          <PagePin
+            threads={threads}
+            doors={doors}
+            open={threads.some((thread) => open?.includes(thread.id) === true)}
+            onOpen={() => {
+              if (review?.editing === true) return;
+              setHeldOpen(undefined);
+              onOpen(
+                threads.some((thread) => open?.includes(thread.id) === true)
+                  ? undefined
+                  : threads.map((thread) => thread.id),
+              );
+            }}
+            onHint={(over) => onHint(over ? path : undefined)}
+            stands={pinPlace(box, 0).stands}
+            cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
+          />
+        </span>
+      ))}
+      {drafted === undefined || draftMark === undefined ? null : (
+        <span className="page-comment-pin" style={pinAt(pinPlace(draftMark.box, draftMark.step))}>
           <DraftPin
             words={drafted.words}
             files={drafted.attachments}
-            stands={draftPlace.stands}
+            stands={pinPlace(draftMark.box, draftMark.step).stands}
             cardAt={() => underElement(room.current, draftMark.at ?? PAGE_TOP)}
             onOpen={() => {
               if (review?.editing === true) return;

@@ -257,10 +257,10 @@ export interface PinPlace {
   readonly top: number;
 }
 
-export function pinPlace(box: FrameBox, pinWidth: number, step: number): PinPlace {
+export function pinPlace(box: FrameBox, step: number): PinPlace {
   return {
-    stands: box.left * 2 < pinWidth ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE,
-    left: Math.max(box.left - pinWidth, 0),
+    stands: box.left > 0 ? COMMENT_PIN_STANDS.BESIDE : COMMENT_PIN_STANDS.INSIDE,
+    left: Math.max(box.left, 0),
     top: Math.max(box.top, 0) + step,
   };
 }

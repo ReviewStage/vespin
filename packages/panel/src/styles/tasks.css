@@ -320,10 +320,11 @@
 .page-comment-pin {
   position: absolute;
   display: flex;
+  translate: -100% 0;
 }
 
-.page-comment-pin[data-stands="beside"] {
-  translate: -100% 0;
+.page-comment-pin[data-stands="inside"] {
+  translate: 0 0;
 }
 
 .page-comment-hint {
