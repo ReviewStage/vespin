@@ -439,7 +439,7 @@ export function catchUpDeliveryWords(delivery: CatchUpDelivery | undefined): str
   const lines = [
     ...(delivery.queued > 0
       ? [
-          `Waiting for connection. ${countWords(delivery.queued, { one: "answer", many: "answers" })} will send when you're back online.`,
+          `${countWords(delivery.queued, { one: "answer", many: "answers" })} will send when you're online.`,
         ]
       : []),
     ...(delivery.failed > 0

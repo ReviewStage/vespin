@@ -917,16 +917,16 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
     );
     expect(catchUpDeliveryWords({ queued: 0, failed: 0 })).toBeUndefined();
     expect(catchUpTally({ sent: 2, skipped: 1, later: 0 }, { queued: 1, failed: 0 })).toBe(
-      "1 answer sent, 1 skipped.\nWaiting for connection. 1 answer will send when you're back online.",
+      "1 answer sent, 1 skipped.\n1 answer will send when you're online.",
     );
     expect(catchUpTally({ sent: 3, skipped: 0, later: 0 }, { queued: 3, failed: 0 })).toBe(
-      "Waiting for connection. 3 answers will send when you're back online.",
+      "3 answers will send when you're online.",
     );
     expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, { queued: 0, failed: 1 })).toBe(
       "1 answer couldn't be sent. Check Drafts & sent.",
     );
     expect(catchUpTally({ sent: 4, skipped: 1, later: 0 }, { queued: 2, failed: 1 })).toBe(
-      "1 answer sent, 1 skipped.\nWaiting for connection. 2 answers will send when you're back online.\n1 answer couldn't be sent. Check Drafts & sent.",
+      "1 answer sent, 1 skipped.\n2 answers will send when you're online.\n1 answer couldn't be sent. Check Drafts & sent.",
     );
   });
 });
