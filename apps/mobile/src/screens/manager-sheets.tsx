@@ -1,3 +1,4 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
@@ -35,6 +36,7 @@ import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import {
+  useAgentInstructions,
   useAgentRepositories,
   useAgentTranscript,
   useFollowedAgent,
@@ -71,6 +73,9 @@ const WORDS = {
     "This workspace reaches no repositories yet. Ask an owner or admin to connect GitHub or give it access to a repository.",
   SET_UP_GITHUB: "Set up GitHub",
   CLOUD: "Cloud",
+  INSTRUCTIONS: "Instructions",
+  INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
+  INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
 } as const;
 
 const NO_REPOSITORY_ID = "no-repository";
@@ -81,6 +86,8 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
 const NAME_FIELD_ID = "manager-name";
+
+const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
 function SheetBar({
   title,
@@ -376,15 +383,24 @@ export function ManagerSettingsScreen() {
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
+  const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
+  const [instructing, setInstructing] = useState<string | undefined>(undefined);
   const [facePicking, setFacePicking] = useState(false);
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
+  const kept = instructions.instructions;
+  const instructed = instructing?.trim();
 
   const done = () => {
     actions.leaving();
 
     if (typed !== "" && typed !== named) actions.rename(typed);
+
+    if (kept !== undefined && instructed !== undefined && instructed !== kept.trim()) {
+      actions.changeInstructions(instructed);
+    }
+
     leave();
   };
 
@@ -443,6 +459,27 @@ export function ManagerSettingsScreen() {
                   onPick={model.pickEffort}
                   disabled={!settled}
                 />
+              </ListSection>
+              <ListSection title={WORDS.INSTRUCTIONS} footer={WORDS.INSTRUCTIONS_LINE}>
+                {kept !== undefined ? (
+                  <WordsField
+                    placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+                    label={WORDS.INSTRUCTIONS}
+                    initialWords={kept}
+                    words={instructing}
+                    onWords={setInstructing}
+                    maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                    testId={INSTRUCTIONS_FIELD_ID}
+                  />
+                ) : instructions.failed ? (
+                  <FailedReadRow
+                    label={readFailedWords("the instructions")}
+                    act={TRY_AGAIN_WORDS}
+                    onPress={instructions.retry}
+                  />
+                ) : (
+                  <LoadingRow words={loadingWords("the instructions")} />
+                )}
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
                 <RepositoriesRow agentId={agentId} repositories={repositories} />

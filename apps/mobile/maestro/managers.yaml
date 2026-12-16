@@ -293,7 +293,8 @@ env:
 - takeScreenshot: managers-title-menu
 - tapOn: "Settings…"
 - extendedWaitUntil:
-    visible: "Fixed once the Manager is made."
+    visible:
+      id: "manager-instructions"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -313,9 +314,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "manager-repositories"
+    direction: DOWN
     timeout: 15000
 - tapOn:
     id: "manager-repositories"

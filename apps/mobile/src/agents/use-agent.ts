@@ -214,6 +214,39 @@ export function useAgentRepositories(
   return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
 }
 
+export const AGENT_INSTRUCTIONS_QUERY = "agent-instructions";
+
+class InstructionsUnread extends Error {}
+
+export interface AgentInstructionsRead {
+  readonly instructions: string | undefined;
+  readonly failed: boolean;
+  readonly retry: () => void;
+}
+
+export function useAgentInstructions(agentId: string): AgentInstructionsRead {
+  const acts = useHostActs();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  const read = useQuery({
+    queryKey: [AGENT_INSTRUCTIONS_QUERY, accountId ?? "", agentId],
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.AGENTS_PAGE]({ agentId });
+
+      if ("failure" in answer) throw new InstructionsUnread(answer.failure);
+
+      return answer.agent.instructions ?? "";
+    },
+    enabled: agentId !== "" && accountId !== undefined,
+    retry: false,
+  });
+
+  const { refetch } = read;
+  const retry = useCallback(() => void refetch(), [refetch]);
+
+  return { instructions: read.data, failed: read.isError, retry };
+}
+
 export function useKeepAgentChoice(agentId: string): () => void {
   const acts = useHostActs();
 
