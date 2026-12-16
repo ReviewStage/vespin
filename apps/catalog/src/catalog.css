@@ -457,6 +457,18 @@ body {
   border-radius: var(--ui-radius-8);
 }
 
+.catalog-drop-pane {
+  position: relative;
+  display: flex;
+  max-width: 420px;
+  height: 200px;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ui-space-16);
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-14);
+}
+
 .catalog-rail {
   position: relative;
   height: 200px;

@@ -166,6 +166,10 @@ export * from "./components/drop-line/drop-line.js";
 
 export * from "./components/drop-slot/drop-slot.js";
 
+export * from "./components/drop-target/drop-overlay.js";
+
+export * from "./components/drop-target/use-drop-target.js";
+
 export * from "./components/edge-clip/edge-clip.js";
 
 export * from "./components/edit-actions/edit-actions.js";

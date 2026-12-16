@@ -21,13 +21,13 @@ import { isStillGif } from "@repo/features/gif-frames";
 import { pastedFile } from "@repo/features/long-paste";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { DROP_PAYLOAD, type DropTarget, useDropTarget } from "@repo/ui";
 import { useEffect, useRef, useState } from "react";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";
 import { uploadedTypeOf } from "./attachment-upload.js";
 import { reportShownFailure } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
 import { isPictureFile } from "./picture-files.js";
-import { type FileDrop, useFileDrop } from "./use-file-drop.js";
 
 const FILE_GONE_ERRORS: ReadonlySet<string> = new Set(["NotFoundError", "NotReadableError"]);
 
@@ -297,7 +297,7 @@ export interface AttachedFiles<Uploaded extends UploadedAttachment = never> {
   readonly pasteText: (words: string) => boolean;
   readonly now: () => readonly Held<Uploaded>[];
   readonly set: (attachments: readonly Held<Uploaded>[]) => void;
-  readonly drop: FileDrop;
+  readonly drop: DropTarget;
   readonly follow: (words: string) => void;
   readonly settle: () => void;
 }
@@ -420,7 +420,12 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       .finally(() => setReading((count) => count - 1));
   };
 
-  const drop = useFileDrop((files) => attach(Array.from(files)), { over: options.held !== true });
+  const drop = useDropTarget(
+    (dropped) => {
+      if (dropped.kind === DROP_PAYLOAD.FILES) attach(dropped.files);
+    },
+    { open: options.held !== true },
+  );
 
   return {
     attachments: (options.holder ?? ownHolder).attachments,

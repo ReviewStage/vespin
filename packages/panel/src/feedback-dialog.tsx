@@ -35,6 +35,8 @@ import {
   type ComposerNote,
   DIALOG_SIZE,
   Dialog,
+  DROP_LEAVE,
+  DROP_PAYLOAD,
   GAP,
   Inline,
   LAYOUT_ELEMENT,
@@ -44,6 +46,7 @@ import {
   TEXT_VARIANT,
   Text,
   TextArea,
+  useDropTarget,
 } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useStateWithRef } from "@repo/ui/use-state-with-ref";
@@ -55,7 +58,6 @@ import { failureShown } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
 import { imageFiles } from "./picture-files.js";
 import { AttachFilesButton } from "./tasks/attach-files-button.js";
-import { DROP_LEAVE, useFileDrop } from "./use-file-drop.js";
 
 interface Rejection {
   readonly words: string;
@@ -206,9 +208,12 @@ export function FeedbackDialog({
   const [rejection, setRejection] = useState<Rejection>();
   const [cutWords, setCutWords] = useState<string>();
 
-  const fileDrop = useFileDrop((files) => void attach(imageFiles(files)), {
-    leave: DROP_LEAVE.WINDOW,
-  });
+  const fileDrop = useDropTarget(
+    (dropped) => {
+      if (dropped.kind === DROP_PAYLOAD.FILES) void attach(imageFiles(dropped.files));
+    },
+    { leave: DROP_LEAVE.WINDOW },
+  );
 
   const open = kind !== undefined;
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -343,7 +348,7 @@ export function FeedbackDialog({
       holding={draftHasWords(draft)}
       initialFocus={field}
       onDismiss={close}
-      dropping={fileDrop.dropping}
+      dropping={fileDrop.over}
       dropTarget={fileDrop.target}
     >
       <div className="feedback-dialog flex min-h-0 flex-col gap-block-gap">
@@ -359,7 +364,7 @@ export function FeedbackDialog({
         ) : null}
         <ComposerFrame
           className="feedback-dialog-composer flex min-w-0 flex-col"
-          dropping={fileDrop.dropping}
+          dropping={fileDrop.over}
         >
           <ComposerBody
             files={

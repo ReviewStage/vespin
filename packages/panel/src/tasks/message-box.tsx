@@ -657,7 +657,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
       ref={box.frame}
       className={cn("message-box", className)}
       look={look}
-      dropping={files.drop.dropping}
+      dropping={files.drop.over}
       onSubmit={options.onSubmit}
     >
       {head}
