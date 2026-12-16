@@ -11,7 +11,7 @@ import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
 import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
+import { CARD_SIZE, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 
 export interface CatchUpFootAct {
   readonly label: string;
@@ -21,7 +21,7 @@ export interface CatchUpFootAct {
 
 const END_FADE_MS = 300;
 
-let footSeen: number = PRESS_SIZE;
+let footSeen: number = LAYOUT_SIZE.LARGE_BUTTON.HEIGHT;
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
