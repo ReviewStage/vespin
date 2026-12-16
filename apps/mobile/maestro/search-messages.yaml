@@ -29,18 +29,23 @@ appId: dev.vespin.ios
     direction: DOWN
     timeout: 10000
 - takeScreenshot: search-messages-all
+- scrollUntilVisible:
+    element:
+      id: "Messages"
+    direction: UP
+    timeout: 10000
 - tapOn:
     id: "Messages"
 - waitForAnimationToEnd
 - extendedWaitUntil:
-    visible: "Inbox · Cut the release.*"
+    visible: "(Sort, )?Best match"
     timeout: 10000
-- assertVisible: "Best match"
-- assertVisible: "From"
+- assertVisible: "Inbox · Cut the release.*"
+- assertVisible: "(From, )?From"
 - assertVisible: "Release manager · thread"
 - assertVisible: "Ada Lovelace · thread"
 - takeScreenshot: search-messages-scope
-- tapOn: "From"
+- tapOn: "(From, )?From"
 - extendedWaitUntil:
     visible: "Anyone"
     timeout: 10000
@@ -48,16 +53,16 @@ appId: dev.vespin.ios
     text: "Agents"
     below: "Anyone"
 - waitForAnimationToEnd
-- assertVisible: "From: Agents"
+- assertVisible: "(From, )?From: Agents"
 - assertVisible: "merge from:agents"
 - takeScreenshot: search-messages-from
-- tapOn: "From: Agents"
+- tapOn: "(From, )?From: Agents"
 - extendedWaitUntil:
     visible: "Anyone"
     timeout: 10000
 - tapOn: "Anyone"
 - waitForAnimationToEnd
-- assertVisible: "From"
+- assertVisible: "(From, )?From"
 - tapOn: "Ada Lovelace · thread"
 - extendedWaitUntil:
     visible: "On it\\. The invitations agent.*"
