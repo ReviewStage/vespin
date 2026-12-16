@@ -464,15 +464,15 @@ it.layer(getTestDB())("message search", (it) => {
   );
 
   it.effect(
-    "ranks a message that says the words above a long task description that repeats them",
+    "ranks a short message strictly above a newer long task description that repeats its word",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
         const manager = yield* openManagerAgent(owner, workspaceId);
-        const at = "2026-12-01T00:00:00Z";
-
-        const message = yield* said(manager.id, "The flumberwick sync is stuck again.", { at });
+        const message = yield* said(manager.id, "The flumberwick sync is stuck again.", {
+          at: "2026-11-30T00:00:00Z",
+        });
 
         const described = yield* taskDescribed(
           owner,
@@ -481,6 +481,7 @@ it.layer(getTestDB())("message search", (it) => {
           [
             "The release checklist grew one step at a time, and nobody owns most of it now.",
             "Walk each step with the on-call engineer, drop what no longer runs, and merge the duplicates.",
+            "Start with flumberwick, since it fails most often and blocks the rest of the list.",
             "The flumberwick step stays, since the nightly export still reads it before the build starts.",
             "Write down who runs each remaining step and how long it takes on a quiet week.",
             "Move the flumberwick notes beside the deploy notes so both are read in one pass.",
@@ -491,7 +492,7 @@ it.layer(getTestDB())("message search", (it) => {
         yield* Database.use((db) =>
           db
             .update(task)
-            .set({ updatedAt: new Date(at) })
+            .set({ updatedAt: new Date("2026-12-01T00:00:00Z") })
             .where(eq(task.id, described.id)),
         );
 
