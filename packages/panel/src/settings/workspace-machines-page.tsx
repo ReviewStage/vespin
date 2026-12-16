@@ -53,7 +53,7 @@ import { useWorkspaceMachines } from "../tasks/workspace-machines.js";
 const MACHINES_PAGE_WORDS = {
   YOURS: "Your machines",
   TEAMMATE: "A teammate",
-  RUNNING: "Running",
+  RUNNING: "Agents running",
   NONE_RUNNING: "None",
   RUNNING_LIST: "Running agents",
   UNREAD: "Couldn't load the workspace's machines.",
