@@ -10,7 +10,7 @@ import {
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { useHeldUnread } from "./unread-listing.js";
+import { useHeldUnread, useUnreadListed } from "./unread-listing.js";
 
 const READER = "reader";
 
@@ -24,13 +24,17 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function thread(id: string, readThrough: number): DescriptionCommentThread {
+function thread(
+  id: string,
+  readThrough: number,
+  status: DescriptionCommentThread["status"] = DESCRIPTION_COMMENT_STATUS.OPEN,
+): DescriptionCommentThread {
   return {
     id,
     scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
     quote: "Rollout window",
     section: "Plan",
-    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    status,
     entries: [
       {
         id: `${id}-comment`,
@@ -92,4 +96,23 @@ test("a thread that turns unread after the list first showed it joins the hold",
 test("another reader starts with nothing held from the one before", () => {
   expect(held([thread("a", 1_000)], true)).toEqual(["a"]);
   expect(held([thread("a", 3_000)], true, "another")).toEqual([]);
+});
+
+let counted: number | undefined;
+
+function CountProbe({ threads }: { threads: readonly DescriptionCommentThread[] }): null {
+  const open = threads.filter((each) => each.status === DESCRIPTION_COMMENT_STATUS.OPEN);
+  counted = useUnreadListed(threads, open, READER, true).count;
+
+  return null;
+}
+
+test("Unread counts zero, rather than going missing, when every thread is resolved", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const threads = [thread("a", 1_000, DESCRIPTION_COMMENT_STATUS.RESOLVED)];
+  act(() => root?.render(createElement(CountProbe, { threads })));
+
+  expect(counted).toBe(0);
 });

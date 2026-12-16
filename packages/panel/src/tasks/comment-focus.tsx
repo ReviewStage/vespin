@@ -37,7 +37,7 @@ import {
 import { type DescriptionCommentPlace, DRAFT_PLACE } from "../composer-drafts.js";
 import type { DescriptionEditorHandle, EditorSpan } from "../description-editor/contract.js";
 
-export const COMMENTS_FILTER = { OPEN: "open", RESOLVED: "resolved" } as const;
+export const COMMENTS_FILTER = { OPEN: "open", UNREAD: "unread", RESOLVED: "resolved" } as const;
 
 export type CommentsFilter = (typeof COMMENTS_FILTER)[keyof typeof COMMENTS_FILTER];
 
