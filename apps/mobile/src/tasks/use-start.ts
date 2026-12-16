@@ -2,7 +2,12 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  type AgentAttachment,
+  type AgentKind,
+} from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
 import {
@@ -11,6 +16,7 @@ import {
   effortLabel,
   effortsOf,
   offeredInWorkspace,
+  withoutPersistent,
 } from "@repo/features/model-effort";
 import {
   modelSearchRows,
@@ -142,7 +148,11 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
-export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
+export function useModelPick(
+  workspaceId: string | undefined,
+  seed?: ModelChoice,
+  kind: AgentKind = AGENT_KIND.CODER,
+): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
@@ -152,7 +162,15 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const workspace = workspaces?.find((each) => each.id === workspaceId);
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
   const listed = read?.models ?? NO_MODELS;
-  const catalog = useMemo(() => offeredInWorkspace(listed, workspace), [listed, workspace]);
+
+  const catalog = useMemo(
+    () =>
+      kind === AGENT_KIND.MANAGER
+        ? withoutPersistent(listed)
+        : offeredInWorkspace(listed, workspace),
+    [listed, workspace, kind],
+  );
+
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);

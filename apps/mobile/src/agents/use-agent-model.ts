@@ -15,12 +15,13 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { type FollowedAgent, selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWrite } from "../use-write.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
@@ -73,7 +74,8 @@ export function useAgentModelPick(
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
-  const workspace = useTasksWorkspace();
+  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspace = workspaces?.find((each) => each.id === agent?.workspaceId);
   const listed = read?.models ?? NO_MODELS;
 
   const catalog = useMemo(

@@ -1,3 +1,4 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
@@ -201,7 +202,7 @@ export function NewManagerScreen() {
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
   const manages = workspace !== undefined && managesWorkspace(workspace);
-  const model = useModelPick(workspace?.id);
+  const model = useModelPick(workspace?.id, undefined, AGENT_KIND.MANAGER);
 
   const create = useCreateManager(workspace?.id, (agentId) =>
     router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.AGENTS)),

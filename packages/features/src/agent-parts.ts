@@ -290,7 +290,7 @@ export function agentParts(message: AgentTranscriptMessage): readonly AgentPart[
 }
 
 export function sleepsNow(messages: readonly AgentTranscriptMessage[]): boolean {
-  const last = messages.at(-1);
+  const last = messages.findLast((message) => message.role !== MESSAGE_ROLE.USER);
 
   if (last === undefined) return false;
   const call = agentParts(last).findLast((part) => part.kind === AGENT_PART.TOOL);
