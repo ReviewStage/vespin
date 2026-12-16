@@ -87,6 +87,7 @@ import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { useChiefAsks } from "../tasks/chief-composer.js";
 import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
+import { useDropsHanded } from "../tasks/handed-drops.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ThreadStanding } from "../tasks/inbox-feed.js";
@@ -767,6 +768,19 @@ function OwnAgentPage({
 
     if (!asksThread && threadAlone.current) setBesideThread(undefined);
   }, [askedAt]);
+  const revealing = useRef(false);
+  useDropsHanded(manager ? agent.id : undefined, () => {
+    if (view !== MANAGER_VIEW.MESSAGES) {
+      revealing.current = true;
+      setView(MANAGER_VIEW.MESSAGES);
+    } else if (threadAlone.current) setBesideThread(undefined);
+  });
+  useLayoutEffect(() => {
+    if (!revealing.current || view !== MANAGER_VIEW.MESSAGES) return;
+    revealing.current = false;
+
+    if (split.alone) setBesideThread(undefined);
+  });
   useEffect(() => {
     const root = area.current;
 
