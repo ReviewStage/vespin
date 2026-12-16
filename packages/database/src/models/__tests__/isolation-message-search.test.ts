@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessageAuthor } from "@repo/features/inbox-wire";
 import {
   MESSAGE_SEARCH_FIELD,
@@ -43,14 +43,16 @@ const searched = (
   userId: string,
   typed: string,
   sort: MessageSearchSort = MESSAGE_SEARCH_SORT.BEST,
+  workspaceId?: string,
 ) =>
   Effect.gen(function* () {
-    const asked = messageSearchAsked(typed, ZONE, sort);
+    const asked = messageSearchAsked(typed, ZONE, sort, workspaceId);
 
     if (asked === undefined) return [];
 
     return yield* searchMessages({
       userId,
+      workspaceId: asked.workspaceId,
       words: searchesMessageText(asked.query) ? messageSearchWords(asked.query) : undefined,
       filters: asked.filters === undefined ? {} : decodeFilters(asked.filters),
       sort,
@@ -107,7 +109,7 @@ const taskDescribed = (
   organizationId: string,
   name: string,
   description: string,
-  githubAccess = GITHUB_ACCESS.APP,
+  githubAccess: GitHubAccess = GITHUB_ACCESS.APP,
 ) =>
   Effect.gen(function* () {
     const created = yield* createTask(userId, {
@@ -174,10 +176,31 @@ it.layer(getTestDB())("message search", (it) => {
         const elsewhere = yield* openWorkspace(outsider);
         const outsiders = yield* openManagerAgent(outsider, elsewhere);
         const theirs = yield* said(outsiders.id, "Their zorbleflux notes.", { userId: outsider });
+        const side = yield* openWorkspace(owner);
+        const sideManager = yield* openManagerAgent(owner, side);
+
+        const sideSaid = yield* said(sideManager.id, "The side zorbleflux list.", {
+          userId: owner,
+        });
+
+        const ownersHere = [
+          shared.id,
+          chiefs.id,
+          open.id,
+          hidden.id,
+          posted.itemId,
+          posted.messageId,
+        ].toSorted();
 
         expect(idsOf(yield* searched(owner, "zorbleflux"))).toEqual(
-          [shared.id, chiefs.id, open.id, hidden.id, posted.itemId, posted.messageId].toSorted(),
+          [...ownersHere, sideSaid.id].toSorted(),
         );
+        expect(idsOf(yield* searched(owner, "zorbleflux", undefined, workspaceId))).toEqual(
+          ownersHere,
+        );
+        expect(idsOf(yield* searched(owner, "zorbleflux", undefined, side))).toEqual([sideSaid.id]);
+        expect(idsOf(yield* searched(owner, "zorbleflux", undefined, elsewhere))).toEqual([]);
+        expect(idsOf(yield* searched(outsider, "zorbleflux", undefined, workspaceId))).toEqual([]);
         expect(idsOf(yield* searched(teammate, "zorbleflux"))).toEqual(
           [shared.id, open.id].toSorted(),
         );
@@ -267,6 +290,36 @@ it.layer(getTestDB())("message search", (it) => {
 
       expect(mistyped.map((hit) => hit.id)).toContain(elsewhere.id);
       expect(mistyped.every((hit) => hit.marks.length === 0)).toBe(true);
+    }),
+  );
+
+  it.effect("keeps a busy place from crowding the other places out", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const busy = yield* openManagerAgent(owner, workspaceId);
+      const quiet = yield* openManagerAgent(owner, workspaceId);
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* sql`insert into inbox_message (agent_id, chat_id, author, author_name, text, created_at)
+        select ${busy.id}, 'chat-busy-' || n, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Release Manager',
+          'Plorvex check ' || n, '2026-11-10T00:00:00Z'::timestamptz + n * interval '1 minute'
+        from generate_series(1, 150) as n`;
+
+      yield* said(quiet.id, "Plorvex check alone", {
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        at: "2026-10-01T00:00:00Z",
+      });
+
+      for (const sort of Object.values(MESSAGE_SEARCH_SORT)) {
+        const hits = yield* searched(owner, "plorvex", sort);
+
+        expect(hits.map((hit) => hit.placeId)).toEqual([busy.id, busy.id, busy.id, quiet.id]);
+      }
+
+      const scoped = yield* searched(owner, "from:agents");
+
+      expect(scoped.map((hit) => hit.placeId)).toEqual([busy.id, busy.id, busy.id, quiet.id]);
     }),
   );
 

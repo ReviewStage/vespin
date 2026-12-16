@@ -16,8 +16,7 @@ export const MESSAGE_SEARCH_OPERATOR = {
   BEFORE: "before",
 } as const;
 
-export type MessageSearchOperator =
-  (typeof MESSAGE_SEARCH_OPERATOR)[keyof typeof MESSAGE_SEARCH_OPERATOR];
+type MessageSearchOperator = (typeof MESSAGE_SEARCH_OPERATOR)[keyof typeof MESSAGE_SEARCH_OPERATOR];
 
 export const MESSAGE_SEARCH_FROM = {
   MEMBER: "member",
@@ -64,7 +63,12 @@ const messageSearchInSchema = Schema.Union([
 
 export type MessageSearchIn = typeof messageSearchInSchema.Type;
 
-const instantSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const LATEST_INSTANT = 8_640_000_000_000_000;
+
+const instantSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(LATEST_INSTANT),
+);
 
 export const messageSearchFiltersSchema = Schema.Struct({
   from: Schema.optionalKey(
@@ -92,7 +96,7 @@ export interface MessageSearchFilters {
   readonly before: string | undefined;
 }
 
-export type MessageSearchTerm =
+type MessageSearchTerm =
   | {
       readonly kind: typeof MESSAGE_SEARCH_TERM.TEXT;
       readonly start: number;
@@ -113,13 +117,6 @@ export interface ParsedMessageSearch {
   readonly filters: MessageSearchFilters;
   readonly terms: readonly MessageSearchTerm[];
 }
-
-export const NO_MESSAGE_SEARCH_FILTERS: MessageSearchFilters = {
-  from: [],
-  in: [],
-  after: undefined,
-  before: undefined,
-};
 
 const OPERATORS: ReadonlySet<string> = new Set(Object.values(MESSAGE_SEARCH_OPERATOR));
 
@@ -234,24 +231,30 @@ interface FiltersBuilt {
   before: string | undefined;
 }
 
+function added<Filter extends { readonly kind: string }>(
+  filters: Filter[],
+  filter: Filter,
+): boolean {
+  if (filters.some((other) => JSON.stringify(other) === JSON.stringify(filter))) return true;
+
+  if (filters.length >= MESSAGE_SEARCH_QUERY_BOUNDS.MAX_FILTERS) return false;
+  filters.push(filter);
+
+  return true;
+}
+
 function applied(filters: FiltersBuilt, operator: MessageSearchOperator, read: ReadValue): boolean {
   switch (operator) {
     case MESSAGE_SEARCH_OPERATOR.FROM: {
       const from = fromOf(read);
 
-      if (from === undefined) return false;
-      filters.from.push(from);
-
-      return true;
+      return from !== undefined && added(filters.from, from);
     }
 
     case MESSAGE_SEARCH_OPERATOR.IN: {
       const place = inOf(read);
 
-      if (place === undefined) return false;
-      filters.in.push(place);
-
-      return true;
+      return place !== undefined && added(filters.in, place);
     }
 
     case MESSAGE_SEARCH_OPERATOR.AFTER:
@@ -264,16 +267,6 @@ function applied(filters: FiltersBuilt, operator: MessageSearchOperator, read: R
       return true;
     }
   }
-}
-
-function sameFilter<Filter extends { readonly kind: string }>(a: Filter, b: Filter): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-function distinct<Filter extends { readonly kind: string }>(filters: readonly Filter[]): Filter[] {
-  return filters.filter(
-    (filter, at) => filters.findIndex((other) => sameFilter(other, filter)) === at,
-  );
 }
 
 export function parseMessageSearch(query: string): ParsedMessageSearch {
@@ -311,7 +304,7 @@ export function parseMessageSearch(query: string): ParsedMessageSearch {
 
   return {
     text,
-    filters: { ...filters, from: distinct(filters.from), in: distinct(filters.in) },
+    filters,
     terms,
   };
 }
@@ -369,7 +362,7 @@ export function writeMessageSearch(text: string, filters: MessageSearchFilters):
   return [kept, ...operators].filter((part) => part !== "").join(" ");
 }
 
-export function scopesMessageSearch(filters: MessageSearchFilters): boolean {
+function scopesMessageSearch(filters: MessageSearchFilters): boolean {
   return filters.from.length > 0 || filters.in.length > 0;
 }
 
@@ -377,7 +370,7 @@ export function searchesMessageText(text: string): boolean {
   return text.trim().length >= MESSAGE_SEARCH_QUERY_BOUNDS.MIN_CHARS;
 }
 
-export function isMessageSearchable(parsed: ParsedMessageSearch): boolean {
+function isMessageSearchable(parsed: ParsedMessageSearch): boolean {
   return searchesMessageText(parsed.text) || scopesMessageSearch(parsed.filters);
 }
 
@@ -395,7 +388,7 @@ function dayStartIn(day: string, zone: string): number | undefined {
   );
 }
 
-export function messageSearchFiltersWire(
+function messageSearchFiltersWire(
   filters: MessageSearchFilters,
   zone: string,
 ): MessageSearchWireFilters {
@@ -413,7 +406,8 @@ export function messageSearchFiltersWire(
 export interface MessageSearchAsked {
   readonly query: string;
   readonly filters?: string;
-  readonly sort?: string;
+  readonly sort?: MessageSearchSort;
+  readonly workspaceId?: string;
 }
 
 const encodeFilters = Schema.encodeSync(Schema.fromJsonString(messageSearchFiltersSchema));
@@ -422,6 +416,7 @@ export function messageSearchAsked(
   typed: string,
   zone: string,
   sort: MessageSearchSort = MESSAGE_SEARCH_SORT.BEST,
+  workspaceId?: string,
 ): MessageSearchAsked | undefined {
   if (typed.length > MESSAGE_SEARCH_QUERY_BOUNDS.MAX_CHARS) return undefined;
   const parsed = parseMessageSearch(typed);
@@ -433,6 +428,7 @@ export function messageSearchAsked(
     query: parsed.text,
     ...(Object.keys(filters).length === 0 ? undefined : { filters: encodeFilters(filters) }),
     ...(sort === MESSAGE_SEARCH_SORT.BEST ? undefined : { sort }),
+    ...(workspaceId === undefined ? undefined : { workspaceId }),
   };
 }
 

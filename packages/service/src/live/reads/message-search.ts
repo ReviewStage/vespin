@@ -77,7 +77,7 @@ export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
           .from(sql`jsonb_to_recordset(${found === "" ? "[]" : found}::jsonb) as ${HIT_COLUMNS}`),
     ),
   }),
-  serve: Effect.fnUntraced(function* ({ userId, query, filters, sort }) {
+  serve: Effect.fnUntraced(function* ({ userId, query, filters, sort, workspaceId }) {
     if (query.length > MESSAGE_SEARCH_QUERY_BOUNDS.MAX_CHARS) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
@@ -92,6 +92,7 @@ export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
     const hits = yield* hostedStoreOrUnavailable(
       searchMessages({
         userId,
+        workspaceId: workspaceId === "" ? undefined : workspaceId,
         words: searchesMessageText(query) ? messageSearchWords(query) : undefined,
         filters: scope.value,
         sort: order.value,

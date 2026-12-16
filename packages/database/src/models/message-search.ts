@@ -47,6 +47,7 @@ import { itemVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 export interface MessageSearch {
   readonly userId: string;
+  readonly workspaceId: string | undefined;
   readonly words: MessageSearchWords | undefined;
   readonly filters: MessageSearchWireFilters;
   readonly sort: MessageSearchSort;
@@ -270,7 +271,7 @@ const TASK_SCOPE: SourceScope = {
 
 function ordered(
   match: Match,
-  score: SQL,
+  score: SQLWrapper,
   at: SQLWrapper,
   id: SQLWrapper,
   sort: MessageSearchSort,
@@ -281,6 +282,10 @@ function ordered(
 }
 
 const NULL_TEXT = sql<string | null>`null::text`;
+
+function inWorkspace(column: SQLWrapper, search: MessageSearch): SQL | undefined {
+  return search.workspaceId === undefined ? undefined : sql`${column} = ${search.workspaceId}`;
+}
 
 function excluded(column: SQLWrapper, ids: readonly string[]): SQL | undefined {
   return ids.length === 0
@@ -304,31 +309,47 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
   const score = match.score(document, trigrams, inboxMessage.createdAt);
   const kind = MESSAGE_KIND(search.userId);
   const isItem = sql`${kind} = ${MESSAGE_SEARCH_KIND.INBOX_THREAD}`;
+  const placeId = sql<string>`(case when ${isItem} then ${inboxItem.id}::text else ${MESSAGE_AGENT}::text end)`;
+  const inPlace = ordered(match, score, inboxMessage.createdAt, inboxMessage.id, search.sort);
 
-  return Database.use((db) =>
-    db
+  return Database.use((db) => {
+    const ranked = db
       .select({
-        id: sql<string>`${inboxMessage.id}::text`,
-        kind,
-        field: sql<MessageSearchField>`${MESSAGE_SEARCH_FIELD.MESSAGE}`,
-        placeId: sql<string>`(case when ${isItem} then ${inboxItem.id}::text else ${MESSAGE_AGENT}::text end)`,
-        placeName: sql<string>`(case when ${isItem} then ${inboxItem.title} else ${AGENT_SHOWN_NAME} end)`,
-        workspaceId: sql<string>`${agentTable.organizationId}`,
-        agentId: sql<string | null>`${MESSAGE_AGENT}::text`,
-        chatId: sql<string | null>`${inboxMessage.chatId}`,
-        threadRoot: sql<string | null>`${inboxMessage.threadRoot}`,
-        itemId: sql<string | null>`${inboxMessage.itemId}::text`,
-        taskId: sql<string | null>`${inboxItem.taskId}::text`,
+        id: sql<string>`${inboxMessage.id}::text`.as("id"),
+        kind: kind.as("kind"),
+        field: sql<MessageSearchField>`${MESSAGE_SEARCH_FIELD.MESSAGE}`.as("field"),
+        placeId: placeId.as("placeId"),
+        placeName:
+          sql<string>`(case when ${isItem} then ${inboxItem.title} else ${AGENT_SHOWN_NAME} end)`.as(
+            "placeName",
+          ),
+        workspaceId: sql<string>`${agentTable.organizationId}`.as("workspaceId"),
+        agentId: sql<string | null>`${MESSAGE_AGENT}::text`.as("agentId"),
+        chatId: sql<string | null>`${inboxMessage.chatId}`.as("chatId"),
+        threadRoot: sql<string | null>`${inboxMessage.threadRoot}`.as("threadRoot"),
+        itemId: sql<string | null>`${inboxMessage.itemId}::text`.as("itemId"),
+        taskId: sql<string | null>`${inboxItem.taskId}::text`.as("taskId"),
         taskNumber: sql<
           number | null
-        >`(select ${task.number} from ${task} where ${task.id} = ${inboxItem.taskId})`,
-        authorKind: sql<ManagerChatAuthor | null>`(case ${inboxMessage.author} when ${INBOX_MESSAGE_AUTHOR.MEMBER} then ${MANAGER_CHAT_AUTHOR.PERSON} else ${MANAGER_CHAT_AUTHOR.AGENT} end)`,
-        authorUserId: inboxMessage.userId,
+        >`(select ${task.number} from ${task} where ${task.id} = ${inboxItem.taskId})`.as(
+          "taskNumber",
+        ),
+        authorKind:
+          sql<ManagerChatAuthor | null>`(case ${inboxMessage.author} when ${INBOX_MESSAGE_AUTHOR.MEMBER} then ${MANAGER_CHAT_AUTHOR.PERSON} else ${MANAGER_CHAT_AUTHOR.AGENT} end)`.as(
+            "authorKind",
+          ),
+        authorUserId: sql<string | null>`${inboxMessage.userId}`.as("authorUserId"),
         authorName: sql<
           string | null
-        >`coalesce(${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`,
-        at: epochMillis(inboxMessage.createdAt),
-        score,
+        >`coalesce(${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`.as(
+          "authorName",
+        ),
+        at: epochMillis(inboxMessage.createdAt).as("at"),
+        score: score.as("score"),
+        inPlace:
+          sql<number>`row_number() over (partition by ${placeId} order by ${sql.join(inPlace, sql`, `)})`.as(
+            "inPlace",
+          ),
       })
       .from(inboxMessage)
       .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
@@ -337,13 +358,20 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
         and(
           match.where(document, trigrams),
           messageReachableBy(search.userId),
+          inWorkspace(agentTable.organizationId, search),
           scoped(MESSAGE_SCOPE, search.filters, keyed),
           excluded(inboxMessage.id, without),
         ),
       )
-      .orderBy(...ordered(match, score, inboxMessage.createdAt, inboxMessage.id, search.sort))
-      .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS),
-  );
+      .as("ranked");
+
+    return db
+      .select()
+      .from(ranked)
+      .where(sql`${ranked.inPlace} <= ${MESSAGE_SEARCH_LIMITS.HITS_A_PLACE}`)
+      .orderBy(...ordered(match, ranked.score, ranked.at, ranked.id, search.sort))
+      .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS);
+  }).pipe(Effect.map((rows) => rows.map(({ inPlace: _inPlace, ...found }) => found)));
 }
 
 function itemsFound({ search, match, keyed, without }: SourceAsk) {
@@ -380,6 +408,7 @@ function itemsFound({ search, match, keyed, without }: SourceAsk) {
         and(
           match.where(document, trigrams),
           itemVisibleTo(search.userId),
+          inWorkspace(inboxItem.organizationId, search),
           scoped(ITEM_SCOPE, search.filters, keyed),
           excluded(inboxItem.id, without),
         ),
@@ -437,6 +466,7 @@ function tasksFound({ search, match, keyed, without }: SourceAsk, query: SQL | u
         and(
           match.where(document, trigrams),
           taskReachableBy(search.userId),
+          inWorkspace(task.organizationId, search),
           scoped(TASK_SCOPE, search.filters, keyed),
           excluded(task.id, without),
         ),
@@ -462,7 +492,11 @@ const resolveTaskKeys = Effect.fnUntraced(function* (search: MessageSearch) {
   );
 
   if (keys.length === 0) return [];
-  const workspaces = yield* readerWorkspaces(search.userId);
+  const reachable = yield* readerWorkspaces(search.userId);
+
+  const workspaces = reachable.filter(
+    (workspace) => search.workspaceId === undefined || workspace.id === search.workspaceId,
+  );
 
   return keys.flatMap((key) =>
     key === undefined

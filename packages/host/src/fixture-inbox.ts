@@ -164,6 +164,14 @@ import {
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
 import {
+  MESSAGE_SEARCH_FIELD,
+  MESSAGE_SEARCH_KIND,
+  type MessageSearchActAnswer,
+  type MessageSearchHit,
+  type MessageSearchParams,
+} from "@repo/features/message-search-live";
+import { MESSAGE_SEARCH_SORT } from "@repo/features/message-search-query";
+import {
   MODEL_PROVIDER,
   MODEL_SPEED,
   MODEL_SPEED_SUFFIX,
@@ -6109,6 +6117,178 @@ const LINK_PREVIEWS: ReadonlyMap<string, LinkPreviewView> = new Map([
   ],
 ]);
 
+type FixtureMessageHit = Omit<MessageSearchHit, "rank" | "marks">;
+
+const RELEASE_CHAT = {
+  kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
+  field: MESSAGE_SEARCH_FIELD.MESSAGE,
+  placeId: AGENT.MANAGER,
+  placeName: "Release manager",
+  workspaceId: FIXTURE_IDS.WORKSPACE,
+  agentId: AGENT.MANAGER,
+  threadRoot: null,
+  itemId: null,
+  taskId: null,
+  taskNumber: null,
+  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+  authorUserId: ADA.userId,
+  authorName: ADA.name,
+} as const;
+
+const TAX_THREAD = {
+  kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+  field: MESSAGE_SEARCH_FIELD.MESSAGE,
+  placeId: fixtureId(22),
+  placeName: "Where the invoice's tax rounds",
+  workspaceId: FIXTURE_IDS.WORKSPACE,
+  agentId: AGENT.ROUNDING,
+  chatId: null,
+  threadRoot: null,
+  itemId: fixtureId(22),
+  taskId: TASK.ROUNDING,
+  taskNumber: 41,
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Fix ledger rounding",
+} as const;
+
+const TASK_FOUND = {
+  kind: MESSAGE_SEARCH_KIND.TASK,
+  field: MESSAGE_SEARCH_FIELD.DESCRIPTION,
+  workspaceId: FIXTURE_IDS.WORKSPACE,
+  agentId: null,
+  chatId: null,
+  threadRoot: null,
+  itemId: null,
+  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+  authorUserId: ADA.userId,
+  authorName: ADA.name,
+} as const;
+
+const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
+  {
+    ...RELEASE_CHAT,
+    id: fixtureId(9101),
+    chatId: MANAGER_ASKED.SWEEP,
+    at: MANAGER_STARTED + 23 * MINUTE,
+    snippet: "Clear the flaky tests before the release pipeline runs again.",
+  },
+  {
+    ...RELEASE_CHAT,
+    kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+    id: fixtureId(9102),
+    chatId: "c81f0b37",
+    threadRoot: MANAGER_THREAD_ROOT,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    at: MANAGER_STARTED + 5 * MINUTE,
+    snippet: "The pipeline went green once the flaky invite check was retried.",
+  },
+  {
+    ...RELEASE_CHAT,
+    id: fixtureId(9103),
+    chatId: MANAGER_ASKED.FLAKE,
+    at: MANAGER_STARTED + 22 * MINUTE,
+    snippet: "Find out why the rounding test is flaky in the pipeline.",
+  },
+  {
+    ...TAX_THREAD,
+    id: fixtureId(320),
+    at: LANDED - 3 * DAY,
+    snippet: "The tax check is flaky on the nightly pipeline, so a total can come out a cent off.",
+  },
+  {
+    ...TAX_THREAD,
+    id: fixtureId(321),
+    at: LANDED - 3 * DAY + 2 * MINUTE,
+    snippet: "Tax now rounds once, after the flaky pipeline step was split out.",
+  },
+  {
+    ...TASK_FOUND,
+    id: TASK.ROUNDING,
+    placeId: TASK.ROUNDING,
+    placeName: "Ledger rounding",
+    taskId: TASK.ROUNDING,
+    taskNumber: 41,
+    at: LANDED - 4 * DAY,
+    snippet: "Rounding drifts a cent when the pipeline retries a flaky ledger test.",
+  },
+  {
+    ...TASK_FOUND,
+    id: TASK.DIGEST,
+    placeId: TASK.DIGEST,
+    placeName: "Weekly digest email",
+    taskId: TASK.DIGEST,
+    taskNumber: 43,
+    at: LANDED - 25 * MINUTE,
+    snippet: "Send the digest once the pipeline finishes, and leave out flaky runs.",
+  },
+];
+
+function fixtureMarks(snippet: string, words: readonly string[]): MessageSearchHit["marks"] {
+  const lower = snippet.toLowerCase();
+
+  const found = words.flatMap((word) => {
+    const spans: (readonly [number, number])[] = [];
+
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
+      spans.push([at, at + word.length]);
+    }
+
+    return spans;
+  });
+
+  const kept: [number, number][] = [];
+
+  for (const [start, end] of found.toSorted((first, second) => first[0] - second[0])) {
+    const last = kept.at(-1);
+
+    if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
+    else kept.push([start, end]);
+  }
+
+  return kept;
+}
+
+function byPlace(hits: readonly FixtureMessageHit[]): readonly FixtureMessageHit[] {
+  const places = new Map<string, FixtureMessageHit[]>();
+
+  for (const hit of hits) places.set(hit.placeId, [...(places.get(hit.placeId) ?? []), hit]);
+
+  return [...places.values()].flat();
+}
+
+function fixtureMessageSearch({
+  query,
+  filters,
+  sort,
+  workspaceId,
+}: MessageSearchParams): MessageSearchActAnswer {
+  const words = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((word) => word !== "");
+
+  if (words.length === 0 && filters === undefined) return { hits: [] };
+
+  const found = FIXTURE_MESSAGE_HITS.filter(
+    (hit) =>
+      (workspaceId === undefined || hit.workspaceId === workspaceId) &&
+      words.every((word) => hit.snippet.toLowerCase().includes(word)),
+  );
+
+  const ordered =
+    words.length === 0 || sort === MESSAGE_SEARCH_SORT.NEWEST
+      ? byPlace(found.toSorted((first, second) => second.at - first.at))
+      : byPlace(found);
+
+  return {
+    hits: ordered.map((hit, rank) => ({ ...hit, rank, marks: fixtureMarks(hit.snippet, words) })),
+  };
+}
+
 const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
     LINK_PREVIEWS.get(url) ?? { refused: LINK_PREVIEW_REFUSAL.UNREAD },
@@ -6477,6 +6657,7 @@ const ANSWERS: StagedAnswers = {
 
     return page < OLDER_PAGES ? { next: olderCursor(page) } : {};
   },
+  [ACT_KIND.AGENTS_MESSAGE_SEARCH]: fixtureMessageSearch,
   [ACT_KIND.AGENTS_INBOX_SEARCH]: ({ place, query }) => {
     if (query === undefined) foundAt.delete(place);
     else foundAt.set(place, { query, items: stagedFound(query) });

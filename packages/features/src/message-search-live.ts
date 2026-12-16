@@ -1,8 +1,10 @@
 import { literalsOrNullReadingUnknown, literalsReadingUnknown } from "@repo/wire";
 import { Schema } from "effect";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import { MESSAGE_SEARCH_QUERY_BOUNDS, MESSAGE_SEARCH_SORT } from "./message-search-query.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
 
@@ -64,6 +66,7 @@ export const MESSAGE_SEARCH_READ = liveRead({
     query: LIVE_PARAM.TEXT,
     filters: LIVE_PARAM.OPTIONAL_TEXT,
     sort: LIVE_PARAM.OPTIONAL_TEXT,
+    workspaceId: LIVE_PARAM.OPTIONAL_TEXT,
     found: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
@@ -72,4 +75,19 @@ export const MESSAGE_SEARCH_READ = liveRead({
   },
 });
 
-export type MessageSearchAnswer = typeof MESSAGE_SEARCH_READ.answer.Type;
+export const messageSearchParamsSchema = Schema.Struct({
+  query: Schema.String.check(Schema.isMaxLength(MESSAGE_SEARCH_QUERY_BOUNDS.MAX_CHARS)),
+  filters: Schema.optionalKey(Schema.String),
+  sort: Schema.optionalKey(Schema.Literals(Object.values(MESSAGE_SEARCH_SORT))),
+  workspaceId: Schema.optionalKey(Schema.String),
+});
+
+export type MessageSearchParams = typeof messageSearchParamsSchema.Type;
+
+export const messageSearchActAnswerSchema = Schema.Union([
+  Schema.Struct({ failure: Schema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+  Schema.Struct({ replaced: Schema.Literal(true) }),
+  Schema.Struct({ hits: Schema.Array(Schema.toType(messageSearchHitSchema)) }),
+]);
+
+export type MessageSearchActAnswer = typeof messageSearchActAnswerSchema.Type;

@@ -29,6 +29,7 @@ export type SearchFoundKind = (typeof SEARCH_FOUND_KIND)[keyof typeof SEARCH_FOU
 export const SEARCH_SECTION = {
   AGENTS: SEARCH_FOUND_KIND.AGENTS,
   INBOX: SEARCH_FOUND_KIND.INBOX,
+  MESSAGES: "messages",
   SETTINGS: "settings",
   AUTOMATIONS: "automations",
   TASKS: SEARCH_FOUND_KIND.TASKS,
@@ -40,6 +41,7 @@ export type SearchSection = (typeof SEARCH_SECTION)[keyof typeof SEARCH_SECTION]
 export const SEARCH_FOUND_TITLE = {
   [SEARCH_SECTION.AGENTS]: "Agents",
   [SEARCH_SECTION.INBOX]: "Activity",
+  [SEARCH_SECTION.MESSAGES]: "Messages",
   [SEARCH_SECTION.SETTINGS]: "Settings",
   [SEARCH_SECTION.AUTOMATIONS]: "Automations",
   [SEARCH_SECTION.TASKS]: "Tasks",
@@ -50,6 +52,7 @@ export const SEARCH_SCOPE = {
   ALL: "all",
   AGENTS: SEARCH_SECTION.AGENTS,
   INBOX: SEARCH_SECTION.INBOX,
+  MESSAGES: SEARCH_SECTION.MESSAGES,
   SETTINGS: SEARCH_SECTION.SETTINGS,
   AUTOMATIONS: SEARCH_SECTION.AUTOMATIONS,
   TASKS: SEARCH_SECTION.TASKS,
@@ -62,6 +65,7 @@ export const SEARCH_SCOPE_TITLE = {
   [SEARCH_SCOPE.ALL]: "All",
   [SEARCH_SCOPE.AGENTS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AGENTS],
   [SEARCH_SCOPE.INBOX]: SEARCH_FOUND_TITLE[SEARCH_SECTION.INBOX],
+  [SEARCH_SCOPE.MESSAGES]: SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES],
   [SEARCH_SCOPE.SETTINGS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS],
   [SEARCH_SCOPE.AUTOMATIONS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS],
   [SEARCH_SCOPE.TASKS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.TASKS],
@@ -76,6 +80,20 @@ const SCOPE_ROWS = {
   ALL: 5,
   KIND: 50,
 } as const;
+
+const ALL_ROWS = {
+  [SEARCH_SECTION.TASKS]: SCOPE_ROWS.ALL,
+  [SEARCH_SECTION.INBOX]: SCOPE_ROWS.ALL,
+  [SEARCH_SECTION.MESSAGES]: 3,
+  [SEARCH_SECTION.AGENTS]: SCOPE_ROWS.ALL,
+  [SEARCH_SECTION.PEOPLE]: SCOPE_ROWS.ALL,
+  [SEARCH_SECTION.AUTOMATIONS]: SCOPE_ROWS.ALL,
+  [SEARCH_SECTION.SETTINGS]: SCOPE_ROWS.ALL,
+} as const satisfies Record<SearchSection, number>;
+
+function searchSectionRows(section: SearchSection, scope: SearchScope): number {
+  return scope === SEARCH_SCOPE.ALL ? ALL_ROWS[section] : scope === section ? SCOPE_ROWS.KIND : 0;
+}
 
 const SEARCH_EVERYTHING = `Search ${PRODUCT_NAME}`;
 
@@ -93,6 +111,7 @@ const SEARCH_FOUND_NOUN = {
     one: `Activity ${TERM.INBOX_ITEM.one}`,
     many: `Activity ${TERM.INBOX_ITEM.many}`,
   },
+  [SEARCH_SECTION.MESSAGES]: { one: "message", many: "messages" },
   [SEARCH_SECTION.AGENTS]: TERM.AGENT,
   [SEARCH_SECTION.PEOPLE]: TERM.MEMBER,
   [SEARCH_SECTION.AUTOMATIONS]: TERM.AUTOMATION,
@@ -107,35 +126,34 @@ export function shownOfWords(shown: number, total: number): string {
   return `Showing ${shown} of ${total}.`;
 }
 
-export type FoundByKind<Task, Item, Agent, Person, Automation, Setting> = {
+export type FoundByKind<Task, Item, Agent, Person, Automation, Setting, Message = never> = {
   readonly [SEARCH_SECTION.TASKS]: readonly Task[];
   readonly [SEARCH_SECTION.INBOX]: readonly Item[];
+  readonly [SEARCH_SECTION.MESSAGES]?: readonly Message[];
   readonly [SEARCH_SECTION.AGENTS]: readonly Agent[];
   readonly [SEARCH_SECTION.PEOPLE]: readonly Person[];
   readonly [SEARCH_SECTION.AUTOMATIONS]: readonly Automation[];
   readonly [SEARCH_SECTION.SETTINGS]: readonly Setting[];
 };
 
-export function scopedFound<Task, Item, Agent, Person, Automation, Setting>(
-  found: FoundByKind<Task, Item, Agent, Person, Automation, Setting>,
+export function scopedFound<Task, Item, Agent, Person, Automation, Setting, Message = never>(
+  found: FoundByKind<Task, Item, Agent, Person, Automation, Setting, Message>,
   scope: SearchScope,
-): FoundByKind<Task, Item, Agent, Person, Automation, Setting> {
-  const rowsOf = (section: SearchSection) =>
-    scope === SEARCH_SCOPE.ALL ? SCOPE_ROWS.ALL : scope === section ? SCOPE_ROWS.KIND : 0;
+): FoundByKind<Task, Item, Agent, Person, Automation, Setting, Message> {
+  const cut = <Row>(rows: readonly Row[], section: SearchSection) =>
+    rows.slice(0, searchSectionRows(section, scope));
 
   return {
-    [SEARCH_SECTION.TASKS]: found[SEARCH_SECTION.TASKS].slice(0, rowsOf(SEARCH_SECTION.TASKS)),
-    [SEARCH_SECTION.INBOX]: found[SEARCH_SECTION.INBOX].slice(0, rowsOf(SEARCH_SECTION.INBOX)),
-    [SEARCH_SECTION.AGENTS]: found[SEARCH_SECTION.AGENTS].slice(0, rowsOf(SEARCH_SECTION.AGENTS)),
-    [SEARCH_SECTION.PEOPLE]: found[SEARCH_SECTION.PEOPLE].slice(0, rowsOf(SEARCH_SECTION.PEOPLE)),
-    [SEARCH_SECTION.AUTOMATIONS]: found[SEARCH_SECTION.AUTOMATIONS].slice(
-      0,
-      rowsOf(SEARCH_SECTION.AUTOMATIONS),
+    [SEARCH_SECTION.TASKS]: cut(found[SEARCH_SECTION.TASKS], SEARCH_SECTION.TASKS),
+    [SEARCH_SECTION.INBOX]: cut(found[SEARCH_SECTION.INBOX], SEARCH_SECTION.INBOX),
+    [SEARCH_SECTION.MESSAGES]: cut(found[SEARCH_SECTION.MESSAGES] ?? [], SEARCH_SECTION.MESSAGES),
+    [SEARCH_SECTION.AGENTS]: cut(found[SEARCH_SECTION.AGENTS], SEARCH_SECTION.AGENTS),
+    [SEARCH_SECTION.PEOPLE]: cut(found[SEARCH_SECTION.PEOPLE], SEARCH_SECTION.PEOPLE),
+    [SEARCH_SECTION.AUTOMATIONS]: cut(
+      found[SEARCH_SECTION.AUTOMATIONS],
+      SEARCH_SECTION.AUTOMATIONS,
     ),
-    [SEARCH_SECTION.SETTINGS]: found[SEARCH_SECTION.SETTINGS].slice(
-      0,
-      rowsOf(SEARCH_SECTION.SETTINGS),
-    ),
+    [SEARCH_SECTION.SETTINGS]: cut(found[SEARCH_SECTION.SETTINGS], SEARCH_SECTION.SETTINGS),
   };
 }
 

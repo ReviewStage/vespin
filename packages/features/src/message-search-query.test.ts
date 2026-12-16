@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   MESSAGE_SEARCH_FROM,
@@ -6,6 +7,7 @@ import {
   MESSAGE_SEARCH_SORT,
   MESSAGE_SEARCH_TERM,
   messageSearchAsked,
+  messageSearchFiltersSchema,
   messageSearchWords,
   parseMessageSearch,
   writeMessageSearch,
@@ -122,6 +124,30 @@ describe("the message search query", () => {
     });
 
     expect(messageSearchAsked("flaky deploy", "UTC")).toEqual({ query: "flaky deploy" });
+    expect(messageSearchAsked("flaky", "UTC", MESSAGE_SEARCH_SORT.BEST, "workspace-acme")).toEqual({
+      query: "flaky",
+      workspaceId: "workspace-acme",
+    });
+  });
+
+  it("reads at most ten of each filter, leaving the rest unread rather than refusing the search", () => {
+    const typed = Array.from({ length: 12 }, (_, n) => `from:@member${n}`).join(" ");
+    const parsed = parseMessageSearch(`${typed} from:@member0`);
+
+    expect(parsed.filters.from).toHaveLength(10);
+    expect(
+      parsed.terms.flatMap((term) =>
+        term.kind === MESSAGE_SEARCH_TERM.OPERATOR ? [term.read] : [],
+      ),
+    ).toEqual([...Array.from({ length: 12 }, (_, n) => n < 10), true]);
+    expect(messageSearchAsked(typed, "UTC")?.filters).toBeDefined();
+  });
+
+  it("refuses a date no clock can name", () => {
+    const decoded = Schema.decodeUnknownOption(messageSearchFiltersSchema);
+
+    expect(Option.isSome(decoded({ after: 8_640_000_000_000_000 }))).toBe(true);
+    expect(Option.isNone(decoded({ after: 8_640_000_000_000_001 }))).toBe(true);
   });
 
   it("matches the last bare word as a prefix while typing, and no number, key, file, phrase, or exclusion", () => {
