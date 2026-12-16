@@ -1,5 +1,6 @@
 import { FILL_ELEMENT, Fill, joinRefs } from "@repo/ui";
 import { createContext, type ReactNode, type Ref, useContext, useMemo, useState } from "react";
+import { PaneDropScope, usePaneDrop } from "./drop-pane.js";
 
 const AgentTabBox = createContext<HTMLElement | null>(null);
 
@@ -10,18 +11,28 @@ export function useAgentTabBox(): HTMLElement | null {
 export function AgentTabFrame({
   label,
   ref,
+  drops = false,
   children,
 }: {
   label?: string | undefined;
   ref?: Ref<HTMLElement> | undefined;
+  drops?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const [box, setBox] = useState<HTMLElement | null>(null);
   const held = useMemo(() => joinRefs(ref, setBox), [ref]);
+  const pane = usePaneDrop();
+  const drawn = <AgentTabBox value={box}>{children}</AgentTabBox>;
 
   return (
-    <Fill as={FILL_ELEMENT.SECTION} ref={held} className="agent-tab relative" aria-label={label}>
-      <AgentTabBox value={box}>{children}</AgentTabBox>
+    <Fill
+      as={FILL_ELEMENT.SECTION}
+      ref={held}
+      className="agent-tab relative"
+      aria-label={label}
+      {...(drops ? pane.target : undefined)}
+    >
+      {drops ? <PaneDropScope pane={pane}>{drawn}</PaneDropScope> : drawn}
     </Fill>
   );
 }

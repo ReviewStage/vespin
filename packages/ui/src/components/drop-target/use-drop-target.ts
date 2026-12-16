@@ -149,10 +149,14 @@ export function useDropTarget(
 
         if (!takesThis(event)) return;
         claimed.add(event.nativeEvent);
+        const inside = event.defaultPrevented;
         event.preventDefault();
         const dropped = readDropped(event.dataTransfer, takes);
 
-        if (dropped !== undefined) take(dropped);
+        if (dropped === undefined) return;
+
+        if (dropped.kind !== DROP_PAYLOAD.FILES && inside) return;
+        take(dropped);
       },
     },
   };

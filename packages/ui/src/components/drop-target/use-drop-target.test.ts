@@ -225,3 +225,29 @@ test("a file let go outside every pane is refused rather than opened, and text p
   expect(fire(stray, "drop", PICTURE).defaultPrevented).toBe(true);
   expect(fire(stray, "dragover", { data: { "text/plain": "words" } }).defaultPrevented).toBe(false);
 });
+
+test("text an editable inside the pane already took is not taken twice, but files still are", () => {
+  const took = new Map<string, Dropped>();
+  const DropPane = makePane(took);
+
+  const host = mount(
+    createElement(DropPane, {
+      name: "chat",
+      takes: [DROP_PAYLOAD.FILES, DROP_PAYLOAD.TEXT],
+      children: createElement("p", { "data-editor": "" }),
+    }),
+  );
+
+  const editor = host.querySelector("[data-editor]");
+
+  if (editor === null) throw new Error("no editor");
+  editor.addEventListener("drop", (event) => event.preventDefault());
+
+  fire(editor, "drop", { data: { "text/plain": "inserted where it fell" } });
+
+  expect(took.size).toBe(0);
+
+  fire(editor, "drop", PICTURE);
+
+  expect(took.get("chat")).toEqual({ kind: DROP_PAYLOAD.FILES, files: PICTURE.files });
+});
