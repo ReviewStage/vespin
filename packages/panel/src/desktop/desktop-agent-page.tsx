@@ -138,6 +138,7 @@ import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js"
 import {
   type ManagerPageHeld,
   type ManagerPagesHeld,
+  managerViewOf,
   shownManagerView,
   showsThreadBeside,
 } from "./manager-page-held.js";
@@ -535,7 +536,9 @@ function OwnAgentPage({
   const manager = agent.kind === AGENT_KIND.MANAGER;
 
   const tabbed = manager && away === undefined;
-  const chosenView = useSelector(held.view);
+  const mailThread = useInboxMailThread(agent.id);
+  const keptView = useSelector(held.view);
+  const chosenView = managerViewOf(keptView, mailThread.thread);
   const setView = (next: ManagerView) => held.view.setState(() => next);
   const developer = useAppStateSlice(selectDeveloperMode) === true;
 
@@ -543,7 +546,6 @@ function OwnAgentPage({
   const messageAsked = useMessageAsked(agent.id);
 
   const chosenThread = useSelector(held.inboxThread);
-  const mailThread = useInboxMailThread(agent.id);
   const inboxView = useInboxView(chosenThread, mailThread.thread);
 
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
@@ -588,9 +590,11 @@ function OwnAgentPage({
   const heldView = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
   const view = managerViewOnInbox(heldView, inboxStanding);
 
+  const viewKept = keptView !== undefined;
+
   useEffect(() => {
-    if (view !== heldView) held.view.setState(() => view);
-  }, [view, heldView, held]);
+    if (view !== heldView || !viewKept) held.view.setState(() => view);
+  }, [view, heldView, viewKept, held]);
 
   const resolveAsk = useInboxResolver();
 

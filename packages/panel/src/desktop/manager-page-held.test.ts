@@ -41,7 +41,7 @@ test.each([true, false])(
     const steps: (ManagerStep | undefined)[] = [];
 
     function Stepped(): null {
-      steps.push(useManagerStep(pages, "manager"));
+      steps.push(useManagerStep(pages, "manager", undefined));
 
       return null;
     }

@@ -543,6 +543,23 @@ test("each item opened in a Manager's Mail view is a step, so going back returns
   expect(held().view.state).toBe(MANAGER_VIEW.INBOX);
 });
 
+test("a Manager's address naming a Mail item is one step back, even once its page stands on the Inbox tab", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  const opened = tab.router.addresses().length;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/agent/${manager.id}?thread=first-item`));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.INBOX));
+  await settle();
+
+  expect(tab.router.addresses().length).toBe(opened + 1);
+
+  await back();
+
+  expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
 test("switching a Manager's tab while a link's reply is still being found is a step of its own", async () => {
   const { tab, manager, held, openReply } = await mountReleaseManager();
   act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
