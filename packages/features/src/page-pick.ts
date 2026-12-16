@@ -278,6 +278,13 @@ export const PAGE_PICK_SCRIPT = `(() => {
 
   const boxOf = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
+  // Note that a list's numbers and bullets draw outside its items' boxes, so an element in a list drawing them is marked from the list's left edge, keeping its pin clear of them, and one in a list drawing none, such as a row of cards, keeps its own.
+  const markBoxOf = (element) => {
+    const box = boxOf(element.getBoundingClientRect());
+    const list = element.closest("ul, ol");
+    return list === null || getComputedStyle(list).listStyleType === "none" ? box : Object.assign(box, { left: list.getBoundingClientRect().left });
+  };
+
   const find = (path) => {
     try {
       return path === "" ? null : document.querySelector(path);
@@ -376,7 +383,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
     // Note that an element marked for each of several threads' words is said once.
     const marks = [...new Set(told.marks.map(({ path }) => path))].map((path) => {
       const element = find(path);
-      return element === null ? { path, box: null } : { path, box: boxOf(element.getBoundingClientRect()), at: fractionOf(element) };
+      return element === null ? { path, box: null } : { path, box: markBoxOf(element), at: fractionOf(element) };
     });
     const said = JSON.stringify(marks);
     if (said !== told.said) {
