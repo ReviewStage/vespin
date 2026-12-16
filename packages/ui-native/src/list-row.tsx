@@ -190,7 +190,6 @@ export const ROW_HEAD_LOOK = {
     vertical: ROW_INSET.VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
-    readTime: true,
     sidebarVertical: undefined,
   },
   HOME: {
@@ -200,7 +199,6 @@ export const ROW_HEAD_LOOK = {
     vertical: ROW_INSET.MARKED_VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
-    readTime: true,
     sidebarVertical: undefined,
   },
   AGENTS: {
@@ -210,7 +208,6 @@ export const ROW_HEAD_LOOK = {
     vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
     gap: LAYOUT_SIZE.HOME_ROW.GAP,
     rule: false,
-    readTime: false,
     sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
   },
 } as const satisfies Record<
@@ -222,7 +219,6 @@ export const ROW_HEAD_LOOK = {
     readonly vertical: number;
     readonly gap: number;
     readonly rule: boolean;
-    readonly readTime: boolean;
     readonly sidebarVertical: number | undefined;
   }
 >;
@@ -1684,7 +1680,7 @@ export function TaskRow(props: TaskRowProps) {
       <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
     );
 
-  const timed = props.at !== undefined && (look.readTime || unread);
+  const timed = props.at !== undefined;
 
   const kept =
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
