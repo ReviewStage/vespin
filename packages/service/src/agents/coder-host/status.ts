@@ -140,6 +140,8 @@ const LAUNCH_STOPPED_DETAIL = "the agent's host settled its launch unstarted at 
 
 const LAUNCH_UNSTARTED_DETAIL = ", because of ";
 
+const DISK_FULL_WORDS: readonly string[] = ["ENOSPC", "no space left on device"];
+
 const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [
     AGENT_FAILURE.GITHUB,
@@ -281,12 +283,14 @@ export function agentFailureOf(
   if (turn === undefined) return AGENT_FAILURE.NOT_STARTED;
 
   if (turn.status !== TURN_STATUS.FAILED) return undefined;
+  const detail = turn.failureDetail ?? "";
+
+  if (DISK_FULL_WORDS.some((word) => detail.includes(word))) return AGENT_FAILURE.DISK_FULL;
   const settled = SETTLED_FAILURES.find(([failure]) => failure === turn.failure);
 
   if (settled !== undefined) return settled[1];
 
   if (turn.failure !== TURN_FAILURE.MODEL) return AGENT_FAILURE.OTHER;
-  const detail = turn.failureDetail ?? "";
   const named = FAILURE_WORDS.find(([, words]) => words.some((word) => detail.includes(word)));
 
   return named?.[0] ?? AGENT_FAILURE.MODEL;
@@ -314,9 +318,15 @@ export function failureWordOf(latest: LatestTurnColumns): SQL<string | null> {
     ([failure, word]) => sql`when ${latest.failure} = ${failure} then ${word}`,
   );
 
+  const diskFull = sql.join(
+    DISK_FULL_WORDS.map((word) => sql`strpos(coalesce(${latest.failureDetail}, ''), ${word}) > 0`),
+    sql` or `,
+  );
+
   return sql<string | null>`case
     when ${latest.id} is null then ${AGENT_FAILURE.NOT_STARTED}
     when ${latest.status} <> ${TURN_STATUS.FAILED} then null
+    when ${diskFull} then ${AGENT_FAILURE.DISK_FULL}
     ${sql.join(settled, sql` `)}
     when ${latest.failure} is distinct from ${TURN_FAILURE.MODEL} then ${AGENT_FAILURE.OTHER}
     ${sql.join(named, sql` `)}

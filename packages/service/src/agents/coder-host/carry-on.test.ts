@@ -69,4 +69,25 @@ it.layer(getTestDB())("a cut-off turn's carry-on", (it) => {
       });
     }),
   );
+  it.effect("does not carry on a cloud agent whose launch found its disk full", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+      yield* openRunningTurn({ userId, conversationId: agent.conversationId }, []);
+
+      yield* settleRunnerLostTurns(
+        yield* storeWriter({ tools: CODER_TOOL_SET }),
+        agent.conversationId,
+        yield* Clock.currentTimeMillis,
+        "failed agy's MCP config could not be written: ENOSPC: no space left on device",
+        undefined,
+        TURN_FAILURE.RUNNER_LOST,
+      );
+
+      const turn = (yield* latestTurnsOf(userId, [agent.conversationId])).get(agent.conversationId);
+
+      expect(yield* decidedCarryOn(agent, turn)).toEqual({ outcome: CARRY_ON_OUTCOME.NONE });
+    }),
+  );
 });

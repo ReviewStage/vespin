@@ -132,6 +132,7 @@ const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.NOT_REACHED_HERE]: "Machine unreachable",
   [AGENT_FAILURE.MODES_UNSUPPORTED]: "Update machine",
   [AGENT_FAILURE.MODE_REFUSED]: "Permission mode refused",
+  [AGENT_FAILURE.DISK_FULL]: "Out of disk space",
   [AGENT_FAILURE.OTHER]: TURN_FAILED_SUBTITLE,
 } as const satisfies Record<AgentFailure, string>;
 

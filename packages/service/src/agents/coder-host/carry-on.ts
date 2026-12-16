@@ -12,7 +12,7 @@ import { devicesNamed } from "@repo/database/models/device-store";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
@@ -26,7 +26,7 @@ import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { hostLostOf, hostVmLapsedOf } from "./status.js";
+import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
 import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -107,6 +107,8 @@ function cutOffReasonOf(
   turn: CarryOnTurn | undefined,
 ): CarryOnReason | undefined {
   if (turn?.status !== TURN_STATUS.FAILED) return undefined;
+
+  if (agentFailureOf(turn) === AGENT_FAILURE.DISK_FULL) return undefined;
 
   if (turn.failure === TURN_FAILURE.RUNNER_LOST || turn.failure === TURN_FAILURE.NO_PROGRESS) {
     return runsInSandbox(agent) ? CARRY_ON_REASON.RUNNER_LOST : CARRY_ON_REASON.HOST_RESTART;

@@ -31,6 +31,7 @@ const AGENT_FAILURE_LABEL = {
   [AGENT_FAILURE.NOT_REACHED_HERE]: "Not reachable from here",
   [AGENT_FAILURE.MODES_UNSUPPORTED]: "Machine lacks permission modes",
   [AGENT_FAILURE.MODE_REFUSED]: "Permission mode refused",
+  [AGENT_FAILURE.DISK_FULL]: "Disk full",
   [AGENT_FAILURE.OTHER]: "Other",
 } as const satisfies Record<AgentFailure, string>;
 
