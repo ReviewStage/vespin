@@ -1492,7 +1492,9 @@ function FloatingMenu({
 
       if (onItemCard(target, own)) return;
 
-      if (opener.contains(target)) return;
+      if (opener.contains(target) && (togglesItself(opener) || secondaryPress(event))) return;
+
+      if (!secondaryPress(event)) swallowNextClick();
       onClose(false);
     };
 
@@ -1706,6 +1708,37 @@ function FloatingMenu({
       )}
     </DropdownMenu>
   );
+}
+
+function togglesItself(opener: HTMLElement): boolean {
+  return opener.hasAttribute("aria-haspopup");
+}
+
+function secondaryPress(event: PointerEvent): boolean {
+  return event.button === 2 || (event.button === 0 && event.ctrlKey);
+}
+
+function swallowNextClick(): void {
+  const swallow = (event: MouseEvent) => {
+    if (event.detail === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    stop();
+  };
+
+  const lifted = () => window.setTimeout(stop, 0);
+
+  const stop = () => {
+    window.removeEventListener("click", swallow, true);
+    window.removeEventListener("pointerup", lifted, true);
+    window.removeEventListener("pointercancel", stop, true);
+    window.removeEventListener("pointerdown", stop, true);
+  };
+
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerup", lifted, true);
+  window.addEventListener("pointercancel", stop, true);
+  window.addEventListener("pointerdown", stop, true);
 }
 
 function startOf(list: HTMLElement, onChecked: boolean): HTMLElement | undefined {

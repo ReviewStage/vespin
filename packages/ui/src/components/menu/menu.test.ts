@@ -1314,6 +1314,33 @@ test("the contextmenu Android sends for a hold opens nothing more, whether it co
   expect(opened).toEqual([]);
 });
 
+test("a click on the row a right-click opened the menu from closes it, and only the next click acts on the row", () => {
+  const opened: string[] = [];
+  mount(createElement(HeldRow, { opened }));
+  const row = button("Row");
+
+  const click = (target: HTMLElement) =>
+    act(() => {
+      target.dispatchEvent(pointer("pointerdown", "mouse", 40, 20));
+      target.dispatchEvent(pointer("pointerup", "mouse", 40, 20));
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+
+  act(() => {
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }),
+    );
+  });
+  expect(openMenu()).not.toBeNull();
+
+  click(row);
+  expect(openMenu()).toBeNull();
+  expect(opened).toEqual([]);
+
+  click(row);
+  expect(opened).toEqual(["Row"]);
+});
+
 test("a row taken away while a touch is held on it leaves no hold behind to open its menu later", () => {
   const { row } = heldRow();
   down(row, "touch");
