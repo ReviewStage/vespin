@@ -79,13 +79,17 @@ export {
   introsSeenUnion,
   introsSeenWith,
 } from "./intros.js";
+
 export { isKeepAwake, KEEP_AWAKE, KEEP_AWAKE_DEFAULT, type KeepAwake } from "./keep-awake.js";
+
 export { MACHINE_COMMAND_MODE_LABEL } from "./machine-commands.js";
+
 export {
   isNewAgentServersOffJson,
   newAgentServersOffFrom,
   newAgentServersOffJsonOf,
 } from "./new-agent-servers.js";
+
 export {
   type OnboardingSurvey,
   onboardingSurveyFrom,
@@ -108,6 +112,7 @@ export {
   surveyInOfferedOrder,
   surveyKept,
 } from "./onboarding-survey.js";
+
 export {
   isPermissionMode,
   PERMISSION_MODE_HINT,
@@ -115,11 +120,13 @@ export {
   PERMISSION_MODE_LIST,
   PERMISSION_MODE_WORDS,
 } from "./permission-mode.js";
+
 export {
   PULL_REQUEST_OPEN,
   PULL_REQUEST_OPEN_LIST,
   type PullRequestOpen,
 } from "./pull-request-open.js";
+
 export {
   APP_SETTING_ID,
   APP_SETTING_SCHEMA,
@@ -136,6 +143,7 @@ export {
   type SettingsPage,
   type SettingTier,
 } from "./schema.js";
+
 export {
   ACCOUNT_PREFERENCE_FIELDS,
   type AccountPreferenceField,
@@ -170,6 +178,7 @@ export {
   settingVisible,
   snapshotAccountPreferences,
 } from "./schema-access.js";
+
 export {
   joinedTeamOf,
   SETUP_GATE,
@@ -184,6 +193,7 @@ export {
   setupSteps,
   setupStepsOn,
 } from "./setup-model.js";
+
 export {
   SETUP_AUDIENCE,
   type SetupAudience,
@@ -191,10 +201,15 @@ export {
   setupPlaceFrom,
   setupPlaceStored,
 } from "./setup-place.js";
+
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
+
 export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
+
 export { syncFamiliesOn } from "./sync-families.js";
+
 export { isTheme, THEME, type Theme } from "./theme.js";
+
 export { tipsSeenFrom, tipsSeenUnion, tipsSeenWith } from "./tips.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
