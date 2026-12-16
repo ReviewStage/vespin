@@ -160,11 +160,14 @@ const openAgent = (installationId: number) =>
 
     return {
       installation,
+      task,
       agent,
       target: { userId, conversationId: agent.conversationId },
       otherTarget: { userId, conversationId: other.conversationId },
     };
   });
+
+const messageIdOf = (pictureId: string) => `${pictureId.slice(0, -12)}000000000000`;
 
 const keptBeside = (
   target: ConversationTarget,
@@ -183,6 +186,7 @@ const keptBeside = (
     if (shown) {
       const db = yield* Database;
       yield* db.insert(messages).values({
+        id: messageIdOf(kept.id),
         ...target,
         seq: mark,
         clientId: randomUUID(),
@@ -398,7 +402,13 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       assert.match(uploadedPath, /^pr-12\/1-expired-invite-walkthrough-[0-9a-f]{12}\.gif$/u);
       assert.ok(github.body().includes("**Expired invite walkthrough**"));
       assert.ok(github.body().includes(`width="920"`));
-      assert.ok(github.body().includes(`/agent/${opened.agent.id}`));
+      assert.ok(
+        github
+          .body()
+          .includes(
+            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.agent.id}/message/${messageIdOf(videoId)})`,
+          ),
+      );
       assert.ok(github.body().includes("<summary>2 steps · open in Vespin</summary>"));
       assert.ok(github.body().includes("- **Invite flow** (`0:00`)"));
       assert.ok(github.body().includes("  - `0:02` See expiry notice"));

@@ -19,7 +19,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { escapeHtml, escapePattern } from "@repo/features/text-escape";
@@ -42,7 +42,11 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { RenderedComparison } from "../machine/agent-machine.js";
-import { formatComparisonEvidenceBlock, formatRecordingEvidenceBlock } from "../recording-burn.js";
+import {
+  formatComparisonEvidenceBlock,
+  formatRecordingEvidenceBlock,
+  recordingPlaceOf,
+} from "../recording-burn.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -178,6 +182,7 @@ interface PostedFile {
   readonly name: string;
   readonly drawn: Drawn;
   readonly caption: string;
+  readonly messageId: string | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly comparison?: {
     readonly beforeMarks: readonly RecordingMark[];
@@ -239,7 +244,7 @@ function evidenceSection(
   lines: readonly string[],
   files: readonly PostedFile[],
   address: (name: string) => string,
-  vespinUrl: string | undefined,
+  vespinUrl: (messageId: string | undefined) => string | undefined,
 ): string {
   const stills = files.flatMap((each) =>
     each.drawn === DRAWN.STILL
@@ -256,7 +261,7 @@ function evidenceSection(
             ? formatRecordingEvidenceBlock({
                 caption: unmarked(each.caption),
                 mediaUrl: address(each.name),
-                vespinUrl,
+                vespinUrl: vespinUrl(each.messageId),
                 marks: each.marks,
                 asGif: each.drawn === DRAWN.RECORDING_GIF,
               })
@@ -264,7 +269,7 @@ function evidenceSection(
                 caption: unmarked(each.caption),
                 videoUrl: address(each.name),
                 previewUrl: each.preview === undefined ? undefined : address(each.preview.name),
-                vespinUrl,
+                vespinUrl: vespinUrl(each.messageId),
                 beforeMarks: each.comparison.beforeMarks,
                 afterMarks: each.marks ?? [],
                 beforeLabel: each.comparison.beforeLabel,
@@ -379,7 +384,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const shown = yield* readShownConversationPicture(target.conversationId, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone, marks } = shown.value;
+    const { contentType, body, phone, marks, messageId } = shown.value;
     const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
     const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
 
@@ -456,6 +461,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
           name: `${named}-${sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.mp4`,
           drawn: DRAWN.RECORDING,
           caption: each.caption,
+          messageId,
           marks,
           comparison,
           preview:
@@ -474,6 +480,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
         name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
         drawn: DRAWN.RECORDING,
         caption: each.caption,
+        messageId,
         marks,
         comparison,
       });
@@ -489,6 +496,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
           name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
           drawn: DRAWN.RECORDING_GIF,
           caption: each.caption,
+          messageId,
           marks,
         });
         continue;
@@ -500,6 +508,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
       name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
       drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
+      messageId,
       ...(isVideo && marks !== undefined ? { marks } : undefined),
     });
   }
@@ -743,11 +752,13 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Result.isFailure(named)) return evidenceRejected(named.failure);
 
-  const vespinUrl = yield* workspaceStepOf(target.userId, agent.organizationId).pipe(
-    Effect.map((step) => linkOf({ kind: LINK_DESTINATION.AGENT, agentId: agent.id }, step)),
+  const step = yield* workspaceStepOf(target.userId, agent.organizationId).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
+
+  const vespinUrl = (messageId: string | undefined) =>
+    step === undefined ? undefined : linkOf(recordingPlaceOf(agent, messageId), step);
 
   const sectionWith = (posted: readonly PostedFile[]) =>
     evidenceSection(

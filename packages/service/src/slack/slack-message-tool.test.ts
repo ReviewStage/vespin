@@ -218,7 +218,9 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         const [line] = kept.lines;
 
         const opened =
-          kind === AGENT_KIND.MANAGER ? `/agent/${agent.id}/message/${line}` : `/agent/${agent.id}`;
+          kind === AGENT_KIND.MANAGER
+            ? `/agent/${agent.id}/message/${line}`
+            : `/task/${agent.taskId}`;
 
         assert.match(JSON.stringify(blocks), new RegExp(`${opened}\\|Open in Vespin`));
         const [blobKey, ...others] = objects.keys();
