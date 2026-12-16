@@ -26,16 +26,14 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct } from "../act.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
-import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
-import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
@@ -46,7 +44,8 @@ const SLACK_CONFIG_TOKEN_WORDS = {
 } as const;
 
 const WORDS = {
-  SAVED: "Saved",
+  LABEL: "Your tokens",
+  SAVED: "Saved for your Managers' Slack apps.",
   ACCESS: "Access token",
   REFRESH: "Refresh token",
   SAVE: "Save tokens",
@@ -231,12 +230,11 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
   });
 
   const form = useSlackConfigTokenForm(workspace.id);
-  const label = <ReplayMask>{workspace.name}</ReplayMask>;
 
   return (
     <>
       {saved ? (
-        <SettingsRow leading={SLACK_MARK} label={label} description={WORDS.SAVED}>
+        <SettingsRow leading={SLACK_MARK} label={WORDS.LABEL} description={WORDS.SAVED}>
           {() => (
             <Button
               variant={BUTTON_VARIANT.DANGER_OUTLINE}
@@ -251,7 +249,7 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
       ) : (
         <SettingsRow
           leading={SLACK_MARK}
-          label={label}
+          label={WORDS.LABEL}
           description={form.description}
           error={form.error}
           below={form.below}
@@ -273,26 +271,14 @@ function WorkspaceTokenRow({ workspace }: { workspace: Workspace }): React.JSX.E
   );
 }
 
-export function SlackConfigTokensSection(): React.JSX.Element | null {
-  const workspaces = useAppStateSlice(selectWorkspaces) ?? [];
-
-  const reads = useQueries({
-    queries: workspaces.map((workspace) => workspaceIntegrationsQuery(workspace.id)),
-  });
-
-  const connected = workspaces.filter((_, at) => {
-    const slack = reads[at]?.data?.slack;
-
-    return slack?.configured === true && slack.team !== undefined;
-  });
-
-  if (connected.length === 0) return null;
-
+export function SlackConfigTokensSection({
+  workspace,
+}: {
+  workspace: Workspace;
+}): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.SLACK_CONFIG_TOKENS)}>
-      {connected.map((workspace) => (
-        <WorkspaceTokenRow key={workspace.id} workspace={workspace} />
-      ))}
+      <WorkspaceTokenRow workspace={workspace} />
     </SettingsSection>
   );
 }

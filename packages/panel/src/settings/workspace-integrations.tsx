@@ -57,6 +57,7 @@ import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
+import { SlackConfigTokensSection } from "./slack-config-token.js";
 import {
   GitHubAccountRows,
   listedAccounts,
@@ -508,9 +509,12 @@ function SlackPage({
             <SlackChannelsFailed workspace={workspace} />
             <SlackBotChannelRows workspace={workspace} slack={slack} channels={channels} />
           </SettingsSection>
+          <SlackConfigTokensSection workspace={workspace} />
           <SlackDisconnect workspace={workspace} />
         </>
-      ) : null}
+      ) : (
+        <SlackConfigTokensSection workspace={workspace} />
+      )}
     </>
   );
 }
