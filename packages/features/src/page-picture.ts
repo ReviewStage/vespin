@@ -5,7 +5,9 @@ const PAGE_PICTURE_TYPE = "app-page-picture";
 
 const UNNAMED_PICTURE = "Picture";
 
-const PICTURE_ADDRESS = /^data:(image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml))[;,]/iu;
+const PICTURE_TYPES = "png|jpeg|gif|webp|avif|bmp|svg\\+xml";
+
+const PICTURE_ADDRESS = new RegExp(`^data:(image/(?:${PICTURE_TYPES}))[;,]`, "iu");
 
 export const pagePicturePressSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(PAGE_PICTURE_TYPE),
@@ -51,7 +53,7 @@ export function pagePicturesOf(press: PagePicturePress): PagePictures | undefine
 export const PAGE_PICTURE_SCRIPT = `(() => {
   "use strict";
   const TYPE = ${JSON.stringify(PAGE_PICTURE_TYPE)};
-  const PICTURE = /^data:image\\//i;
+  const PICTURE = new RegExp(${JSON.stringify(`^data:image/(?:${PICTURE_TYPES})[;,]`)}, "i");
   const PRESSABLE = "a[href], area[href], button, label, summary, [role=button], [role=link]";
 
   const addressOf = (image) => image.currentSrc || image.src;

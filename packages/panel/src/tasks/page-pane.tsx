@@ -477,7 +477,7 @@ function PageFrame({
         }}
       />
       {loaded ? null : <PageSkeleton />}
-      <FramePictures frame={frame} />
+      <FramePictures key={src} frame={frame} />
       {children}
     </div>
   );
