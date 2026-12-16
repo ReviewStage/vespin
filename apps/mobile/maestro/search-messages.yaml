@@ -20,7 +20,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Manager chat · Release manager"
     timeout: 10000
-- assertVisible: "Show all"
+- assertVisible: "Show all.*"
 - takeScreenshot: search-messages-all
 - tapOn:
     id: "Messages"
