@@ -1199,6 +1199,21 @@
     display: contents;
   }
 
+  .ui-landing-inbox-head {
+    container: landing-inbox-head / inline-size;
+    flex: none;
+  }
+
+  .ui-landing-inbox-later {
+    display: contents;
+  }
+
+  @container landing-inbox-head (width < 340px) {
+    .ui-landing-inbox-later {
+      display: none;
+    }
+  }
+
   @container landing-manager-head (width < 380px) {
     .ui-landing-head-extra {
       display: none;
