@@ -439,7 +439,7 @@ export function catchUpDeliveryWords(delivery: CatchUpDelivery | undefined): str
   const lines = [
     ...(delivery.queued > 0
       ? [
-          `Waiting for connection · ${countWords(delivery.queued, { one: "answer", many: "answers" })} queued.`,
+          `${countWords(delivery.queued, { one: "answer", many: "answers" })} will send when you're online.`,
         ]
       : []),
     ...(delivery.failed > 0
@@ -469,7 +469,7 @@ export function catchUpTally(
 
   if (parts.length === 0) return status ?? "Nothing needs you right now.";
 
-  const summary = `${parts.join(" · ")}.`;
+  const summary = `${parts.join(", ")}.`;
 
   return status === undefined ? summary : `${summary}\n${status}`;
 }

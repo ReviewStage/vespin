@@ -336,7 +336,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "All caught up"
     timeout: 10000
-- assertVisible: "3 answers sent · 7 skipped."
+- assertVisible: "3 answers sent, 7 skipped."
 - assertVisible: "Done"
 - extendedWaitUntil:
     visible:

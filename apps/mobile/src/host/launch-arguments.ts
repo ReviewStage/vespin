@@ -35,6 +35,7 @@ const LAUNCH_ARGUMENT = {
   PILL_FIELD: "pillField",
   SWIPE_CARD: "swipeCard",
   CATCH_UP: "catchUp",
+  QUEUED_ANSWERS: "queuedAnswers",
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
@@ -267,6 +268,10 @@ export function launchSwipeCard(): boolean {
 
 export function launchCatchUp(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.CATCH_UP);
+}
+
+export function launchQueuedAnswers(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.QUEUED_ANSWERS);
 }
 
 export function launchStreamTurn(): number | undefined {
