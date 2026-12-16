@@ -1081,15 +1081,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private func bareAnchorRect(in window: UIWindow) -> CGRect? {
     if let range = bareHighlightRange,
-      NSMaxRange(range) <= textView.textStorage.length,
-      let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
-      let end = textView.position(from: start, offset: range.length),
-      let textRange = textView.textRange(from: start, to: end)
+      let rect = wordStartRect(range)
     {
-      let rect = textView.firstRect(for: textRange)
-      if !rect.isNull && !rect.isEmpty {
-        return textView.convert(rect, to: window)
-      }
+      return textView.convert(rect, to: window)
     }
     if let selected = textView.selectedTextRange {
       let rect = textView.caretRect(for: selected.end)
@@ -1100,6 +1094,22 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     return textView.convert(textView.bounds, to: window)
   }
 
+  private func wordStartRect(_ range: NSRange) -> CGRect? {
+    let length = textView.textStorage.length
+    let location = min(max(range.location, 0), length)
+    let end = min(NSMaxRange(range), length)
+    guard let start = textView.position(from: textView.beginningOfDocument, offset: location) else { return nil }
+    if end > location,
+      let stop = textView.position(from: start, offset: end - location),
+      let textRange = textView.textRange(from: start, to: stop)
+    {
+      let rect = textView.firstRect(for: textRange)
+      if !rect.isNull && !rect.isEmpty { return rect }
+    }
+    let rect = textView.caretRect(for: start)
+    return rect.isNull || rect.isInfinite ? nil : rect
+  }
+
   func setBareHighlight(_ range: NSRange?) {
     let storage = textView.textStorage
     let next: NSRange? = {
@@ -1107,9 +1117,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
         textView.isFirstResponder,
         range.location >= 0,
         range.length > 0,
-        NSMaxRange(range) <= storage.length
+        range.location < storage.length
       else { return nil }
-      return range
+      return NSRange(location: range.location, length: min(range.length, storage.length - range.location))
     }()
     guard next != bareHighlightRange else {
       updateBareOfferBar()
