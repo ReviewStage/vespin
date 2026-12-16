@@ -1,0 +1,13 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index b52d21233e03b2921c923a687486743cc6f7f2f2..088dc61cccea95bab99e272855bbe379fd02fcde 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -65,7 +65,7 @@ const electronToken = (_opts) => createAuthEndpoint("/electron/token", {
+ 	if (tokenRecord.state !== ctx.body.state) throw APIError.from("BAD_REQUEST", ELECTRON_ERROR_CODES.STATE_MISMATCH);
+ 	if (!tokenRecord.codeChallenge) throw APIError.from("BAD_REQUEST", ELECTRON_ERROR_CODES.MISSING_CODE_CHALLENGE);
+ 	if (await generateCodeChallenge(ctx.body.code_verifier) !== tokenRecord.codeChallenge) throw APIError.from("BAD_REQUEST", ELECTRON_ERROR_CODES.INVALID_CODE_VERIFIER);
+-	const sessions = await ctx.context.internalAdapter.listSessions(tokenRecord.userId);
++	const sessions = await ctx.context.internalAdapter.listSessions(tokenRecord.userId, { onlyActiveSessions: true });
+ 	const now = Date.now();
+ 	const sourceSessionHashes = await Promise.all(sessions.filter((session) => new Date(session.expiresAt).getTime() > now).map((session) => hashSessionToken(session.token)));
+ 	if (!tokenRecord.sourceSessionTokenHash || !sourceSessionHashes.includes(tokenRecord.sourceSessionTokenHash)) throw APIError.from("NOT_FOUND", ELECTRON_ERROR_CODES.INVALID_TOKEN);

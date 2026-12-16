@@ -274,6 +274,26 @@ test("a code is spent once, and only with the verifier and state the Mac drew", 
   assert.equal((await exchange(auth, code, "state-c", PKCE.verifier)).status, 404);
 });
 
+test("a member whose expired sessions outnumber the adapter's page still exchanges a live browser's code", async () => {
+  const auth = desktopAuth();
+  vi.setSystemTime(new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000));
+  await desktopSignsIn(auth);
+
+  const context = await auth.$context;
+  const [member] = await context.internalAdapter.listUsers(1);
+  assert.ok(member);
+
+  for (let session = 0; session < 120; session += 1) {
+    await context.internalAdapter.createSession(member.id);
+  }
+
+  vi.setSystemTime(NOW);
+  const { browser } = await desktopSignsIn(auth);
+  const code = await transfer(auth, browser, "crowded-state");
+
+  assert.equal((await exchange(auth, code, "crowded-state", PKCE.verifier)).status, 200);
+});
+
 test("a bare session token is not a bearer token: only the signed one counts", async () => {
   const auth = desktopAuth();
   const { browser } = await desktopSignsIn(auth);

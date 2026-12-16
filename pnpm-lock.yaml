@@ -297,6 +297,9 @@ overrides:
 pnpmfileChecksum: sha256-cclYvQoos9eDijYvR8MkPSld71hyPPTGKHZRvBBdMlw=
 
 patchedDependencies:
+  '@better-auth/electron@1.7.30':
+    hash: e7712a295ae4e075fc583a79fff8cd51d31f2daaf0eb0a8034b9b2206554261a
+    path: patches/@better-auth__electron@1.7.30.patch
   '@better-auth/oauth-provider@1.7.30':
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
@@ -1686,7 +1689,7 @@ importers:
         version: 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(drizzle-orm@1.0.0-rc.4)
       '@better-auth/electron':
         specifier: 1.7.30
-        version: 1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)
+        version: 1.7.30(patch_hash=e7712a295ae4e075fc583a79fff8cd51d31f2daaf0eb0a8034b9b2206554261a)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)
       '@better-auth/oauth-provider':
         specifier: 'catalog:'
         version: 1.7.30(patch_hash=04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)
@@ -12897,7 +12900,7 @@ snapshots:
     optionalDependencies:
       drizzle-orm: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
 
-  '@better-auth/electron@1.7.30(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)':
+  '@better-auth/electron@1.7.30(patch_hash=e7712a295ae4e075fc583a79fff8cd51d31f2daaf0eb0a8034b9b2206554261a)(@better-auth/core@1.7.30)(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30)(better-call@1.4.6)(electron@43.8.9)':
     dependencies:
       '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
       '@better-auth/utils': 0.5.2
