@@ -15,6 +15,7 @@ export type BrandColors = {
     | "CARD"
     | "ATTENTION_TINT"
     | "ACCENT_WASH"
+    | "ACCENT_EDGE"
     | "DECK_GROUND"
     | "DECK_CARD"
     | "DECK_CARD_EDGE"
@@ -58,6 +59,8 @@ const ATTENTION_TINT_ALPHA = "24";
 
 const ACCENT_WASH_ALPHA = "1a";
 
+const ACCENT_EDGE_ALPHA = "40";
+
 const TONE_WASH_ALPHA = "1a";
 
 const TONE_ROLE = {
@@ -76,6 +79,7 @@ function strongerContrast(colors: BrandColors): BrandColors {
     TEXT_MUTED: colors.TEXT_BODY,
     SIDEBAR_INK: colors.TEXT_BODY,
     CHIP_EDGE: colors.TEXT_MUTED,
+    ACCENT_EDGE: colors.ACCENT,
     DECK_CARD_EDGE: colors.TEXT_MUTED,
     DECK_DIVIDER: colors.CHIP_EDGE_STRONG,
     DECK_ASK_EDGE: colors.TEXT_MUTED,
@@ -99,6 +103,7 @@ function theme(
     CARD: card,
     ATTENTION_TINT: `${colors.ATTENTION}${ATTENTION_TINT_ALPHA}`,
     ACCENT_WASH: `${colors.ACCENT}${ACCENT_WASH_ALPHA}`,
+    ACCENT_EDGE: `${colors.ACCENT}${ACCENT_EDGE_ALPHA}`,
   };
 }
 

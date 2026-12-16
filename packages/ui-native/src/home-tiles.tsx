@@ -15,6 +15,7 @@ import {
   type ModifierConfig,
   monospacedDigit,
   padding,
+  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAccessibilitySize } from "./accessibility.js";
 import { cardLook } from "./card.js";
@@ -44,6 +45,13 @@ function tileLook(colors: BrandColors, accent: boolean): readonly ModifierConfig
       colors.ACCENT_WASH,
       SwiftModifiers.shapes.roundedRectangle({ cornerRadius: CARD_SIZE.RADIUS }),
     ),
+    strokeBorder({
+      content: colors.ACCENT_EDGE,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+      shape: "roundedRectangle",
+      cornerRadius: CARD_SIZE.RADIUS,
+      style: { lineWidth: CARD_SIZE.EDGE },
+    }),
   ];
 }
 
