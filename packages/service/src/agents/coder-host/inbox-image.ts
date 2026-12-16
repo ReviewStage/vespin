@@ -136,14 +136,14 @@ function joined(chunks: readonly Uint8Array[], length: number): Uint8Array {
   return bytes;
 }
 
-const STREAM_REFUSAL = {
+export const STREAM_REFUSAL = {
   NOT_IMAGE: "not-image",
   TOO_LARGE: "too-large",
 } as const;
 
 type StreamRefusal = (typeof STREAM_REFUSAL)[keyof typeof STREAM_REFUSAL];
 
-const readImageStream = Effect.fnUntraced(function* <Type extends string>(
+export const readImageStream = Effect.fnUntraced(function* <Type extends string>(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   sniff: (head: Uint8Array) => Type | undefined,
@@ -362,13 +362,20 @@ function readAndPut<Type extends string>(
       return refused(terms.refusals.UNREADABLE, path);
     }
 
+    return Result.succeed(yield* storeHeldMedia(read.success.bytes, read.success.contentType));
+  });
+}
+
+export function storeHeldMedia<Type extends string>(
+  bytes: Uint8Array,
+  contentType: Type,
+): Effect.Effect<StoredSandboxImage<Type>, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
     const reserved = yield* reserveAttachmentUpload;
     const store = yield* BlobStore;
-    yield* store.put(reserved.blobKey, read.success.bytes, read.success.contentType);
+    yield* store.put(reserved.blobKey, bytes, contentType);
 
-    return Result.succeed(
-      keptAs(read.success.contentType, heldLanded(read.success.bytes), reserved),
-    );
+    return keptAs(contentType, heldLanded(bytes), reserved);
   });
 }
 

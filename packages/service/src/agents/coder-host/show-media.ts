@@ -1,15 +1,17 @@
-import type { DatabaseServices } from "@repo/database/core/query";
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { asPictureList } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import {
   CONVERSATION_PICTURE_BOUNDS,
+  type ConversationMediaType,
   isPlayedType,
   isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
+import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
@@ -22,13 +24,23 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import type { CheckoutServices } from "./checkout.js";
 import {
   type InboxSandboxDoor,
   retypedStored,
   type SandboxImageRefusals,
+  type StoredSandboxImage,
+  storeHeldMedia,
   storePhoneCopy,
   storeSandboxImage,
 } from "./inbox-image.js";
+import {
+  ASSETS_BRANCH,
+  type RepositoryReach,
+  type RepositoryReachDoor,
+  readRepositoryMedia,
+  repositoryFileLabel,
+} from "./repository-media.js";
 
 const SHOW_MEDIA_REFUSAL = {
   UNREADABLE: `Not shown: give images as a list of 1 to ${CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL} items, each a path in your sandbox and a caption of one line of at most ${INBOX_BOUNDS.MAX_ALT_CHARS} characters.`,
@@ -47,7 +59,7 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
       Schema.Struct({
         path: describeWire(
           Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_PATH_CHARS)),
-          "The file in your sandbox, relative to the checkout or absolute: a PNG, JPEG, or WebP picture, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip.",
+          "The file in your sandbox, relative to the checkout or absolute, or its path in repository where given: a PNG, JPEG, or WebP picture, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip.",
         ),
         caption: describeWire(
           Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_ALT_CHARS)),
@@ -64,6 +76,21 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
         ),
         before_label: Schema.optionalKey(recordingComparisonLabelSchema),
         after_label: Schema.optionalKey(recordingComparisonLabelSchema),
+        repository: Schema.optionalKey(
+          describeWire(
+            githubRepositoryFullNameSchema,
+            `A repository you work in, as owner/name, to read path and before_path from through GitHub rather than your sandbox, such as recordings already on its \`${ASSETS_BRANCH}\` branch; never fetch that branch into your sandbox.`,
+          ),
+        ),
+        ref: Schema.optionalKey(
+          describeWire(
+            Schema.String.check(
+              Schema.isNonEmpty(),
+              Schema.isMaxLength(AGENT_BOUNDS.MAX_BRANCH_CHARS),
+            ),
+            `The branch, tag, or commit of repository to read at; \`${ASSETS_BRANCH}\` where left out.`,
+          ),
+        ),
       }),
     ).check(Schema.isMinLength(1), Schema.isMaxLength(CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL)),
     "The files to show, in the order they are read; several shown in one call stand together as one set.",
@@ -84,6 +111,7 @@ export const SHOW_MEDIA_TOOL = {
     `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. ` +
     "Never show a picture of a secret. A Markdown image in your reply shows nothing; this is the one " +
     "way to show a picture, a recording, or a sound clip in your transcript. " +
+    `A file already in a repository you work in, such as one on its \`${ASSETS_BRANCH}\` branch, is shown by its repository and path, read through GitHub without fetching it. ` +
     `It answers each file's id, which ${AGENT_TOOL.POST_THREAD} draws in place of a path, so another agent of your workspace you hand the id to may draw it in its own thread.`,
   inputSchema: SHOW_MEDIA_INPUT,
 } as const;
@@ -93,7 +121,7 @@ const MANAGER_SHOW_MEDIA_TOOL = {
   description:
     "Keep pictures, recordings, and sound clips from your sandbox and answer each file's id; it posts nothing to your chat. " +
     `Draw an id in ${AGENT_TOOL.SEND_TO_USER}'s words, or hand a still picture's id to an agent by ${AGENT_TOOL.MESSAGE_AGENT}'s images, which take no recording or sound clip. ` +
-    `${AGENT_TOOL.SEND_TO_USER}'s words and ask option media draw a sandbox path themselves, so call this only for an id: a before and after recording pair, given as before_path, or a picture to hand an agent. ` +
+    `${AGENT_TOOL.SEND_TO_USER}'s words and ask option media draw a sandbox path themselves, so call this only for an id: a before and after recording pair, given as before_path, a picture to hand an agent, or a file already in a repository of your workspace, such as one on its \`${ASSETS_BRANCH}\` branch, by its repository and path, read through GitHub without fetching it. ` +
     `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB.`,
   inputSchema: SHOW_MEDIA_INPUT,
 } as const;
@@ -109,6 +137,7 @@ function showMediaRejected(reason: string): WireRecord {
 export interface ShowMediaBinding {
   readonly target: ConversationTarget;
   readonly sandbox: InboxSandboxDoor;
+  readonly repositories: RepositoryReachDoor;
 }
 
 const SHOW_MEDIA_FILE_REFUSALS: SandboxImageRefusals = {
@@ -123,32 +152,33 @@ export interface StoredSandboxMedia {
   readonly picture: PictureToKeep | undefined;
 }
 
-export function storeSandboxMediaFile(
-  sandbox: InboxSandboxDoor,
-  path: string,
-  refusals: SandboxImageRefusals,
+const mediaBytesOf = (type: ConversationMediaType) =>
+  isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
+
+type PhoneCopyOf = (
+  contentType: Parameters<typeof storePhoneCopy>[2],
+  reserved: Parameters<typeof storePhoneCopy>[3],
+) => ReturnType<typeof storePhoneCopy>;
+
+function keptMedia(
+  file: StoredSandboxImage<ConversationMediaType>,
+  label: string,
+  refusals: Pick<SandboxImageRefusals, "TOO_LARGE">,
+  phoneCopy: PhoneCopyOf | undefined,
 ): Effect.Effect<Result.Result<StoredSandboxMedia, string>, BlobStoreFailure, AttachmentUploads> {
   return Effect.gen(function* () {
-    const read = yield* storeSandboxImage(sandbox, path, {
-      maxBytes: MAX_MEDIA_FILE_BYTES,
-      maxBytesOf: (type) =>
-        isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES,
-      sniff: sniffMediaType,
-      refusals,
-    });
-
-    if (Result.isFailure(read)) return Result.fail(read.failure);
-    const file = read.success;
-
-    if (!isPlayedType(file.contentType) && file.landed.byteCount > INBOX_BOUNDS.MAX_IMAGE_BYTES) {
-      return Result.fail(`${refusals.TOO_LARGE} ${path}`);
+    if (file.landed.byteCount > mediaBytesOf(file.contentType)) {
+      return Result.fail(`${refusals.TOO_LARGE} ${label}`);
     }
 
     const measured = measuredMedia(file.landed.sample, file.contentType);
 
     if (measured === undefined) return Result.succeed({ stored: file.stored, picture: undefined });
     const kept = yield* retypedStored(file, measured.contentType);
-    const phone = yield* storePhoneCopy(sandbox, path, measured.contentType, kept.reserved);
+
+    const phone =
+      phoneCopy === undefined ? undefined : yield* phoneCopy(measured.contentType, kept.reserved);
+
     const stored = phone === undefined ? kept.stored : { ...kept.stored, phone };
 
     return Result.succeed({
@@ -158,12 +188,63 @@ export function storeSandboxMediaFile(
   });
 }
 
-function storeSandboxPicture(
+export function storeSandboxMediaFile(
   sandbox: InboxSandboxDoor,
   path: string,
+  refusals: SandboxImageRefusals,
+): Effect.Effect<Result.Result<StoredSandboxMedia, string>, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const read = yield* storeSandboxImage(sandbox, path, {
+      maxBytes: MAX_MEDIA_FILE_BYTES,
+      maxBytesOf: mediaBytesOf,
+      sniff: sniffMediaType,
+      refusals,
+    });
+
+    if (Result.isFailure(read)) return Result.fail(read.failure);
+
+    return yield* keptMedia(read.success, path, refusals, (contentType, reserved) =>
+      storePhoneCopy(sandbox, path, contentType, reserved),
+    );
+  });
+}
+
+interface RepositorySource {
+  readonly reach: RepositoryReach;
+  readonly ref: string;
+}
+
+function storeRepositoryMediaFile(
+  source: RepositorySource,
+  path: string,
+): Effect.Effect<Result.Result<StoredSandboxMedia, string>, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
+    const read = yield* readRepositoryMedia(source.reach, source.ref, path, {
+      maxBytes: MAX_MEDIA_FILE_BYTES,
+      sniff: sniffMediaType,
+      refusals: SHOW_MEDIA_REFUSAL,
+    });
+
+    if (Result.isFailure(read)) return Result.fail(read.failure);
+    const held = yield* storeHeldMedia(read.success.bytes, read.success.contentType);
+    const label = repositoryFileLabel(source.reach, source.ref, path);
+
+    return yield* keptMedia(held, label, SHOW_MEDIA_REFUSAL, undefined);
+  });
+}
+
+function storePicture(
+  binding: ShowMediaBinding,
+  source: RepositorySource | undefined,
+  path: string,
 ): Effect.Effect<Result.Result<PictureToKeep, string>, BlobStoreFailure, AttachmentUploads> {
+  const stored =
+    source === undefined
+      ? storeSandboxMediaFile(binding.sandbox, path, SHOW_MEDIA_FILE_REFUSALS)
+      : storeRepositoryMediaFile(source, path);
+
   return Effect.map(
-    storeSandboxMediaFile(sandbox, path, SHOW_MEDIA_FILE_REFUSALS),
+    stored,
     Result.flatMap(({ picture }) =>
       picture === undefined
         ? Result.fail(`${SHOW_MEDIA_REFUSAL.NOT_IMAGE} ${path}`)
@@ -194,11 +275,22 @@ export function chatAttachmentOf(
 export function runShowMedia(
   binding: ShowMediaBinding,
   input: UnparsedWireValue,
-): Effect.Effect<WireRecord, never, DatabaseServices> {
+): Effect.Effect<WireRecord, never, CheckoutServices> {
   return Effect.gen(function* () {
     const read = readEither(SHOW_MEDIA_INPUT)(asPictureList(input));
 
     if (Result.isFailure(read)) return showMediaRejected(SHOW_MEDIA_REFUSAL.UNREADABLE);
+    const reached = new Map<string, Result.Result<RepositoryReach, string>>();
+
+    const sourceOf = Effect.fnUntraced(function* (repository: string | undefined, ref: string) {
+      if (repository === undefined) return Result.succeed(undefined);
+      const key = repository.toLowerCase();
+      const reach = reached.get(key) ?? (yield* binding.repositories(repository));
+      reached.set(key, reach);
+
+      return Result.map(reach, (each): RepositorySource => ({ reach: each, ref }));
+    });
+
     const primaryPictures: PictureToKeep[] = [];
 
     const beforePictures: {
@@ -209,7 +301,10 @@ export function runShowMedia(
     }[] = [];
 
     for (const [index, image] of read.success.images.entries()) {
-      const picture = yield* storeSandboxPicture(binding.sandbox, image.path);
+      const source = yield* sourceOf(image.repository, image.ref ?? ASSETS_BRANCH);
+
+      if (Result.isFailure(source)) return showMediaRejected(source.failure);
+      const picture = yield* storePicture(binding, source.success, image.path);
 
       if (Result.isFailure(picture)) return showMediaRejected(picture.failure);
       primaryPictures.push(picture.success);
@@ -219,7 +314,7 @@ export function runShowMedia(
           return showMediaRejected(`${SHOW_MEDIA_REFUSAL.NOT_VIDEO_PAIR} ${image.path}`);
         }
 
-        const beforePicture = yield* storeSandboxPicture(binding.sandbox, image.before_path);
+        const beforePicture = yield* storePicture(binding, source.success, image.before_path);
 
         if (Result.isFailure(beforePicture)) return showMediaRejected(beforePicture.failure);
 

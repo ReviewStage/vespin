@@ -60,6 +60,7 @@ import {
   postPullRequestEvidence,
 } from "./pull-request-evidence.js";
 import type { SummaryModelOf } from "./replay-summary.js";
+import { repositoryReachOf } from "./repository-media.js";
 import { runShowMedia } from "./show-media.js";
 
 export interface AgentDoorSeams {
@@ -320,6 +321,8 @@ export function runAgentShowMedia(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord, never, DatabaseServices> {
-  return runShowMedia({ target: admitted.target, sandbox }, input);
+): Effect.Effect<WireRecord, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
+  const repositories = (named: string) => repositoryReachOf(admitted.target, named);
+
+  return runShowMedia({ target: admitted.target, sandbox, repositories }, input);
 }

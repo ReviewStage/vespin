@@ -52,6 +52,7 @@ import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
+import { ASSETS_BRANCH } from "./repository-media.js";
 
 const EVIDENCE_BOUNDS = {
   MAX_LINES: 6,
@@ -63,8 +64,6 @@ const EVIDENCE_BOUNDS = {
   COMMIT_ATTEMPTS: 3,
   STILL_WIDTH: 400,
 } as const;
-
-const ASSETS_BRANCH = "pr-assets";
 
 const MARK = PRODUCT_NAME.toLowerCase();
 
