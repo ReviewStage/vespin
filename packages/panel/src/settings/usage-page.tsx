@@ -1,5 +1,5 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -35,13 +35,6 @@ import { UsageTokenBreakdown } from "./usage-token-breakdown.js";
 const ALL_MEMBERS = "";
 
 const ALL_PROVIDERS = "";
-
-const PROVIDER_ORDER: readonly ModelProvider[] = [
-  MODEL_PROVIDER.ANTHROPIC,
-  MODEL_PROVIDER.OPENAI,
-  MODEL_PROVIDER.GOOGLE,
-  MODEL_PROVIDER.CURSOR,
-];
 
 const PROVIDER_LABEL = {
   [MODEL_PROVIDER.ANTHROPIC]: "Anthropic",
@@ -143,14 +136,14 @@ function UsageProviderPicker({
           id: ALL_PROVIDERS,
           label: WORDS.ALL_PROVIDERS,
         },
-        ...PROVIDER_ORDER.map((each) => ({
+        ...MODEL_PROVIDERS.map((each) => ({
           id: each,
           label: PROVIDER_LABEL[each],
           icon: <HarnessMark provider={each} />,
         })),
       ]}
       onPick={(id) =>
-        onProvider(id === ALL_PROVIDERS ? undefined : PROVIDER_ORDER.find((each) => each === id))
+        onProvider(id === ALL_PROVIDERS ? undefined : MODEL_PROVIDERS.find((each) => each === id))
       }
     />
   );

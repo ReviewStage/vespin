@@ -20,11 +20,12 @@ import {
 import { devicePlatformOf } from "./device-platform.js";
 import { FAILURE_REASON, type Failure } from "./failure-remedy.js";
 import { planPayerOf } from "./harness-spec.js";
-import type { ModelProvider } from "./models-wire.js";
+import { MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { REPOSITORY_UNREACHED, type RepositoryUnreached } from "./repository-reach-wire.js";
 import type { DescriptionEditor } from "./task-wire.js";
 import { dayAndTimeText } from "./time-format.js";
+import { orList } from "./words.js";
 
 const START_NEEDS_REPOSITORY = "Choose a repository";
 
@@ -120,9 +121,9 @@ export function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.CODEX:
       return `${name} can't run Codex agents yet. Wait for its Codex download to finish, choose a Claude model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.CURSOR:
-      return `${name} can't run Cursor agents. Update its host if it's a Mac, choose a Claude or Codex model, ${RUN_IN_CLOUD}.`;
+      return `${name} can't run Cursor agents. Update its host if it's a Mac, choose another model, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.NO_HARNESS:
-      return `${name} can't run this model's agents. Choose a Claude or Codex model, ${RUN_IN_CLOUD}.`;
+      return `${name} can't run this model's agents. Choose a model it runs, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PREPARING:
       return `${name} is still getting ready for local agents. Try again in a few minutes.`;
     case LOCAL_AGENT_REFUSAL.SETUP_FAILED:
@@ -156,7 +157,8 @@ function credentialMissingWords(
   provider: ModelProvider | undefined,
   action: (typeof ACTION)[keyof typeof ACTION],
 ): string {
-  const harness = provider === undefined ? "Claude or Codex" : harnessNameOf(provider);
+  const harness =
+    provider === undefined ? orList(MODEL_PROVIDERS.map(harnessNameOf)) : harnessNameOf(provider);
 
   return `Connect ${harness} in Settings to ${action}.`;
 }

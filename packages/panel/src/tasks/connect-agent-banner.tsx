@@ -1,6 +1,7 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
-import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
+import { type CatalogModel, MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
   BUTTON_SIZE,
@@ -27,17 +28,13 @@ export const NOTICE_LOOK = {
 
 export type NoticeLook = (typeof NOTICE_LOOK)[keyof typeof NOTICE_LOOK];
 
-const PROVIDERS: readonly ModelProvider[] = [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI];
-
 const CONNECT_AGENT_COPY = {
   [NOTICE_LOOK.INSET]: {
     NONE_TITLE: "Connect an agent to start",
-    NONE_DETAIL: "Agents run on your Claude or Codex plan, or an API key.",
     OTHER_DETAIL: "Connect it, or choose another model below.",
   },
   [NOTICE_LOOK.CHAT]: {
     NONE_TITLE: "Connect an agent so your Chief of Staff can work",
-    NONE_DETAIL: "It runs on your Claude or Codex plan, or an API key.",
     OTHER_DETAIL: "Send waits until it's connected.",
   },
 } as const satisfies Record<NoticeLook, Record<string, string>>;
@@ -52,15 +49,18 @@ function unpaidTitle(provider: ModelProvider, look: NoticeLook): string {
 
 export interface ConnectAgent {
   readonly title: string;
-  readonly line: string;
+  readonly line: string | undefined;
   readonly offered: readonly ModelProvider[];
-  readonly connect: (provider: ModelProvider) => void;
+  readonly connect: (provider: ModelProvider | undefined) => void;
   readonly actions: (size: ButtonSize) => React.JSX.Element[];
 }
 
 const CONNECT_MENU = {
   LABEL: "Connect an agent",
-  detail: (provider: ModelProvider) => `${harnessNameOf(provider)} plan or API key`,
+  detail: (provider: ModelProvider) =>
+    HARNESS_SPEC[harnessOfProvider(provider)].plan === undefined
+      ? `${harnessNameOf(provider)} API key`
+      : `${harnessNameOf(provider)} plan or API key`,
 } as const;
 
 export function useConnectAgent(
@@ -74,9 +74,9 @@ export function useConnectAgent(
 
   const offered = anyPaid
     ? [unpaid.provider]
-    : [...PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
+    : [...MODEL_PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
 
-  const connect = (provider: ModelProvider) =>
+  const connect = (provider: ModelProvider | undefined) =>
     remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
 
   const actions = (size: ButtonSize) =>
@@ -94,7 +94,7 @@ export function useConnectAgent(
 
   return {
     title: anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE,
-    line: anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL,
+    line: anyPaid ? copy.OTHER_DETAIL : undefined,
     offered,
     connect,
     actions,
@@ -152,7 +152,17 @@ export function ConnectAgentBanner({
   unpaid: ConnectFailure;
   look?: NoticeLook | undefined;
 }): React.JSX.Element {
-  const { title, line, actions } = useConnectAgent(models, unpaid, look);
+  const agent = useConnectAgent(models, unpaid, look);
+  const { title, line } = agent;
+
+  const actions = (size: ButtonSize) =>
+    agent.offered.length > 1 ? (
+      <Button size={size} variant={BUTTON_VARIANT.OUTLINE} onClick={() => agent.connect(undefined)}>
+        Connect agent
+      </Button>
+    ) : (
+      agent.actions(size)
+    );
 
   if (look === NOTICE_LOOK.CHAT) {
     return (
