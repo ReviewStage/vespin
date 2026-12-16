@@ -1,0 +1,35 @@
+appId: dev.vespin.ios
+env:
+  ROW: ${ROW || 'Tasks'}
+---
+- runFlow:
+    when:
+      true: ${ROW != 'Search'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              id: "place-row"
+              text: "Search"
+          commands:
+            - swipe:
+                start: "15%, 35%"
+                end: "15%, 80%"
+                duration: 600
+            - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${ROW == 'Search'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              id: "workspace-switcher"
+          commands:
+            - swipe:
+                start: "15%, 35%"
+                end: "15%, 80%"
+                duration: 600
+            - waitForAnimationToEnd

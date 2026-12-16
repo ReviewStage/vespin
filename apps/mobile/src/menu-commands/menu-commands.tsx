@@ -3,7 +3,7 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import { IOS_NEW_AGENT_ROUTE, IOS_TAB } from "@repo/features/ios-app-links";
+import { IOS_NEW_AGENT_ROUTE, IOS_TAB, iosRouteOnTab } from "@repo/features/ios-app-links";
 import {
   MENU_COMMAND,
   MENU_OWN_PAGE,
@@ -410,7 +410,10 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         showPlaceList();
 
         return APP_SIDEBAR
-          ? router.navigate({ pathname: "/search", params: { [SEARCH_FOCUS_PARAM]: "1" } })
+          ? router.navigate({
+              pathname: iosRouteOnTab("/search", IOS_TAB.SEARCH),
+              params: { [SEARCH_FOCUS_PARAM]: "1" },
+            })
           : router.push({
               pathname: `/(${IOS_TAB.AGENTS})/search`,
               params: { [SEARCH_FOCUS_PARAM]: "1" },
