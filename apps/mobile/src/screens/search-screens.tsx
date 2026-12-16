@@ -161,6 +161,11 @@ const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.SETTINGS,
 ]);
 
+const MESSAGES_SEARCHED: ReadonlySet<SearchScope> = new Set([
+  SEARCH_SCOPE.ALL,
+  SEARCH_SCOPE.MESSAGES,
+]);
+
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",
   DESCRIPTION: "Tasks, threads, messages, agents, people, and automations you find open here.",
@@ -884,7 +889,7 @@ function useSearchTabBegun(pushed: boolean): boolean {
 
 function useSearchScreen(words: SearchWords, opens: SearchOpens) {
   const { query, setQuery, scope, setScope, sort, setSort, retype = setQuery } = words;
-  const found = useFoundHere(useSearchFound(query, sort), scope);
+  const found = useFoundHere(useSearchFound(query, sort, MESSAGES_SEARCHED.has(scope)), scope);
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);

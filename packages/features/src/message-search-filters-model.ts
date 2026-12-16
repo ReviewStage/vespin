@@ -1,7 +1,9 @@
 import {
   MESSAGE_SEARCH_FROM,
   MESSAGE_SEARCH_IN,
+  MESSAGE_SEARCH_OPERATOR,
   MESSAGE_SEARCH_SORT,
+  MESSAGE_SEARCH_TERM,
   type MessageSearchFilters,
   type MessageSearchFrom,
   type MessageSearchIn,
@@ -83,8 +85,22 @@ function chipLabel(title: string, names: readonly string[]): string {
   return names.length === 1 ? `${title}${NAME_PART}${only}` : `${title}${NAME_PART}${names.length}`;
 }
 
-function rewritten(typed: string, filters: MessageSearchFilters): string {
-  return writeMessageSearch(parseMessageSearch(typed).text, filters);
+const NO_FILTERS: MessageSearchFilters = { from: [], in: [], after: undefined, before: undefined };
+
+function rewritten(
+  typed: string,
+  operator: typeof MESSAGE_SEARCH_OPERATOR.FROM | typeof MESSAGE_SEARCH_OPERATOR.IN,
+  picked: Partial<MessageSearchFilters>,
+): string {
+  const kept = parseMessageSearch(typed).terms.flatMap((term) =>
+    term.kind === MESSAGE_SEARCH_TERM.OPERATOR && term.operator === operator
+      ? []
+      : [typed.slice(term.start, term.end)],
+  );
+
+  return [...kept, writeMessageSearch("", { ...NO_FILTERS, ...picked })]
+    .filter((part) => part !== "")
+    .join(" ");
 }
 
 export function messageFromMenu(typed: string, names: MessageFilterNames): MessageFilterMenu {
@@ -101,7 +117,7 @@ export function messageFromMenu(typed: string, names: MessageFilterNames): Messa
     on:
       from.length === filters.from.length &&
       from.every((each) => filters.from.some((held) => sameFrom(each, held))),
-    typed: rewritten(typed, { ...filters, from }),
+    typed: rewritten(typed, MESSAGE_SEARCH_OPERATOR.FROM, { from }),
   });
 
   return {
@@ -130,7 +146,7 @@ export function messageInMenu(
     on:
       places.length === filters.in.length &&
       places.every((each) => filters.in.some((held) => sameIn(each, held))),
-    typed: rewritten(typed, { ...filters, in: places }),
+    typed: rewritten(typed, MESSAGE_SEARCH_OPERATOR.IN, { in: places }),
   });
 
   return {

@@ -7,7 +7,7 @@ import {
 } from "@repo/features/message-search-query";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -54,6 +54,7 @@ export function useMessageSearch(
   typed: string,
   workspaceId: string | undefined,
   sort: MessageSearchSort,
+  searched: boolean,
 ): MessageSearchFound {
   const acts = useHostActs();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
@@ -61,10 +62,10 @@ export function useMessageSearch(
 
   const asked = useMemo(
     () =>
-      workspaceId === undefined
+      workspaceId === undefined || !searched
         ? undefined
         : messageSearchAsked(typed, deviceZone(), sort, workspaceId),
-    [typed, sort, workspaceId],
+    [typed, sort, workspaceId, searched],
   );
 
   const rested = useRestedAsked(asked);
@@ -79,15 +80,29 @@ export function useMessageSearch(
       rested?.filters,
       rested?.sort,
     ],
-    queryFn: () => acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](rested ?? { query: "" }),
+    queryFn: async ({ signal }) => {
+      const params = rested ?? { query: "" };
+      const answer = await acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params);
+
+      return "replaced" in answer && !signal.aborted
+        ? acts[ACT_KIND.AGENTS_MESSAGE_SEARCH](params)
+        : answer;
+    },
     enabled: asks,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery !== undefined &&
+      previousQuery.queryKey[1] === accountId &&
+      previousQuery.queryKey[2] === rested?.workspaceId
+        ? previous
+        : undefined,
     staleTime: 0,
   });
 
   const answer = asks ? read.data : undefined;
-  const failed = asks && (read.isError || (answer !== undefined && "failure" in answer));
-  const replaced = answer !== undefined && "replaced" in answer;
+  const replaced = answer !== undefined && "replaced" in answer && !read.isPlaceholderData;
+
+  const failed =
+    asks && (read.isError || replaced || (answer !== undefined && "failure" in answer));
 
   const hits = useMemo(
     () => (answer !== undefined && "hits" in answer ? openedMessageHits(answer.hits) : NO_HITS),
@@ -97,8 +112,7 @@ export function useMessageSearch(
   return {
     hits: asked === undefined ? NO_HITS : hits,
     asked: asked !== undefined,
-    reading:
-      asked !== undefined && (!sameAsked(asked, rested) || replaced || (asks && read.isFetching)),
+    reading: asked !== undefined && (!sameAsked(asked, rested) || (asks && read.isFetching)),
     current: sameAsked(asked, rested) && !read.isPlaceholderData,
     unread:
       failed && !read.isFetching

@@ -78,10 +78,14 @@ export interface SearchFound {
   readonly messagesUnread: (() => void) | undefined;
 }
 
-export function useSearchFound(typed: string, sort: MessageSearchSort): SearchFound {
+export function useSearchFound(
+  typed: string,
+  sort: MessageSearchSort,
+  messagesSearched: boolean,
+): SearchFound {
   const query = useDeferredValue(typed);
   const listing = useTasksListing(query, { drawsTree: false, ranksFound: true });
-  const messages = useMessageSearch(query, listing.workspace?.id, sort);
+  const messages = useMessageSearch(query, listing.workspace?.id, sort, messagesSearched);
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,

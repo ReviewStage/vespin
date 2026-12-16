@@ -26,6 +26,14 @@ describe("messageFromMenu", () => {
     expect(menu.choices.find(({ on }) => on)?.label).toBe("Agents");
     expect(menu.choices[0]?.typed).toBe("deploy after:2026-12-01");
   });
+
+  it("keeps a date still being typed when an author is picked", () => {
+    const menu = messageFromMenu("deploy after:2026-1", NAMES);
+
+    expect(menu.choices.find(({ label }) => label === "Agents")?.typed).toBe(
+      "deploy after:2026-1 from:agents",
+    );
+  });
 });
 
 describe("messageInMenu", () => {
