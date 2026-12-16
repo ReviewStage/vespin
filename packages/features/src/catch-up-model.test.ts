@@ -488,7 +488,7 @@ describe("catchUpSend", () => {
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT).kind).toBe(CATCH_UP_SEND.BLOCKED);
   });
 
-  it("sends a decide with typed words and no pick as an answer in words", () => {
+  it("sends a decide with typed words and no pick showing the note text", () => {
     const thread = asked({
       type: INBOX_ASK.DECIDE,
       options: [{ label: "Cut it now" }, { label: "Wait" }],
@@ -497,8 +497,62 @@ describe("catchUpSend", () => {
 
     expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Wait until Monday" })).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
-      detail: "Answer in words",
+      detail: "Wait until Monday",
       draft: { note: "Wait until Monday" },
+    });
+  });
+
+  it("combines a picked choice with a typed note", () => {
+    const thread = asked({
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Cut it now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(
+      catchUpSend(thread, {
+        ...EMPTY_INBOX_DRAFT,
+        choices: ["Wait"],
+        note: "Hold until CI is green",
+      }),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Wait · Hold until CI is green",
+    });
+  });
+
+  it("summarizes filled form fields for an answer ask", () => {
+    const thread = asked({
+      type: INBOX_ASK.ANSWER,
+      fields: [
+        { type: INBOX_FIELD.SELECT, label: "Region", options: ["us-east-1", "eu-west-1"] },
+        { type: INBOX_FIELD.BOOLEAN, label: "Notify" },
+      ],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(
+      catchUpSend(thread, {
+        ...EMPTY_INBOX_DRAFT,
+        values: [
+          { label: "Region", value: "us-east-1" },
+          { label: "Notify", value: true },
+        ],
+      }),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Region: us-east-1 · Notify: Yes",
+    });
+  });
+
+  it("shows the typed reply text for an open message thread", () => {
+    const thread = [said("asked", 10)];
+
+    expect(
+      catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Ship it\nafter tests pass" }),
+    ).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Ship it after tests pass",
     });
   });
 
@@ -554,7 +608,7 @@ describe("catchUpSend", () => {
     });
     expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" })).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
-      detail: undefined,
+      detail: "Actually wait",
       draft: { note: "Actually wait" },
     });
   });

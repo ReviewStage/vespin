@@ -15,6 +15,7 @@ import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
   accessibilityElement,
+  accessibilityHidden,
   accessibilityHint,
   accessibilityIdentifier,
   accessibilityLabel,
@@ -185,7 +186,19 @@ export function Button(props: ButtonProps) {
       {...(props.wide === true
         ? {
             children: (
-              <Text modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}>{label}</Text>
+              <HStack
+                spacing={GLYPH_GAP.REGULAR}
+                modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}
+              >
+                {symbol === undefined ? null : (
+                  <Image
+                    {...glyphImage(symbol)}
+                    size={MARK_SIZE.INLINE_GLYPH}
+                    modifiers={[accessibilityHidden(true)]}
+                  />
+                )}
+                <Text modifiers={[lineLimit(1)]}>{label}</Text>
+              </HStack>
             ),
           }
         : actContent(label, symbol))}
