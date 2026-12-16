@@ -66,7 +66,8 @@ read it.
 If you connect an integration (such as Linear, Slack, Gmail, or your own MCP
 server), we store its token encrypted, and your agents can read and act on
 whatever that grant allows without asking you first. What the integration
-returns goes to the agent's model and transcript. If your workspace adds
+returns, and the events from it that start your automations, go to the
+agent's model and transcript. If your workspace adds
 Vespin's Slack bot, agents can read and post in the channels it is in,
 private ones included, and what they read lands in transcripts that every
 member who can open the task can read. Your replies and attachments in a
@@ -178,9 +179,10 @@ authorities of a breach as required by law.
 
 We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
-storage shortly after. Sandboxes and drives are deleted shortly after an agent
-is archived, or after 7 days of inactivity, and sandbox snapshots when they
-expire or the agent is deleted; if a cleanup fails, a copy may remain.
+storage shortly after. Sandboxes are deleted shortly after an agent is
+archived, or after 7 days of inactivity, sandbox snapshots when they expire or
+the agent is deleted, and drives at the latest when their workspace is
+deleted; if a cleanup fails, a copy may remain.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to
