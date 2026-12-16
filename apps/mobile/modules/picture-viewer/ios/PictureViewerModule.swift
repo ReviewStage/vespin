@@ -312,6 +312,14 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     centerPicture()
   }
 
+  private func refitZoomed() {
+    guard let image = imageView.image else { return }
+    let size = shownFrame(image.size, in: scroll.bounds).size
+    imageView.bounds = CGRect(origin: .zero, size: size)
+    scroll.contentSize = CGSize(width: size.width * scroll.zoomScale, height: size.height * scroll.zoomScale)
+    centerPicture()
+  }
+
   private func centerPicture() {
     let x = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
     let y = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
@@ -344,7 +352,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
         guard let ready = try await read.value, let self else { return }
         imageView.image = ready
         onDecoded?(ready)
-        if !zoomedIn { fitPicture() }
+        if zoomedIn { refitZoomed() } else { fitPicture() }
         await readWords(of: ready)
       } catch {
         NSLog("The picture viewer could not read its picture at full size.")
