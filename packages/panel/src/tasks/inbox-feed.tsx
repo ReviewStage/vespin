@@ -161,6 +161,7 @@ import {
   useNearView,
   useNewAbove,
   usePlaceKept,
+  withinReach,
 } from "@repo/ui";
 import {
   Conversation,
@@ -1648,7 +1649,8 @@ function TaskThreadCard({
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
   const pane = usePaneDrop();
-  useHandedDrops(entry.key, pane.take, pane.open);
+  const reach = useRef<HTMLDivElement>(null);
+  useHandedDrops(entry.key, (drop) => inReach(reach.current) && pane.take(drop), pane.open);
   usePlaceName(entry.key, place);
 
   const drafted: ItemDrafted =
@@ -1695,27 +1697,29 @@ function TaskThreadCard({
       fold={fold}
     >
       <PaneTakers pane={pane}>
-        <CardOptionKeys current={current}>
-          <TaskThread
-            holder={holder}
-            row={entry.item}
-            unread={isUnread(entry.item)}
-            whole={whole}
-            tasks={tasks}
-            agents={agents}
-            marks={acts.marks}
-            allReplies={false}
-            onView={viewThread}
-            boxed={near}
-            frame={(messages, box) => (
-              <>
-                {messages}
-                <RankedWhyPart>{ranked?.why}</RankedWhyPart>
-                <ReplyBoxPart>{box}</ReplyBoxPart>
-              </>
-            )}
-          />
-        </CardOptionKeys>
+        <div ref={reach} className="contents">
+          <CardOptionKeys current={current}>
+            <TaskThread
+              holder={holder}
+              row={entry.item}
+              unread={isUnread(entry.item)}
+              whole={whole}
+              tasks={tasks}
+              agents={agents}
+              marks={acts.marks}
+              allReplies={false}
+              onView={viewThread}
+              boxed={near}
+              frame={(messages, box) => (
+                <>
+                  {messages}
+                  <RankedWhyPart>{ranked?.why}</RankedWhyPart>
+                  <ReplyBoxPart>{box}</ReplyBoxPart>
+                </>
+              )}
+            />
+          </CardOptionKeys>
+        </div>
       </PaneTakers>
     </FeedCard>
   );
@@ -2050,7 +2054,8 @@ function ManagerThreadCard({
   const title = useFeedTitle(entry);
   const handling = useCardStanding(entry, doors);
   const pane = usePaneDrop();
-  useHandedDrops(entry.key, pane.take, pane.open);
+  const reach = useRef<HTMLDivElement>(null);
+  useHandedDrops(entry.key, (drop) => inReach(reach.current) && pane.take(drop), pane.open);
 
   const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
     entry.thread.agentId,
@@ -2421,15 +2426,17 @@ function ManagerThreadCard({
       }
     >
       <PaneTakers pane={pane}>
-        <CardOptionKeys current={current}>
-          {manager === undefined ? (
-            <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
-          ) : (
-            <AgentPlaceMentions agent={manager}>
+        <div ref={reach} className="contents">
+          <CardOptionKeys current={current}>
+            {manager === undefined ? (
               <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
-            </AgentPlaceMentions>
-          )}
-        </CardOptionKeys>
+            ) : (
+              <AgentPlaceMentions agent={manager}>
+                <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
+              </AgentPlaceMentions>
+            )}
+          </CardOptionKeys>
+        </div>
       </PaneTakers>
     </FeedCard>
   );
@@ -2668,6 +2675,10 @@ export function InboxFocusCard({
   doors: CardDoors;
 }): React.JSX.Element {
   return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
+}
+
+function inReach(element: HTMLElement | null): boolean {
+  return element !== null && withinReach(element);
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
