@@ -3,6 +3,7 @@ import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agen
 import {
   agentRowUnread,
   managerDrawnOpen,
+  shownUnderFold,
   sidebarAgentList,
   sidebarAgentListUnread,
   sidebarExpandState,
@@ -162,6 +163,29 @@ it("reports whether every or no Manager holding nested agents is expanded", () =
     everyOpen: true,
     noneOpen: false,
   });
+});
+
+it("hands a sidebar press its shown agent only where a fold would hide the agent's row", () => {
+  const invites = listed("invites", 5, { startedByAgentId: RELEASE.id });
+  const guide = listed("guide", 6, { startedByAgentId: DOCS.id });
+
+  const byManager = new Map<string, readonly ListedAgent[]>([
+    [RELEASE.id, [invites]],
+    [DOCS.id, [guide]],
+  ]);
+
+  const opened = (id: string) => id === RELEASE.id;
+
+  const under = (shown: string | undefined, groupFolded = false) =>
+    shownUnderFold({ shown, byManager, managerOpened: opened, groupFolded });
+
+  expect(under(undefined)).toBeUndefined();
+  expect(under(RELEASE.id)).toBeUndefined();
+  expect(under(invites.id)).toBeUndefined();
+  expect(under("an-agent-of-no-manager")).toBeUndefined();
+  expect(under(guide.id)).toBe(guide.id);
+  expect(under(invites.id, true)).toBe(invites.id);
+  expect(under(RELEASE.id, true)).toBe(RELEASE.id);
 });
 
 it("narrows a sidebar list to unread agents while keeping Chief of Staff and Managers holding unread nested agents", () => {

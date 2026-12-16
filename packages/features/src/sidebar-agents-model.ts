@@ -258,6 +258,25 @@ export function sidebarExpandState(
   };
 }
 
+export function shownUnderFold(input: {
+  readonly shown: string | undefined;
+  readonly byManager: ReadonlyMap<string, readonly Pick<AgentSummary, "id">[]>;
+  readonly managerOpened: (managerId: string) => boolean;
+  readonly groupFolded: boolean;
+}): string | undefined {
+  const { shown } = input;
+
+  if (shown === undefined || input.groupFolded) return shown;
+
+  for (const [managerId, nested] of input.byManager) {
+    if (nested.some((agent) => agent.id === shown)) {
+      return input.managerOpened(managerId) ? undefined : shown;
+    }
+  }
+
+  return undefined;
+}
+
 export function managerDrawnOpen(input: {
   readonly stored: boolean;
   readonly nested: readonly Pick<AgentSummary, "id">[];

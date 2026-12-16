@@ -1,8 +1,10 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   groupedTasksOf,
+  OTHER_AGENTS_FOLD,
   type PinnedAgent,
   pinnedAgentsOf,
+  shownUnderFold,
   sidebarAgentGroups,
   sidebarExpandState,
 } from "@repo/features/sidebar-agents-model";
@@ -152,7 +154,20 @@ export function useSidebarAgents({
     });
   }, [agents, managerIds, looks, me, pinned, sectioned]);
 
-  const shown = useShownAgent();
+  const groupFolded =
+    folds.pinnedFolded ||
+    folds.managersFolded ||
+    folds.folded(OTHER_AGENTS_FOLD) ||
+    sectioned.sections.some((drawn) => folds.sectionFolded(drawn.section.id));
+
+  const shown = useSidebarOpen((open) =>
+    shownUnderFold({
+      shown: shownAgentOf(open),
+      byManager: grouped.byManager,
+      managerOpened: folds.managerOpened,
+      groupFolded,
+    }),
+  );
 
   const rows = useMemo(
     (): SidebarAgentRows => ({ pullRequests, waits, onOpen }),
