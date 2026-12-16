@@ -94,17 +94,20 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - repeat:
-          times: 10
-          while:
-            notVisible:
-              text: "Ledger rounding"
-              id: "task-row"
-          commands:
-            - swipe:
-                start: "40%, 42%"
-                end: "40%, 12%"
-                duration: 1200
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible: "(Type, )?Messages"
+          timeout: 10000
+      - tapOn: "(Type, )?Messages"
+      - extendedWaitUntil:
+          visible: "Automations"
+          timeout: 10000
+      - tapOn:
+          text: "All"
+          above: "Automations"
+      - extendedWaitUntil:
+          visible: "(Type, )?All"
+          timeout: 10000
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
