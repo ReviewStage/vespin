@@ -23,6 +23,7 @@ import {
 } from "@repo/features/message-search-query";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { taskKey } from "@repo/features/workspace-key";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   CHIP_POPOVER_LOOK,
   CHOICE_BAR_LOOK,
@@ -33,6 +34,7 @@ import {
   CollectionPage,
   type CollectionState,
   ContextLines,
+  commandKeyshortcuts,
   DateRangeChip,
   type DateRangePreset,
   EmptyState,
@@ -45,6 +47,7 @@ import {
   type MenuRow,
   PAGE_FRAME,
   SearchField,
+  Shortcut,
   SKELETON_KIND,
   Skeleton,
   Time,
@@ -59,6 +62,7 @@ import type { VirtualRowMeasurements, VirtualRowPlace } from "@repo/ui/virtual-r
 import { useSelector } from "@tanstack/react-store";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import {
   MessageHitAuthorIcon,
@@ -432,6 +436,8 @@ function SearchFilters({
     return focusSearchField(fieldId);
   }, [fieldId]);
 
+  useAppCommand(APP_COMMAND.FIND, () => focusSearchField(fieldId));
+
   return (
     <>
       <SearchField
@@ -439,6 +445,8 @@ function SearchFilters({
         label={WORDS.FIELD}
         value={typed}
         placeholder={WORDS.PLACEHOLDER}
+        keyShortcuts={commandKeyshortcuts(APP_COMMAND.FIND)}
+        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.FIND].chord} />}
         onChange={onTyped}
         onClear={() => onTyped("")}
       />
