@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { cappedCount } from "../count-figure/count-figure.js";
 import { PictureCommentMark } from "./picture-comment-mark.js";
 
@@ -95,15 +95,17 @@ export function CornerBadge({
 
 export function PictureCommentCount({
   count,
+  onPress,
   children,
 }: {
   count: number;
+  onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <span className="ui-picture-comment-count relative inline-flex max-w-full">
       {children}
-      <PictureCommentMark count={count} />
+      <PictureCommentMark count={count} onPress={onPress} />
     </span>
   );
 }

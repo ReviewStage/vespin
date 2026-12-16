@@ -713,6 +713,7 @@ export function AttachmentViewer({
   action,
   note,
   opening = IMAGE_OPENING.FITTED,
+  withComments = false,
 }: {
   files: readonly FileChip[];
   at: number;
@@ -721,6 +722,7 @@ export function AttachmentViewer({
   action?: ViewerAction | undefined;
   note?: React.ReactNode;
   opening?: ImageOpening;
+  withComments?: boolean;
 }): React.JSX.Element | null {
   const titleId = useId();
   const viewer = useRef<HTMLDivElement>(null);
@@ -753,7 +755,7 @@ export function AttachmentViewer({
   const [opened] = useState({ at, url: file?.url });
   const [railOpen, setRailOpen] = useState(true);
   const [commenting, setCommenting] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(withComments);
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
@@ -779,11 +781,24 @@ export function AttachmentViewer({
     if (openComments !== undefined) recountComments();
   }, [openComments, recountComments]);
 
+  const [selecting, setSelecting] = useState(withComments);
+
   useEffect(() => {
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
   }, [at, mediaId]);
+
+  useEffect(() => {
+    if (!selecting || commentsControl === undefined || !commentsControl.read) return;
+    setSelecting(false);
+
+    const [first] = commentsControl.threads
+      .filter(openThread)
+      .toSorted((one, other) => one.createdAt - other.createdAt);
+
+    if (first !== undefined) setOpenThreadId(first.id);
+  }, [selecting, commentsControl]);
 
   const setViewerNode = useCallback((node: HTMLDivElement | null) => {
     viewer.current = node;

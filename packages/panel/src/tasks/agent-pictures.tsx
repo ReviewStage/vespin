@@ -154,7 +154,7 @@ interface ViewedPicture {
 }
 
 export interface PictureViewer {
-  readonly open: (items: readonly ViewedPicture[], id: string) => void;
+  readonly open: (items: readonly ViewedPicture[], id: string, withComments?: boolean) => void;
   readonly viewer: ReactNode;
 }
 
@@ -162,6 +162,7 @@ function OpenViewer({
   door,
   items,
   id,
+  withComments,
   onId,
   onClose,
   action,
@@ -169,6 +170,7 @@ function OpenViewer({
   door: AgentPictureDoor;
   items: readonly ViewedPicture[];
   id: string;
+  withComments: boolean;
   onId: (id: string) => void;
   onClose: () => void;
   action: ViewerAction | undefined;
@@ -197,6 +199,7 @@ function OpenViewer({
       }}
       onClose={onClose}
       action={action}
+      withComments={withComments}
     />
   );
 }
@@ -205,11 +208,17 @@ function useViewer(door: AgentPictureDoor | undefined): PictureViewer {
   const addToDescription = useAddToDescription();
 
   const [viewing, setViewing] = useState<
-    { readonly items: readonly ViewedPicture[]; readonly id: string } | undefined
+    | {
+        readonly items: readonly ViewedPicture[];
+        readonly id: string;
+        readonly withComments: boolean;
+      }
+    | undefined
   >();
 
   const open = useCallback(
-    (items: readonly ViewedPicture[], id: string) => setViewing({ items, id }),
+    (items: readonly ViewedPicture[], id: string, withComments = false) =>
+      setViewing({ items, id, withComments }),
     [],
   );
 
@@ -219,6 +228,7 @@ function useViewer(door: AgentPictureDoor | undefined): PictureViewer {
         door={door}
         items={viewing.items}
         id={viewing.id}
+        withComments={viewing.withComments}
         onId={(id) => setViewing({ ...viewing, id })}
         onClose={() => setViewing(undefined)}
         action={addToDescription}
@@ -235,7 +245,7 @@ function ShownOne({
 }: {
   door: AgentPictureDoor;
   shown: ShownPicture & { readonly picture: KeptPicture };
-  onOpen: () => void;
+  onOpen: (withComments: boolean) => void;
 }): ReactNode {
   const state = usePicture(pictureQuery(door.owner, shown.picture.id, door.read), pictureUnread);
   const [openComments] = useOpenMediaComments([shown.picture.id]);
@@ -274,7 +284,8 @@ function ShownOne({
       }
       marks={shown.picture.marks}
       comparison={comparison}
-      onOpen={onOpen}
+      onOpen={() => onOpen(false)}
+      onOpenComments={() => onOpen(true)}
       fit={PICTURE_FIT.CHAT}
       openComments={openComments}
     />
@@ -381,7 +392,7 @@ export function ShownPictures({
 interface ChatPictureDoor {
   readonly door: AgentPictureDoor;
   readonly byKey: ReadonlyMap<string, ShownPicture & { readonly picture: KeptPicture }>;
-  readonly open: (key: string) => void;
+  readonly open: (key: string, withComments: boolean) => void;
 }
 
 const ChatPicturesContext = createContext<ChatPictureDoor | undefined>(undefined);
@@ -411,10 +422,10 @@ export function ChatPictures({
     return {
       door,
       byKey: new Map(kept.map((each) => [each.key, each] as const)),
-      open: (key: string) => {
+      open: (key: string, withComments: boolean) => {
         const id = kept.find((each) => each.key === key)?.picture.id;
 
-        if (id !== undefined) open(items, id);
+        if (id !== undefined) open(items, id, withComments);
       },
     };
   }, [door, shown, open]);
@@ -437,7 +448,11 @@ export function useChatPictureDrawer(): ((address: string) => ReactNode | undefi
       const shown = chat.byKey.get(address);
 
       return shown === undefined ? undefined : (
-        <ShownOne door={chat.door} shown={shown} onOpen={() => chat.open(address)} />
+        <ShownOne
+          door={chat.door}
+          shown={shown}
+          onOpen={(withComments) => chat.open(address, withComments)}
+        />
       );
     };
   }, [chat]);
@@ -468,12 +483,17 @@ function KeptRow({
       : [{ picture: each.picture, words: each.caption === "" ? each.name : each.caption }],
   );
 
-  const openAt = (id: string) => open(kept, id);
+  const openAt = (id: string, withComments = false) => open(kept, id, withComments);
 
   return (
     <>
       {played.map((each, index) => (
-        <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
+        <ShownOne
+          key={index}
+          door={door}
+          shown={each}
+          onOpen={(withComments) => openAt(each.picture.id, withComments)}
+        />
       ))}
       {tiles.length === 0 ? null : (
         <PictureSet label={SHOWN_LABEL} count={tiles.length} thumbnails>
@@ -511,12 +531,17 @@ function ShownSet({
       : [{ picture: each.picture, words: each.caption === "" ? each.name : each.caption }],
   );
 
-  const openAt = (id: string) => open(kept, id);
+  const openAt = (id: string, withComments = false) => open(kept, id, withComments);
 
   return (
     <>
       {videos.map((each, index) => (
-        <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
+        <ShownOne
+          key={index}
+          door={door}
+          shown={each}
+          onOpen={(withComments) => openAt(each.picture.id, withComments)}
+        />
       ))}
       {stills.length === 0 ? null : <ShownStills door={door} shown={stills} openAt={openAt} />}
       {viewer}
@@ -531,7 +556,7 @@ function ShownStills({
 }: {
   door: AgentPictureDoor;
   shown: readonly ShownPicture[];
-  openAt: (id: string) => void;
+  openAt: (id: string, withComments?: boolean) => void;
 }): ReactNode {
   const [only] = shown;
 
@@ -551,7 +576,13 @@ function ShownStills({
   if (shown.length === 1 && only?.picture !== undefined) {
     const picture = only.picture;
 
-    return <ShownOne door={door} shown={{ ...only, picture }} onOpen={() => openAt(picture.id)} />;
+    return (
+      <ShownOne
+        door={door}
+        shown={{ ...only, picture }}
+        onOpen={(withComments) => openAt(picture.id, withComments)}
+      />
+    );
   }
 
   return (
@@ -639,7 +670,7 @@ export function CallPictures({
     each.kept ? [{ picture: each.picture, words: each.name }] : [],
   );
 
-  const openAt = (id: string) => open(kept, id);
+  const openAt = (id: string, withComments = false) => open(kept, id, withComments);
 
   return (
     <>
