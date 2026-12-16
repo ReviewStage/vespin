@@ -19,7 +19,13 @@ import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import { CardPress, SELECT_BOX_PLACE } from "../card-press/card-press.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
-import { type ListRowFold, type ListRowNest, nestedItem } from "../list-row/list-row.js";
+import {
+  type ListRowDrop,
+  type ListRowFold,
+  type ListRowNest,
+  nestedItem,
+  rowDropProps,
+} from "../list-row/list-row.js";
 import type { ListRowHint } from "../list-row/list-row-hint.js";
 import { OneLine } from "../one-line/one-line.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
@@ -468,6 +474,7 @@ export function TaskRow({
   hint,
   place,
   placeKey,
+  drop,
   children,
 }: {
   taskId: string;
@@ -495,6 +502,7 @@ export function TaskRow({
   hint?: { readonly Hint: ListRowHint; readonly label: string } | undefined;
   place?: VirtualRowPlace | undefined;
   placeKey?: string | undefined;
+  drop?: ListRowDrop | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
   const listEdges = useContext(ListEdges);
@@ -605,6 +613,7 @@ export function TaskRow({
       data-unread={unread ? "true" : undefined}
       data-current={current ? "true" : undefined}
       aria-current={current ? "true" : undefined}
+      {...rowDropProps(drop)}
     >
       <NameCell settled={settled} depth={depth}>
         {fold === undefined || overStatus ? (

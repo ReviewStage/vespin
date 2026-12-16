@@ -65,6 +65,7 @@ import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
 import { DictateButton, DictationStrip } from "./dictation-strip.js";
 import { useWordFiles } from "./file-chips.js";
+import { useHandedDrops } from "./handed-drops.js";
 import { copiedFiles, linkedFiles } from "./pasted-files.js";
 import type { DictationControl } from "./use-dictation.js";
 
@@ -137,6 +138,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
   readonly aria?: Readonly<Record<string, string | undefined>> | undefined;
   readonly keystrokeSpan?: KeystrokeSpanName | undefined;
   readonly pooledAs?: string | undefined;
+  readonly takesDropsFor?: string | undefined;
 }
 
 interface Drawn<Uploaded extends UploadedAttachment> {
@@ -496,6 +498,26 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     options.pooledAs,
     files.attachments,
   ]);
+  useHandedDrops(
+    options.takesDropsFor,
+    (drop) => {
+      const handle = editor.current;
+
+      if (handle === undefined) return false;
+      files.attach(drop.files);
+
+      if (drop.words !== undefined && !files.pasteText(drop.words)) {
+        const before = words.get();
+        const gap = before === "" || /\s$/u.test(before) ? "" : " ";
+        handle.markEnd().insert(`${gap}${drop.words}`);
+      }
+
+      handle.focus();
+
+      return true;
+    },
+    bundle.data !== undefined && options.held !== true && takesFiles,
+  );
   const { placeholder, keywords = NO_KEYWORDS, ...picked } = options;
 
   const pickers = useComposerPickers({

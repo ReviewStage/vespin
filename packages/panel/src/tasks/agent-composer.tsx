@@ -193,6 +193,7 @@ export function AgentComposer({
   onClear,
   startsGoal = false,
   pooledAs,
+  takesDrops = false,
 }: {
   agentId?: string | undefined;
   talksIn?: string | null | undefined;
@@ -244,6 +245,7 @@ export function AgentComposer({
   onClear?: (() => Promise<boolean>) | undefined;
   pooledAs?: string | undefined;
   startsGoal?: boolean | undefined;
+  takesDrops?: boolean | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -336,6 +338,7 @@ export function AgentComposer({
     focusedByOwner,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
     pooledAs,
+    takesDropsFor: takesDrops ? agentId : undefined,
   });
 
   const talk = useAgentTalk(

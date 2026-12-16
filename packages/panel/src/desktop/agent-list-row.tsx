@@ -56,6 +56,7 @@ import { RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
+import { handDrop, useRowDrop } from "../tasks/handed-drops.js";
 import {
   MANAGER_AGENT_WORDS,
   ManagerAgentDialog,
@@ -225,6 +226,15 @@ export function AgentListRow({
   );
 
   const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
+
+  const drop = useRowDrop(
+    isManager(agent) && !editing
+      ? (dropped) => {
+          handDrop(agent.id, dropped);
+          onPress();
+        }
+      : undefined,
+  );
 
   const { face } = actions;
   const [startingAgent, setStartingAgent] = useState(false);
@@ -402,6 +412,7 @@ export function AgentListRow({
           depth={depth}
           nest={nest}
           fold={fold}
+          drop={drop}
         />
         {actions.dialog}
         {startsAgents === undefined ? null : (
@@ -450,6 +461,7 @@ export function AgentListRow({
         depth={depth}
         nest={nest}
         fold={fold}
+        drop={drop}
       >
         {actions.dialog}
         {sections.dialog}
