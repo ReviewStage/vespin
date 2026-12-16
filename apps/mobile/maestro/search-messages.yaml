@@ -16,21 +16,24 @@ appId: dev.vespin.ios
     env:
       TAB: Search
 - tapOn: "Search Vespin"
-- inputText: "flaky"
-- extendedWaitUntil:
-    visible: "Manager chat · Release manager"
-    timeout: 10000
+- inputText: "merge"
+- scrollUntilVisible:
+    element:
+      text: "Manager chat · Release manager"
+    direction: DOWN
+    timeout: 15000
 - assertVisible: "Show all.*"
 - takeScreenshot: search-messages-all
 - tapOn:
     id: "Messages"
 - waitForAnimationToEnd
 - extendedWaitUntil:
-    visible: "Inbox · Where the invoice's tax rounds"
+    visible: "Inbox · Cut the release.*"
     timeout: 10000
 - assertVisible: "Best match"
 - assertVisible: "From"
 - assertVisible: "Release manager · thread"
+- assertVisible: "Ada Lovelace · thread"
 - takeScreenshot: search-messages-scope
 - tapOn: "From"
 - extendedWaitUntil:
@@ -41,16 +44,17 @@ appId: dev.vespin.ios
     below: "Anyone"
 - waitForAnimationToEnd
 - assertVisible: "From: Agents"
-- assertVisible: "flaky from:agents"
+- assertVisible: "merge from:agents"
 - takeScreenshot: search-messages-from
 - tapOn: "From: Agents"
+- extendedWaitUntil:
+    visible: "Anyone"
+    timeout: 10000
 - tapOn: "Anyone"
 - waitForAnimationToEnd
 - assertVisible: "From"
-- tapOn:
-    text: "Ada.*"
-    index: 0
+- tapOn: "Ada Lovelace · thread"
 - extendedWaitUntil:
-    visible: "Clear the release backlog.*"
+    visible: "On it\\. The invitations agent.*"
     timeout: 20000
 - takeScreenshot: search-messages-opened
