@@ -65,6 +65,17 @@ export function useOpenMediaComments(ids: readonly (string | undefined)[]): read
   });
 }
 
+export function useRecountMediaComment(): (id: string) => void {
+  const client = useQueryClient();
+
+  return useCallback(
+    (id) => {
+      void client.invalidateQueries({ queryKey: [QUERY_ROOT.MEDIA_COMMENT_COUNTS, id] });
+    },
+    [client],
+  );
+}
+
 export function useRecountMediaComments(): () => void {
   const client = useQueryClient();
 
