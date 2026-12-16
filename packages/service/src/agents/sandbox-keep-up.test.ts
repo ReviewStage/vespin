@@ -6,6 +6,8 @@ import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-recor
 import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { registerDevice } from "@repo/database/models/device-store";
+import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { progressTurns, turnStatusOf } from "@repo/database/models/turn-state";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { turns } from "@repo/database/schemas/storage";
@@ -17,14 +19,21 @@ import {
   openWorkspace,
 } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { DUE_CHECK_ACTED, dueCheckMoved } from "../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
 import { keepRunningSandboxesUp } from "./coder-host/reconcile.js";
 import { touchedHeldSandbox, touchRunningTurnSandbox } from "./sandbox-use.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
+
+const turnDeadlines = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.TURN_DEADLINE];
 
 const agentConversation = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -126,6 +135,70 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         assert.equal(
           sandboxes.state.sandboxes.get("sandbox-unrecorded")?.expiresAt,
           now + 10 * MINUTE,
+        );
+      }),
+  );
+
+  it.effect(
+    "the sweep ends a persistent turn as finished the margin before its cloud sandbox's ceiling, and not before",
+    () =>
+      Effect.gen(function* () {
+        const start = yield* Clock.currentTimeMillis;
+        const sandboxes = memorySandbox({}, { endsByOf: () => start + 30 * MINUTE });
+        const { userId, agentId, conversationId } = yield* agentConversation;
+        const name = "sandbox-persistent-turn";
+        sandboxes.stand({ name, expiresAt: start + MINUTE });
+        const turnId = randomUUID();
+
+        yield* Effect.flatMap(Database, (db) =>
+          Effect.all([
+            writeAgentRunnerRecord(userId, "runner-session", {
+              agentId,
+              sandboxName: name,
+              firstSequence: 0,
+              fingerprint: null,
+              permissionMode: null,
+              sandboxSessionId: "sandbox-session",
+              commandId: null,
+            }),
+            db.insert(turns).values({
+              id: turnId,
+              userId,
+              conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.RUNNING,
+              reasoningEffort: PERSISTENT_EFFORT.EFFORT,
+              queuedAt: new Date(start),
+              startedAt: new Date(start),
+              leaseUntil: new Date(start + 15 * MINUTE),
+            }),
+          ]),
+        );
+
+        const layer = Layer.merge(sandboxes.layer, noNetwork);
+        yield* keepRunningSandboxesUp(start).pipe(Effect.provide(sandboxes.layer));
+        yield* TestClock.adjust(14 * MINUTE);
+        yield* progressTurns(conversationId, 0, yield* Clock.currentTimeMillis, true);
+        yield* TestClock.adjust(5 * MINUTE);
+
+        assert.deepEqual(
+          yield* turnDeadlines
+            .handle(turnId, yield* Clock.currentTimeMillis)
+            .pipe(Effect.provide(layer)),
+          dueCheckMoved(start + 20 * MINUTE + 1),
+        );
+
+        yield* TestClock.adjust(MINUTE + 1);
+
+        assert.deepEqual(
+          yield* turnDeadlines
+            .handle(turnId, yield* Clock.currentTimeMillis)
+            .pipe(Effect.provide(layer)),
+          DUE_CHECK_ACTED,
+        );
+        assert.deepEqual(
+          yield* turnStatusOf(conversationId, turnId),
+          Option.some(TURN_STATUS.SETTLED),
         );
       }),
   );

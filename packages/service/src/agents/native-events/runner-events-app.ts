@@ -120,6 +120,7 @@ import { runsInSandbox } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
+  heardFromModel,
   limitResetAt,
   NATIVE_MOMENT,
   type NativeHeld,
@@ -755,6 +756,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     const reports: string[] = [];
     let afterLimit: AfterLimit | undefined;
     let opening: Readonly<Record<string, string>> | undefined;
+    let heard = false;
 
     for (const { sequence, message } of events) {
       const held: NativeHeld = {
@@ -774,6 +776,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       const accounts = state.turn === undefined ? (opening ?? {}) : (state.turn.accounts ?? {});
 
       const moments = withCallAccounts(state, applying.read(message, held), accounts);
+      heard ||= heardFromModel(moments);
 
       if (afterLimit === undefined && endsOnLimit(state, moments)) {
         afterLimit = yield* roomAfterLimitOf(applying, limitResetOf(state, moments, now));
@@ -828,7 +831,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     const ends = runnerEndsOf(batch, held.sequence);
 
     if (ends.length === 0 && turnProgressed(events.length, state)) {
-      yield* progressTurns(conversationId, launch, now);
+      yield* progressTurns(conversationId, launch, now, heard);
     }
 
     const idle =

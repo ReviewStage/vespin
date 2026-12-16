@@ -14,7 +14,7 @@ import {
   vercelSnapshotSourceOf,
 } from "./snapshot-progress.js";
 import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
-import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
+import { vercelEndsByOf, vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 
 const NOT_FOUND_STATUS = 404;
@@ -62,6 +62,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.LABELED,
   vcpus: SANDBOX_VCPUS.TWO,
   sessionOf: vercelSessionOf,
+  endsByOf: vercelEndsByOf,
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
   snapshotSourceOf: vercelSnapshotSourceOf,

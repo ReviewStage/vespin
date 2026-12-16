@@ -452,7 +452,7 @@ it.effect.each([
     lifetimeMs: undefined,
   },
   {
-    said: "a restore the provider keeps whole is sent no size, and every create its unextendable lifetime",
+    said: "a restore the provider keeps whole is sent no size, and every create its unextendable lifetime, read back as the latest it can run",
     hooks: { restoreKeepsSize: true },
     config: { lifetime: LIFETIME },
     restoredVcpus: undefined,
@@ -482,6 +482,16 @@ it.effect.each([
         { name: "restored", vcpus: restoredVcpus, lifetimeMs },
       ],
     );
+
+    const ceilings = yield* Effect.forEach(["blank", "restored"], (name) =>
+      Effect.map(memory.service.get(name), (listed) =>
+        listed?.endsBy === undefined || listed.createdAt === undefined
+          ? undefined
+          : listed.endsBy - listed.createdAt,
+      ),
+    );
+
+    assert.deepEqual(ceilings, [lifetimeMs, lifetimeMs]);
   }),
 );
 

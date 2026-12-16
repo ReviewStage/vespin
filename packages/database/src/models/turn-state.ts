@@ -3,6 +3,7 @@ import {
   type CheckoutRestoreSnapshot,
   checkoutRestoreSnapshotSchema,
 } from "@repo/features/checkout-restore";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
@@ -61,20 +62,44 @@ const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const IdSchema = Schema.Struct({ id: Schema.String });
 
-function capSince(at: Date): Date {
-  return new Date(at.getTime() - TURN_DEADLINE.CAP_MS);
+const persistentTurn = eq(turns.reasoningEffort, PERSISTENT_EFFORT.EFFORT);
+
+function capOf(reasoningEffort: string | null): number {
+  return reasoningEffort === PERSISTENT_EFFORT.EFFORT
+    ? TURN_DEADLINE.PERSISTENT_QUIET_MS
+    : TURN_DEADLINE.CAP_MS;
 }
 
-function pastCapAt(at: Date) {
-  const since = capSince(at);
+function capSince(at: Date, capMs: number): Date {
+  return new Date(at.getTime() - capMs);
+}
 
+function capFromBefore(since: Date) {
   return or(lt(turns.capFrom, since), and(isNull(turns.capFrom), lt(turns.startedAt, since)));
 }
 
-function withinCapAt(at: Date) {
-  const since = capSince(at);
-
+function capFromSince(since: Date) {
   return or(gte(turns.capFrom, since), and(isNull(turns.capFrom), gte(turns.startedAt, since)));
+}
+
+function pastCapAt(at: Date) {
+  return or(
+    capFromBefore(capSince(at, TURN_DEADLINE.CAP_MS)),
+    and(persistentTurn, capFromBefore(capSince(at, TURN_DEADLINE.PERSISTENT_QUIET_MS))),
+    lt(turns.endsBy, at),
+  );
+}
+
+function withinCapAt(at: Date) {
+  return and(
+    capFromSince(capSince(at, TURN_DEADLINE.CAP_MS)),
+    or(
+      isNull(turns.reasoningEffort),
+      ne(turns.reasoningEffort, PERSISTENT_EFFORT.EFFORT),
+      capFromSince(capSince(at, TURN_DEADLINE.PERSISTENT_QUIET_MS)),
+    ),
+    or(isNull(turns.endsBy), gte(turns.endsBy, at)),
+  );
 }
 
 function lapsedAt(at: Date) {
@@ -273,24 +298,49 @@ const pushDeadlines = SqlSchema.findAll({
     attempt: Schema.Number,
     until: Schema.Date,
     before: Schema.Date,
+    heardAt: Schema.NullOr(Schema.Date),
   }),
   Result: IdSchema,
-  execute: (request) =>
-    Database.use((db) =>
+  execute: (request) => {
+    const until = request.until.toISOString();
+    const before = request.before.toISOString();
+    const renewing = lt(turns.leaseUntil, request.before);
+    const heard = request.heardAt;
+
+    const capBehind =
+      heard === null
+        ? undefined
+        : and(
+            persistentTurn,
+            lt(
+              sql`coalesce(${turns.capFrom}, ${turns.startedAt})`,
+              new Date(heard.getTime() - TURN_DEADLINE.RENEW_AFTER_MS),
+            ),
+          );
+
+    return Database.use((db) =>
       db
         .update(turns)
-        .set({ leaseUntil: request.until })
+        .set({
+          leaseUntil: sql`case when ${turns.leaseUntil} < ${before}::timestamptz then ${until}::timestamptz else ${turns.leaseUntil} end`,
+          ...(heard === null
+            ? undefined
+            : {
+                capFrom: sql`case when ${persistentTurn} then greatest(coalesce(${turns.capFrom}, ${heard.toISOString()}::timestamptz), ${heard.toISOString()}::timestamptz) else ${turns.capFrom} end`,
+              }),
+        })
         .where(
           and(
             eq(turns.conversationId, request.conversationId),
             eq(turns.status, TURN_STATUS.RUNNING),
             eq(turns.attempt, request.attempt),
             isNull(turns.cancelRequestedAt),
-            lt(turns.leaseUntil, request.before),
+            capBehind === undefined ? renewing : or(renewing, capBehind),
           ),
         )
         .returning({ id: turns.id }),
-    ),
+    );
+  },
 });
 
 const writeSnapshot = SqlSchema.void({
@@ -791,6 +841,7 @@ const LapsedTurnSchema = Schema.Struct({
   attempt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Date),
   capFrom: Schema.NullOr(Schema.Date),
+  endsBy: Schema.NullOr(Schema.Date),
   cancelRequestedAt: Schema.NullOr(Schema.Date),
   leaseUntil: Schema.Date,
   reasoningEffort: Schema.NullOr(Schema.String),
@@ -808,6 +859,7 @@ const findLapsed = SqlSchema.findAll({
           attempt: turns.attempt,
           startedAt: turns.startedAt,
           capFrom: turns.capFrom,
+          endsBy: turns.endsBy,
           cancelRequestedAt: turns.cancelRequestedAt,
           leaseUntil: turns.leaseUntil,
           reasoningEffort: turns.reasoningEffort,
@@ -837,12 +889,16 @@ const AGENT_OF_TURN_COLUMNS = {
 const TURN_DUE_COLUMNS = {
   startedAt: turns.startedAt,
   capFrom: turns.capFrom,
+  endsBy: turns.endsBy,
+  reasoningEffort: turns.reasoningEffort,
   leaseUntil: turns.leaseUntil,
 };
 
 const TurnDueSchema = Schema.Struct({
   startedAt: Schema.NullOr(Schema.Date),
   capFrom: Schema.NullOr(Schema.Date),
+  endsBy: Schema.NullOr(Schema.Date),
+  reasoningEffort: Schema.NullOr(Schema.String),
   leaseUntil: Schema.Date,
 });
 
@@ -898,6 +954,66 @@ const findRunningDeadline = SqlSchema.findOneOption({
         )
         .orderBy(desc(turns.leaseUntil))
         .limit(1),
+    ),
+});
+
+const findUnendedPersistentSandboxes = SqlSchema.findAll({
+  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({
+    turnId: Schema.String,
+    sandboxName: Schema.String,
+    agentId: Schema.String,
+  }),
+  execute: ({ at, limit }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({
+          turnId: turns.id,
+          sandboxName: agentRunnerRecord.sandboxName,
+          agentId: agentRunnerRecord.agentId,
+        })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .innerJoin(
+          agentRunnerRecord,
+          and(
+            eq(agentRunnerRecord.userId, agentTable.userId),
+            eq(agentRunnerRecord.agentId, agentTable.id),
+          ),
+        )
+        .where(
+          and(
+            eq(turns.status, TURN_STATUS.RUNNING),
+            persistentTurn,
+            isNull(turns.endsBy),
+            isNull(turns.cancelRequestedAt),
+            gt(turns.leaseUntil, at),
+            eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+            isNotNull(agentRunnerRecord.sandboxSessionId),
+          ),
+        )
+        .limit(limit),
+    ),
+});
+
+const setEndsBy = SqlSchema.findAll({
+  Request: Schema.Struct({ turnId: Schema.String, by: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ turnId, by }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ endsBy: by })
+        .where(
+          and(
+            eq(turns.id, turnId),
+            eq(turns.status, TURN_STATUS.RUNNING),
+            persistentTurn,
+            isNull(turns.endsBy),
+            isNull(turns.cancelRequestedAt),
+          ),
+        )
+        .returning({ id: turns.id }),
     ),
 });
 
@@ -1202,6 +1318,7 @@ export function progressTurns(
   conversationId: string,
   attempt: number,
   now: number,
+  heard = false,
 ): TurnStateEffect<number> {
   return Effect.map(
     pushDeadlines({
@@ -1209,6 +1326,7 @@ export function progressTurns(
       attempt,
       until: new Date(now + TURN_DEADLINE.PROGRESS_MS),
       before: new Date(now + TURN_DEADLINE.PROGRESS_MS - TURN_DEADLINE.RENEW_AFTER_MS),
+      heardAt: heard ? new Date(now) : null,
     }),
     (rows) => rows.length,
   );
@@ -1363,20 +1481,46 @@ export function lapsedTurnsOf(
   return findLapsed({ conversationId, at });
 }
 
-export function pastCap(turn: Pick<LapsedTurn, "startedAt" | "capFrom">, at: Date): boolean {
+type TurnCap = Pick<LapsedTurn, "startedAt" | "capFrom" | "reasoningEffort">;
+
+export function pastCap(turn: TurnCap, at: Date): boolean {
   const from = turn.capFrom ?? turn.startedAt;
 
-  return from !== null && at.getTime() - from.getTime() > TURN_DEADLINE.CAP_MS;
+  return from !== null && at.getTime() - from.getTime() > capOf(turn.reasoningEffort);
 }
 
-export function lapsedSince(
-  turn: Pick<LapsedTurn, "startedAt" | "capFrom" | "leaseUntil">,
-): number {
+export function pastEnd(turn: Pick<LapsedTurn, "endsBy">, at: Date): boolean {
+  return turn.endsBy !== null && at.getTime() > turn.endsBy.getTime();
+}
+
+export function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
   const from = turn.capFrom ?? turn.startedAt;
 
-  return from === null
-    ? turn.leaseUntil.getTime()
-    : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
+  return Math.min(
+    turn.leaseUntil.getTime(),
+    from === null ? Infinity : from.getTime() + capOf(turn.reasoningEffort),
+    turn.endsBy === null ? Infinity : turn.endsBy.getTime(),
+  );
+}
+
+export function unendedPersistentTurnSandboxes(
+  at: Date,
+  limit: number,
+): TurnStateEffect<
+  ReadonlyArray<{ readonly turnId: string; readonly sandboxName: string; readonly agentId: string }>
+> {
+  return findUnendedPersistentSandboxes({ at, limit });
+}
+
+export function endPersistentTurnBy(turnId: string, by: Date): TurnStateEffect<boolean> {
+  return Effect.gen(function* () {
+    const set = yield* setEndsBy({ turnId, by });
+
+    if (set.length === 0) return false;
+    yield* armedTurnDeadline(turnId, by);
+
+    return true;
+  });
 }
 
 export function runningTurnSandboxes(
