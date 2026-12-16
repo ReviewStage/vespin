@@ -673,6 +673,16 @@ final class PillView: UIView {
 
 final class PillTextView: UITextView {
   weak var field: PillFieldView?
+  private(set) var beginning = false
+
+  override func becomeFirstResponder() -> Bool {
+    beginning = true
+    defer { beginning = false }
+    let became = super.becomeFirstResponder()
+    if !became { field?.editingRefused() }
+
+    return became
+  }
 
   override var contentOffset: CGPoint {
     get { super.contentOffset }
@@ -1008,9 +1018,15 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     tell(textChanged: false)
   }
 
+  func editingRefused() {
+    guard reportedFocused, !textView.isFirstResponder else { return }
+    reportedFocused = false
+    onFocusChange(["focused": false])
+  }
+
   func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
     guard editable else { return false }
-    if textView.window != nil, !reportedFocused {
+    if self.textView.beginning, textView.window != nil, !reportedFocused {
       reportedFocused = true
       onFocusChange(["focused": true])
     }
