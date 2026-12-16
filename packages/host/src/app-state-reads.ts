@@ -855,6 +855,7 @@ function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
     model: agent.model,
     workspaceId: agent.workspaceId,
     repository: agent.repository,
+    ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
   };
 

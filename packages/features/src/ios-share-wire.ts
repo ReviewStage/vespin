@@ -257,15 +257,25 @@ export interface ManagerSuggestionDonation {
   readonly color: ManagerFaceColor;
   readonly emoji?: string | undefined;
   readonly glyph?: string | undefined;
+  readonly at?: number | undefined;
 }
+
+export const SHARE_SUGGESTION_SEED = {
+  MAX_MANAGERS: 6,
+  COOLDOWN_MS: 6 * 60 * 60 * 1000,
+} as const;
 
 export function managerSuggestionDonationOf(input: {
   readonly workspaceId: string;
   readonly agentId: string;
   readonly name: string;
   readonly face?: ManagerFace | undefined;
+  readonly at?: number | undefined;
 }): ManagerSuggestionDonation {
   const face = input.face === undefined ? undefined : drawableManagerFace(input.face);
+
+  const at =
+    input.at !== undefined && Number.isFinite(input.at) && input.at > 0 ? input.at : undefined;
 
   return {
     conversationId: shareSuggestionConversationId({
@@ -278,7 +288,44 @@ export function managerSuggestionDonationOf(input: {
     color: face?.color ?? MANAGER_FACE_COLOR.YELLOW,
     ...(face?.emoji === undefined ? undefined : { emoji: face.emoji }),
     ...(face?.glyph === undefined ? undefined : { glyph: face.glyph }),
+    ...(at === undefined ? undefined : { at }),
   };
+}
+
+export function managerSuggestionSeedsOf(
+  destinations: ShareDestinations,
+  donatedAt: ReadonlyMap<string, number>,
+  now: number,
+): readonly ManagerSuggestionDonation[] {
+  const seen = new Set<string>();
+  const managers: ShareManagerDestination[] = [];
+
+  if (destinations.chief !== undefined) {
+    seen.add(destinations.chief.id);
+    managers.push(destinations.chief);
+  }
+
+  for (const row of destinations.rows) {
+    if (managers.length >= SHARE_SUGGESTION_SEED.MAX_MANAGERS) break;
+
+    if (row.kind !== SHARE_DESTINATION_KIND.MANAGER || seen.has(row.id)) continue;
+    seen.add(row.id);
+    managers.push(row);
+  }
+
+  return managers.flatMap((manager) => {
+    const donation = managerSuggestionDonationOf({
+      workspaceId: destinations.workspaceId,
+      agentId: manager.id,
+      name: manager.name,
+      face: manager.face,
+      at: manager.at,
+    });
+
+    const last = donatedAt.get(donation.conversationId);
+
+    return last !== undefined && now - last < SHARE_SUGGESTION_SEED.COOLDOWN_MS ? [] : [donation];
+  });
 }
 
 export function suggestedSharePick(

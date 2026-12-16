@@ -1,5 +1,6 @@
 import { Predicate } from "effect";
 import { slackAvatarUrl } from "./account-picture.js";
+import type { AgentKind } from "./agent-wire.js";
 import { ATTACHMENT_VIEW, attachmentView } from "./attachment-model.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
 import {
@@ -616,6 +617,7 @@ export interface InboxHolderAgent {
   readonly model: string;
   readonly workspaceId: string;
   readonly repository: string | null;
+  readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
 }
 

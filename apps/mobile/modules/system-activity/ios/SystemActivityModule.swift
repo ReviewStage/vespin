@@ -26,6 +26,7 @@ struct ManagerSuggestionRecord: Record {
   @Field var color: String = "yellow"
   @Field var emoji: String?
   @Field var glyph: String?
+  @Field var at: Double?
 }
 
 final class ContinuedLinks {
@@ -171,7 +172,7 @@ public final class SystemActivityModule: Module {
       self.index.deleteAllSearchableItems(completionHandler: Self.answer(promise))
     }.runOnQueue(Self.calls)
 
-    AsyncFunction("donateManager") { (record: ManagerSuggestionRecord) async in
+    AsyncFunction("donateManager") { (record: ManagerSuggestionRecord) async -> Bool in
       await ManagerSuggestion.donate(
         conversationId: record.conversationId,
         agentId: record.agentId,
@@ -179,7 +180,8 @@ public final class SystemActivityModule: Module {
         character: record.character,
         color: record.color,
         emoji: record.emoji,
-        glyph: record.glyph
+        glyph: record.glyph,
+        at: record.at
       )
     }
 

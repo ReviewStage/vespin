@@ -31,7 +31,7 @@ import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
-import { clearManagerSuggestions } from "./share-suggestion.js";
+import { clearManagerSuggestions, seedManagerSuggestions } from "./share-suggestion.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 const SHARE_SERVICE = {
@@ -121,25 +121,30 @@ function useKeptDestinations(
   return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
 }
 
-function useSnapshotJson(accountId: string): string | undefined {
+function useSnapshotState(accountId: string) {
   const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
   const places = placesRead ? destinations : kept;
 
-  return useMemo(
+  const snapshot = useMemo(
     () =>
       tasks === undefined
         ? undefined
         : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places)),
     [accountId, workspaceName, tasks, places],
   );
+
+  return { snapshot, destinations };
 }
 
 function SnapshotWriter({ accountId }: { readonly accountId: string }) {
-  const snapshot = useSnapshotJson(accountId);
+  const { snapshot, destinations } = useSnapshotState(accountId);
   useEffect(() => {
     if (snapshot !== undefined) writeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT, snapshot);
   }, [snapshot]);
+  useEffect(() => {
+    if (destinations !== undefined) seedManagerSuggestions(destinations);
+  }, [destinations]);
 
   return null;
 }

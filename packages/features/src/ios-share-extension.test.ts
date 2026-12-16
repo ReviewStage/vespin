@@ -8,7 +8,9 @@ import { sendShare, shareKeptNote } from "./ios-share-extension.js";
 import { type ShareSend, shareSendOf } from "./ios-share-send.js";
 import {
   managerSuggestionDonationOf,
+  managerSuggestionSeedsOf,
   SHARE_DESTINATION_KIND,
+  SHARE_SUGGESTION_SEED,
   type ShareDestination,
   type ShareDestinations,
   shareSuggestionConversationId,
@@ -154,4 +156,44 @@ it("a manager suggestion round-trips its workspace and manager id and pre-select
     ),
   ).toBeUndefined();
   expect(suggestedSharePick("not-json", destinations)).toBeUndefined();
+});
+
+it("manager suggestion seeding picks the chief and recent managers up to the cap and respects the cooldown", () => {
+  const now = 1_800_000_000_000;
+
+  const destinations: ShareDestinations = {
+    workspaceId: "ws-1",
+    chief: { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: now - 1 },
+    rows: [
+      { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: now - 1 },
+      { kind: SHARE_DESTINATION_KIND.AGENT, id: "a-1", name: "Worker", task: "Fix", at: now },
+      ...Array.from({ length: SHARE_SUGGESTION_SEED.MAX_MANAGERS + 2 }, (_, index) => ({
+        kind: SHARE_DESTINATION_KIND.MANAGER,
+        id: `m-${index}`,
+        name: `Manager ${index}`,
+        at: now - (index + 2) * 1000,
+      })),
+    ],
+  };
+
+  const first = managerSuggestionSeedsOf(destinations, new Map(), now);
+  expect(first.map((seed) => seed.agentId)).toEqual([CHIEF, "m-0", "m-1", "m-2", "m-3", "m-4"]);
+  expect(first[0]?.at).toBe(now - 1);
+
+  const donatedAt = new Map<string, number>([
+    [first[0]?.conversationId ?? "", now - SHARE_SUGGESTION_SEED.COOLDOWN_MS + 1],
+    [first[1]?.conversationId ?? "", now - SHARE_SUGGESTION_SEED.COOLDOWN_MS],
+  ]);
+
+  const throttled = managerSuggestionSeedsOf(destinations, donatedAt, now);
+  expect(throttled.map((seed) => seed.agentId)).toEqual(["m-0", "m-1", "m-2", "m-3", "m-4"]);
+
+  const zeroTimestamp = managerSuggestionDonationOf({
+    workspaceId: "ws-1",
+    agentId: CHIEF,
+    name: "Chief of Staff",
+    at: 0,
+  });
+
+  expect(zeroTimestamp.at).toBeUndefined();
 });

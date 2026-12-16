@@ -17,7 +17,7 @@ declare class SystemActivityModule extends NativeModule<SystemActivityEvents> {
   index(items: readonly SpotlightItem[]): Promise<void>;
   remove(ids: readonly string[]): Promise<void>;
   removeAll(): Promise<void>;
-  donateManager(donation: ManagerSuggestionDonation): Promise<void>;
+  donateManager(donation: ManagerSuggestionDonation): Promise<boolean>;
   clearManagerSuggestions(): Promise<void>;
 }
 

@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
 import {
   type InboxDraftPlace,
   inboxDraftClearedFromCloud,
@@ -112,6 +112,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { keepDraftFiles } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
+import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useWrite } from "../use-write.js";
 import {
   dropUndelivered,
@@ -1059,6 +1060,17 @@ export function useThreadAnswer(
       });
   };
 
+  const donateThreadManager = () => {
+    if (!("agent" in listed.holder) || listed.holder.agent.kind !== AGENT_KIND.MANAGER) return;
+    const { agent } = listed.holder;
+    donateManagerSuggestion({
+      workspaceId: agent.workspaceId,
+      agentId: agent.id,
+      name: agent.name,
+      face: agent.face,
+    });
+  };
+
   const sendReply = (sent: ReplySent, key: string, at: number, onAccepted?: () => void) => {
     replyPressed(key, sent.attachments.length > 0);
     hold(itemId, (was) => ({
@@ -1127,6 +1139,7 @@ export function useThreadAnswer(
         done: () => {
           dropUndelivered(key);
           hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
+          donateThreadManager();
           onAccepted?.();
         },
       },
@@ -1351,6 +1364,7 @@ export function useThreadAnswer(
       });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
+      donateThreadManager();
       hold(itemId, ({ started: _sent, ...was }) => was);
       onStarted?.(startedId);
     });
