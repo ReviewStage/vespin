@@ -510,7 +510,7 @@ function messageMarkdown(
   const files = byAgent ? [] : (last.files ?? []);
   const names = files.map((file) => file.name);
   const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
-  const writer = last.slackAuthor?.name ?? nameOf(last.member);
+  const writer = last.slackAuthor?.name ?? `${nameOf(last.member)}${writeViaWords(last.via)}`;
 
   return { words: byAgent ? words : `${writer}: ${words}`, files };
 }
