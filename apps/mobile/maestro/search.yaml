@@ -93,7 +93,18 @@ onFlowComplete:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-    file: subflows/lower-keyboard.yaml
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              text: "Ledger rounding"
+              id: "task-row"
+          commands:
+            - swipe:
+                start: "40%, 42%"
+                end: "40%, 12%"
+                duration: 1200
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
