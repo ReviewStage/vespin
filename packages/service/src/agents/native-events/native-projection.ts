@@ -118,6 +118,7 @@ const NativeProjectionSchema = Schema.Struct({
   metered: Schema.optionalKey(UsageSchema),
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
+  warmLaunch: Schema.optionalKey(Schema.Number),
 });
 
 export type NativeProjection = typeof NativeProjectionSchema.Type;
@@ -371,7 +372,7 @@ class Fold {
     const held = this.state.turn;
 
     if (held !== undefined) return held;
-    const { warm: _warm, ...cold } = this.state;
+    const { warm: _warm, warmLaunch: _warmLaunch, ...cold } = this.state;
     this.state = cold;
 
     const id =
@@ -602,7 +603,7 @@ class Fold {
 
     if (held !== undefined) return { turn: held, openedForEnd: false };
 
-    if (moment.launchFailed !== true || this.state.warm === true) return undefined;
+    if (moment.launchFailed !== true || this.#warmHere()) return undefined;
 
     if (this.#context.queuedTurnId === undefined) {
       this.#context.report(`A launch with no turn under way ended: ${moment.detail ?? "failed"}`);
@@ -613,10 +614,26 @@ class Fold {
     return { turn: this.turn(), openedForEnd: true };
   }
 
+  #warmHere(): boolean {
+    const { warm, warmLaunch } = this.state;
+
+    return warm === true && (warmLaunch === undefined || warmLaunch === this.#context.attempt);
+  }
+
   #ended(moment: Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.ENDED }>): void {
     const ended = this.#endedTurn(moment);
-    const { warm: _warm, rateLimit, rateLimitResetsAt, quotaResetsAt, ...cold } = this.state;
-    this.state = moment.warm === true ? { ...cold, warm: true } : cold;
+
+    const {
+      warm: _warm,
+      warmLaunch: _warmLaunch,
+      rateLimit,
+      rateLimitResetsAt,
+      quotaResetsAt,
+      ...cold
+    } = this.state;
+
+    this.state =
+      moment.warm === true ? { ...cold, warm: true, warmLaunch: this.#context.attempt } : cold;
 
     if (ended === undefined) return;
     let turn = this.#closed(ended.turn);
