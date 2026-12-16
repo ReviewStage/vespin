@@ -1148,15 +1148,16 @@ test("a file left in a thread's ask box moves to the reply box when the ask sett
 
   const shot = { name: "shot.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "iVBORw0KGgo=" };
   const askPlace = inboxHeld.current?.placeOf(open);
-  assert.ok(askPlace !== undefined);
+  expect(askPlace).toBeDefined();
 
-  await draw(askOf(INBOX_STATUS.ANSWERED), () =>
+  await draw(askOf(INBOX_STATUS.ANSWERED), () => {
+    if (askPlace === undefined) return;
     writerHeld.current?.update(askPlace, (was) => ({
       ...was,
       text: "Ship it Friday",
       attachments: [shot],
-    })),
-  );
+    }));
+  });
 
   const replyDraft = writerHeld.current?.heldAt(
     (place) =>
