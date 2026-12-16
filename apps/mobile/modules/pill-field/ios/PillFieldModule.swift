@@ -1080,10 +1080,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   private func bareAnchorRect(in window: UIWindow) -> CGRect? {
-    if let range = bareHighlightRange,
-      let rect = wordStartRect(range)
-    {
-      return textView.convert(rect, to: window)
+    if let range = bareHighlightRange {
+      return wordStartRect(range).map { textView.convert($0, to: window) }
     }
     if let selected = textView.selectedTextRange {
       let rect = textView.caretRect(for: selected.end)
