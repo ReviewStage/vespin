@@ -66,24 +66,31 @@ function handedFile(
   );
 }
 
-function attachmentOf(userId: string, home: CommentThreadHome, file: DescriptionCommentFile) {
+function attachmentOf(
+  userId: string,
+  home: CommentThreadHome,
+  file: DescriptionCommentFile,
+  room: number,
+) {
   return Effect.gen(function* () {
     const found = yield* readCommentThreadFile(userId, file.attachmentId, home.workspaceId);
 
     if (Option.isNone(found)) return Option.none<AgentAttachment>();
 
-    return yield* handedFile(
+    const read = yield* handedFile(
       file.name,
       agentAttachmentTypeOf(found.value.contentType),
       found.value.body,
     );
+
+    return Option.filter(read, (handed) => base64Bytes(handed.data) <= room);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(Option.none<AgentAttachment>())),
   );
 }
 
-function pictureOf(userId: string, home: CommentThreadHome, id: string) {
+function pictureOf(userId: string, home: CommentThreadHome, id: string, room: number) {
   return Effect.gen(function* () {
     const found = yield* readCommentedPicture(userId, id, home.workspaceId);
 
@@ -92,7 +99,7 @@ function pictureOf(userId: string, home: CommentThreadHome, id: string) {
 
     if (
       !HANDED_PICTURE_TYPES.has(mediaType) ||
-      found.value.byteCount > AGENT_BOUNDS.MAX_IMAGE_BYTES
+      found.value.byteCount > Math.min(AGENT_BOUNDS.MAX_IMAGE_BYTES, room)
     ) {
       return Option.none<AgentAttachment>();
     }
@@ -109,24 +116,23 @@ export const memberCommentFiles = /* @__PURE__ */ Effect.fnUntraced(function* (
   home: CommentThreadHome,
   threads: readonly DescriptionCommentThread[],
 ): Effect.fn.Return<readonly AgentAttachment[], never, DatabaseServices> {
-  const pictured = new Set(threads.flatMap((thread) => thread.media?.id ?? []));
-  const pictures = yield* Effect.forEach(pictured, (id) => pictureOf(userId, home, id));
+  const pictured = [...new Set(threads.flatMap((thread) => thread.media?.id ?? []))];
+  const named = threads.flatMap((thread) => heldFilesOf(thread, userId));
 
-  const named = threads
-    .flatMap((thread) => heldFilesOf(thread, userId))
-    .slice(0, AGENT_BOUNDS.MAX_ATTACHMENTS);
+  const wanted = [
+    ...pictured.map((id) => (room: number) => pictureOf(userId, home, id, room)),
+    ...named.map((file) => (room: number) => attachmentOf(userId, home, file, room)),
+  ];
 
-  const read = yield* Effect.forEach(named, (file) => attachmentOf(userId, home, file));
   const files: AgentAttachment[] = [];
-  let bytes = 0;
+  let room = AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES;
 
-  for (const file of [...pictures, ...read]) {
+  for (const read of wanted) {
+    if (files.length === AGENT_BOUNDS.MAX_ATTACHMENTS || room <= 0) break;
+    const file = yield* read(room);
+
     if (Option.isNone(file)) continue;
-
-    if (files.length === AGENT_BOUNDS.MAX_ATTACHMENTS) break;
-    bytes += base64Bytes(file.value.data);
-
-    if (bytes > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) break;
+    room -= base64Bytes(file.value.data);
     files.push(file.value);
   }
 

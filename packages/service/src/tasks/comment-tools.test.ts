@@ -32,13 +32,16 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { unparsedWire } from "@repo/wire";
+import { SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_PROVIDER, unparsedWire } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
+import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { askableAgent, commentAskMessage } from "./comment-ask.js";
 import { memberCommentFiles } from "./comment-files.js";
 import { COMMENT_TOOL_REFUSAL, runCommentTool } from "./comment-tools.js";
+import { memberCommentAnswer } from "./description-comments-procedures.js";
 
 const DESCRIPTION_TEXT = "## Approach\n\nAdmins can withdraw an invite from the members page.\n";
 const WORDS = "withdraw an invite";
@@ -86,10 +89,26 @@ const asOwner = (owner: string, taskId: string) => ({
 
 const blobs = memoryBlobStore();
 
+const UNREACHED = Layer.mergeAll(
+  blobs.layer,
+  Layer.mock(SandboxRegistry)({
+    deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+    namespace: "",
+    cloudProviders: [SANDBOX_PROVIDER.VERCEL],
+    entry: () => undefined,
+  }),
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("a test reached the network")),
+  ),
+);
+
 const PICTURE_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
-  assert.ok(outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE && "thread" in outcome.answer);
+  if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
+    throw new Error(`no thread: ${JSON.stringify(outcome)}`);
+  }
 
   return outcome.answer.thread;
 }
@@ -135,7 +154,7 @@ const openManagerPictureThread = Effect.gen(function* () {
   return { owner, teammate, workspace, elsewhere, manager, picture, thread };
 });
 
-it.layer(Layer.merge(getTestDB(), blobs.layer))("the comment tools", (it) => {
+it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
   it.effect(
     "a resolved thread takes no reply until it is reopened, and a thread of another plan reads as none",
     () =>
@@ -428,6 +447,35 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the comment tools", (it) => {
           DESCRIPTION_COMMENT_ENTRY.ASKED,
         ]);
         expect(kinds(withdrawn)).toEqual([DESCRIPTION_COMMENT_ENTRY.COMMENT]);
+      }),
+  );
+  it.effect(
+    "a member's mention on a thread whose home cannot be read comes back unsent rather than dropped",
+    () =>
+      Effect.gen(function* () {
+        const { teammate, elsewhere, manager, thread } = yield* openManagerPictureThread;
+        const words = `[@Manager](https://vespin.dev/stage/agent/${manager.id}) can you crop it?`;
+
+        const outcome = yield* actOnCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate },
+          thread.id,
+          { action: DESCRIPTION_COMMENT_ACTION.REPLY, clientKey: randomUUID(), words },
+        );
+
+        if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) throw new Error(outcome.status);
+
+        const answered = yield* memberCommentAnswer(outcome, {
+          userId: teammate,
+          workspaceId: elsewhere,
+          words,
+          clientKey: randomUUID(),
+          isReply: true,
+        });
+
+        expect(answered).toMatchObject({
+          thread: { id: thread.id },
+          unsent: [{ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: manager.id }],
+        });
       }),
   );
 });

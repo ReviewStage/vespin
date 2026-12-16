@@ -147,9 +147,7 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { thread } = answer;
   const home = yield* threadHomeOf(comment, thread);
 
-  if (home === undefined) return answer;
-
-  if (outcome.repeated !== true) {
+  if (home !== undefined && outcome.repeated !== true) {
     yield* recordServerEventIn(
       SERVER_EVENT.DESCRIPTION_COMMENT,
       comment.userId,
@@ -165,14 +163,20 @@ export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       entry.words === comment.words,
   );
 
+  if (!own || comment.held === true) return answer;
+
+  if (home === undefined) {
+    const unreached = handedTo(thread, comment.words, undefined).map(({ to }) => to);
+
+    return unreached.length === 0 ? answer : { thread, unsent: unreached };
+  }
+
   const reviewed = reviewedOn(home, comment);
 
   const unsent =
-    !own || comment.held === true
-      ? []
-      : reviewed === undefined || comment.along === undefined
-        ? yield* mentionsHandedOver(thread, comment, home)
-        : yield* reviewHandedOver(thread, comment, reviewed, comment.along);
+    reviewed === undefined || comment.along === undefined
+      ? yield* mentionsHandedOver(thread, comment, home)
+      : yield* reviewHandedOver(thread, comment, reviewed, comment.along);
 
   return unsent.length === 0 ? answer : { thread, unsent };
 });
