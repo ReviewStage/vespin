@@ -192,6 +192,7 @@ function readMessage(input: UnparsedWireValue): Result.Result<MessageAsked, stri
   const images = input.images === undefined ? Result.succeed([]) : readImages(input.images);
 
   if (Result.isFailure(images)) return Result.fail(MESSAGE_AGENT_REFUSAL.IMAGES);
+
   const fromMessage =
     input.fromMessage === undefined
       ? Result.succeed(undefined)
