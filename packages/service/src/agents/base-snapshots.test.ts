@@ -50,8 +50,6 @@ import {
 
 const BUILD_POLLS = 500;
 
-const SETTLE_STEPS = 5_000;
-
 const PUBLISH_STEP = Duration.millis(100);
 
 const OPEN_POLLS = 3;
@@ -143,7 +141,8 @@ const openedSettled = (image: BoundImage) =>
   Effect.gen(function* () {
     const opening = yield* Effect.forkChild(image.base(SANDBOX_SIZE.VCPUS));
 
-    for (let step = 0; step < SETTLE_STEPS && opening.pollUnsafe() === undefined; step += 1) {
+    while (opening.pollUnsafe() === undefined) {
+      yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
       yield* TestClock.adjust(PUBLISH_STEP);
     }
 
