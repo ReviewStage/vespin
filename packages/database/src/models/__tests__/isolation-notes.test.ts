@@ -16,6 +16,12 @@ import {
 } from "@repo/features/description-comment-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import {
+  agentPageOwner,
+  PAGE_SHOWER,
+  type PageOwner,
+  taskPageOwner,
+} from "@repo/features/page-wire";
 import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
@@ -40,7 +46,7 @@ import {
 } from "../../testing/index.js";
 import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
-import { createAgent } from "../agent-store.js";
+import { createAgent, deleteAgent } from "../agent-store.js";
 import { keepConversationPicture } from "../conversation-pictures.js";
 import {
   DESCRIPTION_ATTACHMENT_KEEP,
@@ -51,10 +57,12 @@ import {
 import {
   actOnCommentThread,
   actOnDescriptionCommentThread,
+  actOnPageCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
   moveDescriptionCommentAnchors,
+  pageCommentStamps,
   readCommentedPicture,
   readCommentThread,
   readCommentThreadFile,
@@ -63,9 +71,13 @@ import {
   readDescriptionCommentThreads,
   readMediaCommentCounts,
   readMediaCommentThreads,
+  readPageCommentCounts,
+  readPageCommentThread,
+  readPageCommentThreads,
   readTaskMediaCommentCounts,
   startDescriptionCommentThread,
   startMediaCommentThread,
+  startPageCommentThread,
 } from "../description-comments.js";
 import {
   deleteDroppedManagerChat,
@@ -95,6 +107,8 @@ import {
   readMemorySources,
   rememberMemory,
 } from "../memory-store.js";
+import { deleteWorkspaceRows } from "../organization-store.js";
+import { readPageById, writePage } from "../task-pages.js";
 import { createTask, saveDescriptionText, updateTask } from "../task-store.js";
 import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
 
@@ -1084,6 +1098,312 @@ it.layer(getTestDB())(
               Option.map(yield* readCommentThread(owner, thread), (read) => read.media?.id),
             ).toEqual(Option.some(named[0]));
             expect(Option.isNone(yield* readCommentThread(outsider, thread))).toBe(true);
+          }),
+      );
+    });
+
+    describe("a page's comment threads", () => {
+      const member = (userId: string): DescriptionCommentWriterRef => ({
+        actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+        userId,
+      });
+
+      const showPage = (userId: string, home: PageOwner, agentId: string, title: string) =>
+        Effect.map(
+          writePage(
+            userId,
+            home,
+            { title, html: `<h1>${title}</h1><p>Ship it in three steps.</p>` },
+            { kind: PAGE_SHOWER.AGENT, agentId },
+          ),
+          (written) => Option.getOrThrow(written).id,
+        );
+
+      const commentOn = (pageId: string, words: string) => ({
+        clientKey: randomUUID(),
+        page: { id: pageId, version: 1 },
+        words,
+      });
+
+      const reply = (words: string) => ({
+        action: DESCRIPTION_COMMENT_ACTION.REPLY,
+        clientKey: randomUUID(),
+        words,
+      });
+
+      const resolve = { action: DESCRIPTION_COMMENT_ACTION.RESOLVE } as const;
+
+      function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
+        if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
+          throw new Error(JSON.stringify(outcome));
+        }
+
+        return outcome.answer.thread;
+      }
+
+      const idsOf = (threads: Option.Option<readonly DescriptionCommentThread[]>) =>
+        Option.map(threads, (read) => read.map((thread) => thread.id).toSorted());
+
+      it.effect(
+        "a thread on a Manager's page reads, takes replies, and counts for every member of the workspace, and for no one outside it or asking from another workspace",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const outsider = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            const elsewhere = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const manager = yield* openManagerAgent(owner, workspace);
+            const home = agentPageOwner(manager.id);
+            const page = yield* showPage(owner, home, manager.id, "Rollout");
+            const other = yield* showPage(owner, home, manager.id, "Retro");
+
+            const asked = {
+              ...commentOn(page, "Why this order?"),
+              attachments: [
+                {
+                  name: "order.pdf",
+                  mediaType: AGENT_ATTACHMENT_TYPE.PDF,
+                  stored: storedAttachmentOf(100),
+                },
+              ],
+            };
+
+            const onPage = threadOf(yield* startPageCommentThread(member(teammate), asked));
+            const fileId = onPage.entries[0]?.files?.[0]?.attachmentId ?? "";
+
+            const onElement = threadOf(
+              yield* startPageCommentThread(member(owner), {
+                ...commentOn(page, "Three is too many."),
+                element: { path: "p", quote: "Ship it in three steps.", section: "Rollout" },
+              }),
+            );
+
+            expect([onPage.scope, onPage.quote, onPage.page]).toEqual([
+              DESCRIPTION_COMMENT_SCOPE.PAGE,
+              "Rollout",
+              { id: page, version: 1 },
+            ]);
+            expect(onElement.page).toEqual({ id: page, version: 1, element: "p" });
+
+            const again = yield* startPageCommentThread(member(teammate), asked);
+
+            expect(again.status === DESCRIPTION_COMMENT_OUTCOME.DONE && again.repeated).toBe(true);
+            expect(threadOf(again).id).toBe(onPage.id);
+
+            const both = Option.some([onPage.id, onElement.id].toSorted());
+
+            expect(idsOf(yield* readPageCommentThreads(teammate, page))).toEqual(both);
+            expect(idsOf(yield* readPageCommentThreads(owner, page, workspace))).toEqual(both);
+            expect(idsOf(yield* readPageCommentThreads(owner, other))).toEqual(Option.some([]));
+
+            const replied = threadOf(
+              yield* actOnPageCommentThread(member(owner), page, onPage.id, reply("Risk first.")),
+            );
+
+            expect(replied.entries.map((entry) => [entry.writer.by?.userId, entry.words])).toEqual([
+              [teammate, "Why this order?"],
+              [owner, "Risk first."],
+            ]);
+            expect(
+              threadOf(yield* actOnCommentThread(member(teammate), onElement.id, resolve)).status,
+            ).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
+            expect(
+              Option.map(yield* readPageCommentThread(teammate, page, onPage.id), (thread) => [
+                thread.id,
+                thread.entries.length,
+              ]),
+            ).toEqual(Option.some([onPage.id, 2]));
+            expect(
+              (yield* pageCommentStamps(teammate, page)).map((stamp) => stamp.id).toSorted(),
+            ).toEqual([onPage.id, onElement.id].toSorted());
+            expect(yield* readPageCommentCounts(teammate, [page, other])).toEqual({
+              [page]: { open: 1, total: 2 },
+            });
+            expect(
+              Option.map(
+                yield* readCommentThreadFile(teammate, fileId),
+                (file) => file.contentType,
+              ),
+            ).toEqual(Option.some(AGENT_ATTACHMENT_TYPE.PDF));
+            expect(yield* readCommentThreadHome(teammate, onPage.id)).toEqual(
+              Option.some({ taskId: null, workspaceId: workspace }),
+            );
+            expect(
+              (yield* actOnPageCommentThread(member(owner), other, onPage.id, resolve)).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_THREAD);
+            expect(
+              (yield* startPageCommentThread(member(owner), {
+                ...commentOn(page, "Not shown yet."),
+                page: { id: page, version: 2 },
+              })).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+
+            expect(Option.isNone(yield* readPageCommentThreads(outsider, page))).toBe(true);
+            expect(Option.isNone(yield* readPageCommentThread(outsider, page, onPage.id))).toBe(
+              true,
+            );
+            expect(yield* pageCommentStamps(outsider, page)).toEqual([]);
+            expect(yield* readPageCommentCounts(outsider, [page])).toEqual({});
+            expect(Option.isNone(yield* readCommentThread(outsider, onPage.id))).toBe(true);
+            expect(Option.isNone(yield* readCommentThreadHome(outsider, onPage.id))).toBe(true);
+            expect(Option.isNone(yield* readCommentThreadFile(outsider, fileId))).toBe(true);
+            expect(
+              (yield* startPageCommentThread(member(outsider), commentOn(page, "Let me in.")))
+                .status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+            expect(
+              (yield* actOnPageCommentThread(member(outsider), page, onPage.id, resolve)).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+            expect((yield* actOnCommentThread(member(outsider), onPage.id, resolve)).status).toBe(
+              DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
+            );
+
+            expect(Option.isNone(yield* readPageCommentThreads(owner, page, elsewhere))).toBe(true);
+            expect(yield* readPageCommentCounts(owner, [page], elsewhere)).toEqual({});
+            expect(
+              (yield* startPageCommentThread(
+                member(owner),
+                commentOn(page, "Wrong workspace."),
+                elsewhere,
+              )).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+            expect(Option.isNone(yield* readCommentThread(owner, onPage.id, elsewhere))).toBe(true);
+            expect(
+              Option.map(yield* readCommentThread(owner, onPage.id), (thread) => thread.status),
+            ).toEqual(Option.some(DESCRIPTION_COMMENT_STATUS.OPEN));
+          }),
+      );
+
+      it.effect(
+        "a thread on a task's page stands on the task wherever it starts, and a teammate who cannot reach the task reaches none of it through the page",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+
+            const { id: taskId } = yield* createTask(owner, {
+              organizationId: workspace,
+              name: "Invites",
+              repository: "acme/relay",
+              githubAccess: GITHUB_ACCESS.TOKEN,
+            });
+
+            const agentId = yield* openTaskAgent(owner, workspace, taskId);
+            const page = yield* showPage(owner, taskPageOwner(taskId), agentId, "Plan");
+
+            const fromTask = threadOf(
+              yield* startDescriptionCommentThread(
+                member(owner),
+                taskId,
+                commentOn(page, "From the task."),
+              ),
+            );
+
+            const fromPage = threadOf(
+              yield* startPageCommentThread(member(owner), commentOn(page, "From the page.")),
+            );
+
+            const both = Option.some([fromTask.id, fromPage.id].toSorted());
+
+            expect(idsOf(yield* readPageCommentThreads(owner, page))).toEqual(both);
+            expect(
+              idsOf(yield* readDescriptionCommentThreads(owner, taskId, { pageId: page })),
+            ).toEqual(both);
+            expect(
+              threadOf(
+                yield* actOnDescriptionCommentThread(member(owner), taskId, fromPage.id, resolve),
+              ).status,
+            ).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
+            expect(yield* readPageCommentCounts(owner, [page])).toEqual({
+              [page]: { open: 1, total: 2 },
+            });
+            expect(Option.isSome(yield* readPageById(teammate, page, undefined))).toBe(true);
+
+            expect(Option.isNone(yield* readPageCommentThreads(teammate, page))).toBe(true);
+            expect(Option.isNone(yield* readPageCommentThread(teammate, page, fromTask.id))).toBe(
+              true,
+            );
+            expect(yield* pageCommentStamps(teammate, page)).toEqual([]);
+            expect(yield* readPageCommentCounts(teammate, [page])).toEqual({});
+            expect(Option.isNone(yield* readCommentThread(teammate, fromPage.id))).toBe(true);
+            expect(
+              (yield* startPageCommentThread(member(teammate), commentOn(page, "Let me in.")))
+                .status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+            expect(
+              (yield* actOnPageCommentThread(member(teammate), page, fromTask.id, resolve)).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_PAGE);
+            expect((yield* actOnCommentThread(member(teammate), fromPage.id, resolve)).status).toBe(
+              DESCRIPTION_COMMENT_OUTCOME.NO_THREAD,
+            );
+          }),
+      );
+
+      it.effect(
+        "a thread on an agent's page outlives the agent as the page does, and is deleted with the workspace as the page is",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            const manager = yield* openManagerAgent(owner, workspace);
+            const page = yield* showPage(owner, agentPageOwner(manager.id), manager.id, "Rollout");
+
+            const thread = threadOf(
+              yield* startPageCommentThread(member(teammate), commentOn(page, "Why this order?")),
+            );
+
+            const deleted = yield* deleteAgent(owner, manager.id, {
+              standsStopped: () => Effect.succeed(true),
+              beforeDelete: () => Effect.void,
+            });
+
+            expect(Option.isSome(deleted)).toBe(true);
+            expect(Option.isSome(yield* readPageById(teammate, page, undefined))).toBe(true);
+            expect(idsOf(yield* readPageCommentThreads(teammate, page))).toEqual(
+              Option.some([thread.id]),
+            );
+            expect(
+              threadOf(
+                yield* actOnPageCommentThread(member(owner), page, thread.id, reply("Still here.")),
+              ).entries.length,
+            ).toBe(2);
+
+            const now = new Date();
+
+            const homeless = yield* Effect.exit(
+              Database.use((db) =>
+                db.insert(descriptionCommentThread).values({
+                  workspaceId: workspace,
+                  scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+                  quote: "Rollout",
+                  section: "",
+                  status: DESCRIPTION_COMMENT_STATUS.OPEN,
+                  revision: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              ),
+            );
+
+            expect(homeless._tag).toBe("Failure");
+
+            yield* deleteWorkspaceRows(workspace);
+
+            expect(Option.isNone(yield* readPageById(owner, page, undefined))).toBe(true);
+            expect(
+              yield* Database.use((db) =>
+                db
+                  .select({ id: descriptionCommentThread.id })
+                  .from(descriptionCommentThread)
+                  .where(eq(descriptionCommentThread.pageId, page)),
+              ),
+            ).toEqual([]);
           }),
       );
     });

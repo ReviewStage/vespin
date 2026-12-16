@@ -229,9 +229,12 @@ export const descriptionCommentThread = pgTable(
       .on(table.attachmentId, table.createdAt)
       .where(sql`${table.attachmentId} is not null`),
     index("description_comment_thread_workspace").on(table.workspaceId),
+    index("description_comment_thread_on_page")
+      .on(table.pageId, table.createdAt)
+      .where(sql`${table.pageId} is not null`),
     check(
       "description_comment_thread_home",
-      sql`${table.taskId} is not null or ${table.attachmentId} is not null`,
+      sql`${table.taskId} is not null or ${table.attachmentId} is not null or ${table.pageId} is not null`,
     ),
     check(
       "description_comment_thread_page",
