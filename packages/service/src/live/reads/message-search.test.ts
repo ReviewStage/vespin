@@ -67,6 +67,9 @@ it.layer(getTestDB())("the message search read", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const chatId = `chat-${randomUUID()}`;
 
+      yield* sql`insert into inbox_message (agent_id, chat_id, author, author_name, text, created_at)
+        values (${manager.id}, ${`chat-${randomUUID()}`}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Manager', 'Ready when you are.', now())`;
+
       yield* sql`insert into inbox_message (agent_id, chat_id, author, user_id, author_name, text, created_at)
         values (${manager.id}, ${chatId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Ada Quill', ${"The  flimbrook\ncheck passed 😀 flimbrook."}, now())`;
 
@@ -99,6 +102,7 @@ it.layer(getTestDB())("the message search read", (it) => {
             [0, 9],
             [26, 35],
           ],
+          context: { before: "Ready when you are.", after: null },
         }),
       ]);
 

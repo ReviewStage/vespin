@@ -6172,6 +6172,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
     chatId: MANAGER_ASKED.SWEEP,
     at: MANAGER_STARTED + 23 * MINUTE,
     snippet: "Clear the flaky tests before the release pipeline runs again.",
+    context: { before: null, after: "Find out why the rounding test is flaky in the pipeline." },
   },
   {
     ...RELEASE_CHAT,
@@ -6184,6 +6185,10 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
     authorName: "Release manager",
     at: MANAGER_STARTED + 5 * MINUTE,
     snippet: "The pipeline went green once the flaky invite check was retried.",
+    context: {
+      before: "On it. The invitations agent has its pull request open and its tests pass.",
+      after: "Merge it, the dialog looks right.",
+    },
   },
   {
     ...RELEASE_CHAT,
@@ -6191,18 +6196,30 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
     chatId: MANAGER_ASKED.FLAKE,
     at: MANAGER_STARTED + 22 * MINUTE,
     snippet: "Find out why the rounding test is flaky in the pipeline.",
+    context: {
+      before: "Clear the flaky tests before the release pipeline runs again.",
+      after: "Set up a Manager to look after the docs site.",
+    },
   },
   {
     ...TAX_THREAD,
     id: fixtureId(320),
     at: LANDED - 3 * DAY,
     snippet: "The tax check is flaky on the nightly pipeline, so a total can come out a cent off.",
+    context: {
+      before: "Two invoices this week came out a cent apart.",
+      after: "Tax now rounds once, after the flaky pipeline step was split out.",
+    },
   },
   {
     ...TAX_THREAD,
     id: fixtureId(321),
     at: LANDED - 3 * DAY + 2 * MINUTE,
     snippet: "Tax now rounds once, after the flaky pipeline step was split out.",
+    context: {
+      before: "The tax check is flaky on the nightly pipeline, so a total can come out a cent off.",
+      after: null,
+    },
   },
   {
     ...TASK_FOUND,

@@ -11,6 +11,7 @@ import {
 import type { ManagerChatAuthor } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_SEARCH_READ,
+  type MessageSearchContext,
   type MessageSearchField,
   type MessageSearchKind,
   messageSearchHitSchema,
@@ -35,7 +36,7 @@ const decodeFilters = Schema.decodeUnknownOption(Schema.fromJsonString(messageSe
 const decodeSort = Schema.decodeUnknownOption(messageSearchSortSchema);
 
 const HIT_COLUMNS = sql.raw(
-  `hit(rank int, kind text, field text, id text, "placeId" text, "placeName" text, "workspaceId" text, "agentId" text, "chatId" text, "threadRoot" text, "itemId" text, "taskId" text, "taskNumber" int, "authorKind" text, "authorUserId" text, "authorName" text, at float8, snippet text, marks jsonb)`,
+  `hit(rank int, kind text, field text, id text, "placeId" text, "placeName" text, "workspaceId" text, "agentId" text, "chatId" text, "threadRoot" text, "itemId" text, "taskId" text, "taskNumber" int, "authorKind" text, "authorUserId" text, "authorName" text, at float8, snippet text, marks jsonb, context jsonb)`,
 );
 
 function column<Value>(name: string) {
@@ -69,6 +70,7 @@ export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
           at: column<number>("at"),
           snippet: column<string>("snippet"),
           marks: column<ReadonlyArray<readonly [number, number]>>("marks"),
+          context: column<MessageSearchContext | null>("context"),
         },
       },
       (selection) =>

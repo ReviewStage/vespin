@@ -293,6 +293,95 @@ it.layer(getTestDB())("message search", (it) => {
     }),
   );
 
+  it.effect(
+    "carries the line before and after a message hit from its own chat, thread, or Inbox thread, and only lines the reader may open",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const chief = yield* openChiefOfStaff(owner, workspaceId);
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* said(manager.id, "Morning, team.\nThe second line stays out.", {
+          userId: owner,
+          at: "2026-11-01T10:00:00Z",
+        });
+
+        yield* said(chief.id, "A private note for the chief.", {
+          userId: owner,
+          at: "2026-11-01T10:01:00Z",
+        });
+
+        const gone = yield* said(manager.id, "This line is taken back.", {
+          userId: owner,
+          at: "2026-11-01T10:02:00Z",
+        });
+
+        const chat = yield* said(manager.id, "The glimmerquay build is ready.", {
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          at: "2026-11-01T10:03:00Z",
+        });
+
+        const reply = yield* said(manager.id, "Ship the glimmerquay build tonight.", {
+          userId: owner,
+          at: "2026-11-01T10:04:00Z",
+          threadRoot: chat.chatId,
+        });
+
+        yield* said(manager.id, `Shipping now. ${"Then the notes. ".repeat(20)}`, {
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          at: "2026-11-01T10:05:00Z",
+          threadRoot: chat.chatId,
+        });
+
+        yield* said(manager.id, "Done for today.", {
+          userId: owner,
+          at: "2026-11-01T10:06:00Z",
+        });
+
+        yield* Database.use((db) => db.delete(inboxMessage).where(eq(inboxMessage.id, gone.id)));
+
+        const posted = yield* itemSaying(
+          owner,
+          workspaceId,
+          null,
+          manager.id,
+          "A question",
+          "Is the glimmerquay build signed?",
+        );
+
+        yield* sql`insert into inbox_message (item_id, author, text, created_at)
+          select ${posted.itemId}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Before the ask came this.', created_at - interval '1 minute'
+          from inbox_message where id = ${posted.messageId}`;
+
+        const planned = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Signing",
+          "Sign the glimmerquay build.",
+        );
+
+        const contextOf = (hits: readonly MessageSearchHit[]) =>
+          Object.fromEntries(hits.map((hit) => [hit.id, hit.context]));
+
+        const expected = {
+          [chat.id]: { before: "Morning, team.", after: "Done for today." },
+          [reply.id]: {
+            before: "The glimmerquay build is ready.",
+            after: `Shipping now. ${"Then the notes. ".repeat(9)}T…`,
+          },
+          [posted.messageId]: { before: "Before the ask came this.", after: null },
+          [planned.id]: undefined,
+        };
+
+        expect(contextOf(yield* searched(owner, "glimmerquay"))).toEqual(expected);
+        expect(contextOf(yield* searched(teammate, "glimmerquay"))).toEqual(expected);
+      }),
+  );
+
   it.effect("keeps a busy place from crowding the other places out", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

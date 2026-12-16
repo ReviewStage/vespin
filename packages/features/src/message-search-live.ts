@@ -30,9 +30,17 @@ export const MESSAGE_SEARCH_LIMITS = {
   HITS_A_PLACE: 3,
   SOURCE_HITS: 100,
   SNIPPET_WORDS: 24,
+  CONTEXT_CHARS: 160,
 } as const;
 
 const markSchema = Schema.Tuple([countedNumber, countedNumber]);
+
+const messageSearchContextSchema = Schema.Struct({
+  before: Schema.NullOr(Schema.String),
+  after: Schema.NullOr(Schema.String),
+});
+
+export type MessageSearchContext = typeof messageSearchContextSchema.Type;
 
 export const messageSearchHitSchema = Schema.Struct({
   rank: countedNumber,
@@ -54,6 +62,7 @@ export const messageSearchHitSchema = Schema.Struct({
   at: countedNumber,
   snippet: Schema.String,
   marks: Schema.Array(markSchema),
+  context: Schema.optionalKey(Schema.NullOr(messageSearchContextSchema)),
 });
 
 export type MessageSearchHit = typeof messageSearchHitSchema.Type;

@@ -5,6 +5,7 @@ import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
   MESSAGE_SEARCH_LIMITS,
+  type MessageSearchContext,
   type MessageSearchField,
   type MessageSearchHit,
   type MessageSearchKind,
@@ -32,6 +33,7 @@ import {
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -686,6 +688,104 @@ const saidOf = Effect.fnUntraced(function* (placed: readonly Placed[], query: SQ
   return said;
 });
 
+const CONTEXT_SOURCE_CHARS = 1_000;
+
+const ASKED = alias(inboxMessage, "asked");
+
+interface MessageStream {
+  readonly kind: MessageSearchKind;
+  readonly same: SQL;
+  readonly key: SQL;
+  readonly own: SQL;
+  readonly earlier: readonly SQL[];
+  readonly later: readonly SQL[];
+}
+
+const BY_SEQ = {
+  key: sql`${inboxMessage.seq}`,
+  own: sql`${ASKED.seq}`,
+  earlier: [desc(inboxMessage.seq)],
+  later: [asc(inboxMessage.seq)],
+} as const;
+
+const MESSAGE_STREAMS: readonly MessageStream[] = [
+  {
+    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+    same: sql`${inboxMessage.itemId} = ${ASKED.itemId}`,
+    key: sql`(${inboxMessage.createdAt}, ${inboxMessage.id})`,
+    own: sql`(${ASKED.createdAt}, ${ASKED.id})`,
+    earlier: [desc(inboxMessage.createdAt), desc(inboxMessage.id)],
+    later: [asc(inboxMessage.createdAt), asc(inboxMessage.id)],
+  },
+  {
+    kind: MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+    same: sql`${inboxMessage.agentId} = ${ASKED.agentId} and (${inboxMessage.threadRoot} = ${ASKED.threadRoot} or ${inboxMessage.chatId} = ${ASKED.threadRoot})`,
+    ...BY_SEQ,
+  },
+  {
+    kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
+    same: sql`${inboxMessage.agentId} = ${ASKED.agentId} and ${inboxMessage.chatId} is not null and ${inboxMessage.threadRoot} is null`,
+    ...BY_SEQ,
+  },
+];
+
+function neighborOf(userId: string, stream: MessageStream, earlier: boolean): SQL<string | null> {
+  const neighbor = sql`select left(${inboxMessage.text}, ${CONTEXT_SOURCE_CHARS}) from ${inboxMessage}
+    left join ${inboxItem} on ${inboxItem.id} = ${inboxMessage.itemId}
+    inner join ${agentTable} on ${agentTable.id} = ${MESSAGE_AGENT}
+    where ${stream.same} and ${stream.key} ${earlier ? sql`<` : sql`>`} ${stream.own}
+      and btrim(${inboxMessage.text}) <> '' and ${messageReachableBy(userId)}
+    order by ${sql.join([...(earlier ? stream.earlier : stream.later)], sql`, `)} limit 1`;
+
+  return sql<string | null>`(${neighbor})`;
+}
+
+function contextLine(text: string | null): string | null {
+  const line = text
+    ?.split("\n")
+    .map((each) => each.replace(/\s+/gu, " ").trim())
+    .find((each) => each !== "");
+
+  if (line === undefined) return null;
+  const characters = Array.from(line);
+
+  return characters.length <= MESSAGE_SEARCH_LIMITS.CONTEXT_CHARS
+    ? line
+    : `${characters
+        .slice(0, MESSAGE_SEARCH_LIMITS.CONTEXT_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
+const contextOf = Effect.fnUntraced(function* (userId: string, placed: readonly Placed[]) {
+  const context = new Map<string, MessageSearchContext>();
+
+  for (const stream of MESSAGE_STREAMS) {
+    const ids = placed.flatMap(({ found, source }) =>
+      source === SOURCE.MESSAGE && found.kind === stream.kind ? [found.id] : [],
+    );
+
+    if (ids.length === 0) continue;
+
+    const rows = yield* Database.use((db) =>
+      db
+        .select({
+          id: sql<string>`${ASKED.id}::text`,
+          before: neighborOf(userId, stream, true),
+          after: neighborOf(userId, stream, false),
+        })
+        .from(ASKED)
+        .where(idsIn(ASKED.id, ids)),
+    );
+
+    for (const row of rows) {
+      context.set(row.id, { before: contextLine(row.before), after: contextLine(row.after) });
+    }
+  }
+
+  return context;
+});
+
 const placedOf = (source: Source, matched: Matched) => (rows: readonly Found[]) =>
   rows.map((found): Placed => ({ found, source, matched }));
 
@@ -727,7 +827,11 @@ const searched = Effect.fnUntraced(function* (search: MessageSearch) {
     const found = yield* foundBy(newest, SCOPE_MATCH, keyed, undefined, []);
     const placed = grouped(found.toSorted(rankedOrder(MESSAGE_SEARCH_SORT.NEWEST)));
 
-    return withSnippets(placed, yield* saidOf(placed, undefined));
+    return withSnippets(
+      placed,
+      yield* saidOf(placed, undefined),
+      yield* contextOf(search.userId, placed),
+    );
   }
 
   const query = tsQueryOf(words);
@@ -750,17 +854,29 @@ const searched = Effect.fnUntraced(function* (search: MessageSearch) {
 
   const placed = grouped([...ranked, ...liked]);
 
-  return withSnippets(placed, yield* saidOf(placed, query));
+  return withSnippets(
+    placed,
+    yield* saidOf(placed, query),
+    yield* contextOf(search.userId, placed),
+  );
 });
 
 function withSnippets(
   placed: readonly Placed[],
   said: ReadonlyMap<string, Snippet>,
+  context: ReadonlyMap<string, MessageSearchContext>,
 ): readonly MessageSearchHit[] {
   return placed.map(({ found: { score: _score, ...found } }, rank) => {
     const snippet = said.get(found.id) ?? { snippet: "", marks: [] };
+    const around = context.get(found.id);
 
-    return { ...found, rank, snippet: snippet.snippet, marks: snippet.marks };
+    return {
+      ...found,
+      rank,
+      snippet: snippet.snippet,
+      marks: snippet.marks,
+      ...(around === undefined ? undefined : { context: around }),
+    };
   });
 }
 
