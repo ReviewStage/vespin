@@ -1,6 +1,6 @@
-import { threadUnread } from "@repo/features/description-comment-model";
+import { threadUnread, unreadOpenThreads } from "@repo/features/description-comment-model";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 const NO_HELD: ReadonlySet<string> = new Set();
 
@@ -35,4 +35,17 @@ export function useHeldUnread(
   setHeld({ reader: me, ids });
 
   return ids;
+}
+
+export function useUnreadListed(
+  all: readonly DescriptionCommentThread[],
+  open: readonly DescriptionCommentThread[],
+  me: string | undefined,
+  listing: boolean,
+) {
+  const count = me === undefined ? undefined : unreadOpenThreads(all, me);
+  const held = useHeldUnread(open, me, listing);
+  const listed = useMemo(() => open.filter((thread) => held.has(thread.id)), [open, held]);
+
+  return { count, listed };
 }

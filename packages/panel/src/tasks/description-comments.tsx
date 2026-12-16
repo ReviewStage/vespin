@@ -215,7 +215,7 @@ import {
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
-import { useHeldUnread } from "./unread-listing.js";
+import { useHeldUnread, useUnreadListed } from "./unread-listing.js";
 import { useOpenLink } from "./use-open-link.js";
 import {
   useWordsDatePicker,
@@ -2811,6 +2811,7 @@ export function DescriptionCommentLayer({
 
 const COMMENTS_FILTER_WORDS = {
   [COMMENTS_FILTER.OPEN]: "Open",
+  [COMMENTS_FILTER.UNREAD]: "Unread",
   [COMMENTS_FILTER.RESOLVED]: "Resolved",
 } as const satisfies Record<CommentsFilter, string>;
 
@@ -2865,6 +2866,10 @@ const NO_COMMENTS = {
   [COMMENTS_FILTER.OPEN]: {
     title: "No comments",
     line: "Select words in the description, or press a block's comment button, to start a thread.",
+  },
+  [COMMENTS_FILTER.UNREAD]: {
+    title: "No unread comments",
+    line: undefined,
   },
   [COMMENTS_FILTER.RESOLVED]: {
     title: "No resolved comments",
@@ -3001,6 +3006,7 @@ function ThreadList({
 const LISTING_WORDS = {
   LABEL: "Comments shown",
   [COMMENTS_FILTER.OPEN]: "Open",
+  [COMMENTS_FILTER.UNREAD]: "Unread",
   [COMMENTS_FILTER.RESOLVED]: "Resolved",
 } as const;
 
@@ -3026,7 +3032,20 @@ function DescriptionCommentList({
   const { threads: all } = control;
   const open = useMemo(() => all.filter(openThread), [all]);
   const resolved = useMemo(() => all.filter((thread) => !openThread(thread)), [all]);
-  const listed = listing === COMMENTS_FILTER.OPEN ? open : resolved;
+  const unread = useUnreadListed(all, open, doors.me, listing === COMMENTS_FILTER.UNREAD);
+  const unreadGone = listing === COMMENTS_FILTER.UNREAD && unread.count === undefined;
+  const shownListing = unreadGone ? COMMENTS_FILTER.OPEN : listing;
+
+  useEffect(() => {
+    if (unreadGone) onListing(COMMENTS_FILTER.OPEN);
+  }, [unreadGone, onListing]);
+
+  const listed = {
+    [COMMENTS_FILTER.OPEN]: open,
+    [COMMENTS_FILTER.UNREAD]: unread.listed,
+    [COMMENTS_FILTER.RESOLVED]: resolved,
+  }[shownListing];
+
   const list = useRef<HTMLDivElement>(null);
   const run = useRef<VirtualRowsHandle>(null);
   const finding = useFindOpen();
@@ -3068,13 +3087,22 @@ function DescriptionCommentList({
             label: LISTING_WORDS[COMMENTS_FILTER.OPEN],
             count: String(open.length),
           },
+          ...(unread.count === undefined
+            ? []
+            : [
+                {
+                  value: COMMENTS_FILTER.UNREAD,
+                  label: LISTING_WORDS[COMMENTS_FILTER.UNREAD],
+                  count: String(unread.count),
+                },
+              ]),
           {
             value: COMMENTS_FILTER.RESOLVED,
             label: LISTING_WORDS[COMMENTS_FILTER.RESOLVED],
             count: String(resolved.length),
           },
         ]}
-        value={listing}
+        value={shownListing}
         look={CHOICE_BAR_LOOK.SEGMENTED}
         size={CHOICE_BAR_SIZE.COMPACT}
         stretch
@@ -3085,10 +3113,10 @@ function DescriptionCommentList({
 
   const threads = (
     <ThreadList
-      key={listing}
+      key={shownListing}
       control={control}
       listed={listed}
-      empty={NO_COMMENTS[listing]}
+      empty={NO_COMMENTS[shownListing]}
       doors={doors}
       onShowWords={(thread) => (openThread(thread) ? () => reveal(thread.id) : undefined)}
       flush
@@ -3147,7 +3175,7 @@ function ThreadsPane({
   onPointed?: ((threadId: string | undefined) => void) | undefined;
 }): React.JSX.Element {
   const listed = control.threads.filter((thread) =>
-    filter === COMMENTS_FILTER.OPEN ? openThread(thread) : !openThread(thread),
+    filter === COMMENTS_FILTER.RESOLVED ? !openThread(thread) : openThread(thread),
   );
 
   return (
@@ -3197,6 +3225,7 @@ const NO_PAGE_COMMENTS = {
     title: "No comments",
     line: "Press Comment, then an element of the page, to start a thread with the agent that wrote it.",
   },
+  [COMMENTS_FILTER.UNREAD]: NO_COMMENTS[COMMENTS_FILTER.UNREAD],
   [COMMENTS_FILTER.RESOLVED]: NO_COMMENTS[COMMENTS_FILTER.RESOLVED],
 } as const satisfies Record<CommentsFilter, { title: string; line: string | undefined }>;
 
@@ -4199,6 +4228,7 @@ const NO_MEDIA_COMMENTS: Record<
   { readonly title: string; readonly line: string | undefined }
 > = {
   [COMMENTS_FILTER.OPEN]: { title: MEDIA_COMMENT_WORDS.EMPTY_OPEN, line: undefined },
+  [COMMENTS_FILTER.UNREAD]: NO_COMMENTS[COMMENTS_FILTER.UNREAD],
   [COMMENTS_FILTER.RESOLVED]: { title: MEDIA_COMMENT_WORDS.EMPTY_RESOLVED, line: undefined },
 };
 
