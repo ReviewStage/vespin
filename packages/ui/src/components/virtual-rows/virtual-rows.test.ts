@@ -120,14 +120,13 @@ test("a row brought in before an end-anchored list first opens is not dropped fo
   expect(box.scrollTop).toBe(0);
 });
 
-test("a row already drawn in an end-anchored list's first frame is handed over once it shows", () => {
+function firstFrameRows(keys: readonly string[]) {
   vi.useFakeTimers();
   rowsMeasure(ROW_PX * 2.5);
   const { box, open, shown } = laidOutScroller();
   document.body.append(box);
   const scroller: RefObject<HTMLElement | null> = { current: box };
   const handle = createRef<VirtualRowsHandle>();
-  const keys = KEYS.slice(0, 10);
   const root = createRoot(box);
   roots.push(root);
 
@@ -145,18 +144,43 @@ test("a row already drawn in an end-anchored list's first frame is handed over o
   );
 
   open(200);
+
+  return {
+    handle,
+    shown,
+    settle: () => {
+      for (let frame = 0; frame < 4; frame += 1) {
+        act(() => {
+          relayout();
+          vi.advanceTimersByTime(16);
+        });
+      }
+    },
+  };
+}
+
+test("a row already drawn in an end-anchored list's first frame is handed over once it shows", () => {
+  const { handle, shown, settle } = firstFrameRows(KEYS.slice(0, 10));
   const handed: boolean[] = [];
 
   act(() => {
     handle.current?.bringIn("row-6", (row) => handed.push(shown(row)));
   });
-
-  for (let frame = 0; frame < 4; frame += 1) {
-    act(() => {
-      relayout();
-      vi.advanceTimersByTime(16);
-    });
-  }
+  settle();
 
   expect(handed).toEqual([true]);
+});
+
+test("a row brought in after another is the only one handed over", () => {
+  const { handle, settle } = firstFrameRows(KEYS.slice(0, 10));
+  const handed: (string | null)[] = [];
+  const hand = (row: HTMLElement) => handed.push(row.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE));
+
+  act(() => {
+    handle.current?.bringIn("row-6", hand);
+    handle.current?.bringIn("row-2", hand);
+  });
+  settle();
+
+  expect(handed).toEqual(["row-2"]);
 });
