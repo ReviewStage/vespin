@@ -12,8 +12,14 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { STATUS_TONE } from "@repo/features/status-tone";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import { createContext, useContext } from "react";
-import { ChevronDownIcon, GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
-import { ArrowLeftIcon, ArrowRightIcon, GearIcon, SidebarIcon } from "../../icons/lucide-glyphs.js";
+import { ChevronDownIcon, GLYPH, InboxIcon } from "../../icons/icons.js";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  EllipsisIcon,
+  GearIcon,
+  SidebarIcon,
+} from "../../icons/lucide-glyphs.js";
 import { HarnessMark } from "../../marks/harness-mark.js";
 import { ProductMark } from "../../marks/product-mark.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "../avatar/avatar.js";
@@ -46,8 +52,6 @@ import { MINUTE, STORY_NOW, still } from "./landing-story.js";
 
 export const DESKTOP_PLACE = {
   INBOX: "inbox",
-  TASKS: "tasks",
-  AUTOMATIONS: "automations",
   MANAGER: "manager",
 } as const;
 
@@ -221,12 +225,7 @@ export function DesktopPlaces({
       >
         Inbox
       </NavItem>
-      <NavItem icon={<ListTodoIcon />} current={current(DESKTOP_PLACE.TASKS)}>
-        Tasks
-      </NavItem>
-      <NavItem icon={<ZapIcon />} current={current(DESKTOP_PLACE.AUTOMATIONS)}>
-        Automations
-      </NavItem>
+      <NavItem icon={<EllipsisIcon />}>More</NavItem>
     </SidebarPlaces>
   );
 }

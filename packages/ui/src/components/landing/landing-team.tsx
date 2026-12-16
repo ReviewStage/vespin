@@ -372,39 +372,56 @@ export function LandingFeed({
   );
 }
 
-const INBOX_VIEW = { FEED: "feed", LATER: "later" } as const;
+const INBOX_VIEW = { FOCUS: "focus", FEED: "feed" } as const;
 
 type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
 
 const INBOX_VIEWS: readonly ChoiceItem<InboxView>[] = [
-  { value: INBOX_VIEW.FEED, label: "Inbox", icon: <GLYPH.INBOX /> },
-  { value: INBOX_VIEW.LATER, label: LATER_LIST_WORDS.TITLE, icon: <GLYPH.TIME />, count: "1" },
+  { value: INBOX_VIEW.FOCUS, label: "Focus", icon: <GLYPH.CARD_STACK /> },
+  { value: INBOX_VIEW.FEED, label: "Feed", icon: <GLYPH.INBOX /> },
 ];
 
 export function LandingInboxHead({ lead }: { lead?: ReactNode | undefined }): React.JSX.Element {
   const views = (
-    <ChoiceBar
-      label="Inbox views"
-      items={INBOX_VIEWS}
-      value={INBOX_VIEW.FEED}
-      look={CHOICE_BAR_LOOK.SEGMENTED}
-      size={CHOICE_BAR_SIZE.COMPACT}
-      onChange={still}
-    />
+    <>
+      <ChoiceBar
+        label="Inbox views"
+        items={INBOX_VIEWS}
+        value={INBOX_VIEW.FEED}
+        look={CHOICE_BAR_LOOK.SEGMENTED}
+        size={CHOICE_BAR_SIZE.COMPACT}
+        onChange={still}
+      />
+      <span className="ui-landing-inbox-later">
+        <Button
+          variant={BUTTON_VARIANT.QUIET}
+          size={BUTTON_SIZE.COMPACT}
+          icon={<GLYPH.TIME />}
+          trailing="1"
+          onClick={still}
+        >
+          {LATER_LIST_WORDS.TITLE}
+        </Button>
+      </span>
+    </>
   );
 
-  return lead === undefined ? (
-    <Toolbar title="Inbox" actions={views} end={TOOLBAR_INSET.COLUMN} />
-  ) : (
-    <Toolbar
-      look={TOOLBAR_LOOK.PHONE}
-      corners={TOOLBAR_CORNERS.FIT}
-      start={TOOLBAR_INSET.COLUMN}
-      end={TOOLBAR_INSET.COLUMN}
-      lead={lead}
-      title="Inbox"
-      actions={views}
-    />
+  return (
+    <div className="ui-landing-inbox-head">
+      {lead === undefined ? (
+        <Toolbar title="Inbox" actions={views} end={TOOLBAR_INSET.COLUMN} />
+      ) : (
+        <Toolbar
+          look={TOOLBAR_LOOK.PHONE}
+          corners={TOOLBAR_CORNERS.FIT}
+          start={TOOLBAR_INSET.COLUMN}
+          end={TOOLBAR_INSET.COLUMN}
+          lead={lead}
+          title="Inbox"
+          actions={views}
+        />
+      )}
+    </div>
   );
 }
 
