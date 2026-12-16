@@ -251,7 +251,15 @@ const agentRoute = createRoute({
   loader: markdownFirst,
 });
 
-const agentIndexRoute = createRoute({ getParentRoute: () => agentRoute, path: "/" });
+const mailSearchSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
+);
+
+const agentIndexRoute = createRoute({
+  getParentRoute: () => agentRoute,
+  path: "/",
+  validateSearch: mailSearchSchema,
+});
 
 const agentWorkerRoute = createRoute({ getParentRoute: () => agentRoute, path: "worker/$callId" });
 
@@ -296,14 +304,10 @@ const inboxRoute = createRoute({
   loader: markdownFirst,
 });
 
-const inboxListSearchSchema = Schema.toStandardSchemaV1(
-  Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
-);
-
 const inboxIndexRoute = createRoute({
   getParentRoute: () => inboxRoute,
   path: "/",
-  validateSearch: inboxListSearchSchema,
+  validateSearch: mailSearchSchema,
 });
 
 const inboxTaskRoute = createRoute({ getParentRoute: () => inboxRoute, path: "task/$taskId" });

@@ -20,6 +20,8 @@ const INBOX_LEAF = {
   ITEM: "/places/$workspace/inbox/$itemId",
 } as const;
 
+const AGENT_LEAF = "/places/$workspace/agent/$agentId/";
+
 const MAIL_SEARCH = {
   THREAD: "thread",
 } as const;
@@ -69,10 +71,33 @@ function inboxItemAt(here: WindowPlace): string | undefined {
   return inboxOpenAt(here) && here.leaf === INBOX_LEAF.ITEM ? here.params.itemId : undefined;
 }
 
-function mailThreadAt(here: WindowPlace): string | undefined {
-  return inboxOpenAt(here) && here.leaf === INBOX_LEAF.LIST
-    ? here.search[MAIL_SEARCH.THREAD]
-    : undefined;
+interface MailAt {
+  readonly workspace: string;
+  readonly thread: string | undefined;
+}
+
+function mailStandsAt(here: WindowPlace, managerId: string | undefined): boolean {
+  if (managerId === undefined) return inboxOpenAt(here) && here.leaf === INBOX_LEAF.LIST;
+
+  return (
+    here.place === ROUTED_PLACE.AGENT &&
+    here.leaf === AGENT_LEAF &&
+    here.params.agentId === managerId
+  );
+}
+
+function mailAt(here: WindowPlace, managerId: string | undefined): MailAt | undefined {
+  const workspace = here.params.workspace;
+
+  if (!mailStandsAt(here, managerId) || workspace === undefined) return undefined;
+
+  return { workspace, thread: here.search[MAIL_SEARCH.THREAD] };
+}
+
+function mailListAt(workspace: string, managerId: string | undefined): NavigateOptions {
+  return managerId === undefined
+    ? listAt(workspace)
+    : { to: "/$workspace/agent/$agentId", params: { workspace, agentId: managerId } };
 }
 
 function beingFound(choice: InboxChoice): boolean {
@@ -228,23 +253,25 @@ export function useInboxRoute(): InboxRoute {
   };
 }
 
-export function useInboxMailThread(): InboxMailThread {
+export function useInboxMailThread(managerId?: string): InboxMailThread {
   const navigate = useNavigate();
-  const thread = useWindowPlaceOf(mailThreadAt);
-  const standingIn = useWindowPlaceOf(inboxWorkspaceAt);
+  const workspace = useWindowPlaceOf((here) => mailAt(here, managerId)?.workspace);
+  const thread = useWindowPlaceOf((here) => mailAt(here, managerId)?.thread);
 
-  return {
-    thread,
-    onThread: (key, replace) => {
-      if (standingIn === undefined || key === thread) return;
-      void navigate({
-        to: "/$workspace/inbox",
-        params: { workspace: standingIn },
-        search: key === undefined ? {} : { [MAIL_SEARCH.THREAD]: key },
-        replace,
-      });
-    },
-  };
+  return useMemo(
+    () => ({
+      thread,
+      onThread: (key, replace) => {
+        if (workspace === undefined || key === thread) return;
+        void navigate({
+          ...mailListAt(workspace, managerId),
+          search: key === undefined ? {} : { [MAIL_SEARCH.THREAD]: key },
+          replace,
+        });
+      },
+    }),
+    [navigate, workspace, thread, managerId],
+  );
 }
 
 export function useInboxChosen(tasks: Pick<TasksControl, "workspace">): InboxChoice | undefined {

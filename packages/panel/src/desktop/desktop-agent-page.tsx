@@ -74,6 +74,7 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
+import { useInboxMailThread } from "../inbox-route.js";
 import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useShortcutTarget } from "../shortcut-target.js";
@@ -542,16 +543,8 @@ function OwnAgentPage({
   const messageAsked = useMessageAsked(agent.id);
 
   const chosenThread = useSelector(held.inboxThread);
-  const inboxView = useInboxView(chosenThread, undefined);
-  const mailShown = useSelector(held.mailThread);
-
-  const mailThread = useMemo(
-    () => ({
-      thread: mailShown,
-      onThread: (key: string | undefined) => held.mailThread.setState(() => key),
-    }),
-    [mailShown, held],
-  );
+  const mailThread = useInboxMailThread(agent.id);
+  const inboxView = useInboxView(chosenThread, mailThread.thread);
 
   const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 

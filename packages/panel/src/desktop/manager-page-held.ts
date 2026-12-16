@@ -16,7 +16,6 @@ export function showsThreadBeside(view: ManagerView): boolean {
 export class ManagerPageHeld {
   readonly view = new Store<ManagerView>(MANAGER_VIEW.MESSAGES);
   readonly inboxThread = new Store<string | undefined>(undefined);
-  readonly mailThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
   readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
