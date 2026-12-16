@@ -211,6 +211,7 @@ import {
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
+import { useHeldUnread } from "./unread-listing.js";
 import { useOpenLink } from "./use-open-link.js";
 import {
   useWordsDatePicker,
@@ -2888,25 +2889,6 @@ function threadFindRow(thread: DescriptionCommentThread): FindRow {
   return { key: thread.id, words: [thread.quote, ...entries].join("\n") };
 }
 
-function useUnreadWhenShown(
-  threads: readonly DescriptionCommentThread[],
-  me: string | undefined,
-): ReadonlySet<string> {
-  const seen = useRef(new Set<string>());
-  const unread = useRef(new Set<string>());
-
-  if (me === undefined) return unread.current;
-
-  for (const thread of threads) {
-    if (seen.current.has(thread.id)) continue;
-    seen.current.add(thread.id);
-
-    if (threadUnread(thread, me) === true) unread.current.add(thread.id);
-  }
-
-  return unread.current;
-}
-
 function ThreadList({
   control,
   listed,
@@ -2933,7 +2915,7 @@ function ThreadList({
     true,
   );
 
-  const unreadListed = useUnreadWhenShown(listed, doors.me);
+  const unreadListed = useHeldUnread(listed, doors.me, true);
   const rows = [...held.drawn].sort((a, b) => listedRank(a) - listedRank(b));
   const keys = rows.map((card) => card.id);
   const none = !control.failed && rows.length === 0 && control.read;
