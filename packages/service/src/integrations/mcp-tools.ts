@@ -101,6 +101,8 @@ export class McpToolsFailure extends Data.TaggedError("McpToolsFailure")<{
 
 const RPC_UNAUTHORIZED = -32001;
 
+export const RPC_MISSING_CLIENT_CAPABILITY = -32021;
+
 export interface McpTool {
   readonly name: string;
   readonly description: string;

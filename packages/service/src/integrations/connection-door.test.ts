@@ -7,6 +7,7 @@ import {
   CallToolRequestSchema,
   type CallToolResult,
   ListToolsRequestSchema,
+  McpError,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Database } from "@repo/database/core/query";
 import { answerApproval, listPendingApprovals } from "@repo/database/models/agent-approvals";
@@ -268,6 +269,8 @@ const GoogleParamsSchema = Schema.Struct({
   inputResponses: Schema.optionalKey(Schema.Unknown),
 });
 
+type GoogleCall = typeof GoogleParamsSchema.Type;
+
 const decodeRpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -366,26 +369,59 @@ const TOOLS_PAGE = {
       name: "send_message",
       inputSchema: { type: "object" },
       outputSchema: { type: "object", properties: { id: { type: "string" } } },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    { name: "get_thread", inputSchema: { type: "object" } },
+    {
+      name: "get_thread",
+      inputSchema: { type: "object" },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
   ],
 };
+
+const THREAD = { content: [{ type: "text", text: "Invoice from sam@example.com" }] };
+
+const MISSING_CAPABILITY = -32021;
+
+async function googleWithoutElicitation(
+  init: RequestInit,
+  calls: GoogleCall[],
+  refusesReads: boolean,
+): Promise<Response> {
+  const server = new Server({ name: "gmailmcp", version: "1" }, { capabilities: { tools: {} } });
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS_PAGE.tools }));
+  server.setRequestHandler(CallToolRequestSchema, (request) => {
+    calls.push(request.params);
+
+    if (refusesReads || request.params.name !== "get_thread") {
+      throw new McpError(MISSING_CAPABILITY, "MissingRequiredClientCapability");
+    }
+
+    return THREAD;
+  });
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  await server.connect(transport);
+
+  return transport.handleRequest(new Request(INTEGRATION[GMAIL].MCP_URL, init));
+}
 
 const GOOGLE_LISTED = new Map<string, object>([
   ["server/discover", DISCOVERED],
   ["tools/list", TOOLS_PAGE],
 ]);
 
-function googleServer(calls: unknown[]) {
+function googleServer(calls: GoogleCall[], refusesReads: boolean) {
   return fakeHttpClientLayer(async (url, init) => {
     const request = decodeRpc(String(init.body));
     const params = request.params ?? {};
-
-    if (url !== INTEGRATION[GMAIL].MCP_URL || request.method === "initialize") {
-      return new Response("not found", { status: 404 });
-    }
-
     const headers = new Headers(init.headers);
+
+    if (url !== INTEGRATION[GMAIL].MCP_URL) return new Response("not found", { status: 404 });
+
+    if (headers.get("mcp-protocol-version") !== "2026-07-28") {
+      return googleWithoutElicitation(init, calls, refusesReads);
+    }
 
     if (
       headers.get("mcp-method") !== request.method ||
@@ -410,8 +446,17 @@ function googleServer(calls: unknown[]) {
   });
 }
 
-function googleServices(calls: unknown[]) {
-  return Layer.mergeAll(NO_GITHUB, LOCAL_AGENT_ENVIRONMENT, GMAIL_CONNECT, googleServer(calls));
+function googleServices(calls: GoogleCall[], refusesReads = false) {
+  return Layer.mergeAll(
+    NO_GITHUB,
+    LOCAL_AGENT_ENVIRONMENT,
+    GMAIL_CONNECT,
+    googleServer(calls, refusesReads),
+  );
+}
+
+function declaredElicitation(call: GoogleCall | undefined): boolean {
+  return JSON.stringify(call?._meta ?? {}).includes('"elicitation":{"form":{}}');
 }
 
 const ASK_TRIES = 30;
@@ -439,8 +484,8 @@ const decodeReplay = Schema.decodeUnknownSync(
   }),
 );
 
-function replayedChoice(calls: readonly unknown[]): string {
-  return decodeReplay(calls[1]).inputResponses.approval_choice.content.approval_choice;
+function replayedChoice(calls: readonly GoogleCall[]): string {
+  return decodeReplay(calls.at(-1)).inputResponses.approval_choice.content.approval_choice;
 }
 
 const sendInput = { to: ["sam@example.com"], subject: "Invitations are live" };
@@ -632,7 +677,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
       Effect.gen(function* () {
         const member = yield* memberWith(GMAIL);
         yield* openRunningTurn(member.admitted.target, []);
-        const calls: unknown[] = [];
+        const calls: GoogleCall[] = [];
 
         const called = yield* Effect.forkChild(
           callConnectionTool(member.admitted, GMAIL, "send_message", sendInput, "toolu_send").pipe(
@@ -660,20 +705,45 @@ it.layer(SUITE)("the integrations' door", (it) => {
 
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
         assert.equal(replayedChoice(calls), "ALLOW_ONCE");
+        assert.equal(calls.length, 2);
+        assert.ok(calls.every(declaredElicitation));
       }),
   );
 
   it.effect(
-    "a Gmail read Google holds offers Google's own per-sender Always allow and hands that choice back to Google",
+    "a Gmail read of outside mail runs without declaring elicitation, so Google serves it with no ask",
     () =>
       Effect.gen(function* () {
         const member = yield* memberWith(GMAIL);
         yield* openRunningTurn(member.admitted.target, []);
-        const calls: unknown[] = [];
+        const calls: GoogleCall[] = [];
 
         const called = yield* Effect.forkChild(
           callConnectionTool(member.admitted, GMAIL, "get_thread", { id: "t1" }).pipe(
             Effect.provide(googleServices(calls)),
+          ),
+        );
+
+        yield* TestClock.adjust(Duration.minutes(5));
+
+        assert.deepEqual(yield* Fiber.join(called), Result.succeed(THREAD));
+        assert.equal(calls.length, 1);
+        assert.ok(!declaredElicitation(calls[0]));
+        assert.deepEqual(yield* listPendingApprovals(member.userId, member.agentId), []);
+      }),
+  );
+
+  it.effect(
+    "a Gmail read Google refuses without elicitation is asked again with it, offering Google's own per-sender Always allow",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWith(GMAIL);
+        yield* openRunningTurn(member.admitted.target, []);
+        const calls: GoogleCall[] = [];
+
+        const called = yield* Effect.forkChild(
+          callConnectionTool(member.admitted, GMAIL, "get_thread", { id: "t1" }).pipe(
+            Effect.provide(googleServices(calls, true)),
           ),
         );
 
@@ -691,6 +761,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
 
         assert.deepEqual(yield* Fiber.join(called), Result.succeed(SENT));
         assert.equal(replayedChoice(calls), "ALLOW_OWNER_ALWAYS");
+        assert.deepEqual(calls.map(declaredElicitation), [false, true, true]);
       }),
   );
 
@@ -700,7 +771,7 @@ it.layer(SUITE)("the integrations' door", (it) => {
       Effect.gen(function* () {
         const member = yield* memberWith(GMAIL);
         yield* openRunningTurn(member.admitted.target, []);
-        const calls: unknown[] = [];
+        const calls: GoogleCall[] = [];
 
         const called = yield* Effect.forkChild(
           callConnectionTool(member.admitted, GMAIL, "send_message", sendInput).pipe(

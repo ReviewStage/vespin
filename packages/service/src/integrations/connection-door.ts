@@ -35,6 +35,7 @@ import {
   type IntegrationDefinition,
   integrationDialect,
   integrationInstructions,
+  toolCallDialect,
 } from "./integrations.js";
 import {
   bearerCredential,
@@ -47,6 +48,7 @@ import {
   type McpToolCall,
   type McpToolSchema,
   McpToolsFailure,
+  RPC_MISSING_CLIENT_CAPABILITY,
 } from "./mcp-tools.js";
 
 export type ConnectionDoorServices =
@@ -416,6 +418,40 @@ function customServerCall(
   );
 }
 
+function knownTools(
+  name: string,
+  connection: HandedConnection,
+  grant: IntegrationGrantRef,
+  from: Date,
+): Effect.Effect<readonly McpToolSchema[], never, ConnectionDoorServices> {
+  const kept = readStoredTools(grant).pipe(
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.logWarning(
+          `integration server ${name}'s kept tools were not read: ${causeKind(cause)}`,
+        ),
+        undefined,
+      ),
+    ),
+  );
+
+  return Effect.flatMap(kept, (kept) =>
+    kept === undefined
+      ? Effect.map(providerTools(name, connection, grant, from), (fresh) => fresh ?? [])
+      : Effect.succeed(kept.tools),
+  );
+}
+
+function missesCapability(
+  read: Result.Result<Result.Result<McpToolCall, McpToolsFailure>, ConnectionRefusal>,
+): boolean {
+  return (
+    Result.isSuccess(read) &&
+    Result.isFailure(read.success) &&
+    read.success.failure.code === RPC_MISSING_CLIENT_CAPABILITY
+  );
+}
+
 function confirmingOf(
   read: Result.Result<Result.Result<McpToolCall, McpToolsFailure>, ConnectionRefusal>,
 ): McpConfirmation | undefined {
@@ -470,7 +506,18 @@ export function callConnectionTool(
         ),
       );
 
-    const first = yield* round({ dialect: integrationDialect(provider) });
+    const eliciting = integrationDialect(provider);
+    const known = yield* knownTools(name, connection.value, grant.success, from);
+    const knownTool = known.find((each) => each.name === tool);
+    const dialect = toolCallDialect(provider, knownTool);
+
+    const plain = yield* round({ dialect });
+
+    const first =
+      dialect !== eliciting && missesCapability(plain)
+        ? yield* round({ dialect: eliciting })
+        : plain;
+
     const confirming = confirmingOf(first);
 
     const choice =
