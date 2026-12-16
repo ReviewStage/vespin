@@ -63,6 +63,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
+  SquareDashedIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
@@ -81,6 +82,7 @@ import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import { COMMENTS_FILTER, type CommentsFilter } from "./comment-focus.js";
 import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
@@ -110,6 +112,7 @@ const VIEWER_LABEL = {
   COMMENT: "Comment",
   SHOW_COMMENTS: "Show comments",
   HIDE_COMMENTS: "Hide comments",
+  ALL_REGIONS: "Show all regions",
   SHOW_CHAPTERS: "Show chapters",
   HIDE_CHAPTERS: "Hide chapters",
   DOWNLOAD: "Download file",
@@ -233,6 +236,8 @@ const COPIED = { TEXT: "Text copied", IMAGE: "Image copied" } as const;
 
 const VIEWER_THING = "Attachment";
 
+const KEPT_ALL_REGIONS = keptKey("app.mediaCommentAllRegions", keptFlag);
+
 function viewerGroups(input: {
   readonly file: FileChip;
   readonly at: number;
@@ -249,8 +254,10 @@ function viewerGroups(input: {
   readonly commenting?: {
     readonly active: boolean;
     readonly columnOpen: boolean;
+    readonly allRegions: boolean;
     readonly onToggle: () => void;
     readonly onToggleColumn: () => void;
+    readonly onToggleAllRegions: () => void;
   };
 }): MenuAction[][] {
   const { file, at, count, walk, text, picture, held, media, zoom, action, commenting } = input;
@@ -288,6 +295,7 @@ function viewerGroups(input: {
             icon: <MessageSquareTextIcon aria-hidden="true" />,
             onSelect: commenting.onToggleColumn,
           },
+          allRegionsItem(commenting.allRegions, commenting.onToggleAllRegions),
         ];
 
   const looking: MenuAction[] = [
@@ -341,6 +349,15 @@ function viewerGroups(input: {
   return [walking, comments, looking, keeping].filter((group) => group.length > 0);
 }
 
+function allRegionsItem(shown: boolean, onToggle: () => void): MenuAction {
+  return {
+    label: VIEWER_LABEL.ALL_REGIONS,
+    icon: <SquareDashedIcon aria-hidden="true" />,
+    checked: shown,
+    onSelect: onToggle,
+  };
+}
+
 function actionItems(action: ViewerAction, file: FileChip): MenuAction[] {
   const icon = <>{action.icon}</>;
 
@@ -369,7 +386,10 @@ interface ViewerMediaComments {
   readonly picking: boolean;
   readonly pending: PendingMediaComment | undefined;
   readonly open: string | undefined;
+  readonly pointed: string | undefined;
+  readonly allRegions: boolean;
   readonly columnOpen: boolean;
+  readonly onPointed: (threadId: string | undefined) => void;
   readonly onPick: (region: MediaRegionBox, timestampMs?: number) => void;
   readonly onOpen: (threadId: string | undefined) => void;
   readonly onStopPick: () => void;
@@ -451,6 +471,9 @@ function ViewerVideo({
             picking={mediaComments.picking}
             pending={mediaComments.pending}
             open={mediaComments.open}
+            pointed={mediaComments.pointed}
+            allRegions={mediaComments.allRegions}
+            onPointed={mediaComments.onPointed}
             floats={!mediaComments.columnOpen}
             onBeforePick={() => player.current?.pause()}
             onPick={(region) => {
@@ -583,6 +606,9 @@ function AttachmentBody({
             picking={mediaComments.picking}
             pending={mediaComments.pending}
             open={mediaComments.open}
+            pointed={mediaComments.pointed}
+            allRegions={mediaComments.allRegions}
+            onPointed={mediaComments.onPointed}
             floats={!mediaComments.columnOpen}
             onPick={(region) => mediaComments.onPick(region)}
             onOpen={mediaComments.onOpen}
@@ -759,6 +785,8 @@ export function AttachmentViewer({
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
   const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
+  const [pointedThreadId, setPointedThreadId] = useState<string | undefined>(undefined);
+  const [allRegions, keepAllRegions] = useKept(KEPT_ALL_REGIONS, false);
   const mediaId = file?.mediaId;
 
   const commentable =
@@ -790,6 +818,7 @@ export function AttachmentViewer({
     setCommenting(false);
     setPending(undefined);
     setOpenThreadId(undefined);
+    setPointedThreadId(undefined);
   }, [at, mediaId]);
 
   if (selecting && commentsControl?.read === true) {
@@ -880,7 +909,10 @@ export function AttachmentViewer({
           picking: commenting,
           pending,
           open: openThreadId,
+          pointed: pointedThreadId,
+          allRegions,
           columnOpen: commentsOpen,
+          onPointed: setPointedThreadId,
           onPick: (region, timestampMs) => {
             setCommenting(false);
             setOpenThreadId(undefined);
@@ -1034,8 +1066,10 @@ export function AttachmentViewer({
                                 commenting: {
                                   active: commenting,
                                   columnOpen: commentsOpen,
+                                  allRegions,
                                   onToggle: toggleCommenting,
                                   onToggleColumn: () => setCommentsOpen((was) => !was),
+                                  onToggleAllRegions: () => keepAllRegions(!allRegions),
                                 },
                               }),
                         })
@@ -1104,6 +1138,13 @@ export function AttachmentViewer({
                         onClick={() => setCommentsOpen((was) => !was)}
                         icon={<MessageSquareTextIcon aria-hidden="true" />}
                       />
+                      <PlaceMore
+                        thing={VIEWER_THING}
+                        shown
+                        groups={() => [
+                          [allRegionsItem(allRegions, () => keepAllRegions(!allRegions))],
+                        ]}
+                      />
                     </>
                   )}
                   {held ? (
@@ -1153,6 +1194,7 @@ export function AttachmentViewer({
                       filter={commentsFilter}
                       onFilter={setCommentsFilter}
                       onOpen={(thread) => setOpenThreadId(thread?.id)}
+                      onPointed={setPointedThreadId}
                       onSeek={
                         video
                           ? (ms) => {

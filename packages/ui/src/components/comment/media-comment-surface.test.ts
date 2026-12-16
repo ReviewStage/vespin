@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mediaFrameInSurface, normalizeDragRegion } from "./media-comment-surface.js";
+import {
+  type MediaCommentRegion,
+  mediaFrameInSurface,
+  normalizeDragRegion,
+  regionBoxShown,
+} from "./media-comment-surface.js";
 
 describe("normalizeDragRegion", () => {
   const content = { left: 100, top: 50, width: 400, height: 200 };
@@ -32,5 +37,38 @@ describe("mediaFrameInSurface", () => {
     );
 
     expect(frame).toEqual({ left: 120, top: 80, width: 320, height: 180 });
+  });
+});
+
+describe("regionBoxShown", () => {
+  const thread = (open: boolean, pointed: boolean): MediaCommentRegion => ({
+    id: "thread",
+    region: { x: 0.1, y: 0.1, width: 0.3, height: 0.2 },
+    open,
+    pointed,
+    label: "Open thread",
+    pin: null,
+  });
+
+  it("draws a closed thread's box only while its pin or row is pointed", () => {
+    expect(regionBoxShown(thread(false, false), false)).toBe(false);
+    expect(regionBoxShown(thread(false, true), false)).toBe(true);
+  });
+
+  it("keeps an open thread's box drawn", () => {
+    expect(regionBoxShown(thread(true, false), false)).toBe(true);
+  });
+
+  it("draws every box when all regions are shown", () => {
+    expect(regionBoxShown(thread(false, false), true)).toBe(true);
+  });
+
+  it("never draws a box for a point comment", () => {
+    expect(
+      regionBoxShown(
+        { ...thread(true, true), region: { x: 0.5, y: 0.5, width: 0, height: 0 } },
+        true,
+      ),
+    ).toBe(false);
   });
 });

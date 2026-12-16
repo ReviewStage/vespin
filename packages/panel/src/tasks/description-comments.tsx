@@ -302,9 +302,21 @@ function MarginSlot({
 }): React.JSX.Element | null {
   const shown = useDisclosure(!card.leaving);
   const { id } = card;
+  const pointing = useRef(false);
+  const unpoint = useRef(onPointed);
+  unpoint.current = onPointed;
   useEffect(() => {
     if (!shown.mounted) onGone(id);
   }, [shown.mounted, onGone, id]);
+  useEffect(() => {
+    if (!shown.mounted) return;
+
+    return () => {
+      if (!pointing.current) return;
+      pointing.current = false;
+      unpoint.current?.(undefined);
+    };
+  }, [shown.mounted]);
 
   if (!shown.mounted) return null;
 
@@ -320,9 +332,14 @@ function MarginSlot({
       inert={card.leaving}
       style={flows ? undefined : { transform: `translateY(${card.top}px)` }}
       onPointerEnter={(event) => {
-        if (event.pointerType !== "touch" && !card.leaving) onPointed?.(id);
+        if (event.pointerType === "touch" || card.leaving) return;
+        pointing.current = true;
+        onPointed?.(id);
       }}
-      onPointerLeave={() => onPointed?.(undefined)}
+      onPointerLeave={() => {
+        pointing.current = false;
+        onPointed?.(undefined);
+      }}
     >
       {children}
     </div>
@@ -2818,6 +2835,7 @@ function ThreadList({
   empty,
   doors,
   onShowWords,
+  onPointed,
   flush,
   scroller,
   handle,
@@ -2827,6 +2845,7 @@ function ThreadList({
   empty: { readonly title: string; readonly line: string | undefined };
   doors: ThreadDoors;
   onShowWords: (thread: DescriptionCommentThread) => (() => void) | undefined;
+  onPointed?: ((threadId: string | undefined) => void) | undefined;
   flush?: boolean;
   scroller: RefObject<HTMLElement | null>;
   handle: RefObject<VirtualRowsHandle | null>;
@@ -2885,7 +2904,14 @@ function ThreadList({
               const card = rows[index];
 
               return card?.thread === undefined ? null : (
-                <MarginSlot card={card} moves={false} slotRef={NO_SLOT} onGone={gone} flows>
+                <MarginSlot
+                  card={card}
+                  moves={false}
+                  slotRef={NO_SLOT}
+                  onGone={gone}
+                  flows
+                  onPointed={onPointed}
+                >
                   <CommentsRow>
                     <ThreadCard
                       thread={card.thread}
@@ -3041,6 +3067,7 @@ function ThreadsPane({
   run,
   className,
   onShowWords,
+  onPointed,
 }: {
   control: DescriptionCommentsControl;
   doors: ThreadDoors;
@@ -3051,6 +3078,7 @@ function ThreadsPane({
   run: RefObject<VirtualRowsHandle | null>;
   className: string;
   onShowWords: (thread: DescriptionCommentThread) => (() => void) | undefined;
+  onPointed?: ((threadId: string | undefined) => void) | undefined;
 }): React.JSX.Element {
   const listed = control.threads.filter((thread) =>
     filter === COMMENTS_FILTER.OPEN ? openThread(thread) : !openThread(thread),
@@ -3082,6 +3110,7 @@ function ThreadsPane({
             empty={empty[filter]}
             doors={doors}
             onShowWords={onShowWords}
+            onPointed={onPointed}
             scroller={list}
             handle={run}
           />
@@ -3994,6 +4023,7 @@ export function MediaComments({
   onFilter,
   onOpen,
   onSeek,
+  onPointed,
 }: {
   control: DescriptionCommentsControl;
   doors: Omit<ThreadDoors, "control" | "review">;
@@ -4002,6 +4032,7 @@ export function MediaComments({
   onFilter: (filter: CommentsFilter) => void;
   onOpen: (thread: DescriptionCommentThread | undefined) => void;
   onSeek?: ((timeMs: number) => void) | undefined;
+  onPointed?: ((threadId: string | undefined) => void) | undefined;
 }): React.JSX.Element {
   const list = useRef<HTMLDivElement>(null);
   const run = useRef<VirtualRowsHandle>(null);
@@ -4035,6 +4066,7 @@ export function MediaComments({
       list={list}
       run={run}
       className="page-comments relative h-full"
+      onPointed={onPointed}
       onShowWords={(thread) => () => {
         onOpen(thread);
 
@@ -4061,10 +4093,13 @@ export function MediaCommentLayer({
   picking,
   pending,
   open,
+  pointed,
+  allRegions,
   floats,
   onBeforePick,
   onPick,
   onOpen,
+  onPointed,
   onStopPick,
   onStarted,
   onCancel,
@@ -4082,10 +4117,13 @@ export function MediaCommentLayer({
   picking: boolean;
   pending: PendingMediaComment | undefined;
   open: string | undefined;
+  pointed: string | undefined;
+  allRegions: boolean;
   floats: boolean;
   onBeforePick?: (() => void) | undefined;
   onPick: (region: MediaRegionBox) => void;
   onOpen: (threadId: string | undefined) => void;
+  onPointed: (threadId: string | undefined) => void;
   onStopPick: () => void;
   onStarted: (threadId: string) => void;
   onCancel: () => void;
@@ -4093,7 +4131,6 @@ export function MediaCommentLayer({
 }): React.JSX.Element {
   const full = { ...doors, control };
   const starting = useRef<HTMLDivElement>(null);
-  const [pointed, setPointed] = useState<string | undefined>(undefined);
   const pins = useRef(new Map<string, HTMLElement>());
 
   const regionAnchor = (threadId: string, region: MediaRegionBox) =>
@@ -4147,7 +4184,7 @@ export function MediaCommentLayer({
               open={isOpen}
               stands={COMMENT_PIN_STANDS.INSIDE}
               onOpen={() => openThreadById(thread)}
-              onHint={(over) => setPointed(over ? thread.id : undefined)}
+              onHint={(over) => onPointed(over ? thread.id : undefined)}
               cardAt={() => regionAnchor(thread.id, region)}
             />
           </span>
@@ -4249,6 +4286,7 @@ export function MediaCommentLayer({
         picking={picking}
         pending={pending?.region}
         regions={regions}
+        allRegions={allRegions}
         onBeforePick={onBeforePick}
         onPick={onPick}
         onRegionPress={(id) => {
@@ -4256,7 +4294,7 @@ export function MediaCommentLayer({
 
           if (found !== undefined) openThreadById(found);
         }}
-        onRegionHover={setPointed}
+        onRegionHover={onPointed}
       />
       {floatRoom === null ? floatsNode : createPortal(floatsNode, floatRoom)}
     </>
