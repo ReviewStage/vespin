@@ -242,6 +242,39 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
     ]);
   });
 
+  it("leaves an earlier same-worded agent reply plain and draws the withdraw on its own row", () => {
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+    const earlier = chatRow("c41d7a1f", {
+      text: REASON,
+      threadRoot: ASK_ROW,
+      inboxMessageId: "0b0e0f0a-0000-4000-8000-000000000009",
+      createdAt: 2_000,
+    });
+
+    const withdrew = chatRow("c41d7a20", {
+      text: REASON,
+      threadRoot: ASK_ROW,
+      inboxMessageId: WITHDRAW_NOTE.id,
+      createdAt: 3_000,
+    });
+
+    const lines = chatThreadLinesWithQuiet(
+      [root, earlier, withdrew],
+      [chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK])],
+    );
+
+    expect(
+      lines.map((line) =>
+        line.kind === CHAT_THREAD_LINE.CHAT ? [line.message.id, chatLineSettled(line)] : line.kind,
+      ),
+    ).toEqual([
+      [ASK_ROW, undefined],
+      ["c41d7a1f", undefined],
+      ["c41d7a20", SETTLED_SAID.WITHDREW],
+    ]);
+  });
+
   it("stands the withdraw apart, so the agent's next words open a message of their own", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 

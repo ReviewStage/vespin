@@ -409,7 +409,9 @@ function withdrawRowsOf<Message extends ChatLaidMessage, Item extends Pick<Inbox
           noted !== undefined &&
           !known.has(noted) &&
           (message.answers ?? undefined) === undefined &&
-          message.text === event.why
+          message.createdAt === event.at &&
+          message.text !== undefined &&
+          withdrawnWhy(message.text) === event.why
         );
       });
 
