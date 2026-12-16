@@ -9,14 +9,20 @@ import { answerPicksNothing, type InboxDoAsk } from "@repo/features/inbox-list-m
 import {
   answeredAsk,
   answerWords,
+  BOOLEAN_ANSWER,
+  booleanOfAnswer,
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_BOUNDS,
+  INBOX_FIELD,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
   type InboxAskStatus,
   type InboxField,
+  type InboxFieldValue,
+  type InboxFormValue,
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
@@ -76,7 +82,18 @@ const CHOOSE_LABEL = "Choose";
 
 export const SLACK_PICKS_ACTION = "picks";
 
-const SLACK_DO_REPLIES = [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE, INBOX_REPLY.ANSWERED] as const;
+export const SLACK_FIELD_ACTION = "field";
+
+const SLACK_MESSAGE_BLOCKS = 50;
+
+const BLOCKS_BESIDE_FIELDS = 4;
+
+const SLACK_DO_REPLIES = [
+  INBOX_REPLY.DONE,
+  INBOX_REPLY.NOT_DONE,
+  INBOX_REPLY.ANSWERED,
+  INBOX_REPLY.SUBMITTED,
+] as const;
 
 const SEND_LABEL = "Send";
 
@@ -206,6 +223,131 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
   };
 }
 
+function plainText(text: string) {
+  return { type: "plain_text", text };
+}
+
+function noted(label: string, recommended: string | undefined): string {
+  const note = label === recommended ? RECOMMENDED_NOTE : "";
+
+  return `${slackClipped(label, SLACK_TEXT_BOUND.OPTION - note.length)}${note}`;
+}
+
+function pickElement(
+  type: "static_select" | "radio_buttons",
+  labels: readonly string[],
+  recommended: string | undefined,
+): SlackBlock {
+  const options = labels.map((label, at) => ({
+    text: plainText(noted(label, recommended)),
+    value: String(at),
+  }));
+
+  const initial = recommended === undefined ? undefined : options[labels.indexOf(recommended)];
+
+  return {
+    type,
+    action_id: SLACK_FIELD_ACTION,
+    options,
+    ...(initial === undefined ? undefined : { initial_option: initial }),
+  };
+}
+
+const BOOLEAN_LABELS = Object.values(BOOLEAN_ANSWER);
+
+function fieldElement(field: InboxField): SlackBlock {
+  const options = field.options ?? [];
+
+  if (field.type === INBOX_FIELD.SELECT && options.length > 0) {
+    return pickElement("static_select", options, field.recommended);
+  }
+
+  if (field.type === INBOX_FIELD.BOOLEAN) {
+    return pickElement("radio_buttons", BOOLEAN_LABELS, field.recommended);
+  }
+
+  if (field.type === INBOX_FIELD.NUMBER) {
+    return { type: "number_input", is_decimal_allowed: true, action_id: SLACK_FIELD_ACTION };
+  }
+
+  return {
+    type: "plain_text_input",
+    action_id: SLACK_FIELD_ACTION,
+    multiline: true,
+    max_length: INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS,
+  };
+}
+
+function formControls(itemId: string, askId: string, fields: readonly InboxField[]): AskControls {
+  const blocks = fields.map((field, at) => ({
+    type: "input",
+    block_id: String(at),
+    optional: field.required !== true,
+    label: plainText(field.label),
+    element: fieldElement(field),
+  }));
+
+  const submit = {
+    type: "button",
+    text: plainText(SUBMIT_LABEL),
+    action_id: randomUUID(),
+    value: Schema.encodeSync(SlackChoiceSchema)({
+      item: itemId,
+      ask: askId,
+      reply: INBOX_REPLY.SUBMITTED,
+    }),
+    style: "primary",
+  };
+
+  return { blocks, buttons: [submit] };
+}
+
+function formFits(fields: readonly InboxField[]): boolean {
+  return fields.length + BLOCKS_BESIDE_FIELDS <= SLACK_MESSAGE_BLOCKS;
+}
+
+export interface SlackFieldState {
+  readonly selected_option?: { readonly value: string } | null | undefined;
+  readonly value?: string | null | undefined;
+}
+
+function pickedLabel(labels: readonly string[], state: SlackFieldState): string | undefined {
+  const at = state.selected_option?.value;
+
+  return at === undefined ? undefined : labels[Number(at)];
+}
+
+function slackFieldValue(field: InboxField, state: SlackFieldState): InboxFieldValue | undefined {
+  const options = field.options ?? [];
+
+  if (field.type === INBOX_FIELD.SELECT && options.length > 0) return pickedLabel(options, state);
+
+  if (field.type === INBOX_FIELD.BOOLEAN) {
+    const picked = BOOLEAN_LABELS.find((label) => label === pickedLabel(BOOLEAN_LABELS, state));
+
+    return picked === undefined ? undefined : booleanOfAnswer(picked);
+  }
+
+  const typed = state.value ?? undefined;
+
+  if (typed === undefined || field.type !== INBOX_FIELD.NUMBER) return typed;
+  const number = Number(typed);
+
+  return typed.trim() === "" || !Number.isFinite(number) ? undefined : number;
+}
+
+export function slackFormValues(
+  fields: readonly InboxField[],
+  state: Readonly<Record<string, Readonly<Record<string, SlackFieldState>>>>,
+): readonly InboxFormValue[] {
+  return fields.flatMap((field, at) => {
+    const held = state[String(at)]?.[SLACK_FIELD_ACTION];
+    const value = held === undefined ? undefined : slackFieldValue(field, held);
+
+    return value === undefined ? [] : [{ label: field.label, value }];
+  });
+}
+
 function askControls(
   item: InboxItem,
   message: { readonly id: string; readonly ask?: InboxReadAsk | undefined },
@@ -223,6 +365,14 @@ function askControls(
 
   if (ask?.type === INBOX_ASK.DO) {
     return doControls(itemId, message.id, slackStepsOf(ask, item.title));
+  }
+
+  if (ask?.type === INBOX_ASK.ANSWER) {
+    const fields = ask.fields ?? [];
+
+    return fields.length > 0 && formFits(fields)
+      ? formControls(itemId, message.id, fields)
+      : NO_CONTROLS;
   }
 
   if (ask?.type !== INBOX_ASK.DECIDE) return NO_CONTROLS;
@@ -453,7 +603,11 @@ function waitingLine(item: InboxItem): string | undefined {
 function fieldLine(field: InboxField): string {
   const options = field.options ?? [];
 
-  return options.length === 0 ? `• ${field.label}` : `• ${field.label}: ${options.join(" / ")}`;
+  const marked = options.map((label) =>
+    label === field.recommended ? `**${label}**${RECOMMENDED_NOTE}` : label,
+  );
+
+  return options.length === 0 ? `• ${field.label}` : `• ${field.label}: ${marked.join(" / ")}`;
 }
 
 function askDetailLines(ask: InboxReadAsk): readonly string[] {
@@ -669,10 +823,10 @@ export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly S
   const actions =
     controls.buttons.length === 0 ? [] : [{ type: "actions", elements: controls.buttons }];
 
-  const drawsSteps = knownAsk(asked.ask)?.type === INBOX_ASK.DO;
+  const drawsAsk = knownAsk(asked.ask)?.type === INBOX_ASK.DO || controls.blocks.length > 0;
 
   return [
-    ...(drawsSteps ? [] : details),
+    ...(drawsAsk ? [] : details),
     ...controls.blocks,
     ...actions,
     ...contextBlock(waitingLine(item), link),

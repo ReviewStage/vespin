@@ -46,7 +46,7 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
-import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_FIELD, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
@@ -270,7 +270,10 @@ function askButton(
   ask: string,
   picked: {
     readonly choice?: string;
-    readonly reply?: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.ANSWERED;
+    readonly reply?:
+      | typeof INBOX_REPLY.DONE
+      | typeof INBOX_REPLY.ANSWERED
+      | typeof INBOX_REPLY.SUBMITTED;
   },
 ) {
   return {
@@ -1104,6 +1107,87 @@ it.layer(SUITE)("our Slack route", (it) => {
         );
 
         assert.deepEqual(yield* noneAnswers, [{ reply: INBOX_REPLY.NOT_DONE, steps: [] }]);
+      });
+    },
+  );
+
+  it.effect(
+    "Submit on a form answers with what was filled in Slack, as the Inbox would; with nothing filled it answers nothing and tells only the presser which required field to fill",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const { owner, item, askId, slackUserId } = yield* openAskedMember(bot, {
+          type: INBOX_ASK.ANSWER,
+          fields: [
+            {
+              type: INBOX_FIELD.SELECT,
+              label: "Where it lives",
+              options: ["A new Status tab", "A pinned page"],
+              recommended: "A pinned page",
+            },
+            { type: INBOX_FIELD.BOOLEAN, label: "Page on-call too" },
+            { type: INBOX_FIELD.NUMBER, label: "Retries" },
+            { type: INBOX_FIELD.TEXT, label: "Why", required: true },
+          ],
+        });
+
+        const submit = askButton(item.id, askId, { reply: INBOX_REPLY.SUBMITTED });
+
+        const filled = (why: string | null) =>
+          why === null
+            ? {
+                "0": { field: { type: "static_select", selected_option: null } },
+                "2": { field: { type: "number_input", value: null } },
+                "3": { field: { type: "plain_text_input", value: "  " } },
+              }
+            : {
+                "0": { field: { type: "static_select", selected_option: { value: "1" } } },
+                "1": { field: { type: "radio_buttons", selected_option: { value: "1" } } },
+                "2": { field: { type: "number_input", value: "3" } },
+                "3": { field: { type: "plain_text_input", value: why } },
+              };
+
+        const pressed = (why: string | null) => {
+          const kept = keptAfterResponse();
+
+          return answer(
+            bot,
+            press(submit, slackUserId, SIGNING_SECRET, filled(why)),
+            kept.layer,
+          ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
+        };
+
+        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+            m.answers === undefined ? [] : [{ reply: m.answers.reply, values: m.answers.values }],
+          ),
+        );
+
+        yield* pressed(null);
+        const unanswered = yield* answered;
+        yield* pressed("Fewer tabs");
+
+        const notes = calls.flatMap((call) =>
+          call.method === "chat.postEphemeral" && call.args.user === slackUserId
+            ? [call.args.text]
+            : [],
+        );
+
+        assert.deepEqual(unanswered, []);
+        assert.deepEqual(notes, ["Fill in Why, then press Submit."]);
+        assert.deepEqual(yield* answered, [
+          {
+            reply: INBOX_REPLY.SUBMITTED,
+            values: [
+              { label: "Where it lives", value: "A pinned page" },
+              { label: "Page on-call too", value: false },
+              { label: "Retries", value: 3 },
+              { label: "Why", value: "Fewer tabs" },
+            ],
+          },
+        ]);
       });
     },
   );
