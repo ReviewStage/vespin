@@ -14,6 +14,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_TONE } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { WorkspaceMachine } from "@repo/features/workspace-wire";
+import { Equal } from "effect";
 import { fileTypeAsset } from "./file-type-look.js";
 import { type Glyph, runsOnGlyph } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
@@ -169,15 +170,7 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
 }
 
 function sameApp(held: ComputerApp | undefined, built: ComputerApp): boolean {
-  return (
-    held !== undefined &&
-    held.id === built.id &&
-    held.name === built.name &&
-    held.bundleId === built.bundleId &&
-    held.icon === built.icon &&
-    held.window === built.window &&
-    held.machine === built.machine
-  );
+  return held !== undefined && Equal.equals(held, built);
 }
 
 function sameApps(
