@@ -252,7 +252,13 @@ const MESSAGE_HIT: MessageSearchHit = {
 };
 
 const MESSAGE_HITS: readonly MessageSearchHit[] = [
-  MESSAGE_HIT,
+  {
+    ...MESSAGE_HIT,
+    context: {
+      before: "the deploy went red twice overnight",
+      after: "merging once the last check lands",
+    },
+  },
   { ...MESSAGE_HIT, rank: 1, id: "message-2", chatId: "chat-2", snippet: "flaky again today" },
   {
     ...MESSAGE_HIT,
@@ -468,6 +474,7 @@ interface SearchShown {
   readonly sort: string | undefined;
   readonly top: number | undefined;
   readonly heads: readonly string[];
+  readonly around: readonly string[];
 }
 
 function searchShown(): SearchShown {
@@ -482,6 +489,9 @@ function searchShown(): SearchShown {
     top: document.querySelector(".ui-collection-page-scroll")?.scrollTop,
     heads: [...document.querySelectorAll(".ui-list-group-head")].map(
       (head) => head.textContent ?? "",
+    ),
+    around: [...document.querySelectorAll(".ui-context-line")].map(
+      (line) => line.textContent ?? "",
     ),
   };
 }
@@ -577,6 +587,7 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
           `Task · ACME-17 ${TASKS[1].name}`,
           "Manager chat · Ops Manager",
         ],
+        around: ["the deploy went red twice overnight", "merging once the last check lands"],
       },
       sorted: expect.objectContaining({ sort: "Newest", top: 120 }),
       left: expect.not.stringMatching(/\/search$/u),

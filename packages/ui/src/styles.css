@@ -45,6 +45,7 @@
 @import "./components/session-line/session-line.css";
 @import "./face/glyphs.css";
 @import "./components/one-line/one-line.css";
+@import "./components/context-lines/context-lines.css";
 @import "./components/docked-tray/docked-tray.css";
 @import "./components/over-pane/over-pane.css";
 @import "./components/page-header/page-header.css";

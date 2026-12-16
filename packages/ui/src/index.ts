@@ -131,39 +131,23 @@ export * from "./components/composer-frame/composer-foot.js";
 export * from "./components/composer-frame/composer-frame.js";
 
 export * from "./components/confirm-dialog/confirm-dialog.js";
-
+export * from "./components/context-lines/context-lines.js";
 export * from "./components/copy-button/copy-button.js";
-
 export * from "./components/copy-field/copy-field.js";
-
 export * from "./components/corner-count/corner-count.js";
-
 export * from "./components/count-figure/count-figure.js";
-
 export * from "./components/date-range-picker/date-range-picker.js";
-
 export * from "./components/detail-page/detail-page.js";
-
 export * from "./components/dialog/dialog.js";
-
 export * from "./components/dialog/dialog-actions.js";
-
 export * from "./components/disclosure/disclosure.js";
-
 export * from "./components/docked-tray/docked-tray.js";
-
 export * from "./components/document-outline/document-outline.js";
-
 export * from "./components/document-rule/document-rule.js";
-
 export * from "./components/draft-card/draft-card.js";
-
 export * from "./components/drawer-swipe/drawer-scrim.js";
-
 export * from "./components/drawer-swipe/use-drawer-swipe.js";
-
 export * from "./components/drop-line/drop-line.js";
-
 export * from "./components/drop-slot/drop-slot.js";
 
 export * from "./components/drop-target/drop-overlay.js";
@@ -171,117 +155,61 @@ export * from "./components/drop-target/drop-overlay.js";
 export * from "./components/drop-target/use-drop-target.js";
 
 export * from "./components/edge-clip/edge-clip.js";
-
 export * from "./components/edit-actions/edit-actions.js";
-
 export * from "./components/editable-block/editable-block.js";
-
 export * from "./components/editable-heading/editable-heading.js";
-
 export * from "./components/email-chips-field/email-chips-field.js";
-
 export * from "./components/empty-state/empty-state.js";
-
 export * from "./components/error-line/error-line.js";
-
 export * from "./components/error-state/error-state.js";
-
 export * from "./components/event-notes/event-notes.js";
-
 export * from "./components/facts/facts.js";
-
 export * from "./components/feed-card/feed-card.js";
-
 export * from "./components/file-picker/file-picker.js";
-
 export * from "./components/file-text/file-text.js";
-
 export * from "./components/folding-button/folding-button.js";
-
 export * from "./components/form-field/form-field.js";
-
 export * from "./components/format-toolbar/format-toolbar.js";
-
 export * from "./components/glyph-slot/glyph-slot.js";
-
 export * from "./components/group-header/group-header.js";
-
 export * from "./components/hold-press/hold-press.js";
-
 export * from "./components/hover-card/hover-card.js";
-
 export * from "./components/icon-picker/icon-picker.js";
-
 export * from "./components/icon-picker/icon-picker-colors.js";
-
 export * from "./components/icon-picker/icon-picker-emoji.js";
-
 export * from "./components/icon-picker/icon-picker-glyphs.js";
-
 export * from "./components/inline-code/inline-code.js";
-
 export * from "./components/inline-edit/inline-edit.js";
-
 export * from "./components/inline-edit/renamable-name.js";
-
 export * from "./components/inline-ref/inline-ref.js";
-
 export * from "./components/inline-ref/inline-ref-fit.js";
-
 export * from "./components/intro-card/intro-card.js";
-
 export * from "./components/keep-focus/keep-focus.js";
-
 export * from "./components/kept-pane/kept-pane.js";
-
 export * from "./components/labeled-rule/labeled-rule.js";
-
 export * from "./components/landing/landing-page.js";
-
 export * from "./components/landing/lost-page.js";
-
 export * from "./components/landing/site-foot.js";
-
 export * from "./components/later-row/later-row.js";
-
 export * from "./components/layout/layout.js";
-
 export * from "./components/length-counter/length-counter.js";
-
 export * from "./components/line-button/line-button.js";
-
 export * from "./components/link-field/link-field.js";
-
 export * from "./components/list-row/list-row.js";
-
 export * from "./components/list-row/list-row-hint.js";
-
 export * from "./components/mac-app-card/mac-app-card.js";
-
 export * from "./components/mac-download-link/mac-download-link.js";
-
 export * from "./components/machine-card/machine-card.js";
-
 export * from "./components/mark-strip/mark-strip.js";
-
 export type { WordsMark } from "./components/marked-words/marked-words.js";
-
 export * from "./components/menu/context-menu.js";
-
 export * from "./components/menu/link-address.js";
-
 export * from "./components/menu/menu.js";
-
 export * from "./components/menu/menu-surface.js";
-
 export * from "./components/menu/touch-hold.js";
-
 export * from "./components/menu-section/menu-section.js";
-
 export * from "./components/message/channel-message.js";
-
 export * from "./components/message/chat-bubble.js";
-
 export {
   EDIT_HISTORY_VIEW,
   EditedMark,
@@ -289,37 +217,21 @@ export {
   type EditHistoryBody,
   type EditHistoryView,
 } from "./components/message/edit-history.js";
-
 export * from "./components/message/message.js";
-
 export * from "./components/message/message-failed-mark.js";
-
 export * from "./components/message/message-head.js";
-
 export * from "./components/message/message-line.js";
-
 export * from "./components/message/message-not-sent.js";
-
 export * from "./components/message/more-replies-row.js";
-
 export * from "./components/message/reminder-mark.js";
-
 export * from "./components/message/via-mark.js";
-
 export * from "./components/message-quote/message-quote-card.js";
-
 export * from "./components/meta-reason/meta-reason.js";
-
 export * from "./components/more-button/more-button.js";
-
 export * from "./components/name-value-rows/name-value-rows.js";
-
 export * from "./components/nav-item/nav-item.js";
-
 export * from "./components/new-above/new-above.js";
-
 export * from "./components/note-line/note-line.js";
-
 export * from "./components/one-line/one-line.js";
 
 export * from "./components/option-media/option-media.js";

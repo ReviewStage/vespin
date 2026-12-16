@@ -33,6 +33,7 @@ import {
   COLLECTION_STATE,
   CollectionPage,
   type CollectionState,
+  ContextLines,
   DateRangeChip,
   type DateRangePreset,
   EmptyState,
@@ -504,7 +505,11 @@ function HitRow({
       placeKey={row.key}
       leading={<EntityGlyph kind={MESSAGE_HIT_GLYPH[opening.kind]} />}
       title={messageHitWho(hit)}
-      description={<Highlighted text={hit.snippet} ranges={messageHitMarks(hit)} />}
+      description={
+        <ContextLines before={hit.context?.before} after={hit.context?.after}>
+          <Highlighted text={hit.snippet} ranges={messageHitMarks(hit)} />
+        </ContextLines>
+      }
       descriptionWraps
       meta={<Time at={hit.at} now={now} hint={false} />}
       onPress={() => onOpen(opening)}
@@ -590,7 +595,7 @@ function searchState(
   return read.reading ? COLLECTION_STATE.LOADING : COLLECTION_STATE.EMPTY;
 }
 
-export function SearchPage({
+function SearchPage({
   tasks,
   room,
   phoneStart,
