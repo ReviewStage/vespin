@@ -24,7 +24,7 @@ export const WORKSPACE_RULES_READ = liveRead({
   name: LIVE_READ.WORKSPACE_RULES,
   path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_RULES,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, workspaceId: LIVE_PARAM.TEXT },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     rules: liveRows({
       row: Schema.Struct({

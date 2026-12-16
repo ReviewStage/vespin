@@ -17,7 +17,12 @@ import {
 import { WORKSPACE_RULES_READ } from "@repo/features/workspace-rules-live";
 import { and, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import {
+  bindLiveRead,
+  liveRowsStatement,
+  outerJoined,
+  WHOLE_ON_MOVE,
+} from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
 
 const adder = alias(user, "adder");
@@ -38,6 +43,7 @@ export const workspaceRulesRead = bindLiveRead(WORKSPACE_RULES_READ, {
     [TOPIC.WORKSPACE_PEOPLE, workspaceId],
     [TOPIC.ACCOUNT, userId],
   ],
+  delta: WHOLE_ON_MOVE,
   statements: ({ userId, workspaceId }) => ({
     rules: liveRowsStatement(
       WORKSPACE_RULES_READ.parts.rules,

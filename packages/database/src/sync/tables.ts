@@ -781,6 +781,7 @@ export const memoryRecallSync = defineSyncTable(memoryRecall, {
 
 export const workspaceRuleSync = defineSyncTable(workspaceRule, {
   topics: [{ kind: TOPIC.WORKSPACE_RULES, column: workspaceRule.organizationId }],
+  log: LOG.EVERY,
 });
 
 export const integrationInstallationSync = defineSyncTable(integrationInstallation, {
