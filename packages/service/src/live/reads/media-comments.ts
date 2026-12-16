@@ -1,6 +1,11 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { attachmentReadableBy } from "@repo/database/models/attachment-reach";
+import {
+  READER_MARKED_UNREAD,
+  READER_READ_THROUGH,
+  readerMarkOn,
+} from "@repo/database/models/comment-thread-reads";
 import { readCommentPicture } from "@repo/database/models/description-comments";
 import {
   attachment,
@@ -8,10 +13,12 @@ import {
   descriptionCommentThread,
 } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   attachmentSync,
+  commentThreadReadSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
   githubPersonalTokenSync,
@@ -72,16 +79,19 @@ function threadsStatement(params: MediaCommentsParams, narrowed?: SQL) {
         mediaTimestampMs: descriptionCommentThread.mediaTimestampMs,
         status: descriptionCommentThread.status,
         revision: descriptionCommentThread.revision,
+        markedUnread: READER_MARKED_UNREAD,
       },
       instants: {
         createdAt: descriptionCommentThread.createdAt,
         updatedAt: descriptionCommentThread.updatedAt,
+        readThrough: READER_READ_THROUGH,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(descriptionCommentThread)
+        .leftJoin(commentThreadRead, readerMarkOn(params.userId))
         .where(and(onPicture(params), narrowed)),
   );
 }
@@ -153,7 +163,10 @@ function filesStatement(params: MediaCommentsParams, narrowed?: SQL) {
 
 function movedOf(moved: SyncMoved) {
   return {
-    threads: moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
+    threads: [
+      ...moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
+      ...moved.keys(commentThreadReadSync, commentThreadRead.threadId),
+    ],
     entries: moved.keys(descriptionCommentSync, descriptionComment.id),
     files: moved.keys(attachmentSync, attachment.id),
   };
@@ -208,6 +221,7 @@ function mediaCommentsTopics({ userId, id }: MediaCommentsParams) {
 export const mediaCommentsRead = bindLiveRead(MEDIA_COMMENTS_READ, {
   reads: [
     descriptionCommentThreadSync,
+    commentThreadReadSync,
     descriptionCommentSync,
     attachmentSync,
     userSync,

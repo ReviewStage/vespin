@@ -668,8 +668,8 @@ it.layer(getTestDB())(
             ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_TASK);
 
             expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
-              [imageId]: { open: 2, total: 2 },
-              [videoId]: { open: 1, total: 1 },
+              [imageId]: { open: 2, total: 2, unread: 0 },
+              [videoId]: { open: 1, total: 1, unread: 0 },
             });
 
             const resolvedBox = threadOf(
@@ -679,8 +679,8 @@ it.layer(getTestDB())(
             );
 
             expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
-              [imageId]: { open: 1, total: 2 },
-              [videoId]: { open: 1, total: 1 },
+              [imageId]: { open: 1, total: 2, unread: 0 },
+              [videoId]: { open: 1, total: 1, unread: 0 },
             });
 
             yield* moveDescriptionCommentAnchors(
@@ -870,11 +870,11 @@ it.layer(getTestDB())(
               [owner, "Done."],
             ]);
             expect(yield* readMediaCommentCounts(teammate, [shared, hidden])).toEqual({
-              [shared]: { open: 1, total: 1 },
+              [shared]: { open: 1, total: 1, unread: 0 },
             });
             expect(yield* readMediaCommentCounts(owner, [shared, hidden])).toEqual({
-              [shared]: { open: 1, total: 1 },
-              [hidden]: { open: 1, total: 1 },
+              [shared]: { open: 1, total: 1, unread: 0 },
+              [hidden]: { open: 1, total: 1, unread: 0 },
             });
             expect(yield* readMediaCommentCounts(outsider, [shared, hidden])).toEqual({});
 
@@ -1003,7 +1003,7 @@ it.layer(getTestDB())(
             ).toEqual(both);
             expect(idsOf(yield* readMediaCommentThreads(teammate, picture))).toEqual(both);
             expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
-              [picture]: { open: 2, total: 2 },
+              [picture]: { open: 2, total: 2, unread: 0 },
             });
 
             const elsewhere = yield* openWorkspace(owner);
@@ -1252,7 +1252,7 @@ it.layer(getTestDB())(
               (yield* pageCommentStamps(teammate, page)).map((stamp) => stamp.id).toSorted(),
             ).toEqual([onPage.id, onElement.id].toSorted());
             expect(yield* readPageCommentCounts(teammate, [page, other])).toEqual({
-              [page]: { open: 1, total: 2 },
+              [page]: { open: 1, total: 2, unread: 0 },
             });
             expect(
               Option.map(
@@ -1352,7 +1352,7 @@ it.layer(getTestDB())(
               ).status,
             ).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
             expect(yield* readPageCommentCounts(owner, [page])).toEqual({
-              [page]: { open: 1, total: 2 },
+              [page]: { open: 1, total: 2, unread: 0 },
             });
             expect(Option.isSome(yield* readPageById(teammate, page, undefined))).toBe(true);
 

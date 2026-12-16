@@ -1,5 +1,10 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import {
+  READER_MARKED_UNREAD,
+  READER_READ_THROUGH,
+  readerMarkOn,
+} from "@repo/database/models/comment-thread-reads";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import {
@@ -8,10 +13,12 @@ import {
   descriptionCommentThread,
 } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
+import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
+  commentThreadReadSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
   githubPersonalTokenSync,
@@ -89,16 +96,19 @@ function threadsStatement(userId: string, subject: TaskCommentsSubject, narrowed
         mediaTimestampMs: descriptionCommentThread.mediaTimestampMs,
         status: descriptionCommentThread.status,
         revision: descriptionCommentThread.revision,
+        markedUnread: READER_MARKED_UNREAD,
       },
       instants: {
         createdAt: descriptionCommentThread.createdAt,
         updatedAt: descriptionCommentThread.updatedAt,
+        readThrough: READER_READ_THROUGH,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(descriptionCommentThread)
+        .leftJoin(commentThreadRead, readerMarkOn(userId))
         .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
         .innerJoin(member, taskReachedByJoin(userId))
         .where(and(ofSubject(subject), narrowed)),
@@ -177,7 +187,10 @@ function filesStatement(userId: string, subject: TaskCommentsSubject, narrowed?:
 
 function movedOf(moved: SyncMoved) {
   return {
-    threads: moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
+    threads: [
+      ...moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
+      ...moved.keys(commentThreadReadSync, commentThreadRead.threadId),
+    ],
     entries: moved.keys(descriptionCommentSync, descriptionComment.id),
     files: moved.keys(attachmentSync, attachment.id),
   };
@@ -209,6 +222,7 @@ function withheldOf(subject: TaskCommentsSubject, moved: SyncMoved) {
 export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
   reads: [
     descriptionCommentThreadSync,
+    commentThreadReadSync,
     descriptionCommentSync,
     attachmentSync,
     userSync,

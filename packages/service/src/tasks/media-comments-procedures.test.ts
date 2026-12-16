@@ -201,7 +201,7 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
           { ids: [picture, randomUUID()] },
         );
 
-        expect(countsIn(counted)).toEqual({ [picture]: { open: 1, total: 1 } });
+        expect(countsIn(counted)).toEqual({ [picture]: { open: 1, total: 1, unread: 0 } });
 
         const resolved = yield* act(teammate, thread.id, {
           action: DESCRIPTION_COMMENT_ACTION.RESOLVE,

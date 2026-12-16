@@ -165,7 +165,7 @@ it.layer(getTestDB())("comments on a page with no task by its page", (it) => {
           { ids: [page, randomUUID()] },
         );
 
-        expect(countsIn(counted)).toEqual({ [page]: { open: 1, total: 1 } });
+        expect(countsIn(counted)).toEqual({ [page]: { open: 1, total: 1, unread: 0 } });
 
         const resolved = yield* act(teammate, thread.id, {
           action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
