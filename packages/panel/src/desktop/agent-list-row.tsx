@@ -1,3 +1,4 @@
+import { continuedByIds } from "@repo/features/agent-continue-model";
 import {
   AGENT_BOUNDS,
   type AgentPullRequest,
@@ -228,7 +229,9 @@ export function AgentListRow({
 
   const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
 
-  const takesDrops = !editing;
+  const takesDrops =
+    !editing &&
+    (isManager(agent) || continuedByIds(agent, agents.agents, agents.archived).length === 0);
 
   const dropTarget = useDropTarget(
     (dropped) => {

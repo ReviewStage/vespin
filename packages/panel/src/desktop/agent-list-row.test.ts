@@ -188,7 +188,7 @@ function Chat({ agentId, took }: { agentId: string; took: string[] }): null {
   return null;
 }
 
-test("a file dropped on a coding agent's sidebar row opens that agent with the file in its chat", () => {
+function droppedOnRow(agent: AgentSummary): { opened: boolean; took: readonly string[] } {
   writeAppState(stateWith({}, {}));
   const agents = agentsControl();
   const container = document.body.appendChild(document.createElement("ul"));
@@ -205,10 +205,10 @@ test("a file dropped on a coding agent's sidebar row opens that agent with the f
             "div",
             null,
             createElement(AgentListRow, {
-              agent: OPEN,
+              agent,
               agents,
               shown: true,
-              subject: listedRowSubject(OPEN, AT, agents),
+              subject: listedRowSubject(agent, AT, agents),
               at: AT,
               card: undefined,
               pullRequest: undefined,
@@ -220,17 +220,31 @@ test("a file dropped on a coding agent's sidebar row opens that agent with the f
               },
               onOpenPullRequest: () => undefined,
             }),
-            opened ? createElement(Chat, { agentId: OPEN.id, took }) : null,
+            opened ? createElement(Chat, { agentId: agent.id, took }) : null,
           ),
         ),
       ),
     );
 
   draw();
-  const row = container.querySelector("li button") ?? assert.fail("no row");
-  dropFile(row, new File(["png"], "mockup.png", { type: "image/png" }));
+  const row = container.querySelector("li button");
+  expect(row).toBeInstanceOf(HTMLButtonElement);
+
+  if (row !== null) dropFile(row, new File(["png"], "mockup.png", { type: "image/png" }));
   draw();
 
-  expect(opened).toBe(true);
-  expect(took).toEqual(["mockup.png"]);
+  return { opened, took };
+}
+
+test("a file dropped on a coding agent's sidebar row opens that agent with the file in its chat", () => {
+  expect(droppedOnRow(OPEN)).toEqual({ opened: true, took: ["mockup.png"] });
+});
+
+test("a continued coding agent's row takes no drop, since its tab has no box to take it", () => {
+  const continued: AgentSummary = {
+    ...coder("3e2d1c0b-4a5f-4e6d-9c8b-7a6f5e4d3c2b", "Ship the tile"),
+    continuedBy: [{ agentId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", title: null, forked: false }],
+  };
+
+  expect(droppedOnRow(continued)).toEqual({ opened: false, took: [] });
 });
