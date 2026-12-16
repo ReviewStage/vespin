@@ -1,12 +1,12 @@
-export const LIVED_IN_VARIANT_PARAMETER = "variant";
+const LIVED_IN_VARIANT_PARAMETER = "variant";
 
-export function livedInVariantOf(search: string): number {
-  const named = Number.parseInt(
-    new URLSearchParams(search).get(LIVED_IN_VARIANT_PARAMETER) ?? "",
-    10,
-  );
+const WHOLE_NUMBER = /^\d+$/u;
 
-  return Number.isSafeInteger(named) && named > 0 ? named : 0;
+function livedInVariantOf(search: string): number {
+  const named = new URLSearchParams(search).get(LIVED_IN_VARIANT_PARAMETER) ?? "";
+  const variant = WHOLE_NUMBER.test(named) ? Number(named) : 0;
+
+  return Number.isSafeInteger(variant) ? variant : 0;
 }
 
 function searchOfPage(): string {

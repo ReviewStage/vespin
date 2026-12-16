@@ -1,10 +1,12 @@
-import type { InboxSpec } from "./lived-in-stories.js";
+import { type InboxSpec, LIVED_IN_MANAGER_KEY } from "./lived-in-stories.js";
 
 export interface ChiefExchange {
   readonly key: string;
   readonly ask: string;
   readonly answer: string;
   readonly opens?: InboxSpec;
+  readonly recent?: true;
+  readonly requires?: (typeof LIVED_IN_MANAGER_KEY)[keyof typeof LIVED_IN_MANAGER_KEY];
 }
 
 export const LIVED_IN_CHIEF_ROLLUP = "rollup";
@@ -19,6 +21,7 @@ export const LIVED_IN_CHIEF_EXCHANGES: readonly ChiefExchange[] = [
   },
   {
     key: LIVED_IN_CHIEF_MERGEABLE,
+    recent: true,
     ask: "Is there anything we can merge right now?",
     answer:
       "18 of your open PRs could merge now, and none has auto-merge on. I'd ask each PR's agent first whether it's holding on purpose, then arm the rest. The ask is in your Inbox; I haven't touched any PRs yet.",
@@ -48,18 +51,15 @@ export const LIVED_IN_CHIEF_EXCHANGES: readonly ChiefExchange[] = [
   },
   {
     key: "babysit",
+    recent: true,
+    requires: LIVED_IN_MANAGER_KEY.RELEASE,
     ask: "Address the review comment on #15196 and push the fix. Then babysit it",
     answer:
       "Pushed the fix for the review comment on #15196 and resolved its thread. Auto-merge is on, and CI is running on the new commit. I'll check back every 10 minutes and only tell you if something breaks.",
   },
   {
-    key: "last-merge",
-    ask: "What was the last PR that merged and when?",
-    answer:
-      "Owen's #15192, which ranks message hits level with tasks in Search, about 20 minutes ago. Just before it, #15189 stopped deleted sandboxes from leaving their snapshots behind.",
-  },
-  {
     key: "on-my-mac",
+    recent: true,
     ask: "GitHub won't let the app push workflow files. Run it on my Mac for me",
     answer:
       "Done: I committed the workflow change from your Mac, and it's on your branch. Auto-merge is on; I'll watch CI and tell you only if it fails.",

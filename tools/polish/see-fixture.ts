@@ -65,9 +65,9 @@ export function webFixtureUrl(
 
 export function variantNamed(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
-  const variant = Number(value);
+  const variant = /^\d+$/u.test(value) ? Number(value) : Number.NaN;
 
-  if (!Number.isSafeInteger(variant) || variant < 0) {
+  if (!Number.isSafeInteger(variant)) {
     throw new Error(`Unknown variant "${value}" (expected a whole number, 0 for the default)`);
   }
 

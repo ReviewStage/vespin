@@ -103,7 +103,7 @@ interface CastStory {
   readonly manager: ManagerSpec | undefined;
 }
 
-export interface LivedInCast {
+interface LivedInCast {
   readonly managers: readonly ManagerSpec[];
   readonly stories: readonly CastStory[];
   readonly chief: readonly ChiefExchange[];
@@ -129,7 +129,20 @@ function picked<Item>(
   return wanted.flatMap((key) => items.filter((item) => keyOf(item) === key));
 }
 
-export function livedInCast(variant: number): LivedInCast {
+function chiefPair(managers: readonly ManagerSpec[], variant: number): readonly ChiefExchange[] {
+  const fits = seededShuffle(LIVED_IN_CHIEF_EXCHANGES, variant + 303).filter(
+    (exchange) =>
+      exchange.requires === undefined ||
+      managers.some((manager) => manager.key === exchange.requires),
+  );
+
+  const newer = fits.find((exchange) => exchange.recent === true);
+  const older = fits.find((exchange) => exchange.recent !== true);
+
+  return [older, newer].filter((exchange) => exchange !== undefined);
+}
+
+function livedInCast(variant: number): LivedInCast {
   const managers =
     variant === 0
       ? picked(LIVED_IN_MANAGERS, DEFAULT_CAST.managers, (each) => each.key)
@@ -152,7 +165,7 @@ export function livedInCast(variant: number): LivedInCast {
   const chief =
     variant === 0
       ? picked(LIVED_IN_CHIEF_EXCHANGES, DEFAULT_CAST.chief, (each) => each.key)
-      : seededShuffle(LIVED_IN_CHIEF_EXCHANGES, variant + 303).slice(0, 2);
+      : chiefPair(managers, variant);
 
   return {
     managers,
@@ -630,16 +643,20 @@ function chatLines(
 }
 
 function rollupAnswer(): string {
-  const waiting = CAST.managers.find((manager) => manager.asks.length > 0);
+  const waiting = CAST.managers.filter((manager) => manager.asks.length > 0);
   const lines = CAST.managers.map((manager) => manager.doing);
+  const names = waiting.map((manager) => manager.title);
+
+  const named =
+    names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
   return [
     `You have ${CAST.managers.length} Managers, and ${WORKING.filter(({ manager }) => manager !== undefined).length} of their agents are at work.`,
     ...lines,
-    ...(waiting?.asks[0] === undefined
+    ...(waiting.length === 0
       ? []
       : [
-          `${waiting.title} is the one waiting on you: "${waiting.asks[0].title}" is in your Inbox.`,
+          `${named} ${waiting.length === 1 ? "is" : "are"} waiting on you; ${waiting.length === 1 ? "its ask is" : "their asks are"} in your Inbox.`,
         ]),
   ].join("\n\n");
 }

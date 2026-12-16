@@ -25,7 +25,7 @@ export const LIVED_IN_SECTION = {
 
 export type LivedInSectionKey = (typeof LIVED_IN_SECTION)[keyof typeof LIVED_IN_SECTION];
 
-export interface ThreadLine {
+interface ThreadLine {
   readonly ago: number;
   readonly text: string;
   readonly from?: LivedInPersonKey;
@@ -79,14 +79,14 @@ export interface StorySpec {
   readonly inbox?: readonly InboxSpec[];
 }
 
-export interface ChatSpec {
+interface ChatSpec {
   readonly ago: number;
   readonly text: string;
   readonly from?: LivedInPersonKey;
   readonly slack?: true;
 }
 
-export interface AutomationSpec {
+interface AutomationSpec {
   readonly name: string;
   readonly cron: string;
   readonly prompt: string;
