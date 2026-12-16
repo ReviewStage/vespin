@@ -673,6 +673,7 @@ export function CatchUpScreen() {
   const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
+
   const [sendPreview, setSendPreview] = useState<
     { readonly id: string; readonly preview: CatchUpSendPreview } | undefined
   >(undefined);
