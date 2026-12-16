@@ -687,8 +687,8 @@ signed-in Mac whose Settings › This Mac mode is not Never holds
 asks the developer before running it in the login shell from the home folder
 (`packages/host/src/machine-command-runner.ts`), then posts the result back. A
 call where no Mac read lately answers `not-run` at once, in one line the
-agent repeats. The output is not redacted (`PRIVACY.md`, "Commands agents run on
-your Mac").
+agent repeats. The output is not redacted (`PRIVACY.md`, "Your Mac and your own
+machines").
 
 ### From a description to a pull request
 

@@ -574,4 +574,12 @@ node --input-type=module -e '
   }
 ' "$APP_REPO_ROOT"
 
+privacy_word_budget=2000
+privacy_words=$(wc -w <"$APP_REPO_ROOT/PRIVACY.md")
+if ((privacy_words > privacy_word_budget)); then
+    printf 'error: PRIVACY.md is %s words, over its %s-word budget: name categories, not features, and cut a sentence for each one you add (AGENTS.md).\n' \
+        "$privacy_words" "$privacy_word_budget" >&2
+    exit 1
+fi
+
 printf 'Repository contract checks passed.\n'
