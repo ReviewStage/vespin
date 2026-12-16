@@ -15,6 +15,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { listedRowSubject } from "../tasks/agent-ref.js";
+import { type HandedDrop, useHandedDrops } from "../tasks/handed-drops.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
@@ -159,4 +160,77 @@ test("the Chief of Staff's sidebar row offers a new agent in it, as every Manage
   expect(
     container.querySelector('button[aria-label="New agent in Chief of Staff"]'),
   ).not.toBeNull();
+});
+
+function dropFile(on: Element, file: File): void {
+  for (const type of ["dragover", "drop"]) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: ["Files"], files: [file], dropEffect: "none", getData: () => "" },
+    });
+    act(() => {
+      on.dispatchEvent(event);
+    });
+  }
+}
+
+function Chat({ agentId, took }: { agentId: string; took: string[] }): null {
+  useHandedDrops(
+    agentId,
+    (drop: HandedDrop) => {
+      took.push(...drop.files.map((file) => file.name));
+
+      return true;
+    },
+    true,
+  );
+
+  return null;
+}
+
+test("a file dropped on a coding agent's sidebar row opens that agent with the file in its chat", () => {
+  writeAppState(stateWith({}, {}));
+  const agents = agentsControl();
+  const container = document.body.appendChild(document.createElement("ul"));
+  const root = createRoot(container);
+  roots.push(root);
+  const took: string[] = [];
+  let opened = false;
+
+  const draw = () =>
+    act(() =>
+      root.render(
+        withQueryClient(
+          createElement(
+            "div",
+            null,
+            createElement(AgentListRow, {
+              agent: OPEN,
+              agents,
+              shown: true,
+              subject: listedRowSubject(OPEN, AT, agents),
+              at: AT,
+              card: undefined,
+              pullRequest: undefined,
+              chosen: undefined,
+              current: false,
+              look: AGENT_ROW_LOOK.SIDEBAR,
+              onPress: () => {
+                opened = true;
+              },
+              onOpenPullRequest: () => undefined,
+            }),
+            opened ? createElement(Chat, { agentId: OPEN.id, took }) : null,
+          ),
+        ),
+      ),
+    );
+
+  draw();
+  const row = container.querySelector("li button") ?? assert.fail("no row");
+  dropFile(row, new File(["png"], "mockup.png", { type: "image/png" }));
+  draw();
+
+  expect(opened).toBe(true);
+  expect(took).toEqual(["mockup.png"]);
 });
