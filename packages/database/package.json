@@ -237,7 +237,6 @@
     "./storage-vocabulary": "./src/storage-vocabulary.js",
     "./thread-read-vocabulary": "./src/thread-read-vocabulary.js",
     "./usage-vocabulary": "./src/usage-vocabulary.js",
-    "./workspace-rule-vocabulary": "./src/workspace-rule-vocabulary.js",
     "./sync/listener": "./src/sync/listener.js",
     "./sync/notification": "./src/sync/notification.js",
     "./sync/sync-table": "./src/sync/sync-table.js",

@@ -1,6 +1,6 @@
+import { WORKSPACE_RULE_STATE, type WorkspaceRuleState } from "@repo/features/workspace-rule-wire";
 import { sql } from "drizzle-orm";
 import { check, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { WORKSPACE_RULE_STATE, type WorkspaceRuleState } from "../workspace-rule-vocabulary.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";

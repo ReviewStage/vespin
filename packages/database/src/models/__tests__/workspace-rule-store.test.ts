@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { WORKSPACE_RULE_BOUNDS } from "@repo/features/workspace-rule-wire";
+import { WORKSPACE_RULE_BOUNDS, WORKSPACE_RULE_STATE } from "@repo/features/workspace-rule-wire";
 import { eq } from "drizzle-orm";
 import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,7 +12,6 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
-import { WORKSPACE_RULE_STATE } from "../../workspace-rule-vocabulary.js";
 import {
   addWorkspaceRule,
   approveWorkspaceRule,

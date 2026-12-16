@@ -145,4 +145,5 @@ export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.ID_TAKEN]: {},
   [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: {},
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: {},
+  [HOSTED_API_ERROR.WORKSPACE_RULES_FULL]: {},
 } as const satisfies Record<HostedApiError, ErrorMapItem>;
