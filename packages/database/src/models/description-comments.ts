@@ -1685,6 +1685,105 @@ export function withdrawDescriptionCommentAsk(
   );
 }
 
+export function withdrawCommentThreadAsk(
+  threadId: string,
+  clientKey: string,
+): TaskStoreEffect<void> {
+  return inTransaction(
+    Effect.gen(function* () {
+      const withdrawn = yield* Database.use((db) =>
+        db
+          .delete(descriptionComment)
+          .where(
+            and(
+              eq(descriptionComment.threadId, threadId),
+              eq(descriptionComment.clientKey, clientKey),
+              eq(descriptionComment.kind, DESCRIPTION_COMMENT_ENTRY.ASKED),
+            ),
+          )
+          .returning({ id: descriptionComment.id }),
+      );
+
+      if (withdrawn.length === 0) return;
+      yield* movedOn(threadId, yield* DateTime.nowAsDate);
+    }),
+  );
+}
+
+export interface CommentThreadHome {
+  readonly taskId: string | null;
+  readonly workspaceId: string;
+}
+
+export function readCommentThreadHome(
+  userId: string,
+  threadId: string,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<CommentThreadHome>> {
+  return Effect.gen(function* () {
+    const place = isUuid(threadId)
+      ? yield* threadReached(userId, threadId, REACH.READ, workspaceId)
+      : Option.none();
+
+    return Option.map(place, ({ taskId, workspaceId: homedIn }) => ({
+      taskId,
+      workspaceId: homedIn,
+    }));
+  });
+}
+
+const findCommentedPicture = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    attachmentId: Schema.String,
+    workspaceId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    name: Schema.NullOr(Schema.String),
+    contentType: Schema.String,
+    byteCount: Schema.Number,
+    ...attachmentBodyFields,
+  }),
+  execute: ({ userId, attachmentId, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          name: attachment.name,
+          contentType: attachment.contentType,
+          byteCount: attachment.byteCount,
+          blobKey: attachment.blobKey,
+        })
+        .from(attachment)
+        .where(
+          and(
+            eq(attachment.id, attachmentId),
+            attachmentReadableBy(userId),
+            eq(PICTURE_WORKSPACE, workspaceId),
+          ),
+        ),
+    ),
+});
+
+export interface CommentedPicture {
+  readonly name: string | null;
+  readonly contentType: string;
+  readonly byteCount: number;
+  readonly body: AttachmentBody;
+}
+
+export function readCommentedPicture(
+  userId: string,
+  attachmentId: string,
+  workspaceId: string,
+): TaskStoreEffect<Option.Option<CommentedPicture>> {
+  if (!isUuid(attachmentId)) return Effect.succeed(Option.none());
+
+  return Effect.map(
+    findCommentedPicture({ userId, attachmentId, workspaceId }),
+    Option.map(({ blobKey, ...row }) => ({ ...row, body: attachmentBodyOf({ blobKey }) })),
+  );
+}
+
 export function readDescriptionCommentFile(
   userId: string,
   taskId: string,

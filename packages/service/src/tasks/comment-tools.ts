@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
+  readCommentThread,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
+  readMediaCommentThreads,
 } from "@repo/database/models/description-comments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -34,28 +37,36 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { actOnDescriptionCommentThread } from "./description-comment-writes.js";
 
 export interface CommentToolBinding {
-  readonly taskId: string;
+  readonly taskId?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly writer: DescriptionCommentWriterRef;
 }
 
 export const COMMENT_TOOL_REFUSAL = {
   UNREADABLE: "The input is not one this tool takes.",
   NO_STATUS: `Name which threads to read as status: ${Object.values(DESCRIPTION_COMMENT_STATUS).join(" or ")}.`,
-  NO_TASK_NAMED: `Name the task whose comments to act on as taskId, by ${TASK_REF_WORDS}.`,
+  NO_TASK_NAMED: `Name the task whose comments to act on as taskId, by ${TASK_REF_WORDS}, or leave it out for a picture's thread.`,
+  NO_SUBJECT:
+    "Name whose threads to read: the task as taskId, or a picture or video on its own as media.",
+  PAGE_WITHOUT_TASK: "A page's threads are read on its task: name the task as taskId.",
   NO_THREAD: "No thread of this task has that id; read_comments lists them.",
+  NO_THREAD_SEEN: "No thread you can open in your workspace has that id; read_comments lists them.",
+  NO_MEDIA: "No picture or video you can open in your workspace has that id.",
   NO_TASK: `No task of your workspace has that id; ${AGENT_TOOL.LIST_TASKS} names them.`,
   RESOLVED: `The thread is resolved; reopen it with ${AGENT_TOOL.UPDATE_COMMENT} before replying.`,
   UNAVAILABLE: "The comments could not be reached; try again.",
 } as const;
 
-const TASK_ID = describeWire(
-  TASK_REF_INPUT,
-  `The task whose description's comments to act on, your own or another of your workspace, by ${TASK_REF_WORDS}.`,
+const TASK_ID = Schema.optionalKey(
+  describeWire(
+    TASK_REF_INPUT,
+    `The task whose description's comments to act on, your own or another of your workspace, by ${TASK_REF_WORDS}; leave it out for a thread on a picture or video that stands on no task.`,
+  ),
 );
 
 const THREAD_ID = describeWire(wireUuidSchema, "The thread's id, as read_comments lists it.");
 
-const readCommentedTask = readEither(Schema.Struct({ taskId: TASK_REF_INPUT }), {
+const readCommentedTask = readEither(Schema.Struct({ taskId: TASK_ID }), {
   excess: EXCESS_KEYS.DROP,
 });
 
@@ -70,7 +81,7 @@ const READ_INPUT = Schema.Struct({
   media: Schema.optionalKey(
     describeWire(
       descriptionCommentMediaIdSchema,
-      "One of the task's media attachments or pictures, by its id, to read its threads instead of the description's.",
+      "A picture or video, by its id (a thread's mediaId), to read its threads instead of the description's: one of the task's where you name taskId, or on its own any your workspace shows you, such as one in a Manager's chat.",
     ),
   ),
   status: describeWire(
@@ -104,7 +115,7 @@ const UPDATE_INPUT = Schema.Struct({
 export const READ_COMMENTS_TOOL = {
   name: AGENT_TOOL.READ_COMMENTS,
   description:
-    "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages or media attachments where you name page or media: each thread's id, the words of the description it is on and their section, " +
+    "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages or media attachments where you name page or media, or on a picture or video alone where you name media without taskId: each thread's id, the words of the description it is on and their section, " +
     "whether those words were since deleted, and every comment with who wrote it, when, and the names of the files it carries. A page's thread names the version it was left on and the element it is on, by its words and its path, or none for the whole page. A media thread names mediaId, normalized mediaRegion when pinned to a box or point, and mediaTimestampMs when left on a video timestamp. The open threads or " +
     "the resolved ones, as status names. Reading asks nothing of you: reply only to a thread someone sent you.",
   inputSchema: READ_INPUT,
@@ -113,16 +124,16 @@ export const READ_COMMENTS_TOOL = {
 export const REPLY_TO_COMMENT_TOOL = {
   name: AGENT_TOOL.REPLY_TO_COMMENT,
   description:
-    "Reply in one comment thread on the description of the task taskId names, by the thread's id, as yourself; every member of the workspace sees it beside " +
-    "the words it is on. Reply where someone sent you the thread, answering what it asks; your replies send the thread to no one.",
+    "Reply in one comment thread, by the thread's id, as yourself: on the description, a page, or a picture of the task taskId names, or, leaving taskId out, on any thread " +
+    "you can open in your workspace, such as one on a picture in a Manager's chat; whoever can open what it is on sees it beside it. Reply where someone sent you the thread, answering what it asks; your replies send the thread to no one.",
   inputSchema: REPLY_INPUT,
 } as const;
 
 export const UPDATE_COMMENT_TOOL = {
   name: AGENT_TOOL.UPDATE_COMMENT,
   description:
-    "Resolve or reopen one comment thread on the description of the task taskId names, by the thread's id: a resolved thread leaves the description's margin " +
-    "and stays in its history.",
+    "Resolve or reopen one comment thread, by the thread's id: on the task taskId names, or, leaving taskId out, any thread you can open in your workspace. " +
+    "A resolved thread leaves the margin of what it is on and stays in its history.",
   inputSchema: UPDATE_INPUT,
 } as const;
 
@@ -136,10 +147,14 @@ export function commentToolRejected(reason: string): WireRecord {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-export function commentedTaskOf(input: UnparsedWireValue): string | undefined {
+export function commentedTaskOf(
+  input: UnparsedWireValue,
+): Result.Result<string | undefined, string> {
   const read = readCommentedTask(input);
 
-  return Result.isSuccess(read) ? read.success.taskId : undefined;
+  return Result.isSuccess(read)
+    ? Result.succeed(read.success.taskId)
+    : Result.fail(COMMENT_TOOL_REFUSAL.NO_TASK_NAMED);
 }
 
 function writerOf(entry: DescriptionCommentEntry): string {
@@ -211,14 +226,38 @@ export function commentAnswerRead(answer: DescriptionCommentThreadAnswer): WireR
   };
 }
 
-function written(outcome: DescriptionCommentOutcome): WireRecord {
+function written(outcome: DescriptionCommentOutcome, onTask: boolean): WireRecord {
   if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.NO_TASK)
     return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
 
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE)
-    return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_THREAD);
+    return commentToolRejected(
+      onTask ? COMMENT_TOOL_REFUSAL.NO_THREAD : COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN,
+    );
 
   return commentAnswerRead(outcome.answer);
+}
+
+type CommentToolAction =
+  | {
+      readonly action: typeof DESCRIPTION_COMMENT_ACTION.REPLY;
+      readonly clientKey: string;
+      readonly words: string;
+    }
+  | {
+      readonly action:
+        | typeof DESCRIPTION_COMMENT_ACTION.RESOLVE
+        | typeof DESCRIPTION_COMMENT_ACTION.REOPEN;
+    };
+
+function threadsRead(
+  threads: readonly DescriptionCommentThread[],
+  status: DescriptionCommentThread["status"],
+): WireRecord {
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    threads: threads.flatMap((thread) => (thread.status === status ? [threadRead(thread)] : [])),
+  };
 }
 
 export function runCommentTool(
@@ -226,13 +265,24 @@ export function runCommentTool(
   binding: CommentToolBinding,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
-  const { taskId, writer } = binding;
+  const { taskId, workspaceId, writer } = binding;
+  const onTask = taskId !== undefined;
 
-  const act = (thread: string, action: Parameters<typeof actOnDescriptionCommentThread>[3]) =>
-    Effect.map(actOnDescriptionCommentThread(writer, taskId, thread, action), written);
+  const act = (thread: string, action: CommentToolAction) =>
+    Effect.map(
+      taskId === undefined
+        ? actOnCommentThread(writer, thread, action, workspaceId)
+        : actOnDescriptionCommentThread(writer, taskId, thread, action),
+      (outcome) => written(outcome, onTask),
+    );
 
   const threadOf = (thread: string) =>
-    Effect.map(readDescriptionCommentThread(writer.userId, taskId, thread), Option.getOrUndefined);
+    Effect.map(
+      taskId === undefined
+        ? readCommentThread(writer.userId, thread, workspaceId)
+        : readDescriptionCommentThread(writer.userId, taskId, thread),
+      Option.getOrUndefined,
+    );
 
   const run = Effect.gen(function* () {
     switch (name) {
@@ -248,6 +298,18 @@ export function runCommentTool(
           return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
         }
 
+        if (taskId === undefined) {
+          if (page !== undefined)
+            return commentToolRejected(COMMENT_TOOL_REFUSAL.PAGE_WITHOUT_TASK);
+
+          if (media === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_SUBJECT);
+          const threads = yield* readMediaCommentThreads(writer.userId, media, workspaceId);
+
+          if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_MEDIA);
+
+          return threadsRead(threads.value, status);
+        }
+
         const subject =
           page !== undefined
             ? { pageId: page }
@@ -259,10 +321,7 @@ export function runCommentTool(
 
         if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
 
-        return {
-          status: ACTION_RESULT_STATUS.ACCEPTED,
-          threads: threads.value.filter((thread) => thread.status === status).map(threadRead),
-        };
+        return threadsRead(threads.value, status);
       }
 
       case AGENT_TOOL.REPLY_TO_COMMENT: {

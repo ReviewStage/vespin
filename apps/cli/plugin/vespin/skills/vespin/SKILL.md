@@ -90,10 +90,10 @@ Read a tool's own description before you call it: it says when to call it, and w
 - `mark_pull_request_files_viewed`: Mark files of a pull request as viewed, or unmark them, as GitHub's own Viewed box does
 - `read_pull_request_chapters`: Read a pull request's chapters as its Pull request tab shows them
 - `generate_pull_request_chapters`: Generate a pull request's chapters for its head now, as its Pull request tab's Generate does, then answer them as read_pull_request_chapters does
-- `read_comments`: Read the comment threads on the description of a task the member can open, by its taskId, a teammate's included, in whichever of the member's workspaces it stands, or on one of its pages or media attachments where you name page or media
+- `read_comments`: Read the comment threads on the description of a task the member can open, by its taskId, a teammate's included, in whichever of the member's workspaces it stands, or on one of its pages or media attachments where you name page or media, or on a picture or video the member can open, such as one in a Manager's chat, where you name media without taskId
 - `comment_on_description`: Start a comment thread on words of the description of a task the member can open, by its taskId, as the member's own comment in the description's margin
-- `reply_to_comment`: Reply in one comment thread on the description of a task the member can open, or on one of its pages, by the thread's id, as the member's own reply in the window would
-- `update_comment`: Resolve or reopen one comment thread on the description of a task the member can open, or on one of its pages, by the thread's id, as the member's own Resolve or Reopen would
+- `reply_to_comment`: Reply in one comment thread on the description of a task the member can open, or on one of its pages or pictures, or, leaving taskId out, on any picture or video the member can open, by the thread's id, as the member's own reply in the window would
+- `update_comment`: Resolve or reopen one comment thread on the description of a task the member can open, or on one of its pages or pictures, or, leaving taskId out, on any picture or video the member can open, by the thread's id, as the member's own Resolve or Reopen would
 - `search_memory`: Search the shared memory of a workspace the member belongs to
 - `save_memory`: Keep a fact or convention in the shared memory of a workspace the member belongs to, as the member's own words
 - `list_memories`: List every memory in the shared memory of a workspace the member belongs to, most recently kept or corrected first, as Settings › Memory lists them

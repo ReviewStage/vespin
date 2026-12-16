@@ -4,9 +4,11 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
 import {
+  actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
+  readCommentThread,
   readDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
 import { listRevisions, readRevision } from "@repo/database/models/description-revisions";
@@ -4059,7 +4061,54 @@ const commentAsMember = <R>(
       act({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: callerUserId(caller) }, taskId),
   );
 
-const memberCommented = (outcome: DescriptionCommentOutcome, comment: MentioningComment) => {
+interface MemberCommentNamed {
+  readonly workspace?: string | undefined;
+  readonly taskId?: string | undefined;
+}
+
+interface MemberCommentHome {
+  readonly taskId?: string | undefined;
+  readonly workspaceId?: string | undefined;
+}
+
+const commentAnywhereAsMember = <R>(
+  named: MemberCommentNamed,
+  act: (
+    writer: MemberCommentWriter,
+    home: MemberCommentHome,
+  ) => Effect.Effect<WireRecord, never, R>,
+) => {
+  const { workspace, taskId } = named;
+
+  if (taskId !== undefined) {
+    return commentAsMember({ workspace, taskId }, (writer, onTask) =>
+      act(writer, { taskId: onTask }),
+    );
+  }
+
+  return Effect.gen(function* () {
+    const member = yield* AdmittedMember;
+    const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: member.userId } as const;
+
+    if (workspace === undefined) return yield* act(writer, {});
+    const listed = yield* listedWorkspace(member.userId, workspace);
+
+    if (Result.isFailure(listed)) return agentToolRejected(listed.failure);
+
+    return yield* act(writer, { workspaceId: listed.success });
+  });
+};
+
+const commentInputOn = <Asked extends MemberCommentNamed>(
+  asked: Asked,
+  { taskId }: MemberCommentHome,
+) => (taskId === undefined ? asked : { ...asked, taskId });
+
+const memberCommented = (
+  outcome: DescriptionCommentOutcome,
+  comment: MentioningComment,
+  onTask = true,
+) => {
   if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE) {
     return Effect.map(memberCommentAnswer(outcome, comment), commentAnswerRead);
   }
@@ -4068,12 +4117,32 @@ const memberCommented = (outcome: DescriptionCommentOutcome, comment: Mentioning
     commentToolRejected(
       outcome.status === DESCRIPTION_COMMENT_OUTCOME.NO_TASK
         ? COMMENT_TOOL_REFUSAL.NO_TASK
-        : COMMENT_TOOL_REFUSAL.NO_THREAD,
+        : onTask
+          ? COMMENT_TOOL_REFUSAL.NO_THREAD
+          : COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN,
     ),
   );
 };
 
 const COMMENTED_TASK_INPUT = memberTaskInput("The task whose description's comments to act on");
+
+const COMMENT_TASK_INPUT = Schema.optionalKey(
+  describeWire(
+    TASK_REF_INPUT,
+    `The task whose comments to act on, by the id ${MEMBER_MCP_TOOL.LIST_TASKS} answered, or by ` +
+      "its key, such as ACME-42, with the workspace it stands in; leave it out for a thread on a " +
+      "picture or video that stands on no task, such as one in a Manager's chat.",
+  ),
+);
+
+const COMMENT_WORKSPACE_INPUT = Schema.optionalKey(
+  describeWire(
+    WORKSPACE_SLUG,
+    `The workspace the task or picture stands in, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} ` +
+      "answered: required with a task's key, and otherwise the workspace that must hold it; " +
+      "leave it out for whichever workspace it stands in.",
+  ),
+);
 
 const COMMENT_WORDS_INPUT = describeWire(
   descriptionCommentWordsSchema,
@@ -4082,8 +4151,8 @@ const COMMENT_WORDS_INPUT = describeWire(
 );
 
 const ReadCommentsInputSchema = Schema.Struct({
-  workspace: TASK_WORKSPACE_INPUT,
-  taskId: COMMENTED_TASK_INPUT,
+  workspace: COMMENT_WORKSPACE_INPUT,
+  taskId: COMMENT_TASK_INPUT,
   page: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
@@ -4100,7 +4169,8 @@ const MEMBER_READ_COMMENTS_TOOL = memberMcpTool({
   description:
     "Read the comment threads on the description of a task the member can open, by its taskId, a " +
     "teammate's included, in whichever of the member's workspaces it stands, or on one of its " +
-    "pages or media attachments where you name page or media: each thread's id, the words of the description it is on and their " +
+    "pages or media attachments where you name page or media, or on a picture or video the member " +
+    "can open, such as one in a Manager's chat, where you name media without taskId: each thread's id, the words of the description it is on and their " +
     "section, whether those words were since deleted, every comment with who wrote it, when, " +
     "and the names of the files it carries, and the agents it was sent to. A page's thread " +
     "names the version it was left on and the element it is on, by its words and its path, or " +
@@ -4110,8 +4180,8 @@ const MEMBER_READ_COMMENTS_TOOL = memberMcpTool({
   input: ReadCommentsInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, ...asked }) =>
-    commentAsMember({ workspace, taskId: asked.taskId }, (writer, taskId) =>
-      runCommentTool(READ_COMMENTS_TOOL.name, { taskId, writer }, { ...asked, taskId }),
+    commentAnywhereAsMember({ workspace, taskId: asked.taskId }, (writer, home) =>
+      runCommentTool(READ_COMMENTS_TOOL.name, { ...home, writer }, commentInputOn(asked, home)),
     ),
 });
 
@@ -4154,7 +4224,6 @@ const memberDescriptionComment = (writer: MemberCommentWriter, asked: CommentOnD
 
       return yield* memberCommented(outcome, {
         userId: writer.userId,
-        taskId: asked.taskId,
         words: asked.words,
         clientKey,
         isReply: false,
@@ -4185,19 +4254,25 @@ const MEMBER_COMMENT_ON_DESCRIPTION_TOOL = memberMcpTool({
 });
 
 const ReplyToCommentInputSchema = Schema.Struct({
-  workspace: TASK_WORKSPACE_INPUT,
-  taskId: COMMENTED_TASK_INPUT,
+  workspace: COMMENT_WORKSPACE_INPUT,
+  taskId: COMMENT_TASK_INPUT,
   thread: REPLY_TO_COMMENT_TOOL.inputSchema.fields.thread,
   words: COMMENT_WORDS_INPUT,
 });
 
 type ReplyToCommentInput = typeof ReplyToCommentInputSchema.Type;
 
-const memberReply = (writer: MemberCommentWriter, asked: ReplyToCommentInput) =>
+const memberReply = (
+  writer: MemberCommentWriter,
+  asked: ReplyToCommentInput,
+  { taskId, workspaceId }: MemberCommentHome,
+) =>
   orStoreRefusal(
     Effect.gen(function* () {
       const standing = Option.getOrUndefined(
-        yield* readDescriptionCommentThread(writer.userId, asked.taskId, asked.thread),
+        taskId === undefined
+          ? yield* readCommentThread(writer.userId, asked.thread, workspaceId)
+          : yield* readDescriptionCommentThread(writer.userId, taskId, asked.thread),
       );
 
       if (standing?.status === DESCRIPTION_COMMENT_STATUS.RESOLVED) {
@@ -4206,19 +4281,28 @@ const memberReply = (writer: MemberCommentWriter, asked: ReplyToCommentInput) =>
 
       const clientKey = randomUUID();
 
-      const outcome = yield* actOnDescriptionCommentThread(writer, asked.taskId, asked.thread, {
+      const reply = {
         action: DESCRIPTION_COMMENT_ACTION.REPLY,
         clientKey,
         words: asked.words,
-      });
+      } as const;
 
-      return yield* memberCommented(outcome, {
-        userId: writer.userId,
-        taskId: asked.taskId,
-        words: asked.words,
-        clientKey,
-        isReply: true,
-      });
+      const outcome =
+        taskId === undefined
+          ? yield* actOnCommentThread(writer, asked.thread, reply, workspaceId)
+          : yield* actOnDescriptionCommentThread(writer, taskId, asked.thread, reply);
+
+      return yield* memberCommented(
+        outcome,
+        {
+          userId: writer.userId,
+          workspaceId,
+          words: asked.words,
+          clientKey,
+          isReply: true,
+        },
+        taskId !== undefined,
+      );
     }),
   );
 
@@ -4226,7 +4310,8 @@ const MEMBER_REPLY_TO_COMMENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.REPLY_TO_COMMENT,
   description:
     "Reply in one comment thread on the description of a task the member can open, or on one of its " +
-    "pages, by the thread's id, as the member's own reply in the window would: every member " +
+    "pages or pictures, or, leaving taskId out, on any picture or video the member can open, by the " +
+    "thread's id, as the member's own reply in the window would: every member " +
     "of the workspace sees it, and the thread is sent to every agent in it, each one sent it " +
     "before or that answered in it, and, on a page, the agent that showed the page; each reads " +
     `it as a message from the member and answers in the thread. ${MENTION_WORDS} A resolved ` +
@@ -4237,14 +4322,14 @@ const MEMBER_REPLY_TO_COMMENT_TOOL = memberMcpTool({
   input: ReplyToCommentInputSchema,
   annotations: ADDITIVE,
   run: ({ workspace, ...asked }) =>
-    commentAsMember({ workspace, taskId: asked.taskId }, (writer, taskId) =>
-      memberReply(writer, { ...asked, taskId }),
+    commentAnywhereAsMember({ workspace, taskId: asked.taskId }, (writer, home) =>
+      memberReply(writer, asked, home),
     ),
 });
 
 const UpdateCommentInputSchema = Schema.Struct({
-  workspace: TASK_WORKSPACE_INPUT,
-  taskId: COMMENTED_TASK_INPUT,
+  workspace: COMMENT_WORKSPACE_INPUT,
+  taskId: COMMENT_TASK_INPUT,
   thread: UPDATE_COMMENT_TOOL.inputSchema.fields.thread,
   resolved: UPDATE_COMMENT_TOOL.inputSchema.fields.resolved,
 });
@@ -4253,14 +4338,15 @@ const MEMBER_UPDATE_COMMENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_COMMENT,
   description:
     "Resolve or reopen one comment thread on the description of a task the member can open, or on one " +
-    "of its pages, by the thread's id, as the member's own Resolve or Reopen would: a resolved " +
+    "of its pages or pictures, or, leaving taskId out, on any picture or video the member can open, " +
+    "by the thread's id, as the member's own Resolve or Reopen would: a resolved " +
     "thread leaves the description's margin and stays in its history, under the member's name. " +
     "Answers `accepted` with the thread as it now stands, or `rejected` and why.",
   input: UpdateCommentInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, ...asked }) =>
-    commentAsMember({ workspace, taskId: asked.taskId }, (writer, taskId) =>
-      runCommentTool(UPDATE_COMMENT_TOOL.name, { taskId, writer }, { ...asked, taskId }),
+    commentAnywhereAsMember({ workspace, taskId: asked.taskId }, (writer, home) =>
+      runCommentTool(UPDATE_COMMENT_TOOL.name, { ...home, writer }, commentInputOn(asked, home)),
     ),
 });
 

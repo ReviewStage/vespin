@@ -1,8 +1,15 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { readDescriptionCommentFile } from "@repo/database/models/description-comments";
+import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import {
+  type CommentThreadHome,
+  readCommentedPicture,
+  readCommentThreadFile,
+} from "@repo/database/models/description-comments";
+import {
+  AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
+  type AgentAttachmentType,
   agentAttachmentTypeOf,
   base64Bytes,
 } from "@repo/features/agent-wire";
@@ -14,6 +21,13 @@ import {
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
+
+const HANDED_PICTURE_TYPES: ReadonlySet<AgentAttachmentType> = new Set([
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
+  AGENT_ATTACHMENT_TYPE.GIF,
+]);
 
 function heldFilesOf(
   thread: DescriptionCommentThread,
@@ -32,21 +46,65 @@ function heldFilesOf(
     );
 }
 
-function attachmentOf(userId: string, taskId: string, file: DescriptionCommentFile) {
-  return Effect.gen(function* () {
-    const found = yield* readDescriptionCommentFile(userId, taskId, file.attachmentId);
-
-    if (Option.isNone(found)) return Option.none<AgentAttachment>();
-    const bytes = yield* attachmentBytes(found.value.body);
-
-    return Option.map(
+function handedFile(
+  name: string,
+  mediaType: AgentAttachmentType,
+  body: AttachmentBody,
+): Effect.Effect<Option.Option<AgentAttachment>, never> {
+  return Effect.map(attachmentBytes(body), (bytes) =>
+    Option.map(
       bytes,
       (read): AgentAttachment => ({
-        name: file.name,
-        mediaType: agentAttachmentTypeOf(found.value.contentType),
+        name,
+        mediaType,
         data: Buffer.from(read).toString("base64"),
       }),
+    ),
+  ).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(Option.none<AgentAttachment>())),
+  );
+}
+
+function attachmentOf(
+  userId: string,
+  home: CommentThreadHome,
+  file: DescriptionCommentFile,
+  room: number,
+) {
+  return Effect.gen(function* () {
+    const found = yield* readCommentThreadFile(userId, file.attachmentId, home.workspaceId);
+
+    if (Option.isNone(found)) return Option.none<AgentAttachment>();
+
+    const read = yield* handedFile(
+      file.name,
+      agentAttachmentTypeOf(found.value.contentType),
+      found.value.body,
     );
+
+    return Option.filter(read, (handed) => base64Bytes(handed.data) <= room);
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(Option.none<AgentAttachment>())),
+  );
+}
+
+function pictureOf(userId: string, home: CommentThreadHome, id: string, room: number) {
+  return Effect.gen(function* () {
+    const found = yield* readCommentedPicture(userId, id, home.workspaceId);
+
+    if (Option.isNone(found)) return Option.none<AgentAttachment>();
+    const mediaType = agentAttachmentTypeOf(found.value.contentType);
+
+    if (
+      !HANDED_PICTURE_TYPES.has(mediaType) ||
+      found.value.byteCount > Math.min(AGENT_BOUNDS.MAX_IMAGE_BYTES, room)
+    ) {
+      return Option.none<AgentAttachment>();
+    }
+
+    return yield* handedFile(found.value.name ?? `media ${id}`, mediaType, found.value.body);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(Option.none<AgentAttachment>())),
@@ -55,22 +113,26 @@ function attachmentOf(userId: string, taskId: string, file: DescriptionCommentFi
 
 export const memberCommentFiles = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  taskId: string,
+  home: CommentThreadHome,
   threads: readonly DescriptionCommentThread[],
 ): Effect.fn.Return<readonly AgentAttachment[], never, DatabaseServices> {
-  const named = threads
-    .flatMap((thread) => heldFilesOf(thread, userId))
-    .slice(0, AGENT_BOUNDS.MAX_ATTACHMENTS);
+  const pictured = [...new Set(threads.flatMap((thread) => thread.media?.id ?? []))];
+  const named = threads.flatMap((thread) => heldFilesOf(thread, userId));
 
-  const read = yield* Effect.forEach(named, (file) => attachmentOf(userId, taskId, file));
+  const wanted = [
+    ...pictured.map((id) => (room: number) => pictureOf(userId, home, id, room)),
+    ...named.map((file) => (room: number) => attachmentOf(userId, home, file, room)),
+  ];
+
   const files: AgentAttachment[] = [];
-  let bytes = 0;
+  let room = AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES;
 
-  for (const file of read) {
+  for (const read of wanted) {
+    if (files.length === AGENT_BOUNDS.MAX_ATTACHMENTS || room <= 0) break;
+    const file = yield* read(room);
+
     if (Option.isNone(file)) continue;
-    bytes += base64Bytes(file.value.data);
-
-    if (bytes > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) break;
+    room -= base64Bytes(file.value.data);
     files.push(file.value);
   }
 
