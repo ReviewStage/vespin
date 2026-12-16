@@ -163,17 +163,26 @@ const MEMORY_MATCH = {
 
 const SEARCHABLE_WORD = /^[\p{L}\p{N}]+$/u;
 
+export const MEMORY_UNSEARCHABLE = {
+  NONE: "none",
+  RECENT: "recent",
+} as const;
+
+export type MemoryUnsearchable = (typeof MEMORY_UNSEARCHABLE)[keyof typeof MEMORY_UNSEARCHABLE];
+
 const findMatchingMemories = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
     scope: ScopeSchema,
     query: Schema.String,
     limit: Schema.Number,
+    orRecent: Schema.Boolean,
   }),
   Result: MemoryRowSchema,
   execute: (key) =>
     Database.use((db) => {
       const asked = sql`to_tsquery('english', ${key.query})`;
+      const unsearchable = sql`(${key.orRecent} and numnode(${asked}) = 0)`;
 
       return db
         .select(ROW_COLUMNS)
@@ -182,7 +191,7 @@ const findMatchingMemories = SqlSchema.findAll({
           and(
             eq(memory.organizationId, key.organizationId),
             inScope(key.scope),
-            sql`${memory.search} @@ ${asked}`,
+            or(sql`${memory.search} @@ ${asked}`, unsearchable),
           ),
         )
         .orderBy(
@@ -499,13 +508,15 @@ export function matchMemories(
   words: readonly string[],
   limit: number,
   scope: MemoryScope = WORKSPACE_MEMORIES,
+  unsearchable: MemoryUnsearchable = MEMORY_UNSEARCHABLE.NONE,
 ): MemoryStoreEffect<readonly StoredMemory[]> {
   const query = searchQueryOf(words);
 
   if (query === "") return Effect.succeed([]);
+  const orRecent = unsearchable === MEMORY_UNSEARCHABLE.RECENT;
 
   return Effect.map(
-    findMatchingMemories({ organizationId, scope: scopeKey(scope), query, limit }),
+    findMatchingMemories({ organizationId, scope: scopeKey(scope), query, limit, orRecent }),
     (rows) => rows.map(storedOf),
   );
 }

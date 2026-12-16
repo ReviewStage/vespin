@@ -10,6 +10,7 @@ import {
   MEMORY_FORGET,
   MEMORY_OUTCOME,
   MEMORY_SCOPE,
+  MEMORY_UNSEARCHABLE,
   type MemoryKeepScope,
   type MemoryScope,
   type MemorySource,
@@ -344,7 +345,13 @@ export function searchWorkspaceMemories(
           }))
         : yield* Effect.all(
             {
-              found: matchMemories(workspaceId, asked, MEMORY_SEARCH_BOUNDS.RECALL_RESULTS, scope),
+              found: matchMemories(
+                workspaceId,
+                asked,
+                MEMORY_SEARCH_BOUNDS.RECALL_RESULTS,
+                scope,
+                MEMORY_UNSEARCHABLE.RECENT,
+              ),
               total: countMemoriesIn(workspaceId, scope),
             },
             { concurrency: "unbounded" },

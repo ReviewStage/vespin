@@ -4,7 +4,13 @@ import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { memory } from "../../schemas/memory.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
-import { MEMORY_SCOPE, type MemoryScope, matchMemories, rememberMemory } from "../memory-store.js";
+import {
+  MEMORY_SCOPE,
+  MEMORY_UNSEARCHABLE,
+  type MemoryScope,
+  matchMemories,
+  rememberMemory,
+} from "../memory-store.js";
 
 const DEPLOYS = "The web server deploys on every merge to main.";
 const MERGING = "Merging waits on the queue's green run.";
@@ -61,6 +67,21 @@ it.layer(getTestDB())("a memory's search column", (it) => {
         expect(yield* found(["deploys", "merged", "server"], 1)).toEqual([DEPLOYS]);
         expect(yield* found(["rollback", "it's", "a&b", "!:*"])).toEqual([]);
         expect(yield* found([])).toEqual([]);
+        expect(yield* found(["no", "own"])).toEqual([]);
+
+        expect(
+          yield* Effect.map(
+            matchMemories(workspaceId, ["no", "own"], 2, undefined, MEMORY_UNSEARCHABLE.RECENT),
+            (kept) => kept.length,
+          ),
+        ).toBe(2);
+
+        expect(
+          yield* Effect.map(
+            matchMemories(workspaceId, ["merged", "no"], 5, undefined, MEMORY_UNSEARCHABLE.RECENT),
+            (kept) => kept.map((memory) => memory.text).sort(),
+          ),
+        ).toEqual([DEPLOYS, MERGING].sort());
       }),
   );
 
