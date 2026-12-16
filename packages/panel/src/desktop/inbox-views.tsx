@@ -80,6 +80,12 @@ export interface InboxViewChoice {
   readonly last: InboxView;
   readonly onView: (view: InboxView) => void;
   readonly onTurn: (view: InboxHeadView) => void;
+  readonly toFeed: (() => void) | undefined;
+}
+
+interface InboxViewTurn {
+  readonly from: InboxHeadView;
+  readonly to: InboxHeadView;
 }
 
 export function useInboxView(
@@ -128,15 +134,29 @@ export function useInboxView(
 
   if (view !== INBOX_HEAD_VIEW.LATER && view !== last) setLast(view);
 
+  const [came, setCame] = useState<InboxViewTurn | undefined>(undefined);
+
   const onView = useCallback(
     (next: InboxView) => {
+      setCame({ from: view, to: next });
       setTurned(undefined);
       keepView(next);
     },
-    [keepView],
+    [keepView, view],
   );
 
-  return { shown, view, last, onView, onTurn: setTurned };
+  const onTurn = useCallback(
+    (next: InboxHeadView) => {
+      setCame({ from: view, to: next });
+      setTurned(next);
+    },
+    [view],
+  );
+
+  const fromFeed = came?.from === INBOX_HEAD_VIEW.FEED && came.to === view;
+  const toFeed = fromFeed ? () => onTurn(INBOX_HEAD_VIEW.FEED) : undefined;
+
+  return { shown, view, last, onView, onTurn, toFeed };
 }
 
 function ViewMenu({
@@ -258,6 +278,7 @@ export interface InboxViewPanesProps {
   readonly head: ReactNode;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
+  readonly toFeed: (() => void) | undefined;
   readonly feed: FeedOnly;
   readonly mailThread: InboxMailThread;
 }
@@ -277,6 +298,7 @@ export function InboxViewPanes({
   head,
   onViewThread,
   onLeave,
+  toFeed,
   feed,
   mailThread,
 }: InboxViewPanesProps): React.JSX.Element {
@@ -320,6 +342,7 @@ export function InboxViewPanes({
             shown={decksShown}
             onViewThread={onViewThread}
             onLeave={onLeave}
+            toFeed={toFeed}
           />
         </Fill>
       ) : null}
@@ -330,7 +353,7 @@ export function InboxViewPanes({
             managerId={managerId}
             shown={decksShown}
             onViewThread={onViewThread}
-            onLeave={onLeave}
+            toFeed={toFeed}
             thread={mailThread}
           />
         </Fill>
@@ -389,6 +412,7 @@ export function ManagerInboxViews({
         keysAside={keysAside}
         head={null}
         onLeave={() => choice.onTurn(INBOX_HEAD_VIEW.FEED)}
+        toFeed={choice.toFeed}
         feed={{ managerId, focus, onFeedKeys }}
         mailThread={mailThread}
       />

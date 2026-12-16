@@ -447,7 +447,7 @@ interface MailProps {
   readonly shown: boolean;
   readonly head: ReactNode;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
-  readonly onLeave: () => void;
+  readonly toFeed: (() => void) | undefined;
   readonly managerId?: string | undefined;
   readonly thread: InboxMailThread;
 }
@@ -472,7 +472,7 @@ function MailPanes({
   shown,
   head,
   onViewThread,
-  onLeave,
+  toFeed,
   managerId,
   thread: routed,
 }: MailProps): React.JSX.Element {
@@ -630,12 +630,16 @@ function MailPanes({
             icon={<GLYPH.DONE />}
             title={MAIL_WORDS.ZERO_TITLE}
             replayUnmasked
-            action={{
-              label: MAIL_WORDS.ZERO_BACK,
-              look: EMPTY_STATE_ACTION_LOOK.QUIET,
-              icon: <GLYPH.INBOX />,
-              onClick: onLeave,
-            }}
+            action={
+              toFeed === undefined
+                ? undefined
+                : {
+                    label: MAIL_WORDS.ZERO_BACK,
+                    look: EMPTY_STATE_ACTION_LOOK.QUIET,
+                    icon: <GLYPH.INBOX />,
+                    onClick: toFeed,
+                  }
+            }
           >
             {MAIL_WORDS.ZERO_BODY}
           </EmptyState>

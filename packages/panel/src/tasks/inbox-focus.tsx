@@ -94,6 +94,7 @@ interface FocusProps {
   readonly head: ReactNode;
   readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   readonly onLeave: () => void;
+  readonly toFeed: (() => void) | undefined;
   readonly managerId?: string | undefined;
 }
 
@@ -118,6 +119,7 @@ function FocusDeck({
   head,
   onViewThread,
   onLeave,
+  toFeed,
   managerId,
 }: FocusProps): React.JSX.Element {
   const frame = useRef<HTMLDivElement | null>(null);
@@ -260,12 +262,16 @@ function FocusDeck({
             icon={<GLYPH.DONE />}
             title={FOCUS_WORDS.ZERO_TITLE}
             replayUnmasked
-            action={{
-              label: FOCUS_WORDS.ZERO_BACK,
-              look: EMPTY_STATE_ACTION_LOOK.QUIET,
-              icon: <GLYPH.INBOX />,
-              onClick: onLeave,
-            }}
+            action={
+              toFeed === undefined
+                ? undefined
+                : {
+                    label: FOCUS_WORDS.ZERO_BACK,
+                    look: EMPTY_STATE_ACTION_LOOK.QUIET,
+                    icon: <GLYPH.INBOX />,
+                    onClick: toFeed,
+                  }
+            }
           >
             {FOCUS_WORDS.ZERO_BODY}
           </EmptyState>
