@@ -17,3 +17,20 @@ export function addressMemory<Value>(limit: number): AddressMemory<Value> {
     },
   };
 }
+
+export type AccountMemory<Value> = (account: string | undefined) => AddressMemory<Value>;
+
+interface HeldMemory<Value> {
+  readonly account: string | undefined;
+  readonly memory: AddressMemory<Value>;
+}
+
+export function accountMemory<Value>(limit: number): AccountMemory<Value> {
+  let held: HeldMemory<Value> = { account: undefined, memory: addressMemory(limit) };
+
+  return (account) => {
+    if (held.account !== account) held = { account, memory: addressMemory(limit) };
+
+    return held.memory;
+  };
+}

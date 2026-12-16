@@ -1,4 +1,5 @@
 import "../host/polyfills.js";
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   AppIconAskProvider,
   type BrandColors,
@@ -6,9 +7,11 @@ import {
   ChipNamesProvider,
   KeepingProvider,
   KeyHeardContext,
+  MemoryAccount,
   RowPickContext,
   useColors,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
@@ -16,6 +19,7 @@ import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
@@ -145,24 +149,31 @@ function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
   useEffect(timeFirstFrame, []);
 
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
   return (
-    <KeepingProvider keeping={useKeeping()}>
-      <ChipMarks>
-        <AppIconAskProvider useAsked={useAskedAppIcon}>
-          <ChipNamesProvider useNames={useChipNames}>
-            <RowPickContext value={notePick}>
-              <KeyHeardContext value={noteKey}>
-                <MentionSourceProvider>
-                  <AgentListProvider>
-                    <AppFrame />
-                  </AgentListProvider>
-                </MentionSourceProvider>
-              </KeyHeardContext>
-            </RowPickContext>
-          </ChipNamesProvider>
-        </AppIconAskProvider>
-      </ChipMarks>
-    </KeepingProvider>
+    <MemoryAccount value={accountId}>
+      <KeepingProvider keeping={useKeeping()}>
+        <ChipMarks>
+          <AppIconAskProvider useAsked={useAskedAppIcon}>
+            <ChipNamesProvider useNames={useChipNames}>
+              <RowPickContext value={notePick}>
+                <KeyHeardContext value={noteKey}>
+                  <MentionSourceProvider>
+                    <AgentListProvider>
+                      <AppFrame />
+                    </AgentListProvider>
+                  </MentionSourceProvider>
+                </KeyHeardContext>
+              </RowPickContext>
+            </ChipNamesProvider>
+          </AppIconAskProvider>
+        </ChipMarks>
+      </KeepingProvider>
+    </MemoryAccount>
   );
 }
 

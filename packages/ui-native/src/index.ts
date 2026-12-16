@@ -409,6 +409,8 @@ export {
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
 
+export { MemoryAccount } from "./memory-account.js";
+
 export {
   MENTION_PICK,
   type MentionPick,

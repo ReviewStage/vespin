@@ -14,6 +14,7 @@ import {
   type ReactElement,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -34,7 +35,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useScaledSize, useSizeScale } from "./accessibility.js";
-import { addressMemory } from "./address-memory.js";
+import { type AddressMemory, accountMemory } from "./address-memory.js";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
@@ -84,6 +85,7 @@ import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
 import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
+import { MemoryAccount } from "./memory-account.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   LoaderImage,
@@ -341,22 +343,30 @@ type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & { readonly mark?:
 
 const CHIPS_KEPT = 512;
 
-const chipNames = addressMemory<KnownNames>(CHIPS_KEPT);
+const chipNames = accountMemory<KnownNames>(CHIPS_KEPT);
 
-const chipStandings = addressMemory<LinkStanding>(CHIPS_KEPT);
+const chipStandings = accountMemory<LinkStanding>(CHIPS_KEPT);
 
-function keptNames(address: string | undefined, now: KnownNames | undefined) {
+function keptNames(
+  memory: AddressMemory<KnownNames>,
+  address: string | undefined,
+  now: KnownNames | undefined,
+) {
   if (address === undefined) return now;
 
-  if (now === undefined) return chipNames.read(address);
-  chipNames.keep(address, now);
+  if (now === undefined) return memory.read(address);
+  memory.keep(address, now);
 
   return now;
 }
 
-function keptStanding(page: string, now: LinkStanding | undefined): LinkStanding | undefined {
-  if (now === undefined) return chipStandings.read(page);
-  chipStandings.keep(page, now);
+function keptStanding(
+  memory: AddressMemory<LinkStanding>,
+  page: string,
+  now: LinkStanding | undefined,
+): LinkStanding | undefined {
+  if (now === undefined) return memory.read(page);
+  memory.keep(page, now);
 
   return now;
 }
@@ -365,7 +375,7 @@ function useNamedChip(chip: MarkdownChip): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
   const { names, foundTaskId, mark } = useChipNames(chip.of, workspace);
   const address = chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href;
-  const known = keptNames(address, names);
+  const known = keptNames(chipNames(useContext(MemoryAccount)), address, names);
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
   const held = mark === undefined ? { of } : { of, mark };
 
@@ -1346,17 +1356,21 @@ function unreadWords(alt: string): string {
 
 const PICTURE_SIZES_KEPT = 512;
 
-const pictureSizes = addressMemory<MediaSize>(PICTURE_SIZES_KEPT);
+const pictureSizes = accountMemory<MediaSize>(PICTURE_SIZES_KEPT);
 
 interface SeenSize {
   readonly address: string;
   readonly size: MediaSize;
 }
 
-function seenSize(address: string | undefined, seen: SeenSize | undefined): MediaSize | undefined {
+function seenSize(
+  memory: AddressMemory<MediaSize>,
+  address: string | undefined,
+  seen: SeenSize | undefined,
+): MediaSize | undefined {
   if (address === undefined) return undefined;
 
-  return seen?.address === address ? seen.size : pictureSizes.read(address);
+  return seen?.address === address ? seen.size : memory.read(address);
 }
 
 type PictureProps = {
@@ -1390,7 +1404,8 @@ export function Picture({
   const source = usePictureRef(ref);
   const address = pictureAddress(ref);
   const [seen, setSeen] = useState<SeenSize | undefined>(undefined);
-  const natural = seenSize(address, seen);
+  const sizes = pictureSizes(useContext(MemoryAccount));
+  const natural = seenSize(sizes, address, seen);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
@@ -1453,7 +1468,7 @@ export function Picture({
             fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
             onSize={(width, height) => {
               if (width <= 0 || height <= 0 || address === undefined) return;
-              pictureSizes.keep(address, { width, height });
+              sizes.keep(address, { width, height });
               setSeen((held) =>
                 held?.address === address &&
                 held.size.width === width &&
@@ -1870,6 +1885,7 @@ export function Markdown({
   const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
+  const standings = chipStandings(useContext(MemoryAccount));
   const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
   const row = useRecycledRow();
 
@@ -1926,7 +1942,7 @@ export function Markdown({
     videoAt,
     fileAt,
     headings,
-    linkStanding: (page) => keptStanding(page, linkStanding(page)),
+    linkStanding: (page) => keptStanding(standings, page, linkStanding(page)),
     markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,
