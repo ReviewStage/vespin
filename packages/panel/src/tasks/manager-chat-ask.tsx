@@ -33,8 +33,6 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  Inline,
-  JUSTIFY,
   type MetaReasonValue,
   STATUS_TONE,
   useMinute,
@@ -470,7 +468,7 @@ function InlineAsk({
           numbered={false}
         />
         {inThread || pressAnswers(ask) ? null : (
-          <Inline justify={JUSTIFY.END}>
+          <div>
             <Button
               variant={BUTTON_VARIANT.PRIMARY}
               size={BUTTON_SIZE.COMPACT}
@@ -481,7 +479,7 @@ function InlineAsk({
             >
               {sendPicksWords(picksOf(ask, draft), ask)}
             </Button>
-          </Inline>
+          </div>
         )}
       </div>
     </InboxPictures>
