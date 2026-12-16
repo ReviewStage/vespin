@@ -63,7 +63,7 @@ env:
     visible: "Adds Invite by email.*"
     timeout: 10000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Chapters.*"
 - extendedWaitUntil:
@@ -82,7 +82,7 @@ env:
     visible: "Adds Invite by email.*"
     timeout: 10000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Files changed.*"
 - extendedWaitUntil:
@@ -309,7 +309,7 @@ env:
     visible: "Changes were requested.*"
     timeout: 10000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Chapters.*"
 - extendedWaitUntil:
