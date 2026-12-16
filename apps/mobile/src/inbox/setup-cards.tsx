@@ -212,6 +212,7 @@ export function SetupAskCard({
       case SETUP_ACT.DISCONNECT:
       case SETUP_ACT.INVITE:
       case SETUP_ACT.CANCEL:
+      case SETUP_ACT.CREATE:
         return reply(INBOX_REPLY.APPROVED);
       case SETUP_ACT.OPEN_SETTINGS:
         return settings;

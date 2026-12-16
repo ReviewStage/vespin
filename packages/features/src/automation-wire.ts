@@ -587,6 +587,7 @@ export const automationCreateRequestSchema = EffectSchema.Struct({
   archiveSuccessful: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.optionalKey(automationPresetSchema),
+  proposal: EffectSchema.optionalKey(wireUuidSchema),
 });
 
 export const AUTOMATION_WEBHOOK = {

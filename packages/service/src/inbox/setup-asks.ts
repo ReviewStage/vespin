@@ -3,6 +3,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { ProposalSetupKey } from "@repo/features/setup-proposal-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { agentKeyLink } from "@repo/settings/settings-views";
 import { Effect } from "effect";
@@ -17,9 +18,13 @@ const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   key: string,
   workspaceId: string | null,
+  subject: string | null = null,
 ) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
-  const open = yield* hostedStoreOrUnavailable(readOpenSetupAsks(userId, key, workspaceId));
+
+  const open = yield* hostedStoreOrUnavailable(
+    readOpenSetupAsks(userId, key, workspaceId, null, subject),
+  );
 
   yield* Effect.forEach(
     open,
@@ -54,6 +59,20 @@ export function settleWorkspaceSetupAsks(
   key: string,
 ): Effect.Effect<void, never, SetupSettleServices> {
   return afterResponse("a workspace setup card's settling", settledAsks(userId, key, workspaceId));
+}
+
+export function settleProposalAsk(
+  userId: string,
+  workspaceId: string | undefined,
+  key: ProposalSetupKey,
+  subject: string | undefined,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return subject === undefined
+    ? Effect.void
+    : afterResponse(
+        "a proposal card's settling",
+        settledAsks(userId, key, workspaceId ?? null, subject),
+      );
 }
 
 export function settleProviderKeyAsks(

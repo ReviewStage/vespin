@@ -10,6 +10,7 @@ import {
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
+  readAutomation,
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
@@ -31,7 +32,8 @@ import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
+import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -64,7 +66,13 @@ import {
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
+import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import {
+  PROPOSAL_SETUP_KEY,
+  type ProposalSetupKey,
+  SETUP_PROPOSAL_KIND,
+} from "@repo/features/setup-proposal-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -959,6 +967,109 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual(
           [afterElsewhere, yield* statusNow()],
           [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED],
+        );
+      }),
+  );
+
+  it.effect(
+    "a proposal card's Create makes the automation it proposes, and a Manager created from the editor settles its card",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, read, message, ask } = yield* openInbox();
+
+        const automation = {
+          repositories: [],
+          name: "Morning triage",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: SCHEDULE_PRESET.WEEKDAYS,
+            timezone: "America/New_York",
+          },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
+        };
+
+        const manager = {
+          name: "Release desk",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+        };
+
+        const proposals = {
+          [PROPOSAL_SETUP_KEY.AUTOMATION]: {
+            kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+            request: automation,
+            runsOn: null,
+          },
+          [PROPOSAL_SETUP_KEY.MANAGER]: { kind: SETUP_PROPOSAL_KIND.MANAGER, request: manager },
+        };
+
+        const proposed = (key: ProposalSetupKey, subject: string) =>
+          Effect.gen(function* () {
+            const asked = yield* post({
+              key: `propose-${subject}`,
+              title: "A proposal",
+              body: "Approve it to create it.",
+              ask: {
+                type: INBOX_ASK.SETUP,
+                card: SETUP_CARD.CONFIRM,
+                key,
+                title: "A proposal",
+                change: { from: "", to: "created" },
+                subject,
+                proposal: proposals[key],
+              },
+              needsReply: false,
+            });
+
+            assert.ok(Result.isSuccess(asked));
+
+            return asked.success.id;
+          });
+
+        const statusOf = (itemId: string) =>
+          Effect.map(read(), (page) => page.items.find((each) => each.id === itemId)?.status);
+
+        const pressedSubject = randomUUID();
+        const pressedItem = yield* proposed(PROPOSAL_SETUP_KEY.AUTOMATION, pressedSubject);
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, pressedItem)).id;
+
+        const pressed = yield* message(pressedItem, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        const editedSubject = randomUUID();
+        const editedItem = yield* proposed(PROPOSAL_SETUP_KEY.MANAGER, editedSubject);
+        const before = yield* statusOf(editedItem);
+
+        const made = yield* ask(
+          request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
+            method: "POST",
+            body: {
+              ...manager,
+              idempotencyKey: randomUUID(),
+              workspaceId: task.workspaceId,
+              name: "Release desk, edited",
+              proposal: editedSubject,
+            },
+          }),
+        );
+
+        const madeOnPress = yield* readAutomation(owner, pressedSubject);
+
+        assert.deepEqual(
+          {
+            pressed: pressed.status,
+            made: Option.map(madeOnPress, (one) => one.name),
+            edited: [before, made.status, yield* statusOf(editedItem)],
+          },
+          {
+            pressed: HOSTED_HTTP_STATUS.OK,
+            made: Option.some("Morning triage"),
+            edited: [INBOX_STATUS.OPEN, HOSTED_HTTP_STATUS.CREATED, INBOX_STATUS.ANSWERED],
+          },
         );
       }),
   );

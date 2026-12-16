@@ -52,6 +52,7 @@ import {
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
@@ -69,6 +70,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { settleProposalAsk } from "../inbox/setup-asks.js";
 import {
   clearThreadReminders,
   messageInThread,
@@ -527,6 +529,13 @@ export function agentsProcedures(
         routedSessions<TypedTurn>(context.userId),
         context.userId,
         input,
+      );
+
+      yield* settleProposalAsk(
+        context.userId,
+        input.workspaceId,
+        PROPOSAL_SETUP_KEY.MANAGER,
+        input.proposal,
       );
 
       return startAnswer(started);

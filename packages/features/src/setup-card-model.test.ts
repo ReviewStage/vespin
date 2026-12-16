@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_MACHINE } from "./agent-wire.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -11,9 +12,11 @@ import {
   SETUP_ACT,
   SETUP_NAMED,
   type SetupAct,
+  setupAnsweredWords,
   setupAskCard,
   setupResultCard,
 } from "./setup-card-model.js";
+import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "./setup-proposal-wire.js";
 import { SETUP_RESULT } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
@@ -196,5 +199,60 @@ describe("a card that names someone or something", () => {
       "acme/storefront pinned",
       { kind: SETUP_NAMED.REPOSITORY, id: "acme/storefront", name: "acme/storefront" },
     ]);
+  });
+});
+
+describe("a proposal card", () => {
+  const proposal = {
+    kind: SETUP_PROPOSAL_KIND.MANAGER,
+    request: {
+      name: "Release desk",
+      runsOn: { machine: AGENT_MACHINE.VERCEL },
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+    },
+  } as const;
+
+  const facts = [{ label: "Watches", words: "Every release branch" }];
+
+  function proposed(answered: boolean) {
+    return {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONFIRM,
+      key: PROPOSAL_SETUP_KEY.MANAGER,
+      title: "New Manager: Release desk",
+      change: { from: "", to: "Release desk" },
+      subject: "b1946ac9-2b6e-4c4b-9c1b-1f0d0e0a0b0c",
+      facts,
+      proposal,
+      status: answered ? INBOX_ASK_STATUS.ANSWERED : INBOX_ASK_STATUS.OPEN,
+    } as const;
+  }
+
+  it("offers Create with its facts while open, and says how it was created once answered", () => {
+    const open = setupAskCard(proposed(false), undefined);
+    const created = setupAskCard(proposed(true), INBOX_REPLY.APPROVED);
+    const edited = setupAskCard(proposed(true), INBOX_REPLY.DONE);
+    const declined = setupAskCard(proposed(true), INBOX_REPLY.DECLINED);
+
+    expect({
+      open: [open.title, open.act, open.facts, open.proposal?.kind],
+      created: [created.title, created.facts, created.proposal],
+      edited: [edited.title, edited.detail],
+      declined: declined.title.startsWith("Created"),
+      heard: [
+        setupAnsweredWords(proposed(true), INBOX_REPLY.APPROVED, "Ada"),
+        setupAnsweredWords(proposed(true), INBOX_REPLY.DONE, "Ada"),
+      ],
+    }).toEqual({
+      open: ["New Manager: Release desk", SETUP_ACT.CREATE, facts, SETUP_PROPOSAL_KIND.MANAGER],
+      created: ["Created Release desk", undefined, undefined],
+      edited: ["Created Release desk", "With your edits"],
+      declined: false,
+      heard: [
+        "Ada created the Manager Release desk",
+        "Ada created the Manager Release desk with their own edits",
+      ],
+    });
   });
 });

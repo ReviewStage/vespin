@@ -8,6 +8,7 @@ import {
   optionalReadingUnknown,
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
+  WireValueSchema,
 } from "@repo/wire";
 import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import {
@@ -67,6 +68,7 @@ export const INBOX_BOUNDS = {
   MAX_MESSAGE_PICTURES: 8,
   MAX_STEPS: 50,
   MAX_STEP_CHARS: 600,
+  MAX_SETUP_FACTS: 4,
   MAX_ADDRESSEE_CHARS: 512,
   MAX_OPTION_MEDIA: 12,
   MAX_POSTED_OPTION_MEDIA: 4,
@@ -590,6 +592,15 @@ const SETUP_FIELDS = {
   change: EffectSchema.optionalKey(setupChangeSchema),
   destination: EffectSchema.optionalKey(setupDestinationSchema),
   subject: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
+  facts: EffectSchema.optionalKey(
+    EffectSchema.Array(
+      EffectSchema.Struct({
+        label: setupWireName,
+        words: filledText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS),
+      }),
+    ).check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_SETUP_FACTS)),
+  ),
+  proposal: EffectSchema.optionalKey(WireValueSchema),
 };
 
 function answerFields<F extends EffectSchema.Top>(field: F) {

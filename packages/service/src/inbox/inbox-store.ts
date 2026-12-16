@@ -981,9 +981,10 @@ const findOpenSetupAsks = SqlSchema.findAll({
     key: Schema.String,
     workspaceId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
+    subject: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
-  execute: ({ userId, key, workspaceId, agentId }) =>
+  execute: ({ userId, key, workspaceId, agentId, subject }) =>
     Database.use((db) =>
       db
         .select({ itemId: inboxItem.id, askId: inboxMessage.id })
@@ -998,6 +999,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
             sql`${inboxMessage.ask} ->> 'key' = ${key}`,
             workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
             agentId === null ? undefined : eq(inboxItem.agentId, agentId),
+            subject === null ? undefined : sql`${inboxMessage.ask} ->> 'subject' = ${subject}`,
           ),
         ),
     ),
@@ -1008,8 +1010,9 @@ export function readOpenSetupAsks(
   key: string,
   workspaceId: string | null,
   agentId: string | null = null,
+  subject: string | null = null,
 ): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
-  return findOpenSetupAsks({ userId, key, workspaceId, agentId });
+  return findOpenSetupAsks({ userId, key, workspaceId, agentId, subject });
 }
 
 const findAnsweringMessage = SqlSchema.findOneOption({

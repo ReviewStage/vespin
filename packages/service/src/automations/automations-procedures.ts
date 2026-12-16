@@ -7,6 +7,7 @@ import {
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { Array as Arr, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
@@ -18,6 +19,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { settleProposalAsk } from "../inbox/setup-asks.js";
 import { AUTOMATION_RUNS_HELD } from "../live/reads/automations.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
@@ -57,6 +59,13 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         made,
         SERVER_AUTOMATION_SOURCE.MEMBER,
         null,
+      );
+
+      yield* settleProposalAsk(
+        userId,
+        made.workspaceId,
+        PROPOSAL_SETUP_KEY.AUTOMATION,
+        made.proposal,
       );
 
       return {

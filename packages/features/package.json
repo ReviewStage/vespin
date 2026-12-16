@@ -504,6 +504,7 @@
     "./mention-holder": "./src/mention-holder.js",
     "./tool-call-model": "./src/tool-call-model.js",
     "./setup-card-model": "./src/setup-card-model.js",
+    "./setup-proposal-wire": "./src/setup-proposal-wire.js",
     "./turn-files-wire": "./src/turn-files-wire.js",
     "./turn-lines": "./src/turn-lines.js",
     "./agent-goal-model": "./src/agent-goal-model.js",
