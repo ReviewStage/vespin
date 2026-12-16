@@ -9,12 +9,14 @@ import {
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
+  automationRunsOn,
   createAutomation,
   readAutomation,
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
 import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
@@ -27,7 +29,13 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -147,6 +155,10 @@ const readSetting = Schema.decodeUnknownSync(
       value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
     }),
   }),
+);
+
+const readMade = Schema.decodeUnknownSync(
+  Schema.Struct({ automation: Schema.Struct({ id: Schema.String }) }),
 );
 
 const readListed = Schema.decodeUnknownSync(
@@ -1095,6 +1107,79 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             made: Option.some("Morning triage"),
             webhook: [HOSTED_HTTP_STATUS.BAD_REQUEST, INBOX_STATUS.OPEN, false],
             edited: [INBOX_STATUS.OPEN, HOSTED_HTTP_STATUS.CREATED, INBOX_STATUS.ANSWERED],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "an automation created from a proposal's editor runs on the machine the proposal named, when the member owns it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, ask } = yield* openInbox();
+        const studio = randomUUID();
+        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+
+        const automation = {
+          repositories: [],
+          name: "Morning triage",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: SCHEDULE_PRESET.WEEKDAYS,
+            timezone: "America/New_York",
+          },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
+        };
+
+        const editedOn = (deviceId: string) =>
+          Effect.gen(function* () {
+            const subject = randomUUID();
+
+            const posted = yield* post({
+              key: `propose-${subject}`,
+              title: "A proposal",
+              body: "Approve it to create it.",
+              ask: {
+                type: INBOX_ASK.SETUP,
+                card: SETUP_CARD.CONFIRM,
+                key: PROPOSAL_SETUP_KEY.AUTOMATION,
+                title: "A proposal",
+                change: { from: "", to: "created" },
+                subject,
+                proposal: {
+                  kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+                  request: automation,
+                  runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+                },
+              },
+              needsReply: false,
+            });
+
+            assert.ok(Result.isSuccess(posted));
+
+            const made = yield* ask(
+              request(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+                method: "POST",
+                body: {
+                  ...automation,
+                  workspaceId: task.workspaceId,
+                  name: "Morning triage, edited",
+                  proposal: subject,
+                },
+              }),
+            );
+
+            return Option.map(
+              yield* readAutomation(owner, readMade(made.body).automation.id),
+              automationRunsOn,
+            );
+          });
+
+        assert.deepEqual(
+          { owned: yield* editedOn(studio), unowned: yield* editedOn(randomUUID()) },
+          {
+            owned: Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: studio }),
+            unowned: Option.some(null),
           },
         );
       }),

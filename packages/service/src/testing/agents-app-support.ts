@@ -65,6 +65,7 @@ import {
 } from "../agents/sessions/agent-sessions.js";
 import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { requestUserId } from "../auth/bearer.js";
+import { automationsProcedures } from "../automations/automations-procedures.js";
 import {
   isRecord,
   isWireString,
@@ -524,6 +525,7 @@ export const standing = (
           ),
         ),
       }),
+      automations: automationsProcedures(seams),
       inbox: inboxProcedures(seams),
       messages: messagesProcedures(seams),
       tasks: tasksProcedures(seams),
@@ -577,6 +579,7 @@ export const standing = (
         if (
           pathname === WORKSPACE_AGENTS ||
           pathname === HOSTED_SERVICE_PATH.MANAGERS ||
+          pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
           pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
