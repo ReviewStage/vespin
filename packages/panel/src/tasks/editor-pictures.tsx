@@ -75,7 +75,7 @@ import { documentScrollerOf } from "./document-frame.js";
 const UPLOAD_WORDS = {
   NOT_A_PICTURE: "This file is not a picture a description can keep.",
   TOO_MANY: "This description already holds as many pictures as it can.",
-  NOT_COPIED: "The picture could not be read from its description.",
+  NOT_COPIED: "Couldn't load the picture from its description.",
   FAILED: "The image could not be uploaded.",
   PDF_FAILED: "The PDF could not be uploaded.",
   NOT_A_PDF: "This file is not a PDF a description can keep.",

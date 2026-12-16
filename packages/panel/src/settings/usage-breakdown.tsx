@@ -29,7 +29,7 @@ const WORDS = {
   UNTITLED: "Untitled agent",
   NONE: "No usage",
   READING: "usage by repository",
-  READ_FAILED: "Usage by repository could not be read.",
+  READ_FAILED: "Couldn't load usage by repository.",
 } as const;
 
 const ROW_SKELETON: SettingsRowSkeletonLayout = {

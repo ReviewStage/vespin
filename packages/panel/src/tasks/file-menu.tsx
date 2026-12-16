@@ -8,7 +8,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { useToast } from "../toast.js";
 import { WHOLE_TEXT, type WholeText } from "./file-tab-model.js";
 
-const UNREAD = "The file could not be read in full.";
+const UNREAD = "Couldn't load the whole file.";
 const REFUSED = "This file is too large to copy whole. Open it on GitHub instead.";
 
 export const PATH_COPY_WORDS = {

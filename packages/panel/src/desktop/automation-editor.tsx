@@ -1822,7 +1822,7 @@ function ModelRow({
     shown !== undefined
       ? undefined
       : choices.defaultFailed
-        ? "It runs on your default model, which could not be read."
+        ? "It runs on your default model, which couldn't be loaded."
         : "Your default model.";
 
   return (
@@ -1858,7 +1858,7 @@ function ModelRow({
 const KEPT_AGENT_LABEL = RUNS_AGENT_WORDS.NO_LONGER_LISTED;
 
 const AGENTS_UNREAD = readFailedWords("the workspace's agents");
-const AGENT_SEARCH_FAILED = readFailedWords("the search for agents");
+const AGENT_SEARCH_FAILED = "Couldn't search for agents.";
 
 const AGENT_DETAIL = "Each run is sent to it as a message, on its own model.";
 

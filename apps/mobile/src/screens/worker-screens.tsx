@@ -52,7 +52,7 @@ const NO_PULL_REQUESTS = [] as const;
 
 const WORKER_WORDS = {
   READING: "Loading the transcript",
-  FAILED: "The transcript could not be read.",
+  FAILED: "Couldn't load the transcript.",
   RETRY: TRY_AGAIN_WORDS,
   SUBAGENT: "Subagent",
 } as const;

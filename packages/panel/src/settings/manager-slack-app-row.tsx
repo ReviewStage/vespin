@@ -76,7 +76,7 @@ const WORDS = {
   REINSTALL: "Reinstall",
   OPENING: "Opening Slack",
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
-  READ_FAILED: "This Manager's Slack app couldn't be read.",
+  READ_FAILED: "Couldn't load this Manager's Slack app.",
   HANDLE: "Slack handle",
   HANDLE_HINT: "The name it goes by in Slack. Pick it before you create the app.",
   CONNECT_FIRST: `Connect Slack to this workspace, and this Manager posts there through ${PRODUCT_NAME}.`,

@@ -250,7 +250,7 @@ test("Manager instructions that could not be read say so in General and read aga
     ),
   );
 
-  expect(document.body.textContent).toContain("The instructions could not be read.");
+  expect(document.body.textContent).toContain("Couldn't load the instructions.");
 
   act(() => {
     buttonNamed("Try again")?.click();

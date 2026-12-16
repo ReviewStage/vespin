@@ -16,7 +16,7 @@ appId: dev.vespin.ios
     element: "Connected accounts"
 - tapOn: "Connected accounts"
 - waitForAnimationToEnd
-- assertVisible: "The tools could not be read."
+- assertVisible: "Couldn't load the tools."
 - takeScreenshot: settings-integrations-tools
 - tapOn: "Notion · Personal"
 - waitForAnimationToEnd

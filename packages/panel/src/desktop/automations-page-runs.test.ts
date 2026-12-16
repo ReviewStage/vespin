@@ -205,7 +205,7 @@ test("a workspace's earlier runs that could not be read say so under the runs wi
   world.olderRunsAnswers = [{ failure: AUTOMATION_CALL_FAILURE.UNANSWERED }];
   const page = mountPages({ kind: AUTOMATIONS_PAGE.RUNS });
   await settle();
-  const said = page.textContent?.includes("The earlier runs could not be read.");
+  const said = page.textContent?.includes("Couldn't load the earlier runs.");
   const asked = world.olderRunsAsked;
 
   act(() => button("Try again").click());
@@ -216,7 +216,7 @@ test("a workspace's earlier runs that could not be read say so under the runs wi
       said,
       asked,
       askedAgain: world.olderRunsAsked,
-      after: page.textContent?.includes("The earlier runs could not be read."),
+      after: page.textContent?.includes("Couldn't load the earlier runs."),
     },
     { said: true, asked: 1, askedAgain: 2, after: false },
   );

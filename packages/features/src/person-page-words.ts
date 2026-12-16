@@ -22,14 +22,14 @@ export const PERSON_SECTION_WORDS = {
   CREATED: { YOURS: "Created by you", THEIRS: "Created" },
   USAGE_WHOSE: { YOURS: "Your", THEIRS: "Their" },
   NOTHING: { YOURS: "Nothing of yours here yet.", THEIRS: "Nothing of theirs here yet." },
-  UNREAD: { YOURS: "Your profile could not be read.", THEIRS: "Their profile could not be read." },
+  UNREAD: { YOURS: "Couldn't load your profile.", THEIRS: "Couldn't load their profile." },
   AUTOMATIONS_UNREAD: {
-    YOURS: "Your automations could not be read.",
-    THEIRS: "Their automations could not be read.",
+    YOURS: "Couldn't load your automations.",
+    THEIRS: "Couldn't load their automations.",
   },
   MACHINES_UNREAD: {
-    YOURS: "Your machines could not be read.",
-    THEIRS: "Their machines could not be read.",
+    YOURS: "Couldn't load your machines.",
+    THEIRS: "Couldn't load their machines.",
   },
 } as const;
 

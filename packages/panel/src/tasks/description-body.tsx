@@ -427,7 +427,7 @@ const BODY_CLASS = "description-body";
 
 const HEAD_KEY = "head";
 
-const DESCRIPTION_FAILED_LINE = "The description could not be read.";
+const DESCRIPTION_FAILED_LINE = "Couldn't load the description.";
 
 type UnitsAfterResult = { readonly views: readonly UnitView[]; readonly nextId: number };
 

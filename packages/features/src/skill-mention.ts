@@ -18,10 +18,10 @@ export const SKILL_LIST_NOTE = {
 const SKILLS_REFUSAL_LINE = {
   [TASK_FILE_REFUSAL.NO_REPOSITORY]: "This task has no repository.",
   [TASK_FILE_REFUSAL.NOT_REACHABLE]: `${PRODUCT_NAME}'s GitHub App no longer reaches this task's repository.`,
-  [TASK_FILE_REFUSAL.UNAVAILABLE]: "GitHub could not be read.",
-  [TASK_FILE_REFUSAL.SECRET]: "This repository's skills could not be read.",
-  [TASK_FILE_REFUSAL.MISSING]: "This repository's skills could not be read.",
-  [TASK_FILE_REFUSAL.NOT_TEXT]: "This repository's skills could not be read.",
+  [TASK_FILE_REFUSAL.UNAVAILABLE]: "Couldn't load skills from GitHub.",
+  [TASK_FILE_REFUSAL.SECRET]: "Couldn't load this repository's skills.",
+  [TASK_FILE_REFUSAL.MISSING]: "Couldn't load this repository's skills.",
+  [TASK_FILE_REFUSAL.NOT_TEXT]: "Couldn't load this repository's skills.",
 } as const satisfies Record<TaskFileRefusal, string>;
 
 export const SKILLS_UNANSWERED = SKILLS_REFUSAL_LINE[TASK_FILE_REFUSAL.UNAVAILABLE];

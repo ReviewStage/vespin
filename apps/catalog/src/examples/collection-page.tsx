@@ -104,7 +104,7 @@ function Tasks({
       empty={<p>No tasks yet. Start one by talking it through.</p>}
       error={
         <ErrorState failure={CATALOG_FAILURE}>
-          Tasks could not be read. Try again in a moment.
+          Couldn't load tasks. Try again in a moment.
         </ErrorState>
       }
     >
@@ -159,7 +159,7 @@ function TasksUnderToolbar({ state }: { state: CollectionState }): React.JSX.Ele
       empty={<p>No tasks yet. Start one by talking it through.</p>}
       error={
         <ErrorState failure={CATALOG_FAILURE}>
-          Tasks could not be read. Try again in a moment.
+          Couldn't load tasks. Try again in a moment.
         </ErrorState>
       }
     >

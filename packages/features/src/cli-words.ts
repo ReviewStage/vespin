@@ -12,7 +12,7 @@ export const CLI_WORDS = {
   SIGN_OUT: "Sign out everywhere",
   SIGNING_OUT: "Signing out",
   SIGN_OUT_REFUSED: "Signing out didn't finish. Try again.",
-  READ_FAILED: "The command's sign-in could not be read.",
+  READ_FAILED: "Couldn't load the command's sign-in.",
   NOT_SIGNED_IN: "Not signed in yet.",
 } as const;
 

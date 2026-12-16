@@ -120,7 +120,7 @@ export const HARNESSES: readonly CredentialProvider[] = [
 export const HARNESSES_DRAWN: readonly CredentialProvider[] = MODEL_PROVIDERS;
 
 export const CREDENTIAL_WORDS = {
-  READ_FAILED: "Your keys could not be read.",
+  READ_FAILED: "Couldn't load your keys.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   ADD: "Add",
   REFRESH_USAGE: "Refresh usage",

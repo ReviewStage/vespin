@@ -2883,7 +2883,7 @@ function ThreadList({
               placement={ERROR_STATE_PLACEMENT.CENTERED}
               onRetry={control.onRetry}
             >
-              The comments could not be read.
+              Couldn't load the comments.
             </ErrorState>
           </ReplayUnmask>
         ) : none ? (

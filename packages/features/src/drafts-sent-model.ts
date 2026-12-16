@@ -45,7 +45,7 @@ export const DRAFTS_SENT_WORDS = {
   NO_UNSENT_LINE: "Messages waiting for a connection or that could not be sent show here.",
   NO_SENT: "Nothing sent yet",
   NO_SENT_LINE: "Your messages to agents and Managers in this workspace show here.",
-  SENT_UNREAD: "Your sent messages could not be read.",
+  SENT_UNREAD: "Couldn't load your sent messages.",
   DRAFT: "Draft",
   DELETE: "Delete draft",
   DELETE_TITLE: "Delete draft?",

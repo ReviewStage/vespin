@@ -34,7 +34,7 @@ function UnreadServersRow({
         below={() => (
           <ReplayUnmask>
             <ErrorState onRetry={onRetry} failure={unreadShown(readFailure)}>
-              Your connected MCP servers could not be read.
+              Couldn't load your connected MCP servers.
             </ErrorState>
           </ReplayUnmask>
         )}

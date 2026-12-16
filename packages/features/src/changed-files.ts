@@ -12,7 +12,7 @@ const LARGE_FILE_LINES = 1000;
 
 export const CHANGES_WORDS = {
   READING: "Loading changes",
-  FAILED: "The changes could not be read.",
+  FAILED: "Couldn't load the changes.",
   NO_PULL_REQUEST: "No pull request yet.",
   EMPTY: "This pull request changes no files.",
   TRUNCATED: "Only the first files are shown; this pull request has more.",
@@ -23,14 +23,14 @@ export const CHANGES_WORDS = {
   },
   UNCHANGED_CONTENTS: "File renamed without changes to its contents.",
   NO_HUNKS: "No changes to show in this file.",
-  UNREADABLE: "This file's diff could not be read.",
+  UNREADABLE: "Couldn't load this file's diff.",
   TOO_NARROW_TO_SPLIT: "Needs a wider panel",
   UNPLACED_THREADS: "Comments on lines this diff does not show",
 } as const;
 
 export const TURN_CHANGES_WORDS = {
   READING: "Loading the turn's changes",
-  FAILED: "The turn's changes could not be read.",
+  FAILED: "Couldn't load the turn's changes.",
   GONE: "These changes are no longer available.",
   GONE_WHY: "The checkout the turn started from is gone from the agent's machine.",
   EMPTY: "This turn changed no files.",

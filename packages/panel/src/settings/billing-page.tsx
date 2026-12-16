@@ -51,7 +51,7 @@ const WORDS = {
   INCLUDED_LEFT: "Included usage left",
   OWED: "Owed past included usage",
   READING: "billing",
-  READ_FAILED: "Billing could not be read.",
+  READ_FAILED: "Couldn't load billing.",
   STATUS: "Card",
   SET_UP: "Set up billing",
   SETTING_UP: "Opening",
@@ -71,7 +71,7 @@ const WORDS = {
     `What your cloud agents cost the workspace in ${month}. Its owners and admins see every member's.`,
   OWN_READING: "your usage",
   OWN_CLOUD_AGENTS: "Cloud agents",
-  DAILY_READ_FAILED: "Usage by day could not be read.",
+  DAILY_READ_FAILED: "Couldn't load usage by day.",
   YOU: "You",
 } as const;
 

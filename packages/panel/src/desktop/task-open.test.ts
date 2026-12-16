@@ -195,7 +195,7 @@ test("a task whose description was never read and could not be read draws from i
 
   const document = page.container.querySelector(".desktop-document");
   assert.match(document?.textContent ?? "", /Teammate invitations/u, "the title, from the row");
-  assert.match(document?.textContent ?? "", /The description could not be read\./u);
+  assert.match(document?.textContent ?? "", /Couldn't load the description\./u);
   assert.ok(
     [...(document?.querySelectorAll("button") ?? [])].some((button) =>
       /Try again/u.test(button.textContent ?? ""),

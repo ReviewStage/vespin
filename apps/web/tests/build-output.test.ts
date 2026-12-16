@@ -16,11 +16,7 @@ import {
   functionEntryPath,
   HAND_WRITTEN_FUNCTIONS,
 } from "../server/build-output";
-import {
-  bundledFunction,
-  functionBundlePlan,
-  nativeBinaryFiles,
-} from "../server/function-bundles";
+import { bundledFunction, functionBundlePlan, nativeBinaryFiles } from "../server/function-bundles";
 import {
   bundlePath,
   FUNCTION_BUNDLE_DIRECTORY,

@@ -185,7 +185,7 @@ export function AudioClip({ source, label, onRetry }: AudioClipProps) {
     return (
       <MediaFailed
         line={MEDIA_READ_WORDS.AUDIO_FAILED}
-        heard={`${label} ${MEDIA_READ_WORDS.COULD_NOT_READ}`}
+        heard={MEDIA_READ_WORDS.UNLOADED(label)}
         onRetry={onRetry}
         style={styles.strip}
       />

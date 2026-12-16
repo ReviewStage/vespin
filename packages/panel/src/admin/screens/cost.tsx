@@ -196,7 +196,7 @@ function CostBasisNote({ cost }: { cost: AdminCost }): React.JSX.Element {
       merged it, for the account that started its agent.
       {cost.catalogAvailable
         ? ""
-        : " The catalog could not be read for this answer, so no model token is priced."}
+        : " Couldn't load the catalog for this answer, so no model token is priced."}
     </Text>
   );
 }

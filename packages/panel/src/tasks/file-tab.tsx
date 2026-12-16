@@ -92,7 +92,7 @@ function ReadNotice({
   if (read.kind === FILE_READ.FAILED || refusalPasses(read.refusal)) {
     const line =
       read.kind === FILE_READ.FAILED
-        ? "The file could not be read."
+        ? "Couldn't load the file."
         : refusalLine(read.refusal, read.branch, commit);
 
     return (

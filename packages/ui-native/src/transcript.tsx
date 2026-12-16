@@ -235,7 +235,7 @@ const PULL_REQUEST_MENU_WORDS = {
 const OLDER_REACH = 400;
 
 const OLDER_WORDS = {
-  FAILED: "Earlier messages could not be read.",
+  FAILED: "Couldn't load earlier messages.",
   RETRY: TRY_AGAIN_WORDS,
 } as const;
 

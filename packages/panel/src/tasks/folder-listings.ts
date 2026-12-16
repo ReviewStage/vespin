@@ -18,7 +18,7 @@ export function listingOf(answer: TasksTreeAnswer): FolderListing {
     };
   }
 
-  if ("failure" in answer) return { notice: "The files could not be read.", retry: true };
+  if ("failure" in answer) return { notice: "Couldn't load the files.", retry: true };
 
   return {
     notice: refusalLine(answer.refusal, answer.branch),

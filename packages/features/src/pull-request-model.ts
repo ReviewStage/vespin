@@ -75,7 +75,7 @@ export const REVIEW_PICKER_WORDS = {
   LABELS_MENU: "Labels",
   TEAM: "Team",
   READING: loadingWords("the repository"),
-  FAILED: "The repository could not be read.",
+  FAILED: "Couldn't load the repository.",
   NO_REVIEWERS: "Nobody else may be asked.",
   NO_LABELS: "This repository has no labels.",
 } as const;
@@ -151,7 +151,7 @@ export function pullRequestStateActions(
 export const CLOSE_WORDS = {
   QUESTION: "Close this pull request?",
   QUEUED: `Closing it takes it out of the merge queue, and reopening it does not queue it again. ${QUEUE_WARNING}`,
-  UNKNOWN: `Could not read whether this pull request is in the merge queue. If it is, closing it takes it out, and reopening it does not queue it again. ${QUEUE_WARNING}`,
+  UNKNOWN: `Couldn't tell whether this pull request is in the merge queue. If it is, closing it takes it out, and reopening it does not queue it again. ${QUEUE_WARNING}`,
   RUNNING: "Closing",
   CLOSED: "Pull request closed",
   CLOSED_NAMED: "Closed",
@@ -567,9 +567,9 @@ export const PULL_REQUEST_READ_WORDS = {
   READING: "Loading pull request",
   READING_CHECKS: "Loading checks",
   READING_CONVERSATION: "Loading conversation",
-  FAILED: "The pull request could not be read.",
-  CHECKS_FAILED: "The checks could not be read.",
-  CONVERSATION_FAILED: "The conversation could not be read.",
+  FAILED: "Couldn't load the pull request.",
+  CHECKS_FAILED: "Couldn't load the checks.",
+  CONVERSATION_FAILED: "Couldn't load the conversation.",
   NO_PULL_REQUEST: "No pull request yet.",
   NO_CHECKS: "No checks have run on this pull request.",
   NO_CONVERSATION: "Nobody has commented yet.",
@@ -579,7 +579,7 @@ export const PULL_REQUEST_READ_WORDS = {
   earlierToRead: (count: number) =>
     countWords(count, { one: "earlier comment", many: "earlier comments" }),
   READING_EARLIER: "Loading earlier comments",
-  EARLIER_FAILED: "The earlier comments could not be read.",
+  EARLIER_FAILED: "Couldn't load the earlier comments.",
 } as const;
 
 export function conversationOlderBefore(

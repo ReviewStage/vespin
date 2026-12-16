@@ -425,7 +425,7 @@ type CarriedRead =
   | { readonly kind: typeof CARRIED_READ.UNREAD }
   | { readonly kind: typeof CARRIED_READ.READ; readonly transcript: CarriedTranscript };
 
-const CARRIED_UNREAD_LINE = "The source agent's transcript could not be read.";
+const CARRIED_UNREAD_LINE = "Couldn't load the source agent's transcript.";
 
 const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
 
