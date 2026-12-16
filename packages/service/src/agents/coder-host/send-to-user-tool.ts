@@ -120,7 +120,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     describeWire(
       managerChatIntentSchema,
       "What the message is for, so it reaches people the right way:\n" +
-        `- \`${MANAGER_CHAT_INTENT.ASK}\`: a person must decide, answer, approve, or do something; always the intent of a message with an ask.\n` +
+        `- \`${MANAGER_CHAT_INTENT.ASK}\`: a person must decide, answer, approve, or do something, which goes on an ask; always the intent of a message with an ask.\n` +
         `- \`${MANAGER_CHAT_INTENT.ANSWER}\`: answers what a person asked.\n` +
         `- \`${MANAGER_CHAT_INTENT.RESULT}\`: finished work a person can use.\n` +
         `- \`${MANAGER_CHAT_INTENT.ALERT}\`: something went wrong or changed, with nothing to answer.\n` +

@@ -329,6 +329,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(autonomous).toContain("repository's instructions (`AGENTS.md`) say otherwise");
         expect(noAsks).not.toContain("Your working style is");
         expect(noAsks).not.toContain("Whatever your working style");
+        expect(balanced).toContain("a decision included, goes on an `ask`");
+        expect(noAsks).toContain("Set `intent` on every");
+        expect(noAsks).not.toContain("a decision included, goes on an `ask`");
       }),
   );
 
