@@ -212,6 +212,7 @@ function DeckThreadCard({
   const [composerFocused, setComposerFocused] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
+  const [advanced, setAdvanced] = useState(false);
   const [swipeProgress, setSwipeProgress] = useState<SwipeProgress | undefined>(undefined);
   const [revisitEdited, setRevisitEdited] = useState(false);
   const seen = own ? undefined : catchUpDraft;
@@ -277,8 +278,8 @@ function DeckThreadCard({
   }, [id, keep]);
 
   const sending = catchUpSend(messages, sentDraft ?? draft, {
-    revisited,
-    edited: revisitEdited || sentDraft !== undefined,
+    revisited: revisited || advanced,
+    edited: (revisitEdited && !advanced) || sentDraft !== undefined,
   });
 
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
@@ -422,6 +423,7 @@ function DeckThreadCard({
     }
 
     if (sending.kind === CATCH_UP_SEND.ADVANCES) {
+      setAdvanced(true);
       buzz(BUZZ.MEDIUM);
       doors.left(id, CATCH_UP_LEFT.SKIPPED);
 
@@ -440,6 +442,7 @@ function DeckThreadCard({
 
   const gone = () => {
     setSentDraft(undefined);
+    setAdvanced(false);
     setSwipeProgress(undefined);
 
     if (!refused.current) {
