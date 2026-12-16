@@ -14,6 +14,7 @@ import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-cha
 import {
   MANAGER_VIEW,
   type ManagerView,
+  managerViewOnInbox,
   managerViewsShown,
 } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
@@ -537,8 +538,6 @@ function OwnAgentPage({
   const setView = (next: ManagerView) => held.view.setState(() => next);
   const developer = useAppStateSlice(selectDeveloperMode) === true;
 
-  const view = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
-
   useChiefAsks(() => setView(MANAGER_VIEW.MESSAGES), manager && isOwnChiefOfStaff(agent, tasks.me));
   const messageAsked = useMessageAsked(agent.id);
 
@@ -584,6 +583,17 @@ function OwnAgentPage({
 
   const holder = useOwnAgentHolder(agent, agents);
   const { open: openItems, settled: settledItems } = inbox.board;
+  const inboxHolds = openItems.length + settledItems.length > 0;
+  const heldView = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
+
+  const view = managerViewOnInbox(heldView, {
+    read: inbox.drawn && !inbox.failed,
+    holds: inboxHolds,
+  });
+
+  useEffect(() => {
+    if (view !== heldView) held.view.setState(() => view);
+  }, [view, heldView, held]);
 
   const resolveAsk = useInboxResolver();
 
@@ -897,6 +907,7 @@ function OwnAgentPage({
           tasks={tasks}
           managerId={agent.id}
           needsYou={needsYou}
+          inbox={inboxHolds}
           waiting={threads?.waiting.length ?? 0}
           developer={developer}
           view={view}
@@ -1144,6 +1155,7 @@ function ManagerViewBar({
   tasks,
   managerId,
   needsYou,
+  inbox,
   waiting,
   developer,
   view,
@@ -1153,6 +1165,7 @@ function ManagerViewBar({
   tasks: TasksControl;
   managerId: string;
   needsYou: number;
+  inbox: boolean;
   waiting: number;
   developer: boolean;
   view: ManagerView;
@@ -1164,6 +1177,7 @@ function ManagerViewBar({
 
   const shown = managerViewsShown({
     view,
+    inbox,
     pinned: pinned > 0,
     overview,
     developer,

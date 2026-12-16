@@ -47,7 +47,11 @@ import {
   managerChatView,
 } from "@repo/features/manager-chat-view";
 import { managerFirstAsk, managerGreeting } from "@repo/features/manager-greeting";
-import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_VIEW,
+  type ManagerView,
+  managerViewOnInbox,
+} from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
@@ -239,7 +243,7 @@ import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
-import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useAgentInboxStanding, useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useHeldRoute } from "../inbox/use-held-route.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -760,9 +764,13 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
   useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, body);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const [view, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
+  const [chosen, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
   const [switched, setSwitched] = useState(false);
   const waiting = useAgentThreadsLine(id)?.waiting ?? 0;
+  const inbox = useAgentInboxStanding(id);
+  const view = managerViewOnInbox(chosen, inbox);
+
+  if (view !== chosen) setView(view);
 
   const views = useMemo(
     (): ManagerViews | undefined =>
@@ -770,13 +778,14 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
         ? {
             view,
             waiting,
+            inbox: inbox.holds,
             choose: (next) => {
               setSwitched(true);
               setView(next);
             },
           }
         : undefined,
-    [regular, manager, view, waiting],
+    [regular, manager, view, waiting, inbox.holds],
   );
 
   if (views?.view === MANAGER_VIEW.INBOX) return <AgentInboxList id={id} views={views} />;

@@ -76,22 +76,31 @@ export const MANAGER_VIEW_ORDER: readonly ManagerView[] = [
 
 export function managerViewsShown({
   view,
+  inbox,
   pinned,
   overview,
   developer = false,
 }: {
   view: ManagerView;
+  inbox: boolean;
   pinned: boolean;
   overview: boolean;
   developer?: boolean | undefined;
 }): readonly ManagerView[] {
   return [
     MANAGER_VIEW.MESSAGES,
-    MANAGER_VIEW.INBOX,
+    ...(inbox || view === MANAGER_VIEW.INBOX ? [MANAGER_VIEW.INBOX] : []),
     ...(pinned || view === MANAGER_VIEW.CHAT_PINS ? [MANAGER_VIEW.CHAT_PINS] : []),
     ...(overview || view === MANAGER_VIEW.OVERVIEW ? [MANAGER_VIEW.OVERVIEW] : []),
     ...(developer ? [MANAGER_VIEW.TRANSCRIPT] : []),
   ];
+}
+
+export function managerViewOnInbox(
+  view: ManagerView,
+  inbox: { readonly read: boolean; readonly holds: boolean },
+): ManagerView {
+  return view === MANAGER_VIEW.INBOX && inbox.read && !inbox.holds ? MANAGER_VIEW.MESSAGES : view;
 }
 
 export function managerOverviewHolds(overview: ManagerOverview, waiting: number): boolean {
