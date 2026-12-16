@@ -360,6 +360,7 @@ export const MANAGER_EXCLUSIONS = {
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
     mediaComments: SCREEN_ONLY,
+    pageComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
     managerChatThread: SCREEN_ONLY,
     managerChatPins: SCREEN_ONLY,
@@ -458,6 +459,11 @@ export const MANAGER_EXCLUSIONS = {
     start: MEMBER_ONLY,
     counts: SCREEN_ONLY,
     act: NOT_YET_BUILT,
+  },
+  pageComments: {
+    read: NOT_YET_BUILT,
+    start: MEMBER_ONLY,
+    counts: SCREEN_ONLY,
   },
   tasks: {
     delete: DESTRUCTIVE,

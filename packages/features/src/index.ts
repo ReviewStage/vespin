@@ -106,6 +106,7 @@ export {
   HOSTED_SERVICE_PATH,
   installedSkillPath,
   mediaCommentsPath,
+  pageCommentsPath,
 } from "./service-paths.js";
 
 export {

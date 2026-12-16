@@ -9,7 +9,11 @@ import {
 } from "../automation-live.js";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "../browser-tabs-live.js";
 import { COMPOSER_DRAFTS_READ } from "../composer-draft-live.js";
-import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "../description-comment-live.js";
+import {
+  MEDIA_COMMENTS_READ,
+  PAGE_COMMENTS_READ,
+  TASK_COMMENTS_READ,
+} from "../description-comment-live.js";
 import { HOSTS_READ } from "../host-live.js";
 import {
   ACCOUNT_INBOX_READ,
@@ -74,6 +78,7 @@ export const liveContract = {
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MEDIA_COMMENTS_READ.name]: liveProcedure(MEDIA_COMMENTS_READ),
+  [PAGE_COMMENTS_READ.name]: liveProcedure(PAGE_COMMENTS_READ),
   [MANAGER_CHAT_READ.name]: liveProcedure(MANAGER_CHAT_READ),
   [MANAGER_CHAT_THREAD_READ.name]: liveProcedure(MANAGER_CHAT_THREAD_READ),
   [MANAGER_CHAT_PINS_READ.name]: liveProcedure(MANAGER_CHAT_PINS_READ),

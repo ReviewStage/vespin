@@ -22,6 +22,7 @@ export const DESCRIPTION_COMMENT_BOUNDS = {
   MAX_SECTION_CHARS: 200,
   MAX_MEDIA_ID_CHARS: 200,
   MAX_COUNTED_MEDIA: 200,
+  MAX_COUNTED_PAGES: 200,
 } as const;
 
 export const DESCRIPTION_COMMENT_SCOPE = {
@@ -197,6 +198,12 @@ export const mediaCommentCountsRequestSchema = EffectSchema.Struct({
   ),
 });
 
+export const pageCommentCountsRequestSchema = EffectSchema.Struct({
+  ids: EffectSchema.Array(wireUuidSchema).check(
+    EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_COUNTED_PAGES),
+  ),
+});
+
 export const mediaCommentsAnswerSchema = EffectSchema.Struct({
   threads: EffectSchema.Array(descriptionCommentThreadSchema),
 });
@@ -233,7 +240,7 @@ const reviewAlongSchema = EffectSchema.optionalKey(
   ),
 );
 
-const descriptionCommentPageStartSchema = EffectSchema.Struct({
+export const descriptionCommentPageStartSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   clientKey: descriptionCommentClientKeySchema,
   page: EffectSchema.Struct({ id: wireUuidSchema, version: pageVersionNumberSchema }),

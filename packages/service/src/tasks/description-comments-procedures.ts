@@ -6,6 +6,7 @@ import {
   type DescriptionCommentOutcome,
   type DescriptionCommentSubject,
   descriptionCommentStamps,
+  readCommentThread,
   readCommentThreadHome,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
@@ -23,6 +24,7 @@ import {
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENTS_CURSOR_START,
   type DescriptionCommentAsked,
+  type DescriptionCommentAskRequest,
   type DescriptionCommentsAnswer,
   type DescriptionCommentThread,
   type DescriptionCommentThreadAnswer,
@@ -116,8 +118,6 @@ type DescriptionCommentDone = Extract<
   { readonly status: typeof DESCRIPTION_COMMENT_OUTCOME.DONE }
 >;
 
-type TaskHome = CommentThreadHome & { readonly taskId: string };
-
 function threadHomeOf(comment: MentioningComment, thread: DescriptionCommentThread) {
   return readCommentThreadHome(comment.userId, thread.id, comment.workspaceId).pipe(
     Effect.map(Option.getOrUndefined),
@@ -126,14 +126,13 @@ function threadHomeOf(comment: MentioningComment, thread: DescriptionCommentThre
   );
 }
 
-function reviewedOn(home: CommentThreadHome, comment: MentioningComment): TaskHome | undefined {
-  const { taskId } = home;
+function reviewedOn(
+  home: CommentThreadHome,
+  comment: MentioningComment,
+): CommentThreadHome | undefined {
+  if (comment.along === undefined || comment.along.length === 0) return undefined;
 
-  if (taskId === null || comment.along === undefined || comment.along.length === 0) {
-    return undefined;
-  }
-
-  return { ...home, taskId };
+  return home;
 }
 
 export const memberCommentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -442,10 +441,46 @@ function heldWordsOf(thread: DescriptionCommentThread, userId: string): string |
   return words.length === 0 ? undefined : words.join("\n\n");
 }
 
+function reviewedThread(
+  userId: string,
+  home: CommentThreadHome,
+  thread: DescriptionCommentThread,
+  id: string,
+) {
+  if (home.taskId !== null) return readDescriptionCommentThread(userId, home.taskId, id);
+
+  return Effect.map(
+    readCommentThread(userId, id, home.workspaceId),
+    Option.filter((each) => each.page !== undefined && each.page.id === thread.page?.id),
+  );
+}
+
+function askedOnThread(
+  userId: string,
+  home: CommentThreadHome,
+  threadId: string,
+  ask: DescriptionCommentAskRequest,
+) {
+  const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId } as const;
+
+  return home.taskId === null
+    ? actOnCommentThread(writer, threadId, ask, home.workspaceId)
+    : actOnDescriptionCommentThread(writer, home.taskId, threadId, ask);
+}
+
+function askWithdrawn(home: CommentThreadHome, threadId: string, clientKey: string) {
+  const withdrawn =
+    home.taskId === null
+      ? withdrawCommentThreadAsk(threadId, clientKey)
+      : withdrawDescriptionCommentAsk(home.taskId, clientKey);
+
+  return withdrawn.pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+}
+
 const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
   comment: MentioningComment,
-  home: TaskHome,
+  home: CommentThreadHome,
   along: readonly string[],
 ) {
   const held: DescriptionCommentThread[] = [];
@@ -454,7 +489,7 @@ const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   for (const id of named) {
     const read = yield* hostedStoreOrUnavailable(
-      readDescriptionCommentThread(comment.userId, home.taskId, id),
+      reviewedThread(comment.userId, home, thread, id),
     ).pipe(Effect.catch(() => Effect.succeed(Option.none<DescriptionCommentThread>())));
 
     if (Option.isSome(read)) held.push(read.value);
@@ -466,7 +501,7 @@ const reviewThreads = /* @__PURE__ */ Effect.fnUntraced(function* (
 const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   thread: DescriptionCommentThread,
   comment: MentioningComment,
-  home: TaskHome,
+  home: CommentThreadHome,
   along: readonly string[],
 ) {
   const { userId } = comment;
@@ -557,13 +592,12 @@ function reviewLineWords(threads: readonly DescriptionCommentThread[], userId: s
 const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   threads: readonly DescriptionCommentThread[],
   comment: MentioningComment,
-  home: TaskHome,
+  home: CommentThreadHome,
   to: DescriptionCommentAsked,
   agent: CommentRecipient,
 ) {
   const { userId } = comment;
-  const { taskId } = home;
-  const keys: string[] = [];
+  const keys: { readonly threadId: string; readonly clientKey: string }[] = [];
   const asked: DescriptionCommentThread[] = [];
 
   for (const thread of threads) {
@@ -573,28 +607,21 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
       to,
     };
 
-    const outcome = yield* hostedStoreOrUnavailable(
-      actOnDescriptionCommentThread(
-        { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId },
-        taskId,
-        thread.id,
-        ask,
-      ),
-    );
+    const outcome = yield* hostedStoreOrUnavailable(askedOnThread(userId, home, thread.id, ask));
 
     if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer))
       continue;
-    keys.push(ask.clientKey);
+    keys.push({ threadId: thread.id, clientKey: ask.clientKey });
     asked.push(outcome.answer.thread);
   }
 
   const last = asked.at(-1);
 
   if (last?.page === undefined) return;
-  const task = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
+  const task = yield* askedTaskOf(userId, home.taskId);
   const page = yield* hostedStoreOrUnavailable(readPageById(userId, last.page.id, undefined));
 
-  if (Option.isNone(task) || Option.isNone(page)) return;
+  if (Option.isNone(page)) return;
   const shown = page.value.page;
 
   const sender = last.entries.findLast(
@@ -609,8 +636,7 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     to: agent,
     clientKey: reviewKey(comment.clientKey, undefined, to),
     text: reviewAskMessage({
-      taskId,
-      taskName: task.value.name,
+      task,
       threads: asked,
       sender: sender ?? "A member",
       page: { id: last.page.id, title: shown.title, newestVersion: page.value.newestVersion },
@@ -618,18 +644,12 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     threadId: last.id,
     words: reviewLineWords(sent, userId),
     attachments: files,
-    line: { taskId, quote: undefined, page: { id: last.page.id, title: shown.title } },
+    line: { taskId: task?.id, quote: undefined, page: { id: last.page.id, title: shown.title } },
   }).pipe(
     Effect.onError(() =>
-      Effect.forEach(
-        keys,
-        (key) =>
-          withdrawDescriptionCommentAsk(taskId, key).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.ignore,
-          ),
-        { discard: true },
-      ),
+      Effect.forEach(keys, (key) => askWithdrawn(home, key.threadId, key.clientKey), {
+        discard: true,
+      }),
     ),
   );
 });

@@ -131,6 +131,18 @@ export const MEDIA_COMMENTS_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
+export const PAGE_COMMENTS_READ = liveRead({
+  name: "pageComments",
+  path: HOSTED_SERVICE_PATH.LIVE_PAGE_COMMENTS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: { threads: THREADS, entries: ENTRIES, files: FILES },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
 type TaskCommentsLiveRows = typeof TASK_COMMENTS_READ.rows.Type;
 
 type ThreadLiveRow = LiveRowOf<typeof THREADS>;

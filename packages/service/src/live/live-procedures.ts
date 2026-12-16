@@ -101,6 +101,7 @@ import {
 } from "./reads/manager-threads.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
 import { messagesRead } from "./reads/messages.js";
+import { pageCommentsRead } from "./reads/page-comments.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
   pullRequestChaptersRead,
@@ -1016,6 +1017,7 @@ export function liveProcedures(
     taskHistory: signedIn.taskHistory.effect(answerBoundRead(taskHistoryRead)),
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
     mediaComments: signedIn.mediaComments.effect(answerBoundRead(mediaCommentsRead)),
+    pageComments: signedIn.pageComments.effect(answerBoundRead(pageCommentsRead)),
     managerChat: signedIn.managerChat.effect(answerBoundRead(managerChatRead)),
     managerChatThread: signedIn.managerChatThread.effect(answerBoundRead(managerChatThreadRead)),
     managerChatPins: signedIn.managerChatPins.effect(answerBoundRead(managerChatPinsRead)),

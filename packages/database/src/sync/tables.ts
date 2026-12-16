@@ -582,6 +582,7 @@ export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentTh
   topics: [
     { kind: TOPIC.TASK, column: descriptionCommentThread.taskId },
     { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+    { kind: TOPIC.PAGE, column: descriptionCommentThread.pageId },
   ],
   log: LOG.EVERY,
 });
@@ -593,7 +594,10 @@ export const descriptionCommentSync = defineSyncTable(descriptionComment, {
       through: descriptionCommentThread,
       key: descriptionCommentThread.id,
       by: descriptionComment.threadId,
-      topics: [{ kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId }],
+      topics: [
+        { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+        { kind: TOPIC.PAGE, column: descriptionCommentThread.pageId },
+      ],
     },
   ],
   log: LOG.EVERY,

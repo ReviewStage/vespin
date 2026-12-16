@@ -10,8 +10,10 @@ import {
   readCommentThread,
   startDescriptionCommentThread,
   startMediaCommentThread,
+  startPageCommentThread,
   withdrawCommentThreadAsk,
 } from "@repo/database/models/description-comments";
+import { writePage } from "@repo/database/models/task-pages";
 import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -32,13 +34,14 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
 import { SandboxRegistry } from "@repo/sandbox";
 import { SANDBOX_PROVIDER, unparsedWire } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
 import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
-import { askableAgent, commentAskMessage } from "./comment-ask.js";
+import { askableAgent, commentAskMessage, reviewAskMessage } from "./comment-ask.js";
 import { memberCommentFiles } from "./comment-files.js";
 import { COMMENT_TOOL_REFUSAL, runCommentTool } from "./comment-tools.js";
 import { memberCommentAnswer } from "./description-comments-procedures.js";
@@ -154,7 +157,117 @@ const openManagerPictureThread = Effect.gen(function* () {
   return { owner, teammate, workspace, elsewhere, manager, picture, thread };
 });
 
+const openManagerPageThreads = Effect.gen(function* () {
+  const owner = yield* openAccount("Dean Stratakos");
+  const teammate = yield* openAccount("Charles Pan");
+  const workspace = yield* openWorkspace(owner);
+  const elsewhere = yield* openWorkspace(teammate);
+  yield* joinWorkspace(workspace, teammate);
+  const manager = yield* openManagerAgent(owner, workspace);
+
+  const written = yield* writePage(
+    owner,
+    agentPageOwner(manager.id),
+    { title: "Rollout", html: "<h1>Rollout</h1><p>Ship it in three steps.</p>" },
+    { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+  );
+
+  const page = Option.getOrThrow(written).id;
+  const member = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
+
+  const threads = yield* Effect.forEach(["Why three steps?", "Name the owner."], (words) =>
+    Effect.map(
+      startPageCommentThread(member, {
+        clientKey: randomUUID(),
+        page: { id: page, version: 1 },
+        words,
+      }),
+      threadOf,
+    ),
+  );
+
+  return { owner, teammate, workspace, elsewhere, manager, page, threads };
+});
+
 it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
+  it.effect(
+    "read_comments reads a Manager's page's threads by page with no task, for its workspace alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, elsewhere, page, threads } = yield* openManagerPageThreads;
+        const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: owner } as const;
+
+        const read = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ page, status: "open" }),
+        );
+
+        const away = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: elsewhere, writer },
+          unparsedWire({ page, status: "open" }),
+        );
+
+        const unknown = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ page: randomUUID(), status: "open" }),
+        );
+
+        expect(read).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          threads: threads.map((thread) => ({
+            thread: thread.id,
+            page: { id: page, version: 1 },
+          })),
+        });
+        expect(away).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_PAGE,
+        });
+        expect(unknown).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_PAGE,
+        });
+      }),
+  );
+
+  it.effect(
+    "an ask and a review on a page with no task name the page and its threads and no task",
+    () =>
+      Effect.gen(function* () {
+        const { page, threads } = yield* openManagerPageThreads;
+        const shown = { title: "Rollout", newestVersion: 1 };
+        const [first] = threads;
+
+        if (first === undefined) throw new Error("no thread");
+
+        const asked = commentAskMessage({ thread: first, sender: "Charles Pan", page: shown });
+
+        const reviewed = reviewAskMessage({
+          task: undefined,
+          threads,
+          sender: "Charles Pan",
+          page: { id: page, ...shown },
+        });
+
+        expect(asked).toContain(
+          `Charles Pan sent you a comment thread on the page "Rollout" to answer (thread ${first.id}).`,
+        );
+        expect(asked).toContain(`\`reply_to_comment\` on thread "${first.id}".`);
+        expect(reviewed).toContain(
+          `Charles Pan sent you 2 comment threads on the page "Rollout" together, as one review to answer.`,
+        );
+        expect(reviewed).toContain(`on its thread. Where they ask`);
+        expect(reviewed).toContain(`and page "${page}" before you answer`);
+
+        for (const thread of threads) expect(reviewed).toContain(`Thread ${thread.id}`);
+
+        for (const text of [asked, reviewed]) expect(text).not.toMatch(/\btask\b/u);
+      }),
+  );
+
   it.effect(
     "a resolved thread takes no reply until it is reopened, and a thread of another plan reads as none",
     () =>

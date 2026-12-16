@@ -4222,8 +4222,9 @@ const ReadCommentsInputSchema = Schema.Struct({
   page: Schema.optionalKey(
     describeWire(
       wireUuidSchema,
-      "One of the task's pages, by the id a mention of it or a link to it names, to read its " +
-        "threads instead of the description's.",
+      "A page, by the id a mention of it or a link to it names, to read its threads instead of " +
+        "the description's: one of the task's where you name taskId, or on its own any page the " +
+        "member can open, such as a Manager's or one shown on no task.",
     ),
   ),
   media: READ_COMMENTS_TOOL.inputSchema.fields.media,
@@ -4235,8 +4236,8 @@ const MEMBER_READ_COMMENTS_TOOL = memberMcpTool({
   description:
     "Read the comment threads on the description of a task the member can open, by its taskId, a " +
     "teammate's included, in whichever of the member's workspaces it stands, or on one of its " +
-    "pages or media attachments where you name page or media, or on a picture or video the member " +
-    "can open, such as one in a Manager's chat, where you name media without taskId: each thread's id, the words of the description it is on and their " +
+    "pages or media attachments where you name page or media, or on a page or a picture or video " +
+    "the member can open, such as one in a Manager's chat, where you name page or media without taskId: each thread's id, the words of the description it is on and their " +
     "section, whether those words were since deleted, every comment with who wrote it, when, " +
     "and the names of the files it carries, and the agents it was sent to. A page's thread " +
     "names the version it was left on and the element it is on, by its words and its path, or " +
