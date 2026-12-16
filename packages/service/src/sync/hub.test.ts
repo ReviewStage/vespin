@@ -23,10 +23,12 @@ it.effect(
       Effect.gen(function* () {
         const payloads = yield* Queue.unbounded<string>();
         const built = yield* Layer.build(syncHub.pipe(Layer.provide(echoingListener(payloads))));
+
         const watch = yield* Context.get(built, Sync).watch(
           [[TOPIC.TASK, "task-1"]],
           Duration.hours(1),
         );
+
         const woken = yield* Effect.forkChild(watch.next, { startImmediately: true });
 
         yield* Queue.offer(

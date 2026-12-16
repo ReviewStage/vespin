@@ -11,7 +11,7 @@ import {
   openWorkspace,
   storedAttachmentOf,
 } from "@repo/database/testing";
-import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { commentThreadPath, HOSTED_SERVICE_PATH, mediaCommentsPath } from "@repo/features";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
@@ -24,7 +24,7 @@ import {
   descriptionCommentThreadAnswerSchema,
   mediaCommentsAnswerSchema,
 } from "@repo/features/description-comment-wire";
-import { HTTP_METHOD, type WireRecord } from "@repo/wire";
+import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -59,7 +59,17 @@ const servicesNow = Effect.gen(function* () {
   );
 });
 
-const asked = (userId: string, method: string, path: string, body?: WireRecord | object) =>
+type Sent =
+  | DescriptionCommentMediaStart
+  | DescriptionCommentActionRequest
+  | { readonly ids: readonly string[] };
+
+interface Answered {
+  readonly status: number;
+  readonly text: string;
+}
+
+const asked = (userId: string, method: string, path: string, body?: Sent) =>
   Effect.gen(function* () {
     const request = new Request(new URL(path, ORIGIN), {
       method,
@@ -73,9 +83,9 @@ const asked = (userId: string, method: string, path: string, body?: WireRecord |
       request,
     );
 
-    const answer: unknown = yield* Effect.promise(() => response.json());
+    const text = yield* Effect.promise(() => response.text());
 
-    return { status: response.status, answer };
+    return { status: response.status, text } satisfies Answered;
   });
 
 const fileAsked = (userId: string, fileId: string) =>
@@ -97,10 +107,9 @@ const fileAsked = (userId: string, fileId: string) =>
     return response.status;
   });
 
-const commentsPath = (attachmentId: string) =>
-  `${HOSTED_SERVICE_PATH.MEDIA}/${attachmentId}/comments`;
+const commentsPath = mediaCommentsPath;
 
-const threadPath = (threadId: string) => `${HOSTED_SERVICE_PATH.COMMENTS}/${threadId}`;
+const threadPath = commentThreadPath;
 
 const keepPicture = (userId: string, conversationId: string) =>
   Effect.map(
@@ -124,19 +133,21 @@ const startOn = (mediaId: string, words: string): DescriptionCommentMediaStart =
   attachments: [{ name: "crop.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: PNG_BASE64 }],
 });
 
-const threadIn = (answer: unknown): DescriptionCommentThread => {
-  const read = Schema.decodeUnknownSync(descriptionCommentThreadAnswerSchema)(answer);
+const threadIn = ({ text }: Answered): DescriptionCommentThread => {
+  const read = Schema.decodeSync(Schema.fromJsonString(descriptionCommentThreadAnswerSchema))(text);
 
-  if (!("thread" in read)) throw new Error(JSON.stringify(answer));
+  if (!("thread" in read)) throw new Error(text);
 
   return read.thread;
 };
 
-const threadIdsIn = (answer: unknown) =>
-  Schema.decodeUnknownSync(mediaCommentsAnswerSchema)(answer).threads.map((thread) => thread.id);
+const threadIdsIn = ({ text }: Answered) =>
+  Schema.decodeSync(Schema.fromJsonString(mediaCommentsAnswerSchema))(text).threads.map(
+    (thread) => thread.id,
+  );
 
-const countsIn = (answer: unknown) =>
-  Schema.decodeUnknownSync(descriptionCommentMediaCountsAnswerSchema)(answer).counts;
+const countsIn = ({ text }: Answered) =>
+  Schema.decodeSync(Schema.fromJsonString(descriptionCommentMediaCountsAnswerSchema))(text).counts;
 
 const act = (userId: string, threadId: string, action: DescriptionCommentActionRequest) =>
   asked(userId, HTTP_METHOD.POST, threadPath(threadId), action);
@@ -161,7 +172,7 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
         );
 
         expect(started.status).toBe(HOSTED_HTTP_STATUS.CREATED);
-        const thread = threadIn(started.answer);
+        const thread = threadIn(started);
         expect(thread.media).toEqual({
           id: picture,
           region: { x: 0.25, y: 0.5, width: 0, height: 0 },
@@ -169,7 +180,7 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
 
         const read = yield* asked(owner, HTTP_METHOD.GET, commentsPath(picture));
         expect(read.status).toBe(HOSTED_HTTP_STATUS.OK);
-        expect(threadIdsIn(read.answer)).toEqual([thread.id]);
+        expect(threadIdsIn(read)).toEqual([thread.id]);
 
         const replied = yield* act(owner, thread.id, {
           action: DESCRIPTION_COMMENT_ACTION.REPLY,
@@ -178,7 +189,7 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
         });
 
         expect(replied.status).toBe(HOSTED_HTTP_STATUS.OK);
-        expect(threadIn(replied.answer).entries.map((entry) => entry.words)).toEqual([
+        expect(threadIn(replied).entries.map((entry) => entry.words)).toEqual([
           "Crop the header.",
           "Cropped.",
         ]);
@@ -190,13 +201,13 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
           { ids: [picture, randomUUID()] },
         );
 
-        expect(countsIn(counted.answer)).toEqual({ [picture]: { open: 1, total: 1 } });
+        expect(countsIn(counted)).toEqual({ [picture]: { open: 1, total: 1 } });
 
         const resolved = yield* act(teammate, thread.id, {
           action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
         });
 
-        expect(threadIn(resolved.answer).status).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
+        expect(threadIn(resolved).status).toBe(DESCRIPTION_COMMENT_STATUS.RESOLVED);
 
         const fileId = thread.entries[0]?.files?.[0]?.attachmentId ?? "";
         expect(yield* fileAsked(owner, fileId)).toBe(HOSTED_HTTP_STATUS.FOUND);
@@ -222,7 +233,7 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
           startOn(picture, "Only mine."),
         );
 
-        const thread = threadIn(started.answer);
+        const thread = threadIn(started);
         const fileId = thread.entries[0]?.files?.[0]?.attachmentId ?? "";
 
         for (const stranger of [teammate, outsider]) {
@@ -246,17 +257,17 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
           ).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
           expect(
             countsIn(
-              (yield* asked(stranger, HTTP_METHOD.POST, HOSTED_SERVICE_PATH.MEDIA_COMMENT_COUNTS, {
+              yield* asked(stranger, HTTP_METHOD.POST, HOSTED_SERVICE_PATH.MEDIA_COMMENT_COUNTS, {
                 ids: [picture],
-              })).answer,
+              }),
             ),
           ).toEqual({});
           expect(yield* fileAsked(stranger, fileId)).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
         }
 
-        expect(
-          threadIdsIn((yield* asked(owner, HTTP_METHOD.GET, commentsPath(picture))).answer),
-        ).toEqual([thread.id]);
+        expect(threadIdsIn(yield* asked(owner, HTTP_METHOD.GET, commentsPath(picture)))).toEqual([
+          thread.id,
+        ]);
       }),
   );
 
@@ -275,9 +286,7 @@ it.layer(getTestDB())("comments on a picture by its attachment", (it) => {
       );
 
       expect(started.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
-      expect(
-        threadIdsIn((yield* asked(owner, HTTP_METHOD.GET, commentsPath(other))).answer),
-      ).toEqual([]);
+      expect(threadIdsIn(yield* asked(owner, HTTP_METHOD.GET, commentsPath(other)))).toEqual([]);
     }),
   );
 });

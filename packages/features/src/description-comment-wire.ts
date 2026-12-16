@@ -201,8 +201,6 @@ export const mediaCommentsAnswerSchema = EffectSchema.Struct({
   threads: EffectSchema.Array(descriptionCommentThreadSchema),
 });
 
-export type MediaCommentsAnswer = typeof mediaCommentsAnswerSchema.Type;
-
 export const DESCRIPTION_COMMENTS_CURSOR_START = "0";
 
 export const descriptionCommentsCursorSchema = filledText(

@@ -150,10 +150,7 @@ export const HOSTED_SERVICE_PATH = {
   INSTALLED_SKILLS: "/api/installed-skills",
   MODELS: "/api/models",
   TASKS: "/api/tasks",
-  MEDIA: "/api/media",
   MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
-  COMMENTS: "/api/comments",
-  COMMENT_FILES: "/api/comments/files",
   REPOSITORY_PINS: "/api/repository-pins",
   TASK_SECTIONS: "/api/task-sections",
   GITHUB_REPOSITORIES: "/api/github/repositories",
@@ -263,6 +260,18 @@ function descriptionAttachmentsPath(taskId: string): string {
 
 export function descriptionAttachmentPath(taskId: string, attachmentId: string): string {
   return `${descriptionAttachmentsPath(taskId)}/${encodeURIComponent(attachmentId)}`;
+}
+
+export function mediaCommentsPath(attachmentId: string): string {
+  return `/api/media/${encodeURIComponent(attachmentId)}/comments`;
+}
+
+export function commentThreadPath(threadId: string): string {
+  return `/api/comments/${encodeURIComponent(threadId)}`;
+}
+
+export function commentFilePath(fileId: string): string {
+  return `/api/comments/files/${encodeURIComponent(fileId)}`;
 }
 
 function inboxItemPath(itemId: string): string {

@@ -34,7 +34,7 @@ const COUNTS_BODY_BYTES =
     (DESCRIPTION_COMMENT_BOUNDS.MAX_MEDIA_ID_CHARS * 6 + 4) +
   1_024;
 
-const MEDIA_COMMENTS_PATH = `${HOSTED_SERVICE_PATH.MEDIA}/{id}/comments` as const;
+const MEDIA_COMMENTS_PATH = "/api/media/{id}/comments";
 
 const mediaIdField = { id: EffectSchema.String };
 
@@ -75,7 +75,7 @@ export const mediaCommentsContract = {
     .meta(
       openapi({
         method: HTTP_METHOD.POST,
-        path: `${HOSTED_SERVICE_PATH.COMMENTS}/{thread}`,
+        path: "/api/comments/{thread}",
         inputStructure: "detailed",
       }),
     )
