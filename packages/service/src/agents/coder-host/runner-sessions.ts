@@ -3222,6 +3222,8 @@ const stoppedHolding = (
               ),
         );
 
+        const killed = onHostVm ? undefined : runner;
+
         yield* interruptible(
           Effect.andThen(
             machine.recordRunner(
@@ -3230,9 +3232,12 @@ const stoppedHolding = (
                 ? { kind: RUNNER_RECORD.NONE }
                 : { kind: RUNNER_RECORD.LAUNCHED, mark: launch },
             ),
-            machine.stop(running),
+            Effect.andThen(
+              killed === undefined ? Effect.void : Effect.ignore(machine.kill(killed.handle)),
+              machine.stop(running),
+            ),
           ),
-        ).pipe(Effect.onError(() => runnerRestored));
+        ).pipe(Effect.onError(() => (killed === undefined ? runnerRestored : Effect.void)));
 
         if (!onHostVm || !(yield* keptForChat(machine, unheld, sandboxName))) return true;
         yield* runnerRestored;

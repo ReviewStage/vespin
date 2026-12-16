@@ -3432,6 +3432,29 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect(
+    "an idle runner put away on a sandbox that pauses in place is ended first, so it does not wake with the sandbox beside the next launch",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdleOn({ pauses: true });
+        const after = keptAfterResponse();
+        const running = api.commands.filter((command) => command.exitCode === null);
+
+        const stopped = yield* sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(
+          Effect.tap(() => after.run),
+          Effect.provide(Layer.merge(api.layer, after.layer)),
+        );
+
+        expect(stopped).toBe(true);
+        expect(running.length).toBeGreaterThan(0);
+        expect(running.filter((command) => command.exitCode === null)).toEqual([]);
+      }),
+  );
+
   it.effect("the sweep stops re-claiming a sandbox that was already paused before the sweep", () =>
     Effect.gen(function* () {
       const { api } = yield* openedIdleOn({ pauses: true });
