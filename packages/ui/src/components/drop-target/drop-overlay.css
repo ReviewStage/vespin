@@ -1,0 +1,33 @@
+@layer components {
+  .ui-drop-overlay {
+    position: absolute;
+    z-index: var(--ui-z-menu);
+    inset: var(--ui-tight-gap);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-tight-gap);
+    padding: var(--ui-block-gap);
+    border: var(--ui-focus-ring-width) dashed var(--ui-color-focus-ring);
+    border-radius: var(--ui-card-radius);
+    background:
+      linear-gradient(var(--ui-color-fill-current), var(--ui-color-fill-current)),
+      var(--ui-color-ground);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .ui-drop-overlay-title {
+    color: var(--ui-color-text);
+    font-size: var(--ui-type-dialog-size);
+    font-weight: var(--ui-type-dialog-weight);
+    line-height: var(--ui-type-dialog-leading);
+  }
+
+  .ui-drop-overlay-detail {
+    color: var(--ui-color-text-muted);
+    font-size: var(--ui-type-body-size);
+    line-height: var(--ui-type-body-leading);
+  }
+}

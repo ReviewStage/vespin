@@ -20,7 +20,7 @@ import {
   type SettingsView,
 } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { Announcer, cssCustomProperties, TimeTicks } from "@repo/ui";
+import { Announcer, cssCustomProperties, TimeTicks, useStrayDropGuard } from "@repo/ui";
 import { playCompletionSound } from "@repo/ui/completion-sound";
 import { useLinkOpener } from "@repo/ui/held-link";
 import { LINK_ROUTE, linkRoute } from "@repo/ui/link-route";
@@ -266,6 +266,8 @@ export function App(): React.JSX.Element {
   const readerId = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
 
   const mediaComments = useMemo(() => ({ doors: { agents: undefined, me: readerId } }), [readerId]);
+
+  useStrayDropGuard();
 
   return (
     <TimeTicks>
