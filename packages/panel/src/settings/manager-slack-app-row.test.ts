@@ -337,3 +337,23 @@ test("an installed app shows its Slack handle and renames it in a dialog that ke
   await vi.waitFor(() => expect(asked).toEqual(["Releases", "Ship captain"]));
   await vi.waitFor(() => expect(dialogOf()).toBeNull());
 });
+
+test("a Manager without its own app posts through the workspace bot and asks for configuration tokens only once its own app is chosen", async () => {
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: false }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.NONE)),
+  });
+
+  const container = mountRow();
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("under this Manager's own name and face"),
+  );
+  expect(container.textContent).not.toContain("configuration tokens");
+  expect(container.querySelector("input")).toBeNull();
+
+  await act(async () => buttonNamed(container, "Give it its own app")?.click());
+
+  await vi.waitFor(() => expect(container.textContent).toContain("configuration tokens"));
+});
