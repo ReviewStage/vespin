@@ -38,6 +38,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppMessageSends,
   type AppStateSnapshot,
+  NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
   QUEUED_MESSAGE_SEND_KIND,
   RUN_PROFILE,
@@ -768,7 +769,14 @@ const QUEUED_ANSWER_SENDS: AppMessageSends = {
 };
 
 function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppStateSnapshot {
-  return queuedAnswers ? { ...held, messageSends: QUEUED_ANSWER_SENDS } : held;
+  if (!queuedAnswers) return held;
+  const sends = held.messageSends ?? NO_MESSAGE_SENDS;
+  const kept = new Set(sends.queued.map((send) => send.key));
+  const missing = QUEUED_ANSWER_SENDS.queued.filter((send) => !kept.has(send.key));
+
+  if (missing.length === 0) return held;
+
+  return { ...held, messageSends: { ...sends, queued: [...missing, ...sends.queued] } };
 }
 
 export function stageFixture(
