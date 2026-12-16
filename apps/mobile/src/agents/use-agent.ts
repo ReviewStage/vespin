@@ -239,6 +239,8 @@ export function useAgentInstructions(agentId: string): AgentInstructionsRead {
     },
     enabled: agentId !== "" && accountId !== undefined,
     retry: false,
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
   const { refetch } = read;
