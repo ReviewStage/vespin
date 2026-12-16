@@ -43,20 +43,21 @@ import {
   playedAgents,
   playedAsk,
   playedChatLines,
+  playedDocuments,
   playedItem,
+  playedPicture,
   playedRevision,
   playedTaskPullRequests,
   playedTasks,
+  playedTranscripts,
   playInboxAnswer,
 } from "./lived-in-player.js";
 import {
-  LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,
   LIVED_IN_ME_REF,
   LIVED_IN_OPENED_MANAGERS,
   LIVED_IN_PINS,
   LIVED_IN_SECTIONS,
-  LIVED_IN_TASK_PULL_REQUESTS,
   LIVED_IN_TASKS,
   LIVED_IN_TRANSCRIPTS,
   livedInAgentInboxes,
@@ -102,8 +103,8 @@ export function livedInTasksView(profile: string, list: ListedTasksView): Listed
     taskAgentPins: LIVED_IN_PINS,
     taskSections: LIVED_IN_SECTIONS,
     workspaces: LIVED_IN_WORKSPACES,
-    taskPullRequests: playedTaskPullRequests(LIVED_IN_TASK_PULL_REQUESTS),
-    agentPullRequests: playedAgentPullRequests(LIVED_IN_AGENT_PULL_REQUESTS),
+    taskPullRequests: playedTaskPullRequests(),
+    agentPullRequests: playedAgentPullRequests(),
     ...(opened === undefined ? undefined : { activeTaskId: opened }),
   };
 
@@ -261,16 +262,17 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
 
   const chats = Object.entries(livedInManagerChats(playedChatLines()));
 
-  const documents = Object.fromEntries(
-    LIVED_IN_TASKS.flatMap((task) => {
+  const documents = Object.fromEntries([
+    ...LIVED_IN_TASKS.flatMap((task) => {
       const document = livedInDocument(task.id);
 
-      return document === undefined ? [] : [[task.id, { rows: { task: document } }]];
+      return document === undefined ? [] : [[task.id, { rows: { task: document } }] as const];
     }),
-  );
+    ...[...playedDocuments()].map(([taskId, task]) => [taskId, { rows: { task } }] as const),
+  ]);
 
   const transcripts = Object.fromEntries(
-    [...LIVED_IN_TRANSCRIPTS].map(([agentId, rows]) => [
+    [...LIVED_IN_TRANSCRIPTS, ...playedTranscripts()].map(([agentId, rows]) => [
       agentId,
       { ...state[LIVE_READ.TRANSCRIPT][agentId], [OWN_TRANSCRIPT]: { rows } },
     ]),
@@ -392,7 +394,7 @@ export function livedInActAnswer(
 
     return {
       answer: {
-        agents: LIVED_IN_AGENTS.filter((agent) =>
+        agents: playedAgents(LIVED_IN_AGENTS).filter((agent) =>
           (agent.title ?? "").toLowerCase().includes(sought),
         ),
       },
@@ -409,6 +411,14 @@ export function livedInActAnswer(
   }
 
   if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+
+  if (kind === ACT_KIND.AGENTS_PICTURE) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a picture read's.
+    const { pictureId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_PICTURE>;
+    const picture = playedPicture(pictureId);
+
+    return picture === undefined ? undefined : { answer: picture };
+  }
 
   if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is a chat send's.

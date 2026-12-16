@@ -8,10 +8,14 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
-import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
+import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import { RECORDING_COMPARISON_LABEL } from "@repo/features/recording-wire";
+import { TASK_STATUS, type Task, type TaskSummary } from "@repo/features/task-wire";
+import type { AppTranscript } from "@repo/host/app-state";
 import { TURN_STATUS } from "@repo/wire";
 import { fixtureMoved } from "./fixture-moves.js";
 import { refOf } from "./lived-in-people.js";
+import { LIVED_IN_PICTURE_SIZE, LIVED_IN_PICTURE_WEBP } from "./lived-in-pictures.js";
 import {
   BEAT_STEP,
   BEAT_TRIGGER,
@@ -20,15 +24,20 @@ import {
   LIVED_IN_BEATS,
   LIVED_IN_OFF_SCRIPT_CHAT_REPLIES,
   LIVED_IN_OFF_SCRIPT_INBOX,
-  LIVED_IN_PACE,
   offScriptChat,
+  type ScriptedPicture,
 } from "./lived-in-script.js";
-import type { InboxSpec } from "./lived-in-stories.js";
+import type { InboxSpec, StorySpec } from "./lived-in-stories.js";
 import {
+  LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,
+  LIVED_IN_TASK_PULL_REQUESTS,
   type LivedInChatLine,
+  type LivedInStartedStory,
   livedInChatAgentId,
+  livedInManagerChats,
   livedInReplyTo,
+  livedInStartedStory,
 } from "./lived-in-world.js";
 
 interface Turn {
@@ -37,15 +46,15 @@ interface Turn {
   readonly settledAt?: number;
 }
 
-interface PlayedPullRequest {
-  readonly agentId: string;
-  readonly taskId: string;
-  readonly pullRequest: { readonly state: string };
-}
+type AgentPullRequestRow = (typeof LIVED_IN_AGENT_PULL_REQUESTS)[number];
 
-interface PlayedTaskPullRequests {
-  readonly taskId: string;
-  readonly pullRequests: readonly { readonly agentId: string; readonly state: string }[];
+type TaskPullRequestRow = (typeof LIVED_IN_TASK_PULL_REQUESTS)[number];
+
+interface Started {
+  readonly manager: string;
+  readonly story: StorySpec;
+  readonly at: number;
+  readonly finishedAt?: number;
 }
 
 interface Played {
@@ -55,8 +64,10 @@ interface Played {
   readonly lines: Map<string, readonly LivedInChatLine[]>;
   readonly turns: Map<string, Turn>;
   readonly asks: Map<string, readonly InboxItem[]>;
+  readonly askRoots: Map<string, LivedInChatLine>;
   readonly replies: Map<string, readonly InboxMessage[]>;
   readonly merged: Map<string, number>;
+  readonly started: Map<number, Started>;
 }
 
 const played: Played = {
@@ -66,11 +77,15 @@ const played: Played = {
   lines: new Map(),
   turns: new Map(),
   asks: new Map(),
+  askRoots: new Map(),
   replies: new Map(),
   merged: new Map(),
+  started: new Map(),
 };
 
 const ME = refOf("DEAN");
+
+const WORK_STARTS_MS = 1500;
 
 function moved(): void {
   played.revision += 1;
@@ -112,37 +127,35 @@ function saysGist(text: string, gist: readonly string[]): boolean {
   });
 }
 
-function addLine(agentId: string, line: LivedInChatLine): number {
-  const held = played.lines.get(agentId) ?? [];
-  played.lines.set(agentId, [...held, line]);
-  moved();
-
-  return held.length;
-}
-
-function replaceLine(agentId: string, at: number, line: LivedInChatLine): void {
-  const held = played.lines.get(agentId) ?? [];
-  played.lines.set(
-    agentId,
-    held.map((each, index) => (index === at ? line : each)),
-  );
+function addLine(agentId: string, line: LivedInChatLine): void {
+  played.lines.set(agentId, [...(played.lines.get(agentId) ?? []), line]);
   moved();
 }
 
-async function stream(agentId: string, text: string): Promise<void> {
-  const pieces = text.split(/(?<=\s)/u);
-  const tick = LIVED_IN_PACE.TICK_WORDS;
-  const startedAt = Date.now();
-  const at = addLine(agentId, { ago: 0, at: startedAt, text: pieces.slice(0, tick).join("") });
+function attachmentsOf(pictures: readonly ScriptedPicture[]): readonly ManagerChatAttachment[] {
+  return pictures.map((picture) => ({
+    id: picture.id,
+    mediaType: "image/webp",
+    caption: picture.caption,
+    width: LIVED_IN_PICTURE_SIZE.WIDTH,
+    height: LIVED_IN_PICTURE_SIZE.HEIGHT,
+    byteCount: Math.round(((LIVED_IN_PICTURE_WEBP.get(picture.id)?.length ?? 0) * 3) / 4),
+    ...(picture.before === undefined
+      ? undefined
+      : {
+          comparison: {
+            beforeId: picture.before,
+            beforeLabel: RECORDING_COMPARISON_LABEL.BEFORE,
+            afterLabel: RECORDING_COMPARISON_LABEL.AFTER,
+          },
+        }),
+  }));
+}
 
-  for (let shown = tick; shown < pieces.length; shown += tick) {
-    await pause(LIVED_IN_PACE.WORD_MS * tick);
-    replaceLine(agentId, at, {
-      ago: 0,
-      at: startedAt,
-      text: pieces.slice(0, shown + tick).join(""),
-    });
-  }
+function chatMessageId(agentId: string, clientKey: string): string | undefined {
+  return livedInManagerChats(played.lines)[agentId]?.messages.find(
+    (message) => message.clientKey === clientKey,
+  )?.id;
 }
 
 function work(agentId: string): void {
@@ -189,10 +202,10 @@ function askMessage(line: InboxSpec["thread"][number], now: number): InboxMessag
   };
 }
 
-function ask(agentId: string, spec: InboxSpec): void {
+function ask(agentId: string, spec: InboxSpec, key?: string): string | undefined {
   const held = played.asks.get(agentId) ?? [];
 
-  if (held.some((item) => item.title === spec.title)) return;
+  if (held.some((item) => item.title === spec.title)) return undefined;
   const now = Date.now();
   const thread = spec.thread.map((line) => askMessage(line, now));
   const id = madeId("a");
@@ -200,7 +213,7 @@ function ask(agentId: string, spec: InboxSpec): void {
   const item: InboxItem = {
     id,
     agentId,
-    key: `lived-in-played-${id}`,
+    key: key ?? `lived-in-played-${id}`,
     revision: thread.length,
     version: INBOX_WIRE_VERSION,
     title: spec.title,
@@ -216,6 +229,8 @@ function ask(agentId: string, spec: InboxSpec): void {
 
   played.asks.set(agentId, [item, ...held]);
   moved();
+
+  return id;
 }
 
 function reply(itemId: string, text: string): void {
@@ -230,14 +245,53 @@ function reply(itemId: string, text: string): void {
   moved();
 }
 
-function merge(agentId: string): void {
-  played.merged.set(agentId, Date.now());
+function merge(agentIds: readonly string[]): void {
+  const now = Date.now();
+
+  for (const agentId of agentIds) played.merged.set(agentId, now);
   moved();
 }
 
 interface Stage {
   readonly agentId: string;
   readonly itemId?: string;
+  readonly root?: LivedInChatLine;
+}
+
+function say(stage: Stage, step: Extract<BeatStep, { readonly kind: typeof BEAT_STEP.SAY }>): void {
+  const clientKey = madeId("d");
+  const root = step.inThread === true ? stage.root : undefined;
+
+  addLine(stage.agentId, {
+    ago: 0,
+    at: Date.now(),
+    text: step.text,
+    clientKey,
+    ...(root === undefined ? undefined : { replyTo: root }),
+    ...(step.pictures === undefined ? undefined : { attachments: attachmentsOf(step.pictures) }),
+  });
+
+  if (step.ask === undefined) return;
+  const itemId = ask(stage.agentId, step.ask, chatMessageId(stage.agentId, clientKey));
+
+  if (itemId !== undefined && root !== undefined) played.askRoots.set(itemId, root);
+}
+
+function start(manager: string, story: StorySpec): void {
+  played.started.set(story.n, { manager, story, at: Date.now() });
+  moved();
+}
+
+function finish(n: number): void {
+  const held = played.started.get(n);
+
+  if (held === undefined) return;
+  played.started.set(n, { ...held, finishedAt: Date.now() });
+  moved();
+}
+
+function storyAgentIds(stories: readonly number[]): readonly string[] {
+  return startedRows().flatMap(({ n, rows }) => (stories.includes(n) ? [rows.agent.id] : []));
 }
 
 async function playStep(step: BeatStep, stage: Stage): Promise<void> {
@@ -249,7 +303,7 @@ async function playStep(step: BeatStep, stage: Stage): Promise<void> {
 
       return;
     case BEAT_STEP.SAY:
-      await stream(stage.agentId, step.text);
+      say(stage, step);
 
       return;
     case BEAT_STEP.ASK:
@@ -260,8 +314,16 @@ async function playStep(step: BeatStep, stage: Stage): Promise<void> {
       if (stage.itemId !== undefined) reply(stage.itemId, step.text);
 
       return;
+    case BEAT_STEP.START:
+      start(step.manager, step.story);
+
+      return;
+    case BEAT_STEP.FINISH:
+      finish(step.story);
+
+      return;
     case BEAT_STEP.MERGE:
-      merge(stage.agentId);
+      merge(step.stories === undefined ? [stage.agentId] : storyAgentIds(step.stories));
 
       return;
     case BEAT_STEP.REST:
@@ -309,9 +371,10 @@ function offScriptReply(agentId: string, text: string): string {
 }
 
 export function playChat(agentId: string, text: string, clientKey: string): void {
-  addLine(agentId, { ago: 0, at: Date.now(), text, from: "DEAN", clientKey });
+  const line: LivedInChatLine = { ago: 0, at: Date.now(), text, from: "DEAN", clientKey };
+  addLine(agentId, line);
   const beat = chatBeat(agentId, text);
-  play(beat?.plays ?? offScriptChat(offScriptReply(agentId, text)), { agentId });
+  play(beat?.plays ?? offScriptChat(offScriptReply(agentId, text)), { agentId, root: line });
 }
 
 export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void {
@@ -322,7 +385,13 @@ export function playInboxAnswer(item: InboxItem, chose: readonly string[]): void
       chose.includes(when.chose),
   );
 
-  play(beat?.plays ?? LIVED_IN_OFF_SCRIPT_INBOX, { agentId: item.agentId, itemId: item.id });
+  const root = played.askRoots.get(item.id);
+
+  play(beat?.plays ?? LIVED_IN_OFF_SCRIPT_INBOX, {
+    agentId: item.agentId,
+    itemId: item.id,
+    ...(root === undefined ? undefined : { root }),
+  });
 }
 
 export function playedRevision(): number {
@@ -365,6 +434,118 @@ export function playedItem(item: InboxItem): InboxItem {
   };
 }
 
+interface StartedRows {
+  readonly n: number;
+  readonly finishedAt: number | undefined;
+  readonly rows: LivedInStartedStory;
+}
+
+interface StartedCache {
+  readonly revision: number;
+  readonly rows: readonly StartedRows[];
+}
+
+let startedCache: StartedCache = { revision: -1, rows: [] };
+
+function storyAt(story: StorySpec, finished: boolean): StorySpec {
+  const { agent } = story;
+
+  if (agent === undefined) return story;
+
+  if (finished) return { ...story, agent: { ...agent, status: AGENT_STATUS.COMPLETED } };
+  const [command, description] = agent.transcript.test;
+
+  return {
+    ...story,
+    agent: {
+      ...agent,
+      transcript: { ...agent.transcript, test: [command, description], wrapUp: "" },
+    },
+  };
+}
+
+function retimed(
+  transcript: AppTranscript,
+  at: number,
+  finishedAt: number | undefined,
+): AppTranscript {
+  return {
+    ...transcript,
+    messages: transcript.messages.map((message) => {
+      if (message.startedAt === undefined) return message;
+      const { finishedAt: _planned, ...rest } = message;
+
+      return {
+        ...rest,
+        startedAt: at + WORK_STARTS_MS,
+        ...(finishedAt === undefined ? undefined : { finishedAt }),
+      };
+    }),
+  };
+}
+
+function startedRows(): readonly StartedRows[] {
+  if (startedCache.revision === played.revision) return startedCache.rows;
+
+  const rows = [...played.started.values()].flatMap(({ manager, story, at, finishedAt }) => {
+    const built = livedInStartedStory(manager, storyAt(story, finishedAt !== undefined), at);
+
+    return built === undefined
+      ? []
+      : [
+          {
+            n: story.n,
+            finishedAt,
+            rows: { ...built, transcript: retimed(built.transcript, at, finishedAt) },
+          },
+        ];
+  });
+
+  startedCache = { revision: played.revision, rows };
+
+  return rows;
+}
+
+function startedAgent({ finishedAt, rows }: StartedRows): ListedAgent {
+  if (finishedAt === undefined) return rows.agent;
+
+  return {
+    ...rows.agent,
+    saidAt: finishedAt,
+    messagedAt: finishedAt,
+    readThrough: finishedAt,
+    settledAt: finishedAt,
+  };
+}
+
+function startedTask({ finishedAt, rows }: StartedRows): TaskSummary {
+  const { task } = rows;
+
+  if (finishedAt === undefined || task.agents === undefined) return task;
+
+  return {
+    ...task,
+    updatedAt: finishedAt,
+    agents: { ...task.agents, working: 0, activityAt: finishedAt, pullRequestTotal: 1 },
+  };
+}
+
+export function playedTranscripts(): ReadonlyMap<string, AppTranscript> {
+  return new Map(startedRows().map(({ rows }) => [rows.agent.id, rows.transcript]));
+}
+
+export function playedDocuments(): ReadonlyMap<string, Task> {
+  return new Map(startedRows().map(({ rows }) => [rows.task.id, rows.document]));
+}
+
+export function playedPicture(
+  pictureId: string,
+): { readonly contentType: string; readonly base64: string } | undefined {
+  const base64 = LIVED_IN_PICTURE_WEBP.get(pictureId);
+
+  return base64 === undefined ? undefined : { contentType: "image/webp", base64 };
+}
+
 function playedAgent(agent: ListedAgent): ListedAgent {
   const turn = played.turns.get(agent.id);
 
@@ -395,12 +576,14 @@ function playedAgent(agent: ListedAgent): ListedAgent {
 }
 
 export function playedAgents(agents: readonly ListedAgent[]): readonly ListedAgent[] {
-  return played.turns.size === 0 ? agents : agents.map(playedAgent);
+  if (played.turns.size === 0 && played.started.size === 0) return agents;
+
+  return [...startedRows().map(startedAgent), ...agents.map(playedAgent)];
 }
 
 function mergedTasks(): ReadonlyMap<string, number> {
   return new Map(
-    LIVED_IN_AGENTS.flatMap((agent) => {
+    [...LIVED_IN_AGENTS, ...startedRows().map(({ rows }) => rows.agent)].flatMap((agent) => {
       const at = played.merged.get(agent.id);
 
       return at === undefined || agent.taskId === null ? [] : [[agent.taskId, at] as const];
@@ -408,9 +591,10 @@ function mergedTasks(): ReadonlyMap<string, number> {
   );
 }
 
-export function playedTasks(tasks: readonly TaskSummary[]): readonly TaskSummary[] {
-  if (played.merged.size === 0) return tasks;
+export function playedTasks(listed: readonly TaskSummary[]): readonly TaskSummary[] {
+  if (played.merged.size === 0 && played.started.size === 0) return listed;
   const done = mergedTasks();
+  const tasks = [...startedRows().map(startedTask), ...listed];
 
   return tasks.map((task) => {
     const at = done.get(task.id);
@@ -421,10 +605,17 @@ export function playedTasks(tasks: readonly TaskSummary[]): readonly TaskSummary
   });
 }
 
-export function playedAgentPullRequests<Each extends PlayedPullRequest>(
-  list: readonly Each[],
-): readonly Each[] {
-  if (played.merged.size === 0) return list;
+function startedPullRequests(): readonly AgentPullRequestRow[] {
+  return startedRows().flatMap(({ finishedAt, rows }) =>
+    finishedAt === undefined || rows.pullRequest === undefined ? [] : [rows.pullRequest],
+  );
+}
+
+export function playedAgentPullRequests(): readonly AgentPullRequestRow[] {
+  const listed = LIVED_IN_AGENT_PULL_REQUESTS;
+
+  if (played.merged.size === 0 && played.started.size === 0) return listed;
+  const list = [...startedPullRequests(), ...listed];
 
   return list.map((each) =>
     played.merged.has(each.agentId)
@@ -433,10 +624,18 @@ export function playedAgentPullRequests<Each extends PlayedPullRequest>(
   );
 }
 
-export function playedTaskPullRequests<Each extends PlayedTaskPullRequests>(
-  list: readonly Each[],
-): readonly Each[] {
-  if (played.merged.size === 0) return list;
+export function playedTaskPullRequests(): readonly TaskPullRequestRow[] {
+  const listed = LIVED_IN_TASK_PULL_REQUESTS;
+
+  if (played.merged.size === 0 && played.started.size === 0) return listed;
+
+  const list: readonly TaskPullRequestRow[] = [
+    ...startedPullRequests().map(({ agentId, taskId, pullRequest }) => ({
+      taskId,
+      pullRequests: [{ ...pullRequest, agentId }],
+    })),
+    ...listed,
+  ];
 
   return list.map((each) => ({
     ...each,

@@ -30,7 +30,11 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatAttachment,
+  type ManagerChatLiveMessage,
+} from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { TASK_STATUS, type Task, type TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
@@ -528,6 +532,8 @@ export interface LivedInChatLine {
   readonly at?: number | undefined;
   readonly clientKey?: string | undefined;
   readonly replies?: readonly LivedInChatLine[] | undefined;
+  readonly replyTo?: LivedInChatLine | undefined;
+  readonly attachments?: readonly ManagerChatAttachment[] | undefined;
 }
 
 function chatLines(
@@ -540,7 +546,7 @@ function chatLines(
   const thread = `${SLACK_ARCHIVE}/p1765900${chatNumber.toString().padStart(3, "0")}000100`;
 
   const placed = lines.flatMap((line) => [
-    { line, root: undefined },
+    { line, root: line.replyTo },
     ...(line.replies ?? []).map((reply) => ({ line: reply, root: line })),
   ]);
 
@@ -563,7 +569,7 @@ function chatLines(
       authorUserId: person?.userId ?? null,
       authorName: person?.name ?? agentName,
       text: line.text,
-      attachments: [],
+      attachments: line.attachments ?? [],
       threadRoot: rootAt === undefined ? null : idOf(rootAt),
       broadcast: false,
       turnId: null,
@@ -754,6 +760,55 @@ function transcriptOf(
     cursor: `${messages.length}:0`,
     word: { status, runStartedAt: startedAt, title, caughtUp: true },
     pages: 1,
+  };
+}
+
+export interface LivedInStartedStory {
+  readonly agent: ListedAgent;
+  readonly task: TaskSummary;
+  readonly document: Task;
+  readonly transcript: AppTranscript;
+  readonly pullRequest: (typeof LIVED_IN_AGENT_PULL_REQUESTS)[number] | undefined;
+}
+
+function startedNow(story: StorySpec, at: number): StorySpec {
+  const shift = LANDED - at;
+  const { task, agent } = story;
+
+  return {
+    ...story,
+    task: { ...task, createdAgo: task.createdAgo + shift, updatedAgo: task.updatedAgo + shift },
+    ...(agent === undefined
+      ? undefined
+      : { agent: { ...agent, startedAgo: agent.startedAgo + shift } }),
+  };
+}
+
+export function livedInStartedStory(
+  managerKey: string,
+  spec: StorySpec,
+  at: number,
+): LivedInStartedStory | undefined {
+  const manager = LIVED_IN_MANAGERS.find((each) => each.key === managerKey);
+  const story = startedNow(spec, at);
+  const [agent] = listedAgent({ story, manager });
+
+  if (agent === undefined || story.agent === undefined) return undefined;
+  const { agents: _agents, ...task } = summaryOf({ story, manager });
+
+  return {
+    agent,
+    task: summaryOf({ story, manager }),
+    document: { ...task, description: { body: story.task.description, assumptions: [] } },
+    transcript: transcriptOf(
+      agent.id,
+      story.agent.title,
+      story.agent.status,
+      story.agent.startedBy,
+      story.agent.startedAgo,
+      story.agent.transcript,
+    ),
+    pullRequest: pullRequestOf({ story, manager })[0],
   };
 }
 

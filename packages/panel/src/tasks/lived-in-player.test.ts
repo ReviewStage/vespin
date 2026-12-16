@@ -14,9 +14,9 @@ import {
   LIVED_IN_OFF_SCRIPT_CHAT_REPLIES,
   MERGEABLE_ASK_TITLE,
   SCRIPTED_AGENT,
+  SHIP_ASK_TITLE,
 } from "./lived-in-script.js";
 import {
-  LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,
   livedInAgentInboxes,
   livedInChatAgentId,
@@ -48,9 +48,16 @@ describe("the lived-in demo's scripted replies", () => {
 
     expect(chiefStatus()).toBe(AGENT_STATUS.RUNNING);
 
+    const asked = lastWords(CHIEF);
+
+    while (lastWords(CHIEF) === asked) await vi.advanceTimersByTimeAsync(100);
+
+    expect(lastWords(CHIEF)).toMatch(
+      /^18 of your open PRs could merge now.*touched any PRs yet\.$/u,
+    );
+
     await vi.advanceTimersByTimeAsync(30_000);
 
-    expect(lastWords(CHIEF)).toMatch(/^18 of your open PRs could merge now/u);
     expect(chiefStatus()).toBe(AGENT_STATUS.COMPLETED);
     expect(playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.map((item) => item.title)).toContain(
       MERGEABLE_ASK_TITLE,
@@ -86,7 +93,7 @@ describe("the lived-in demo's scripted replies", () => {
     playChat(CHIEF, "Anything we can merge right now?", "sent-first");
     await vi.advanceTimersByTimeAsync(1500);
     playChat(CHIEF, "And who is on call tonight?", "sent-second");
-    await vi.advanceTimersByTimeAsync(6000);
+    await vi.advanceTimersByTimeAsync(4500);
 
     expect(chiefStatus()).toBe(AGENT_STATUS.RUNNING);
 
@@ -112,9 +119,7 @@ describe("the lived-in demo's scripted replies", () => {
 
     expect(playedItem(item).thread?.at(-1)?.author).toBe(INBOX_MESSAGE_AUTHOR.AGENT);
     expect(
-      playedAgentPullRequests(LIVED_IN_AGENT_PULL_REQUESTS).find(
-        (each) => each.agentId === item.agentId,
-      )?.pullRequest.state,
+      playedAgentPullRequests().find((each) => each.agentId === item.agentId)?.pullRequest.state,
     ).toBe(PULL_REQUEST_STATE.OPEN);
   });
 
@@ -131,9 +136,62 @@ describe("the lived-in demo's scripted replies", () => {
 
     expect(playedItem(item).thread?.at(-1)?.text).toMatch(/^Merged #15196/u);
     expect(
-      playedAgentPullRequests(LIVED_IN_AGENT_PULL_REQUESTS).find(
-        (each) => each.agentId === item.agentId,
-      )?.pullRequest.state,
+      playedAgentPullRequests().find((each) => each.agentId === item.agentId)?.pullRequest.state,
     ).toBe(PULL_REQUEST_STATE.MERGED);
+  });
+
+  it("ships Dean's two fixes: starts their agents, posts a before/after with an Approve ask in his thread, and merges on Approve", async () => {
+    playChat(
+      CHIEF,
+      "two small things: there's a double line under More in the sidebar, and the Inbox count still includes cards I snoozed",
+      "sent-ship",
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+
+    const root = playedChatLines()
+      .get(CHIEF)
+      ?.find((line) => line.clientKey === "sent-ship");
+
+    const started = playedAgents(LIVED_IN_AGENTS).filter((agent) =>
+      ["Remove the sidebar's double line", "Leave snoozed cards out of the Inbox count"].includes(
+        agent.title ?? "",
+      ),
+    );
+
+    expect(started.map((agent) => agent.status)).toEqual([
+      AGENT_STATUS.RUNNING,
+      AGENT_STATUS.RUNNING,
+    ]);
+    expect(lastWords(CHIEF)).toMatch(/^On it\. I started two agents/u);
+    expect(playedChatLines().get(CHIEF)?.at(-1)?.replyTo).toBe(root);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const posted = playedChatLines().get(CHIEF)?.at(-1);
+
+    const item = playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.find(
+      (each) => each.title === SHIP_ASK_TITLE,
+    );
+
+    expect(posted?.replyTo).toBe(root);
+    expect(posted?.attachments?.map((file) => ("caption" in file ? file.caption : ""))).toEqual([
+      "Before",
+      "After",
+    ]);
+    expect(item?.key).toMatch(/^[0-9a-f]{8}$/u);
+
+    if (item === undefined) return;
+    playInboxAnswer(item, ["Approve to merge"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const states = playedAgentPullRequests()
+      .filter((each) => [15231, 15232].includes(each.pullRequest.number))
+      .map((each) => each.pullRequest.state);
+
+    expect(states).toEqual([PULL_REQUEST_STATE.MERGED, PULL_REQUEST_STATE.MERGED]);
+    expect(playedChatLines().get(CHIEF)?.at(-1)).toMatchObject({
+      replyTo: root,
+      text: expect.stringMatching(/^Merged #15231 and #15232/u),
+    });
   });
 });
