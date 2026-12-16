@@ -3670,6 +3670,7 @@ export function PageCommentLayer({
   pending,
   open,
   floats,
+  pinsHidden,
   onOpen,
   onHint,
   onReply,
@@ -3686,6 +3687,7 @@ export function PageCommentLayer({
   doors: Omit<ThreadDoors, "control" | "review">;
   review?: PageReviewControl | undefined;
   page: { readonly id: string; readonly version: number };
+  pinsHidden: boolean;
   room: RefObject<HTMLElement | null>;
   starting: RefObject<HTMLDivElement | null>;
   marks: ReadonlyMap<string, FrameBox | null>;
@@ -3736,7 +3738,7 @@ export function PageCommentLayer({
     if (heldOpen !== undefined && heldThere.length === 0) setHeldOpen(undefined);
   }, [heldOpen, heldThere.length]);
 
-  const pins = [...byElement].flatMap(([path, threads]) => {
+  const pins = [...(pinsHidden ? [] : byElement)].flatMap(([path, threads]) => {
     const box = marks.get(path);
 
     if (box === undefined || box === null || box.bottom < 0) return [];
@@ -3744,13 +3746,15 @@ export function PageCommentLayer({
     return [{ path, threads, box }];
   });
 
-  const heldMarks = [...heldByElement(review?.held ?? [])].flatMap(([path, held]) => {
-    const box = marks.get(path);
+  const heldMarks = [...heldByElement(pinsHidden ? [] : (review?.held ?? []))].flatMap(
+    ([path, held]) => {
+      const box = marks.get(path);
 
-    if (box === undefined || box === null || box.bottom < 0) return [];
+      if (box === undefined || box === null || box.bottom < 0) return [];
 
-    return [{ path, held, box, step: byElement.has(path) ? HELD_PIN_STEP : 0 }];
-  });
+      return [{ path, held, box, step: byElement.has(path) ? HELD_PIN_STEP : 0 }];
+    },
+  );
 
   usePointedPin(
     over,
@@ -3765,7 +3769,9 @@ export function PageCommentLayer({
   const draftMark = draftPinAt(
     drafted,
     marks,
-    (path) => Number(byElement.has(path)) + Number(heldMarks.some((mark) => mark.path === path)),
+    (path) =>
+      Number(!pinsHidden && byElement.has(path)) +
+      Number(heldMarks.some((mark) => mark.path === path)),
   );
 
   return (
@@ -3846,7 +3852,7 @@ export function PageCommentLayer({
         </span>
       )}
       <RectFloat
-        open={floats && !sheet && opened.length > 0}
+        open={floats && !sheet && !pinsHidden && opened.length > 0}
         anchor={() =>
           at === undefined
             ? inWindow(room.current, PAGE_TOP)
@@ -3890,7 +3896,7 @@ export function PageCommentLayer({
         />
       </OverPane>
       <RectFloat
-        open={review !== undefined && heldThere.length > 0}
+        open={!pinsHidden && review !== undefined && heldThere.length > 0}
         anchor={() =>
           heldOpen === undefined
             ? undefined

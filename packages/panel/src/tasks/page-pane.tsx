@@ -948,10 +948,20 @@ function PagePaneBody({
       ? undefined
       : shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(pageTab(page.id)));
 
+  const togglePins = () => {
+    if (!pins.hidden) {
+      setShowing(undefined);
+
+      if (!commenting.column) commenting.setOpen(undefined);
+    }
+
+    pins.toggle();
+  };
+
   useShortcutTarget(bar?.shown === false ? undefined : pinsSubject, PIN_KEYS);
   useAppCommand(
     APP_COMMAND.TOGGLE_COMMENT_PINS,
-    comments === undefined || bar?.shown === false ? undefined : pins.toggle,
+    comments === undefined || bar?.shown === false ? undefined : togglePins,
   );
 
   const pinsAction: MenuAction[] =
@@ -963,7 +973,7 @@ function PagePaneBody({
             icon: pins.hidden ? <GLYPH.SHOW /> : <GLYPH.HIDE />,
             command: APP_COMMAND.TOGGLE_COMMENT_PINS,
             subject: pinsSubject,
-            onSelect: pins.toggle,
+            onSelect: togglePins,
           },
         ];
 
@@ -1143,6 +1153,7 @@ function PagePaneBody({
                   pending={commenting.pending}
                   open={commenting.open}
                   floats={!commenting.column}
+                  pinsHidden={pins.hidden}
                   onOpen={commenting.setOpen}
                   onHint={setHinted}
                   onReply={(selected) => {
