@@ -405,7 +405,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.TASKS:
-        return APP_SIDEBAR ? router.navigate("/tasks") : router.push(`/(${IOS_TAB.AGENTS})/tasks`);
+        return APP_SIDEBAR
+          ? router.navigate(iosRouteOnTab("/tasks", IOS_TAB.TASKS))
+          : router.push(`/(${IOS_TAB.AGENTS})/tasks`);
       case MENU_COMMAND.SEARCH:
         showPlaceList();
 

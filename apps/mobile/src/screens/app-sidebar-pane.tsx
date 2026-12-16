@@ -41,7 +41,10 @@ const SETTINGS_WORDS = "Settings";
 
 const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: Href }> = new Map([
   [SIDEBAR_PLACE.SEARCH, { tab: IOS_TAB.SEARCH, route: iosRouteOnTab("/search", IOS_TAB.SEARCH) }],
-  [SIDEBAR_PLACE.TASKS, { tab: IOS_TAB.TASKS, route: SPLIT_TAB.TASKS }],
+  [
+    SIDEBAR_PLACE.TASKS,
+    { tab: IOS_TAB.TASKS, route: iosRouteOnTab(SPLIT_TAB.TASKS, IOS_TAB.TASKS) },
+  ],
   [
     SIDEBAR_PLACE.AUTOMATIONS,
     { tab: IOS_TAB.AUTOMATIONS, route: iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) },
