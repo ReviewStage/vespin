@@ -22,14 +22,23 @@ function vercelSandboxOf(instance: ProviderInstance): VercelSandbox | undefined 
 export const vercelSessionOf: SandboxSessionReader = (instance) =>
   vercelSandboxOf(instance)?.currentSession().sessionId;
 
+function vercelSessionStartOf(box: VercelSandbox): number | undefined {
+  try {
+    const session = box.currentSession();
+
+    return (session.startedAt ?? session.createdAt).getTime();
+  } catch {
+    return undefined;
+  }
+}
+
 export const vercelEndsByOf: SandboxEndsByReader = (instance) => {
-  const session = vercelSandboxOf(instance)?.currentSession();
+  const box = vercelSandboxOf(instance);
+  const startedAt = box === undefined ? undefined : vercelSessionStartOf(box);
 
-  if (session === undefined) return undefined;
-
-  return (
-    (session.startedAt ?? session.createdAt).getTime() + Duration.toMillis(VERCEL_SESSION_LONGEST)
-  );
+  return startedAt === undefined
+    ? undefined
+    : startedAt + Duration.toMillis(VERCEL_SESSION_LONGEST);
 };
 
 export const vercelSnapshotCreated: SnapshotCreatedReader = (taken) =>

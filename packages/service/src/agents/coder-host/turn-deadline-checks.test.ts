@@ -158,33 +158,36 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
     );
 
     it.effect(
-      "keeps a persistent turn through the longest sleep its model takes, then fails it once its model stays quiet past that though its runner still reports work",
+      "keeps a persistent turn whose model wakes from the longest sleep just after a lease renewal, then fails it once its model stays quiet past that though its runner still reports work",
       () =>
         Effect.gen(function* () {
           const target = yield* agentTarget;
           const turnId = yield* startedTurn(target, PERSISTENT_EFFORT.EFFORT);
 
-          const quietFor = (span: number, heardAtEnd: boolean) =>
+          const quietFor = (span: number) =>
             Effect.gen(function* () {
               const end = (yield* Clock.currentTimeMillis) + span;
 
               while ((yield* Clock.currentTimeMillis) < end) {
                 yield* TestClock.adjust(Duration.minutes(14));
-                const now = yield* Clock.currentTimeMillis;
-                yield* progressTurns(target.conversationId, 0, now, heardAtEnd && now >= end);
+                yield* progressTurns(target.conversationId, 0, yield* Clock.currentTimeMillis);
               }
 
               return yield* Clock.currentTimeMillis;
             });
 
-          const woke = yield* quietFor(Duration.toMillis(Duration.hours(12)), true);
+          yield* quietFor(Duration.toMillis(Duration.hours(12)));
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* progressTurns(target.conversationId, 0, yield* Clock.currentTimeMillis, true);
+
+          const later = yield* quietFor(30 * MINUTE);
 
           assert.deepEqual(
-            yield* turnDeadlines.handle(turnId, woke),
-            dueCheckMoved(woke + 15 * MINUTE + 1),
+            yield* turnDeadlines.handle(turnId, later),
+            dueCheckMoved(later + 15 * MINUTE + 1),
           );
 
-          const quiet = yield* quietFor(TURN_DEADLINE.PERSISTENT_QUIET_MS + MINUTE, false);
+          const quiet = yield* quietFor(TURN_DEADLINE.PERSISTENT_QUIET_MS);
 
           assert.deepEqual(yield* turnDeadlines.handle(turnId, quiet), DUE_CHECK_ACTED);
           assert.deepEqual(

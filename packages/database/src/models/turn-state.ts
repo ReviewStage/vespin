@@ -301,16 +301,32 @@ const pushDeadlines = SqlSchema.findAll({
     heardAt: Schema.NullOr(Schema.Date),
   }),
   Result: IdSchema,
-  execute: (request) =>
-    Database.use((db) =>
+  execute: (request) => {
+    const until = request.until.toISOString();
+    const before = request.before.toISOString();
+    const renewing = lt(turns.leaseUntil, request.before);
+    const heard = request.heardAt;
+
+    const capBehind =
+      heard === null
+        ? undefined
+        : and(
+            persistentTurn,
+            lt(
+              sql`coalesce(${turns.capFrom}, ${turns.startedAt})`,
+              new Date(heard.getTime() - TURN_DEADLINE.RENEW_AFTER_MS),
+            ),
+          );
+
+    return Database.use((db) =>
       db
         .update(turns)
         .set({
-          leaseUntil: request.until,
-          ...(request.heardAt === null
+          leaseUntil: sql`case when ${turns.leaseUntil} < ${before}::timestamptz then ${until}::timestamptz else ${turns.leaseUntil} end`,
+          ...(heard === null
             ? undefined
             : {
-                capFrom: sql`case when ${persistentTurn} then greatest(coalesce(${turns.capFrom}, ${request.heardAt.toISOString()}::timestamptz), ${request.heardAt.toISOString()}::timestamptz) else ${turns.capFrom} end`,
+                capFrom: sql`case when ${persistentTurn} then greatest(coalesce(${turns.capFrom}, ${heard.toISOString()}::timestamptz), ${heard.toISOString()}::timestamptz) else ${turns.capFrom} end`,
               }),
         })
         .where(
@@ -319,11 +335,12 @@ const pushDeadlines = SqlSchema.findAll({
             eq(turns.status, TURN_STATUS.RUNNING),
             eq(turns.attempt, request.attempt),
             isNull(turns.cancelRequestedAt),
-            lt(turns.leaseUntil, request.before),
+            capBehind === undefined ? renewing : or(renewing, capBehind),
           ),
         )
         .returning({ id: turns.id }),
-    ),
+    );
+  },
 });
 
 const writeSnapshot = SqlSchema.void({

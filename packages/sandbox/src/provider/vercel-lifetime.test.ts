@@ -41,6 +41,20 @@ function runningBox() {
   });
 }
 
+function stoppedBox() {
+  return new VercelSandbox({
+    routes: [],
+    sandbox: {
+      name: NAME,
+      persistent: true,
+      createdAt: AT,
+      updatedAt: AT,
+      currentSessionId: "sbx_session_ended",
+      status: "stopped",
+    },
+  });
+}
+
 async function extendedOf(ms: number) {
   vi.useFakeTimers({ now: AT, toFake: ["Date"] });
   vi.spyOn(VercelSandbox, "get").mockResolvedValue(runningBox());
@@ -80,4 +94,16 @@ it("a lifetime past a day from the session's start extends it only to a day, whi
     by: [day - SESSION_TIMEOUT],
     endsBy: AT + day,
   });
+});
+
+it("a stopped sandbox, which has no session, reads back no latest time to run instead of failing", async () => {
+  vi.spyOn(VercelSandbox, "get").mockResolvedValue(stoppedBox());
+
+  const instance = await vercel({
+    token: "fixture-token",
+    teamId: "team_fixture",
+    projectId: "prj_fixture",
+  }).instances.getById(NAME);
+
+  expect(instance ? vercelEndsByOf(instance) : "no instance").toBeUndefined();
 });

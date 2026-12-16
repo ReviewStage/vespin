@@ -44,6 +44,48 @@ export const NATIVE_MOMENT = {
   ENDED: "ended",
 } as const;
 
+const FROM_MODEL = {
+  [NATIVE_MOMENT.LINE_ACCEPTED]: false,
+  [NATIVE_MOMENT.SESSION]: false,
+  [NATIVE_MOMENT.TRANSCRIPT_BROKEN]: false,
+  [NATIVE_MOMENT.SESSION_LOST]: false,
+  [NATIVE_MOMENT.ACTIVE]: true,
+  [NATIVE_MOMENT.STEP]: true,
+  [NATIVE_MOMENT.STEP_CLOSED]: true,
+  [NATIVE_MOMENT.TEXT_DELTA]: true,
+  [NATIVE_MOMENT.TEXT]: true,
+  [NATIVE_MOMENT.REASONING]: true,
+  [NATIVE_MOMENT.REASONING_DELTA]: true,
+  [NATIVE_MOMENT.TOOL_STARTED]: true,
+  [NATIVE_MOMENT.TOOL_SETTLED]: true,
+  [NATIVE_MOMENT.OPEN_CALLS_SETTLED]: false,
+  [NATIVE_MOMENT.OUT_OF_MEMORY]: false,
+  [NATIVE_MOMENT.SUBAGENT_RUNNING]: false,
+  [NATIVE_MOMENT.SUBAGENT_ENDED]: false,
+  [NATIVE_MOMENT.USAGE]: true,
+  [NATIVE_MOMENT.CONTEXT]: false,
+  [NATIVE_MOMENT.USAGE_TOTAL]: false,
+  [NATIVE_MOMENT.RESULT]: false,
+  [NATIVE_MOMENT.REFUSED]: false,
+  [NATIVE_MOMENT.COMPACTED]: true,
+  [NATIVE_MOMENT.GOAL]: false,
+  [NATIVE_MOMENT.COMPACTION_FAILED]: false,
+  [NATIVE_MOMENT.NOTED]: false,
+  [NATIVE_MOMENT.RATE_LIMIT]: false,
+  [NATIVE_MOMENT.CONNECTION_LOST]: false,
+  [NATIVE_MOMENT.CONNECTION_RESTORED]: false,
+  [NATIVE_MOMENT.PLAN_USAGE]: false,
+  [NATIVE_MOMENT.PLAN_USAGE_READ]: false,
+  [NATIVE_MOMENT.QUOTA_RESET]: false,
+  [NATIVE_MOMENT.PLAN]: true,
+  [NATIVE_MOMENT.WAITING]: false,
+  [NATIVE_MOMENT.ENDED]: false,
+} as const satisfies Record<(typeof NATIVE_MOMENT)[keyof typeof NATIVE_MOMENT], boolean>;
+
+export function heardFromModel(moments: readonly NativeMoment[]): boolean {
+  return moments.some((moment) => FROM_MODEL[moment.kind]);
+}
+
 export interface NativeUsageWindow {
   readonly usedPercent: number;
   readonly windowMins: number;
