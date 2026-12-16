@@ -1,6 +1,6 @@
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
-import { APP_HOME_LINK } from "@repo/features/link-home";
-import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
+import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
+import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
 import {
   INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
@@ -253,6 +253,7 @@ function titleOf(view: View): string {
 
 const NEXT_WORDS: Record<LinkPlatform, string> = {
   [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started.`,
+  [LINK_PLATFORM.IOS]: `Open ${PRODUCT_NAME} to get started, or continue in your browser.`,
   [LINK_PLATFORM.OTHER]: `Taking you to ${PRODUCT_NAME} in your browser.`,
 };
 
@@ -271,6 +272,10 @@ function descriptionOf(view: View, platform: LinkPlatform): React.ReactNode {
   return `${view.inviter} invited you to join ${view.name} on ${PRODUCT_NAME}${as}.`;
 }
 
+function joiningAs(email: string): string {
+  return `You'll join as ${email}.`;
+}
+
 function markOf(view: View): React.JSX.Element {
   if (view.kind === VIEW.OFFER) return <AuthWorkspaceMark name={view.name} src={view.pictureUrl} />;
 
@@ -287,17 +292,19 @@ function markOf(view: View): React.JSX.Element {
   return <AuthMark tone={view.kind === VIEW.SAID ? view.tone : undefined} />;
 }
 
-const OPEN_ON: Record<LinkPlatform, string> = {
+const OPEN_ON: Record<LinkPlatform, string | undefined> = {
   [LINK_PLATFORM.MAC]: APP_HOME_LINK,
+  [LINK_PLATFORM.IOS]: undefined,
   [LINK_PLATFORM.OTHER]: WEB_APP_URL,
 };
 
 function useOpenWorkspace(view: View, platform: LinkPlatform): void {
   const opening = view.kind === VIEW.OPENING;
+  const destination = OPEN_ON[platform];
   useEffect(() => {
-    if (!opening) return;
-    window.location.replace(OPEN_ON[platform]);
-  }, [opening, platform]);
+    if (!opening || destination === undefined) return;
+    window.location.replace(destination);
+  }, [opening, destination]);
 }
 
 function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
@@ -312,6 +319,17 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
       Continue in your browser
     </ButtonLink>
   );
+
+  if (platform === LINK_PLATFORM.IOS) {
+    return (
+      <>
+        {browser}
+        <ButtonLink href={IOS_APP_HOME_LINK} variant={BUTTON_VARIANT.OUTLINE}>
+          {OPEN_IN_APP}
+        </ButtonLink>
+      </>
+    );
+  }
 
   if (platform !== LINK_PLATFORM.MAC) return browser;
 
@@ -385,7 +403,14 @@ function AcceptInvitation(): React.JSX.Element {
   }
 
   return (
-    <AuthPage mark={markOf(view)} title={titleOf(view)} description={descriptionOf(view, platform)}>
+    <AuthPage
+      mark={markOf(view)}
+      title={titleOf(view)}
+      description={descriptionOf(view, platform)}
+      footnote={
+        view.kind === VIEW.OFFER && signedIn !== undefined ? joiningAs(signedIn) : undefined
+      }
+    >
       {view.kind === VIEW.OFFER ? (
         <Button
           variant={BUTTON_VARIANT.PRIMARY}

@@ -41,7 +41,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { letGoOfWords, WordsOwner } from "../testing/words-owner.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { DescriptionBody } from "./description-body.js";
 import { descriptionEditMutation } from "./description-edit-mutation.js";
 import { useDescriptionWordsUnsaved } from "./use-description-editing.js";
@@ -111,6 +111,7 @@ const STAND_IN: DescriptionEditorModule = {
     };
   },
   mountComposer: () => assert.fail("the description document mounts no message box"),
+  mountPrompt: () => assert.fail("the description document mounts no prompt editor"),
   messageClipboard: () => assert.fail("the description document copies no message"),
 };
 

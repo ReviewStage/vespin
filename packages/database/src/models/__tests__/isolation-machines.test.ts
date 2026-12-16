@@ -29,12 +29,14 @@ import {
   type SlackLineMetadata,
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Exit, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { device } from "../../schemas/device.js";
+import { HOST_SANDBOX_STATE } from "../../schemas/host-sandbox.js";
+import { machineCommandDeviceListener } from "../../schemas/machine-command.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
@@ -45,9 +47,11 @@ import {
 import {
   DEVICE_LAYOUT,
   getTestDB,
+  hostSandboxOn,
   joinWorkspace,
   openAccounts,
   openAgentOnOwnTask,
+  openHost,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -86,6 +90,7 @@ import {
   openHostPairing,
   readHostPairing,
 } from "../host-pairing-store.js";
+import { hostSandboxesWantedOn, hostSandboxNamed, recordHostSandbox } from "../host-sandboxes.js";
 import { enrollOwnDevice, hostBySecret, hostRemoved, hostsOf, removeHost } from "../host-store.js";
 import {
   answerMachineAsk,
@@ -105,12 +110,6 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
-import {
-  keepFirewallClones,
-  keepFirewallLaunch,
-  readFirewallClones,
-  readFirewallLaunch,
-} from "../sandbox-firewall-store.js";
 import { createTask } from "../task-store.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
@@ -148,6 +147,47 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             [],
             "a workspace the member is not in",
           );
+        }),
+    );
+
+    it.effect(
+      "a machine's usage is what its own account's last fresh beat carried, and nothing once it goes quiet",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const shared = yield* openWorkspace(owner);
+          yield* joinWorkspace(shared, other);
+          const studio = randomUUID();
+          yield* registerDevice(other, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+          const heard = new Date(0);
+
+          const usageOf = (since: Date) =>
+            Effect.map(workspaceMachinesOf(owner, shared, since), ([machine]) => machine?.usage);
+
+          yield* markMachineListening(other, studio, { cpu: 42, memory: 67 });
+          yield* markMachineListening(owner, studio, { cpu: 99, memory: 99 });
+
+          assert.deepEqual(
+            yield* usageOf(heard),
+            { cpu: 42, memory: 67 },
+            "another account's beat",
+          );
+          assert.equal(yield* usageOf(new Date(1)), undefined, "a beat gone quiet");
+
+          yield* markMachineListening(other, studio);
+
+          assert.equal(yield* usageOf(heard), undefined, "a beat without a reading");
+
+          const db = yield* Database;
+
+          const halfRead = yield* Effect.exit(
+            db
+              .update(machineCommandDeviceListener)
+              .set({ cpuPercent: 42 })
+              .where(eq(machineCommandDeviceListener.deviceId, studio)),
+          );
+
+          assert.equal(Exit.isFailure(halfRead), true, "a reading is both halves or neither");
         }),
     );
 
@@ -701,6 +741,43 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
     );
   });
 
+  describe("a host's sandboxes", () => {
+    it.effect(
+      "a device's report reads the wanted state of its own account's rows on it alone, and changes none",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const mine = yield* openHost(owner);
+          const theirs = yield* openHost(other);
+          const myRunning = hostSandboxOn(mine, {});
+
+          const myDeleted = {
+            ...hostSandboxOn(mine, {}),
+            desiredState: HOST_SANDBOX_STATE.DELETED,
+          };
+
+          const theirRow = hostSandboxOn(theirs, {});
+          const misfiled = { ...hostSandboxOn(mine, {}), userId: other };
+          yield* recordHostSandbox(myRunning);
+          yield* recordHostSandbox(myDeleted);
+          yield* recordHostSandbox(theirRow);
+          yield* recordHostSandbox(misfiled);
+          const names = [myRunning.name, myDeleted.name, theirRow.name, misfiled.name];
+
+          expect(yield* hostSandboxesWantedOn(owner, mine.deviceId, names)).toEqual(
+            [
+              { name: myRunning.name, desiredState: HOST_SANDBOX_STATE.RUNNING },
+              { name: myDeleted.name, desiredState: HOST_SANDBOX_STATE.DELETED },
+            ].toSorted((left, right) => left.name.localeCompare(right.name)),
+          );
+          expect(yield* hostSandboxesWantedOn(owner, theirs.deviceId, names)).toEqual([]);
+          expect(yield* hostSandboxesWantedOn(other, mine.deviceId, [myRunning.name])).toEqual([]);
+          expect(yield* hostSandboxNamed(theirRow.name)).toEqual(Option.some(theirRow));
+          expect(yield* hostSandboxNamed(myDeleted.name)).toEqual(Option.some(myDeleted));
+        }),
+    );
+  });
+
   describe("a box's pairings", () => {
     const opened = Effect.gen(function* () {
       const userCode = randomUUID();
@@ -1132,53 +1209,6 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
         assert.deepEqual(posted, { stands: true }, "a later ask takes no grant from it");
         assert.equal(yield* answerMachineAsk(owner, allowOnce), undefined, "nor reads its answer");
       }),
-    );
-  });
-
-  describe("the launch kept at a sandbox session's firewall", () => {
-    const AT = new Date("2026-11-04T12:00:00Z");
-    const LATER = new Date("2026-11-04T12:05:00Z");
-
-    const openOwner = Effect.gen(function* () {
-      const userId = `user-${randomUUID()}`;
-      yield* Effect.flatMap(Database, (db) =>
-        db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
-      );
-      const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
-
-      return { userId, sandboxSessionId: `sbx_${randomUUID()}`, agentId };
-    });
-
-    const launchOf = (agentId: string, sealedEntries: string) => ({
-      version: randomUUID(),
-      agentId,
-      sealedEntries,
-    });
-
-    it.effect(
-      "one account's session row is never read through another's, whose launch keeps to a row of its own",
-      () =>
-        Effect.gen(function* () {
-          const owner = yield* openOwner;
-          const other = yield* openOwner;
-          const theirs = { userId: other.userId, sandboxSessionId: owner.sandboxSessionId };
-          yield* keepFirewallLaunch(owner, launchOf(owner.agentId, "sealed-owner"), AT);
-
-          assert.equal(yield* readFirewallLaunch(theirs), undefined);
-          yield* keepFirewallLaunch(theirs, launchOf(other.agentId, "sealed-other-own"), LATER);
-
-          assert.equal((yield* readFirewallLaunch(owner))?.sealedEntries, "sealed-owner");
-          assert.equal((yield* readFirewallLaunch(theirs))?.sealedEntries, "sealed-other-own");
-
-          yield* keepFirewallClones(
-            owner,
-            { agentId: owner.agentId, sealedEntries: "clones-owner" },
-            AT,
-          );
-          assert.equal(yield* readFirewallClones(theirs), undefined);
-          yield* keepFirewallClones(theirs, undefined, LATER);
-          assert.equal(yield* readFirewallClones(owner), "clones-owner");
-        }),
     );
   });
 });

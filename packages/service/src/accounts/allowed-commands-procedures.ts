@@ -10,12 +10,14 @@ import {
   ALLOWED_COMMAND_QUERY,
   type AllowedCommandsAnswer,
 } from "@repo/features/allowed-command-wire";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { DateTime, Effect } from "effect";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 
 export interface AllowedCommandsProcedureSeams {
@@ -39,6 +41,9 @@ export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) 
   const listed = (userId: string) =>
     Effect.map(hostedStoreOrUnavailable(listAllowedCommands(userId)), answerOf);
 
+  const changed = (userId: string) =>
+    Effect.andThen(settleSetupAsks(userId, SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED), listed(userId));
+
   return {
     allowedCommands: signedIn.allowedCommands.effect(function* ({ context }) {
       return yield* listed(context.userId);
@@ -55,7 +60,7 @@ export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) 
         return yield* Effect.fail(HOSTED_REFUSAL.ALLOWED_COMMANDS_FULL);
       }
 
-      return yield* listed(context.userId);
+      return yield* changed(context.userId);
     }),
 
     editAllowedCommand: signedIn.editAllowedCommand.effect(function* ({ context, input }) {
@@ -65,7 +70,7 @@ export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) 
         editAllowedCommand({ userId: context.userId, id: input.id, prefix: input.prefix, at }),
       );
 
-      return yield* listed(context.userId);
+      return yield* changed(context.userId);
     }),
 
     removeAllowedCommand: signedIn.removeAllowedCommand.effect(function* ({ context, input }) {
@@ -73,7 +78,7 @@ export function allowedCommandsProcedures(seams: AllowedCommandsProcedureSeams) 
         removeAllowedCommand(context.userId, input.query[ALLOWED_COMMAND_QUERY.ID]),
       );
 
-      return yield* listed(context.userId);
+      return yield* changed(context.userId);
     }),
   };
 }

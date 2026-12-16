@@ -3,7 +3,9 @@ import {
   BackButton,
   IconButton,
   PaneBar,
+  SIDE_SPLIT_AT,
   SideSplit,
+  type SideSplitAt,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -18,11 +20,18 @@ const BOUNDS = { MIN: 160, MAX: 320, DEFAULT: 200 } as const;
 
 const MAIN_MIN = 200;
 
-function SplitBox({ narrow }: { narrow: boolean }): React.JSX.Element {
+function SplitBox({
+  narrow,
+  at = SIDE_SPLIT_AT.END,
+}: {
+  narrow: boolean;
+  at?: SideSplitAt;
+}): React.JSX.Element {
   const [open, setOpen] = useState(true);
-  const [width, setWidth] = useState<number>(BOUNDS.DEFAULT);
+  const [width, setWidth] = useState<number | undefined>(undefined);
 
   const split = useSideSplit({
+    at,
     open,
     width,
     bounds: BOUNDS,
@@ -65,7 +74,9 @@ function SplitBox({ narrow }: { narrow: boolean }): React.JSX.Element {
             />
             <div className="catalog-side-split-view">
               <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                {split.alone ? "Alone, the view hidden" : `Drag the edge · ${String(width)}px`}
+                {split.alone
+                  ? "Alone, the view hidden"
+                  : `Drag the edge · ${String(split.drawn)}px`}
               </Text>
             </div>
           </>
@@ -83,6 +94,9 @@ function SideSplits(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="side-split-alone" title="Too narrow for both: the pane alone">
         <SplitBox narrow />
+      </CatalogSection>
+      <CatalogSection id="side-split-start" title="A pane before the view">
+        <SplitBox narrow={false} at={SIDE_SPLIT_AT.START} />
       </CatalogSection>
     </>
   );

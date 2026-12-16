@@ -1,6 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
-import { choiceAtModel, effortFor, effortsOf } from "@repo/features/model-effort";
+import {
+  choiceAtModel,
+  effortFor,
+  effortsOf,
+  withoutPersistent,
+} from "@repo/features/model-effort";
 import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
@@ -15,6 +20,7 @@ import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
   isPermissionMode,
+  isWorkingStyle,
   SETTING_SECTION,
   SETTINGS_PAGE,
   type SettingSection,
@@ -25,7 +31,6 @@ import {
 } from "@repo/settings";
 import {
   ActionRow,
-  FOOTER_TONE,
   footerToneOf,
   GLYPH,
   ListSection,
@@ -37,10 +42,11 @@ import {
   SettingsForm,
   SpeedRow,
   type SpeedRowChoice,
+  WORKING_STYLE_GLYPH,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -56,6 +62,7 @@ const NO_ROUNDS: ReadonlyMap<AppSettingField, number> = new Map();
 const NO_MODELS: readonly CatalogModel[] = [];
 
 const DEFAULT_WORDS = {
+  MANAGERS: "Managers",
   SECTION: "New agents",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -71,15 +78,22 @@ const ABOUT_SEPARATOR = " · ";
 
 const SCHEMA_GROUP = {
   VOICE: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.VOICE },
+  MANAGERS: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.MANAGERS },
   NEW_AGENTS: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.NEW_AGENTS },
 } as const satisfies Record<string, { page: SettingsPage; section: SettingSection }>;
 
 type SchemaRow = ReturnType<typeof settingRowsForPage>[number];
 
 function modeSymbol(field: AppSettingField, token: string) {
-  return field === APP_SETTING_SCHEMA.agentPermissionMode.field && isPermissionMode(token)
-    ? PERMISSION_MODE_GLYPH[token]
-    : undefined;
+  if (field === APP_SETTING_SCHEMA.agentPermissionMode.field && isPermissionMode(token)) {
+    return PERMISSION_MODE_GLYPH[token];
+  }
+
+  if (field === APP_SETTING_SCHEMA.workingStyle.field && isWorkingStyle(token)) {
+    return WORKING_STYLE_GLYPH[token];
+  }
+
+  return undefined;
 }
 
 const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
@@ -89,7 +103,8 @@ export default function AgentsScreen() {
   const removal = useAgentKeyRemoval();
   const sample = useVoiceSample();
   const calling = useCallStands();
-  const catalog = useModelCatalog()?.models ?? NO_MODELS;
+  const listed = useModelCatalog()?.models ?? NO_MODELS;
+  const catalog = useMemo(() => withoutPersistent(listed), [listed]);
   const { data: current } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
   const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });
@@ -169,6 +184,7 @@ export default function AgentsScreen() {
 
   const voiceRows = rowsOf(SCHEMA_GROUP.VOICE);
   const voice = settings?.voice ?? DEFAULT_LIVE_VOICE;
+  const managerRows = rowsOf(SCHEMA_GROUP.MANAGERS);
   const newAgentRows = rowsOf(SCHEMA_GROUP.NEW_AGENTS);
 
   const refusalOf = (rows: readonly SchemaRow[], also: readonly string[] = []) =>
@@ -225,11 +241,20 @@ export default function AgentsScreen() {
               />
             </ListSection>
           ))}
+          {managerRows.length === 0 ? null : (
+            <ListSection
+              title={DEFAULT_WORDS.MANAGERS}
+              footer={refusalOf(managerRows) ?? managerRows[0]?.entry.detail}
+              footerTone={footerToneOf(refusalOf(managerRows))}
+            >
+              {managerRows.map(pickRow)}
+            </ListSection>
+          )}
           {current === undefined && newAgentRows.length === 0 ? null : (
             <ListSection
               title={DEFAULT_WORDS.SECTION}
-              footer={refusalOf(newAgentRows, write.said)}
-              footerTone={FOOTER_TONE.FAILURE}
+              footer={refusalOf(newAgentRows, write.said) ?? newAgentRows[0]?.entry.detail}
+              footerTone={footerToneOf(refusalOf(newAgentRows, write.said))}
             >
               {current === undefined || standard === undefined ? null : (
                 <Fragment key={defaultRound}>

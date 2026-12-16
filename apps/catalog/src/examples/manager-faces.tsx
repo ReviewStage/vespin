@@ -14,7 +14,12 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { MANAGER_FACE_SIZE, ManagerFace, type ManagerFaceSize } from "@repo/ui/manager-face";
+import {
+  MANAGER_FACE_SIZE,
+  ManagerFace,
+  ManagerFaceNewSeat,
+  type ManagerFaceSize,
+} from "@repo/ui/manager-face";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -145,6 +150,28 @@ function ManagerFaces(): React.JSX.Element {
                 {name}
               </Text>
             </Inline>
+          ))}
+        </Stack>
+      </CatalogSection>
+      <CatalogSection id="manager-face-new-seat" title="A new seat, lined up with faces">
+        <Stack gap={GAP.CONTROL}>
+          {Object.values(MANAGER_FACE_SIZE).map((size) => (
+            <Stack key={size} gap={GAP.CONTROL}>
+              <Inline gap={GAP.ICON} wrap={false}>
+                <ManagerFaceNewSeat size={size} />
+                <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.SPAN}>
+                  Start from scratch
+                </Text>
+              </Inline>
+              {MANAGERS.slice(0, 2).map(({ name, face }) => (
+                <Inline key={name} gap={GAP.ICON} wrap={false}>
+                  <ManagerFace face={face} size={size} />
+                  <Text variant={TEXT_VARIANT.LABEL} as={TEXT_ELEMENT.SPAN}>
+                    {name}
+                  </Text>
+                </Inline>
+              ))}
+            </Stack>
           ))}
         </Stack>
       </CatalogSection>

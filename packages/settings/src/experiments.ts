@@ -5,8 +5,12 @@ import { Option, Schema } from "effect";
 export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
-  REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
+  INBOX_VIEWS: "inbox-views",
+  INBOX_PRIORITY_VIEW: "inbox-priority-view",
+  INBOX_FOCUS_VIEW: "inbox-focus-view",
+  SANDBOX_INSTABOX: "sandbox-instabox",
+  INBOX_MAIL_VIEW: "inbox-mail-view",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -17,6 +21,13 @@ export const GRADUATED_WORKSPACE_EXPERIMENT = {
   GEMINI: "gemini",
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
+
+export const RETIRED_WORKSPACE_EXPERIMENT = {
+  REPLY_BUTTONS: "reply-buttons",
+} as const;
+
+export type RetiredWorkspaceExperiment =
+  (typeof RETIRED_WORKSPACE_EXPERIMENT)[keyof typeof RETIRED_WORKSPACE_EXPERIMENT];
 
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
@@ -85,15 +96,6 @@ export const EXPERIMENTS = [
     since: "2026-11-12",
   },
   {
-    key: EXPERIMENT.REPLY_BUTTONS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Suggestions",
-    detail: "Agents suggest a new agent or a message to send, which you can edit before sending.",
-    owner: "Dean",
-    since: "2026-11-10",
-  },
-  {
     key: EXPERIMENT.QUIET_TASK_NUDGES,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
@@ -102,6 +104,53 @@ export const EXPERIMENTS = [
       "When an In progress task goes quiet for 30 minutes with nothing waiting on anyone, its Manager or agent is asked to move it on.",
     owner: "Dean",
     since: "2026-12-10",
+  },
+  {
+    key: EXPERIMENT.SANDBOX_INSTABOX,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: false,
+    name: "Instabox sandboxes",
+    detail: "Start new cloud agents on Instabox sandboxes instead of the deployment's default.",
+    owner: "Charles",
+    since: "2026-12-13",
+  },
+  {
+    key: EXPERIMENT.INBOX_VIEWS,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Inbox views",
+    detail:
+      "Add the prototype Mail and Priority views beside Focus and Feed in the Inbox's view menu.",
+    owner: "Dean",
+    since: "2026-12-11",
+  },
+  {
+    key: EXPERIMENT.INBOX_PRIORITY_VIEW,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Priority Inbox",
+    detail:
+      "Open the Inbox on Chief of Staff's ranking: Now, Next, and Later, each ask with its reason.",
+    owner: "Dean",
+    since: "2026-12-11",
+  },
+  {
+    key: EXPERIMENT.INBOX_FOCUS_VIEW,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Inbox Focus view",
+    detail: "Open the Inbox on Focus, one card at a time.",
+    owner: "Dean",
+    since: "2026-12-11",
+  },
+  {
+    key: EXPERIMENT.INBOX_MAIL_VIEW,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Inbox Mail view",
+    detail: "Open the Inbox on Mail: a list of threads beside the one you picked.",
+    owner: "Charles",
+    since: "2026-12-13",
   },
   {
     key: EXPERIMENT.REWIND_FILES,

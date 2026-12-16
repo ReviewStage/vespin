@@ -3,7 +3,15 @@ import { Record, Schema } from "effect";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "./agent-wire.js";
 import { BROWSER_SHOWN_MAX_CHARS, isBrowserAddress } from "./browser-acts.js";
 import { CONVERSATION_MEDIA_TYPE, PICTURE_OMISSION } from "./conversation-picture-wire.js";
-import { RECORDING_LIMITS, recordingCaptionSchema } from "./recording-wire.js";
+import {
+  RECORDING_LIMITS,
+  RECORDING_MARK_KIND,
+  recordingCaptionSchema,
+  recordingMarkNoteSchema,
+  recordingMarkSchema,
+  recordingMarksReadSchema,
+  recordingMarkTextSchema,
+} from "./recording-wire.js";
 
 export const BROWSER_AGENT_ACTION = {
   LIST: "list",
@@ -22,6 +30,7 @@ export const BROWSER_AGENT_ACTION = {
   CONSOLE: "console",
   CLOSE: "close",
   RECORD: "record",
+  MARK: "mark",
   STOP_RECORDING: "stop_recording",
 } as const;
 
@@ -322,6 +331,25 @@ const waitAction = Schema.Struct({
 
 const recordAction = Schema.Struct({ action: Schema.Literal(BROWSER_AGENT_ACTION.RECORD) });
 
+const markChapterAction = Schema.Struct({
+  action: Schema.Literal(BROWSER_AGENT_ACTION.MARK),
+  kind: describeWire(
+    Schema.Literal(RECORDING_MARK_KIND.CHAPTER),
+    '"chapter" for a major section title in the recording.',
+  ),
+  text: recordingMarkTextSchema,
+});
+
+const markStepAction = Schema.Struct({
+  action: Schema.Literal(BROWSER_AGENT_ACTION.MARK),
+  kind: describeWire(
+    Schema.Literal(RECORDING_MARK_KIND.STEP),
+    '"step" for a single action in the recording.',
+  ),
+  text: recordingMarkTextSchema,
+  note: Schema.optionalKey(recordingMarkNoteSchema),
+});
+
 const stopRecordingAction = Schema.Struct({
   action: Schema.Literal(BROWSER_AGENT_ACTION.STOP_RECORDING),
   caption: Schema.optionalKey(recordingCaptionSchema),
@@ -339,6 +367,8 @@ const browserAgentActionSchema = Schema.Union([
   scrollAction,
   waitAction,
   recordAction,
+  markChapterAction,
+  markStepAction,
   stopRecordingAction,
 ]);
 
@@ -465,6 +495,12 @@ const recordingStarted = Schema.Struct({
   maxSeconds: Schema.Int,
 });
 
+const recordingMarked = Schema.Struct({
+  action: Schema.Literal(BROWSER_AGENT_ACTION.MARK),
+  status: done,
+  mark: recordingMarkSchema,
+});
+
 const recordingStopped = Schema.Struct({
   action: Schema.Literal(BROWSER_AGENT_ACTION.STOP_RECORDING),
   status: done,
@@ -478,6 +514,7 @@ const recordingStopped = Schema.Struct({
       width: Schema.Int,
       height: Schema.Int,
       byteCount: Schema.Int,
+      marks: Schema.optionalKey(recordingMarksReadSchema),
     }),
   ),
   omitted: Schema.optionalKey(Schema.Literals(Object.values(PICTURE_OMISSION))),
@@ -502,6 +539,7 @@ export const browserAgentStepSchema = Schema.Union([
   snapshotted,
   consoled,
   recordingStarted,
+  recordingMarked,
   recordingStopped,
   failed,
 ]);

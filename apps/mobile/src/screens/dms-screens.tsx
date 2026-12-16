@@ -4,10 +4,18 @@ import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
-import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
+import {
+  managerDrawnOpen,
+  OTHER_AGENTS_FOLD,
+  SIDEBAR_AGENT_HEAD,
+  type SidebarAgentList,
+  sidebarAgentListUnread,
+  sidebarAgentsDrawn,
+  sidebarExpandState,
+} from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
-import { loadingWords } from "@repo/features/words";
+import { loadingWords, readFailedWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
@@ -17,8 +25,12 @@ import {
   askForName,
   askForWords,
   type BarMenu,
+  BUTTON_LOOK,
+  CallAccessory,
   EmptyState,
   GLYPH,
+  glyphIcon,
+  HomeTiles,
   LIST_LOOK,
   type LongPressGroup,
   NoSelection,
@@ -30,18 +42,26 @@ import {
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
-  useSideRail,
+  TRY_AGAIN_WORDS,
   WORDS_KIND,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, usePathname, useRouter, useSegments } from "expo-router";
-import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
-import { useChiefOpeningOwed } from "../agents/chief-opening.js";
+import { Stack, usePathname, useRouter } from "expo-router";
+import {
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
-import { useAppReadyCount } from "../app-ready.js";
+import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { NEW_MANAGER_ROUTE } from "../inbox/proposal-edit-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -50,40 +70,55 @@ import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
-import { useOnOwnTab } from "../tab-route.js";
-import {
-  type SectionIconAsk,
-  SectionIconAsking,
-  useSectionIconAsk,
-} from "../tasks/section-icon-ask.js";
-import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
+import { useOnOwnTab, useOwnTab } from "../tab-route.js";
+import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
+import { useHomeTiles } from "../tasks/use-home-tiles.js";
+import { type TaskPlacing, useTaskPlacing, useTasksWorkspace } from "../tasks/use-tasks.js";
+import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.js";
 
 const AGENTS_WORDS = {
-  TITLE: IOS_PLACE_WORDS.AGENTS,
+  TITLE: IOS_PLACE_WORDS.HOME,
   MORE: "More",
   ADD: "Add",
   NEW_MANAGER: "New Manager",
   VIEW_OPTIONS: "View options",
   SORT_BY: "Sort by",
+  EXPAND_ALL: "Expand all",
+  COLLAPSE_ALL: "Collapse all",
   RENAME: "Rename",
   RENAME_SECTION: "Rename section",
   DELETE_SECTION: "Delete section",
   CREATE_SECTION: "Create section",
-  NONE: "No agents yet",
-  NONE_HINT: "Managers and the agents you start stand here.",
-  READING: loadingWords("the agents"),
+  NONE: "No conversations yet",
+  NONE_HINT: "Your Chief of Staff, your Managers, and the agents working for you stand here.",
+  NO_UNREAD: "No unread conversations",
+  SHOW: "Show",
+  SHOW_ALL: "All",
+  SHOW_UNREAD: "Unread only",
+  READING: loadingWords("your conversations"),
+  UNREAD: readFailedWords("your conversations"),
   NO_SELECTION: "No agent selected",
 } as const;
 
-const NEW_MANAGER_ROUTE = "/new-manager";
+function homeTitle(workspaceName: string | undefined): string {
+  const name = workspaceName?.trim();
 
-const HOME_BAR = { title: AGENTS_WORDS.TITLE, headerTitle: "" } as const;
+  return name !== undefined && name.length > 0 ? name : AGENTS_WORDS.TITLE;
+}
 
-const GROUP_KEY = { CHIEF: "chief-of-staff", PINNED: "pinned", MANAGERS: "managers" } as const;
+const GROUP_KEY = {
+  CHIEF: "chief-of-staff",
+  PINNED: "pinned",
+  MANAGERS: "managers",
+} as const;
+
+const DMS_SHOW = { ALL: "all", UNREAD: "unread" } as const;
+
+type DmsShow = (typeof DMS_SHOW)[keyof typeof DMS_SHOW];
 
 const NO_AGENTS: readonly ListedAgent[] = [];
 
@@ -111,17 +146,26 @@ function newSectionAct(placing: TaskPlacing): RowAction | undefined {
   };
 }
 
-function useAgentListActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
+function useNewManagerAct(): RowAction {
   const router = useRouter();
-  const { sort, onSort } = dms.sorting;
 
-  return {
-    newManager: {
+  return useMemo(
+    () => ({
       label: AGENTS_WORDS.NEW_MANAGER,
       symbol: GLYPH.ADD,
       tone: ROW_ACTION_TONE.NEUTRAL,
       onPress: () => router.push(NEW_MANAGER_ROUTE),
-    },
+    }),
+    [router],
+  );
+}
+
+function useAgentListActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
+  const newManager = useNewManagerAct();
+  const { sort, onSort } = dms.sorting;
+
+  return {
+    newManager,
     newSection: newSectionAct(placing),
     sortBy: {
       label: AGENTS_WORDS.SORT_BY,
@@ -135,17 +179,32 @@ function useAgentListActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
   };
 }
 
-function barMenuOf(acts: HeadActs): BarMenu {
+function dmsBarMenu(
+  newManager: RowAction,
+  show: DmsShow,
+  onShow: (next: DmsShow) => void,
+): BarMenu {
   return {
     label: AGENTS_WORDS.MORE,
     symbol: GLYPH.MORE,
     choices: [],
-    actions: [acts.newManager, ...(acts.newSection === undefined ? [] : [acts.newSection])],
+    actions: [newManager],
     submenus: [
       {
-        label: acts.sortBy.label,
-        symbol: acts.sortBy.symbol,
-        choices: acts.sortBy.choices,
+        label: AGENTS_WORDS.SHOW,
+        symbol: GLYPH.FILTER,
+        choices: [
+          {
+            label: AGENTS_WORDS.SHOW_ALL,
+            on: show === DMS_SHOW.ALL,
+            onPress: () => onShow(DMS_SHOW.ALL),
+          },
+          {
+            label: AGENTS_WORDS.SHOW_UNREAD,
+            on: show === DMS_SHOW.UNREAD,
+            onPress: () => onShow(DMS_SHOW.UNREAD),
+          },
+        ],
         actions: [],
       },
     ],
@@ -193,25 +252,99 @@ function sectionMenu(
   ];
 }
 
-function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
+type RevealHold = {
+  readonly held: string | undefined;
+  readonly onHold: (shown: string | undefined) => void;
+};
+
+function drawnOpen(managerId: string, list: SidebarAgentList, dms: DmsShown, reveal: RevealHold) {
+  return managerDrawnOpen({
+    stored: dms.folds.managerOpen(managerId),
+    nested: list.byManager.get(managerId) ?? NO_AGENTS,
+    shown: dms.shown,
+    revealHeld: reveal.held,
+  });
+}
+
+function managerViewOptions(dms: DmsShown, list: SidebarAgentList, reveal: RevealHold): BarMenu {
+  const { folds, sorting } = dms;
+
+  const { holding, everyOpen, noneOpen } = sidebarExpandState(list.byManager, (managerId) =>
+    drawnOpen(managerId, list, dms, reveal),
+  );
+
+  return {
+    label: AGENTS_WORDS.VIEW_OPTIONS,
+    symbol: GLYPH.OPTIONS,
+    choices: [],
+    actions: [],
+    submenus: [
+      {
+        label: AGENTS_WORDS.SORT_BY,
+        symbol: GLYPH.OPTIONS,
+        choices: Object.values(MANAGER_SORT).map((each) => ({
+          label: MANAGER_SORT_WORDS[each],
+          on: sorting.sort === each,
+          onPress: () => sorting.onSort(each),
+        })),
+        actions: [],
+      },
+    ],
+    groups: [
+      {
+        items: [
+          {
+            label: AGENTS_WORDS.EXPAND_ALL,
+            symbol: GLYPH.EXPAND,
+            disabled: everyOpen,
+            onPress: () => folds.onOpenManagers(holding, true),
+          },
+          {
+            label: AGENTS_WORDS.COLLAPSE_ALL,
+            symbol: GLYPH.COLLAPSE,
+            disabled: noneOpen,
+            onPress: () => {
+              folds.onOpenManagers(holding, false);
+              reveal.onHold(dms.shown);
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function topOf(
+  agent: ListedAgent,
+  list: SidebarAgentList,
+  dms: DmsShown,
+  reveal: RevealHold,
+): AgentTreeTop<ListedAgent> {
   const { folds } = dms;
+  const nested = list.byManager.get(agent.id) ?? NO_AGENTS;
 
   return {
     agent,
-    nested: dms.list.byManager.get(agent.id) ?? NO_AGENTS,
-    open: !folds.group(agent.id),
-    onOpenChange: (open) => folds.onGroup(agent.id, !open),
+    nested,
+    open: drawnOpen(agent.id, list, dms, reveal),
+    onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
   };
 }
 
 function agentGroups(
   dms: DmsShown,
+  list: SidebarAgentList,
+  unreadOnly: boolean,
   placing: TaskPlacing,
   askIcon: SectionIconAsk | undefined,
   acts: HeadActs,
+  reveal: RevealHold,
 ): readonly AgentTreeGroup<ListedAgent>[] {
-  const { list, folds } = dms;
-  const tops = (agents: readonly ListedAgent[]) => agents.map((agent) => topOf(agent, dms));
+  const { folds } = dms;
+
+  const tops = (agents: readonly ListedAgent[]) =>
+    agents.map((agent) => topOf(agent, list, dms, reveal));
+
   const headActs = [acts.newManager, ...(acts.newSection === undefined ? [] : [acts.newSection])];
 
   const chief: readonly AgentTreeGroup<ListedAgent>[] =
@@ -254,33 +387,39 @@ function agentGroups(
     }),
   );
 
-  const managers: AgentTreeGroup<ListedAgent> = {
-    key: GROUP_KEY.MANAGERS,
-    title: SIDEBAR_AGENT_HEAD.MANAGERS,
-    glyph: GLYPH.MANAGER,
-    folded: folds.managers,
-    onFold: folds.onManagers,
-    add: {
-      label: AGENTS_WORDS.ADD,
-      acts: headActs.map(({ label, symbol, onPress }) => ({
-        label,
-        symbol: symbol ?? GLYPH.ADD,
-        onPress,
-      })),
-    },
-    menu: [
-      headActs,
-      [
-        {
-          label: AGENTS_WORDS.VIEW_OPTIONS,
-          symbol: GLYPH.OPTIONS,
-          choices: [],
-          submenus: [acts.sortBy],
-        },
-      ],
-    ],
-    tops: tops(list.managers),
-  };
+  const managers: readonly AgentTreeGroup<ListedAgent>[] =
+    unreadOnly && list.managers.length === 0
+      ? []
+      : [
+          {
+            key: GROUP_KEY.MANAGERS,
+            title: SIDEBAR_AGENT_HEAD.MANAGERS,
+            glyph: GLYPH.MANAGER,
+            folded: folds.managers,
+            onFold: folds.onManagers,
+            options: managerViewOptions(dms, list, reveal),
+            add: {
+              label: AGENTS_WORDS.ADD,
+              acts: headActs.map(({ label, symbol, onPress }) => ({
+                label,
+                symbol: symbol ?? GLYPH.ADD,
+                onPress,
+              })),
+            },
+            menu: [
+              headActs,
+              [
+                {
+                  label: AGENTS_WORDS.VIEW_OPTIONS,
+                  symbol: GLYPH.OPTIONS,
+                  choices: [],
+                  submenus: [acts.sortBy],
+                },
+              ],
+            ],
+            tops: tops(list.managers),
+          },
+        ];
 
   const other: readonly AgentTreeGroup<ListedAgent>[] =
     list.other.length === 0
@@ -296,27 +435,34 @@ function agentGroups(
           },
         ];
 
-  return [...chief, ...pinned, ...sections, managers, ...other];
+  return [...chief, ...pinned, ...sections, ...managers, ...other];
 }
 
-export function AgentListSections() {
+export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?: boolean } = {}) {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
   const acts = useAgentListActs(dms, placing);
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
+  const list = unreadOnly ? sidebarAgentListUnread(dms.list, dms.unread) : dms.list;
+  const [held, setHeld] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (held !== undefined && held !== dms.shown) setHeld(undefined);
+  }, [held, dms.shown]);
+
+  const reveal: RevealHold = { held: held === dms.shown ? held : undefined, onHold: setHeld };
 
   return (
     <AgentTree
-      groups={agentGroups(dms, placing, askIcon, acts)}
+      groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts, reveal)}
       keyOf={(agent) => agent.id}
-      row={(agent, fold) => (
+      row={(agent) => (
         <AgentListRow
           line={{
             agent,
             unread: dms.unread(agent),
             needsYou: dms.needsYou(agent.id),
-            fold,
           }}
           asking={asking}
         />
@@ -325,80 +471,147 @@ export function AgentListSections() {
   );
 }
 
-function agentsEmpty(shows: ListShows): ReactElement | undefined {
+function agentsEmpty(
+  shows: ListShows,
+  show: DmsShow,
+  onRefresh: () => Promise<void>,
+): ReactElement | undefined {
   if (shows === LIST_SHOWS.ROWS) return undefined;
 
   if (shows === LIST_SHOWS.READING)
     return <EmptyState title={AGENTS_WORDS.READING} symbol={GLYPH.DMS} loading />;
+
+  if (shows === LIST_SHOWS.FAILED)
+    return (
+      <EmptyState
+        title={AGENTS_WORDS.UNREAD}
+        symbol={GLYPH.DMS}
+        readFailed
+        action={{
+          label: TRY_AGAIN_WORDS,
+          onPress: () => {
+            void onRefresh();
+          },
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+
+  if (show === DMS_SHOW.UNREAD)
+    return <EmptyState title={AGENTS_WORDS.NO_UNREAD} symbol={GLYPH.DMS} />;
 
   return (
     <EmptyState title={AGENTS_WORDS.NONE} symbol={GLYPH.DMS} description={AGENTS_WORDS.NONE_HINT} />
   );
 }
 
-function useAgentsListReady(shows: ListShows): void {
-  const owed = useChiefOpeningOwed(useSegments());
-
+function AgentsListReady({ shows }: { readonly shows: ListShows }) {
   const { data: kept = false } = useQuery({
     ...appStateQuery,
     select: (state) =>
       state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
   });
 
-  useAppReadyCount(
-    !owed && (shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY),
-    owed ? undefined : PRODUCT_LANDING.OTHER,
-    kept,
-    !owed && shows === LIST_SHOWS.FAILED,
+  return (
+    <AppReadyCount
+      shown={shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY}
+      landing={PRODUCT_LANDING.HOME}
+      rowsKept={kept}
+      failed={shows === LIST_SHOWS.FAILED}
+    />
   );
 }
 
-function DmsRows() {
-  const dms = useDms();
+function DmsRows({ show }: { readonly show: DmsShow }) {
+  const { list, unread, read } = useDms();
+  const workspaceId = useTasksWorkspace()?.id;
+  const tiles = useHomeTiles(workspaceId);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
-  const { drawn, read } = dms;
+  const unreadOnly = show === DMS_SHOW.UNREAD;
+  const shownList = unreadOnly ? sidebarAgentListUnread(list, unread) : list;
+  const drawn = sidebarAgentsDrawn(shownList);
   const shows = listShows(drawn.length > 0, read);
-  useTabDrawnCount(PRODUCT_SURFACE.DMS, shows === LIST_SHOWS.ROWS);
-  useAgentsListReady(shows);
+  useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
 
   return (
-    <RowList
-      look={LIST_LOOK.PLAIN}
-      onSelect={(id) => {
-        if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
-        router.push(onOwnTab(iosAgentRoute(id)));
-      }}
-      onRefresh={refreshTasks}
-      empty={agentsEmpty(shows)}
-    >
-      {shows === LIST_SHOWS.READING ? null : <AgentListSections />}
-    </RowList>
+    <>
+      <AgentsListReady shows={shows} />
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        barStands
+        lead={<HomeTiles tiles={tiles} />}
+        onSelect={(id) => {
+          if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
+          router.push(onOwnTab(iosAgentRoute(id)));
+        }}
+        onRefresh={refreshTasks}
+        empty={agentsEmpty(shows, show, refreshTasks)}
+      >
+        {shows === LIST_SHOWS.ROWS ? <AgentListSections unreadOnly={unreadOnly} /> : null}
+      </RowList>
+    </>
   );
 }
 
-function DmsStackScreen() {
-  const dms = useDms();
-  const placing = useTaskPlacing(dms.workspaceId);
-  const acts = useAgentListActs(dms, placing);
+const HomeBar = memo(function HomeBar({
+  show,
+  onShow,
+}: {
+  readonly show: DmsShow;
+  readonly onShow: (next: DmsShow) => void;
+}) {
+  const router = useRouter();
+  const own = useOwnTab();
+  const newManager = useNewManagerAct();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const rail = useSideRail();
+  const title = homeTitle(switcher?.chosen.name);
+  const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
+
+  const trailing = useMemo(
+    () => [
+      railSwitcher,
+      <Stack.Toolbar.Button
+        key={IOS_PLACE_WORDS.SEARCH}
+        accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
+        onPress={() => router.push(own === undefined ? "/search" : `/(${own})/search`)}
+      >
+        <Stack.Toolbar.Label>{IOS_PLACE_WORDS.SEARCH}</Stack.Toolbar.Label>
+        <Stack.Toolbar.Icon {...glyphIcon(GLYPH.SEARCH)} />
+      </Stack.Toolbar.Button>,
+      stackBarMenu(dmsBarMenu(newManager, show, onShow)),
+    ],
+    [railSwitcher, router, own, newManager, show, onShow],
+  );
+
+  return (
+    <>
+      <Stack.Screen options={barOptions} />
+      <TitledBarLead title={title} switcher={switcher} />
+      <Stack.Toolbar placement="right">{trailing}</Stack.Toolbar>
+    </>
+  );
+});
+
+function DmsStackScreen() {
+  const [show, setShow] = useState<DmsShow>(DMS_SHOW.ALL);
+  const standingCall = useStandingCallCard();
 
   return (
     <FaceAsking>
-      <SectionIconAsking>
-        <Stack.Screen options={HOME_BAR} />
-        <TitledBarLead title={AGENTS_WORDS.TITLE} switcher={switcher} />
-        <Stack.Toolbar placement="right">
-          {railSwitcher}
-          {stackBarMenu(barMenuOf(acts), rail)}
+      <HomeBar show={show} onShow={setShow} />
+      {standingCall === undefined ? null : (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.View>
+            <CallAccessory call={standingCall.card} inline={false} onOpen={standingCall.open} />
+          </Stack.Toolbar.View>
         </Stack.Toolbar>
-        <Screen>
-          <DmsRows />
-        </Screen>
-      </SectionIconAsking>
+      )}
+      <Screen>
+        <DmsRows show={show} />
+      </Screen>
     </FaceAsking>
   );
 }

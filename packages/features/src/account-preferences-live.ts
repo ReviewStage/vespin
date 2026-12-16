@@ -39,6 +39,7 @@ export const ACCOUNT_PREFERENCES_READ = liveRead({
         slackNotifications: Schema.NullOr(Schema.Boolean),
         runsOnMachine: Schema.optionalKey(Schema.NullOr(Schema.String)),
         runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        storedDigest: Schema.optionalKey(Schema.String),
       }),
       key: "agentModel",
       order: [["agentModel", ORDER.ASC]],

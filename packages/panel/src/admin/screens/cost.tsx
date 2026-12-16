@@ -290,7 +290,7 @@ export function CostScreen({
   }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
   const query = windowedReadQuery(hideAdmins, windowDays);
-  const read = useQuery({ ...adminCostQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminCostQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

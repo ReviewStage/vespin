@@ -1,10 +1,6 @@
-export {
-  type FakeCloudApi,
-  type FakeCloudRoute,
-  fakeCloudApi,
-} from "./cloud-fake.js";
+export { fakeCloudApi } from "./cloud-fake.js";
 
-export { atInstant, clockAt, runTest } from "./effect.js";
+export { atInstant, runTest } from "./effect.js";
 
 export {
   type FakeResponder,
@@ -21,15 +17,10 @@ export {
   recordingHttpClient,
 } from "./http-fake.js";
 
-export {
-  isJsonObject,
-  type JsonObject,
-  type JsonValue,
-  type ParsedJsonObject,
-} from "./json.js";
+export type { JsonValue } from "./json.js";
 
 export { jsonSchemaGoldenRoot, settleJsonSchemaGolden } from "./json-schema-golden.js";
 
-export { m4aBytes, mp4Bytes, pngBytes } from "./media.js";
+export { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "./media.js";
 
 export { temporaryDirectory } from "./temporary-directory.js";

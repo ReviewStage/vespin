@@ -152,7 +152,22 @@ export const readInput = Effect.fnUntraced(function* (source: string) {
 
 const COLUMN_GAP = "  ";
 
-export function columns(rows: readonly (readonly string[])[]): string[] {
+const CONTROL_CHARACTER = /\p{Cc}/gu;
+
+const HEX = 16;
+
+const ESCAPE_DIGITS = 4;
+
+function inert(cell: string): string {
+  return cell.replace(
+    CONTROL_CHARACTER,
+    (character) =>
+      `\\u${(character.codePointAt(0) ?? 0).toString(HEX).padStart(ESCAPE_DIGITS, "0")}`,
+  );
+}
+
+export function columns(shown: readonly (readonly string[])[]): string[] {
+  const rows = shown.map((row) => row.map(inert));
   const widths: number[] = [];
 
   for (const row of rows) {

@@ -125,6 +125,7 @@ interface Settings {
 interface DriverRun {
   readonly command: Command;
   readonly events: Queue.Queue<WireValue>;
+  readonly sandbox: Sandbox;
 }
 
 const settingsConfig = Config.all({
@@ -289,6 +290,15 @@ const run = Effect.fn("probe/run")(function* (
   return stdout.trim();
 });
 
+const handed = Effect.fn("probe/handed")(function* (
+  scrub: Sanitizer,
+  driver: DriverRun,
+  step: string,
+  text: string,
+) {
+  yield* attempt(scrub, step, () => driver.command.writeStdin(`${text}\n`));
+});
+
 const launchDriver = Effect.fn("probe/launchDriver")(function* (
   scrub: Sanitizer,
   settings: Settings,
@@ -345,11 +355,10 @@ const launchDriver = Effect.fn("probe/launchDriver")(function* (
     options: QUERY_OPTIONS,
   };
 
-  yield* attempt(scrub, "configure the driver", () =>
-    command.writeStdin(`${JSON.stringify(config)}\n`),
-  );
+  const driver: DriverRun = { command, events, sandbox };
+  yield* handed(scrub, driver, "configure the driver", JSON.stringify(config));
 
-  return { command, events } satisfies DriverRun;
+  return driver;
 });
 
 function waitFor(
@@ -374,9 +383,7 @@ function waitFor(
 }
 
 function send(scrub: Sanitizer, driver: DriverRun, line: WireRecord) {
-  return attempt(scrub, `send ${String(line.type)}`, () =>
-    driver.command.writeStdin(`${JSON.stringify(line)}\n`),
-  );
+  return handed(scrub, driver, `send ${String(line.type)}`, JSON.stringify(line));
 }
 
 const isInit = (value: WireValue) => sessionInit([value]) !== undefined;

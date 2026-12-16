@@ -43,7 +43,6 @@ import {
   EmptyState,
   GLYPH,
   ListSection,
-  MarkdownPage,
   PickRows,
   SCREEN_GROUND,
   ScopePicker,
@@ -58,12 +57,11 @@ import {
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { LINK_OPENS, useOpenLink } from "../../../open-link.js";
 import {
   skillAsked,
   skillLeftIn,
@@ -194,7 +192,7 @@ function EditSkill({
             label: TRY_AGAIN_WORDS,
             onPress: () =>
               void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
-                (cause: unknown) => console.error("Reading the skills again did not go.", cause),
+                (cause: unknown) => console.error("Failed to refetch skills.", cause),
               ),
           }}
         />
@@ -235,7 +233,6 @@ function SkillForms({
   const close = useCloseSheet();
   const acts = useHostActs();
   const write = useWrite();
-  const openLink = useOpenLink(undefined, LINK_OPENS.OUT_OF_SHEET);
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
@@ -263,7 +260,6 @@ function SkillForms({
   const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
-  const [previewing, setPreviewing] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const out = useRef(false);
@@ -393,7 +389,6 @@ function SkillForms({
         unanswered: failureLine(UNANSWERED),
         inPlace: (refusal) => {
           setNote(refusal);
-          setPreviewing(false);
         },
         went: BUZZ.SUCCESS,
       },
@@ -511,28 +506,23 @@ function SkillForms({
     </SettingsForm>
   );
 
-  const body: ReactNode = previewing ? (
-    <MarkdownPage
-      title={form.name}
-      words={form.instructions.trim() === "" ? SKILLS_LINE.NOTHING_TO_PREVIEW : form.instructions}
-      onOpenLink={openLink}
-    />
-  ) : editing === undefined && scopes.length > 1 ? (
-    <ScopePicker
-      label={SKILLS_LINE.SKILL_FOR}
-      scopes={scopes.map((each) => ({
-        label: each.label,
-        selected: each.value === scope,
-        onPress: () => {
-          if (!sending) setScope(each.value);
-        },
-      }))}
-    >
-      {fields}
-    </ScopePicker>
-  ) : (
-    fields
-  );
+  const body =
+    editing === undefined && scopes.length > 1 ? (
+      <ScopePicker
+        label={SKILLS_LINE.SKILL_FOR}
+        scopes={scopes.map((each) => ({
+          label: each.label,
+          selected: each.value === scope,
+          onPress: () => {
+            if (!sending) setScope(each.value);
+          },
+        }))}
+      >
+        {fields}
+      </ScopePicker>
+    ) : (
+      fields
+    );
 
   return (
     <>
@@ -542,9 +532,6 @@ function SkillForms({
         }}
       />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button tintColor={colors.TEXT} onPress={() => setPreviewing(!previewing)}>
-          {previewing ? SKILLS_LINE.WRITE_TAB : SKILLS_LINE.PREVIEW_TAB}
-        </Stack.Toolbar.Button>
         <Stack.Toolbar.Button
           variant="prominent"
           tintColor={colors.ACCENT}

@@ -1,17 +1,21 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import type { SandboxFileBytes } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { expect } from "vitest";
+import type { RepositoryCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
+  copyCredentialsWritten,
   copyProgress,
   type RepositoryCopy,
 } from "./repository-copies.js";
@@ -20,54 +24,164 @@ const run = promisify(execFile);
 
 const SANDBOX = "copy-sandbox";
 
+const AGENT_OWNED = "agent-owned";
+
+const OWNER_DROPPED = [
+  "#!/usr/bin/env bash",
+  "set -eu",
+  'kept=() owner=""',
+  'while [ "$#" -gt 0 ]; do',
+  '  case "$1" in',
+  '    -o) owner="$2"; shift 2 ;;',
+  '    *) kept+=("$1"); shift ;;',
+  "  esac",
+  "done",
+  'PATH="${PATH#*:}" install "${kept[@]}"',
+  '[ -n "$owner" ] || exit 0',
+  "skip=0",
+  'for each in "${kept[@]}"; do',
+  '  if [ "$skip" = 1 ]; then skip=0; continue; fi',
+  '  case "$each" in -m) skip=1 ;; -*) ;; *) printf "%s\\n" "$each" >> "$APP_AGENT_OWNED" ;; esac',
+  "done",
+].join("\n");
+
 function under(root: string, path: string): string {
   return join(root, path);
 }
 
-function localSandbox(root: string) {
+function placedArgs(root: string, args: readonly string[]): string[] {
+  return args.map((arg) => (arg.startsWith("/") ? under(root, arg) : arg));
+}
+
+async function agentOwned(root: string): Promise<ReadonlySet<string>> {
+  const listed = await readFile(join(root, AGENT_OWNED), "utf8").catch(() => "");
+
+  return new Set(listed.split("\n").filter((line) => line !== ""));
+}
+
+async function nearestFolder(path: string): Promise<string> {
+  const folder = dirname(path);
+
+  return (await stat(folder).catch(() => undefined)) === undefined || folder === path
+    ? nearestFolder(folder)
+    : folder;
+}
+
+function ownerSplitFiles(root: string): SandboxFileBytes {
+  return {
+    write: async (_instance, files) => {
+      for (const file of files) {
+        const path = under(root, file.path);
+
+        if ((await agentOwned(root)).has(await nearestFolder(path))) {
+          throw Object.assign(new Error(`permission denied writing ${file.path}`), {
+            status: 403,
+          });
+        }
+
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, file.contents);
+        await chmod(path, file.mode);
+      }
+    },
+    read: async () => undefined,
+  };
+}
+
+interface LocalSandboxQuirks {
+  readonly refused?: boolean;
+  readonly envFirstLineOnly?: boolean;
+  readonly manifestLost?: boolean;
+  readonly launcherUmask?: string;
+}
+
+function execEnv(env: Readonly<Record<string, string>> | undefined, quirks: LocalSandboxQuirks) {
+  if (env === undefined || quirks.envFirstLineOnly !== true) return env;
+
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, value.split("\n")[0] ?? ""]),
+  );
+}
+
+function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
   const ends: Promise<void>[] = [];
+  const bin = join(root, "bin");
 
-  const sandbox = memorySandbox({
-    run: (command) =>
-      Effect.promise(async () => {
-        const [script, name, ...rest] = command.ask.args.slice(1);
-
-        const ran = await run(
-          "bash",
-          ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
-          {
-            cwd: under(root, command.ask.cwd ?? "/"),
-            env: { ...process.env, ...command.ask.env },
-          },
-        );
-
-        return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
-      }),
-    start: (command) => {
-      ends.push(
-        (async () => {
-          for (const { file } of sandbox.state.files) {
-            await mkdir(dirname(under(root, file.path)), { recursive: true });
-            await writeFile(under(root, file.path), file.contents);
+  const sandbox = memorySandbox(
+    {
+      run: async (command) => {
+        if (command.ask.command === "sudo") {
+          if (quirks.refused === true && command.ask.args.includes("placed")) {
+            return { exitCode: 1, stdout: "", stderr: "sudo: a password is required" };
           }
 
-          const [script, name, ...rest] = command.ask.args.slice(1);
+          await mkdir(bin, { recursive: true });
+          await writeFile(join(bin, "install"), OWNER_DROPPED, { mode: 0o755 });
+          await writeFile(join(bin, "chown"), "#!/bin/sh\n", { mode: 0o755 });
+          const [shell, flag, script, name, ...rest] = command.ask.args.slice(1);
 
-          await new Promise<void>((resolve) => {
-            spawn(
-              "bash",
-              ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
-              {
-                cwd: under(root, command.ask.cwd ?? "/"),
-                env: { ...process.env, ...command.ask.env },
-                stdio: "ignore",
+          const ran = await run(
+            shell ?? "",
+            [flag ?? "", script ?? "", name ?? "", ...placedArgs(root, rest)],
+            {
+              env: {
+                ...process.env,
+                ...command.ask.env,
+                PATH: `${bin}:${process.env.PATH ?? ""}`,
+                APP_AGENT_OWNED: join(root, AGENT_OWNED),
               },
-            ).on("exit", () => resolve());
-          });
-        })(),
-      );
+            },
+          );
+
+          return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+        }
+
+        const [script, name, ...rest] = command.ask.args.slice(1);
+
+        const ran = await run("bash", ["-c", script ?? "", name ?? "", ...placedArgs(root, rest)], {
+          cwd: under(root, command.ask.cwd ?? "/"),
+          env: { ...process.env, ...command.ask.env },
+        });
+
+        return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+      },
+      start: async (command) => {
+        const [script, name, ...rest] = command.ask.args.slice(1);
+        const placed = placedArgs(root, rest);
+
+        if (quirks.manifestLost === true) {
+          await rm(join(placed[0] ?? "", "manifest"), { force: true });
+        }
+
+        ends.push(
+          new Promise<void>((resolve, reject) => {
+            const launched =
+              quirks.launcherUmask === undefined
+                ? ["bash", "-c", script ?? "", name ?? "", ...placed]
+                : [
+                    "sh",
+                    "-c",
+                    `umask ${quirks.launcherUmask}; exec "$0" "$@"`,
+                    "bash",
+                    "-c",
+                    script ?? "",
+                    name ?? "",
+                    ...placed,
+                  ];
+
+            spawn(launched[0] ?? "", launched.slice(1), {
+              cwd: under(root, command.ask.cwd ?? "/"),
+              env: { ...process.env, ...execEnv(command.ask.env, quirks) },
+              stdio: "ignore",
+            })
+              .on("error", reject)
+              .on("exit", () => resolve());
+          }),
+        );
+      },
     },
-  });
+    { files: ownerSplitFiles(root) },
+  );
 
   const target = sandbox.stand({ name: SANDBOX });
 
@@ -123,7 +237,7 @@ it.effect(
         { folder: "acme/kept", url: `file://${join(root, "remotes", "kept.git")}`, branch: "main" },
       ];
 
-      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, COPY_HELD.KEEP);
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
       yield* sandbox.ended;
       const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
 
@@ -155,6 +269,105 @@ it.effect(
 );
 
 it.effect(
+  "a copy lands every repository on a sandbox whose exec env keeps only the first line of each value",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+      const sandbox = localSandbox(root, { envFirstLineOnly: true });
+
+      const copies: readonly RepositoryCopy[] = [
+        { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+        { folder: "acme/beacon", url: yield* bareRepository(root, "beacon"), branch: "main" },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      expect({
+        state: progress.state,
+        outcomes: progress.outcomes
+          .map(({ folder, outcome }) => ({ folder, outcome }))
+          .sort((one, other) => one.folder.localeCompare(other.folder)),
+      }).toEqual({
+        state: COPY_STATE.DONE,
+        outcomes: [
+          { folder: "acme/beacon", outcome: COPY_OUTCOME.LANDED },
+          { folder: "acme/relay", outcome: COPY_OUTCOME.LANDED },
+        ],
+      });
+    }),
+);
+
+it.effect(
+  "a copy launched under a private umask leaves its outcomes and owner readable to a progress reader of another user",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+      const sandbox = localSandbox(root, { launcherUmask: "077" });
+
+      const copies: readonly RepositoryCopy[] = [
+        { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+      yield* sandbox.ended;
+      const run = join(root, "tmp", "vespin-copies", "run-1");
+
+      const othersRead = (path: string) =>
+        Effect.promise(() => stat(path).then((each) => (each.mode & 0o005) === 0o005));
+
+      expect({
+        outcomes: yield* othersRead(join(run, "outcomes")),
+        owner: yield* othersRead(join(run, "lock")),
+      }).toEqual({ outcomes: true, owner: true });
+    }),
+);
+
+it.effect.runIf(process.platform === "linux")(
+  "a copy whose owner lives on as a user the progress reader cannot signal reads as running, never dead",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const run = join(root, "tmp", "vespin-copies", "run-1");
+      yield* Effect.promise(async () => {
+        await mkdir(join(run, "lock"), { recursive: true });
+        await mkdir(join(run, "outcomes"), { recursive: true });
+        await writeFile(join(run, "manifest"), "acme/relay\tfile:///unused\tmain\n");
+        await writeFile(join(run, "lock", "pid"), "1\n");
+      });
+      const sandbox = localSandbox(root);
+
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      expect(progress.state).toBe(COPY_STATE.RUNNING);
+    }),
+);
+
+it.effect("a copy that could not read its repositories reads as dead, never done", (t) =>
+  Effect.gen(function* () {
+    const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+    yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+    const sandbox = localSandbox(root, { manifestLost: true });
+
+    const copies: readonly RepositoryCopy[] = [
+      { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+    ];
+
+    yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+    yield* sandbox.ended;
+    const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+    expect({ state: progress.state, outcomes: progress.outcomes }).toEqual({
+      state: COPY_STATE.DEAD,
+      outcomes: [],
+    });
+  }),
+);
+
+it.effect(
   "a drive's refresh moves a held copy to its branch's newest commit, from the address it is handed now",
   (t) =>
     Effect.gen(function* () {
@@ -163,7 +376,7 @@ it.effect(
       const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
       yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
       const first = localSandbox(root);
-      yield* copiesStarted(first.api, first.target, "run-1", copies, COPY_HELD.REFRESH);
+      yield* copiesStarted(first.api, first.target, "run-1", copies, [], COPY_HELD.REFRESH);
       yield* first.ended;
 
       const held = join(root, "workspace", "acme", "relay");
@@ -196,13 +409,172 @@ it.effect(
       });
 
       const second = localSandbox(root);
-      yield* copiesStarted(second.api, second.target, "run-2", copies, COPY_HELD.REFRESH);
+      yield* copiesStarted(second.api, second.target, "run-2", copies, [], COPY_HELD.REFRESH);
       yield* second.ended;
       const progress = yield* copyProgress(second.api, second.target, "run-2");
 
       expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
       expect(yield* Effect.promise(() => readFile(join(held, "README.md"), "utf8"))).toBe(
         "relay, later\n",
+      );
+    }),
+);
+
+it.effect(
+  "once the run folders belong to the agent user, renewing a round's credentials and starting the next round still place their files",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const url = yield* bareRepository(root, "relay");
+      const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
+
+      const credentials: readonly RepositoryCredential[] = [
+        {
+          token: Redacted.make("fixture-token"),
+          fullName: "acme/relay",
+          access: { kind: GITHUB_ACCESS.APP },
+        },
+      ];
+
+      yield* Effect.promise(() => mkdir(join(root, "seed"), { recursive: true }));
+      const sandbox = localSandbox(root);
+      const seed = "/seed";
+
+      yield* copiesStarted(
+        sandbox.api,
+        sandbox.target,
+        "run-1",
+        copies,
+        credentials,
+        COPY_HELD.REFRESH,
+        seed,
+      );
+      yield* sandbox.ended;
+      yield* copyCredentialsWritten(sandbox.api, sandbox.target, "run-1", credentials);
+      yield* copiesStarted(
+        sandbox.api,
+        sandbox.target,
+        "run-2",
+        copies,
+        credentials,
+        COPY_HELD.REFRESH,
+        seed,
+      );
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-2");
+
+      const placed = join(root, "tmp", "vespin-copies", "run-2", "credentials.gitconfig");
+
+      expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
+      expect((yield* Effect.promise(() => stat(placed))).mode & 0o777).toBe(0o600);
+      expect(yield* Effect.promise(() => readFile(placed, "utf8"))).toContain("acme/relay");
+    }),
+);
+
+it.effect(
+  "a copy whose files were uploaded but never placed leaves no staged credentials behind",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const sandbox = localSandbox(root, { refused: true });
+
+      const credentials: readonly RepositoryCredential[] = [
+        {
+          token: Redacted.make("fixture-token"),
+          fullName: "acme/relay",
+          access: { kind: GITHUB_ACCESS.APP },
+        },
+      ];
+
+      const failed = yield* Effect.flip(
+        copiesStarted(
+          sandbox.api,
+          sandbox.target,
+          "run-1",
+          [{ folder: "acme/relay", url: "file:///unused", branch: "main" }],
+          credentials,
+          COPY_HELD.REFRESH,
+        ),
+      );
+
+      const staged = join(root, "tmp", "vespin-copies-staged", "run-1", "credentials.gitconfig");
+
+      expect(failed._tag).toBe("SandboxUnavailable");
+      expect(
+        yield* Effect.promise(() =>
+          stat(staged).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      ).toBe(false);
+    }),
+);
+
+it.effect(
+  "starting a copy and renewing credentials for hundreds of repositories keeps command env within OS exec limits",
+  () =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox({
+        run: async (command) => {
+          await run("true", command.ask.args, {
+            env: { ...process.env, ...command.ask.env },
+          });
+
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        start: async (command) => {
+          await run("true", command.ask.args, {
+            env: { ...process.env, ...command.ask.env },
+          });
+        },
+      });
+
+      const target = sandbox.stand({ name: SANDBOX });
+      const running = { name: target.name, running: target.running };
+      const count = 1600;
+
+      const copies: readonly RepositoryCopy[] = Array.from({ length: count }, (_, index) => ({
+        folder: `acme/repository-with-a-long-name-${index}`,
+        url: `https://github.com/acme/repository-with-a-long-name-${index}.git`,
+        branch: "main",
+      }));
+
+      const credentials: readonly RepositoryCredential[] = Array.from(
+        { length: count },
+        (_, index) => ({
+          token: Redacted.make(`ghs_${String(index).padStart(36, "0")}`),
+          fullName: `acme/repository-with-a-long-name-${index}`,
+          access: { kind: GITHUB_ACCESS.APP },
+        }),
+      );
+
+      yield* copiesStarted(
+        sandbox.service,
+        running,
+        "run-large",
+        copies,
+        credentials,
+        COPY_HELD.REFRESH,
+      );
+      yield* copyCredentialsWritten(sandbox.service, running, "run-large", credentials);
+
+      const manifest = sandbox.state.files.find(
+        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/manifest",
+      );
+
+      const stagedCredentials = sandbox.state.files.find(
+        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/credentials.gitconfig",
+      );
+
+      expect(manifest).toBeDefined();
+      expect(new TextDecoder().decode(manifest?.file.contents).trim().split("\n")).toHaveLength(
+        count,
+      );
+      expect(stagedCredentials).toBeDefined();
+      expect(stagedCredentials?.file.mode).toBe(0o600);
+      expect(new TextDecoder().decode(stagedCredentials?.file.contents)).toContain(
+        `https://github.com/acme/repository-with-a-long-name-${count - 1}.git`,
       );
     }),
 );

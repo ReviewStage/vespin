@@ -20,12 +20,9 @@ import {
   type BrowserKeptScreenshot,
   browserAgentActionsSchema,
 } from "@repo/features/browser-agent-actions";
-import {
-  CONVERSATION_MEDIA_TYPE,
-  CONVERSATION_PICTURE_BOUNDS,
-} from "@repo/features/conversation-picture-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
-import { webmDimensions } from "@repo/features/video-signature";
+import { MAX_MEDIA_FILE_BYTES, webmDimensions } from "@repo/features/video-signature";
 import { cutText, isRecord, isWireArray, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { DateTime, Duration, Effect, Predicate, Result, Schema } from "effect";
@@ -37,7 +34,7 @@ import {
 } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "../recording-keep.js";
-import { AgentBrowser, type BrowserUnreachable } from "./agent-browser.js";
+import { AgentBrowser, BROWSER_UNREACHABLE, type BrowserUnreachable } from "./agent-browser.js";
 import {
   type BrowserCursor,
   type BrowserRecorder,
@@ -73,6 +70,7 @@ export const BROWSER_TOOL = {
     "call pass that name to go on in it. To show the developer a flow, record it: record " +
     "starts a video of what " +
     `the browser shows, your pointer drawn on it, up to ${BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS} seconds and across calls, ` +
+    'mark annotates the running recording with a chapter (kind "chapter", text) or step (kind "step", text, optional note), ' +
     "and stop_recording, with a caption, keeps it in your transcript; stop it before your turn " +
     "ends, or it is lost. Its answer names the video's path in your sandbox until your next " +
     "recording, by which you can post it to a thread. While the developer drives a tab, actions on " +
@@ -129,6 +127,7 @@ export const BROWSER_TOOL_REFUSAL = {
   UNREACHABLE: "Not run: your browser could not be reached:",
   UNAVAILABLE: "Not run: the browser could not be reached just now. The call may be made again.",
   NO_SANDBOX: "Not run: your sandbox could not be opened. The call may be made again.",
+  UNSUPPORTED: "Not run: the browser isn't available yet on the Mac you run on.",
 } as const;
 
 const ACTION_FIELD_WORDS: ReadonlyMap<unknown, string> = new Map([
@@ -164,7 +163,6 @@ export interface BrowserCall {
   readonly browserSession: string;
   readonly conversationId: string;
   readonly transcript: ConversationTarget;
-  readonly openSandbox: () => PromiseLike<void>;
 }
 
 export function browserNotRun(reason: string): BrowserToolResult {
@@ -387,7 +385,7 @@ const RECORDING_REFUSAL = {
   NOT_STARTED: "the recorder could not reach the browser; try record again",
   [RECORDING_FAILURE.EMPTY]: "the browser drew nothing while it was recorded",
   [RECORDING_FAILURE.UNREACHABLE]: "the recorder could not reach the browser",
-  [RECORDING_FAILURE.TOO_LARGE]: recordingTooLarge(CONVERSATION_PICTURE_BOUNDS.MAX_BYTES),
+  [RECORDING_FAILURE.TOO_LARGE]: recordingTooLarge(MAX_MEDIA_FILE_BYTES),
 } as const;
 
 function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | DatabaseServices> {
@@ -401,7 +399,7 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
         .startRecording(
           call.browserSession,
           BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS,
-          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
+          MAX_MEDIA_FILE_BYTES,
         )
         .pipe(Effect.mapError(unreachable));
 
@@ -417,13 +415,25 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
 
       return BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS;
     }),
+    mark: (mark) =>
+      Effect.gen(function* () {
+        const browser = yield* AgentBrowser;
+
+        const marked = yield* browser
+          .markRecording(call.browserSession, mark)
+          .pipe(Effect.mapError(unreachable));
+
+        if (!marked.ok) return yield* Effect.fail(RECORDING_REFUSAL[marked.reason]);
+
+        return marked.mark;
+      }),
     stop: (caption) =>
       Effect.gen(function* () {
         const browser = yield* AgentBrowser;
         const reserved = yield* reserveAttachmentUpload;
 
         const read = yield* browser
-          .stopRecording(call.browserSession, CONVERSATION_PICTURE_BOUNDS.MAX_BYTES, reserved)
+          .stopRecording(call.browserSession, MAX_MEDIA_FILE_BYTES, reserved)
           .pipe(
             Effect.catchTags({
               BrowserUnreachable: (failure) => Effect.fail(unreachable(failure)),
@@ -445,6 +455,7 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
             contentType: CONVERSATION_MEDIA_TYPE.WEBM,
             ...dimensions,
             stored: read.stored,
+            marks: read.marks,
           },
           { seconds: read.seconds, caption, path: read.path },
         );
@@ -519,12 +530,6 @@ export function runBrowserTool(
   const { actions } = read.success;
 
   return Effect.gen(function* () {
-    const opened = yield* Effect.result(
-      Effect.tryPromise({ try: async () => call.openSandbox(), catch: () => "not opened" }),
-    );
-
-    if (Result.isFailure(opened)) return browserNotRun(BROWSER_TOOL_REFUSAL.NO_SANDBOX);
-
     const ran = yield* Effect.result(
       Effect.scoped(
         Effect.gen(function* () {
@@ -548,6 +553,10 @@ export function runBrowserTool(
     if (Result.isFailure(ran)) {
       if (!Predicate.isTagged(ran.failure, "BrowserUnreachable"))
         return yield* Effect.fail(ran.failure);
+
+      if (ran.failure.reason === BROWSER_UNREACHABLE.UNSUPPORTED) {
+        return browserNotRun(BROWSER_TOOL_REFUSAL.UNSUPPORTED);
+      }
 
       return browserNotRun(`${BROWSER_TOOL_REFUSAL.UNREACHABLE} ${ran.failure.message}.`);
     }
@@ -594,18 +603,13 @@ const isScreenshotted = Schema.is(
   }),
 );
 
-const isRan = Schema.is(
-  Schema.Struct({
-    status: Schema.Literal(BROWSER_TOOL_STATUS.RAN),
-    steps: Schema.Array(Schema.Unknown),
-  }),
-);
+const isRan = Schema.is(Schema.Struct({ status: Schema.Literal(BROWSER_TOOL_STATUS.RAN) }));
 
 const KEPT_NOTE_KEYS: readonly string[] = ["picture", "omitted", "byteCount"];
 
 function withoutPictures(output: UnparsedWireValue, forModel: boolean): UnparsedWireValue {
-  if (!isRecord(output) || !isRan(output) || !Array.isArray(output.steps)) return output;
-  const steps: readonly UnparsedWireValue[] = output.steps;
+  if (!isRecord(output) || !isRan(output) || !isWireArray(output.steps)) return output;
+  const { steps } = output;
 
   return unparsedWire({
     ...output,
@@ -635,11 +639,11 @@ type BrowserModelOutput =
   | { readonly type: "content"; readonly value: readonly BrowserModelPart[] };
 
 export function browserModelOutput(output: UnparsedWireValue): BrowserModelOutput {
-  if (!isRecord(output) || !isRan(output) || !Array.isArray(output.steps)) {
+  if (!isRecord(output) || !isRan(output) || !isWireArray(output.steps)) {
     return { type: "json", value: output };
   }
 
-  const steps: readonly UnparsedWireValue[] = output.steps;
+  const { steps } = output;
 
   const pictures = steps.flatMap((step) =>
     isScreenshotted(step) ? [{ tab: step.tab, mime: step.image.mime, data: step.image.data }] : [],

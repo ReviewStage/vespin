@@ -6,7 +6,13 @@ import { type ToolSet, tool } from "ai";
 import { Result } from "effect";
 import { test } from "vitest";
 import { z } from "zod";
-import { unparsedWire, type WireBoundaryInput, type WireRecord, wireRecord } from "../index.js";
+import {
+  isWireArray,
+  unparsedWire,
+  type WireBoundaryInput,
+  type WireRecord,
+  wireRecord,
+} from "../index.js";
 import { runTest } from "../testing/index.js";
 import { TOOL_PART_STATE } from "./tool-parts.js";
 import {
@@ -48,7 +54,7 @@ const TOOLS: ToolSet = {
 test("a stored-row read drops a tool part naming a tool the registry has retired and reads the row without it", async () => {
   const reply = await fixture(FIXTURE.REPLY_WITH_TOOL_PART);
   const replyParts = reply.parts;
-  assert.ok(Array.isArray(replyParts));
+  assert.ok(isWireArray(replyParts));
   const read = await runTest(readStoredUIMessages([reply], {}, UNREGISTERED_TOOL_PART.DROP));
   assert.equal(read.ok, true);
 

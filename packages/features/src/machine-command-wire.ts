@@ -75,6 +75,7 @@ export const COMPUTER_ACTION = {
   SET_VALUE: "set_value",
   PERFORM_SECONDARY_ACTION: "perform_secondary_action",
   RECORD: "record",
+  MARK: "mark",
   STOP_RECORDING: "stop_recording",
 } as const;
 
@@ -547,6 +548,22 @@ export const MACHINE_COMMAND_MODE_LIST: readonly MachineCommandMode[] =
   Object.values(MACHINE_COMMAND_MODE);
 
 export const machineCommandModeSchema = EffectSchema.Literals(MACHINE_COMMAND_MODE_LIST);
+
+export const MACHINE_USAGE_BOUNDS = { MIN_PERCENT: 0, MAX_PERCENT: 100 } as const;
+
+const usagePercent = EffectSchema.Int.check(
+  EffectSchema.isBetween({
+    minimum: MACHINE_USAGE_BOUNDS.MIN_PERCENT,
+    maximum: MACHINE_USAGE_BOUNDS.MAX_PERCENT,
+  }),
+);
+
+export const machineUsageSchema = EffectSchema.Struct({
+  cpu: usagePercent,
+  memory: usagePercent,
+});
+
+export type MachineUsage = typeof machineUsageSchema.Type;
 
 export const MACHINE_UNREACHED = {
   OFFLINE: "offline",

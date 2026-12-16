@@ -129,6 +129,24 @@ function failureWords(failed: HostedFailure): string {
   return `Could not reach ${PRODUCT_NAME}.`;
 }
 
+export function askServiceOrNone<Input, Output>(
+  procedure: HostedProcedure<Input, Output>,
+  input: Input,
+  none: HostedApiError,
+) {
+  return askHosted(procedure, input).pipe(
+    Effect.map(Option.some),
+    Effect.catchIf(
+      (failed) => Predicate.isTagged(failed, "HostedRefused") && failed.refusal === none,
+      () => Effect.succeedNone,
+    ),
+    Effect.mapError(
+      (failed) =>
+        new CommandFailed({ exit: cliExitOfHostedFailure(failed), message: failureWords(failed) }),
+    ),
+  );
+}
+
 export function askService<Input, Output>(
   procedure: HostedProcedure<Input, Output>,
   input: Input,

@@ -47,7 +47,11 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_CUSTOM_MCP_SERVERS_CONNECTED: "/api/account/custom-mcp-servers/connected",
   INBOX: "/api/inbox",
   LATER: "/api/later",
+  COMPOSER_DRAFTS: "/api/composer-drafts",
+  COMPOSER_DRAFT_FILE: "/api/composer-drafts/file",
+  SENT: "/api/sent",
   INBOX_READ: "/api/inbox/read",
+  INBOX_RANK: "/api/inbox/rank",
   LIVE_INBOX: "/api/live/inbox",
   LIVE_INBOX_ITEMS: "/api/live/inbox-items",
   LIVE_INBOX_OLDER: "/api/live/inbox-older",
@@ -58,6 +62,8 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_ORIGIN: "/api/live/agent-origin",
   LIVE_TASK_HISTORY: "/api/live/task-history",
   LIVE_TASK_COMMENTS: "/api/live/task-comments",
+  LIVE_MEDIA_COMMENTS: "/api/live/media-comments",
+  LIVE_PAGE_COMMENTS: "/api/live/page-comments",
   LIVE_TASK_BROWSER_TABS: "/api/live/task-browser-tabs",
   LIVE_AGENT_BROWSER_TABS: "/api/live/agent-browser-tabs",
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
@@ -70,7 +76,6 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_MANAGER_CHAT_PIN_ROWS: "/api/live/manager-chat-pin-rows",
   LIVE_AGENT_TRANSCRIPT: "/api/live/agent-transcript",
   LIVE_TASK_INBOX: "/api/live/task-inbox",
-  LIVE_AGENT_INBOX: "/api/live/agent-inbox",
   LIVE_TASKS: "/api/live/tasks",
   LIVE_TASK_ROWS: "/api/live/task-rows",
   LIVE_TASK_RELATIONS: "/api/live/task-relations",
@@ -100,9 +105,11 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_ACCOUNT_PREFERENCES: "/api/live/account-preferences",
   LIVE_VIEW_CHOICES: "/api/live/view-choices",
   LIVE_LATER: "/api/live/later",
+  LIVE_COMPOSER_DRAFTS: "/api/live/composer-drafts",
   AGENTS: "/api/agents",
   MANAGERS: "/api/managers",
   RUNNER_TOKEN: "/api/agents/runner-token",
+  GIT_CREDENTIAL: "/api/agents/git-credential",
   DEVICE_AGENT_DEVICES: "/api/device-agents/devices",
   DEVICE_AGENT_PRESENCE: "/api/device-agents/presence",
   DEVICE_AGENT_LINES: "/api/device-agents/lines",
@@ -110,7 +117,9 @@ export const HOSTED_SERVICE_PATH = {
   DEVICE_AGENT_LINE_STEP: "/api/device-agents/lines/step",
   DEVICE_AGENT_REQUESTS: "/api/device-agents/requests",
   DEVICE_AGENT_REQUEST_CLAIM: "/api/device-agents/requests/claim",
-  DEVICE_AGENT_LIVE_AGENTS: "/api/device-agents/live-agents",
+  DEVICE_AGENT_SANDBOX_REQUESTS: "/api/device-agents/sandbox-requests",
+  DEVICE_AGENT_SANDBOX_REQUEST_CLAIM: "/api/device-agents/sandbox-requests/claim",
+  DEVICE_AGENT_SANDBOX_REPORT: "/api/device-agents/sandbox-report",
   DEVICE_AGENT_ENROLL_OWN: "/api/device-agents/devices/enroll",
   DEVICE_AGENT_LEAVE: "/api/device-agents/devices/leave",
   HOST_PAIRING_START: "/api/device-agents/pairing",
@@ -142,6 +151,8 @@ export const HOSTED_SERVICE_PATH = {
   INSTALLED_SKILLS: "/api/installed-skills",
   MODELS: "/api/models",
   TASKS: "/api/tasks",
+  MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
+  PAGE_COMMENT_COUNTS: "/api/pages/comments/counts",
   REPOSITORY_PINS: "/api/repository-pins",
   TASK_SECTIONS: "/api/task-sections",
   GITHUB_REPOSITORIES: "/api/github/repositories",
@@ -167,9 +178,15 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_SENTRY_INSTALL: "/api/workspaces/sentry/install",
   WORKSPACE_SENTRY_INSTALLATIONS: "/api/workspaces/sentry/installations",
   WORKSPACE_SENTRY_DISCONNECT: "/api/workspaces/sentry/disconnect",
+  WORKSPACE_LINEAR_INSTALL: "/api/workspaces/linear/install",
+  WORKSPACE_LINEAR_INSTALLATIONS: "/api/workspaces/linear/installations",
+  WORKSPACE_LINEAR_DISCONNECT: "/api/workspaces/linear/disconnect",
   WORKSPACE_ENVIRONMENT: "/api/workspaces/environment",
   WORKSPACE_ENVIRONMENT_DELETE: "/api/workspaces/environment/delete",
   WORKSPACE_ENVIRONMENT_SAVE: "/api/workspaces/environment/save",
+  WORKSPACE_RULES: "/api/workspaces/rules",
+  WORKSPACE_RULES_APPROVE: "/api/workspaces/rules/approve",
+  WORKSPACE_RULES_DISMISS: "/api/workspaces/rules/dismiss",
   WORKSPACE_SANDBOX_SETUP: "/api/workspaces/sandbox-setup",
   WORKSPACE_SANDBOX_SETUP_INSTALL: "/api/workspaces/sandbox-setup/install",
   WORKSPACE_SANDBOX_SETUP_REPOSITORY: "/api/workspaces/sandbox-setup/repository",
@@ -185,7 +202,6 @@ export const HOSTED_SERVICE_PATH = {
   BILLING_PORTAL: "/api/workspaces/billing/portal",
   WORKSPACE_SANDBOX_SIZE: "/api/workspaces/sandbox-size",
   WORKSPACE_SLACK_BOT: "/api/workspaces/slack-bot",
-  WORKSPACE_SLACK_BOT_CONNECT: "/api/workspaces/slack-bot/connect",
   WORKSPACE_SLACK_BOT_INSTALL: "/api/workspaces/slack-bot/install",
   SLACK_OAUTH_CALLBACK: "/api/slack/oauth/callback",
   WORKSPACE_SLACK_BOT_DISCONNECT: "/api/workspaces/slack-bot/disconnect",
@@ -197,7 +213,9 @@ export const HOSTED_SERVICE_PATH = {
   SLACK_MANAGER_APP_LIST: "/api/workspaces/slack-manager-app",
   SLACK_MANAGER_APP_CREATE: "/api/workspaces/slack-manager-app/create",
   SLACK_MANAGER_APP_INSTALL_URL: "/api/workspaces/slack-manager-app/install-url",
+  SLACK_MANAGER_APP_RENAME: "/api/workspaces/slack-manager-app/rename",
   SENTRY_INSTALLED: "/api/triggers/sentry/installed",
+  LINEAR_INSTALLED: "/api/triggers/linear/installed",
   WORKSPACES_RENAME: "/api/workspaces/rename",
   WORKSPACES_SLUG_SET: "/api/workspaces/slug/set",
   WORKSPACES_PHOTO_SET: "/api/workspaces/photo/set",
@@ -247,6 +265,22 @@ function descriptionAttachmentsPath(taskId: string): string {
 
 export function descriptionAttachmentPath(taskId: string, attachmentId: string): string {
   return `${descriptionAttachmentsPath(taskId)}/${encodeURIComponent(attachmentId)}`;
+}
+
+export function mediaCommentsPath(attachmentId: string): string {
+  return `/api/media/${encodeURIComponent(attachmentId)}/comments`;
+}
+
+export function pageCommentsPath(pageId: string): string {
+  return `/api/pages/${encodeURIComponent(pageId)}/comments`;
+}
+
+export function commentThreadPath(threadId: string): string {
+  return `/api/comments/${encodeURIComponent(threadId)}`;
+}
+
+export function commentFilePath(fileId: string): string {
+  return `/api/comments/files/${encodeURIComponent(fileId)}`;
 }
 
 function inboxItemPath(itemId: string): string {

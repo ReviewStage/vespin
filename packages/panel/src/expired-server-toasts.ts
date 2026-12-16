@@ -5,10 +5,25 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
 import { STATUS_TONE } from "@repo/ui";
 import { Store, useSelector } from "@tanstack/react-store";
+import { Schema } from "effect";
 import { useEffect, useRef } from "react";
 import { GRANT_OUTCOME, useIntegrationGrant } from "./integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "./integration-statuses.js";
+import { forgetKept, readKept, writeKept } from "./kept-storage.js";
 import { useToast, useWithdrawToast } from "./toast.js";
+
+const DISMISSED_KEY = "app.expired-server-toasts-dismissed";
+
+const DISMISSED_SCHEMA = Schema.fromJsonString(Schema.Array(Schema.String));
+
+function readDismissed(): Set<string> {
+  return new Set(readKept(DISMISSED_KEY, DISMISSED_SCHEMA, []));
+}
+
+function keepDismissed(connections: ReadonlySet<string>): void {
+  if (connections.size === 0) forgetKept(DISMISSED_KEY);
+  else writeKept(DISMISSED_KEY, DISMISSED_SCHEMA, [...connections]);
+}
 
 const STANDS = {
   EXPIRED: "expired",
@@ -56,13 +71,29 @@ export function useExpiredServerToasts(): void {
   const toast = useToast();
   const withdraw = useWithdrawToast();
   const said = useRef(new Map<string, Said>());
-  const dismissed = useRef(new Set<string>());
+  const dismissed = useRef<Set<string> | undefined>(undefined);
   const latest = useRef({ grant, toast, withdraw, held });
   latest.current = { grant, toast, withdraw, held };
 
   useEffect(() => {
-    for (const connection of dismissed.current) {
-      if (standsOf(statuses, connection) === STANDS.CLEAR) dismissed.current.delete(connection);
+    if (dismissed.current === undefined) dismissed.current = readDismissed();
+    const kept = dismissed.current;
+
+    const dismiss = (connection: string) => {
+      if (kept.has(connection)) return;
+      kept.add(connection);
+      keepDismissed(kept);
+    };
+
+    const undismiss = (connection: string) => {
+      if (!kept.delete(connection)) return;
+      keepDismissed(kept);
+    };
+
+    if (statuses.loaded) {
+      for (const connection of [...kept]) {
+        if (standsOf(statuses, connection) === STANDS.CLEAR) undismiss(connection);
+      }
     }
 
     if (held) {
@@ -82,7 +113,7 @@ export function useExpiredServerToasts(): void {
     };
 
     const reconnect = (server: NamedServer) => {
-      dismissed.current.delete(server.connection);
+      undismiss(server.connection);
       const entry = said.current.get(server.connection);
 
       if (entry !== undefined) entry.says = SAYS.BEGINNING;
@@ -103,7 +134,7 @@ export function useExpiredServerToasts(): void {
               onPress: () => reconnect(server),
               replayUnmasked: true,
             },
-            onDismiss: () => dismissed.current.add(server.connection),
+            onDismiss: () => dismiss(server.connection),
             failure: {
               surface: FAILURE_SURFACE.INTEGRATION_RECONNECT,
               cause: outcome,
@@ -115,7 +146,7 @@ export function useExpiredServerToasts(): void {
     };
 
     const sayExpired = (server: NamedServer) => {
-      if (dismissed.current.has(server.connection)) {
+      if (kept.has(server.connection)) {
         const was = said.current.get(server.connection);
 
         if (was !== undefined) latest.current.withdraw(was.subject);
@@ -140,7 +171,7 @@ export function useExpiredServerToasts(): void {
             onPress: () => reconnect(server),
             replayUnmasked: true,
           },
-          onDismiss: () => dismissed.current.add(server.connection),
+          onDismiss: () => dismiss(server.connection),
         }),
       );
     };
@@ -163,7 +194,8 @@ export function useExpiredServerToasts(): void {
       if (stands === STANDS.CLEAR) {
         latest.current.withdraw(entry.subject);
         said.current.delete(connection);
-        dismissed.current.delete(connection);
+
+        if (statuses.loaded) undismiss(connection);
       } else if (stands === STANDS.RECONNECTING && entry.says !== SAYS.RECONNECTING) {
         say(entry.server, SAYS.RECONNECTING, (subject) =>
           latest.current.toast({

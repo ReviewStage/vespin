@@ -1,10 +1,13 @@
 import type {
+  InstalledSkillCandidate,
   InstalledSkillContent,
   InstalledSkillSummary,
 } from "@repo/features/installed-skill-route-wire";
+import { SKILL_PASTE_KIND } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
-  type InstalledSkillDraftView,
+  type InstalledSkillInstallParams,
+  type InstalledSkillPreviewView,
 } from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_SCOPE,
@@ -14,64 +17,68 @@ import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
-  DRAFT_STATE,
-  type DraftState,
-  draftState,
   dropsLine,
   fillable,
-  filledFrom,
   formOfInstalled,
   formSendable,
   INSTRUCTIONS_CHANGE,
   installScopes,
   instructionsChange,
-  leftOutLine,
   nameProblem,
   sentForm,
 } from "@repo/features/skill-form-model";
-import { failureLine, SKILLS_LINE } from "@repo/features/skills-settings-words";
+import { parseSkillPaste } from "@repo/features/skill-paste";
+import {
+  addSkillsVerb,
+  failureLine,
+  noSkillsIn,
+  SKILLS_LINE,
+} from "@repo/features/skills-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ANNOUNCE,
   BUTTON_VARIANT,
   Button,
+  CHIP_LOOK,
   CHOICE_BAR_LOOK,
+  CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
+  Chip,
+  ChipName,
   ChoiceBar,
   ChoiceList,
   DIALOG_SIZE,
   DIALOG_TONE,
   Dialog,
   DialogActions,
+  dropBelowStart,
   ErrorState,
-  type FieldControl,
   FormField,
   GAP,
   Inline,
-  LabeledRule,
+  Menu,
   SETTINGS_ROW_STATE,
   SettingsRowStateLine,
   SpinnerRegion,
   STATUS_TONE,
   Stack,
   TEXT_FIELD_FONT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   TextArea,
   TextField,
+  useMenu,
 } from "@repo/ui";
 import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
-import { failureShown, refusedShown, unreadShown } from "../failure-report.js";
-import { MarkdownMessage } from "../markdown-message.js";
+import { OWNER_MARK_SIZE, OwnerMark } from "../desktop/automation-owner.js";
+import { refusedShown, unreadShown } from "../failure-report.js";
+import { PromptEditor } from "../prompt-editor.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -81,28 +88,41 @@ import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
 const EDIT_AGAIN = "Edit";
 
-const INSTRUCTIONS_TAB = {
-  WRITE: "write",
-  PREVIEW: "preview",
+const WORKSPACE_FALLBACK = "Workspace";
+
+const CREATE_MODE = {
+  LINK: "link",
+  BY_HAND: "by-hand",
 } as const;
 
-type InstructionsTab = (typeof INSTRUCTIONS_TAB)[keyof typeof INSTRUCTIONS_TAB];
+type CreateMode = (typeof CREATE_MODE)[keyof typeof CREATE_MODE];
 
-const TABS = [
-  { value: INSTRUCTIONS_TAB.WRITE, label: SKILLS_LINE.WRITE_TAB },
-  { value: INSTRUCTIONS_TAB.PREVIEW, label: SKILLS_LINE.PREVIEW_TAB },
+const MODES = [
+  { value: CREATE_MODE.LINK, label: SKILLS_LINE.FROM_LINK },
+  { value: CREATE_MODE.BY_HAND, label: SKILLS_LINE.BY_HAND },
 ] as const;
 
-const NONE_CHOSEN: readonly string[] = [];
+const OFFERED = {
+  READING: "reading",
+  LINE: "line",
+  SOURCE: "source",
+} as const;
+
+type Offered =
+  | { readonly kind: typeof OFFERED.READING }
+  | { readonly kind: typeof OFFERED.LINE; readonly line: string }
+  | {
+      readonly kind: typeof OFFERED.SOURCE;
+      readonly text: string;
+      readonly sha: string;
+      readonly skills: readonly InstalledSkillCandidate[];
+    };
+
+const NONE_TICKED: readonly string[] = [];
 
 export type SkillFormSubject =
   | { readonly scope: InstalledSkillScope; readonly left?: SkillForm | undefined }
   | { readonly skill: InstalledSkillSummary };
-
-interface Drafting {
-  readonly text: string;
-  readonly skill?: string;
-}
 
 function installedSkillQueryOptions(skillId: string) {
   return queryOptions({
@@ -112,28 +132,54 @@ function installedSkillQueryOptions(skillId: string) {
   });
 }
 
-function skillDraftQueryOptions(workspaceId: string, drafting: Drafting | undefined) {
+function skillPreviewQueryOptions(workspaceId: string, text: string | undefined) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.INSTALLED_SKILL_DRAFT, workspaceId, drafting?.text, drafting?.skill],
-    queryFn: () =>
-      askAct(ACT_KIND.INSTALLED_SKILLS_DRAFT, {
-        workspaceId,
-        text: drafting?.text ?? "",
-        ...(drafting?.skill === undefined ? undefined : { skill: drafting.skill }),
-      }),
+    queryKey: [QUERY_ROOT.INSTALLED_SKILL_PREVIEW, workspaceId, text],
+    queryFn: () => askAct(ACT_KIND.INSTALLED_SKILLS_PREVIEW, { workspaceId, text: text ?? "" }),
     retry: false,
-    enabled: drafting !== undefined,
+    enabled: text !== undefined,
   });
 }
 
-function draftView(
-  drafted: UseQueryResult<InstalledSkillDraftView>,
-): InstalledSkillDraftView | undefined {
-  if (drafted.isPending || drafted.isFetching) return undefined;
+function offeredOf(text: string, view: InstalledSkillPreviewView): Offered {
+  if ("failure" in view) return { kind: OFFERED.LINE, line: failureLine(view) };
 
-  if (drafted.isError) return { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED };
+  if (view.kind !== SKILL_PASTE_KIND.SOURCE) {
+    return { kind: OFFERED.LINE, line: SKILLS_LINE.LINK_ONLY };
+  }
 
-  return drafted.data;
+  if (view.skills.length === 0) {
+    return { kind: OFFERED.LINE, line: noSkillsIn(view.owner, view.repo) };
+  }
+
+  const paste = parseSkillPaste(text);
+  const asked = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste.skills : [];
+  const named = view.skills.filter((each) => asked.includes(each.name));
+
+  return {
+    kind: OFFERED.SOURCE,
+    text,
+    sha: view.sha,
+    skills: named.length === 0 ? view.skills : named,
+  };
+}
+
+function offeredNow(
+  text: string | undefined,
+  previewed: UseQueryResult<InstalledSkillPreviewView>,
+): Offered | undefined {
+  if (text === undefined) return undefined;
+
+  if (previewed.isPending || previewed.isFetching) return { kind: OFFERED.READING };
+
+  if (previewed.isError) {
+    return {
+      kind: OFFERED.LINE,
+      line: failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
+    };
+  }
+
+  return offeredOf(text, previewed.data);
 }
 
 function FormLine({ text, attention }: { text: string; attention: boolean }): React.JSX.Element {
@@ -149,100 +195,395 @@ function FormLine({ text, attention }: { text: string; attention: boolean }): Re
   );
 }
 
-function DraftShown({
-  state,
-  onRetry,
-  onChoose,
+function SkillPicks({
+  skills,
+  ticked,
+  disabled,
+  onTick,
 }: {
-  state: Exclude<DraftState, { readonly kind: typeof DRAFT_STATE.FILLED }>;
-  onRetry: () => void;
-  onChoose: (skill: string) => void;
+  skills: readonly InstalledSkillCandidate[];
+  ticked: readonly string[];
+  disabled: boolean;
+  onTick: (ticked: readonly string[]) => void;
 }): React.JSX.Element {
-  switch (state.kind) {
-    case DRAFT_STATE.READING:
-      return <FormLine text={state.line} attention={false} />;
-    case DRAFT_STATE.FAILED:
-      return state.retries ? (
-        <ErrorState
-          failure={failureShown({
-            surface: FAILURE_SURFACE.SKILL_PREVIEW,
-            cause: { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED },
-          })}
-          onRetry={onRetry}
+  const every = skills.map((skill) => skill.name);
+  const all = ticked.length === every.length;
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      {skills.length > 1 ? (
+        <Checkbox
+          checked={all}
+          mixed={!all && ticked.length > 0}
+          disabled={disabled}
+          onChange={(on) => onTick(on ? every : NONE_TICKED)}
         >
-          <ReplayMask>{state.line}</ReplayMask>
-        </ErrorState>
-      ) : (
-        <FormLine text={state.line} attention />
-      );
-    case DRAFT_STATE.CHOOSE:
-      return (
-        <ChoiceList
-          legend={SKILLS_LINE.CHOOSE}
-          select={CHOICE_SELECT.ONE}
-          options={state.skills.map((skill) => ({
-            value: skill.name,
-            label: skill.name,
-            detail: skill.description,
-            replayMasked: true,
-          }))}
-          value={NONE_CHOSEN}
-          onChange={([picked]) => {
-            if (picked !== undefined) onChoose(picked);
-          }}
-        />
-      );
-  }
+          {SKILLS_LINE.SELECT_ALL}
+        </Checkbox>
+      ) : null}
+      <ChoiceList
+        legend={SKILLS_LINE.PICK_SKILLS}
+        select={CHOICE_SELECT.MANY}
+        look={CHOICE_LOOK.MARKED}
+        disabled={disabled}
+        options={skills.map((skill) => ({
+          value: skill.name,
+          label: skill.name,
+          detail: skill.description,
+          replayMasked: true,
+        }))}
+        value={ticked}
+        onChange={onTick}
+      />
+    </Stack>
+  );
 }
 
-function Instructions({
-  field,
-  form,
-  tab,
-  disabled,
-  onTab,
-  onChange,
+function FromLink({
+  source,
+  offered,
+  ticked,
+  busy,
+  refusal,
+  sourceField,
+  onSource,
+  onFill,
+  onTick,
 }: {
-  field: FieldControl;
-  form: SkillForm;
-  tab: InstructionsTab;
-  disabled: boolean;
-  onTab: (tab: InstructionsTab) => void;
-  onChange: (instructions: string) => void;
+  source: string;
+  offered: Offered | undefined;
+  ticked: readonly string[];
+  busy: boolean;
+  refusal: string | undefined;
+  sourceField: React.RefObject<HTMLInputElement | null>;
+  onSource: (source: string) => void;
+  onFill: () => void;
+  onTick: (ticked: readonly string[]) => void;
 }): React.JSX.Element {
   return (
-    <Stack gap={GAP.ITEM}>
-      <ReplayUnmask>
-        <ChoiceBar
-          label={SKILLS_LINE.INSTRUCTIONS_VIEW}
-          items={TABS}
-          value={tab}
-          look={CHOICE_BAR_LOOK.SEGMENTED}
-          onChange={onTab}
-        />
-      </ReplayUnmask>
-      {tab === INSTRUCTIONS_TAB.WRITE ? (
-        <TextArea
-          field={field}
-          value={form.instructions}
-          rows={10}
-          grow
-          font={TEXT_FIELD_FONT.MONO}
-          spellCheck={false}
-          disabled={disabled}
-          placeholder={SKILLS_LINE.INSTRUCTIONS_PLACEHOLDER}
-          onChange={onChange}
-        />
-      ) : form.instructions.trim() === "" ? (
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {SKILLS_LINE.NOTHING_TO_PREVIEW}
-        </Text>
-      ) : (
-        <ReplayMask>
-          <MarkdownMessage words={form.instructions} link={null} />
-        </ReplayMask>
-      )}
+    <Stack gap={GAP.FIELD}>
+      <FormField label={SKILLS_LINE.LINK}>
+        {(field) => (
+          <Inline gap={GAP.CONTROL} wrap={false} growFirst>
+            <TextField
+              field={field}
+              value={source}
+              font={TEXT_FIELD_FONT.MONO}
+              autoCorrect={false}
+              spellCheck={false}
+              disabled={busy}
+              ref={sourceField}
+              placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
+              onEnter={onFill}
+              onChange={onSource}
+            />
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              disabled={!fillable(source) || busy}
+              busy={offered?.kind === OFFERED.READING}
+              busyLabel={SKILLS_LINE.READING}
+              onClick={onFill}
+            >
+              <ReplayUnmask>{SKILLS_LINE.FILL}</ReplayUnmask>
+            </Button>
+          </Inline>
+        )}
+      </FormField>
+      {offered?.kind === OFFERED.LINE ? <FormLine text={offered.line} attention /> : null}
+      {offered?.kind === OFFERED.SOURCE ? (
+        <SkillPicks skills={offered.skills} ticked={ticked} disabled={busy} onTick={onTick} />
+      ) : null}
+      {refusal === undefined ? null : <FormLine text={refusal} attention />}
     </Stack>
+  );
+}
+
+function ByHand({
+  form,
+  busy,
+  refusal,
+  drops,
+  nameField,
+  onChange,
+  onInstructions,
+  onPasteText,
+  onSave,
+}: {
+  form: SkillForm;
+  busy: boolean;
+  refusal: string | undefined;
+  drops: string | undefined;
+  nameField: React.RefObject<HTMLInputElement | null>;
+  onChange: (next: Partial<SkillForm>) => void;
+  onInstructions: (instructions: string) => void;
+  onPasteText: (plain: string) => boolean;
+  onSave: () => void;
+}): React.JSX.Element {
+  return (
+    <Stack gap={GAP.FIELD}>
+      <FormField
+        label={SKILLS_LINE.NAME}
+        error={replayMaskedError(inputProblem(nameProblem(form)))}
+      >
+        {(field) => (
+          <TextField
+            field={field}
+            value={form.name}
+            autoCorrect={false}
+            spellCheck={false}
+            disabled={busy}
+            ref={nameField}
+            onChange={(name) => onChange({ name })}
+          />
+        )}
+      </FormField>
+      <FormField label={SKILLS_LINE.DESCRIPTION} optional>
+        {(field) => (
+          <TextArea
+            field={field}
+            value={form.description}
+            rows={2}
+            grow
+            disabled={busy}
+            placeholder={SKILLS_LINE.DESCRIPTION_PLACEHOLDER}
+            onChange={(description) => onChange({ description })}
+          />
+        )}
+      </FormField>
+      <Checkbox
+        checked={form.modelInvocable}
+        disabled={busy}
+        onChange={(modelInvocable) => onChange({ modelInvocable })}
+      >
+        {SKILLS_LINE.AUTOMATIC}
+      </Checkbox>
+      <FormField
+        label={SKILLS_LINE.INSTRUCTIONS}
+        error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.SKILL_ADD))}
+      >
+        {(field) => (
+          <PromptEditor
+            field={field}
+            value={form.instructions}
+            rows={8}
+            disabled={busy}
+            placeholder={SKILLS_LINE.INSTRUCTIONS_PLACEHOLDER}
+            onChange={onInstructions}
+            onPasteText={onPasteText}
+            onSave={onSave}
+          />
+        )}
+      </FormField>
+      {drops === undefined ? null : <FormLine text={drops} attention />}
+    </Stack>
+  );
+}
+
+function useFromLink({
+  workspace,
+  scope,
+  readerId,
+  running,
+  onWritten,
+  onClose,
+  run,
+}: {
+  workspace: Workspace;
+  scope: InstalledSkillScope;
+  readerId: string | undefined;
+  running: boolean;
+  onWritten: (skill: InstalledSkillSummary) => void;
+  onClose: () => void;
+  run: (act: () => Promise<string | undefined>) => void;
+}) {
+  const { mutateAsync: sendInstall } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_INSTALL));
+  const toast = useToast();
+  const [source, setSource] = useState("");
+  const [asked, setAsked] = useState<string | undefined>(undefined);
+  const [ticked, setTicked] = useState<readonly string[]>(NONE_TICKED);
+  const [tickedFor, setTickedFor] = useState<string | undefined>(undefined);
+  const offered = offeredNow(asked, useQuery(skillPreviewQueryOptions(workspace.id, asked)));
+
+  if (offered?.kind === OFFERED.SOURCE && tickedFor !== offered.text) {
+    setTickedFor(offered.text);
+    setTicked(offered.skills.map((each) => each.name));
+  }
+
+  const picked =
+    offered?.kind === OFFERED.SOURCE
+      ? offered.skills.filter((each) => ticked.includes(each.name))
+      : [];
+
+  const addAtOnce = (accountId: string, request: InstalledSkillInstallParams) => {
+    onClose();
+
+    const keys = new Map(
+      picked.map((each) => {
+        const key = crypto.randomUUID();
+        skillAsked({
+          key,
+          accountId,
+          workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
+          scope,
+          name: each.name,
+          description: each.description ?? "",
+          at: Date.now(),
+        });
+
+        return [each.name, key] as const;
+      }),
+    );
+
+    const refusedWith = (words: string, cause: unknown) => {
+      for (const key of keys.values()) skillLetGo(key);
+      toast({
+        words,
+        tone: STATUS_TONE.DANGER,
+        failure: { surface: FAILURE_SURFACE.SKILL_ADD, cause },
+      });
+    };
+
+    void sendInstall(request).then(
+      (answer) => {
+        if ("failure" in answer) {
+          refusedWith(failureLine(answer), { failure: answer.failure });
+
+          return;
+        }
+
+        for (const made of answer.skills) {
+          const key = keys.get(made.name);
+          keys.delete(made.name);
+
+          if (key !== undefined) skillMade(key, made.id);
+          onWritten(made);
+        }
+
+        for (const key of keys.values()) skillLetGo(key);
+      },
+      (cause: unknown) => refusedWith(actFailureWords(cause), cause),
+    );
+  };
+
+  const add = () => {
+    if (offered?.kind !== OFFERED.SOURCE || picked.length === 0 || running) return;
+
+    const request = {
+      workspaceId: workspace.id,
+      scope,
+      text: offered.text,
+      sha: offered.sha,
+      skills: picked.map((each) => each.name),
+    };
+
+    if (readerId !== undefined) {
+      addAtOnce(readerId, request);
+
+      return;
+    }
+
+    run(() =>
+      sendInstall(request).then((answer) => {
+        if ("failure" in answer) return failureLine(answer);
+
+        for (const made of answer.skills) onWritten(made);
+        onClose();
+
+        return undefined;
+      }),
+    );
+  };
+
+  return {
+    source,
+    offered,
+    ticked,
+    count: picked.length,
+    add,
+    fill: () => {
+      if (fillable(source) && !running) setAsked(source.trim());
+    },
+    tick: (next: readonly string[]) => {
+      if (!running) setTicked(next);
+    },
+    changeSource: (next: string) => {
+      setSource(next);
+      setAsked(undefined);
+    },
+  };
+}
+
+function ScopePicker({
+  workspace,
+  scope,
+  disabled,
+  onScope,
+}: {
+  workspace: Workspace;
+  scope: InstalledSkillScope;
+  disabled: boolean;
+  onScope: (scope: InstalledSkillScope) => void;
+}): React.JSX.Element {
+  const menu = useMenu(true);
+  const workspaceLabel = workspace.name.trim() === "" ? WORKSPACE_FALLBACK : workspace.name;
+
+  const options = [
+    { value: INSTALLED_SKILL_SCOPE.PERSONAL, label: SKILLS_LINE.ONLY_YOU, masked: false },
+    { value: INSTALLED_SKILL_SCOPE.WORKSPACE, label: workspaceLabel, masked: true },
+  ] as const;
+
+  const chosen = options.find((each) => each.value === scope) ?? options[0];
+
+  return (
+    <>
+      <ReplayUnmask>
+        <Chip
+          look={CHIP_LOOK.FIELD}
+          chevron
+          disabled={disabled}
+          aria-label={`${SKILLS_LINE.SKILL_FOR}: ${chosen.label}`}
+          {...menu.trigger(dropBelowStart)}
+        >
+          <ReplayMask>
+            <OwnerMark
+              owner={chosen.value}
+              workspace={workspace}
+              mine
+              size={OWNER_MARK_SIZE.INLINE}
+            />
+          </ReplayMask>
+          <ChipName>
+            {chosen.masked ? <ReplayMask>{chosen.label}</ReplayMask> : chosen.label}
+          </ChipName>
+        </Chip>
+      </ReplayUnmask>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label={SKILLS_LINE.SKILL_FOR}
+          menu={menu.drawn}
+          replayUnmasked
+          groups={[
+            options.map((each) => ({
+              label: each.label,
+              replayMasked: each.masked,
+              icon: (
+                <ReplayMask>
+                  <OwnerMark
+                    owner={each.value}
+                    workspace={workspace}
+                    mine
+                    size={OWNER_MARK_SIZE.ROW}
+                  />
+                </ReplayMask>
+              ),
+              checked: each.value === scope,
+              onSelect: () => onScope(each.value),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+    </>
   );
 }
 
@@ -268,21 +609,18 @@ export function SkillFormDialog({
   onExited: () => void;
 }): React.JSX.Element {
   const editing = "skill" in subject ? subject.skill : undefined;
+  const left = "scope" in subject ? subject.left : undefined;
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_CREATE));
   const { mutateAsync: sendUpdate } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_UPDATE));
-
-  const [form, setForm] = useState<SkillForm>(
-    "scope" in subject ? (subject.left ?? EMPTY_SKILL_FORM) : EMPTY_SKILL_FORM,
-  );
+  const [form, setForm] = useState<SkillForm>(left ?? EMPTY_SKILL_FORM);
 
   const [scope, setScope] = useState<InstalledSkillScope>(
     "scope" in subject ? subject.scope : INSTALLED_SKILL_SCOPE.PERSONAL,
   );
 
-  const [tab, setTab] = useState<InstructionsTab>(INSTRUCTIONS_TAB.WRITE);
-  const [source, setSource] = useState("");
-  const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
-  const [leftOut, setLeftOut] = useState(0);
+  const [mode, setMode] = useState<CreateMode>(
+    editing === undefined && left === undefined ? CREATE_MODE.LINK : CREATE_MODE.BY_HAND,
+  );
 
   const writing = useAsyncAction(() =>
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
@@ -290,9 +628,26 @@ export function SkillFormDialog({
 
   const refusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_ADD);
   const toast = useToast();
-
   const nameField = useRef<HTMLInputElement | null>(null);
+  const sourceField = useRef<HTMLInputElement | null>(null);
+  const [firstMode] = useState(mode);
   const scopes = installScopes(workspace);
+  const modePanelId = useId();
+
+  const modeTabIds = {
+    [CREATE_MODE.LINK]: useId(),
+    [CREATE_MODE.BY_HAND]: useId(),
+  };
+
+  const link = useFromLink({
+    workspace,
+    scope,
+    readerId,
+    running: writing.running,
+    onWritten,
+    onClose,
+    run: (act) => void writing.run(act),
+  });
 
   const content = useQuery({
     ...installedSkillQueryOptions(editing?.id ?? ""),
@@ -312,18 +667,8 @@ export function SkillFormDialog({
     setForm(formOfInstalled(editing, read));
   }
 
-  const drafted = useQuery(skillDraftQueryOptions(workspace.id, drafting));
-  const state = drafting === undefined ? undefined : draftState(draftView(drafted));
-
-  if (state?.kind === DRAFT_STATE.FILLED) {
-    setForm(filledFrom(form, state.form));
-    setLeftOut(state.leftOut);
-    setDrafting(undefined);
-  }
-
   const busy = writing.running;
-  const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING;
-  const leftOutWords = leftOutLine(leftOut);
+  const linking = editing === undefined && mode === CREATE_MODE.LINK;
   const drops = filled === undefined ? undefined : dropsLine(filled);
   const unread = editing !== undefined && filled === undefined;
 
@@ -335,25 +680,22 @@ export function SkillFormDialog({
   const instructions = (next: string) => {
     const asked = instructionsChange(form, form.instructions, next);
     writing.clear();
-
-    if (asked.kind === INSTRUCTIONS_CHANGE.SKILL_FILE) {
-      setForm(asked.form);
-      setLeftOut(0);
-      setDrafting(undefined);
-
-      return;
-    }
-
-    setForm({ ...form, instructions: next });
+    setForm(
+      asked.kind === INSTRUCTIONS_CHANGE.SKILL_FILE ? asked.form : { ...form, instructions: next },
+    );
   };
 
-  const fill = () => {
-    if (!fillable(source) || busy) return;
+  const pasteSkillFile = (plain: string): boolean => {
+    const asked = instructionsChange(form, form.instructions, plain);
+
+    if (asked.kind !== INSTRUCTIONS_CHANGE.SKILL_FILE) return false;
     writing.clear();
-    setDrafting({ text: source.trim() });
+    setForm(asked.form);
+
+    return true;
   };
 
-  const createAtOnce = (accountId: string, sent: SkillForm, left: SkillForm) => {
+  const createAtOnce = (accountId: string, sent: SkillForm, kept: SkillForm) => {
     const key = crypto.randomUUID();
     const { name, description } = skillListFields(sent);
     onClose();
@@ -378,7 +720,7 @@ export function SkillFormDialog({
           : {
               action: {
                 label: EDIT_AGAIN,
-                onPress: () => onEditAgain({ scope, form: left }),
+                onPress: () => onEditAgain({ scope, form: kept }),
                 replayUnmasked: true,
               },
               persists: true,
@@ -403,9 +745,8 @@ export function SkillFormDialog({
   };
 
   const send = () => {
-    if (!sendable) return;
+    if (!formSendable(form)) return;
     const sent = sentForm(form);
-    setDrafting(undefined);
 
     if (editing !== undefined) {
       onClose();
@@ -441,8 +782,6 @@ export function SkillFormDialog({
     );
   };
 
-  const shownDraft = state === undefined || state.kind === DRAFT_STATE.FILLED ? undefined : state;
-
   return (
     <Dialog
       open={open}
@@ -451,38 +790,36 @@ export function SkillFormDialog({
       replayUnmasked
       busy={busy}
       holding={form.name !== "" || form.instructions !== ""}
-      initialFocus={nameField}
+      initialFocus={firstMode === CREATE_MODE.LINK ? sourceField : nameField}
       onDismiss={onClose}
       onExited={onExited}
       actionsStart={
         editing === undefined && scopes.length > 1 ? (
-          <ReplayUnmask>
-            <ChoiceBar
-              label={SKILLS_LINE.SKILL_FOR}
-              items={scopes.map((each) => ({
-                value: each.value,
-                label: each.label,
-                replayMasked: each.value === INSTALLED_SKILL_SCOPE.WORKSPACE,
-              }))}
-              value={scope}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              disabled={busy}
-              onChange={setScope}
-            />
-          </ReplayUnmask>
+          <ScopePicker workspace={workspace} scope={scope} disabled={busy} onScope={setScope} />
         ) : undefined
       }
       actions={
         <DialogActions
           onCancel={onClose}
-          act={{
-            verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
-            tone: DIALOG_TONE.PRIMARY,
-            running: editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING,
-            busy,
-            disabled: !sendable,
-            onPress: send,
-          }}
+          act={
+            linking
+              ? {
+                  verb: addSkillsVerb(Math.max(link.count, 1)),
+                  tone: DIALOG_TONE.PRIMARY,
+                  running: SKILLS_LINE.ADDING,
+                  busy,
+                  disabled: link.count === 0,
+                  onPress: link.add,
+                }
+              : {
+                  verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
+                  tone: DIALOG_TONE.PRIMARY,
+                  running: editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING,
+                  busy,
+                  disabled: !formSendable(form),
+                  onPress: send,
+                }
+          }
         />
       }
     >
@@ -503,103 +840,67 @@ export function SkillFormDialog({
             </ReplayMask>
           </ErrorState>
         )
-      ) : (
+      ) : editing === undefined ? (
         <Stack gap={GAP.FIELD}>
-          <FormField label={SKILLS_LINE.SOURCE} optional>
-            {(field) => (
-              <Inline gap={GAP.CONTROL} wrap={false} growFirst>
-                <TextField
-                  field={field}
-                  value={source}
-                  font={TEXT_FIELD_FONT.MONO}
-                  autoCorrect={false}
-                  spellCheck={false}
-                  disabled={busy}
-                  placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
-                  onEnter={fill}
-                  onChange={(next) => {
-                    setSource(next);
-                    setDrafting(undefined);
-                  }}
-                />
-                <Button
-                  variant={BUTTON_VARIANT.OUTLINE}
-                  disabled={!fillable(source) || busy}
-                  busy={state?.kind === DRAFT_STATE.READING}
-                  busyLabel={SKILLS_LINE.READING}
-                  onClick={fill}
-                >
-                  <ReplayUnmask>{SKILLS_LINE.FILL}</ReplayUnmask>
-                </Button>
-              </Inline>
-            )}
-          </FormField>
-          {shownDraft === undefined || shownDraft.kind === DRAFT_STATE.READING ? null : (
-            <DraftShown
-              state={shownDraft}
-              onRetry={() => void drafted.refetch()}
-              onChoose={(skill) => {
-                if (!busy) setDrafting({ text: drafting?.text ?? source.trim(), skill });
-              }}
-            />
-          )}
-          {leftOutWords === undefined ? null : <FormLine text={leftOutWords} attention={false} />}
-          <LabeledRule>
-            <ReplayUnmask>{SKILLS_LINE.OR_BY_HAND}</ReplayUnmask>
-          </LabeledRule>
-          <FormField
-            label={SKILLS_LINE.NAME}
-            error={replayMaskedError(inputProblem(nameProblem(form)))}
-          >
-            {(field) => (
-              <TextField
-                field={field}
-                value={form.name}
-                autoCorrect={false}
-                spellCheck={false}
+          <div className="border-b border-border">
+            <ReplayUnmask>
+              <ChoiceBar
+                label={SKILLS_LINE.HOW}
+                items={MODES}
+                value={mode}
+                look={CHOICE_BAR_LOOK.UNDERLINE}
+                panels={(each) => ({ tab: modeTabIds[each], panel: modePanelId })}
                 disabled={busy}
-                ref={nameField}
-                onChange={(name) => change({ name })}
+                onChange={(next) => {
+                  writing.clear();
+                  setMode(next);
+                }}
               />
-            )}
-          </FormField>
-          <FormField label={SKILLS_LINE.DESCRIPTION} optional>
-            {(field) => (
-              <TextArea
-                field={field}
-                value={form.description}
-                rows={2}
-                grow
-                disabled={busy}
-                placeholder={SKILLS_LINE.DESCRIPTION_PLACEHOLDER}
-                onChange={(description) => change({ description })}
+            </ReplayUnmask>
+          </div>
+          <div id={modePanelId} role="tabpanel" aria-labelledby={modeTabIds[mode]}>
+            {linking ? (
+              <FromLink
+                source={link.source}
+                offered={link.offered}
+                ticked={link.ticked}
+                busy={busy}
+                refusal={writing.refusal}
+                sourceField={sourceField}
+                onSource={(next) => {
+                  writing.clear();
+                  link.changeSource(next);
+                }}
+                onFill={link.fill}
+                onTick={link.tick}
               />
-            )}
-          </FormField>
-          <Checkbox
-            checked={form.modelInvocable}
-            disabled={busy}
-            onChange={(modelInvocable) => change({ modelInvocable })}
-          >
-            {SKILLS_LINE.AUTOMATIC}
-          </Checkbox>
-          <FormField
-            label={SKILLS_LINE.INSTRUCTIONS}
-            error={replayMaskedError(refusedShown(writing.refusal, FAILURE_SURFACE.SKILL_ADD))}
-          >
-            {(field) => (
-              <Instructions
-                field={field}
+            ) : (
+              <ByHand
                 form={form}
-                tab={tab}
-                disabled={busy}
-                onTab={setTab}
-                onChange={instructions}
+                busy={busy}
+                refusal={writing.refusal}
+                drops={drops}
+                nameField={nameField}
+                onChange={change}
+                onInstructions={instructions}
+                onPasteText={pasteSkillFile}
+                onSave={send}
               />
             )}
-          </FormField>
-          {drops === undefined ? null : <FormLine text={drops} attention />}
+          </div>
         </Stack>
+      ) : (
+        <ByHand
+          form={form}
+          busy={busy}
+          refusal={writing.refusal}
+          drops={drops}
+          nameField={nameField}
+          onChange={change}
+          onInstructions={instructions}
+          onPasteText={pasteSkillFile}
+          onSave={send}
+        />
       )}
     </Dialog>
   );

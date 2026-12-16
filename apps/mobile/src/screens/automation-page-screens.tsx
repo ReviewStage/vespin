@@ -50,7 +50,6 @@ import {
   FailedReadRow,
   firingLook,
   GLYPH,
-  glyphSymbol,
   LIST_LOOK,
   type ListScopes,
   ListSection,
@@ -65,9 +64,7 @@ import {
   SettingsForm,
   ToggleRow,
   TRY_AGAIN_WORDS,
-  useColors,
   useMinute,
-  useSideRail,
   ValueRow,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -279,10 +276,8 @@ function AutomationDetail({
   readonly acts: AutomationActs;
 }) {
   const router = useRouter();
-  const colors = useColors();
   const now = useMinute();
   const maker = useAutomationMaker(automation, workspace.id);
-  const rail = useSideRail();
   const [asking, setAsking] = useState(false);
   const edit = () => router.push(editAutomationRoute(automation.id, workspace.id));
   const menu = automationMenu(automation, workspace, acts, maker, () => setAsking(true), edit);
@@ -296,17 +291,7 @@ function AutomationDetail({
   return (
     <>
       <Stack.Screen options={{ title: automation.name }} />
-      <Stack.Toolbar placement="right">
-        {stackBarMenu(menu, rail)}
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.EDIT)}
-          tintColor={colors.TEXT}
-          accessibilityLabel={AUTOMATION_PHONE_WORDS.EDIT}
-          onPress={edit}
-        >
-          {AUTOMATION_PHONE_WORDS.EDIT}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{stackBarMenu(menu)}</Stack.Toolbar>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection>
@@ -380,10 +365,6 @@ function AutomationDetail({
                 />
               </>
             )}
-            <ValueRow
-              label={AUTOMATION_PHONE_WORDS.SLACK_DELIVERY}
-              value={onOff(automation.slackDelivery === true)}
-            />
           </ListSection>
           <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>

@@ -1735,7 +1735,7 @@ private func record(_ request: [String: Any]) async throws -> [String: Any] {
         throw HelperError(
             kind: ERROR_KIND.recordingRunning, message: "A recording already runs: stop it with stop_recording first.")
     }
-    let maxSeconds = Double(min(max(integer(request, "max_seconds") ?? 120, 1), 120))
+    let maxSeconds = Double(min(max(integer(request, "max_seconds") ?? 600, 1), 600))
     let maxBytes = max(integer(request, "max_bytes") ?? 0, 1)
     let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     let window = try recordedWindow(app, in: content)

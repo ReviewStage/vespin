@@ -101,7 +101,10 @@ function sentryApi(codes: ReadonlyMap<string, string>) {
   return { layer, heard };
 }
 
-const standing = (settings: SentryAppSettings | undefined) =>
+const standing = (
+  settings: SentryAppSettings | undefined,
+  allowedWorkspaces?: ReadonlySet<string>,
+) =>
   Effect.gen(function* () {
     const codes = new Map<string, string>();
     const sentry = sentryApi(codes);
@@ -110,7 +113,7 @@ const standing = (settings: SentryAppSettings | undefined) =>
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(SentryApp, sentryAppService(settings, ["SENTRY_APP_SLUG"])),
+      Layer.succeed(SentryApp, sentryAppService(settings, ["SENTRY_APP_SLUG"], allowedWorkspaces)),
       sentry.layer,
     );
 
@@ -250,6 +253,27 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
         assert.deepEqual(unknown.body, { error: HOSTED_API_ERROR.NOT_FOUND });
         assert.deepEqual(strangersRead.body, { error: HOSTED_API_ERROR.NOT_FOUND });
         assert.deepEqual(read.body, { configured: true, installations: [] });
+      }),
+  );
+
+  it.effect(
+    "a workspace off the allowed list is answered as not configured and refused an install, while one on it begins",
+    () =>
+      Effect.gen(function* () {
+        const allowed = yield* team;
+        const other = yield* team;
+        const group = yield* standing(SETTINGS, new Set([allowed.workspaceId]));
+
+        const allowedRead = yield* group.read(allowed.member, allowed.workspaceId);
+        const allowedInstall = yield* group.install(allowed.admin, allowed.workspaceId);
+        const otherRead = yield* group.read(other.member, other.workspaceId);
+        const otherInstall = yield* group.install(other.admin, other.workspaceId);
+
+        assert.deepEqual(allowedRead.body, { configured: true, installations: [] });
+        assert.equal(allowedInstall.status, HOSTED_HTTP_STATUS.OK);
+        assert.notEqual(allowedInstall.state, undefined);
+        assert.deepEqual(otherRead.body, { configured: false, installations: [] });
+        assert.deepEqual(otherInstall.body, { error: HOSTED_API_ERROR.UNAVAILABLE });
       }),
   );
 

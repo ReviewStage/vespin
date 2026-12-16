@@ -2,17 +2,30 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { listAgents } from "@repo/database/models/agent-store";
 import { deleteTaskCommitted } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { startedBlank } from "../agents/coder-host/status.js";
 import { everyStoppedForGood, standsStopped } from "../agents/coder-host/stop.js";
+import { hostVmsDeletedWithAgents } from "../agents/device-discard.js";
 import { retiredBeforeDelete, retiringReach } from "../agents/retire-sessions.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { taskThreadMembers } from "../inbox/inbox-store.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+
+const threadMembersBeforeDelete = (taskId: string) =>
+  taskThreadMembers(taskId).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a deleted task's thread members were not read: ${failure._tag}`),
+        [],
+      ),
+    ),
+  );
 
 export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
@@ -21,7 +34,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
 ): Effect.fn.Return<
   { readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const retiring = yield* retiringReach(userId);
 
@@ -34,6 +47,7 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
     retiredBeforeDelete(retiring)(agents.map(({ conversationId }) => conversationId)),
   );
   const stopped = new Set(agents.map(({ id }) => id));
+  const members = yield* threadMembersBeforeDelete(taskId);
 
   const deleted = yield* hostedStoreOrUnavailable(
     deleteTaskCommitted(userId, taskId, { stoppedAgentIds: stopped }).pipe(
@@ -44,6 +58,8 @@ export const deleteTaskStoppingAgents = /* @__PURE__ */ Effect.fnUntraced(functi
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* refreshLiveActivitiesAfterResponse(members);
+  yield* hostVmsDeletedWithAgents(agents);
 
   return deleted.value;
 });
@@ -54,7 +70,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
 ): Effect.fn.Return<
   { readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const retiring = yield* retiringReach(userId);
 
@@ -74,6 +90,7 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
   );
 
   if (!stopped) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+  const members = yield* threadMembersBeforeDelete(taskId);
 
   const deleted = yield* hostedStoreOrUnavailable(
     deleteTaskCommitted(userId, taskId, {
@@ -85,6 +102,8 @@ export const deleteTaskOfStoppedAgents = /* @__PURE__ */ Effect.fnUntraced(funct
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* refreshLiveActivitiesAfterResponse(members);
+  yield* hostVmsDeletedWithAgents(agents);
 
   return deleted.value;
 });

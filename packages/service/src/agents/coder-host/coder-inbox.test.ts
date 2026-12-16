@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { posix } from "node:path";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
@@ -26,8 +27,9 @@ import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { pngBytes } from "@repo/wire/testing";
+import { m4aBytes, mp4Bytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
@@ -35,6 +37,7 @@ import { type InboxAgent, readInboxAttachment, taskInboxItems } from "../../inbo
 import { keepDescriptionFileBytes, keepPictureBytesOne } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
+import { CODER } from "./bounds.js";
 import {
   INBOX_REFUSAL,
   type InboxListResult,
@@ -151,9 +154,84 @@ const keptBeside = (
     return kept.id;
   });
 
+const AFTER_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open the form" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 900, text: "Submit", note: "Saved" },
+];
+
+const BEFORE_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open the form" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 1400, text: "Submit" },
+];
+
+const shownPair = (
+  agent: Pick<ThreadPoster, "userId" | "agentId">,
+  after: Uint8Array,
+  before: Uint8Array,
+) =>
+  Effect.gen(function* () {
+    const target = yield* conversationOf(agent);
+    const video = { contentType: CONVERSATION_MEDIA_TYPE.MP4, width: 4, height: 3 };
+
+    const keep = (bytes: Uint8Array, marks: readonly RecordingMark[]) =>
+      Effect.map(keepPictureBytesOne(target, { ...video, bytes, marks }), Option.getOrThrow);
+
+    const keptAfter = yield* keep(after, AFTER_MARKS);
+    const keptBefore = yield* keep(before, BEFORE_MARKS);
+
+    const comparison = {
+      beforeId: keptBefore.id,
+      beforeLabel: "main",
+      afterLabel: "this PR",
+      beforeMarks: BEFORE_MARKS,
+    };
+
+    const db = yield* Database;
+    yield* db.insert(messages).values({
+      ...target,
+      seq: 1,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.ASSISTANT,
+      // SAFETY: the part is the stored vocabulary's, spelled as the relay writes a tool's call.
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: "call-1",
+          state: "output-available",
+          input: { images: [{ path: "after.mp4", caption: "Flow", before_path: "before.mp4" }] },
+          output: {
+            status: ACTION_RESULT_STATUS.ACCEPTED,
+            pictures: [{ ...keptAfter, comparison }, { ...keptBefore }],
+          },
+        },
+      ] as never,
+      placedAt: new Date(),
+    });
+
+    return keptAfter.id;
+  });
+
 const input = (value: WireBoundaryInput) => unparsedWire(value);
 
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
+
+const sandboxHolding =
+  (path: string, bytes: Uint8Array): InboxSandboxDoor =>
+  () =>
+    Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: (read: { readonly path: string }) =>
+        Promise.resolve(
+          read.path === posix.resolve(CODER.CHECKOUT_PATH, path)
+            ? new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(bytes);
+                  controller.close();
+                },
+              })
+            : null,
+        ),
+    });
 
 const person = (id: string) =>
   `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: id }, { workspace: "acme", repository: null })})`;
@@ -251,6 +329,70 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
   );
 
   it.effect(
+    "a post that draws a recording another agent showed by its id keeps its chapters and steps and its before/after pair",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const place = { id: agent.taskId, workspaceId: agent.workspaceId };
+        const teammate = yield* agentOn(agent.userId, place);
+        const before = mp4Padded(mp4Bytes(4, 3), 4_000);
+        const afterId = yield* shownPair(teammate, mp4Padded(mp4Bytes(4, 3), 5_000), before);
+        const drawing = { ...QUEUE, body: `![The flow](${afterId} "Submitting the form")` };
+
+        expect(yield* post(agent, drawing)).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+        });
+        const item = yield* onlyItem(agent);
+        const files = item.thread?.[0]?.files ?? [];
+
+        expect(files.map((file) => ({ marks: file.marks, labels: file.comparison }))).toEqual([
+          {
+            marks: AFTER_MARKS,
+            labels: expect.objectContaining({
+              beforeLabel: "main",
+              afterLabel: "this PR",
+              beforeMarks: BEFORE_MARKS,
+            }),
+          },
+        ]);
+
+        const copy = yield* readInboxAttachment(
+          agent.userId,
+          item.id,
+          files[0]?.comparison?.beforeId ?? "",
+        );
+
+        expect(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body))).toEqual(before);
+
+        const own = yield* withAttachmentUploads(
+          readableBodyFiles(teammate, drawing.body, noSandbox),
+        );
+
+        expect(own.map((file) => ({ marks: file.marks, before: file.pair?.before.marks }))).toEqual(
+          [{ marks: AFTER_MARKS, before: BEFORE_MARKS }],
+        );
+      }),
+  );
+
+  it.effect("a post keeps on its thread a sound clip of tens of MB from the sandbox", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const clip = mp4Padded(m4aBytes(), 10_000_000);
+      const sandbox = sandboxHolding("clips/voice.m4a", clip);
+      const drawing = { ...QUEUE, body: "![The voice](clips/voice.m4a)" };
+
+      assert.equal((yield* post(agent, drawing, sandbox)).status, ACTION_RESULT_STATUS.ACCEPTED);
+      const item = yield* onlyItem(agent);
+      const [message] = item.thread ?? [];
+      const [, written = ""] = /!\[[^\]]*\]\(<?([^\s)>]+)/u.exec(message?.text ?? "") ?? [];
+      const named = inboxAttachmentOf(written);
+      const kept = yield* readInboxAttachment(agent.userId, item.id, named?.attachmentId ?? "");
+
+      assert.equal(blobs.bytesOf(Option.getOrThrow(kept).body).byteLength, clip.byteLength);
+    }),
+  );
+
+  it.effect(
     "a Manager's chat message copies any picture kept beside its own transcript, a computer tool's window among them, but never another agent's it did not show",
     () =>
       Effect.gen(function* () {
@@ -275,7 +417,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
   );
 
   it.effect(
-    "a decide option carries a page of another task of its workspace, and refuses one shown on no task, whose link goes in the body instead",
+    "a decide option carries a page of another task of its workspace, and one shown on no task once the body links it",
     () =>
       Effect.gen(function* () {
         const { workspaceId, ...agent } = yield* openAgent;
@@ -306,16 +448,21 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           ),
         );
 
-        const decide = (page: string) => ({
+        const decide = (page: string, body = QUEUE.body) => ({
           ...QUEUE,
+          body,
           ask: {
             type: INBOX_ASK.DECIDE,
             options: [{ label: "This one", media: [{ page, version: 1 }] }, { label: "Neither" }],
           },
         });
 
-        const taskless = yield* post(agent, decide(managerPage.id));
-        assert.equal(refusalOf(taskless), INBOX_REFUSAL.TASKLESS_PAGE);
+        const unlinked = yield* post(agent, decide(managerPage.id));
+        assert.equal(refusalOf(unlinked), INBOX_REFUSAL.TASKLESS_PAGE);
+
+        const elsewhere = `https://vespin.dev/acme/agent/${other.agentId}/page/${managerPage.id}`;
+        const misrouted = yield* post(agent, decide(managerPage.id, elsewhere));
+        assert.equal(refusalOf(misrouted), INBOX_REFUSAL.TASKLESS_PAGE);
 
         const posted = yield* post(agent, decide(taskPage.id));
         assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
@@ -329,6 +476,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
             version: 1,
             title: "Export",
             place: { taskId: otherTask.id },
+          },
+        ]);
+
+        const linked = `[@Plan](https://vespin.dev/acme/agent/${manager.id}/page/${managerPage.id})`;
+        const plan = { ...decide(managerPage.id, linked), key: "plan", title: "Which plan?" };
+        const taskless = yield* post(agent, plan);
+        assert.equal(taskless.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(taskless));
+        const items = yield* taskInboxItems(agent.userId, agent.taskId);
+        const shown = items.find((one) => one.title === plan.title)?.thread?.at(-1)?.ask;
+        assert.ok(shown?.type === INBOX_ASK.DECIDE && "options" in shown);
+        assert.deepEqual(shown.options[0]?.media, [
+          {
+            type: INBOX_OPTION_MEDIA.AGENT_PAGE,
+            pageId: managerPage.id,
+            version: 1,
+            title: "Plan",
+            place: { agentId: manager.id },
           },
         ]);
       }),

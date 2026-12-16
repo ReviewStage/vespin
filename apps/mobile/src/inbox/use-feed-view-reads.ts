@@ -3,7 +3,7 @@ import { type FeedDueItem, feedEntryRead } from "@repo/features/inbox-feed-model
 import { isUnread } from "@repo/features/inbox-list-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
-import { useIsFocused } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "../host/host-provider.js";
@@ -12,7 +12,7 @@ import type { PhoneFeedEntry } from "./use-inbox-feed.js";
 const VIEW_TICK_MS = 200;
 
 function markRefused(cause: unknown): void {
-  console.error("A read mark did not go.", cause);
+  console.error("Failed to mark as read.", cause);
 }
 
 export interface FeedViewReads {
@@ -25,13 +25,19 @@ export function useFeedViewReads(entries: readonly PhoneFeedEntry[]): FeedViewRe
   const dwell = useRef(feedViewDwell());
   const ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const byKey = useRef(new Map<string, PhoneFeedEntry>());
-  const focused = useIsFocused();
-  const inFront = useRef(focused);
+  const inFront = useRef(false);
 
-  useLayoutEffect(() => {
-    inFront.current = focused;
-    dwell.current.restart(Date.now());
-  }, [focused]);
+  useFocusEffect(
+    useCallback(() => {
+      inFront.current = true;
+      dwell.current.restart(Date.now());
+
+      return () => {
+        inFront.current = false;
+        dwell.current.restart(Date.now());
+      };
+    }, []),
+  );
 
   useLayoutEffect(() => {
     byKey.current = new Map(entries.map((entry) => [entry.key, entry]));

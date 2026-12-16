@@ -5,21 +5,37 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import type { WorkspaceExperiment } from "@repo/settings";
-import { Cause, type Context, Effect, Exit, type Layer, Schema } from "effect";
+import { Cause, Context, Effect, Exit, type Layer, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
 import type { AgentBrowser } from "../agents/browser/agent-browser.js";
+import { FIND_FIRST_WORDS } from "../agents/coder-host/manager-match.js";
 import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
+import { CallerConnection } from "../auth/caller-connection.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import { PageLinks } from "../pages/page-links.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
+import { PicturedAnswer } from "./shown-results.js";
 import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } from "./tools.js";
 
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
-const SERVER_INSTRUCTIONS =
+export const SERVER_INSTRUCTIONS =
+  `In ${PRODUCT_NAME}, a member works through tasks with agents. In each workspace, Managers ` +
+  "own areas of work, each named by the first line of its instructions, and the member's " +
+  "Chief of Staff is their point person; work flows through them as tasks, which coding " +
+  `agents carry out. ${FIND_FIRST_WORDS} A Manager plans the work it is handed and starts ` +
+  `its agents, so hand a request to one with ${MEMBER_MCP_TOOL.MESSAGE_AGENT} rather than ` +
+  "starting a coding agent yourself; where no Manager owns its area, the member's Chief of " +
+  "Staff can take it and make a Manager or a task for it. Start a coding agent with " +
+  `${MEMBER_MCP_TOOL.START_AGENT} only where the member asked for one or the work is one ` +
+  "change on a task you found. Follow " +
+  `either with ${MEMBER_MCP_TOOL.WAIT_FOR_AGENT}, then read a Manager's answer with ` +
+  `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} and a coding agent's work with ` +
+  `${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}. ` +
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
   `which ${PRODUCT_NAME} draws as its chip and which opens it anywhere else: ` +
   linkRuleWords(`${LINK_ORIGIN}/<workspace>`) +
@@ -35,7 +51,7 @@ export type MemberMcpRequestServices = Exclude<
 export type MemberMcpAgentSandbox = Layer.Layer<
   AgentSandbox | AgentBrowser,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox
+  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
 >;
 
 const isRefusal = Schema.is(
@@ -43,9 +59,15 @@ const isRefusal = Schema.is(
 );
 
 function toolResult(result: MemberMcpToolResult): CallToolResult {
-  const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify(result) }];
+  const { answer, pictures } =
+    result instanceof PicturedAnswer ? result : { answer: result, pictures: [] };
 
-  return isRefusal(result) ? { content, isError: true } : { content };
+  const content: CallToolResult["content"] = [
+    { type: "text", text: JSON.stringify(answer) },
+    ...pictures.map((picture) => ({ type: "image" as const, ...picture })),
+  ];
+
+  return isRefusal(answer) ? { content, isError: true } : { content };
 }
 
 const TOOL_FAILED_RESULT: CallToolResult = {
@@ -72,6 +94,9 @@ async function throughDoor(
     Effect.provide(agentSandbox),
     Effect.provideService(WorkspacePlugin, workspaces),
     Effect.provideService(AdmittedMember, member),
+    Effect.provideService(CallerConnection, {
+      connection: Option.some({ userId: member.userId, clientId: member.clientId }),
+    }),
   );
 
   const exit = await Effect.runPromiseExitWith(services)(answered);
@@ -93,8 +118,12 @@ export function memberMcpServer(
     capabilities: { tools: { listChanged: false } },
   });
 
+  const previewLinks = Context.get(services, PageLinks).sandbox !== undefined;
+
   for (const tool of MEMBER_MCP_TOOLS) {
     if (tool.experiment !== undefined && !experimentsOn.has(tool.experiment)) continue;
+
+    if (tool.needsPreviewLinks === true && !previewLinks) continue;
     server.registerTool(
       tool.name,
       {

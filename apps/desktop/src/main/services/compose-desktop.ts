@@ -35,12 +35,13 @@ import {
 } from "@repo/host/quit";
 import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import type { ColorCode } from "@repo/host/task-code-remote";
-import { HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
+import { APP_SETTING_SCHEMA, HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { app, BrowserWindow, net, type WebContents } from "electron";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
+import { takeQuietRelaunch } from "../quiet-relaunch";
 import { createElectronUpdaterEngine } from "../update-installer";
 import { advertiseHandoff, type Handoff, handoff } from "../window/handoff";
 import { type MenuOffers, menuOffers } from "../window/menu-offers";
@@ -148,7 +149,10 @@ export function composeDesktop(
         Effect.runPromiseWith(services)(Effect.withErrorReporting(effect, { defectsOnly: true }));
 
       const updateEngine =
-        config.packaged && config.runMode.sendsNetwork && config.platform === "darwin"
+        config.packaged &&
+        config.flavor.updates &&
+        config.runMode.sendsNetwork &&
+        config.platform === "darwin"
           ? createElectronUpdaterEngine()
           : undefined;
 
@@ -205,6 +209,7 @@ export function composeDesktop(
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
+        quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 
       const colorCode = yield* colorCodeInUtilityProcess(config.resourceDirectory);
@@ -301,6 +306,16 @@ export function composeDesktop(
         engine: updateEngine,
         beforeRestart: quit.teardown,
         askBeforeRestart: () => askFirst(LEAVE.RESTART),
+        relaunch: () => {
+          app.relaunch();
+          app.quit();
+        },
+        idleRestart: () => ({
+          enabled:
+            state.snapshot().settings?.stored.installUpdates ??
+            APP_SETTING_SCHEMA.installUpdates.default,
+          atStake: leaveQuestion(LEAVE.RESTART, atStake()) !== undefined,
+        }),
         state,
         showSettings: () => {
           windows.panels.focusExpanded();

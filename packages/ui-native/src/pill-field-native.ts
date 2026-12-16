@@ -12,6 +12,12 @@ export interface NativePill {
   readonly emojiFill?: string | undefined;
   readonly emojiFillDark?: string | undefined;
   readonly emojiEdge?: string | undefined;
+  readonly faceLetter?: string | undefined;
+  readonly faceHue?: string | undefined;
+  readonly faceHueDark?: string | undefined;
+  readonly faceInk?: string | undefined;
+  readonly facePicture?: string | undefined;
+  readonly faceRound?: boolean | undefined;
   readonly tint?: ColorValue | undefined;
 }
 
@@ -38,13 +44,20 @@ export type NativeToldRun =
   | { readonly pill: { readonly markdown: string } };
 
 export interface NativeWords {
-  readonly runs: readonly NativeToldRun[];
+  readonly runs?: readonly NativeToldRun[] | undefined;
   readonly before: string;
   readonly after: string;
+  readonly bareBefore?: string | undefined;
+  readonly bareAfter?: string | undefined;
   readonly caret: number;
   readonly selected: boolean;
   readonly changes: number;
   readonly typedAt?: number | undefined;
+}
+
+export interface NativeBareHighlight {
+  readonly start: number;
+  readonly length: number;
 }
 
 export interface NativeWord {
@@ -74,6 +87,7 @@ interface NativePillFieldProps {
   readonly placeholder?: string | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly pastesPictures?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onWords: (event: NativeSyntheticEvent<NativeWords>) => void;
   readonly onHeight: (event: NativeSyntheticEvent<{ readonly height: number }>) => void;
@@ -81,8 +95,18 @@ interface NativePillFieldProps {
   readonly onPillPress?:
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
     | undefined;
+  readonly onPastePictures?:
+    | ((
+        event: NativeSyntheticEvent<{ readonly uris: readonly string[]; readonly dropped: number }>,
+      ) => void)
+    | undefined;
   readonly offer?: string | undefined;
   readonly offerBare?: string | undefined;
+  readonly bareHighlight?: NativeBareHighlight | undefined;
+  readonly bareOffer?: string | undefined;
+  readonly onBareOffer?:
+    | ((event: NativeSyntheticEvent<{ readonly id: string }>) => void)
+    | undefined;
   readonly onOffer?:
     | ((
         event: NativeSyntheticEvent<{

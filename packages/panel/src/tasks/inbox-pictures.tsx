@@ -1,6 +1,7 @@
-import type { FileChip } from "@repo/features/attachment-model";
+import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import type { InboxMessage } from "@repo/features/inbox-wire";
+import type { RecordingComparisonWire, RecordingMark } from "@repo/features/recording-wire";
 import { cssCustomProperties, joinRefs, PictureSetTile, useNearView } from "@repo/ui";
 import { PICTURE_STATE, type PictureState, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ import { pictureUnread } from "../failure-report.js";
 import {
   knownPictureSize,
   PICTURE_BLOCK_CLASS,
+  PICTURE_FIT,
   PictureBlock,
   type PictureSize,
 } from "../picture-block.js";
@@ -37,6 +39,8 @@ interface DrawnPicture {
   readonly alt: string;
   readonly caption: string | undefined;
   readonly name: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
   readonly anchor: RefObject<HTMLElement | null>;
 }
 
@@ -53,13 +57,31 @@ type SizedFile = NonNullable<InboxMessage["files"]>[number];
 
 export const InboxPictureFiles = createContext<readonly SizedFile[]>([]);
 
-function viewerFile(picture: WalkedPicture, url: string): FileChip {
+function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | undefined): FileChip {
   const mediaType = url.slice("data:".length, url.indexOf(";"));
   const words = picture.caption || UNNAMED_PICTURE;
   const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
   const alt = picture.alt === "" ? undefined : picture.alt;
 
-  return { name: saved.replace(UNSAVEABLE, "-"), mediaType, url, alt };
+  const comparison: RecordingComparison | undefined =
+    picture.comparison !== undefined && beforeUrl !== undefined
+      ? {
+          beforeUrl,
+          beforeLabel: picture.comparison.beforeLabel,
+          afterLabel: picture.comparison.afterLabel,
+          beforeMarks: picture.comparison.beforeMarks,
+        }
+      : undefined;
+
+  return {
+    name: saved.replace(UNSAVEABLE, "-"),
+    mediaType,
+    url,
+    mediaId: picture.attachmentId,
+    alt,
+    ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
+    ...(comparison === undefined ? undefined : { comparison }),
+  };
 }
 
 export function InboxPicture({
@@ -76,6 +98,8 @@ export function InboxPicture({
   const door = useContext(InboxPicturesContext);
   const file = useContext(InboxPictureFiles).find((each) => each.attachmentId === attachmentId);
   const size = knownPictureSize(file?.width, file?.height);
+  const marks = file?.marks;
+  const wireComparison = file?.comparison;
   const key = useId();
   const anchor = useRef<HTMLElement | null>(null);
   const [place, { near, height }] = useNearView();
@@ -87,9 +111,26 @@ export function InboxPicture({
     pictureUnread,
   );
 
+  const beforeState = usePicture(
+    {
+      ...pictureQuery(door?.itemId ?? "", wireComparison?.beforeId ?? "", door?.read),
+      enabled: near && wireComparison !== undefined,
+    },
+    pictureUnread,
+  );
+
   useLayoutEffect(
-    () => register?.(key, { attachmentId, alt, caption, name, anchor }),
-    [register, key, attachmentId, alt, caption, name],
+    () =>
+      register?.(key, {
+        attachmentId,
+        alt,
+        caption,
+        name,
+        marks,
+        comparison: wireComparison,
+        anchor,
+      }),
+    [register, key, attachmentId, alt, caption, name, marks, wireComparison],
   );
 
   if (door === undefined) return null;
@@ -106,6 +147,16 @@ export function InboxPicture({
   }
 
   if (state.kind === PICTURE_STATE.READY && near) {
+    const comparison: RecordingComparison | undefined =
+      wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
+        ? {
+            beforeUrl: beforeState.url,
+            beforeLabel: wireComparison.beforeLabel,
+            afterLabel: wireComparison.afterLabel,
+            beforeMarks: wireComparison.beforeMarks,
+          }
+        : undefined;
+
     return (
       <PictureBlock
         ref={placed}
@@ -113,7 +164,10 @@ export function InboxPicture({
         alt={alt}
         caption={caption}
         size={size}
+        marks={marks}
+        comparison={comparison}
         onOpen={() => door.open(key)}
+        fit={PICTURE_FIT.CHAT}
       />
     );
   }
@@ -125,6 +179,7 @@ export function InboxPicture({
       alt={alt}
       caption={caption}
       size={size}
+      fit={PICTURE_FIT.CHAT}
     />
   );
 }
@@ -192,6 +247,7 @@ export interface InboxPictureThumb {
 export function useInboxPictureThumb(
   attachmentId: string,
   alt: string,
+  marks?: readonly RecordingMark[] | undefined,
 ): InboxPictureThumb | undefined {
   const door = useContext(InboxPicturesContext);
   const key = useId();
@@ -204,8 +260,8 @@ export function useInboxPictureThumb(
   );
 
   useLayoutEffect(
-    () => register?.(key, { attachmentId, alt, caption: alt, name: undefined, anchor }),
-    [register, key, attachmentId, alt],
+    () => register?.(key, { attachmentId, alt, caption: alt, name: undefined, marks, anchor }),
+    [register, key, attachmentId, alt, marks],
   );
 
   const place = useCallback((element: HTMLElement | null) => {
@@ -229,25 +285,30 @@ interface WalkedPicture {
   readonly alt: string;
   readonly caption: string | undefined;
   readonly name: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 function inDrawnOrder(drawn: ReadonlyMap<string, DrawnPicture>): readonly WalkedPicture[] {
-  const standing = [...drawn].flatMap(([key, { attachmentId, alt, caption, name, anchor }]) =>
-    anchor.current === null
-      ? []
-      : [{ key, attachmentId, alt, caption, name, element: anchor.current }],
+  const standing = [...drawn].flatMap(
+    ([key, { attachmentId, alt, caption, name, marks, comparison, anchor }]) =>
+      anchor.current === null
+        ? []
+        : [{ key, attachmentId, alt, caption, name, marks, comparison, element: anchor.current }],
   );
 
   standing.sort((one, other) =>
     one.element.compareDocumentPosition(other.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
   );
 
-  return standing.map(({ key, attachmentId, alt, caption, name }) => ({
+  return standing.map(({ key, attachmentId, alt, caption, name, marks, comparison }) => ({
     key,
     attachmentId,
     alt,
     caption,
     name,
+    marks,
+    comparison,
   }));
 }
 
@@ -275,12 +336,22 @@ function ItemViewer({
     combine: (results) => results.map((result) => result.data),
   });
 
+  const beforeReads = useQueries({
+    queries: pictures.map((picture) => ({
+      ...pictureQuery(itemId, picture.comparison?.beforeId ?? ""),
+      enabled: picture.comparison !== undefined,
+    })),
+    combine: (results) => results.map((result) => result.data),
+  });
+
   const held = pictures.flatMap((picture, index) => {
     const read = reads[index];
 
     if (read?.kind !== PICTURE_STATE.READY) return [];
+    const beforeRead = beforeReads[index];
+    const beforeUrl = beforeRead?.kind === PICTURE_STATE.READY ? beforeRead.url : undefined;
 
-    return [{ picture, file: viewerFile(picture, read.url) }];
+    return [{ picture, file: viewerFile(picture, read.url, beforeUrl) }];
   });
 
   const byKey = held.findIndex((each) => each.picture.key === shown.key);

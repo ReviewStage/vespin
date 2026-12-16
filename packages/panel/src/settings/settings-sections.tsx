@@ -2,6 +2,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { PULL_REQUEST_FOOTER_WORDS } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
@@ -109,7 +110,9 @@ export const SECTION = {
   WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
+  SLACK_CONFIG_TOKENS: "slack-config-tokens",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
+  USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
   USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
@@ -135,6 +138,7 @@ export const SECTION = {
   PREFERENCES_GENERAL: "preferences-general",
   PREFERENCES_AGENTS: "preferences-agents",
   PRIVACY: "privacy",
+  MANAGERS: "managers",
   NEW_AGENTS: "new-agents",
   ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
@@ -145,6 +149,7 @@ export const SECTION = {
   CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
   ABOUT_UPDATES: "about-updates",
+  ABOUT_DEVELOPER: "about-developer",
   SHORTCUTS_GROUP: "shortcuts-group",
   SHORTCUTS_WRITING: "shortcuts-writing",
   SHORTCUTS_FILES_CHANGED: "shortcuts-files-changed",
@@ -195,7 +200,7 @@ const SETTINGS_SECTIONS = {
   [SECTION.WORKSPACE_PULL_REQUESTS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.WORKSPACE,
-    head: "Pull requests",
+    head: PULL_REQUEST_FOOTER_WORDS.HEADING,
     words: "footer started from agent requested by description GitHub",
     drawn: workspaceShown,
   },
@@ -207,20 +212,28 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Channels",
   },
+  [SECTION.SLACK_CONFIG_TOKENS]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Your Slack app configuration tokens",
+  },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
     head: "Overview",
     words:
-      "usage overview month picker past months history tokens by day daily chart models agents started pull requests merged prs cache hit rate change",
+      "usage overview month picker past months history tokens by day daily chart models agents started pull requests merged prs cache hit rate change est api value list price spend cost",
     drawn: workspaceShown,
+  },
+  [SECTION.USAGE_DAILY]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Daily usage",
   },
   [SECTION.USAGE_BREAKDOWN]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
-    head: "Where tokens went",
+    head: "Breakdown",
     words:
-      "usage breakdown tokens by model repository repositories repo agent agents top member members people input output cached turns agents started pull requests merged prs",
+      "usage breakdown where tokens went by model repository repositories repo source sources interactive manager managers automation automations agent agents top member members people input output cached turns agents started pull requests merged prs est api value list price spend cost",
     drawn: workspaceShown,
   },
   [SECTION.USAGE_ACTIVITY]: {
@@ -315,6 +328,11 @@ const SETTINGS_SECTIONS = {
     words: `run action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
   },
+  [SECTION.MANAGERS]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Managers",
+  },
   [SECTION.NEW_AGENTS]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
@@ -353,7 +371,7 @@ const SETTINGS_SECTIONS = {
   },
   [SECTION.CUSTOM_MCP_SERVERS]: {
     found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.INTEGRATIONS,
+    page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
     head: CUSTOM_MCP_WORDS.SECTION,
     words: "custom mcp server servers remote url add header api key authorization tools own",
     drawn: (input) => input.accountDrawn,
@@ -421,6 +439,11 @@ const SETTINGS_SECTIONS = {
   [SECTION.ABOUT_UPDATES]: {
     found: SECTION_FOUND.PAGE,
     head: "Updates",
+  },
+  [SECTION.ABOUT_DEVELOPER]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Developer",
   },
   [SECTION.SHORTCUTS_GROUP]: {
     found: SECTION_FOUND.ROWS,

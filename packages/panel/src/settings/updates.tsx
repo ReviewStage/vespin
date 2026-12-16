@@ -1,6 +1,7 @@
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import { UPDATE_ENDPOINT } from "@repo/host/update-service";
+import { SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE, type SettingsRowsInput } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { UPDATE_FAILURE } from "@repo/settings/update";
@@ -21,6 +22,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
 import { failureShown, type ShownFailure } from "../failure-report.js";
+import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const READ_ONLY_VOLUME_FAILURE: ShownFailure = {
@@ -82,9 +84,11 @@ function updateButton(action: UpdateRowAction, control: UpdateControl): React.JS
 export function UpdatesSection({
   control,
   offered,
+  view,
 }: {
   control: UpdateControl;
   offered: boolean;
+  view: SettingsRowsInput | undefined;
 }): React.JSX.Element {
   const { mutate: sendUpdateOpenChangelog } = useMutation(
     pressMutation(ACT_KIND.UPDATE_OPEN_CHANGELOG),
@@ -164,6 +168,7 @@ export function UpdatesSection({
           {() => updateButton(row.action, control)}
         </SettingsRow>
       </div>
+      {view ? <SchemaSettingRows page={SCHEMA_SETTINGS_PAGE.ABOUT} view={view} /> : null}
     </SettingsSection>
   );
 }

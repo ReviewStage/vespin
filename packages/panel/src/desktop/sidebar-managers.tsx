@@ -16,11 +16,19 @@ import {
   GroupAction,
   GroupHeader,
   IconButton,
+  NavItem,
   PlusIcon,
   Tooltip,
   useMenu,
 } from "@repo/ui";
-import { ArrowUpDownIcon, FolderPlusIcon, GLYPH, SlidersHorizontalIcon } from "@repo/ui/icons";
+import {
+  ArrowUpDownIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  FolderPlusIcon,
+  GLYPH,
+  SlidersHorizontalIcon,
+} from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 
 import { type RefObject, useContext, useMemo, useRef } from "react";
@@ -29,11 +37,16 @@ import { usePhoneRoom } from "../stage-room.js";
 import { type ManagerSortControl, useManagerSort } from "../tasks/manager-sort.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
-import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
+import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
 import { useWithPendingManagers } from "./pending-managers.js";
-import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
+import {
+  AgentRun,
+  type SidebarAgentGroups,
+  SidebarAgentGroupsContext,
+  standsUnderFold,
+} from "./sidebar-agent-rows.js";
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
@@ -41,6 +54,11 @@ import type { SidebarRunsPlace } from "./sidebar-run.js";
 const VIEW_OPTIONS = "View options";
 
 const SORT_BY = "Sort by";
+
+const FOLD_ALL = {
+  EXPAND: "Expand all",
+  COLLAPSE: "Collapse all",
+} as const;
 
 export const MANAGERS_DROP_ZONE = "managers";
 
@@ -64,9 +82,11 @@ export interface AgentDrops {
 function ManagerViewOptions({
   shown,
   control,
+  groups,
 }: {
   shown: boolean;
   control: ManagerSortControl;
+  groups: SidebarAgentGroups;
 }): React.JSX.Element {
   const menu = useMenu(shown);
 
@@ -80,6 +100,21 @@ function ManagerViewOptions({
       onSelect: () => control.onSort(choice),
     })),
   };
+
+  const foldAll: readonly MenuAction[] = [
+    {
+      label: FOLD_ALL.EXPAND,
+      icon: <ChevronsUpDownIcon />,
+      disabled: groups.everyOpen,
+      onSelect: () => groups.onOpenAll(true),
+    },
+    {
+      label: FOLD_ALL.COLLAPSE,
+      icon: <ChevronsDownUpIcon />,
+      disabled: groups.noneOpen,
+      onSelect: () => groups.onOpenAll(false),
+    },
+  ];
 
   return (
     <GroupAction state={GROUP_ACTION_STATE.IDLE}>
@@ -96,7 +131,7 @@ function ManagerViewOptions({
           label={VIEW_OPTIONS}
           menu={menu.drawn}
           replayUnmasked
-          groups={[[sortBy]]}
+          groups={[[sortBy], foldAll]}
           onClose={menu.close}
         />
       )}
@@ -111,7 +146,7 @@ function NewManagerCard({
 }: {
   tasks: SidebarTasksControl;
   asking: RefObject<() => void>;
-  onOpen: (agentId: string, home?: string) => void;
+  onOpen: (agentId: string, home?: string, landed?: () => void) => void;
 }): React.JSX.Element {
   const newManager = useNewManagerDialog({ tasks, onOpen });
   asking.current = newManager.ask;
@@ -123,6 +158,7 @@ const NO_TOPS: readonly ListedAgent[] = [];
 
 export interface ManagerTops {
   readonly listed: boolean;
+  readonly none: boolean;
   readonly sorted: readonly ListedAgent[];
   readonly sorting: ManagerSortControl;
 }
@@ -148,7 +184,9 @@ export function useManagerTops(
     );
   }, [managers, taskAgentPins, sectioned, sorting.sort]);
 
-  return useMemo(() => ({ listed, sorted, sorting }), [listed, sorted, sorting]);
+  const none = managers !== undefined && managers.length === 0;
+
+  return useMemo(() => ({ listed, none, sorted, sorting }), [listed, none, sorted, sorting]);
 }
 
 export function SidebarManagers({
@@ -159,10 +197,12 @@ export function SidebarManagers({
   inSight,
   runs,
   newSection,
+  foldered,
   onOpen,
 }: {
   tasks: SidebarTasksControl;
   tops: ManagerTops;
+  foldered: boolean;
   drops: AgentDrops | undefined;
   folds: FoldedGroups;
   inSight: boolean;
@@ -170,7 +210,7 @@ export function SidebarManagers({
   newSection:
     | { readonly ref: RefObject<HTMLButtonElement | null>; readonly onAsk: () => void }
     | undefined;
-  onOpen: (agentId: string, home?: string) => void;
+  onOpen: (agentId: string, home?: string, landed?: () => void) => void;
 }): React.JSX.Element | null {
   const { listed, sorted, sorting } = tops;
   const askNewManager = useRef<() => void>(() => undefined);
@@ -181,6 +221,21 @@ export function SidebarManagers({
 
   const folded = folds.managersFolded;
   const shown = tasks.shown && inSight;
+
+  if (tops.none && !foldered) {
+    return (
+      <nav
+        className="sidebar-group"
+        aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}
+        data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
+      >
+        <NavItem icon={<PlusIcon />} onClick={() => askNewManager.current()}>
+          {NEW_MANAGER}
+        </NavItem>
+        <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />
+      </nav>
+    );
+  }
 
   const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
 
@@ -240,7 +295,7 @@ export function SidebarManagers({
                 />
               </Tooltip>
             )}
-            <ManagerViewOptions shown={shown} control={sorting} />
+            <ManagerViewOptions shown={shown} control={sorting} groups={groups} />
           </>
         }
       >

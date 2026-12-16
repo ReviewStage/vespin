@@ -189,7 +189,7 @@ export const workspaceRemoveCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Remove without asking; required where stdin is no terminal"),
+      Flag.withDescription("Remove without asking; required when stdin is not a terminal"),
     ),
   },
   ({ member: named, yes }) =>

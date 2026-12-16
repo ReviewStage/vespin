@@ -9,29 +9,23 @@ const RECENT_COUNT = 5;
 
 export const SHARE_PAGE_WORDS = {
   TITLE: "Send to",
-  SEARCH: "Managers, tasks, agents, threads",
+  SEARCH: "Managers, agents, threads",
   PLACEHOLDER: "Add a message",
   RECENT: "Recent",
   NO_MATCH: "No matches",
   CANCEL: "Cancel",
-  places: (count: number) => `${count} places`,
-  notSent: (count: number) =>
-    count === 1
-      ? "It didn't go to one place. Send again to try it."
-      : `It didn't go to ${count} places. Send again to try them.`,
+  NOT_SENT: "It didn't go. Send again to try it.",
 } as const;
 
 export const SHARE_KIND_HEADING = {
   [SHARE_DESTINATION_KIND.MANAGER]: "Managers",
   [SHARE_DESTINATION_KIND.THREAD]: "Inbox",
-  [SHARE_DESTINATION_KIND.TASK]: "Tasks",
   [SHARE_DESTINATION_KIND.AGENT]: "Agents",
 } as const satisfies Record<ShareDestinationKind, string>;
 
 const KIND_ORDER: readonly ShareDestinationKind[] = [
   SHARE_DESTINATION_KIND.MANAGER,
   SHARE_DESTINATION_KIND.THREAD,
-  SHARE_DESTINATION_KIND.TASK,
   SHARE_DESTINATION_KIND.AGENT,
 ];
 
@@ -52,7 +46,6 @@ export function shareDestinationName(row: ShareDestination): string {
 function rowWords(row: ShareDestination): readonly string[] {
   switch (row.kind) {
     case SHARE_DESTINATION_KIND.MANAGER:
-    case SHARE_DESTINATION_KIND.TASK:
       return [row.name];
     case SHARE_DESTINATION_KIND.AGENT:
       return [row.name, row.task];
@@ -91,12 +84,4 @@ export function shareSections(rows: readonly ShareDestination[], search: string)
   });
 
   return { recent, kinds };
-}
-
-export function shareToLabel(names: readonly string[]): string | undefined {
-  const [only] = names;
-
-  if (only === undefined) return undefined;
-
-  return names.length === 1 ? only : SHARE_PAGE_WORDS.places(names.length);
 }

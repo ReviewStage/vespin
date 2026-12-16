@@ -1,4 +1,3 @@
-import { AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   GEMINI_EFFORT,
   type GeminiConfig,
@@ -9,7 +8,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { Effect, Option, type Redacted } from "effect";
 import { openGeminiPlan } from "../../accounts/gemini-plan-credential.js";
@@ -21,7 +20,8 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
-import { LAUNCH_SWAP } from "../sandbox-firewall.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
+import { AGY_SIGN_IN } from "../sandbox-credentials.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
@@ -36,30 +36,15 @@ import { geminiCommandRoute } from "./harness-commands.js";
 import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
+  type LaunchConfig,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
 
-const GOOGLE_KEY_HEADER = "x-goog-api-key";
-
-const GEMINI_API = { domain: "generativelanguage.googleapis.com" } as const;
-
-const AGY_SIGN_IN = {
-  TOKEN: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.TOKEN}`,
-  AUTH_STATE: `${AGY_FOLDER.IN_HOME}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
-} as const;
-
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
-  return {
-    variable: RUNNER_ENV.GEMINI_API_KEY,
-    value: key,
-    target: GEMINI_API,
-    header: GOOGLE_KEY_HEADER,
-    scheme: "",
-    slot: LAUNCH_SWAP.GEMINI_KEY,
-  };
+  return { variable: RUNNER_ENV.GEMINI_API_KEY, value: key };
 }
 
 const ON_MACHINE_LOGIN: HarnessLaunch = { env: {} };
@@ -79,7 +64,7 @@ function effortOf(model: string | undefined, effort: string): GeminiEffort {
 export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
-  const planLaunch = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
+  const planSignIn = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
     const ring = yield* deploymentKeyRing;
     const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId);
     const files = openGeminiPlan(ring, userId, row);
@@ -91,25 +76,31 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       });
     }
 
-    const { token, authState } = files.value;
-
-    const homeFiles: readonly HomeFile[] = [
-      { path: AGY_SIGN_IN.TOKEN, contents: token },
-      { path: AGY_SIGN_IN.AUTH_STATE, contents: authState },
-    ];
-
-    const launched: HarnessLaunch = { env: {}, homeFiles };
-
-    return launched;
+    return files.value;
   });
+
+  const planCredentials = (subscriptionId: string | undefined) =>
+    Effect.map(planSignIn(subscriptionId), ({ token, authState }) => {
+      const launched: HarnessLaunch = {
+        env: {},
+        credentials: [
+          { variable: RUNNER_ENV.AGY_TOKEN, value: token },
+          ...(authState === undefined
+            ? []
+            : [{ variable: RUNNER_ENV.AGY_AUTH_STATE, value: authState }]),
+        ],
+      };
+
+      return launched;
+    });
 
   const launch = (agent: Agent, _layout: MachineLayout) =>
     Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) => {
       if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return Effect.succeed(ON_MACHINE_LOGIN);
 
       return turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
-        ? planLaunch(turn.subscriptionId)
-        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine);
+        ? planCredentials(turn.subscriptionId)
+        : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent);
     });
 
   const config = (
@@ -126,7 +117,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const executable = layout.agyExecutable;
 
-      if (agent.machine === AGENT_MACHINE.DEVICE && executable === undefined) {
+      if (!runsInSandbox(agent) && executable === undefined) {
         return yield* new LaunchRefused({ reason: "no agy" });
       }
 
@@ -136,6 +127,8 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
       const integrations = yield* options.integrations(agent);
 
+      const instructions = yield* options.instructions(agent, layout);
+
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
         cwd: layout.checkoutPath,
@@ -144,7 +137,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...(resume === undefined ? undefined : { session: resume }),
         model,
         effort: effortOf(model, agent.effort),
-        instructions: yield* options.instructions(agent, layout),
+        instructions: instructions.text,
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
@@ -156,7 +149,9 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...(onPlan ? { plan: true } : undefined),
       };
 
-      return written;
+      const launched: LaunchConfig = { config: written, held: instructions.held };
+
+      return launched;
     });
 
   const ahead = (agent: Agent) => {
@@ -175,6 +170,19 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return Effect.as(asked, { lines: [choice] });
   };
 
+  const signInFiles = (agent: Agent) =>
+    Effect.flatMap(recordedPayer(userId, agent.id), (recorded) =>
+      recorded.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
+        ? Effect.map(
+            planSignIn(recorded.subscriptionId),
+            ({ token, authState }): readonly HomeFile[] => [
+              { path: AGY_SIGN_IN.TOKEN, contents: token },
+              { path: AGY_SIGN_IN.AUTH_STATE, contents: authState },
+            ],
+          )
+        : Effect.succeed<readonly HomeFile[]>([]),
+    );
+
   return {
     harness: RUNNER_HARNESS.GEMINI,
     sessionsOnDisk: true,
@@ -183,6 +191,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     launch,
     config,
     ahead,
+    signInFiles,
     commandRoute: geminiCommandRoute,
   };
 }

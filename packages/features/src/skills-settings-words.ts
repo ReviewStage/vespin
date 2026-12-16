@@ -52,7 +52,16 @@ export const SKILLS_LINE = {
   CREATING: "Creating",
   SAVE: "Save",
   SAVING: "Saving",
-  CHOOSE: "Choose a skill",
+  CHOOSE: "Pick one skill to prefill",
+  PICK_SKILLS: "Pick the skills to add",
+  SELECT_ALL: "Select all",
+  ADD_ONE: "Add skill",
+  ADDING: "Adding",
+  HOW: "How to create it",
+  FROM_LINK: "From a link",
+  BY_HAND: "Write it yourself",
+  LINK: "Paste an npx skills command or GitHub link",
+  LINK_ONLY: "Paste a GitHub link or an npx skills add line, or write the skill yourself.",
   SKILL_FOR: "Who can use it",
   LEFT_OUT:
     "This skill's scripts aren't included; commit it to your repo's .claude/skills or .agents/skills to use them",
@@ -60,6 +69,14 @@ export const SKILLS_LINE = {
 
 export function workspaceGroupTitle(workspace: Pick<Workspace, "name">): string {
   return workspace.name;
+}
+
+export function addSkillsVerb(count: number): string {
+  return count === 1 ? SKILLS_LINE.ADD_ONE : `Add ${count} skills`;
+}
+
+export function noSkillsIn(owner: string, repo: string): string {
+  return `No skills found in ${owner}/${repo}.`;
 }
 
 export function everyoneIn(workspace: Pick<Workspace, "name">): string {

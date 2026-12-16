@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { DIFF_LOAD_FAILED, useSideBundles } from "../bundle-loader.js";
 import {
   type DiffAnnotation,
+  type DiffFileTexts,
   type DiffLook,
   type DiffSelection,
   type DiffViewHandle,
@@ -82,6 +83,7 @@ export function PierreDiff({
   excerpt = false,
   notes = NO_NOTES,
   pooled = false,
+  whole,
   className,
 }: {
   patch: string;
@@ -90,6 +92,7 @@ export function PierreDiff({
   excerpt?: boolean;
   notes?: readonly PierreDiffNote[];
   pooled?: boolean;
+  whole?: DiffFileTexts | undefined;
   className: string;
 }): React.JSX.Element {
   const { diffView } = useSideBundles();
@@ -110,6 +113,7 @@ export function PierreDiff({
     annotations,
     renderAnnotation,
     pooled,
+    whole,
   };
 
   const drawn = useRef(props);
@@ -138,6 +142,7 @@ export function PierreDiff({
       sameLook(was.look, look) &&
       sameSelection(was.selected, selected) &&
       was.excerpt === excerpt &&
+      was.whole === whole &&
       sameNotes(was.annotations ?? NO_NOTES, annotations)
     ) {
       return;

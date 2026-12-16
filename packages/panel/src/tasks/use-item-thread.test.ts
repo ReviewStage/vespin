@@ -531,5 +531,5 @@ test("a typed answer whose ask arrives on an older page draws that ask in the an
 
   const answered = container.querySelector("[data-inbox-answered]");
 
-  assert.equal(answered?.textContent, "Ship itHold", container.textContent ?? "");
+  assert.equal(answered?.textContent, "2 options, none picked", container.textContent ?? "");
 });

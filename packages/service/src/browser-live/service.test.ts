@@ -138,3 +138,16 @@ it.effect(
       assert.deepEqual(outage, { status: RELAY_UPGRADE_STATUS.SERVICE_UNAVAILABLE });
     }),
 );
+
+test("an agent's desktop is asked for by name through its agent, never through a task", () => {
+  const desktop = { agent: AGENT, tab: BROWSER_LIVE.DESKTOP_TAB };
+
+  assert.deepEqual(admitBrowserLiveUpgrade(address(desktop), BEARER, OWN), {
+    credential: { bearer: BEARER.authorization },
+    ask: { place: { agentId: AGENT }, tabId: BROWSER_LIVE.DESKTOP_TAB },
+  });
+  assert.deepEqual(
+    admitBrowserLiveUpgrade(address({ task: TASK, tab: BROWSER_LIVE.DESKTOP_TAB }), BEARER, OWN),
+    { status: RELAY_UPGRADE_STATUS.BAD_REQUEST },
+  );
+});

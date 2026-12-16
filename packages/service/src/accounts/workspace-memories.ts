@@ -4,15 +4,18 @@ import {
   tallyMemoryRecalls,
 } from "@repo/database/models/memory-recall-store";
 import {
+  countMemoriesIn,
   forgetMemory,
   listMemories,
   MEMORY_FORGET,
   MEMORY_OUTCOME,
   MEMORY_SCOPE,
+  MEMORY_UNSEARCHABLE,
   type MemoryKeepScope,
   type MemoryScope,
   type MemorySource,
   type MemorySourceRead,
+  matchMemories,
   readMemorySources,
   rememberMemory,
   type StoredMemory,
@@ -48,9 +51,8 @@ export type WorkspaceMemoryAnswer =
 
 const MEMORY_SEARCH_BOUNDS = {
   RECALL_RESULTS: 8,
-  QUERY_WORDS: 16,
   TURN_RESULTS: 5,
-  TURN_QUERY_WORDS: 64,
+  QUERY_WORDS: 64,
   TURN_SHORTEST_WORD: 2,
 } as const;
 
@@ -110,42 +112,13 @@ function keeperOf(
   return name === undefined ? null : { userId, name };
 }
 
-function wordsOf(text: string): readonly string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
+function askedWords(query: string, shortest = 1): readonly string[] {
+  const words = new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
-function askedWords(query: string, most: number, shortest = 1): readonly string[] {
-  return [...new Set(wordsOf(query))]
+  return [...words]
     .filter((word) => word.length >= shortest && !COMMON_WORDS.has(word))
-    .slice(0, most);
-}
-
-function matchingMemories(
-  memories: readonly StoredMemory[],
-  asked: readonly string[],
-  most: number,
-): readonly StoredMemory[] {
-  return memories
-    .flatMap((memory, recency) => {
-      const own = wordsOf(memory.text);
-      const score = asked.filter((word) => own.some((held) => held.startsWith(word))).length;
-
-      return score > 0 ? [{ memory, score, recency }] : [];
-    })
-    .sort((a, b) => b.score - a.score || a.recency - b.recency)
-    .slice(0, most)
-    .map((scored) => scored.memory);
-}
-
-function rankMemories(
-  memories: readonly StoredMemory[],
-  query: string | undefined,
-): readonly StoredMemory[] {
-  const asked = askedWords(query ?? "", MEMORY_SEARCH_BOUNDS.QUERY_WORDS);
-
-  if (asked.length === 0) return memories.slice(0, MEMORY_SEARCH_BOUNDS.RECALL_RESULTS);
-
-  return matchingMemories(memories, asked, MEMORY_SEARCH_BOUNDS.RECALL_RESULTS);
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MEMORY_SEARCH_BOUNDS.QUERY_WORDS);
 }
 
 interface MemoryReadings {
@@ -362,12 +335,31 @@ export function searchWorkspaceMemories(
     const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
-    const stored = yield* listMemories(workspaceId, scope);
-    const found = rankMemories(stored, query);
+    const asked = askedWords(query ?? "");
+
+    const { found, total } =
+      asked.length === 0
+        ? yield* Effect.map(listMemories(workspaceId, scope), (stored) => ({
+            found: stored.slice(0, MEMORY_SEARCH_BOUNDS.RECALL_RESULTS),
+            total: stored.length,
+          }))
+        : yield* Effect.all(
+            {
+              found: matchMemories(
+                workspaceId,
+                asked,
+                MEMORY_SEARCH_BOUNDS.RECALL_RESULTS,
+                scope,
+                MEMORY_UNSEARCHABLE.RECENT,
+              ),
+              total: countMemoriesIn(workspaceId, scope),
+            },
+            { concurrency: "unbounded" },
+          );
 
     const memories = yield* summariesFor(userId, workspaceId, managesAs(role.value), found);
 
-    return { kind: WORKSPACE_MEMORY.READ, memories, total: stored.length } as const;
+    return { kind: WORKSPACE_MEMORY.READ, memories, total } as const;
   });
 }
 
@@ -378,21 +370,13 @@ export function matchWorkspaceMemories(
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<readonly StoredMemory[]> {
   return Effect.gen(function* () {
-    const asked = askedWords(
-      text,
-      MEMORY_SEARCH_BOUNDS.TURN_QUERY_WORDS,
-      MEMORY_SEARCH_BOUNDS.TURN_SHORTEST_WORD,
-    );
+    const asked = askedWords(text, MEMORY_SEARCH_BOUNDS.TURN_SHORTEST_WORD);
 
     if (asked.length === 0) return [];
 
     if (Option.isNone(yield* roleIn(userId, workspaceId, scope))) return [];
 
-    return matchingMemories(
-      yield* listMemories(workspaceId, scope),
-      asked,
-      MEMORY_SEARCH_BOUNDS.TURN_RESULTS,
-    );
+    return yield* matchMemories(workspaceId, asked, MEMORY_SEARCH_BOUNDS.TURN_RESULTS, scope);
   });
 }
 

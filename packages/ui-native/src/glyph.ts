@@ -6,11 +6,14 @@ import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agen
 import { ALERT_KIND, type AlertKind } from "@repo/features/markdown-alert";
 import { glyphKey } from "@repo/features/section-icon-model";
 import {
+  knownTaskSectionIcon,
+  type LooseTaskSectionIcon,
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_KIND,
   type TaskSectionGlyph,
   type TaskSectionIcon,
 } from "@repo/features/task-section-wire";
+import { WORKING_STYLE, type WorkingStyle } from "@repo/settings";
 import {
   WRITING_BLOCK,
   WRITING_INSERT,
@@ -71,6 +74,7 @@ const system = (name: SfSymbol): Glyph => name as Glyph;
 export const GLYPH = {
   ACTIVITY: lucide(LUCIDE_SYMBOL.BELL),
   INBOX: lucide(LUCIDE_SYMBOL.INBOX),
+  DRAFTS_AND_SENT: lucide(LUCIDE_SYMBOL.SEND),
   DMS: lucide(LUCIDE_SYMBOL.MESSAGES_SQUARE),
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),
@@ -78,12 +82,13 @@ export const GLYPH = {
   SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
+  CATCH_UP: lucide(LUCIDE_SYMBOL.PLAY),
   UNREAD: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),
   ADMIN: lucide(LUCIDE_SYMBOL.SHIELD_USER),
   WORKSPACE: lucide(LUCIDE_SYMBOL.BUILDING_COMPLEX),
   MAKE_OWNER: lucide(LUCIDE_SYMBOL.CROWN),
-  AGENT: lucide(LUCIDE_SYMBOL.HARD_HAT),
+  AGENT: lucide(LUCIDE_SYMBOL.ORBIT),
   PAGE: lucide(LUCIDE_SYMBOL.APP_WINDOW),
   COMMENT: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),
   REACT: lucide(LUCIDE_SYMBOL.FACE_SLIGHTLY_SMILING_PLUS),
@@ -97,6 +102,7 @@ export const GLYPH = {
   HEADING: lucide(LUCIDE_SYMBOL.HEADING),
   CHANGES: lucide(LUCIDE_SYMBOL.FILE_DIFF),
   CHECKS: catalogLucide("ClipboardCheck"),
+  SKIP: catalogLucide("ArrowRight"),
   CHAPTERS: catalogLucide("BookBookmark"),
   ISSUE: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   FILE: lucide(LUCIDE_SYMBOL.FILE),
@@ -157,6 +163,9 @@ export const GLYPH = {
   ASK_FIRST: lucide(LUCIDE_SYMBOL.HAND),
   AUTO_APPROVE: lucide(LUCIDE_SYMBOL.SHIELD_ELLIPSIS),
   FULL_ACCESS: lucide(LUCIDE_SYMBOL.SHIELD_ALERT),
+  WORKING_STYLE_CHECK_WITH_ME: catalogLucide("UserCheck"),
+  WORKING_STYLE_BALANCED: catalogLucide("Scale"),
+  WORKING_STYLE_AUTONOMOUS: lucide(LUCIDE_SYMBOL.ZAP),
   ADD: system("plus"),
   MORE: system("ellipsis"),
   SEND: system("arrow.up"),
@@ -168,6 +177,10 @@ export const GLYPH = {
   SPEAKER_MUTED: system("speaker.slash"),
   END_CALL: system("phone.down"),
   ATTACH: system("paperclip"),
+  CAMERA: system("camera"),
+  PHOTO_LIBRARY: system("photo.on.rectangle"),
+  CHOOSE_FILES: system("folder"),
+  DRAWER: system("square.grid.2x2"),
   OPTIONS: lucide(LUCIDE_SYMBOL.SLIDERS_HORIZONTAL),
   REMOVE: system("xmark"),
   DELETE: system("trash"),
@@ -214,6 +227,7 @@ export const GLYPH = {
   GOAL_PAUSED: lucide(LUCIDE_SYMBOL.PAUSE),
   GOAL_RESUMED: lucide(LUCIDE_SYMBOL.PLAY),
   SUGGEST: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
+  STARTED: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   STEER: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   MOVE_UP: system("arrow.up"),
   MOVE_DOWN: system("arrow.down"),
@@ -264,7 +278,7 @@ export const GLYPH = {
   SCHEDULE_EDIT: lucide(LUCIDE_SYMBOL.CALENDAR_COG),
   SCHEDULE_DELETE: lucide(LUCIDE_SYMBOL.CALENDAR_X),
   SCHEDULE_RUN: lucide(LUCIDE_SYMBOL.CALENDAR_CHECK),
-  JUMP_DOWN: lucide(LUCIDE_SYMBOL.ARROW_DOWN),
+  JUMP_DOWN: system("arrow.down"),
   FOLDED: lucide(LUCIDE_SYMBOL.CHEVRON_RIGHT),
   UNFOLDED: lucide(LUCIDE_SYMBOL.CHEVRON_DOWN),
   PREVIOUS_ITEM: system("chevron.up"),
@@ -272,6 +286,7 @@ export const GLYPH = {
   SHARE: system("square.and.arrow.up"),
   SELECT_TEXT: system("selection.pin.in.out"),
   CLOSE: system("xmark"),
+  CLEAR_FIELD: system("xmark.circle.fill"),
   EXPAND: system("arrow.up.left.and.arrow.down.right"),
   COLLAPSE: system("arrow.down.right.and.arrow.up.left"),
   FILTER: system("line.3.horizontal.decrease"),
@@ -297,6 +312,7 @@ export const GLYPH = {
   BOX_TICKED: system("checkmark.square.fill"),
   ROUND_BOX: system("circle"),
   ROUND_BOX_TICKED: system("checkmark.circle.fill"),
+  ROUND_BOX_MIXED: system("minus.circle.fill"),
   COLOR_SWATCH: system("circle.fill"),
   CHECK_RUNNING: system("circle.dotted"),
   FACE: system("person.crop.circle"),
@@ -358,6 +374,12 @@ export const PERMISSION_MODE_GLYPH = {
   [AGENT_PERMISSION_MODE.FULL_ACCESS]: GLYPH.FULL_ACCESS,
 } as const satisfies Record<AgentPermissionMode, Glyph>;
 
+export const WORKING_STYLE_GLYPH = {
+  [WORKING_STYLE.CHECK_WITH_ME]: GLYPH.WORKING_STYLE_CHECK_WITH_ME,
+  [WORKING_STYLE.BALANCED]: GLYPH.WORKING_STYLE_BALANCED,
+  [WORKING_STYLE.AUTONOMOUS]: GLYPH.WORKING_STYLE_AUTONOMOUS,
+} as const satisfies Record<WorkingStyle, Glyph>;
+
 export const ALERT_GLYPH = {
   [ALERT_KIND.NOTE]: lucide(LUCIDE_SYMBOL.INFO),
   [ALERT_KIND.TIP]: lucide(LUCIDE_SYMBOL.LIGHTBULB),
@@ -381,12 +403,22 @@ export function runsOnGlyph(place: {
 
 const EVERY_LUCIDE: ReadonlySet<string> = new Set(EVERY_LUCIDE_SYMBOL);
 
-export function sectionGlyph(icon: TaskSectionIcon | undefined): Glyph {
-  if (icon === undefined || icon.kind === TASK_SECTION_ICON_KIND.EMOJI) return GLYPH.FOLDER;
+function iconGlyph(icon: TaskSectionIcon | undefined): Glyph | undefined {
+  if (icon === undefined || icon.kind === TASK_SECTION_ICON_KIND.EMOJI) return undefined;
 
   if (isSectionGlyph(icon.glyph)) return SECTION_GLYPH[icon.glyph];
 
-  return lucideGlyph(icon.glyph) ?? GLYPH.FOLDER;
+  return lucideGlyph(icon.glyph);
+}
+
+export function sectionGlyph(icon: TaskSectionIcon | undefined): Glyph {
+  return iconGlyph(icon) ?? GLYPH.FOLDER;
+}
+
+export function runActionGlyph(icon: LooseTaskSectionIcon | undefined): Glyph {
+  const known = icon === undefined ? undefined : knownTaskSectionIcon(icon);
+
+  return iconGlyph(known) ?? GLYPH.RUN;
 }
 
 export function lucideGlyph(glyph: string): Glyph | undefined {

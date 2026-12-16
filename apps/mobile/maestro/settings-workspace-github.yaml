@@ -6,12 +6,8 @@ env:
     clearState: true
     arguments:
       fixture: "inbox"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -43,3 +39,12 @@ env:
 - assertVisible: "ada/ledger"
 - assertVisible: "Add repositories…"
 - takeScreenshot: settings-workspace-github-page
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Say where an agent.s work started.*"
+- assertVisible: "Pull requests"
+- takeScreenshot: settings-workspace-pull-requests

@@ -16,6 +16,11 @@ export const CONVERSATION_RUNTIME = {
 
 export type ConversationRuntime = (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 
+export const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
+  (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
+    runtime !== CONVERSATION_RUNTIME.RETIRED,
+);
+
 export {
   MESSAGE_SENDER,
   type MessageSender,

@@ -1,4 +1,11 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  PRODUCT_PALETTE_FILTER,
+  PRODUCT_PALETTE_KIND,
+  PRODUCT_SURFACE_EVENT,
+  type ProductPaletteFilter,
+  type ProductPaletteKind,
+} from "@repo/features/analytics";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -7,7 +14,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { formatCount } from "@repo/features/number-format";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SEARCH_FOUND_KIND, SHOW_ALL } from "@repo/features/search-found-model";
 import { GO_TO, GO_TO_TITLE, GO_TO_WORDS, type GoTo } from "@repo/features/search-go-to-model";
@@ -56,6 +63,7 @@ import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
+  settingsPageFormerTitles,
   settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
@@ -102,6 +110,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
@@ -131,6 +140,7 @@ import {
   useAppCommand,
   useOverlayHold,
 } from "../app-commands.js";
+import { appPlatform } from "../app-platform.js";
 import { useBillingShown } from "../billing.js";
 import {
   COMMAND_PLACE,
@@ -143,7 +153,8 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
-import { type CopyLink, inSidePanel, type LinkAtHand } from "../links-at-hand.js";
+import { type CopyLink, inSidePanel } from "../links-at-hand.js";
+import type { LinkAtHand } from "../links-at-hand-model.js";
 import {
   repositoryPathsQuery,
   repositoryPathsRetryMutation,
@@ -154,7 +165,6 @@ import {
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
-import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { useAutomationsDoor, useInboxDoor } from "../places/routed-doors.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
@@ -188,9 +198,6 @@ import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actio
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
-import { useOpenTerminal } from "../tasks/terminal-commands.js";
-import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
-import { TERMINAL_KIND } from "../tasks/terminal-session.js";
 import {
   type AgentsControl,
   type HeldPeople,
@@ -203,7 +210,11 @@ import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
-import { SIDE_PANEL_TAB_KIND, type SidePanelControl } from "../tasks/use-side-panel.js";
+import {
+  DRAWN_KINDS,
+  SIDE_PANEL_TAB_KIND,
+  type SidePanelControl,
+} from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { type ReadMarks, useReadMarks } from "../tasks/use-task-looks.js";
 import { useTaskOrigin } from "../tasks/use-task-origin.js";
@@ -213,10 +224,10 @@ import {
 } from "../tasks/use-task-relation-writes.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
+import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
@@ -225,13 +236,7 @@ import { inboxEntries } from "./main-tabs.js";
 import { MobileBar } from "./mobile-bar.js";
 import { PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
-import {
-  ADD_SECTION,
-  changesOffers,
-  offeredPanelKinds,
-  panelOffers,
-  SIDE_PANEL_HOLDER,
-} from "./side-panel.js";
+import { ADD_SECTION, changesOffers, panelOffers } from "./side-panel.js";
 import type { AddEntry } from "./strip-tabs.js";
 import { taskOf } from "./task-actions.js";
 import { homeTaskCardOf, TaskRowStatus } from "./task-card.js";
@@ -241,15 +246,15 @@ import { WorkspaceRef } from "./workspace-ref.js";
 
 const PALETTE_FILTER = {
   ALL: "all",
-  TASKS: "plans",
-  THIS_TASK: "this-task",
   AGENTS: "agents",
   INBOX: "inbox",
-  PEOPLE: "people",
-  AUTOMATIONS: "automations",
-  FILES: "files",
   COMMANDS: "commands",
   SETTINGS: "settings",
+  AUTOMATIONS: "automations",
+  TASKS: "plans",
+  THIS_TASK: "this-task",
+  PEOPLE: "people",
+  FILES: "files",
 } as const;
 
 type PaletteFilter = (typeof PALETTE_FILTER)[keyof typeof PALETTE_FILTER];
@@ -264,15 +269,15 @@ const TASKLESS_FILTERS: readonly PaletteFilter[] = PALETTE_FILTERS.filter(
 
 const FILTER_LABEL = {
   [PALETTE_FILTER.ALL]: "All",
-  [PALETTE_FILTER.TASKS]: "Tasks",
-  [PALETTE_FILTER.THIS_TASK]: "This task",
   [PALETTE_FILTER.AGENTS]: "Agents",
   [PALETTE_FILTER.INBOX]: "Inbox",
-  [PALETTE_FILTER.PEOPLE]: "People",
-  [PALETTE_FILTER.AUTOMATIONS]: "Automations",
-  [PALETTE_FILTER.FILES]: "Files",
   [PALETTE_FILTER.COMMANDS]: "Commands",
   [PALETTE_FILTER.SETTINGS]: "Settings",
+  [PALETTE_FILTER.AUTOMATIONS]: "Automations",
+  [PALETTE_FILTER.TASKS]: "Tasks",
+  [PALETTE_FILTER.THIS_TASK]: "This task",
+  [PALETTE_FILTER.PEOPLE]: "People",
+  [PALETTE_FILTER.FILES]: "Files",
 } as const satisfies Record<PaletteFilter, string>;
 
 function filterPlaceholder(filter: PaletteFilter): string {
@@ -303,6 +308,36 @@ const PAGE_GROUP = {
   MANAGERS: "managers",
   GO_TO: "go-to",
 } as const;
+
+type PaletteSectionId = PaletteKind | (typeof PAGE_GROUP)[keyof typeof PAGE_GROUP];
+
+const PALETTE_FILTER_EVENT = {
+  [PALETTE_FILTER.ALL]: PRODUCT_PALETTE_FILTER.ALL,
+  [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_FILTER.AGENTS,
+  [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_FILTER.INBOX,
+  [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_FILTER.COMMANDS,
+  [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_FILTER.SETTINGS,
+  [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_FILTER.AUTOMATIONS,
+  [PALETTE_FILTER.TASKS]: PRODUCT_PALETTE_FILTER.TASKS,
+  [PALETTE_FILTER.THIS_TASK]: PRODUCT_PALETTE_FILTER.THIS_TASK,
+  [PALETTE_FILTER.PEOPLE]: PRODUCT_PALETTE_FILTER.PEOPLE,
+  [PALETTE_FILTER.FILES]: PRODUCT_PALETTE_FILTER.FILES,
+} as const satisfies Record<PaletteFilter, ProductPaletteFilter>;
+
+const PALETTE_SECTION_EVENT = {
+  [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_KIND.AGENTS,
+  [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_KIND.INBOX,
+  [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_KIND.COMMANDS,
+  [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_KIND.SETTINGS,
+  [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_KIND.AUTOMATIONS,
+  [PALETTE_FILTER.TASKS]: PRODUCT_PALETTE_KIND.TASKS,
+  [PALETTE_FILTER.THIS_TASK]: PRODUCT_PALETTE_KIND.THIS_TASK,
+  [PALETTE_FILTER.PEOPLE]: PRODUCT_PALETTE_KIND.PEOPLE,
+  [PALETTE_FILTER.FILES]: PRODUCT_PALETTE_KIND.FILES,
+  [PAGE_GROUP.RECENT]: PRODUCT_PALETTE_KIND.RECENT,
+  [PAGE_GROUP.MANAGERS]: PRODUCT_PALETTE_KIND.MANAGERS,
+  [PAGE_GROUP.GO_TO]: PRODUCT_PALETTE_KIND.GO_TO,
+} as const satisfies Record<PaletteSectionId, ProductPaletteKind>;
 
 const MANAGER_WORD = "Manager";
 
@@ -423,11 +458,12 @@ const ONE_STEP: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.NEXT_TASK,
 ]);
 
+const LISTED_AS_AGENT: ReadonlySet<AppCommand> = new Set([APP_COMMAND.HOME]);
+
 const LISTED_COMMANDS: readonly AppCommand[] = [
   ...APP_SHORTCUT_GROUPS.flatMap((group) => group.commands).filter(
-    (command) => !escapeOnly(command) && !ONE_STEP.has(command),
+    (command) => !escapeOnly(command) && !ONE_STEP.has(command) && !LISTED_AS_AGENT.has(command),
   ),
-  APP_COMMAND.NEW_TERMINAL,
   APP_COMMAND.MARK_TASK_DONE,
   APP_COMMAND.SEND_FEEDBACK,
   ...PALETTE_COMMANDS,
@@ -451,6 +487,7 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
+  replayPrivate?: boolean | undefined;
 }
 
 type RowWords = Pick<PaletteRow, "label" | "terms" | "taskKey" | "keywords" | "loose">;
@@ -667,6 +704,7 @@ function fileRow(path: string, open: (path: string) => void): PaletteRow {
   return {
     ...fileLook(path),
     replayMasked: true,
+    replayPrivate: true,
     loose: true,
     card: <FileCard path={path} />,
     onChoose: () => open(path),
@@ -801,6 +839,7 @@ function taskRows(
 
       return {
         replayMasked: true,
+        replayPrivate: true,
         icon: tabLook({ kind: TAB_KIND.PLAN, name: task.name, status: task.status }).icon,
         detail:
           madeBy === null
@@ -836,21 +875,24 @@ function taskRows(
 
 interface PanelOfferDoors {
   readonly account: string | undefined;
-  readonly onNewTerminal: ((agentId: string) => void) | undefined;
   readonly onNewLocal: ((agentId: string) => void) | undefined;
 }
 
 function paletteEntries(entry: AddEntry): readonly AddEntry[] {
   const { submenu, ...row } = entry.row;
 
+  if (row.disabled !== undefined) return [];
+
   if (submenu === undefined) return [entry];
 
-  return submenu.rows.map((choice) => ({
-    row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
-    endMark: isValidElement(choice.end) ? choice.end : undefined,
-    card: choice.card,
-    onPick: () => submenu.onPick(choice.id),
-  }));
+  return submenu.rows
+    .filter((choice) => choice.disabled === undefined)
+    .map((choice) => ({
+      row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
+      endMark: isValidElement(choice.end) ? choice.end : undefined,
+      card: choice.card,
+      onPick: () => submenu.onPick(choice.id),
+    }));
 }
 
 function agentRows(
@@ -883,22 +925,15 @@ function agentRows(
     onPick: () => tasks.onShowAgent(taskId, entry.row.id),
   }));
 
-  const holder = holdsTaskPanel(tasks, inboxStanding)
-    ? SIDE_PANEL_HOLDER.TASK
-    : SIDE_PANEL_HOLDER.INBOX;
+  const pages = tasks.pages ?? [];
 
-  const inboxHeld = holder === SIDE_PANEL_HOLDER.INBOX;
-  const pages = (inboxHeld ? tasks.inboxView.pages : tasks.pages) ?? [];
-
-  const places = opensTaskItems(tasks, inboxStanding)
+  const places = holdsTaskPanel(tasks, inboxStanding)
     ? panelOffers({
-        holder,
         taskId,
         panel: tasks.sidePanel,
         agents: taskAgents,
         pages,
         account: doors.account,
-        onNewTerminal: doors.onNewTerminal,
         onNewLocal: doors.onNewLocal,
         viewedAgent: undefined,
         pullRequests: changes.pullRequests,
@@ -926,10 +961,7 @@ function agentRows(
   const entries: readonly AddEntry[] = [...inbox, ...agents, ...places];
 
   const standing = entries.map(({ row, endMark, card, onPick, agent }) => {
-    const heading =
-      row.section === ADD_SECTION.CLOUD || row.section === ADD_SECTION.LOCAL
-        ? row.section
-        : undefined;
+    const heading = row.section === ADD_SECTION.LOCAL ? row.section : undefined;
 
     const detail = Predicate.isString(row.detail) ? row.detail : undefined;
     const named = [heading, taskName].filter((word) => word !== undefined);
@@ -1077,7 +1109,7 @@ function inboxWords(
   wordsOf: InboxSearch["wordsOf"],
   links: PlainLinkNames,
 ): RowWords {
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
 
   return { label: title, terms: [title, holderName(holder)], keywords: wordsOf(item) };
 }
@@ -1118,9 +1150,9 @@ function inboxRow(
 }
 
 const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
-  APP_COMMAND.HOME,
   APP_COMMAND.TASKS,
   APP_COMMAND.INBOX,
+  APP_COMMAND.DRAFTS,
   APP_COMMAND.AUTOMATIONS,
   APP_COMMAND.SETTINGS,
   APP_COMMAND.KEYBOARD_SHORTCUTS,
@@ -1150,13 +1182,10 @@ function openThingCommands(inbox: InboxStanding): readonly AppCommand[] {
   return OPEN_THING_COMMANDS.filter((command) => command !== APP_COMMAND.TOGGLE_READ || inbox.open);
 }
 
-const OPEN_THING_SHOW_COMMANDS: readonly AppCommand[] = [APP_COMMAND.SHOW_TERMINAL];
-
 const OPEN_THING_LAST_COMMANDS: readonly AppCommand[] = [APP_COMMAND.DELETE];
 
 const OPEN_THING_ALL: ReadonlySet<AppCommand> = new Set([
   ...OPEN_THING_COMMANDS,
-  ...OPEN_THING_SHOW_COMMANDS,
   ...OPEN_THING_LAST_COMMANDS,
   ...OWN_ROW_COMMANDS,
 ]);
@@ -1167,12 +1196,12 @@ const WINDOW_COMMANDS = LISTED_COMMANDS.filter(
   (command) => !PLACE_COMMANDS.has(command) && !OPEN_THING_ALL.has(command),
 );
 
-function commandLabel(command: AppCommand, experiments: ExperimentChoices): string {
-  return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
+function commandLabel(command: AppCommand): string {
+  return isKeyedCommand(command) ? shortcutLabel(command) : appCommandLabel(command);
 }
 
-function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
-  const label = commandLabel(command, experiments);
+function actionLabel(command: AppCommand): string {
+  const label = commandLabel(command);
 
   return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
 }
@@ -1180,7 +1209,6 @@ function actionLabel(command: AppCommand, experiments: ExperimentChoices): strin
 function actionRows(
   commands: readonly AppCommand[],
   run: (command: AppCommand) => void,
-  experiments: ExperimentChoices,
 ): readonly PaletteRow[] {
   return commands.flatMap((command) => {
     const listed =
@@ -1191,7 +1219,7 @@ function actionRows(
 
     if (!listed) return [];
 
-    const label = actionLabel(command, experiments);
+    const label = actionLabel(command);
 
     return [
       {
@@ -1205,12 +1233,9 @@ function actionRows(
   });
 }
 
-function goToRows(
-  run: (command: AppCommand) => void,
-  experiments: ExperimentChoices,
-): readonly PaletteRow[] {
+function goToRows(run: (command: AppCommand) => void): readonly PaletteRow[] {
   return Object.values(GO_TO).flatMap((place) =>
-    actionRows([GO_TO_COMMAND[place]], run, experiments).map((row) => ({
+    actionRows([GO_TO_COMMAND[place]], run).map((row) => ({
       ...row,
       icon: GO_TO_GLYPH[place],
       label: GO_TO_TITLE[place],
@@ -1284,15 +1309,6 @@ function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
   return tasks.agentView.agentId === undefined && !inbox.open;
 }
 
-function opensTaskItems(tasks: TasksControl, inbox: InboxStanding): boolean {
-  if (holdsTaskPanel(tasks, inbox)) return true;
-
-  if (tasks.agentView.agentId !== undefined || !inbox.open) return false;
-  const { chosen } = inbox;
-
-  return chosen !== undefined && "taskId" in chosen && chosen.taskId === tasks.activeTaskId;
-}
-
 function copyLinkRows(
   links: readonly LinkAtHand[],
   copy: (held: LinkAtHand) => void,
@@ -1321,9 +1337,8 @@ function panelTabRows(
 ): readonly PaletteRow[] {
   if (tasks.region.kind !== TASK_REGION.READY || !holdsTaskPanel(tasks, inbox)) return [];
   const plan = openPlanStanding(tasks, rows);
-  const kinds = offeredPanelKinds(SIDE_PANEL_HOLDER.TASK);
 
-  return kinds.map((tab) => {
+  return DRAWN_KINDS.map((tab) => {
     const { icon } = tabLook({ kind: TAB_KIND.PANEL, tab, plan });
     const label = `Show ${SIDE_PANEL_TAB_KIND[tab].label.toLowerCase()}`;
 
@@ -1486,7 +1501,7 @@ function settingsPageRows(
       icon,
       label: title,
       terms: [title],
-      keywords: [title, SETTINGS_WORD],
+      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
       onChoose: () => open(page),
     };
   });
@@ -1598,6 +1613,7 @@ function paletteItem(
     hint: end,
     card: row.card,
     replayMasked: row.replayMasked,
+    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };
@@ -1637,7 +1653,7 @@ function PaletteFilters({
           items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
           value={filter}
           onChange={onFilter}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
           size={CHOICE_BAR_SIZE.COMPACT}
           focus={CHOICE_BAR_FOCUS.NONE}
         />
@@ -1738,7 +1754,7 @@ interface PaletteOpening {
 }
 
 interface PaletteDrawn {
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly links: CopyLink;
   readonly settings: PaletteSettings;
@@ -1848,7 +1864,8 @@ const PaletteBody = memo(function PaletteBody({
   const { placeLeave } = tasks;
 
   const onTasks = useCallback(
-    (run: () => void) => choose(() => placeLeave.arrive(run, () => onTabChange(PANEL_TAB.TASKS))),
+    (run: () => void) =>
+      choose(() => placeLeave.arrive(run, () => onTabChange(APP_PANEL_TAB.TASKS))),
     [choose, onTabChange, placeLeave],
   );
 
@@ -1952,8 +1969,7 @@ const PaletteBody = memo(function PaletteBody({
   const standing = useStandingWrites(tasks.typedNamesNow);
   const standingDoor = useStandingDoor(tasks);
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
-  const openTerminal = useOpenTerminal(tasks.sidePanel, noFocusMove);
-  const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, tasks.sidePanel, noFocusMove);
+  const openLocal = useOpenLocalTab(tasks.sidePanel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(tasks.activeTaskId ?? "");
   const idleAgents = useMemo(() => placeAgents(tasks.agents), [tasks.agents]);
   const taskAgents = useTaskAgents(open ? tasks.agents : idleAgents);
@@ -1990,10 +2006,6 @@ const PaletteBody = memo(function PaletteBody({
 
   const offerDoors: PanelOfferDoors = {
     account: useWindowAccount(),
-    onNewTerminal:
-      useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true
-        ? (agentId) => openTerminal(agentId, TERMINAL_ASK.NEW)
-        : undefined,
     onNewLocal:
       useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true
         ? (agentId) => openLocal(agentId, true)
@@ -2004,14 +2016,15 @@ const PaletteBody = memo(function PaletteBody({
   const repository = (taskId === undefined ? undefined : rows.task(taskId))?.repository ?? null;
 
   const filesOpen =
-    opensTaskItems(tasks, inboxStanding) && taskId !== undefined && repository !== null;
+    holdsTaskPanel(tasks, inboxStanding) && taskId !== undefined && repository !== null;
 
   const filesAsked = open && filesOpen && (filter === PALETTE_FILTER.FILES || tokens.length > 0);
 
   const inboxAsked =
     open &&
     tasks.signedIn &&
-    (filter === PALETTE_FILTER.INBOX || tokens.length > 0 || (pageEmpty && inboxOn));
+    inboxOn &&
+    (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.INBOX || tokens.length > 0);
 
   const inboxSearch = useInboxSearch(tasks, inboxAsked, sought);
   const linkNames = usePlainLinkNames();
@@ -2034,13 +2047,9 @@ const PaletteBody = memo(function PaletteBody({
   const now = useMinute();
 
   const agentsAsked =
-    open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
-
-  const { managers } = useWorkspaceManagers(
-    tasks.workspace?.id,
-    tasks.signedIn && open && (pageEmpty || agentsAsked),
-    tasks.agentsCarried,
-  );
+    open &&
+    tasks.signedIn &&
+    (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
   const managerChoices = useManagerChoices(
     tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
@@ -2130,7 +2139,9 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.AGENTS]: () =>
       agentsAsked
         ? [
-            managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+            managerRows(managerChoices, (agentId) =>
+              onTasks(() => tasks.agentView.onOpen(agentId)),
+            ),
             listedAgents.map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
           ]
         : [],
@@ -2150,7 +2161,7 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.COMMANDS]: () => [
       [
         ...copyLinkRows(links.linksAt(fromPanel), (held) => choose(() => links.copy(held))),
-        ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
+        ...actionRows(openThingCommands(inboxStanding), runCommand),
         ...readMarkRows(tasks, reads, choose),
         ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
         ...taskManagerRows(
@@ -2163,10 +2174,9 @@ const PaletteBody = memo(function PaletteBody({
           choose,
         ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
-        ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
-        ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),
-        ...actionRows(GO_TO_COMMANDS, runCommand, experiments),
-        ...actionRows(WINDOW_COMMANDS, runCommand, experiments),
+        ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand),
+        ...actionRows(GO_TO_COMMANDS, runCommand),
+        ...actionRows(WINDOW_COMMANDS, runCommand),
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
@@ -2261,7 +2271,7 @@ const PaletteBody = memo(function PaletteBody({
           const listed = collections.agents.get(id);
 
           return listed === undefined || listed.kind === AGENT_KIND.MANAGER
-            ? managers?.find((manager) => manager.id === id)
+            ? managerChoices.find((manager) => manager.id === id)
             : listed;
         },
       },
@@ -2285,9 +2295,11 @@ const PaletteBody = memo(function PaletteBody({
       {
         id: PAGE_GROUP.MANAGERS,
         label: GO_TO_WORDS.MANAGERS,
-        rows: managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+        rows: managerRows(managerChoices, (agentId) =>
+          onTasks(() => tasks.agentView.onOpen(agentId)),
+        ),
       },
-      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand, experiments) },
+      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand) },
     ];
   };
 
@@ -2332,15 +2344,26 @@ const PaletteBody = memo(function PaletteBody({
 
     let place = 0;
 
-    const items = (rows: readonly PaletteRow[]): CommandItem[] =>
+    const items = (rows: readonly PaletteRow[], sectionId: PaletteSectionId): CommandItem[] =>
       rows.map((row) => {
         place += 1;
+        const item = paletteItem(row, String(place), sought, tokens);
 
-        return paletteItem(row, String(place), sought, tokens);
+        return {
+          ...item,
+          onSelect: () => {
+            appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.COMMAND_PALETTE_PICK, {
+              palette_kind: PALETTE_SECTION_EVENT[sectionId],
+              palette_filter: PALETTE_FILTER_EVENT[filter],
+              had_query: tokens.length > 0,
+            });
+            item.onSelect();
+          },
+        };
       });
 
     return sections
-      .map(({ rows, ...section }) => ({ ...section, items: items(rows) }))
+      .map(({ rows, ...section }) => ({ ...section, items: items(rows, section.id) }))
       .filter((group) => group.items.length > 0 || ("note" in group && group.note !== undefined));
   };
 
@@ -2398,8 +2421,8 @@ export function CommandPalette({
   settings,
 }: {
   readonly available: boolean;
-  readonly tab: PanelTab;
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly tab: AppPanelTab;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly links: CopyLink;
   readonly settings: PaletteSettings;
@@ -2438,7 +2461,7 @@ export function CommandPalette({
 
   const landing = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
-    if (tab !== PANEL_TAB.SETTINGS) landing.current?.();
+    if (tab !== APP_PANEL_TAB.SETTINGS) landing.current?.();
   }, [tab]);
   useEffect(() => () => landing.current?.(), []);
 

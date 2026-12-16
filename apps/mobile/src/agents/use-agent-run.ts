@@ -53,7 +53,17 @@ export interface OfferedRunAction {
   readonly onPress: () => void;
 }
 
-export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
+const NO_RUN_ACTIONS: readonly OfferedRunAction[] = [];
+
+function selectNothing(): undefined {
+  return undefined;
+}
+
+function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
+
+export function useAgentRun(agentId: string | undefined): readonly OfferedRunAction[] {
   const acts = useHostActs();
   const write = useWrite();
   const queries = useQueryClient();
@@ -63,10 +73,12 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
 
   const { data: accountId } = useQuery({
     ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
+    enabled: agentId !== undefined,
+    select: agentId === undefined ? selectNothing : selectAccountId,
   });
 
   const asks =
+    agentId !== undefined &&
     agent !== undefined &&
     workspaceId !== undefined &&
     runActionsAsked({ machine: agent.machine, repository: agent.repository });
@@ -122,7 +134,7 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
         : false;
     },
     retry: false,
-    queryFn: () => acts[ACT_KIND.TERMINAL_LIST]({ agentId }),
+    queryFn: () => acts[ACT_KIND.TERMINAL_LIST]({ agentId: agentId ?? "" }),
   });
 
   const shells = shellsOf(shellsRead);
@@ -141,13 +153,15 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
   const running = runningActions(shells);
   const stopped = sandboxStopped(shells);
 
-  const run = (action: RunAction, sandboxIsStopped: boolean) =>
-    write(
+  const run = (action: RunAction, sandboxIsStopped: boolean) => {
+    const id = agentId ?? "";
+
+    return write(
       async () => {
         if (sandboxIsStopped)
-          await acts[ACT_KIND.TERMINAL_RESUME]({ agentId }).catch(() => undefined);
+          await acts[ACT_KIND.TERMINAL_RESUME]({ agentId: id }).catch(() => undefined);
 
-        return acts[ACT_KIND.AGENTS_RUN_ACTION]({ agentId, actionId: action.id }).then(
+        return acts[ACT_KIND.AGENTS_RUN_ACTION]({ agentId: id, actionId: action.id }).then(
           async (answer) => {
             const reread = queries.invalidateQueries({ queryKey: shellsKey });
 
@@ -168,11 +182,14 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
         went: BUZZ.SUCCESS,
       },
     );
+  };
 
-  const stop = (action: RunAction) =>
-    write(
+  const stop = (action: RunAction) => {
+    const id = agentId ?? "";
+
+    return write(
       () =>
-        acts[ACT_KIND.AGENTS_RUN_ACTION_STOP]({ agentId, actionId: action.id }).then(
+        acts[ACT_KIND.AGENTS_RUN_ACTION_STOP]({ agentId: id, actionId: action.id }).then(
           async (answer) => {
             if ("terminals" in answer) {
               await queries.cancelQueries({ queryKey: shellsKey });
@@ -189,13 +206,16 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
         went: BUZZ.SUCCESS,
       },
     );
+  };
 
   const pressFromRead = async (action: RunAction): Promise<boolean> => {
+    const id = agentId ?? "";
+
     const read = shellsOf(
       await queries
         .fetchQuery({
           queryKey: shellsKey,
-          queryFn: () => acts[ACT_KIND.TERMINAL_LIST]({ agentId }),
+          queryFn: () => acts[ACT_KIND.TERMINAL_LIST]({ agentId: id }),
         })
         .catch(() => undefined),
     );
@@ -226,5 +246,5 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     return { action, runs, pending: pendingPresses.get(action.id), onPress };
   };
 
-  return actions.map(offer);
+  return actions.length === 0 ? NO_RUN_ACTIONS : actions.map(offer);
 }

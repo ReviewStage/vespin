@@ -150,6 +150,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   starterId: EffectSchema.String,
   starterName: EffectSchema.NullOr(EffectSchema.String),
+  worksFor: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   startedByAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   automationId: EffectSchema.NullOr(EffectSchema.String),
   automationName: EffectSchema.NullOr(EffectSchema.String),
@@ -169,6 +170,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
@@ -753,6 +755,7 @@ function agentSummaryOf(
     ...(row.starterName === null
       ? undefined
       : { startedBy: { userId: row.starterId, name: row.starterName } }),
+    ...(row.worksFor === undefined ? undefined : { worksFor: row.worksFor }),
     ...(row.startedByAgentId == null ? undefined : { startedByAgentId: row.startedByAgentId }),
     ...(row.automationId === null ? undefined : { automationId: row.automationId }),
     ...(row.automationName === null ? undefined : { automationName: row.automationName }),
@@ -788,6 +791,9 @@ export function listedAgentOf(
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(settledAt === null ? undefined : { settledAt }),
+    ...(row.messagedAt === undefined || row.messagedAt === null
+      ? undefined
+      : { messagedAt: row.messagedAt }),
   };
 }
 

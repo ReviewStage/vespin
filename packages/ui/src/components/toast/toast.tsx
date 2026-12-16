@@ -3,7 +3,7 @@ import { Duration } from "effect";
 import { memo, type ReactNode } from "react";
 import { AlertIcon, CircleCheckIcon } from "../../icons/lucide-glyphs.js";
 import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
-import { ReplayWords } from "../../session-replay-marks.js";
+import { ReplayPrivate, ReplayWords } from "../../session-replay-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { CARD_CORNER, CARD_LOOK, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import {
@@ -89,7 +89,7 @@ export interface ToastChip {
 }
 
 function wordsClass(named: boolean): string {
-  return `ui-toast-words wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
+  return `ui-toast-words text-section wrap-anywhere ${named ? "line-clamp-3" : "line-clamp-2"}`;
 }
 
 const SWIPE_AWAY: ("left" | "right")[] = ["right", "left"];
@@ -141,7 +141,7 @@ const ToastBody = memo(function ToastBody({
               {chip === undefined ? null : (
                 <>
                   {" "}
-                  <ReplayWords unmasked={false}>
+                  <ReplayPrivate>
                     <InlineRef
                       look={INLINE_REF_LOOK.PILL}
                       fit={INLINE_REF_FIT.FLOW}
@@ -151,7 +151,7 @@ const ToastBody = memo(function ToastBody({
                       kind={chip.kind}
                       hint={false}
                     />
-                  </ReplayWords>
+                  </ReplayPrivate>
                 </>
               )}
               {afterChip === undefined ? null : (

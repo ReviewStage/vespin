@@ -2,16 +2,30 @@ import { EventEmitter, on } from "node:events";
 import { createInterface } from "node:readline";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 
-const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY })[
-  Symbol.asyncIterator
-]();
+async function* inputLines() {
+  for await (const text of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    const line = parsed(text);
+
+    if (line !== undefined) yield line;
+  }
+}
+
+function parsed(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const lines = inputLines();
 
 function emit(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
 const first = await lines.next();
-const config = JSON.parse(first.value);
+const config = first.value;
 const env = { ...process.env, [config.tokenVariable]: config.token };
 
 config.token = undefined;
@@ -41,7 +55,7 @@ async function readCommands() {
     const next = await lines.next();
 
     if (next.done) break;
-    const line = JSON.parse(next.value);
+    const line = next.value;
 
     if (line.type === "end") break;
 

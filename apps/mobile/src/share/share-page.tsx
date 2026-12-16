@@ -3,7 +3,6 @@ import {
   SHARE_PAGE_WORDS,
   shareDestinationName,
   shareSections,
-  shareToLabel,
 } from "@repo/features/ios-share-page-model";
 import {
   SHARE_DESTINATION_KIND,
@@ -14,13 +13,13 @@ import {
   AGENT_ROW_STATE,
   AgentRow,
   AskNote,
+  type ChipPlace,
   COMPOSER_LOOK,
   Composer,
   type ComposerPills,
   EmptyState,
   GLYPH,
   GlassDock,
-  type Glyph,
   LEAD_COLUMN,
   LIST_LOOK,
   ListRow,
@@ -29,7 +28,6 @@ import {
   MenuChip,
   RowList,
   Screen,
-  TaskRow,
   THREAD_ROW_LOOK,
 } from "@repo/ui-native/share-sheet";
 import { type ComponentType, useMemo, useState } from "react";
@@ -44,14 +42,7 @@ const KIND_GLYPH = {
   [SHARE_DESTINATION_KIND.MANAGER]: GLYPH.AGENT,
   [SHARE_DESTINATION_KIND.AGENT]: GLYPH.AGENT,
   [SHARE_DESTINATION_KIND.THREAD]: GLYPH.INBOX,
-  [SHARE_DESTINATION_KIND.TASK]: GLYPH.TASK,
 } as const;
-
-interface Ticked {
-  readonly id: string;
-  readonly name: string;
-  readonly glyph: Glyph;
-}
 
 const NO_ROWS: readonly ShareDestination[] = [];
 
@@ -91,41 +82,31 @@ function DestinationRow({ row }: { readonly row: ShareDestination }) {
           }
         />
       );
-    case SHARE_DESTINATION_KIND.TASK:
-      return <TaskRow id={row.id} name={row.name} status={row.status} />;
   }
 }
 
-function ToChip({
-  ticked,
-  onUntick,
-}: {
-  readonly ticked: readonly Ticked[];
-  readonly onUntick: (id: string) => void;
-}) {
-  const label = shareToLabel(ticked.map((each) => each.name));
+function destinationPlace(row: ShareDestination): ChipPlace | undefined {
+  switch (row.kind) {
+    case SHARE_DESTINATION_KIND.MANAGER:
+      return { face: row.face };
+    case SHARE_DESTINATION_KIND.AGENT:
+      return { harness: row.harness };
+    case SHARE_DESTINATION_KIND.THREAD:
+      if (row.holderFace !== undefined) return { face: row.holderFace };
 
-  if (label === undefined) return null;
-  const [only] = ticked;
+      return row.holderStatus === undefined ? undefined : { status: row.holderStatus };
+  }
+}
+
+function ToChip({ picked }: { readonly picked: ShareDestination | undefined }) {
+  if (picked === undefined) return null;
 
   return (
     <MenuChip
       look={MENU_CHIP_LOOK.COMPOSER}
-      symbol={ticked.length === 1 ? only?.glyph : undefined}
-      label={label}
+      place={destinationPlace(picked)}
+      label={shareDestinationName(picked)}
       testId={SHARE_PAGE_TEST_ID.TO}
-      menu={{
-        groups: [
-          {
-            choices: ticked.map((each) => ({
-              id: each.id,
-              label: each.name,
-              on: true,
-              onPress: () => onUntick(each.id),
-            })),
-          },
-        ],
-      }}
     />
   );
 }
@@ -142,27 +123,20 @@ export interface SharePageProps {
   readonly onWords: (words: string) => void;
   readonly pills: ComposerPills;
   readonly holdsPictures: boolean;
-  readonly initialTicked?: readonly string[] | undefined;
+  readonly initialPicks?: readonly string[] | undefined;
   readonly held?: boolean | undefined;
   readonly note?: string | undefined;
-  readonly onSend: (
-    to: readonly string[],
-    words: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => boolean;
+  readonly onSend: (to: string, words: string) => boolean;
   readonly onCancel: () => void;
 }
 
 export function SharePage(props: SharePageProps) {
   const { Bar, destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
   const [search, setSearch] = useState("");
-  const [chosen, setChosen] = useState<readonly string[]>(props.initialTicked ?? []);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
 
-  const pickable = props.held !== true;
-
-  const togglePick = (id: string) => {
-    if (pickable)
-      setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
+  const pick = (id: string) => {
+    if (props.held !== true) setChosen(id);
   };
 
   const rows = destinations?.rows ?? NO_ROWS;
@@ -175,15 +149,14 @@ export function SharePage(props: SharePageProps) {
     [searching, all, rows, search],
   );
 
-  const ticked = chosen.flatMap((id): readonly Ticked[] => {
-    const row = all.find((each) => each.id === id);
+  const picked =
+    chosen === undefined
+      ? (props.initialPicks ?? [])
+          .map((id) => all.find((each) => each.id === id))
+          .find((row) => row !== undefined)
+      : all.find((each) => each.id === chosen);
 
-    return row === undefined
-      ? []
-      : [{ id, name: shareDestinationName(row), glyph: KIND_GLYPH[row.kind] }];
-  });
-
-  const held = ticked.length === 0 || props.held === true;
+  const held = picked === undefined || props.held === true;
 
   const nothingFound = searching && sections.kinds.length === 0;
 
@@ -202,21 +175,8 @@ export function SharePage(props: SharePageProps) {
             sendable={!held && holdsPictures}
             sendHeld={held}
             editable={props.held !== true}
-            onSend={(sent) => {
-              const to = chosen;
-
-              return onSend(to, sent, (left) =>
-                setChosen((now) => now.filter((id) => !to.includes(id) || left.includes(id))),
-              );
-            }}
-            tools={
-              <ToChip
-                ticked={ticked}
-                onUntick={(id) => {
-                  if (pickable) setChosen((now) => now.filter((each) => each !== id));
-                }}
-              />
-            }
+            onSend={(sent) => (picked === undefined ? false : onSend(picked.id, sent))}
+            tools={<ToChip picked={picked} />}
             testIds={{ field: SHARE_PAGE_TEST_ID.FIELD, add: SHARE_PAGE_TEST_ID.ADD }}
           />
         }
@@ -224,7 +184,7 @@ export function SharePage(props: SharePageProps) {
         <Screen>
           <RowList
             look={LIST_LOOK.PLAIN}
-            picking={{ picked: chosen, onPick: togglePick }}
+            picking={{ picked: picked === undefined ? [] : [picked.id], onPick: pick }}
             searched={search}
             empty={
               nothingFound ? (

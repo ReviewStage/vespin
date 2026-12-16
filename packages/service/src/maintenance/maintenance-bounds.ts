@@ -8,6 +8,46 @@ export const WORKSPACE_DRIVE_RECONCILE_PATH = "/api/maintenance/workspace-drives
 
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
+export const MAINTENANCE_TRANSCRIPT_SECRET_SCRUB_PATH = "/api/maintenance/transcript-secret-scrub";
+
+export const TRANSCRIPT_SECRET_SCRUB = {
+  WRITE_PARAMETER: "write",
+  WRITE_VALUE: "true",
+  CONVERSATIONS_PER_BATCH: 25,
+  ROWS_PER_READ: 50,
+  CALL_BUDGET_MILLIS: 20_000,
+  MAX_CURSOR_CHARS: 1_000_000,
+} as const;
+
+export const MAINTENANCE_ORPHANED_DRIVES_PATH = "/api/maintenance/orphaned-drives";
+
+export const MAINTENANCE_ORPHANED_SNAPSHOTS_PATH = "/api/maintenance/orphaned-snapshots";
+
+export const MAINTENANCE_RED_PULL_REQUESTS_PATH = "/api/maintenance/red-pull-requests";
+
+export const ORPHANED_DRIVE_SWEEP = {
+  DELETE_PARAMETER: "delete",
+  DELETE_VALUE: "true",
+} as const;
+
+export const ORPHANED_SNAPSHOT_SWEEP = {
+  DELETE_PARAMETER: "delete",
+  DELETE_VALUE: "true",
+  LIMIT_PARAMETER: "limit",
+  LIST_CONCURRENCY: 10,
+  DELETE_CONCURRENCY: 10,
+  ORPHAN_GRACE: Duration.hours(1),
+} as const;
+
+export const RED_PULL_REQUEST_SWEEP = {
+  CANDIDATES_PER_RUN: 100,
+  AGENTS_TRIED_PER_PULL_REQUEST: 2,
+  READ_CONCURRENCY: 10,
+  READ_BUDGET: Duration.seconds(10),
+  CLIENT_KEY: "red-pull-requests",
+  KEEP_NOTICES_FOR: Duration.days(7),
+} as const;
+
 export const CRON_ENVIRONMENT = {
   CRON_SECRET: "CRON_SECRET",
 } as const;
@@ -20,6 +60,7 @@ export const MAINTENANCE_SWEEP = {
 export const MAINTENANCE_RECONCILE = {
   MAX_DURATION_SECONDS: 300,
   CRONTAB: "*/10 * * * *",
+  PERIOD: Duration.minutes(10),
   TIMER_GRACE: Duration.minutes(2),
   OVERDUE_PER_KIND: 1_000,
   TURN_QUEUED_FOR: Duration.minutes(2),

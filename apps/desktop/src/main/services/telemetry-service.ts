@@ -36,11 +36,23 @@ import {
   type StallWatchMessage,
   stallClockMs,
   stallHeldBy,
+  stallSendsEvent,
 } from "@repo/host/main-stall";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { sendLineToSentry } from "@repo/host/sentry-line";
 import * as Sentry from "@sentry/electron/main";
-import { Data, Effect, Exit, type Layer, Option, Predicate, Scope, Stream, Tracer } from "effect";
+import {
+  Data,
+  Effect,
+  Exit,
+  type Layer,
+  Option,
+  Predicate,
+  Schedule,
+  Scope,
+  Stream,
+  Tracer,
+} from "effect";
 import { powerMonitor } from "electron";
 import {
   type CpuSummary,
@@ -53,6 +65,8 @@ import type { DesktopConfig } from "./desktop-config";
 import { mainLoopStalls, mainLoopTick, mainTicks, startMainLoopStalls } from "./main-loop-stalls";
 
 const CRASH_REPORT_FLUSH_MS = 2_000;
+
+const RENDERER_TELEMETRY_FLUSH_EVERY = "5 seconds";
 
 const STALL_GC_SETTLE_MS = 250;
 
@@ -288,6 +302,8 @@ function reportMainStall(
   const native = stall.native;
   const frames = stall.frames ?? [];
 
+  if (!stallSendsEvent(stall, heldBy)) return;
+
   if (
     native === undefined &&
     (frames.length === 0 || frames.some((frame) => frame.function === mainLoopTick.name))
@@ -440,6 +456,11 @@ function watchMainStalls(
   });
 }
 
+const flushRendererTelemetry: Effect.Effect<void> = Effect.repeat(
+  Effect.sync(() => Sentry.getClient()?.emit("flush")),
+  Schedule.spaced(RENDERER_TELEMETRY_FLUSH_EVERY),
+).pipe(Effect.asVoid);
+
 export interface TelemetryService extends EffectDesktopService {
   readonly recordProductEvent: RecordProductEvent;
   deliverFeedback: (submission: FeedbackSubmission) => Effect.Effect<FeedbackResult>;
@@ -482,7 +503,10 @@ export function createTelemetryService(
     },
     start: () =>
       Effect.andThen(
-        Effect.forkIn(sampleWindowMemory(noteWorkingSetCrossing), sampling),
+        Effect.andThen(
+          Effect.forkIn(flushRendererTelemetry, sampling),
+          Effect.forkIn(sampleWindowMemory(noteWorkingSetCrossing), sampling),
+        ),
         Effect.forkIn(
           sampleProcessCpu(dependencies.workingAgents, (summary) =>
             reportCpuSummary(summary, config.appVersion),

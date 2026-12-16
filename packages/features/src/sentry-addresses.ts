@@ -1,5 +1,5 @@
 import { isUuid } from "@repo/wire";
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import { redactCredentials } from "./credential-redaction.js";
 
 export const REDACTED = "[redacted]";
@@ -76,7 +76,7 @@ export function scrubbedAttributes<Attributes extends object>(attributes: Attrib
 
     if (scrub === undefined) return [name, value];
 
-    if (Array.isArray(value))
+    if (Arr.isArray(value))
       return [name, value.map((item) => (Predicate.isString(item) ? scrub(item) : item))];
 
     return [name, Predicate.isString(value) ? scrub(value) : value];
@@ -89,7 +89,7 @@ export function scrubbedAttributes<Attributes extends object>(attributes: Attrib
 export function scrubbedQueryParams(query: QueryParams): QueryParams {
   if (Predicate.isString(query)) return scrubbedQuery(query);
 
-  if (Array.isArray(query))
+  if (Arr.isArray(query))
     return query.map(([name]): [string, string] => [scrubbedSegment(name), REDACTED]);
 
   return Object.fromEntries(Object.keys(query).map((name) => [scrubbedSegment(name), REDACTED]));

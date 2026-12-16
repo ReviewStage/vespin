@@ -32,17 +32,16 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
 import { type HeldRead, heldValue } from "@repo/host/held-read";
 import {
+  alertFailure,
   BUZZ,
   buzz,
   type LongPressGroup,
   type MarkedWords,
-  NOTICE_KIND,
   type PictureById,
   THREAD_MEDIA,
   type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
@@ -196,7 +195,7 @@ export function useTaskComments(
 }
 
 function commentsRetryLost(cause: unknown): void {
-  console.error("Reading the comments again did not go.", cause);
+  console.error("Failed to refetch comments.", cause);
 }
 
 export function useTaskCommentsRetry(taskId: string, pageId?: string | undefined): () => void {
@@ -460,7 +459,7 @@ export function useCommentReply(taskId: string, threadId: string): CommentReply 
 
       if (pictures.refusal !== undefined) {
         setNote(pictures.refusal);
-        buzz(BUZZ.WARNING);
+        buzz(BUZZ.ERROR);
 
         return false;
       }
@@ -497,7 +496,7 @@ export function useCommentReply(taskId: string, threadId: string): CommentReply 
             pictures.putBack(carried);
             setNote(said);
           },
-          went: BUZZ.SUCCESS,
+          went: BUZZ.LIGHT,
         },
       )
         .then((went) => {
@@ -595,7 +594,6 @@ export function useCommentActs(
   const [editing, setEditingState] = useState<CommentEditing | undefined>(undefined);
   const [editAsk, setEditAsk] = useState(0);
   const [deleting, setDeleting] = useState<CommentDeleting | undefined>(undefined);
-  const notices = useFailureNotices();
   const editingNow = useRef(editing);
 
   const setEditing = useCallback((next: CommentEditing | undefined) => {
@@ -627,7 +625,7 @@ export function useCommentActs(
             if (editingNow.current === undefined) {
               setEditing({ entryId, was, words: kept, files, note });
             } else if (!noticed) {
-              notices.say({ kind: NOTICE_KIND.REFUSED, words: note });
+              alertFailure({ message: note });
             }
           },
           went: BUZZ.SUCCESS,
@@ -655,7 +653,7 @@ export function useCommentActs(
       void write(() => acts[ACT_KIND.TASKS_COMMENT_ACT]({ taskId, threadId, action }), {
         refused: changeRefusal,
         unanswered: COMMENT_NOTE.NOT_CHANGED,
-        went: BUZZ.SUCCESS,
+        went: BUZZ.WARNING,
       });
     };
 
@@ -680,18 +678,7 @@ export function useCommentActs(
       confirmDelete,
       dismissDelete: () => setDeleting(undefined),
     };
-  }, [
-    acts,
-    write,
-    notices,
-    taskId,
-    threadId,
-    editing,
-    setEditing,
-    editAsk,
-    deleting,
-    onThreadGone,
-  ]);
+  }, [acts, write, taskId, threadId, editing, setEditing, editAsk, deleting, onThreadGone]);
 }
 
 export function threadsOnBlocks(
@@ -853,7 +840,7 @@ export function useCommentStart(
 
       if (pictures.refusal !== undefined) {
         setNote(pictures.refusal);
-        buzz(BUZZ.WARNING);
+        buzz(BUZZ.ERROR);
 
         return undefined;
       }
@@ -919,7 +906,7 @@ export function useCommentStart(
 
             refused({ ...start, note: why }, noticed);
           },
-          went: BUZZ.SUCCESS,
+          went: BUZZ.LIGHT,
         },
       ).finally(() => {
         inFlight.current = false;

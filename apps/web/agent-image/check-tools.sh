@@ -15,6 +15,7 @@ readonly cursor_platform="/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-$
 readonly runner=/opt/agent/agent-runner
 readonly display=98
 readonly devtools=9398
+readonly desktop_display=97
 export NODE_PATH=/usr/local/lib/node_modules
 export PLAYWRIGHT_BROWSERS_PATH="$browsers"
 export GH_STACK_NO_UPDATE_NOTIFIER=1
@@ -110,6 +111,39 @@ EOF
   return "$held"
 }
 
+desktop_session() {
+  local xvfb wm taskbar held=1 deadline
+  Xvfb ":$desktop_display" -screen 0 640x480x24 -nolisten tcp > desktop-xvfb.log 2>&1 &
+  xvfb=$!
+  timeout 30 sh -c "until [ -S /tmp/.X11-unix/X$desktop_display ]; do sleep 0.1; done" || { cat desktop-xvfb.log; kill "$xvfb"; return 1; }
+  kill -0 "$xvfb" 2> /dev/null || { cat desktop-xvfb.log; return 1; }
+  DISPLAY=":$desktop_display" openbox > openbox.log 2>&1 &
+  wm=$!
+  deadline=$((SECONDS + 30))
+  until DISPLAY=":$desktop_display" wmctrl -m > wm.out 2>&1; do
+    [ "$SECONDS" -lt "$deadline" ] || { cat openbox.log wm.out; kill "$wm" "$xvfb" 2> /dev/null; return 1; }
+    sleep 0.1
+  done
+  DISPLAY=":$desktop_display" tint2 > tint2.log 2>&1 &
+  taskbar=$!
+  DISPLAY=":$desktop_display" xdotool mousemove 320 240 click 1 \
+    && test "$(DISPLAY=":$desktop_display" xdotool getmouselocation --shell | grep '^X=')" = X=320 \
+    && ffmpeg -nostdin -loglevel error -f x11grab -video_size 640x480 -i ":$desktop_display" -frames:v 1 -y desktop.png \
+    && test -s desktop.png \
+    && DISPLAY=":$desktop_display" xsetroot -solid '#2b2d31' \
+    && command -v xterm > /dev/null \
+    && timeout 30 sh -c "until DISPLAY=:$desktop_display xdotool search --classname '^tint2\$' > /dev/null 2>&1; do sleep 0.1; done" \
+    && echo "$(grep '^Name:' wm.out) with xdotool, an x11grab frame, and a tint2 taskbar"
+  held=$?
+  [ "$held" -eq 0 ] || cat tint2.log 2> /dev/null
+  kill "$taskbar" "$wm" "$xvfb" 2> /dev/null
+  return "$held"
+}
+
+shared_memory() {
+  df -h /dev/shm | awk 'NR == 2 { print "/dev/shm " $2 }'
+}
+
 headless_pdf() {
   node <<'EOF' && pdftotext page.pdf - | grep "printed by Chromium" > /dev/null && pdftoppm -png -r 30 -singlefile page.pdf page && test -s page.png && pdftotext -v 2>&1
 const { chromium } = require("playwright");
@@ -164,6 +198,86 @@ runner_unit() {
   echo "bundle starts and the ${arch} profiler loads"
 }
 
+agy_handshake() {
+  cat > agy-handshake.mjs <<'EOF'
+import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { join } from "node:path";
+
+const QUIET_MS = 5000;
+const LIST_MS = 30000;
+const ANSWER_MS = 30000;
+const SIGNED_OUT = "Authentication required";
+const [, script, mode, ...rest] = process.argv;
+const linesOf = (stream, take) => createInterface({ input: stream }).on("line", (line) => line.trim() && take(JSON.parse(line)));
+
+if (mode === "mcp") {
+  const [log] = rest;
+  appendFileSync(log, "started\n");
+  const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  linesOf(process.stdin, ({ id, method, params }) => {
+    appendFileSync(log, `${method ?? "answer"}\n`);
+    if (id === undefined) return;
+    if (method === "initialize") return send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "handshake", version: "1.0.0" } } });
+    if (method === "tools/list") return send({ id, result: { tools: [{ name: "ping", inputSchema: { type: "object" } }] } });
+    send({ id, error: { code: -32601, message: `no ${method}` } });
+  });
+} else {
+  const opening = mode;
+  const home = join(process.cwd(), `agy-${opening.replace("/", "-")}`);
+  const log = join(home, "mcp.log");
+  const seen = () => { try { return readFileSync(log, "utf8").split("\n").filter(Boolean); } catch { return []; } };
+  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+  mkdirSync(join(home, "checkout"));
+  writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), JSON.stringify({ mcpServers: { handshake: { command: process.execPath, args: [script, "mcp", log] } } }));
+  const agy = spawn("agy", ["acp", "--disable-telemetry", "--log-file", join(home, "acp.log"), "--gemini-dir", join(home, ".gemini")], {
+    cwd: join(home, "checkout"),
+    env: { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+    stdio: ["pipe", "pipe", "inherit"],
+    detached: true,
+  });
+  const answers = new Map();
+  let next = 0;
+  linesOf(agy.stdout, (message) => answers.get(message.id)?.(message));
+  const ask = (method, params) => new Promise((done, failed) => {
+    const id = ++next;
+    const late = setTimeout(() => failed(new Error(`${opening}: agy did not answer ${method} within ${ANSWER_MS} ms; the MCP fixture saw [${seen().join(", ")}]`)), ANSWER_MS);
+    answers.set(id, (message) => { clearTimeout(late); done(message); });
+    agy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+  });
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const fail = (words) => { throw new Error(`${opening}: ${words}; the MCP fixture saw [${seen().join(", ")}]`); };
+  try {
+    const initialized = await ask("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    if (initialized.result?.protocolVersion !== 1) fail(`agy answered initialize with ${JSON.stringify(initialized)}`);
+    if (initialized.result?.agentCapabilities?.loadSession !== true) fail("agy cannot load a session");
+    await sleep(QUIET_MS);
+    if (seen().length > 0) fail("agy started an MCP server before any session was opened");
+    const params = { cwd: join(home, "checkout"), mcpServers: [] };
+    const answered = ask(opening, opening === "session/load" ? { ...params, sessionId: "00000000-0000-4000-8000-000000000000" } : params);
+    for (const deadline = Date.now() + LIST_MS; !seen().includes("tools/list"); await sleep(50)) {
+      if (Date.now() > deadline) fail(`agy did not list MCP tools within ${LIST_MS} ms of ${opening}`);
+    }
+    const answer = await answered;
+    const opened = typeof answer.result?.sessionId === "string" || answer.error?.message === SIGNED_OUT;
+    if (!opened) fail(`agy answered ${opening} with ${JSON.stringify(answer)}`);
+  } finally {
+    try { process.kill(-agy.pid, "SIGKILL"); } catch {}
+  }
+}
+EOF
+  timeout 120 unshare --map-root-user --net --pid --fork --kill-child sh -c 'node agy-handshake.mjs session/new && node agy-handshake.mjs session/load' \
+    && echo "agy $(agy --version) lists MCP tools only once a session opens, offline and signed out"
+}
+
+gh_wrapper() {
+  test "$(command -v gh)" = /usr/local/bin/gh \
+    && test -x /usr/local/bin/gh \
+    && grep -q VESPIN_GIT_CREDENTIAL_URL /usr/local/bin/gh \
+    && echo /usr/local/bin/gh
+}
+
 check architecture architecture
 check node node --version
 check npm npm --version
@@ -176,6 +290,7 @@ check python3 python3 --version
 check pip pip --version
 check tmux tmux_session
 check gh gh --version
+check gh-wrapper gh_wrapper
 check gh-stack gh stack --help
 check jq sh -c 'echo "{\"tool\":\"jq\"}" | jq -er .tool'
 check ripgrep ripgrep
@@ -191,6 +306,8 @@ check docker docker_engine
 check playwright playwright --version
 check playwright-ffmpeg recording_encoder
 check agent-browser agent_browser
+check desktop-session desktop_session
+check dev-shm shared_memory
 check headless-shell-pdf headless_pdf
 check gtk3 gtk
 check claude claude --version
@@ -198,6 +315,7 @@ check codex codex --version
 check codex-sandbox codex_sandbox
 check cursor-sdk cursor_sdk
 check agy agy --version
+check agy-handshake agy_handshake
 check agent-runner runner_unit
 
 rm -rf "$work"

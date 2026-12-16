@@ -1,4 +1,5 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import { catchUpAsks } from "@repo/features/catch-up-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -112,7 +113,7 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   const agents = useAgentWindow(
     !failures || readerId === undefined
       ? undefined
-      : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
+      : { kind: AGENT_WINDOW.WORKING_FOR_MEMBER, workspaceId, userId: readerId },
   );
 
   const workspaceThreads = useMemo(() => {
@@ -147,24 +148,59 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   };
 }
 
+export interface InboxFeedRead {
+  readonly standing: HeldStanding;
+  readonly retry: () => void;
+  readonly retryThreads: (() => void) | undefined;
+}
+
 interface InboxNeedsYouRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly landed: boolean;
+  readonly read: InboxFeedRead;
+}
+
+function useInboxRetry(
+  inbox: HeldStanding,
+  threads: HeldStanding,
+  retryThreads: () => void,
+): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
+
+    if (inbox === HELD_STANDING.NEVER_FAILED)
+      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
+        console.error("The Inbox was not read again.", cause),
+      );
+  }, [threads, retryThreads, inbox, acts]);
 }
 
 export function useInboxNeedsYou(): InboxNeedsYouRead {
-  const { entries, groupsRead, threads } = useFeedEntries(TAB_BADGE_SCOPE);
+  const { entries, groupsRead, threads, retryThreads } = useFeedEntries(TAB_BADGE_SCOPE);
   const inbox = useInboxStanding(groupsRead);
   const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
+  const { list, threadsFailed } = inboxFeedStanding(inbox, threads);
+  const retry = useInboxRetry(inbox, threads, retryThreads);
 
-  return useMemo(() => ({ entries, landed }), [entries, landed]);
+  const read = useMemo(
+    () => ({ standing: list, retry, retryThreads: threadsFailed ? retryThreads : undefined }),
+    [list, retry, threadsFailed, retryThreads],
+  );
+
+  return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
 
-export function useInboxTabBadge(): number {
-  const { entries } = useFeedEntries(TAB_BADGE_SCOPE);
+export function useCatchUpCount(): number {
+  const { entries, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
   const shown = useInboxShown();
+  const now = useMinute();
 
-  return shown ? feedNeedsYouCount(entries) : 0;
+  return useMemo(
+    () => (shown ? catchUpAsks(entries, readerId, now).length : 0),
+    [shown, entries, readerId, now],
+  );
 }
 
 interface FeedStands {
@@ -206,31 +242,23 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
     retryOlder,
   } = useFeedEntries({ failures: true, agent });
 
-  const acts = useHostActs();
   const inbox = useInboxStanding(read);
   const { list: drawnFrom, threadsFailed } = inboxFeedStanding(inbox, threads);
-
-  const retry = useCallback(() => {
-    if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
-
-    if (inbox === HELD_STANDING.NEVER_FAILED)
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
-        console.error("The Inbox was not read again.", cause),
-      );
-  }, [threads, retryThreads, inbox, acts]);
+  const retry = useInboxRetry(inbox, threads, retryThreads);
 
   const away = useAwayFromFront();
   const now = useMinute();
   const landed = read && threads !== HELD_STANDING.NEVER;
-  const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
+
+  const [held, setHeld] = useState<HeldFeed>(() =>
+    heldFeed(undefined, entries, { away, landed }, (entry) =>
+      feedEntryHandled(entry, readerId, now),
+    ),
+  );
+
   let standing = held;
 
-  if (
-    standing === undefined ||
-    standing.entries !== entries ||
-    standing.away !== away ||
-    standing.landed !== landed
-  ) {
+  if (standing.entries !== entries || standing.away !== away || standing.landed !== landed) {
     standing = heldFeed(standing, entries, { away, landed }, (entry) =>
       feedEntryHandled(entry, readerId, now),
     );

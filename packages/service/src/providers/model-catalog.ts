@@ -1,4 +1,5 @@
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import { withoutPersistent } from "@repo/features/model-effort";
 import {
   type CatalogModel,
   MODEL_PROVIDER,
@@ -7,6 +8,7 @@ import {
   type ModelProvider,
   type ModelSpeed,
   modelSpeedOf,
+  PERSISTENT_EFFORT,
   standardModelIdOf,
   successorChoiceOf,
 } from "@repo/features/models-wire";
@@ -137,6 +139,15 @@ export function offeredToAccount(
     ...model,
     ...(notEnabled.has(model.id) ? { fastNotEnabled: true } : undefined),
   }));
+}
+
+export function offeredForClient<Model extends CatalogModel>(
+  offered: readonly Model[],
+  apiVersion: number | undefined,
+): readonly Model[] {
+  return apiVersion !== undefined && apiVersion >= PERSISTENT_EFFORT.API_VERSION
+    ? offered
+    : withoutPersistent(offered);
 }
 
 export function currentChoiceOf(

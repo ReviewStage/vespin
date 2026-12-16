@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - runFlow:
     when:
@@ -14,34 +15,24 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Inbox
+            TAB: Agents
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 30000
+      - scroll
+      - scroll
+      - waitForAnimationToEnd
+      - takeScreenshot: large-title-agents-scrolled
       - runFlow:
-          file: subflows/inline-title.yaml
-          env:
-            TITLE: Inbox
-            FIRST: "Needs you.*[1-9][0-9]*"
-            SHOT: large-title-activity-list
+          when:
+            true: ${SIDE_RAIL != 'true'}
+          commands:
+            - assertVisible:
+                text: "Ada Lovelace"
+                rightOf:
+                  id: "workspace-switcher"
       - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Tasks
-      - runFlow:
-          file: subflows/large-title.yaml
-          env:
-            TITLE: Tasks
-            FIRST: Pinned
-            SHOT: large-title-tasks
-      - launchApp:
-          clearState: true
-          arguments:
-            fixture: inbox
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Inbox
-      - runFlow:
-          file: subflows/inline-title.yaml
-          env:
-            TITLE: Inbox
-            FIRST: "Needs you.*[1-9][0-9]*"
-            SHOT: large-title-activity-feed
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          commands:
+            - assertVisible: "Ada Lovelace"

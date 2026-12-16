@@ -17,6 +17,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   BUTTON_VARIANT,
   Button,
@@ -262,6 +263,7 @@ export function DefaultMachineRow({
         label={MACHINE_SETTINGS_WORDS.DEFAULT}
         labelReplayUnmasked
         detail={MACHINE_SETTINGS_WORDS.DEFAULT_DETAIL}
+        anchor={SETTINGS_SEARCH_ROW.MACHINE_DEFAULT}
         value={chosen.id}
         options={offered.map((machine) => ({
           value: machine.id,

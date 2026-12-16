@@ -14,7 +14,7 @@ import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { LOCAL_AGENT_REFUSAL } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { EXPERIMENT } from "@repo/settings";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -82,7 +82,7 @@ const restoredForRewind = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   void,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
   const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
@@ -112,7 +112,7 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
 ): Effect.fn.Return<
   void,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

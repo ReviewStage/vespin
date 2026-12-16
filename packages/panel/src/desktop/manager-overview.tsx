@@ -9,6 +9,7 @@ import {
   MANAGER_OVERVIEW_WORDS,
   type ManagerPullRequest,
   managerOverview,
+  managerOverviewHolds,
 } from "@repo/features/manager-overview-model";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -61,7 +62,7 @@ import { useUnreadTasks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import {
   agentTaskIds,
-  useAgentsStartedBy,
+  useAgentsOf,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
@@ -243,7 +244,12 @@ function ManagerAgents({
       noun={TERM.AGENT}
     >
       <ReplayMask>
-        <TaskRows label={OVERVIEW_WORDS.AGENTS} cells={AGENT_ROW_CELLS} more={more}>
+        <TaskRows
+          label={OVERVIEW_WORDS.AGENTS}
+          cells={AGENT_ROW_CELLS}
+          more={more}
+          edges={TASK_ROW_EDGES.UNCHOSEN}
+        >
           {shown.map((each) => (
             <ManagerAgentRow
               key={each.agent.id}
@@ -319,7 +325,6 @@ function ManagerPullRequests({
                 ),
               }}
               more={false}
-              edges={TASK_ROW_EDGES.UNCHOSEN}
               onOpen={() => openPullRequest(tasks, task.id, pullRequest.url)}
             />
           ))}
@@ -363,6 +368,35 @@ function ManagerTasks({
   );
 }
 
+export function useManagerOverviewHolds(
+  tasks: TasksControl,
+  managerId: string,
+  waiting: number,
+): boolean {
+  const now = useMinute();
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: managerId });
+  const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
+
+  const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
+    agentId: managerId,
+    taskIds: workedOn,
+  });
+
+  const overview = useMemo(
+    () =>
+      managerOverview({
+        managerId,
+        tasks: listed,
+        agents: liveAgents,
+        pullRequests: undefined,
+        now,
+      }),
+    [managerId, listed, liveAgents, now],
+  );
+
+  return managerOverviewHolds(overview, waiting);
+}
+
 export function ManagerOverview({
   tasks,
   manager,
@@ -376,7 +410,7 @@ export function ManagerOverview({
 }): React.JSX.Element {
   const now = useMinute();
   const unread = useUnreadTasks({ staged });
-  const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { agentId: manager.id });
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: manager.id });
   const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {

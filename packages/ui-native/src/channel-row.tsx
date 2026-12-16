@@ -1,8 +1,10 @@
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { CHAT_THREAD_WORDS, threadButtonWords } from "@repo/features/manager-chat-view";
+import { SymbolView } from "expo-symbols";
 import { Image as Photo, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { CALL_GLYPH, glyphSymbol } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { type MessageFaces, SenderFace } from "./message-row.js";
 import { MetaReason } from "./meta-reason.js";
@@ -59,21 +61,35 @@ export function ThreadReplies({
   thread,
   faces,
   said,
+  drafted,
+  open = false,
   onOpen,
 }: {
   readonly thread: ChatThreadMark;
   readonly faces: MessageFaces;
   readonly said: string | undefined;
+  readonly drafted: boolean;
+  readonly open?: boolean | undefined;
   readonly onOpen: (root: string) => void;
 }) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
+  const glyphSize = useScaledSize(ROLE_SIZE.TIME);
   const large = useAccessibilitySize();
   const reason = shownReason(thread, said);
+  const showDraft = drafted && !open;
 
-  if (thread.replies === 0) return null;
+  if (thread.replies === 0 && !showDraft) return null;
 
-  const heard = [thread.words, reason?.words, thread.last].filter((words) => words !== undefined);
+  const words = threadButtonWords(thread.replies, drafted, open);
+  const pencil = showDraft && thread.replies === 0;
+
+  const heard = [
+    pencil ? CHAT_THREAD_WORDS.REPLY : undefined,
+    words,
+    reason?.words,
+    thread.last,
+  ].filter((part) => part !== undefined);
 
   return (
     <Press
@@ -95,11 +111,19 @@ export function ThreadReplies({
             ))}
           </View>
         )}
+        {pencil ? (
+          <SymbolView
+            name={glyphSymbol(CALL_GLYPH.EDIT)}
+            size={glyphSize}
+            tintColor={colors.ACCENT_TEXT}
+            accessibilityElementsHidden
+          />
+        ) : null}
         <Text
           numberOfLines={large ? undefined : 1}
           style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
         >
-          <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{thread.words}</Text>
+          <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{words}</Text>
           {reason === undefined ? null : <MetaReason reason={reason} />}
           {thread.replies === 0 || thread.last === undefined ? null : (
             <Text>{`${LAST_SEPARATOR}${thread.last}`}</Text>

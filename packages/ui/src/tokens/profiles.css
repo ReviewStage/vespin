@@ -127,6 +127,11 @@
     var(--ui-page-inset)
   );
   --ui-dialog-sections-height: 640px;
+  --ui-dialog-history-min-height: 280px;
+  --ui-dialog-history-max-height: min(var(--ui-dialog-sections-height), var(--ui-dialog-room));
+  --ui-dialog-split-width: 880px;
+  --ui-dialog-split-height: 540px;
+  --ui-dialog-split-start: 42%;
   --ui-dialog-media-min-width: 360px;
   --ui-dialog-media-max-width: 1200px;
   --ui-dialog-inset: var(--ui-space-20);
@@ -196,6 +201,7 @@
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
   --ui-popover-width-wide: 420px;
+  --ui-tab-max-width: 240px;
 
   --ui-label-fade: 20px;
   --ui-scroll-band: var(--ui-space-32);
@@ -336,6 +342,11 @@
     var(--ui-page-inset)
   );
   --ui-dialog-sections-height: 640px;
+  --ui-dialog-history-min-height: 280px;
+  --ui-dialog-history-max-height: min(var(--ui-dialog-sections-height), var(--ui-dialog-room));
+  --ui-dialog-split-width: 880px;
+  --ui-dialog-split-height: 540px;
+  --ui-dialog-split-start: 42%;
   --ui-dialog-media-min-width: 360px;
   --ui-dialog-media-max-width: 1200px;
   --ui-dialog-inset: var(--ui-space-20);
@@ -405,6 +416,7 @@
   --ui-popover-width-narrow: 280px;
   --ui-popover-width-regular: 340px;
   --ui-popover-width-wide: 420px;
+  --ui-tab-max-width: 240px;
 
   --ui-label-fade: 20px;
   --ui-scroll-band: var(--ui-space-32);
@@ -424,15 +436,31 @@
 
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
-    --ui-control-height: 32px;
+    --ui-control-height: 30px;
     --ui-control-inset: var(--ui-space-12);
+    --ui-select-field-width: 200px;
+    --ui-page-inset: var(--ui-space-48);
+    --ui-sidebar-row-height: var(--ui-control-height);
+    --ui-sidebar-text-size: 14px;
+    --ui-sidebar-row-gap: var(--ui-list-gap);
+    --ui-sidebar-places-gap: var(--ui-list-gap);
 
-    --ui-type-body-size: 14px;
+    --ui-type-body-size: 13px;
     --ui-type-body-leading: 20px;
     --ui-type-label-size: 13px;
     --ui-type-label-leading: 18px;
-    --ui-type-title-size: 22px;
-    --ui-type-title-leading: 30px;
+    --ui-type-section-size: 13px;
+    --ui-type-section-leading: 18px;
+    --ui-type-dialog-size: 15px;
+    --ui-type-dialog-leading: 20px;
+    --ui-type-title-size: 26px;
+    --ui-type-title-leading: 34px;
+    --ui-type-reading-size: 15px;
+
+    --ui-settings-row-min-height: 56px;
+    --ui-settings-row-compact-min-height: 32px;
+    --ui-settings-row-list-block: var(--ui-space-8);
+    --ui-settings-row-list-min-height: 40px;
 
     --ui-menu-row-height: 32px;
   }

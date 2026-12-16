@@ -21,6 +21,8 @@ import {
 import type { AutomationFiring } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import type { ManagerTemplate } from "@repo/features/manager-templates";
+import type { SandboxProviderKey } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -35,11 +37,9 @@ import {
 import { createdAt, literal, timestamptz } from "./_helpers.js";
 import { accountProviderKey } from "./account-provider-key.js";
 import { organization, user } from "./auth.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { automation, automationRun } from "./automation.js";
 import { device } from "./device.js";
 import { conversations } from "./storage.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { task } from "./task.js";
 
 export interface StoredAgentStep {
@@ -58,6 +58,7 @@ export interface StoredAutomationOrigin {
   readonly firing: AutomationFiring;
   readonly prompt: string;
   readonly body?: string;
+  readonly taskName?: string;
 }
 
 export interface StoredStartedFrom {
@@ -66,7 +67,10 @@ export interface StoredStartedFrom {
   readonly steps: number;
   readonly totalSteps: number;
   readonly branch?: string;
-  readonly sandbox?: string;
+  readonly snapshot?: string;
+  readonly snapshotNamespace?: string;
+  readonly snapshotProvider?: SandboxProviderKey;
+  readonly sourceUnreachable?: true;
   readonly session?: string;
   readonly cutBefore?: string;
 }
@@ -135,6 +139,7 @@ export const agentTable = pgTable(
     saidAt: timestamptz("said_at"),
     face: jsonb("face").$type<ManagerFace>(),
     managerRole: text("manager_role").$type<ManagerRole>(),
+    managerTemplate: text("manager_template").$type<ManagerTemplate>(),
     servesUserId: text("serves_user_id").references((): AnyPgColumn => user.id, {
       onDelete: "cascade",
     }),
@@ -155,6 +160,7 @@ export const agentTable = pgTable(
     machine: text("machine").$type<AgentMachineKind>().notNull().default(AGENT_MACHINE.VERCEL),
     deviceId: uuid("device_id").references(() => device.id, { onDelete: "set null" }),
     targetDeviceId: uuid("target_device_id").references(() => device.id, { onDelete: "set null" }),
+    sandboxProvider: text("sandbox_provider").$type<SandboxProviderKey>(),
     permissionMode: text("permission_mode")
       .$type<AgentPermissionMode>()
       .notNull()
@@ -177,6 +183,9 @@ export const agentTable = pgTable(
     index("agent_from_message")
       .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
       .where(sql`${table.fromMessage} is not null`),
+    index("agent_started_from_snapshot")
+      .on(sql`(${table.startedFrom}->>'snapshot')`)
+      .where(sql`(${table.startedFrom}->>'snapshot') is not null`),
     uniqueIndex("agent_runner_token_hash")
       .on(table.runnerTokenHash)
       .where(sql`${table.runnerTokenHash} is not null`),

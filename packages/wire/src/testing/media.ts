@@ -53,3 +53,30 @@ export function m4aBytes(): Uint8Array {
     ...mp4Box("moov", mp4Box("trak", mp4Box("mdia", handler))),
   ]);
 }
+
+export function mp4Padded(mp4: Uint8Array, byteCount: number): Uint8Array {
+  const padded = new Uint8Array(byteCount);
+  padded.set(mp4);
+  new DataView(padded.buffer).setUint32(mp4.length, byteCount - mp4.length);
+  padded.set(ascii("free"), mp4.length + 4);
+
+  return padded;
+}
+
+function ebmlElement(id: readonly number[], payload: Uint8Array): Uint8Array {
+  const size = new Uint8Array(8);
+  size[0] = 0x01;
+  new DataView(size.buffer).setUint32(4, payload.length);
+
+  return Uint8Array.from([...id, ...size, ...payload]);
+}
+
+export function webmBytes(width: number, height: number): Uint8Array {
+  const docType = ebmlElement([0x42, 0x82], new TextEncoder().encode("webm"));
+  const video = ebmlElement([0xe0], Uint8Array.from([0xb0, 0x81, width, 0xba, 0x81, height]));
+
+  return Uint8Array.from([
+    ...ebmlElement([0x1a, 0x45, 0xdf, 0xa3], docType),
+    ...ebmlElement([0x16, 0x54, 0xae, 0x6b], ebmlElement([0xae], video)),
+  ]);
+}

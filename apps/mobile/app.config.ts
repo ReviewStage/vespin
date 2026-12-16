@@ -30,6 +30,12 @@ import {
   TASK_PRIORITY_SYMBOL_TEMPLATES,
   TASK_STATUS_SYMBOL_TEMPLATES,
 } from "@repo/brand/task-status-symbols";
+import type {
+  IOS_UPDATE_CHANNEL,
+  IOS_UPDATE_HEADER,
+  IOS_UPDATES,
+  IosUpdateChannel,
+} from "@repo/features/ios-updates-wire";
 import type { ManagerFaceColor } from "@repo/features/manager-face";
 import type { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
@@ -236,7 +242,12 @@ const NOTIFICATION_CONTENT: AppExtension = {
   PRINCIPAL_CLASS: "NotificationViewController",
   FRAMEWORKS: ["UserNotificationsUI"],
   ATTRIBUTES: {
-    UNNotificationExtensionCategory: ["inbox-decide", "inbox-reply"],
+    UNNotificationExtensionCategory: [
+      "inbox-decide",
+      "inbox-reply",
+      "inbox-post",
+      "later-reminder",
+    ],
     UNNotificationExtensionInitialContentSizeRatio: 0.4,
     UNNotificationExtensionDefaultContentHidden: true,
   },
@@ -290,7 +301,7 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
-    "HardHat",
+    "Orbit",
     "Split",
     "SquareCheck",
     "PenLine",
@@ -318,21 +329,28 @@ const SHARE_EXTENSION: AppExtension = {
     { FROM: "share-extension", NAME: "ShareGate.swift" },
     { FROM: "share-extension", NAME: "ShareDependencyProvider.m" },
     { FROM: "modules/share-token/ios", NAME: "ShareToken.swift" },
+    { FROM: "modules/system-activity/ios", NAME: "ManagerSuggestion.swift" },
   ],
   EXTENSION_POINT: "com.apple.share-services",
   PRINCIPAL_CLASS: "ShareViewController",
+  FRAMEWORKS: ["Intents"],
   ATTRIBUTES: {
     NSExtensionActivationRule: {
       NSExtensionActivationSupportsText: true,
       NSExtensionActivationSupportsWebURLWithMaxCount: 1,
       NSExtensionActivationSupportsImageWithMaxCount: 4,
     },
+    IntentsSupported: ["INSendMessageIntent"],
   },
   ENTITLEMENTS: {
     ...APP_GROUP_ENTITLEMENTS,
     [KEYCHAIN_GROUPS_ENTITLEMENT]: [SHARE_KEYCHAIN_GROUP],
   },
-  INFO: { CFBundleDisplayName: "Vespin", [SHARE_KEYCHAIN_GROUP_PLIST_KEY]: SHARE_KEYCHAIN_GROUP },
+  INFO: {
+    CFBundleDisplayName: "Vespin",
+    [SHARE_KEYCHAIN_GROUP_PLIST_KEY]: SHARE_KEYCHAIN_GROUP,
+    NSUserActivityTypes: ["INSendMessageIntent"],
+  },
   REACT_NATIVE: {
     ENTRY: "share.ts",
     EXCLUDED_EXPO_MODULES: [
@@ -370,8 +388,10 @@ const SHARE_EXTENSION: AppExtension = {
       "rich-pasteboard",
       "share-token",
       "diff-view",
+      "swipe-card",
       "app-returns",
       "file-protection",
+      "shake-undo",
       "expo-video",
     ],
     COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],
@@ -382,19 +402,40 @@ const SHARE_EXTENSION_MODULE = "share-extension";
 
 const BUILD_NUMBER = process.env.VESPIN_IOS_BUILD_NUMBER ?? "1";
 
-const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audio only.";
+const CAMERA_USAGE = "Vespin takes photos and videos you choose to attach to a message.";
 
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.10";
+const VERSION = "0.1.13";
+
+const OTA = {
+  CHANNELS: { TESTFLIGHT: "testflight" } satisfies typeof IOS_UPDATE_CHANNEL,
+  MANIFEST_PATH: "/api/ios/updates/manifest" satisfies typeof IOS_UPDATES.MANIFEST_PATH,
+  CHANNEL_HEADER: "expo-channel-name" satisfies typeof IOS_UPDATE_HEADER.CHANNEL_NAME,
+  CERTIFICATE: "./certs/ota-cert.pem",
+  SIGNING: { keyid: "main", alg: "rsa-v1_5-sha256" },
+} as const;
+
+function otaChannel(named: string | undefined): IosUpdateChannel | undefined {
+  if (named === undefined) return undefined;
+  const channel = Object.values(OTA.CHANNELS).find((known) => known === named);
+
+  if (channel === undefined) {
+    throw new Error(`VESPIN_IOS_OTA_CHANNEL names no update channel: ${named}`);
+  }
+
+  return channel;
+}
+
+const OTA_CHANNEL = otaChannel(process.env.VESPIN_IOS_OTA_CHANNEL);
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
   PROJECT: "vespin-desktop",
   URL: "https://sentry.io/",
   DSN: process.env.SENTRY_DSN ?? "",
-  RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined,
+  RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined || OTA_CHANNEL !== undefined,
 } as const;
 
 const SENTRY_LAUNCH_ENVIRONMENT: SentryEnvironment = SENTRY.RELEASED ? "production" : "test";
@@ -1128,7 +1169,7 @@ async function writeImageCatalog(catalog: string, projectRoot: string): Promise<
     writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
   }
 
-  writeManagerFaces(catalog, projectRoot);
+  writeManagerFaces(catalog, projectRoot, true);
 
   const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
 
@@ -1185,9 +1226,10 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       },
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
+        CADisableMinimumFrameDurationOnPhone: true,
         UIBackgroundModes: ["audio"],
         NSSupportsLiveActivities: true,
-        NSUserActivityTypes: ["dev.vespin.viewing"],
+        NSUserActivityTypes: ["dev.vespin.viewing", "INSendMessageIntent"],
         NSPhotoLibraryAddUsageDescription:
           "Vespin saves the pictures and recordings you choose to your library.",
         [APP_GROUP_PLIST_KEY]: APP_GROUP,
@@ -1222,7 +1264,12 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
               icon: "symbol:magnifyingglass",
               params: { href: "/search" },
             },
-            { id: "inbox", title: "Inbox", icon: "symbol:tray", params: { href: "/inbox" } },
+            {
+              id: "catch-up",
+              title: "Catch Up",
+              icon: "symbol:tray",
+              params: { href: "/inbox/catch-up" },
+            },
           ],
         },
       ],
@@ -1252,7 +1299,19 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       ],
     ],
     extra: { sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED } },
-    updates: { enabled: false },
+    runtimeVersion: { policy: "fingerprint" },
+    updates:
+      OTA_CHANNEL === undefined
+        ? { enabled: false }
+        : {
+            enabled: true,
+            url: `https://${ASSOCIATED_DOMAIN}${OTA.MANIFEST_PATH}`,
+            checkAutomatically: "ON_LOAD",
+            fallbackToCacheTimeout: 0,
+            requestHeaders: { [OTA.CHANNEL_HEADER]: OTA_CHANNEL },
+            codeSigningCertificate: OTA.CERTIFICATE,
+            codeSigningMetadata: OTA.SIGNING,
+          },
   });
 
 const config = (context?: ConfigContext): ExpoConfig =>

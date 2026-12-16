@@ -19,6 +19,8 @@
 
   .ui-prose :not(pre) > code {
     line-height: 1;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 
   .ui-prose pre code {
@@ -293,7 +295,7 @@ blockquote.markdown-quote > * {
 }
 
 blockquote.markdown-quote > * + * {
-  margin-top: 0.5em;
+  margin-top: 1em;
 }
 
 .ui-markdown-flow > * {

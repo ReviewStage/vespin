@@ -1,4 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
 import { firingMark } from "@repo/features/automation-firing-mark";
 import {
@@ -68,7 +69,6 @@ import {
   RowList,
   Screen,
   useMinute,
-  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -100,8 +100,8 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar } from "./app-sidebar.js";
@@ -205,11 +205,11 @@ export function AutomationsScreen() {
 }
 
 function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
+  useSurfaceOpen(pushed ? PRODUCT_SURFACE.AUTOMATIONS : undefined);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const rail = useSideRail();
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
@@ -244,7 +244,6 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
       {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
         {pushed ? null : railSwitcher}
-        {tab === AUTOMATIONS_TAB.LIST ? stackBarMenu(menu, rail) : null}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
           accessibilityLabel={NEW_AUTOMATION}
@@ -269,6 +268,7 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
             order={order}
             search={search}
             tabs={tabs}
+            menu={menu}
           />
         )}
       </Screen>
@@ -281,11 +281,13 @@ function AutomationsList({
   order,
   search,
   tabs,
+  menu,
 }: {
   readonly workspace: Workspace;
   readonly order: AutomationsOrder;
   readonly search: string;
   readonly tabs: ListScopes;
+  readonly menu: BarMenu;
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -358,6 +360,7 @@ function AutomationsList({
       <RowList
         look={LIST_LOOK.PLAIN}
         scopes={tabs}
+        scopesMenu={menu}
         searched={search}
         empty={offering && automations?.length === 0 ? undefined : empty}
       >

@@ -30,6 +30,7 @@ import {
   automationCreateRequestSchema,
   automationScopeSchema,
   GITHUB_TRIGGER_EVENT,
+  type GitHubTriggerEvent,
   githubTriggerSchema,
   scheduleTriggerSchema,
   sentryTriggerSchema,
@@ -40,7 +41,7 @@ import { cleanMachineName } from "@repo/features/machine-name";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { isRecord, isWireArray } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema, Struct } from "effect";
@@ -100,15 +101,15 @@ export const AUTOMATION_TOOL_REFUSAL = {
     'message as {"kind":"integration","provider":"slack","event":"message-posted",' +
     '"filters":{"channel":["#feedback"]}}; repositories as ' +
     `owner/name, [] for none; a model with one of its efforts, as ${AGENT_TOOL.LIST_MODELS} answers them; ` +
-    "scope as personal or workspace; archiveSuccessful and slackDelivery as true or false; " +
+    "scope as personal or workspace; archiveSuccessful as true or false; " +
     `and runsOn as ${IN_THE_CLOUD_WORDS} or a device of the developer's by its name or its id.`,
   MISSING_CREATE:
     "Not made: every automation names its repositories, model, effort, scope, archiveSuccessful, " +
-    "slackDelivery, and runsOn; none is taken from where you work or from the developer's " +
+    "and runsOn; none is taken from where you work or from the developer's " +
     "defaults. repositories is an array of owner/name the workspace's GitHub installation " +
     "reaches, the one you work in among them where the run should work there, or [] for none; " +
     `model is a catalog id and effort one of its efforts, as ${AGENT_TOOL.LIST_MODELS} answers them; ` +
-    "scope is personal or workspace; archiveSuccessful and slackDelivery are true or false; " +
+    "scope is personal or workspace; archiveSuccessful is true or false; " +
     `runsOn is ${IN_THE_CLOUD_WORDS} for the cloud, or one of the developer's own devices as ` +
     `${AGENT_TOOL.LIST_MACHINES} lists it, with the runsOn to pass. Missing:`,
   GITHUB_FLAGS_MISSING:
@@ -151,10 +152,6 @@ export const AUTOMATION_TOOL_REFUSAL = {
     `Not run: the workspace has not connected ${PRODUCT_NAME}'s Slack bot, so no Slack message ` +
     "would fire it. A workspace owner or admin connects it in Workspace settings; make it once " +
     "that is done.",
-  SLACK_NOT_CONNECTED:
-    `Not run: the workspace has not connected ${PRODUCT_NAME}'s Slack bot, so no run's result ` +
-    "could be sent on Slack. A workspace owner or admin connects it in Workspace settings; " +
-    "pass slackDelivery false until that is done.",
   NO_AGENT:
     "Not run: no agent of your workspace has that agentId to hand each run to; " +
     `${AGENT_TOOL.LIST_AGENTS} names them, or leave agentId out for a new agent each run.`,
@@ -190,82 +187,64 @@ const GITHUB_TRIGGER_FLAG = {
 
 type GitHubTriggerFlag = (typeof GITHUB_TRIGGER_FLAG)[keyof typeof GITHUB_TRIGGER_FLAG];
 
-const {
-  kind: githubKind,
-  labels,
-  branches,
-  defaultBranch,
-  moments,
-  tags,
-} = githubTriggerSchema.fields;
-
-const GITHUB_FILTERS = { kind: githubKind, labels, branches, defaultBranch, moments, tags };
-
-const SENDERS = { [GITHUB_TRIGGER_FLAG.SENDERS]: githubTriggerSchema.fields.senders.schema };
-const DRAFTS = { [GITHUB_TRIGGER_FLAG.DRAFTS]: Schema.Boolean };
-const FORKS = { [GITHUB_TRIGGER_FLAG.FORKS]: Schema.Boolean };
-const PRERELEASES = { [GITHUB_TRIGGER_FLAG.PRERELEASES]: Schema.Boolean };
-
-const toolGithubTriggerSchema = Schema.Union([
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([
-      GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
-      GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED,
-      GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-    ]),
-    ...SENDERS,
-    ...DRAFTS,
-    ...FORKS,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED]),
-    ...SENDERS,
-    ...FORKS,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([
-      GITHUB_TRIGGER_EVENT.ISSUE_OPENED,
-      GITHUB_TRIGGER_EVENT.ISSUE_LABELED,
-      GITHUB_TRIGGER_EVENT.PUSH,
-    ]),
-    ...SENDERS,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([GITHUB_TRIGGER_EVENT.RELEASE_PUBLISHED]),
-    ...SENDERS,
-    ...PRERELEASES,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([GITHUB_TRIGGER_EVENT.CHECK_FAILED]),
-  }),
-]);
-
 const GITHUB_FLAGS: readonly GitHubTriggerFlag[] = Object.values(GITHUB_TRIGGER_FLAG);
 
-const GITHUB_EVENT_FLAGS: ReadonlyMap<string, readonly GitHubTriggerFlag[]> = new Map(
-  toolGithubTriggerSchema.members.flatMap((variant) =>
-    variant.fields.event.literals.map((event) => [
-      event,
-      GITHUB_FLAGS.filter((flag) => flag in variant.fields),
-    ]),
+const GITHUB_EVENT_FLAGS: Readonly<Record<GitHubTriggerEvent, readonly GitHubTriggerFlag[]>> = {
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.DRAFTS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.DRAFTS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.DRAFTS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.ISSUE_OPENED]: [GITHUB_TRIGGER_FLAG.SENDERS],
+  [GITHUB_TRIGGER_EVENT.ISSUE_LABELED]: [GITHUB_TRIGGER_FLAG.SENDERS],
+  [GITHUB_TRIGGER_EVENT.PUSH]: [GITHUB_TRIGGER_FLAG.SENDERS],
+  [GITHUB_TRIGGER_EVENT.RELEASE_PUBLISHED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.PRERELEASES,
+  ],
+  [GITHUB_TRIGGER_EVENT.CHECK_FAILED]: [],
+};
+
+const GITHUB_EVENT_FLAGS_BY_NAME: ReadonlyMap<string, readonly GitHubTriggerFlag[]> = new Map(
+  Object.entries(GITHUB_EVENT_FLAGS),
+);
+
+const toolGithubTriggerSchema = githubTriggerSchema.pipe(
+  Schema.check(
+    Schema.makeFilter((trigger) => {
+      const takes = GITHUB_EVENT_FLAGS[trigger.event];
+
+      return GITHUB_FLAGS.every((flag) =>
+        takes.includes(flag) ? trigger[flag] !== undefined : !(flag in trigger),
+      );
+    }),
   ),
 );
 
 function eventsTaking(flag: GitHubTriggerFlag): string {
   return Object.values(GITHUB_TRIGGER_EVENT)
-    .filter((event) => GITHUB_EVENT_FLAGS.get(event)?.includes(flag) === true)
+    .filter((event) => GITHUB_EVENT_FLAGS[event].includes(flag))
     .join(", ");
 }
 
 const TRIGGER = describeWire(
   Schema.Union([
     ...scheduleTriggerSchema.members,
-    ...toolGithubTriggerSchema.members,
+    toolGithubTriggerSchema,
     sentryTriggerSchema,
     slackTriggerSchema,
   ]),
@@ -324,12 +303,6 @@ const ARCHIVE_SUCCESSFUL = describeWire(
   "Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open.",
 );
 
-const SLACK_DELIVERY = describeWire(
-  Schema.Boolean,
-  `Send each run's result to the developer on Slack from ${PRODUCT_NAME}'s bot, so the run's ` +
-    "agent needs no Slack of its own; the workspace must have the bot connected.",
-);
-
 const AGENT_ID = describeWire(
   Schema.NullOr(wireUuidSchema),
   `Hand every run to this agent, by its ${AGENT_TOOL.LIST_AGENTS} id, so runs share its ` +
@@ -360,23 +333,12 @@ const AUTOMATION_FIELDS = {
   agentId: AGENT_ID,
   scope: SCOPE,
   archiveSuccessful: ARCHIVE_SUCCESSFUL,
-  slackDelivery: SLACK_DELIVERY,
 };
 
 const CREATE_AUTOMATION_INPUT = Schema.Struct({
   ...Struct.mapOmit(
     AUTOMATION_FIELDS,
-    [
-      "name",
-      "prompt",
-      "trigger",
-      "repositories",
-      "model",
-      "effort",
-      "scope",
-      "archiveSuccessful",
-      "slackDelivery",
-    ],
+    ["name", "prompt", "trigger", "repositories", "model", "effort", "scope", "archiveSuccessful"],
     Schema.optionalKey,
   ),
   runsOn: RUNS_ON,
@@ -404,7 +366,6 @@ const CREATE_REQUIRED = [
   "effort",
   "scope",
   "archiveSuccessful",
-  "slackDelivery",
   "runsOn",
 ] as const;
 
@@ -436,7 +397,7 @@ export const CREATE_AUTOMATION_TOOL = {
     `page would: each time its trigger fires, ${PRODUCT_NAME} starts an agent on its prompt, in its ` +
     "repositories or in none, on its creator's keys and connections, on a task of its own with no one watching, or " +
     "hands the run to the one agent named. It is on as it is made, and runs as the developer. " +
-    "Name its repositories, model, effort, scope, archiveSuccessful, slackDelivery, and the " +
+    "Name its repositories, model, effort, scope, archiveSuccessful, and the " +
     "machine its runs start on (runsOn): none is taken from where you work or the developer's " +
     `defaults; ${AGENT_TOOL.LIST_MODELS} answers the models and efforts, and ` +
     `${AGENT_TOOL.LIST_MACHINES} the machines. ` +
@@ -482,7 +443,7 @@ export const RUN_AUTOMATION_TOOL = {
 } as const;
 
 type AutomationToolServices =
-  | Sandbox
+  | SandboxRegistry
   | DatabaseServices
   | ModelCatalog
   | GitHubApp
@@ -576,7 +537,7 @@ function githubFlagsRefused(input: UnparsedWireValue): WireRecord | undefined {
 
   if (!isRecord(trigger) || trigger.kind !== AUTOMATION_TRIGGER.GITHUB) return undefined;
   const event = trigger.event;
-  const takes = Predicate.isString(event) ? GITHUB_EVENT_FLAGS.get(event) : undefined;
+  const takes = Predicate.isString(event) ? GITHUB_EVENT_FLAGS_BY_NAME.get(event) : undefined;
 
   if (takes === undefined) return undefined;
   const missing = takes.filter((flag) => trigger[flag] === undefined);
@@ -664,7 +625,6 @@ function automationReading(summary: AutomationSummary, whole: boolean): WireReco
     runsLandOn: landingOf(summary),
     scope: summary.scope ?? AUTOMATION_SCOPE.PERSONAL,
     archiveSuccessful: summary.archiveSuccessful ?? false,
-    slackDelivery: summary.slackDelivery ?? false,
     nextRunAt: isoOf(summary.nextRunAt),
     lastRun: summary.lastRun === null ? null : runReading(summary.lastRun),
     madeByYourDeveloper: summary.mine ?? false,
@@ -716,7 +676,7 @@ const integrationRefused = Effect.fn("agents/automationIntegrationRefused")(func
   }
 
   const app = yield* SentryApp;
-  const configured = yield* Effect.result(app.settings);
+  const configured = yield* Effect.result(app.workspaceSettings(workspaceId));
 
   if (Result.isFailure(configured)) return AUTOMATION_TOOL_REFUSAL.SENTRY_UNCONFIGURED;
   const installations = yield* workspaceIntegrationInstallations(workspaceId);
@@ -729,13 +689,6 @@ const integrationRefused = Effect.fn("agents/automationIntegrationRefused")(func
 
   return installed ? undefined : AUTOMATION_TOOL_REFUSAL.SENTRY_NOT_INSTALLED;
 });
-
-const slackRefused = (workspaceId: string, slackDelivery: boolean | undefined) =>
-  slackDelivery !== true
-    ? Effect.succeed(undefined)
-    : Effect.map(workspaceSlackInstallation(workspaceId), (installation) =>
-        Option.isSome(installation) ? undefined : AUTOMATION_TOOL_REFUSAL.SLACK_NOT_CONNECTED,
-      );
 
 function namedChoice(asked: {
   readonly model?: string;
@@ -912,9 +865,6 @@ export function runCreateAutomation(
       const integration = yield* integrationRefused(workspace.value, made.trigger);
 
       if (integration !== undefined) return agentToolRejected(integration);
-      const slack = yield* slackRefused(workspace.value, made.slackDelivery);
-
-      if (slack !== undefined) return agentToolRejected(slack);
       const model = yield* choiceRefused(userId, choice, "Not made");
 
       if (model !== undefined) return agentToolRejected(model);
@@ -952,7 +902,6 @@ export function runCreateAutomation(
           scope: made.scope,
           ...(landing.success === undefined ? undefined : { target: landing.success }),
           archiveSuccessful: made.archiveSuccessful,
-          slackDelivery: made.slackDelivery,
         },
         SERVER_AUTOMATION_SOURCE.AGENT,
         runsOn.success,
@@ -1044,9 +993,6 @@ export function runUpdateAutomation(
         if (integration !== undefined) return agentToolRejected(integration);
       }
 
-      const slack = yield* slackRefused(workspace.value, rest.slackDelivery);
-
-      if (slack !== undefined) return agentToolRejected(slack);
       const model = yield* choiceRefused(userId, choice, "Not changed");
 
       if (model !== undefined) return agentToolRejected(model);

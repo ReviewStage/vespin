@@ -16,6 +16,7 @@ export function SwitchRow({
   label,
   switchLabel = label,
   labelReplayUnmasked = false,
+  mark,
   detail,
   checked,
   anchor,
@@ -31,6 +32,7 @@ export function SwitchRow({
   label: string;
   switchLabel?: string | undefined;
   labelReplayUnmasked?: boolean | undefined;
+  mark?: React.ReactNode;
   detail?: React.ReactNode;
   checked: boolean;
   anchor?: string;
@@ -47,7 +49,12 @@ export function SwitchRow({
 
   return (
     <SettingsRow
-      label={<ReplayWords unmasked={labelReplayUnmasked}>{label}</ReplayWords>}
+      label={
+        <>
+          <ReplayWords unmasked={labelReplayUnmasked}>{label}</ReplayWords>
+          {mark === undefined ? null : <> {mark}</>}
+        </>
+      }
       adornment={<SavedTick saves={write?.savedAt ?? 0} />}
       description={detail}
       error={replayMaskedError(refusalShown(write?.refusal, FAILURE_SURFACE.SETTING_WRITE))}

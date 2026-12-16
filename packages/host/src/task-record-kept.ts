@@ -12,7 +12,7 @@ import {
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Schema, type Scope } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
-import { ownedRows, pooledOrElse } from "./pooled-kept.js";
+import { ownedRows, pooledOrElse, preloadedRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const WARMED_TASK = "";
@@ -41,24 +41,15 @@ function loadedFromDisk(
   collection: RowCollection<Task, string>,
   taskId: string,
 ): Effect.Effect<Task | undefined> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) => q.from({ task: collection }).where(({ task }) => eq(task.id, taskId)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (made) => Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-      const [found] = query.toArray;
-
-      return found === undefined ? undefined : rowOf<Task, object>(found);
-    }),
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) => q.from({ task: collection }).where(({ task }) => eq(task.id, taskId)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    ([found]) => (found === undefined ? undefined : rowOf<Task, object>(found)),
   );
 }
 

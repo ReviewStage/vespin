@@ -104,6 +104,7 @@ function listedLine({
   descriptionSnapshot,
   prompt,
   automationOrigin,
+  managerTemplate: _managerTemplate,
   instructions: _instructions,
   ...row
 }: Agent) {

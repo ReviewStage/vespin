@@ -5,7 +5,7 @@ export interface PageHead {
   readonly title?: string;
   readonly description?: string;
   readonly siteName?: string;
-  readonly iconUrl?: string;
+  readonly iconUrls: readonly string[];
   readonly imageUrl?: string;
 }
 
@@ -28,9 +28,30 @@ const SAYS = {
   IMAGE: ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"],
 } as const;
 
-const ICON_RELS = ["icon", "shortcut icon", "apple-touch-icon"] as const;
+const ICON_REL_RANK = {
+  ICON: 0,
+  SHORTCUT_ICON: 1,
+  TOUCH_ICON: 2,
+} as const;
+
+const SHORTCUT_REL = "shortcut";
+
+const ICON_REL = "icon";
+
+const TOUCH_ICON_REL = "apple-touch-icon";
 
 const DEFAULT_ICON_PATH = "/favicon.ico";
+
+const MAX_ICON_CANDIDATES = 3;
+
+const VECTOR_ICON_TYPE = "image/svg+xml";
+
+const VECTOR_ICON_PATH = /\.svgz?$/iu;
+
+interface IconLink {
+  readonly rank: number;
+  readonly href: string;
+}
 
 const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],
@@ -125,10 +146,51 @@ function absolute(address: string | undefined, page: URL): string | undefined {
   return webPageAddressOf(new URL(spelled, page).href)?.href;
 }
 
+function iconRankOf(attributes: ReadonlyMap<string, string>): number | undefined {
+  if (attributes.get("type")?.trim().toLowerCase() === VECTOR_ICON_TYPE) return undefined;
+  const rels = attributes.get("rel")?.toLowerCase().split(/\s+/u) ?? [];
+
+  if (rels.includes(ICON_REL)) {
+    return rels.includes(SHORTCUT_REL) ? ICON_REL_RANK.SHORTCUT_ICON : ICON_REL_RANK.ICON;
+  }
+
+  return rels.includes(TOUCH_ICON_REL) ? ICON_REL_RANK.TOUCH_ICON : undefined;
+}
+
+function iconUrlOf(href: string, page: URL): string | undefined {
+  const address = absolute(href, page);
+
+  if (address === undefined) return undefined;
+  const url = new URL(address);
+
+  if (VECTOR_ICON_PATH.test(url.pathname)) return undefined;
+  url.hash = "";
+
+  return url.href;
+}
+
+function iconUrlsOf(icons: readonly IconLink[], page: URL): readonly string[] {
+  const ranked = icons.toSorted((one, other) => one.rank - other.rank);
+  const fallback = iconUrlOf(DEFAULT_ICON_PATH, page);
+  const declaredRoom = MAX_ICON_CANDIDATES - (fallback === undefined ? 0 : 1);
+  const urls = new Set<string>();
+
+  for (const icon of ranked) {
+    if (urls.size >= declaredRoom) break;
+    const url = iconUrlOf(icon.href, page);
+
+    if (url !== undefined) urls.add(url);
+  }
+
+  if (fallback !== undefined) urls.add(fallback);
+
+  return [...urls];
+}
+
 export function pageHeadOf(html: string, page: URL): PageHead {
   const head = headOf(html);
   const meta = new Map<string, string>();
-  const icons = new Map<string, string>();
+  const icons: IconLink[] = [];
 
   for (const match of head.matchAll(HEAD_TAG)) {
     const tag = match[1]?.toLowerCase();
@@ -140,10 +202,10 @@ export function pageHeadOf(html: string, page: URL): PageHead {
 
       if (key !== undefined && content !== undefined && !meta.has(key)) meta.set(key, content);
     } else if (tag === "link") {
-      const rel = attributes.get("rel")?.toLowerCase().replace(/\s+/gu, " ").trim();
+      const rank = iconRankOf(attributes);
       const href = attributes.get("href");
 
-      if (rel !== undefined && href !== undefined && !icons.has(rel)) icons.set(rel, href);
+      if (rank !== undefined && href !== undefined) icons.push({ rank, href });
     }
   }
 
@@ -161,14 +223,18 @@ export function pageHeadOf(html: string, page: URL): PageHead {
   );
 
   const siteName = spoken(first(SAYS.SITE_NAME, meta), LINK_PREVIEW_BOUNDS.MAX_SITE_NAME_CHARS);
-  const iconUrl = absolute(first(ICON_RELS, icons) ?? DEFAULT_ICON_PATH, page);
+  const iconUrls = iconUrlsOf(icons, page);
   const imageUrl = absolute(first(SAYS.IMAGE, meta), page);
 
   return {
     ...(title === undefined ? undefined : { title }),
     ...(description === undefined ? undefined : { description }),
     ...(siteName === undefined ? undefined : { siteName }),
-    ...(iconUrl === undefined ? undefined : { iconUrl }),
+    iconUrls,
     ...(imageUrl === undefined ? undefined : { imageUrl }),
   };
+}
+
+export function plainWords(words: string | undefined, max: number): string | undefined {
+  return spoken(words, max);
 }

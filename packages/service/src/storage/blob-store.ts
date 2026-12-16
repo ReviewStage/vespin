@@ -91,6 +91,11 @@ export interface BlobStoreValues {
     bytes: Uint8Array,
     contentType: string,
   ) => Effect.Effect<void, BlobStoreFailure>;
+  readonly putStream: (
+    pathname: string,
+    stream: ReadableStream<Uint8Array>,
+    contentType: string,
+  ) => Effect.Effect<void, BlobStoreFailure>;
   readonly head: (
     pathname: string,
   ) => Effect.Effect<Option.Option<BlobObjectHead>, BlobStoreFailure>;
@@ -187,6 +192,7 @@ function unconfiguredStore(): BlobStoreValues {
 
   return {
     put: (pathname) => refuse(BLOB_STORE_OPERATION.PUT, [pathname]),
+    putStream: (pathname) => refuse(BLOB_STORE_OPERATION.PUT, [pathname]),
     head: (pathname) => refuse(BLOB_STORE_OPERATION.HEAD, [pathname]),
     get: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
     stream: (pathname) => refuse(BLOB_STORE_OPERATION.GET, [pathname]),
@@ -224,6 +230,18 @@ function vercelBlobStore(storeId: string): BlobStoreValues {
           access: ACCESS,
           contentType,
           allowOverwrite: true,
+          storeId,
+          abortSignal,
+        }),
+      ).pipe(Effect.asVoid),
+
+    putStream: (pathname, stream, contentType) =>
+      call(BLOB_STORE_OPERATION.PUT, [pathname], (abortSignal) =>
+        put(pathname, stream, {
+          access: ACCESS,
+          contentType,
+          allowOverwrite: true,
+          multipart: true,
           storeId,
           abortSignal,
         }),

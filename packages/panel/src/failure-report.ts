@@ -20,10 +20,9 @@ import type { PictureUnread } from "@repo/ui/picture-read";
 import type { ReportedFailure, ShownError } from "@repo/ui/reported-failure";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import type { QueryClient } from "@tanstack/react-query";
-import { Clock, Context, Predicate } from "effect";
+import { Predicate } from "effect";
 import type { ReactNode } from "react";
 import { appPlatform } from "./app-platform.js";
-import { rendererServicesNow } from "./renderer-runtime.js";
 import type { SettingRefusal } from "./settings/row-write.js";
 import { appStateIn } from "./use-app-state.js";
 
@@ -67,6 +66,10 @@ const ABOUT_KEYS = [
   "inboxItemId",
   "automationId",
   "pullRequest",
+  "provider",
+  "credentialKind",
+  "rejectionStage",
+  "rejectionReason",
 ] as const satisfies readonly (keyof FailureAbout)[];
 
 interface KeptFailure {
@@ -141,7 +144,7 @@ function sameFailure(one: ShownFailure, other: ShownFailure): boolean {
 }
 
 function now(): number {
-  return Context.get(rendererServicesNow(), Clock.Clock).currentTimeMillisUnsafe();
+  return Date.now();
 }
 
 function readOfConnection(failure: ShownFailure): boolean {
@@ -212,13 +215,30 @@ export function refusalShown(
   return { words: refusal.words, failure: failureShown({ surface, cause: refusal.cause, about }) };
 }
 
+interface RefusalCause {
+  readonly code: string;
+}
+
+const REFUSAL_CAUSES = new Map<string, RefusalCause>();
+
+export function refusalCause(code: string): RefusalCause {
+  const existing = REFUSAL_CAUSES.get(code);
+
+  if (existing !== undefined) return existing;
+  const created: RefusalCause = { code };
+  REFUSAL_CAUSES.set(code, created);
+
+  return created;
+}
+
 export function refusedShown(
   words: ReactNode,
   surface: FailureSurface,
   about?: FailureAbout,
+  cause: unknown = FAILURE_CONDITION.REFUSED,
 ): ShownError | undefined {
   if (words === undefined || words === null || words === false || words === "") return undefined;
-  const failure = failureShown({ surface, cause: FAILURE_CONDITION.REFUSED, about, refused: true });
+  const failure = failureShown({ surface, cause, about, refused: true });
 
   return { words, failure };
 }

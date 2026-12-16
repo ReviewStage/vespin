@@ -6,6 +6,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
+import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
@@ -26,17 +27,19 @@ import {
   workspaceOfSlug,
   workspacesAnswerSchema,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, RETIRED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
+  Cause,
   Clock,
   ConfigProvider,
   type Context,
   Effect,
   Layer,
+  Logger,
   Option,
   Redacted,
   Result,
@@ -75,6 +78,14 @@ import { workspacesApp } from "./workspaces-app.js";
 import { workspacesProcedures } from "./workspaces-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
+
+const LOGGED: string[] = [];
+
+const LOG_RECORDER = Logger.layer([
+  Logger.make(({ message, cause }) => {
+    LOGGED.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
+  }),
+]);
 
 const countedProperties = (userId: string, name: string) =>
   ANALYTICS.recorded
@@ -209,6 +220,7 @@ const answered = <A>(
       ANALYTICS.layer,
       INVITATION_MAIL,
       RECORDED_RESETS,
+      LOG_RECORDER,
     );
 
     if (HOSTED_PATHS.has(new URL(request.url).pathname)) {
@@ -1348,7 +1360,7 @@ it.effect(
 );
 
 it.effect(
-  "an owner or admin turns a workspace experiment on or off for every member, naming who did, and a member, an outsider, or an account's own experiment is refused",
+  "an owner or admin turns a workspace experiment on or off for every member, naming who did, a retired experiment's stored choice is not served, and a member, an outsider, or an account's own experiment is refused",
   () =>
     Effect.gen(function* () {
       const plugin = yield* openWorkspacePlugin;
@@ -1363,16 +1375,26 @@ it.effect(
           { userId: alan, role: "member" },
         ]);
 
+        yield* Database.use((db) =>
+          db.insert(workspaceExperiment).values({
+            organizationId: acme,
+            experiment: RETIRED_WORKSPACE_EXPERIMENT.REPLY_BUTTONS,
+            on: true,
+            changedBy: ada,
+            changedAt: new Date(0),
+          }),
+        );
+
         const byOwner = yield* settingExperiment(
           plugin,
           ada,
           acme,
-          EXPERIMENT.REPLY_BUTTONS,
+          EXPERIMENT.QUIET_TASK_NUDGES,
           false,
         );
 
         const byAdmin = readAs(
-          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.REPLY_BUTTONS, true),
+          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.QUIET_TASK_NUDGES, true),
           workspaceAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
         ).workspace;
@@ -1381,7 +1403,7 @@ it.effect(
           plugin,
           alan,
           acme,
-          EXPERIMENT.REPLY_BUTTONS,
+          EXPERIMENT.QUIET_TASK_NUDGES,
           false,
         );
 
@@ -1389,7 +1411,7 @@ it.effect(
           plugin,
           mallory,
           acme,
-          EXPERIMENT.REPLY_BUTTONS,
+          EXPERIMENT.QUIET_TASK_NUDGES,
           false,
         );
 
@@ -1420,7 +1442,7 @@ it.effect(
             on: true,
             changedBy: undefined,
           },
-          { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Grace Hopper" },
+          { experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: true, changedBy: "Grace Hopper" },
         ];
 
         assert.deepEqual(chosen(byAdmin), expected);
@@ -1732,6 +1754,30 @@ it.effect(
         assert.deepEqual(unverifiedAddress.body, { refused: "unverified" });
         assert.equal(noSession.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
         assert.deepEqual(spentWhenExpired.body, { refused: "spent" });
+
+        const offerRefusals = (userId: string) =>
+          countedProperties(userId, SERVER_EVENT.WORKSPACE_INVITE_REFUSE);
+
+        assert.deepEqual(
+          [offerRefusals(alan), offerRefusals(kim), offerRefusals(una)],
+          [
+            [{ refusal: "spent" }, { refusal: "spent" }],
+            [{ refusal: "not-recipient" }],
+            [{ refusal: "unverified" }],
+          ],
+        );
+
+        for (const refusal of ["spent", "not-recipient", "unverified"]) {
+          assert.ok(
+            LOGGED.some((line) =>
+              line.startsWith(JSON.stringify(["an invitation offer was refused", { refusal }])),
+            ),
+          );
+        }
+
+        for (const kept of [alanAddress, `${una}@app.test`, forAlan.id, forUna.id, canceled.id]) {
+          assert.ok(LOGGED.every((line) => !line.includes(kept)));
+        }
       }).pipe(Effect.provide(plugin.database));
     }),
 );

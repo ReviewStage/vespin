@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { timestamptz } from "./_helpers.js";
+import { timestamptz, tsvector } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
 
@@ -13,6 +13,7 @@ export const memory = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     text: text("text").notNull(),
+    search: tsvector("search").notNull().generatedAlwaysAs(sql`to_tsvector('english', text)`),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "set null" }),
     messageId: uuid("message_id"),
     managerId: uuid("manager_id").references(() => agentTable.id, { onDelete: "cascade" }),
@@ -23,6 +24,7 @@ export const memory = pgTable(
     index("memory_organization_updated").on(table.organizationId, table.updatedAt),
     index("memory_agent").on(table.agentId).where(sql`${table.agentId} is not null`),
     index("memory_manager").on(table.managerId).where(sql`${table.managerId} is not null`),
+    index("memory_search").using("gin", table.search),
   ],
 );
 

@@ -145,18 +145,18 @@ export function UsersScreen({
     onOpenAccount: (id: string) => void;
   }): React.JSX.Element {
   const { reads, gate, address } = useAdminDoors();
-  const [query, setQuery] = useState(address.search);
+  const [query, setQuery] = useState(() => address?.search() ?? "");
 
   const changeQuery = (typed: string) => {
     const next = typed.slice(0, ADMIN_USERS_SEARCH_MAX_LENGTH);
     setQuery(next);
-    address.keepSearch(next.trim());
+    address?.keepSearch(next.trim());
   };
 
-  useEffect(() => address.onSearchMoved(() => setQuery(address.search())), [address]);
+  useEffect(() => address?.onSearchMoved(() => setQuery(address.search())), [address]);
 
   const asked = usersReadQuery(hideAdmins, windowDays, useSettledSearch(searchTerm(query)));
-  const read = useQuery({ ...adminUsersQuery(reads, asked), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminUsersQuery(reads, asked), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

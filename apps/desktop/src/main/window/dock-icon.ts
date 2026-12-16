@@ -4,7 +4,7 @@ import { escapeHtml } from "@repo/features/text-escape";
 import type { DevBuildBadge } from "@repo/settings/dev-build";
 import { app, BrowserWindow, type NativeImage, nativeImage } from "electron";
 
-const DOCK_ICON_FILE = "icon-light.png";
+const DOCK_ICON_FILE = "icon-dark.png";
 
 const BAND = {
   CANVAS: 1024,

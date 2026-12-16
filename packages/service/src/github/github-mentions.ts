@@ -2,7 +2,6 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
   listAgentsOnPullRequest,
-  readAgentOfConversation,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
 import {
@@ -489,10 +488,9 @@ function turnWords(turn: SettledAgentTurn, said: string | undefined): string {
 
 export function postTurnToGitHub(
   turn: SettledAgentTurn,
+  agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
   return Effect.gen(function* () {
-    const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
-
     if (Option.isNone(agent)) return;
     const place = yield* claimGitHubMentionTurn(agent.value.id, turn.turnId);
 

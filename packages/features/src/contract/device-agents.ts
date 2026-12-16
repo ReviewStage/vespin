@@ -11,7 +11,6 @@ import {
   deviceAgentDoneAnswerSchema,
   deviceAgentLineClaimAnswerSchema,
   deviceAgentLinesAnswerSchema,
-  deviceAgentLiveAgentsAnswerSchema,
   deviceAgentRegisterRequestSchema,
   deviceAgentRequestClaimAnswerSchema,
   deviceAgentRequestsAnswerSchema,
@@ -25,6 +24,15 @@ import {
   hostPairingStartRequestSchema,
   ownDeviceEnrollRequestSchema,
 } from "../host-wire.js";
+import {
+  SANDBOX_REQUEST_BOUNDS,
+  sandboxReportAnswerSchema,
+  sandboxReportRequestSchema,
+  sandboxRequestAnswerRequestSchema,
+  sandboxRequestClaimAnswerSchema,
+  sandboxRequestClaimRequestSchema,
+  sandboxRequestsAnswerSchema,
+} from "../sandbox-request-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
@@ -33,6 +41,9 @@ const SMALL_BODY_BYTES = 4 * 1_024;
 
 const ANSWER_BODY_BYTES =
   Math.ceil((DEVICE_AGENT_BOUNDS.MAX_ANSWER_BYTES * 2 * 4) / 3) + 64 * 1_024;
+
+const REPORT_BODY_BYTES =
+  SANDBOX_REQUEST_BOUNDS.MAX_LISTED * (SANDBOX_REQUEST_BOUNDS.NAME_CHARS + 64) + SMALL_BODY_BYTES;
 
 const deviceProcedure = declaredProcedure.errors(
   refuses(
@@ -87,10 +98,6 @@ export const deviceAgentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE }))
     .input(exactInput(deviceAgentBeatRequestSchema))
     .output(EffectSchema.flip(deviceAgentBeatAnswerSchema)),
-  liveAgents: deviceProcedure
-    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_LIVE_AGENTS }))
-    .input(deviceAgentDeviceRequestSchema)
-    .output(EffectSchema.flip(deviceAgentLiveAgentsAnswerSchema)),
   lines: deviceProcedure
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_LINES }))
     .input(deviceAgentDeviceRequestSchema)
@@ -126,4 +133,37 @@ export const deviceAgentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_REQUESTS }))
     .input(exactInput(deviceAgentAnswerRequestSchema))
     .output(EffectSchema.flip(deviceAgentDoneAnswerSchema)),
+  sandboxRequests: deviceProcedure
+    .meta(
+      openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REQUESTS }),
+    )
+    .input(deviceAgentDeviceRequestSchema)
+    .output(EffectSchema.flip(sandboxRequestsAnswerSchema)),
+  claimSandboxRequest: deviceProcedure
+    .meta(bodyCap(SMALL_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REQUEST_CLAIM,
+      }),
+    )
+    .input(exactInput(sandboxRequestClaimRequestSchema))
+    .output(EffectSchema.flip(sandboxRequestClaimAnswerSchema)),
+  answerSandboxRequest: deviceProcedure
+    .meta(bodyCap(SANDBOX_REQUEST_BOUNDS.ANSWER_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REQUESTS,
+      }),
+    )
+    .input(exactInput(sandboxRequestAnswerRequestSchema))
+    .output(EffectSchema.flip(deviceAgentDoneAnswerSchema)),
+  reportSandboxes: deviceProcedure
+    .meta(bodyCap(REPORT_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.DEVICE_AGENT_SANDBOX_REPORT }),
+    )
+    .input(exactInput(sandboxReportRequestSchema))
+    .output(EffectSchema.flip(sandboxReportAnswerSchema)),
 };

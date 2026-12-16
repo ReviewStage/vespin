@@ -19,6 +19,7 @@ import {
 import type { ChartConfig } from "@repo/ui/chart";
 import { DailyBars } from "@repo/ui/daily-bars";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import type { ReactNode } from "react";
 import { barTopRadius } from "../admin/charts/bar-radius.js";
 import { ChartEmpty, PlotBox, SeriesLegend } from "../admin/charts/chart-frame.js";
 import { SelectRow } from "./select-row.js";
@@ -164,6 +165,7 @@ export function DayStackChart({
   nameOf,
   restLabel,
   emptyWords,
+  emptyAction,
   tick,
   valueFormatter,
 }: {
@@ -172,11 +174,14 @@ export function DayStackChart({
   entries: readonly DayEntry[];
   nameOf: (key: StackKey) => string;
   restLabel: string;
-  emptyWords: string;
+  emptyWords: ReactNode;
+  emptyAction?: ReactNode;
   tick: (value: number) => string;
   valueFormatter: (value: number) => string;
 }): React.JSX.Element {
-  if (entries.every((entry) => entry.value === 0)) return <ChartEmpty>{emptyWords}</ChartEmpty>;
+  if (entries.every((entry) => entry.value === 0)) {
+    return <ChartEmpty action={emptyAction}>{emptyWords}</ChartEmpty>;
+  }
 
   const series = seriesOf(rankedKeys(entries), nameOf, restLabel);
 

@@ -1,9 +1,12 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   groupedTasksOf,
+  OTHER_AGENTS_FOLD,
   type PinnedAgent,
   pinnedAgentsOf,
+  shownUnderFold,
   sidebarAgentGroups,
+  sidebarExpandState,
 } from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
 import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
@@ -66,22 +69,6 @@ function shownAgentOf(open: SidebarOpen): string | undefined {
 
 export function useShownAgent(): string | undefined {
   return useSidebarOpen(shownAgentOf);
-}
-
-function listedIds(
-  groups: {
-    readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
-    readonly other: readonly ListedAgent[];
-  },
-  beside: Iterable<string>,
-): ReadonlySet<string> {
-  const listed = new Set(beside);
-
-  for (const agent of groups.other) listed.add(agent.id);
-
-  for (const agents of groups.byManager.values()) for (const agent of agents) listed.add(agent.id);
-
-  return listed;
 }
 
 export function useSidebarAgents({
@@ -158,47 +145,59 @@ export function useSidebarAgents({
   const grouped = useMemo(() => {
     const apart = new Set([...pinned.map(({ agent }) => agent.id), ...sectioned.agentIds]);
 
-    const groups = sidebarAgentGroups({
+    return sidebarAgentGroups({
       agents,
       managerIds,
       taskById: groupedTasksOf(looks.values()),
       readerId: me,
       apart,
     });
-
-    return { groups, listed: listedIds(groups, [...managerIds, ...apart]) };
   }, [agents, managerIds, looks, me, pinned, sectioned]);
 
-  const shown = useSidebarOpen((open) => {
-    const agentId = shownAgentOf(open);
+  const groupFolded =
+    folds.pinnedFolded ||
+    folds.managersFolded ||
+    folds.folded(OTHER_AGENTS_FOLD) ||
+    sectioned.sections.some((drawn) => folds.sectionFolded(drawn.section.id));
 
-    return agentId === undefined || (!folds.agentsFolded && grouped.listed.has(agentId))
-      ? undefined
-      : agentId;
-  });
+  const shown = useSidebarOpen((open) =>
+    shownUnderFold({
+      shown: shownAgentOf(open),
+      byManager: grouped.byManager,
+      managerOpened: folds.managerOpened,
+      groupFolded,
+    }),
+  );
 
   const rows = useMemo(
     (): SidebarAgentRows => ({ pullRequests, waits, onOpen }),
     [pullRequests, waits, onOpen],
   );
 
-  const groups = useMemo(
-    (): SidebarAgentGroups => ({
-      byManager: grouped.groups.byManager,
-      folded: folds.folded,
-      onToggle: folds.toggle,
+  const groups = useMemo((): SidebarAgentGroups => {
+    const { holding, everyOpen, noneOpen } = sidebarExpandState(
+      grouped.byManager,
+      folds.managerOpened,
+    );
+
+    return {
+      byManager: grouped.byManager,
+      folded: (managerId) => !folds.managerOpened(managerId),
+      onToggle: folds.toggleManager,
+      everyOpen,
+      noneOpen,
+      onOpenAll: (open) => folds.setManagersOpened(holding, open),
       shown,
       rows,
-    }),
-    [grouped, folds, shown, rows],
-  );
+    };
+  }, [grouped, folds, shown, rows]);
 
   return {
     groups,
     pinned,
     sections: sectioned.sections,
     sectioned: sectioned.agentIds,
-    other: grouped.groups.other,
+    other: grouped.other,
     agentOf: (agentId) => byId.get(agentId),
   };
 }

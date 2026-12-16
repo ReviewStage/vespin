@@ -45,6 +45,7 @@ class DueCheckNotPublished extends Data.TaggedError("DueCheckNotPublished")<{
 interface DueChecksService {
   readonly publish: (
     message: DueCheckMessage,
+    caughtUpAt: number | undefined,
   ) => Effect.Effect<void, DueCheckNotPublished, DueCheckServices>;
 }
 
@@ -59,16 +60,25 @@ export const DueCheckRegistry = Context.Reference<DueCheckHandlers<string>>(
   { defaultValue: () => DUE_CHECK_HANDLERS },
 );
 
-function idempotencyKeyOf({ kind, id, dueAt, leg }: DueCheckMessage): string {
-  return JSON.stringify([kind, id, dueAt, leg]);
+function idempotencyKeyOf(
+  { kind, id, dueAt, leg }: DueCheckMessage,
+  caughtUpAt: number | undefined,
+): string {
+  return JSON.stringify(
+    caughtUpAt === undefined ? [kind, id, dueAt, leg] : [kind, id, dueAt, leg, caughtUpAt],
+  );
 }
 
-function sendOf(message: DueCheckMessage, now: number): DueCheckSend {
+function sendOf(
+  message: DueCheckMessage,
+  caughtUpAt: number | undefined,
+  now: number,
+): DueCheckSend {
   const deliverAt = Math.min(message.dueAt, now + Duration.toMillis(DUE_CHECK.LONGEST_DELAY));
   const delay = Duration.seconds(Math.max(0, Math.ceil((deliverAt - now) / 1000)));
 
   return {
-    idempotencyKey: idempotencyKeyOf(message),
+    idempotencyKey: idempotencyKeyOf(message, caughtUpAt),
     delay,
     retention: Duration.sum(delay, DUE_CHECK.RETAINED_PAST_DUE),
   };
@@ -78,8 +88,8 @@ function handlerOf(handlers: DueCheckHandlers<string>, kind: string): DueCheckHa
   return Object.hasOwn(handlers, kind) ? handlers[kind] : undefined;
 }
 
-const publishedAgain = (message: DueCheckMessage) =>
-  Effect.flatMap(DueChecks, (queue) => queue.publish(message));
+const publishedAgain = (message: DueCheckMessage, caughtUpAt: number | undefined) =>
+  Effect.flatMap(DueChecks, (queue) => queue.publish(message, caughtUpAt));
 
 const consumeDueCheck = (message: DueCheckMessage) =>
   Effect.gen(function* () {
@@ -90,7 +100,7 @@ const consumeDueCheck = (message: DueCheckMessage) =>
     }
 
     if ((yield* Clock.currentTimeMillis) < message.dueAt) {
-      return yield* publishedAgain({ ...message, leg: message.leg + 1 });
+      return yield* publishedAgain({ ...message, leg: message.leg + 1 }, undefined);
     }
 
     const answer = yield* handler.handle(message.id, message.dueAt);
@@ -101,7 +111,7 @@ const consumeDueCheck = (message: DueCheckMessage) =>
       return yield* Effect.logError("a due check moved to no later time is dropped");
     }
 
-    yield* publishedAgain({ ...message, dueAt: answer.dueAt, leg: 0 });
+    yield* publishedAgain({ ...message, dueAt: answer.dueAt, leg: 0 }, undefined);
   }).pipe(Effect.annotateLogs({ dueCheckKind: message.kind, dueCheckId: message.id }));
 
 const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMessage")(function* (
@@ -121,9 +131,9 @@ const consumeDueCheckMessage = /* @__PURE__ */ Effect.fn("web/consumeDueCheckMes
 });
 
 const VERCEL_DUE_CHECKS: DueChecksService = {
-  publish: (message) =>
+  publish: (message, caughtUpAt) =>
     Effect.gen(function* () {
-      const sent = sendOf(message, yield* Clock.currentTimeMillis);
+      const sent = sendOf(message, caughtUpAt, yield* Clock.currentTimeMillis);
 
       return yield* Effect.tryPromise(() =>
         send(DUE_CHECK.TOPIC, message, {
@@ -176,12 +186,12 @@ function inProcessDueChecks(): DueChecksService {
   const kept = new Map<string, number>();
 
   return {
-    publish: (message) =>
+    publish: (message, caughtUpAt) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
 
         for (const [key, until] of kept) if (until <= now) kept.delete(key);
-        const sent = sendOf(message, now);
+        const sent = sendOf(message, caughtUpAt, now);
 
         if (kept.has(sent.idempotencyKey)) return;
         kept.set(sent.idempotencyKey, now + Duration.toMillis(sent.retention));
@@ -216,7 +226,7 @@ export const dueChecksFromEnvironment = Layer.effect(
 );
 
 const armedOn = (queue: DueChecksService, check: DueCheck<string>) =>
-  queue.publish({ ...check, leg: 0 }).pipe(
+  queue.publish({ ...check, leg: 0 }, undefined).pipe(
     Effect.catch((failure) => Effect.logWarning(`a due check was not armed: ${failure.reason}`)),
     Effect.annotateLogs({ dueCheckKind: check.kind, dueCheckId: check.id }),
   );
@@ -241,7 +251,7 @@ const overdueRepublished = (
     const published = yield* Effect.forEach(
       overdue,
       ({ id, dueAt }) =>
-        publishedAgain({ kind, id, dueAt, leg: 0 }).pipe(
+        publishedAgain({ kind, id, dueAt, leg: 0 }, now).pipe(
           Effect.as(true),
           Effect.catch((failure) =>
             Effect.as(

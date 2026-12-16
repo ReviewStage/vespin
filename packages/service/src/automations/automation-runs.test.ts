@@ -12,11 +12,13 @@ import {
 import {
   type Automation,
   type AutomationRun,
+  automationRunToAct,
   createAutomation,
   listAutomationRuns,
   readAutomationToRun,
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
+import { findTurnCause, TURN_CAUSE } from "@repo/database/models/from-message";
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
 import { readAgentOriginsUngated } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -27,9 +29,16 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { automationRun, automation as automationTable } from "@repo/database/schemas/automation";
-import { turns } from "@repo/database/schemas/storage";
+import { origin as originTable } from "@repo/database/schemas/origin";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  openRunningTurn,
+  startTask,
+} from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import type { AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -37,6 +46,7 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_PAUSED_REASON,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TARGET,
@@ -51,7 +61,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
@@ -75,6 +85,7 @@ import { openedOnBoot } from "../testing/native-harness-fake.js";
 import { executeAutomationRun } from "./automation-runs.js";
 import { memberAskedRun } from "./automation-writes.js";
 import { reconsiderRunArchive } from "./run-archive.js";
+import { recordRunOutcomeAfterTurn } from "./run-failures.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -232,6 +243,43 @@ const lineSenderUnder = (target: ConversationTarget, clientKey: string) =>
     return id === undefined ? undefined : (yield* lineSendersOf(target, [id])).get(id);
   });
 
+const runCauseOfTurnTaking = (
+  agent: { readonly id: string; readonly userId: string; readonly conversationId: string },
+  runId: string,
+) =>
+  Effect.gen(function* () {
+    const target = { userId: agent.userId, conversationId: agent.conversationId };
+    const turnId = yield* openRunningTurn(target, []);
+    yield* Database.use((db) =>
+      db
+        .update(messages)
+        .set({ turnId })
+        .where(
+          and(
+            eq(messages.conversationId, agent.conversationId),
+            eq(messages.clientId, sentLineId(runId)),
+          ),
+        ),
+    );
+
+    const cause = yield* findTurnCause(
+      { userId: agent.userId, agentId: agent.id, conversationId: agent.conversationId },
+      { turnId, named: undefined },
+    );
+
+    const carried =
+      cause.kind === TURN_CAUSE.CARRIED ? cause.origins.map((each) => each.originId) : [];
+
+    const rows = yield* Database.use((db) =>
+      db
+        .select({ runId: originTable.automationRunId })
+        .from(originTable)
+        .where(inArray(originTable.id, carried)),
+    );
+
+    return rows.map((row) => row.runId);
+  });
+
 const toSameAgent = (automation: Automation, agentId: string) =>
   Effect.gen(function* () {
     yield* Database.use((db) =>
@@ -248,6 +296,53 @@ const agentOfRun = (agentSessions: ReturnType<typeof fakeAgentSessions>, run: Au
   Effect.map(
     executeAutomationRun(agentSessions.sessionsFor, run).pipe(Effect.provide(services)),
     (outcome) => (outcome?.status === AUTOMATION_RUN_STATUS.STARTED ? outcome.agentId : ""),
+  );
+
+const agentTurnFailed = (owner: string, agentId: string) =>
+  Effect.gen(function* () {
+    const agent = yield* readAgent(owner, agentId);
+    const { conversationId } = Option.getOrThrow(agent);
+    const settledAt = new Date(yield* Clock.currentTimeMillis);
+
+    const [turn] = yield* Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.conversationId, conversationId))
+        .orderBy(desc(turns.queuedAt))
+        .limit(1),
+    );
+
+    assert.ok(turn);
+    yield* Database.use((db) =>
+      db
+        .update(turns)
+        .set({ status: TURN_STATUS.FAILED, failure: "model", settledAt })
+        .where(eq(turns.id, turn.id)),
+    );
+    yield* recordRunOutcomeAfterTurn(
+      {
+        userId: owner,
+        conversationId,
+        turnId: turn.id,
+        status: TURN_STATUS.FAILED,
+        failure: "model",
+        failureDetail: null,
+        ranMs: 0,
+      },
+      agent,
+    );
+  });
+
+const runRow = (runId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ status: automationRun.status, reason: automationRun.reason })
+        .from(automationRun)
+        .where(eq(automationRun.id, runId)),
+    ),
+    ([row]) => row,
   );
 
 it.layer(SUITE)("an automation's runs", (it) => {
@@ -335,6 +430,11 @@ it.layer(SUITE)("an automation's runs", (it) => {
         assert.deepEqual(
           yield* lineSenderUnder({ userId: owner, conversationId: agent.conversationId }, run.id),
           { kind: MESSAGE_SENDER.AUTOMATION, name: automation.name, automationId: automation.id },
+        );
+        assert.deepEqual(
+          yield* runCauseOfTurnTaking(agent, run.id),
+          [run.id],
+          "the turn that takes the run's line comes from the run",
         );
 
         yield* archiveAgent(owner, first, true);
@@ -629,6 +729,61 @@ it.layer(SUITE)("an automation's runs", (it) => {
 
         assert.equal(Option.getOrThrow(yield* readAgent(owner, runAgentId)).archivedAt, null);
         assert.equal(run?.archiveSettledAt, null);
+      }),
+  );
+  it.effect(
+    "a run whose agent's every turn failed is marked failed and retried once, and three such runs in a row pause the automation for failures",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation } = yield* openAutomation();
+
+        const failedThroughRetry = Effect.gen(function* () {
+          const run = Option.getOrThrow(
+            yield* recordAutomationRun(automation, {
+              dedupeKey: randomUUID(),
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              firedAt: new Date(yield* Clock.currentTimeMillis),
+            }),
+          );
+
+          const agentId = yield* agentOfRun(agentSessions, run);
+          yield* agentTurnFailed(owner, agentId);
+
+          const retry = Option.getOrThrow(
+            yield* automationRunToAct(automation.id, JSON.stringify(["retry", run.id])),
+          );
+
+          const retryAgentId = yield* agentOfRun(agentSessions, retry);
+          yield* agentTurnFailed(owner, retryAgentId);
+
+          return [yield* runRow(run.id), yield* runRow(retry.id)];
+        });
+
+        const failed = {
+          status: AUTOMATION_RUN_STATUS.FAILED,
+          reason: AUTOMATION_RUN_REASON.MODEL,
+        };
+
+        assert.deepEqual(yield* failedThroughRetry, [failed, failed]);
+        yield* failedThroughRetry;
+
+        const pausedOf = Effect.map(
+          Database.use((db) =>
+            db
+              .select({ enabled: automationTable.enabled, pausedFor: automationTable.pausedFor })
+              .from(automationTable)
+              .where(eq(automationTable.id, automation.id)),
+          ),
+          ([row]) => row,
+        );
+
+        assert.deepEqual(yield* pausedOf, { enabled: true, pausedFor: null });
+        yield* failedThroughRetry;
+        assert.deepEqual(yield* pausedOf, {
+          enabled: false,
+          pausedFor: AUTOMATION_PAUSED_REASON.FAILURES,
+        });
       }),
   );
 });

@@ -4,7 +4,14 @@ import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import { REDACTED, scrubbedUrl } from "@repo/features/sentry-addresses";
 import { Redacted } from "effect";
-import { mintPageLink, PAGE_LINK_ROUTE, type PageSandbox, readPageLink } from "./page-links.js";
+import {
+  mintPageLink,
+  mintPageShareLink,
+  PAGE_LINK_ROUTE,
+  type PageSandbox,
+  readPageLink,
+  readPageShareLink,
+} from "./page-links.js";
 
 const KEY = "synthetic-page-link-key-for-tests-only-0000";
 
@@ -61,4 +68,13 @@ it("a link's address reaches Sentry with its host kept and its token redacted", 
     scrubbedUrl(mintPageLink(SANDBOX, PAGE, MINTED_AT)),
     `${PAGE_SANDBOX_ORIGIN}/${PAGE_LINK_ROUTE.STEP}/${REDACTED}`,
   );
+});
+
+it("a frame's link and a shared link each read back only as themselves", () => {
+  const framed = tokenOf(mintPageLink(SANDBOX, PAGE, MINTED_AT));
+  const shared = tokenOf(mintPageShareLink(SANDBOX, PAGE));
+
+  assert.deepEqual(readPageShareLink(SANDBOX, shared), PAGE);
+  assert.equal(readPageShareLink(SANDBOX, framed), undefined);
+  assert.equal(readPageLink(SANDBOX, shared, MINTED_AT), undefined);
 });

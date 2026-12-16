@@ -413,7 +413,16 @@ const RESEND_THREAD = {
   originalStartLine: null,
   side: DIFF_SIDE.RIGHT,
   startSide: null,
-  diffHunk: "",
+  diffHunk: [
+    "@@ -12,5 +12,12 @@ const WEEK_DAYS = 7;",
+    " ",
+    " export async function resend(invite: Invite): Promise<void> {",
+    '-  if (invite.expired) throw new Error("expired");',
+    "-  await mailer.send(invite.to, invite.body);",
+    "+  if (invite.expired) {",
+    "+    // An expired invitation is sent again with a fresh expiry.",
+    "+    const renewed = { ...invite, expiresAt: Date.now() + WEEK };",
+  ].join("\n"),
   resolved: true,
   outdated: false,
   comments: [

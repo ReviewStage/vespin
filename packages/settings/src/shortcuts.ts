@@ -60,6 +60,7 @@ export const APP_COMMAND = {
   CLEAR_SELECTION: "clear-selection",
   HOME: "home",
   INBOX: "inbox",
+  DRAFTS: "drafts",
   TASKS: "tasks",
   PREVIOUS_INBOX_ITEM: "previous-inbox-item",
   NEXT_INBOX_ITEM: "next-inbox-item",
@@ -74,8 +75,6 @@ export const APP_COMMAND = {
   FORWARD: "forward",
   SEND_FEEDBACK: "send-feedback",
   COMMAND_PALETTE: "command-palette",
-  SHOW_TERMINAL: "show-terminal",
-  NEW_TERMINAL: "new-terminal",
   MENTION_LINES: "mention-lines",
   RUN_ACTION: "run-action",
   GROUP_TASKS_BY_REPOSITORY: "group-tasks-by-repository",
@@ -96,7 +95,6 @@ export type AppCommand = (typeof APP_COMMAND)[keyof typeof APP_COMMAND];
 
 export const MENU_COMMAND_LABELS = {
   [APP_COMMAND.SEND_FEEDBACK]: "Send feedback",
-  [APP_COMMAND.NEW_TERMINAL]: "New terminal",
   [APP_COMMAND.MARK_TASK_DONE]: "Mark done",
 } as const;
 
@@ -138,6 +136,7 @@ export const SHORTCUT_KEY = {
   P: { accelerator: "P", glyph: "P", key: "p", code: "KeyP" },
   A: { accelerator: "A", glyph: "A", key: "a", code: "KeyA" },
   C: { accelerator: "C", glyph: "C", key: "c", code: "KeyC" },
+  D: { accelerator: "D", glyph: "D", key: "d", code: "KeyD" },
   M: { accelerator: "M", glyph: "M", key: "m", code: "KeyM" },
   H: { accelerator: "H", glyph: "H", key: "h", code: "KeyH" },
   Q: { accelerator: "Q", glyph: "Q", key: "q", code: "KeyQ" },
@@ -280,7 +279,6 @@ export interface AppShortcut {
   label: string;
   chord: ShortcutChord;
   experiment?: Experiment;
-  renamed?: { readonly experiment: Experiment; readonly label: string };
   capability?: HostCapability;
   inbox?: true;
 }
@@ -468,6 +466,14 @@ export const APP_SHORTCUTS = {
   },
   [APP_COMMAND.HOME]: { label: "Chief of Staff", chord: { key: SHORTCUT_KEY.H, shift: true } },
   [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true }, inbox: true },
+  [APP_COMMAND.DRAFTS]: {
+    label: "Drafts & sent",
+    chord: {
+      key: SHORTCUT_KEY.D,
+      shift: true,
+      browser: { key: SHORTCUT_KEY.D, option: true, shift: true },
+    },
+  },
   [APP_COMMAND.TASKS]: { label: "Tasks", chord: { key: SHORTCUT_KEY.B, shift: true } },
   [APP_COMMAND.EXIT_AGENT_THREADS]: {
     label: "Back to transcript",
@@ -508,11 +514,6 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.BACK]: { label: "Back", chord: { key: SHORTCUT_KEY.OPEN_BRACKET } },
   [APP_COMMAND.FORWARD]: { label: "Forward", chord: { key: SHORTCUT_KEY.CLOSE_BRACKET } },
   [APP_COMMAND.COMMAND_PALETTE]: { label: "Command palette", chord: { key: SHORTCUT_KEY.K } },
-  [APP_COMMAND.SHOW_TERMINAL]: {
-    label: "Show terminal",
-    chord: { key: SHORTCUT_KEY.J },
-    capability: HOST_CAPABILITY.TERMINALS,
-  },
   [APP_COMMAND.MENTION_LINES]: {
     label: "Mention lines in agent",
     chord: { key: SHORTCUT_KEY.K, option: true },
@@ -568,6 +569,10 @@ export const IN_CONTEXT_KEY = {
   LINK: "in-context-link",
   MENTION_WRITE: "in-context-mention-write",
   MENTION_OPEN: "in-context-mention-open",
+  MESSAGE_REACT: "in-context-message-react",
+  MESSAGE_THREAD: "in-context-message-thread",
+  MESSAGE_EDIT: "in-context-message-edit",
+  MESSAGE_COPY: "in-context-message-copy",
 } as const;
 
 export type InContextKey = (typeof IN_CONTEXT_KEY)[keyof typeof IN_CONTEXT_KEY];
@@ -694,6 +699,22 @@ export const IN_CONTEXT_SHORTCUTS = {
     label: "Open highlighted folder or place",
     chord: { key: SHORTCUT_KEY.RIGHT, plain: true },
   },
+  [IN_CONTEXT_KEY.MESSAGE_REACT]: {
+    label: "Add reaction",
+    chord: { key: SHORTCUT_KEY.R, plain: true },
+  },
+  [IN_CONTEXT_KEY.MESSAGE_THREAD]: {
+    label: "Reply in thread",
+    chord: { key: SHORTCUT_KEY.T, plain: true },
+  },
+  [IN_CONTEXT_KEY.MESSAGE_EDIT]: {
+    label: "Edit message",
+    chord: { key: SHORTCUT_KEY.E, plain: true },
+  },
+  [IN_CONTEXT_KEY.MESSAGE_COPY]: {
+    label: "Copy message",
+    chord: { key: SHORTCUT_KEY.C },
+  },
 } as const satisfies Record<InContextKey, InContextShortcut>;
 
 export const APP_SHORTCUT_GROUPS = [
@@ -736,6 +757,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.EXIT_VERSION_HISTORY,
       APP_COMMAND.HOME,
       APP_COMMAND.INBOX,
+      APP_COMMAND.DRAFTS,
       APP_COMMAND.TASKS,
       APP_COMMAND.EXIT_AGENT_THREADS,
       APP_COMMAND.CLOSE_THREAD,
@@ -746,6 +768,16 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.SET_STATUS,
       APP_COMMAND.AUTOMATIONS,
     ],
+  },
+  {
+    title: "Message menu",
+    keys: [
+      IN_CONTEXT_KEY.MESSAGE_REACT,
+      IN_CONTEXT_KEY.MESSAGE_THREAD,
+      IN_CONTEXT_KEY.MESSAGE_EDIT,
+      IN_CONTEXT_KEY.MESSAGE_COPY,
+    ],
+    commands: [],
   },
   {
     title: "Tabs & panels",
@@ -767,7 +799,6 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.MOVE_TAB_RIGHT,
       APP_COMMAND.MOVE_ROW_UP,
       APP_COMMAND.MOVE_ROW_DOWN,
-      APP_COMMAND.SHOW_TERMINAL,
       APP_COMMAND.MENTION_LINES,
       APP_COMMAND.RUN_ACTION,
       APP_COMMAND.INSERT_PICTURE,
@@ -1128,13 +1159,8 @@ export function experimentsOffered(commands: readonly AppCommand[]): WorkspaceEx
   return on;
 }
 
-export function shortcutLabel(command: KeyedCommand, experiments: ExperimentChoices): string {
-  const shortcut: AppShortcut = APP_SHORTCUTS[command];
-  const { renamed } = shortcut;
-
-  return renamed !== undefined && experimentOn(experiments, renamed.experiment)
-    ? renamed.label
-    : shortcut.label;
+export function shortcutLabel(command: KeyedCommand): string {
+  return APP_SHORTCUTS[command].label;
 }
 
 export function inContextShown(

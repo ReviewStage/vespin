@@ -2,12 +2,15 @@ import {
   BOOT_BOUNDS,
   BOOT_FAILURE,
   BOOT_PHASE,
+  BOOT_STEPS,
   BOOTING_PHASES,
   type BootFailure,
   type BootPhase,
+  type BootStep,
 } from "@repo/features/agent-boot";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { literalsReadingUnknown } from "@repo/wire";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -44,6 +47,7 @@ export interface AgentBootRow {
   readonly phaseAt: Date;
   readonly deadlineAt: Date;
   readonly failure: BootFailure | undefined;
+  readonly step: BootStep | undefined;
 }
 
 const BootRowSchema = Schema.Struct({
@@ -52,7 +56,8 @@ const BootRowSchema = Schema.Struct({
   phase: Schema.Literals(PHASES),
   phaseAt: Schema.Date,
   deadlineAt: Schema.Date,
-  failure: Schema.NullOr(Schema.Literals(FAILURES)),
+  failure: Schema.NullOr(literalsReadingUnknown(FAILURES, BOOT_FAILURE.MACHINE_UNAVAILABLE)),
+  step: Schema.NullOr(Schema.Literals(BOOT_STEPS)),
 });
 
 export const BootPhaseColumnSchema = Schema.NullOr(Schema.Literals(PHASES));
@@ -64,12 +69,14 @@ const BOOT_COLUMNS = {
   phaseAt: agentBootTable.phaseAt,
   deadlineAt: agentBootTable.deadlineAt,
   failure: agentBootTable.failure,
+  step: agentBootTable.step,
 };
 
 function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
   return {
     ...row,
     failure: row.failure ?? undefined,
+    step: row.step ?? undefined,
   };
 }
 
@@ -132,7 +139,7 @@ const updatePhase = SqlSchema.findAll({
           deadlineAt: deadlineFrom(at),
           ...(failure === null ? undefined : { failure }),
           ...(nextAttempt
-            ? { attempt: sql`${agentBootTable.attempt} + 1`, failure: null }
+            ? { attempt: sql`${agentBootTable.attempt} + 1`, failure: null, step: null }
             : undefined),
         })
         .where(
@@ -143,6 +150,19 @@ const updatePhase = SqlSchema.findAll({
           ),
         )
         .returning(BOOT_COLUMNS),
+    ),
+});
+
+const updateStep = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, step: Schema.Literals(BOOT_STEPS) }),
+  execute: ({ agentId, step }) =>
+    Database.use((db) =>
+      db
+        .update(agentBootTable)
+        .set({ step })
+        .where(
+          and(eq(agentBootTable.agentId, agentId), inArray(agentBootTable.phase, BOOTING_PHASES)),
+        ),
     ),
 });
 
@@ -266,6 +286,10 @@ export function beginAgentBoot(
   );
 }
 
+export function agentBootStepped(agentId: string, step: BootStep): AgentBootEffect<void> {
+  return updateStep({ agentId, step });
+}
+
 export function agentBootRunnerUp(
   agentId: string,
   at: Date,
@@ -325,7 +349,7 @@ function failedInLock(
   failure: BootFailure,
   at: Date,
   attempt: number | undefined,
-): AgentBootEffect<{ readonly failed: boolean; readonly paused: boolean }> {
+): AgentBootEffect<{ readonly failed: Option.Option<AgentBootRow>; readonly paused: boolean }> {
   return Effect.gen(function* () {
     const failed = yield* moved(agentId, {
       attempt,
@@ -335,9 +359,9 @@ function failedInLock(
       failure,
     });
 
-    if (Option.isNone(failed)) return { failed: false, paused: false };
+    if (Option.isNone(failed)) return { failed, paused: false };
 
-    return { failed: true, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
+    return { failed, paused: yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED) };
   });
 }
 
@@ -346,7 +370,7 @@ export function failAgentBoot(
   failure: BootFailure,
   at: Date,
   attempt?: number,
-): AgentBootEffect<boolean> {
+): AgentBootEffect<Option.Option<AgentBootRow>> {
   return Effect.map(
     underAgentQueueLock(
       agentId,
@@ -369,14 +393,14 @@ export function failLapsedAgentBoot(
         const lapsed = yield* findLapsedOf({ agentId, now: at });
 
         if (Option.isNone(lapsed) || lapsed.value.attempt !== attempt) {
-          return { failed: false, paused: false };
+          return { failed: Option.none<AgentBootRow>(), paused: false };
         }
 
         return yield* failedInLock(agentId, BOOT_FAILURE.NO_RESPONSE, at, attempt);
       }),
       (ended) => ended.paused,
     ),
-    (ended) => ended.failed,
+    (ended) => Option.isSome(ended.failed),
   );
 }
 

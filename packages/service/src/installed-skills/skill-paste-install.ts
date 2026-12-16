@@ -29,7 +29,7 @@ import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../http/http-effect.js";
 import {
   reachSkillRepository,
-  readSkillArchive,
+  readSkillSource,
   type SkillFolder,
   type SkillRepository,
   skillFolders,
@@ -58,12 +58,13 @@ export interface InstallAsked {
 type SourceServices = GitHubApp | HttpClient.HttpClient | DatabaseServices;
 
 function foundSkill(repository: SkillRepository, folder: SkillFolder): FoundSkill {
-  const main = folder.files.find((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
-
   const fallback =
     folder.path === "" ? repository.name.toLowerCase() : folder.path.split("/").at(-1);
 
-  return { folder, ...skillHead(main === undefined ? "" : fileText(main.bytes), fallback ?? "") };
+  return {
+    folder,
+    ...skillHead(folder.main === undefined ? "" : fileText(folder.main.bytes), fallback ?? ""),
+  };
 }
 
 const readSource = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -74,7 +75,7 @@ const readSource = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReadSource, HostedRefusal, SourceServices> {
   const repository = yield* reachSkillRepository(workspaceId, paste.owner, paste.repo, userId);
   const ref = paste.ref ?? repository.defaultBranch;
-  const archive = yield* readSkillArchive(repository, sha ?? ref);
+  const archive = yield* readSkillSource(repository, sha ?? ref, paste.path, userId);
   const found = skillFolders(archive, paste.path).map((folder) => foundSkill(repository, folder));
   const skills = found.filter((one, at) => found.findIndex(({ name }) => name === one.name) === at);
 
@@ -85,7 +86,7 @@ function madeFromFolder(
   source: ReadSource,
   found: FoundSkill,
 ): Effect.Effect<MadeSkill, HostedRefusal> {
-  const files = found.folder.files.filter((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
+  const files = found.folder.main === undefined ? [] : [found.folder.main];
   const refusal = skillRefusal(found, files);
 
   if (refusal !== undefined) {
@@ -169,9 +170,9 @@ function candidateOf(
     name: found.name,
     ...(found.description === "" ? undefined : { description: found.description }),
     path: found.folder.path,
-    bytes: found.folder.files.reduce((total, file) => total + file.bytes.byteLength, 0),
+    bytes: found.folder.bytes,
     selected: only || paste.skills.includes(found.name),
-    fileCount: found.folder.files.length,
+    fileCount: found.folder.fileCount,
     problems: [],
   };
 }
@@ -201,12 +202,12 @@ function draftOfText(
 }
 
 function draftOfFound(found: FoundSkill): Effect.Effect<InstalledSkillDraft, HostedRefusal> {
-  const main = found.folder.files.find((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
+  const { main } = found.folder;
 
   return draftOfText(
     main === undefined ? "" : fileText(main.bytes),
     found.name,
-    found.folder.files.length - (main === undefined ? 0 : 1),
+    found.folder.fileCount - (main === undefined ? 0 : 1),
   );
 }
 
@@ -219,15 +220,17 @@ export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
   switch (paste.kind) {
     case SKILL_PASTE_KIND.SOURCE: {
       const source = yield* readSource(userId, workspaceId, paste, undefined);
-      const [named, ...more] = paste.skills;
-      const wanted = chosen ?? (more.length === 0 ? named : undefined);
+      const named = source.skills.filter((each) => paste.skills.includes(each.name));
+      const offered = named.length === 0 ? source.skills : named;
+
+      const unasked = named.length === 0 && paste.skills.length > 0;
 
       const found =
-        wanted === undefined
-          ? source.skills.length === 1
-            ? source.skills[0]
+        chosen === undefined
+          ? offered.length === 1 && !unasked
+            ? offered[0]
             : undefined
-          : source.skills.find((each) => each.name === wanted);
+          : source.skills.find((each) => each.name === chosen);
 
       if (found !== undefined) return yield* draftOfFound(found);
 
@@ -235,7 +238,7 @@ export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
         kind: SKILL_DRAFT_KIND.CHOOSE,
         owner: source.repository.owner,
         repo: source.repository.name,
-        skills: source.skills.map((each) => ({
+        skills: offered.map((each) => ({
           name: each.name,
           ...(each.description === "" ? undefined : { description: each.description }),
           path: each.folder.path,

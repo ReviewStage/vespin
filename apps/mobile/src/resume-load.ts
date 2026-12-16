@@ -10,17 +10,17 @@ import {
   productReturnHeld,
   productSessionCountBucket,
 } from "@repo/features/analytics";
-import Constants from "expo-constants";
 import { useEffect } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { appReturnsModule } from "./app-returns-module.js";
 import { useHostCount } from "./host/host-provider.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { launchLoadWindowEnd } from "./launch-load.js";
 import { launchDelivered } from "./launch-phases.js";
 
 const RESUME_WINDOW_MS = 60_000;
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 interface Returning {
   readonly at: number;

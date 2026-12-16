@@ -1,6 +1,7 @@
 import { teammateStarter } from "@repo/features/agent-starter";
 import { offersStop, turnUnderWay } from "@repo/features/agent-status";
 import {
+  AGENT_KIND,
   AGENT_STATUS,
   type AgentStatus,
   type AgentSummary,
@@ -68,7 +69,8 @@ export function useAgentBox(input: {
   const deviceId = agent?.mac?.deviceId;
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
-  const permissionMode = agent?.permissionMode;
+  const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
+  const permissionMode = agent?.kind === AGENT_KIND.MANAGER ? undefined : agent?.permissionMode;
 
   const switchReach = useMemo(
     () =>
@@ -102,10 +104,10 @@ export function useAgentBox(input: {
       agent === undefined ? null : (
         <>
           <AgentPlace agent={agent} narrow={narrow} />
-          <ForwardChip agent={agent} />
+          <ForwardChip agent={agent} own={own} />
         </>
       ),
-    [agent],
+    [agent, own],
   );
 
   const drawPlace = useCallback(

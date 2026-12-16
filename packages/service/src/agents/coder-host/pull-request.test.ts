@@ -21,7 +21,7 @@ import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/ori
 import { organization, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, startTask, takeChatLine } from "@repo/database/testing";
-import { AGENT_AUTHOR, AGENT_KIND } from "@repo/features/agent-wire";
+import { AGENT_AUTHOR, AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { ACTION_RESULT_STATUS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
@@ -228,7 +228,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
   );
 
   it.effect(
-    "a Manager's agent ends its description with where its Manager was asked, its own page, and who asked: the chat message, or the Slack thread the line came from",
+    "a Manager's agent ends its description with who asked, linked to the chat message or the Slack thread the line came from, and its own page",
     () =>
       Effect.gen(function* () {
         const managers = yield* openManagersAgent(52);
@@ -259,10 +259,10 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
         const home = `https://vespin.dev/${workspace?.slug}`;
 
-        const footer = (started: string) =>
+        const footer = (asked: string) =>
           [
             "<!-- vespin:started -->",
-            `<sub>Started from ${started} · [Agent in Vespin](${home}/agent/${agent.id}) · Requested by Ada Lovelace</sub>`,
+            `<sub>[Requested by Dana Owner](${asked}) · [Agent in Vespin](${home}/agent/${agent.id})</sub>`,
             "<!-- /vespin:started -->",
           ].join("\n");
 
@@ -270,7 +270,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
         assert.equal(
           JSON.parse(fromChat.openings[0]?.body ?? "{}").body,
-          `${INPUT.body}\n\n${footer(`[Vespin chat](${home}/agent/${manager.agent.id}/message/c3c3c3c3)`)}`,
+          `${INPUT.body}\n\n${footer(`${home}/agent/${manager.agent.id}/message/c3c3c3c3`)}`,
         );
 
         yield* linkSlackInstallation({
@@ -297,7 +297,108 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
 
         assert.equal(
           JSON.parse(fromSlack.openings[0]?.body ?? "{}").body,
-          `${INPUT.body}\n\n${footer(`[Slack message](${SLACK_PERMALINK})`)}`,
+          `${INPUT.body}\n\n${footer(SLACK_PERMALINK)}`,
+        );
+      }),
+  );
+
+  it.effect(
+    "a worker started for a line in a teammate's own Chief of Staff names that teammate and links their message",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(54);
+        const { agent, teammate } = managers;
+
+        const chief = Option.getOrThrow(
+          yield* createAgent(teammate, {
+            taskId: null,
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            workspaceId: agent.organizationId,
+            idempotencyKey: "chief",
+            prompt: "Keep my day.",
+            kind: AGENT_KIND.MANAGER,
+            managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+          }),
+        ).agent;
+
+        yield* takeChatLine(chief, { member: teammate, chatId: "d4d4d4d4", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: chief.id, chatId: "d4d4d4d4" },
+          requesterUserId: teammate,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        const db = yield* Database;
+
+        const [workspace] = yield* db
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, agent.organizationId));
+
+        const home = `https://vespin.dev/${workspace?.slug}`;
+        const { openings } = yield* open(managers, managers.target, opened);
+
+        assert.equal(
+          JSON.parse(openings[0]?.body ?? "{}").body,
+          [
+            `${INPUT.body}\n`,
+            "<!-- vespin:started -->",
+            `<sub>[Requested by Avery Assignee](${home}/agent/${chief.id}/message/d4d4d4d4) · [Agent in Vespin](${home}/agent/${agent.id})</sub>`,
+            "<!-- /vespin:started -->",
+          ].join("\n"),
+        );
+      }),
+  );
+
+  it.effect(
+    "a requester who can no longer reach the chat still gets the link, read as the member opening the pull request",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(55);
+        const { manager, agent } = managers;
+        const owner = managers.target.userId;
+        const gone = yield* openNamedGithubUser("Rowan Gone");
+        yield* takeChatLine(manager.agent, { member: owner, chatId: "e5e5e5e5", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: {
+            kind: ORIGIN_KIND.MEMBER_MESSAGE,
+            managerId: manager.agent.id,
+            chatId: "e5e5e5e5",
+          },
+          requesterUserId: gone,
+        });
+
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+          { originId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
+        const db = yield* Database;
+
+        const [workspace] = yield* db
+          .select({ slug: organization.slug })
+          .from(organization)
+          .where(eq(organization.id, agent.organizationId));
+
+        const home = `https://vespin.dev/${workspace?.slug}`;
+        const { openings } = yield* open(managers, managers.target, opened);
+
+        assert.equal(
+          JSON.parse(openings[0]?.body ?? "{}").body,
+          [
+            `${INPUT.body}\n`,
+            "<!-- vespin:started -->",
+            `<sub>[Requested by Rowan Gone](${home}/agent/${manager.agent.id}/message/e5e5e5e5) · [Agent in Vespin](${home}/agent/${agent.id})</sub>`,
+            "<!-- /vespin:started -->",
+          ].join("\n"),
         );
       }),
   );

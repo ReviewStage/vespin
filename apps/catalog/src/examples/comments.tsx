@@ -1,3 +1,4 @@
+import { EDIT_HISTORY_READ } from "@repo/features/manager-chat-view";
 import {
   AVATAR_OUTLINE,
   Badge,
@@ -7,8 +8,10 @@ import {
   Comment,
   CommentPin,
   CommentQuote,
+  EditedMark,
   GAP,
   LAYOUT_ELEMENT,
+  MediaCommentSurface,
   MoreButton,
   QuietWords,
   STATUS_TONE,
@@ -122,6 +125,36 @@ function Comments(): React.JSX.Element {
           </Stack>
         </div>
       </CatalogSection>
+      <CatalogSection id="media-comment-surface" title="Pinned regions on images and videos">
+        <div className="catalog-frame relative">
+          <MediaCommentSurface
+            media={null}
+            picking={false}
+            regions={[
+              {
+                id: "sample-region",
+                region: { x: 0.2, y: 0.2, width: 0.4, height: 0.3 },
+                open: false,
+                pointed: false,
+                label: "Open thread",
+                pin: (
+                  <CommentPin
+                    author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
+                    count={1}
+                    label="1 comment"
+                    preview="Tighten spacing here."
+                    open={false}
+                    onPress={() => undefined}
+                    onHover={() => undefined}
+                  />
+                ),
+              },
+            ]}
+            onPick={() => undefined}
+            onRegionPress={() => undefined}
+          />
+        </div>
+      </CatalogSection>
       <CatalogSection id="comment-quote" title="What a comment is on, folded to three lines">
         <div className="catalog-frame">
           <Stack gap={GAP.BLOCK}>
@@ -132,6 +165,49 @@ function Comments(): React.JSX.Element {
             />
             <CommentQuote words="The invite expires after seven days." struck />
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="comment-edited"
+        title="An edited comment: its (edited) mark follows the time and lists each version's editor, a deleted version included"
+      >
+        <div className="catalog-frame">
+          <Comment
+            author={{ name: "Grace Hopper", id: "user-grace" }}
+            at={now - 20 * MINUTE}
+            now={now}
+            edited={
+              <EditedMark
+                history={{
+                  by: "Grace Hopper",
+                  current: {
+                    text: "Reusing memberships keeps removal simple. Ship it.",
+                    writtenAt: now - 5 * MINUTE,
+                    by: "grace",
+                  },
+                  onOpen: () => {},
+                  read: {
+                    state: EDIT_HISTORY_READ.READ,
+                    versions: [
+                      {
+                        text: "",
+                        writtenAt: now - 10 * MINUTE,
+                        by: "review-bot[bot]",
+                        deleted: { by: "grace" },
+                      },
+                      {
+                        text: "Reusing memberships keeps removal simple.",
+                        writtenAt: now - 20 * MINUTE,
+                        by: "grace",
+                      },
+                    ],
+                  },
+                }}
+              />
+            }
+          >
+            Reusing memberships keeps removal simple. Ship it.
+          </Comment>
         </div>
       </CatalogSection>
       <CatalogSection id="comment-draft" title="A pending comment, with no time">

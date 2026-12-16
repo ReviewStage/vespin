@@ -7,12 +7,8 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -22,12 +18,13 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - extendedWaitUntil:
-    visible: "Open the task.*"
-    timeout: 5000
+    visible:
+      id: "composer-field"
+    timeout: 30000
 - repeat:
     times: 14
     while:
-      notVisible: "Mark done"
+      notVisible: "Select all"
     commands:
       - runFlow:
           when:
@@ -36,16 +33,16 @@ env:
             - swipe:
                 from:
                   text: "Open the task.*|.*registrar.*|.*spread.*"
-                direction: UP
+                direction: DOWN
       - runFlow:
           when:
             true: ${FLOATING_TABS != 'true'}
           commands:
             - swipe:
-                start: "50%, 80%"
-                end: "50%, 62%"
+                start: "50%, 40%"
+                end: "50%, 58%"
                 duration: 1000
-- assertVisible: "Mark done"
+- assertVisible: "Select all"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-thread-do
@@ -95,12 +92,8 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml

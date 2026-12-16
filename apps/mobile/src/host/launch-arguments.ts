@@ -13,6 +13,8 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
+  INBOX_VIEW: "inboxView",
+  UNSENT_SENDS: "unsentSends",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -22,17 +24,19 @@ const LAUNCH_ARGUMENT = {
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
-  SUGGESTION: "suggestion",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
+  TURN_CHANGES: "turnChanges",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
-  HOLD_NOTICES: "holdNotices",
   BUSY_ACCOUNT: "busyAccount",
   BUSY_ACCOUNT_ORIGIN: "busyAccountOrigin",
   BUSY_RENDER: "busyRender",
   PILL_FIELD: "pillField",
+  SWIPE_CARD: "swipeCard",
+  CATCH_UP: "catchUp",
+  QUEUED_ANSWERS: "queuedAnswers",
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
@@ -179,8 +183,17 @@ export function launchInboxOff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
 }
 
-export function launchSuggestion(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
+const PRIORITY_INBOX_VIEW = "priority";
+
+export function launchInboxPriority(): boolean {
+  return (
+    launchFixtureProfile() !== undefined &&
+    LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
+  );
+}
+
+export function launchUnsentSends(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.UNSENT_SENDS);
 }
 
 export function launchEmptyTasks(): boolean {
@@ -189,6 +202,10 @@ export function launchEmptyTasks(): boolean {
 
 export function launchNoChiefOfStaff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF);
+}
+
+export function launchTurnChanges(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.TURN_CHANGES);
 }
 
 export function launchPullRequestChips(): boolean {
@@ -250,6 +267,18 @@ export function launchPillField(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
 
+export function launchSwipeCard(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SWIPE_CARD);
+}
+
+export function launchCatchUp(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.CATCH_UP);
+}
+
+export function launchQueuedAnswers(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.QUEUED_ANSWERS);
+}
+
 export function launchStreamTurn(): number | undefined {
   if (launchFixtureProfile() === undefined) return undefined;
   const named: unknown = LAUNCH[LAUNCH_ARGUMENT.STREAM_TURN];
@@ -273,10 +302,6 @@ export function launchSharePage(): boolean {
 
 export function launchRefusesWrites(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES);
-}
-
-export function launchHoldsNotices(): boolean {
-  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_NOTICES);
 }
 
 function launchLoopbackOrigin(name: LaunchArgument): string | undefined {

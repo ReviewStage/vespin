@@ -21,7 +21,7 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
   { "/": IOS_OAUTH_CALLBACK_PATH, comment: "The sign-in's return." },
   {
     "/": `${HOST_WIRE.CONNECT_PATH}/*`,
-    comment: "A machine's pairing, which Settings › Machines approves or denies.",
+    comment: "A machine's pairing, which Settings › Your machines approves or denies.",
   },
   { "/": "/*/task/*/inbox/*", comment: "A thread on a task's Inbox." },
   { "/": "/*/agent/*/inbox/*", comment: "A thread on an agent's Inbox." },
@@ -37,6 +37,11 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
   },
   { "/": "/*/agent/*", comment: "An agent, under its task or its workspace." },
   { "/": "/*/task/*/page/*", comment: "A page an agent showed on a task." },
+  {
+    "/": "/*/task/*/agent/*/message/*",
+    comment: "A message of an agent on a task, landed on in its page.",
+  },
+  { "/": "/*/task/*/agent/*", comment: "An agent on a task." },
   {
     "/": "/*/task/*/*",
     exclude: true,
@@ -59,6 +64,7 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
 const IOS_ROUTE = {
   AGENTS: "/agents",
   INBOX: "/inbox",
+  CATCH_UP: "/inbox/catch-up",
   TASKS: "/tasks",
   NEW_AGENT: "/tasks/new-agent",
   PAGE: "/tasks/page",
@@ -75,8 +81,10 @@ const IOS_ROUTE = {
   PERSON: "/tasks/person",
   CHAT_THREAD: "thread",
   WORKER: "worker",
+  TURN: "turn",
   AUTOMATION: "/automations",
   AUTOMATION_RUNS: "runs",
+  DRAFTS: "/drafts",
 } as const;
 
 type IosRoutedPlace = Extract<
@@ -111,7 +119,12 @@ function taskRoute(taskId: string, workspace: string | undefined): string {
     : route;
 }
 
-const IOS_PAGE_PARAM = { TASK: "task", WORKSPACE: "workspace", PAGE: "page" } as const;
+export const IOS_PAGE_PARAM = {
+  TASK: "task",
+  WORKSPACE: "workspace",
+  PAGE: "page",
+  SECTION: "section",
+} as const;
 
 function iosPageRoute(
   place: Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.PAGE }>,
@@ -119,6 +132,8 @@ function iosPageRoute(
 ): string {
   if ("agentId" in place) {
     const query = new URLSearchParams({ [IOS_PAGE_PARAM.PAGE]: place.pageId });
+
+    if (place.anchor !== undefined) query.set(IOS_PAGE_PARAM.SECTION, place.anchor);
 
     return `${iosAgentRoute(place.agentId)}/${IOS_ROUTE.AGENT_PAGE}?${query}`;
   }
@@ -130,6 +145,8 @@ function iosPageRoute(
 
   if (numbered && workspace !== undefined) query.set(IOS_PAGE_PARAM.WORKSPACE, workspace);
 
+  if (place.anchor !== undefined) query.set(IOS_PAGE_PARAM.SECTION, place.anchor);
+
   return `${IOS_ROUTE.PAGE}/${encodeURIComponent(place.pageId)}?${query}`;
 }
 
@@ -138,7 +155,7 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
 export function iosAppRouteOf(place: LinkDestination, workspace?: string): string | undefined {
   switch (place.kind) {
     case LINK_DESTINATION.INBOX:
-      return IOS_ROUTE.INBOX;
+      return IOS_ROUTE.CATCH_UP;
     case LINK_DESTINATION.INBOX_ITEM:
       return `${IOS_ROUTE.INBOX}/${encodeURIComponent(place.itemId)}`;
     case LINK_DESTINATION.BOARD:
@@ -196,11 +213,39 @@ export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
 
 export const IOS_AGENTS_ROUTE = IOS_ROUTE.AGENTS;
 
+const IOS_CATCH_UP_ITEM_PARAM = "item";
+
+export const IOS_CATCH_UP_ROUTE = IOS_ROUTE.CATCH_UP;
+
+export function iosCatchUpRoute(itemId?: string): string {
+  return itemId === undefined
+    ? IOS_ROUTE.CATCH_UP
+    : `${IOS_ROUTE.CATCH_UP}?${new URLSearchParams({ [IOS_CATCH_UP_ITEM_PARAM]: itemId })}`;
+}
+
+const IOS_INBOX_MESSAGE_PARAM = "message";
+
+export function iosInboxMessageRoute(itemId: string, messageId: string): string {
+  const query = new URLSearchParams({ [IOS_INBOX_MESSAGE_PARAM]: messageId });
+
+  return `${IOS_ROUTE.INBOX}/${encodeURIComponent(itemId)}?${query}`;
+}
+
+export const IOS_DRAFTS_ROUTE = IOS_ROUTE.DRAFTS;
+
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENTS}/${encodeURIComponent(agentId)}`;
 }
 
 const IOS_AGENT_MESSAGE_PARAM = "message";
+
+export function iosChatThreadRoute(agentId: string, root: string, messageId?: string): string {
+  const base = `${iosAgentRoute(agentId)}/${IOS_ROUTE.CHAT_THREAD}/${encodeURIComponent(root)}`;
+
+  return messageId === undefined
+    ? base
+    : `${base}?${new URLSearchParams({ [IOS_AGENT_MESSAGE_PARAM]: messageId })}`;
+}
 
 function iosAgentMessageRoute(agentId: string, messageId: string): string {
   const query = new URLSearchParams({ [IOS_AGENT_MESSAGE_PARAM]: messageId });
@@ -336,7 +381,6 @@ export function iosPullRequestLineCommentRoute(
 
 export const IOS_TAB = {
   AGENTS: "agents",
-  INBOX: "inbox",
   TASKS: "tasks",
   AUTOMATIONS: "automations",
   SEARCH: "search",
@@ -344,8 +388,14 @@ export const IOS_TAB = {
 
 export type IosTab = (typeof IOS_TAB)[keyof typeof IOS_TAB];
 
+const INBOX_SEGMENT = "inbox";
+
 function tabNamed(name: string | undefined): IosTab | undefined {
   return Object.values(IOS_TAB).find((tab) => tab === name);
+}
+
+function routeOwnTab(segment: string | undefined): IosTab | undefined {
+  return segment === INBOX_SEGMENT ? IOS_TAB.AGENTS : tabNamed(segment);
 }
 
 export function iosTabOfGroup(segment: string | undefined): IosTab | undefined {
@@ -355,7 +405,7 @@ export function iosTabOfGroup(segment: string | undefined): IosTab | undefined {
 }
 
 export function iosRouteTab(route: string): IosTab | undefined {
-  return tabNamed(route.split(/[/?#]/u).find((segment) => segment !== ""));
+  return routeOwnTab(route.split(/[/?#]/u).find((segment) => segment !== ""));
 }
 
 const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON, IOS_ROUTE.NEW_AGENT];
@@ -376,7 +426,7 @@ export function iosRouteStanding(
 
 export function iosRouteOnTab(route: string, standing: IosTab | undefined): string {
   const [first, second] = route.split(/[/?#]/u).filter((segment) => segment !== "");
-  const own = tabNamed(first);
+  const own = routeOwnTab(first);
 
   if (own === undefined) return route;
   const tab = second !== undefined && standing !== undefined ? standing : own;
@@ -400,7 +450,8 @@ export function iosRouteHidesTabs(pathname: string): boolean {
     second === undefined ||
     second === IOS_ROUTE.PULL_REQUEST ||
     second === IOS_ROUTE.CHAT_THREAD ||
-    second === IOS_ROUTE.WORKER
+    second === IOS_ROUTE.WORKER ||
+    second === IOS_ROUTE.TURN
   );
 }
 
@@ -416,6 +467,12 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^(\/\([^()/]+\))?\/tasks\/agent(?=[/?#]|$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
   { was: /^\/\(dms\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
+  { was: /^\/\(inbox\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
+  { was: /^(\/\([^()/]+\))?\/inbox\/?(?=[?#]|$)/u, now: `$1${IOS_ROUTE.CATCH_UP}` },
+  {
+    was: /^(\/\([^()/]+\))?\/settings\/integrations(?=\/?(?:[?#]|$))/u,
+    now: "$1/settings/connected-accounts",
+  },
 ];
 
 export function iosRouteRenamed(route: string): string {

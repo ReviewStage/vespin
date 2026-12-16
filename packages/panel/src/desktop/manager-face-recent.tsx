@@ -3,6 +3,7 @@ import { managerFaceSchema } from "@repo/features/manager-face";
 import { VIEW_CHOICE_KEY, VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import {
   ManagerFaceMenuPanel,
+  ManagerFacePicker,
   type ManagerFaceRecent,
   ManagerFaceWell,
   recentFaces,
@@ -52,4 +53,10 @@ export function RecentManagerFaceMenuPanel(
   props: Omit<ComponentProps<typeof ManagerFaceMenuPanel>, "recent">,
 ): React.JSX.Element {
   return <ManagerFaceMenuPanel {...props} recent={useRecentManagerFaces()} />;
+}
+
+export function RecentManagerFacePicker(
+  props: Omit<ComponentProps<typeof ManagerFacePicker>, "recent">,
+): React.JSX.Element {
+  return <ManagerFacePicker {...props} recent={useRecentManagerFaces()} />;
 }

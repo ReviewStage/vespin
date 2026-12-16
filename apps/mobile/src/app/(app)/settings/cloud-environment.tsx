@@ -12,18 +12,13 @@ import {
   variableDeleteTitle,
 } from "@repo/features/cloud-environment-words";
 import { LIVE_READ } from "@repo/features/live-wire";
-import {
-  SANDBOX_SIZE,
-  SANDBOX_VCPU_SIZES,
-  type SandboxVcpus,
-  sandboxSizeWords,
-  sandboxVcpusOf,
-} from "@repo/features/sandbox-size";
+import { SANDBOX_SIZE, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { agoText } from "@repo/features/time-format";
 import { loadingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
+import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot, AppWorkspaceVariable } from "@repo/host/app-state";
@@ -46,6 +41,7 @@ import {
   ValueRow,
   WORDS_KIND,
 } from "@repo/ui-native";
+import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useState } from "react";
@@ -210,7 +206,9 @@ function CloudEnvironmentPage({
   );
 
   const retried = (retry: Promise<void>) =>
-    void retry.catch((cause: unknown) => console.error("Reading it again did not go.", cause));
+    void retry.catch((cause: unknown) =>
+      console.error("Failed to refetch the cloud environment.", cause),
+    );
 
   const size = heldSectionRead(heldSize, () =>
     retried(acts[ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY]({ workspaceId })),
@@ -274,32 +272,34 @@ function CloudEnvironmentPage({
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
-          <ReadSection
-            title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
-            read={size}
-            reading={loadingWords("the sandbox size")}
-            failed={SANDBOX_SIZE_WORDS.READ_FAILED}
-            footer={() =>
-              manages
-                ? SANDBOX_SIZE_WORDS.CAPTION
-                : `${SANDBOX_SIZE_WORDS.CAPTION} ${SANDBOX_SIZE_WORDS.LOCKED}.`
-            }
-            rows={() =>
-              manages ? (
-                <MenuPickRow
-                  label={SANDBOX_SIZE_WORDS.SIZE}
-                  options={SIZE_OPTIONS}
-                  picked={String(shownSize ?? SANDBOX_SIZE.VCPUS)}
-                  onPick={chooseSize}
-                />
-              ) : (
-                <ValueRow
-                  label={SANDBOX_SIZE_WORDS.SIZE}
-                  value={sandboxSizeWords(shownSize ?? SANDBOX_SIZE.VCPUS)}
-                />
-              )
-            }
-          />
+          {size.data !== undefined && !sandboxSizable(size.data) ? null : (
+            <ReadSection
+              title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
+              read={size}
+              reading={loadingWords("the sandbox size")}
+              failed={SANDBOX_SIZE_WORDS.READ_FAILED}
+              footer={() =>
+                manages
+                  ? SANDBOX_SIZE_WORDS.CAPTION
+                  : `${SANDBOX_SIZE_WORDS.CAPTION} ${SANDBOX_SIZE_WORDS.LOCKED}.`
+              }
+              rows={() =>
+                manages ? (
+                  <MenuPickRow
+                    label={SANDBOX_SIZE_WORDS.SIZE}
+                    options={SIZE_OPTIONS}
+                    picked={String(shownSize ?? SANDBOX_SIZE.VCPUS)}
+                    onPick={chooseSize}
+                  />
+                ) : (
+                  <ValueRow
+                    label={SANDBOX_SIZE_WORDS.SIZE}
+                    value={sandboxSizeWords(shownSize ?? SANDBOX_SIZE.VCPUS)}
+                  />
+                )
+              }
+            />
+          )}
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.VARIABLES}
             read={environment}

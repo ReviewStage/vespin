@@ -1,4 +1,4 @@
-import { Predicate, Schema } from "effect";
+import { Array as Arr, Predicate, Schema } from "effect";
 
 type WirePrimitive = string | number | boolean | null;
 
@@ -76,7 +76,7 @@ export function isRecord(value: UnparsedWireValue): value is WireRecord {
 }
 
 export function isWireArray(value: UnparsedWireValue): value is readonly WireValue[] {
-  return Array.isArray(value);
+  return Arr.isArray(value);
 }
 
 export function isPlainRecord(value: WireBoundaryInput): value is WireBoundaryRecord {

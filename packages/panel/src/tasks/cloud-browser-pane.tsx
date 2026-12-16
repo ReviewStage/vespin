@@ -1,43 +1,39 @@
 import type { AgentBrowserTab, BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { browserAddressOf, chordIsWindows } from "@repo/features/browser-acts";
+import { browserAddressOf } from "@repo/features/browser-acts";
 import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire";
 import {
-  BROWSER_LIVE_CLIENT,
   BROWSER_LIVE_CLOSE_REASON,
   BROWSER_LIVE_HISTORY,
-  BROWSER_LIVE_KEY_ACTION,
-  BROWSER_LIVE_MODIFIER,
-  BROWSER_LIVE_MOUSE_ACTION,
-  BROWSER_LIVE_MOUSE_BUTTON,
+  BROWSER_VIEWPORT_PRESET,
+  BROWSER_VIEWPORT_PRESET_SIZE,
   type BrowserLiveHistory,
+  type BrowserViewportPreset,
 } from "@repo/features/browser-live-wire";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { BROWSER_TAB_OPEN_FAILURE, type BrowserTabOpenFailure } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { INTRO } from "@repo/settings";
-import { surfaceKeepsPress } from "@repo/settings/shortcuts";
 import {
   AddressField,
   ANNOUNCE,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   ErrorState,
   FILL_ELEMENT,
   Fill,
   forkEffect,
   IconButton,
+  Menu,
   PaneBar,
   PickOutline,
   POPOVER_SIDE,
-  REMOTE_KEY_ACTION,
-  REMOTE_POINTER_ACTION,
   RectFloat,
-  type RemoteKey,
-  type RemoteModifiers,
-  type RemotePointer,
+  RemoteControl,
+  RemoteNotice,
   RemoteSurface,
   type RemoteWheel,
   SPINNER_SIZE,
@@ -47,8 +43,15 @@ import {
   Text,
   Tooltip,
   useAnnounce,
+  useMenu,
 } from "@repo/ui";
-import { GLYPH, MessageSquarePlusIcon } from "@repo/ui/icons";
+import {
+  GLYPH,
+  MessageSquarePlusIcon,
+  MonitorIcon,
+  SmartphoneIcon,
+  TabletIcon,
+} from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
@@ -60,7 +63,7 @@ import {
   MousePointerClickIcon,
   RotateCwIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
 import { DRAFT_PLACE } from "../composer-drafts.js";
@@ -80,7 +83,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { appStateIn } from "../use-app-state.js";
 import { usePageVisible } from "../use-page-visible.js";
-import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import type { AgentSubject } from "./agent-ref.js";
 import { browserOf } from "./browser-name.js";
 import {
   type BrowserNotePage,
@@ -91,14 +94,9 @@ import {
 import { CloudBrowserCursor, cursorPlacement } from "./cloud-browser-cursor.js";
 import {
   CLOUD_BROWSER_PHASE,
-  type CloudBrowserFrame,
   type CloudBrowserInspected,
-  type CloudBrowserLive,
   type CloudBrowserView,
   type CloudBrowserViewport,
-  cloudBrowserLive,
-  type InputMessage,
-  OPENING_VIEW,
 } from "./cloud-browser-live.js";
 import { nextPageMove, useBrowserReview } from "./cloud-browser-review.js";
 import {
@@ -107,56 +105,12 @@ import {
   discardCloudDraft,
   noteOpenedCloudTab,
 } from "./cloud-browser-tabs.js";
+import { CLOUD_LIVE_CLASS, remoteInputOf, useCloudLiveSurface } from "./cloud-live-surface.js";
 import { COMMENT_CARD_LEAST, pinStands } from "./comment-focus.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
 import { CommentReviewPress } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
-
-const STANDING_CLASS =
-  "cloud-browser-standing flex min-w-0 flex-none items-center gap-control-gap border-b border-border px-column-inset py-tight-gap";
-
-const BODY_CLASS = "browser-view-body cloud-browser-body items-center justify-center bg-ground";
-
-const NOTICE_CLASS =
-  "cloud-browser-notice pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-control-gap *:pointer-events-auto";
-
-const TEXT_PIECE_CHARS = 4_096;
-
-const PAGE_EDIT_KEYS: ReadonlySet<string> = new Set(["a", "c", "x", "z"]);
-
-const BUTTON_OF = [
-  BROWSER_LIVE_MOUSE_BUTTON.LEFT,
-  BROWSER_LIVE_MOUSE_BUTTON.MIDDLE,
-  BROWSER_LIVE_MOUSE_BUTTON.RIGHT,
-] as const;
-
-const MOUSE_ACTION = {
-  [REMOTE_POINTER_ACTION.DOWN]: BROWSER_LIVE_MOUSE_ACTION.DOWN,
-  [REMOTE_POINTER_ACTION.UP]: BROWSER_LIVE_MOUSE_ACTION.UP,
-  [REMOTE_POINTER_ACTION.MOVE]: BROWSER_LIVE_MOUSE_ACTION.MOVE,
-} as const;
-
-const KEY_ACTION = {
-  [REMOTE_KEY_ACTION.DOWN]: BROWSER_LIVE_KEY_ACTION.DOWN,
-  [REMOTE_KEY_ACTION.UP]: BROWSER_LIVE_KEY_ACTION.UP,
-} as const;
-
-function modifiersOf(held: RemoteModifiers): number {
-  return (
-    (held.alt ? BROWSER_LIVE_MODIFIER.ALT : 0) |
-    (held.control ? BROWSER_LIVE_MODIFIER.CONTROL : 0) |
-    (held.meta ? BROWSER_LIVE_MODIFIER.META : 0) |
-    (held.shift ? BROWSER_LIVE_MODIFIER.SHIFT : 0)
-  );
-}
-
-function fitted(body: CloudBrowserViewport, aspect: number | undefined): CloudBrowserViewport {
-  if (aspect === undefined || body.width < 1 || body.height < 1) return body;
-  const width = Math.min(body.width, body.height * aspect);
-
-  return { width: Math.floor(width), height: Math.floor(width / aspect) };
-}
 
 interface NoteWriting {
   readonly key: string;
@@ -182,6 +136,96 @@ const COMMENT_PRESS = "Comment on the page";
 type PickSaid = (typeof PICK_SAID)[keyof typeof PICK_SAID];
 
 const USING_THIS_TAB = "is using this tab";
+
+const TAKE_CONTROL_HINT = "Take control to click and type.";
+
+const NUDGE_SHOWN = Duration.seconds(4);
+
+const VIEWPORT_PRESET_ORDER = [
+  BROWSER_VIEWPORT_PRESET.DESKTOP,
+  BROWSER_VIEWPORT_PRESET.TABLET,
+  BROWSER_VIEWPORT_PRESET.PHONE,
+] as const;
+
+const VIEWPORT_PRESET_ITEMS = [
+  {
+    value: BROWSER_VIEWPORT_PRESET.DESKTOP,
+    label: "Desktop",
+    detail: `${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].height}`,
+    icon: <MonitorIcon aria-hidden="true" />,
+    hint: `Desktop (${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].height})`,
+  },
+  {
+    value: BROWSER_VIEWPORT_PRESET.TABLET,
+    label: "Tablet",
+    detail: `${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].height}`,
+    icon: <TabletIcon aria-hidden="true" />,
+    hint: `Tablet (${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].height})`,
+  },
+  {
+    value: BROWSER_VIEWPORT_PRESET.PHONE,
+    label: "Phone",
+    detail: `${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].height}`,
+    icon: <SmartphoneIcon aria-hidden="true" />,
+    hint: `Phone (${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].height})`,
+  },
+] as const;
+
+export function viewportPresetOf(
+  size: CloudBrowserViewport | undefined,
+): BrowserViewportPreset | undefined {
+  if (size === undefined) return undefined;
+
+  return VIEWPORT_PRESET_ORDER.find((preset) => {
+    const expected = BROWSER_VIEWPORT_PRESET_SIZE[preset];
+
+    return expected.width === size.width && expected.height === size.height;
+  });
+}
+
+interface ViewportControl {
+  readonly value: BrowserViewportPreset;
+  readonly disabled: boolean;
+  readonly onChange: (preset: BrowserViewportPreset) => void;
+}
+
+function ViewportMenuButton({ viewport }: { viewport: ViewportControl }): React.JSX.Element {
+  const menu = useMenu(!viewport.disabled);
+
+  const active =
+    VIEWPORT_PRESET_ITEMS.find((item) => item.value === viewport.value) ?? VIEWPORT_PRESET_ITEMS[0];
+
+  return (
+    <>
+      <Tooltip label={`Viewport: ${active.hint}`}>
+        <IconButton
+          icon={active.icon}
+          label={`Viewport: ${active.label}`}
+          disabled={viewport.disabled}
+          focusableWhenDisabled
+          {...menu.trigger()}
+        />
+      </Tooltip>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label="Viewport"
+          menu={menu.drawn}
+          onClose={menu.close}
+          groups={[
+            VIEWPORT_PRESET_ITEMS.map((item) => ({
+              label: item.label,
+              detail: item.detail,
+              icon: item.icon,
+              checked: viewport.value === item.value,
+              disabled: viewport.disabled,
+              onSelect: () => viewport.onChange(item.value),
+            })),
+          ]}
+        />
+      )}
+    </>
+  );
+}
 
 export interface CloudBrowserOwner {
   readonly name: string;
@@ -213,8 +257,27 @@ function openFailureWords(failure: BrowserTabOpenFailure, agent: string): string
 interface Steer {
   readonly label: string;
   readonly icon: React.JSX.Element;
+  readonly variant: ButtonVariant;
+  readonly hint: string;
   readonly disabled: boolean;
   readonly onPress: () => void;
+}
+
+function SteerPress({ steer }: { steer: Steer }): React.JSX.Element {
+  return (
+    <Tooltip label={steer.hint}>
+      <Button
+        size={BUTTON_SIZE.COMPACT}
+        variant={steer.variant}
+        icon={steer.icon}
+        disabled={steer.disabled}
+        focusableWhenDisabled
+        onClick={steer.onPress}
+      >
+        {steer.label}
+      </Button>
+    </Tooltip>
+  );
 }
 
 function CloudBrowserBar({
@@ -227,6 +290,7 @@ function CloudBrowserBar({
   autoFocus = false,
   disabled = false,
   steer,
+  viewport,
   children,
 }: {
   address: string;
@@ -238,6 +302,7 @@ function CloudBrowserBar({
   autoFocus?: boolean;
   disabled?: boolean;
   steer?: Steer | undefined;
+  viewport?: ViewportControl | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
@@ -311,6 +376,16 @@ function CloudBrowserBar({
                   onSelect: () => appPlatform().openWeb(address),
                 },
               ],
+          viewport === undefined
+            ? []
+            : VIEWPORT_PRESET_ITEMS.map((item) => ({
+                label: item.label,
+                detail: item.detail,
+                icon: item.icon,
+                checked: viewport.value === item.value,
+                disabled: viewport.disabled,
+                onSelect: () => viewport.onChange(item.value),
+              })),
           steer === undefined
             ? []
             : [
@@ -375,17 +450,8 @@ function CloudBrowserBar({
       }
       actions={
         <>
+          {phone || viewport === undefined ? null : <ViewportMenuButton viewport={viewport} />}
           {children}
-          {phone || steer === undefined ? null : (
-            <Tooltip label={steer.label}>
-              <IconButton
-                icon={steer.icon}
-                label={steer.label}
-                disabled={steer.disabled}
-                onClick={steer.onPress}
-              />
-            </Tooltip>
-          )}
         </>
       }
     />
@@ -432,8 +498,10 @@ function useAgentLately(lastActedAt: number): boolean {
 }
 
 interface Standing {
-  readonly words: string;
-  readonly agent: boolean;
+  readonly control: string;
+  readonly said: string;
+  readonly hint: string;
+  readonly nudge: string;
 }
 
 function standingOf(input: {
@@ -442,17 +510,38 @@ function standingOf(input: {
   owner: CloudBrowserOwner;
   memberName: (userId: string) => string | undefined;
   lately: boolean;
-}): Standing | undefined {
+}): Standing {
   const { view, tab, owner, memberName, lately } = input;
   const driver = view.driver?.driver ?? tab.driver;
 
-  if (view.driver?.yours === true) return { words: "You're driving", agent: false };
-
-  if (driver !== null) {
-    return { words: `${memberName(driver.userId) ?? "A teammate"} is driving`, agent: false };
+  if (view.driver?.yours === true) {
+    return {
+      control: "You're in control",
+      said: "You're driving",
+      hint: `Hand the tab back to ${owner.name}`,
+      nudge: "",
+    };
   }
 
-  return lately ? { words: `${owner.name} ${USING_THIS_TAB}`, agent: true } : undefined;
+  if (driver !== null) {
+    const name = memberName(driver.userId) ?? "A teammate";
+
+    return {
+      control: `${name} is driving`,
+      said: `${name} is driving`,
+      hint: TAKE_CONTROL_HINT,
+      nudge: `${name} is driving this tab. Wait until they hand it back.`,
+    };
+  }
+
+  const using = `${owner.name} ${USING_THIS_TAB}`;
+
+  return {
+    control: `Watching ${owner.name}`,
+    said: lately ? using : "",
+    hint: lately ? `${using}. ${TAKE_CONTROL_HINT}` : TAKE_CONTROL_HINT,
+    nudge: TAKE_CONTROL_HINT,
+  };
 }
 
 type Notice =
@@ -486,11 +575,6 @@ function stepsOffOf(view: CloudBrowserView): string {
   if (view.phase === CLOUD_BROWSER_PHASE.RECONNECTING) return "reconnecting";
 
   return "the browser is not live yet";
-}
-
-function paint(canvas: HTMLCanvasElement | null, image: HTMLImageElement | undefined): void {
-  if (canvas === null || image === undefined) return;
-  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
 }
 
 const DARK_PAGE_LUMA = 0.32;
@@ -550,21 +634,14 @@ export function CloudBrowserPane({
   shown: boolean;
   memberName: (userId: string) => string | undefined;
 }): React.JSX.Element {
-  const body = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [bodySize, setBodySize] = useState<CloudBrowserViewport>({ width: 0, height: 0 });
-  const [aspect, setAspect] = useState<number | undefined>(undefined);
-  const [generation, setGeneration] = useState(0);
-  const size = fitted(bodySize, aspect);
-  const viewport = useRef<CloudBrowserViewport | undefined>(undefined);
-  viewport.current = size.width > 0 && size.height > 0 ? size : undefined;
-
   const [picking, setPicking] = useState(false);
   const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
   const starting = useRef<HTMLDivElement>(null);
   const [inspected, setInspected] = useState<CloudBrowserInspected | undefined>(undefined);
   const [writing, setWriting] = useState<NoteWriting | undefined>(undefined);
   const [pickSaid, setPickSaid] = useState<PickSaid | undefined>(undefined);
+  const [nudges, setNudges] = useState(0);
   const [moves, setMoves] = useState(nextPageMove);
   const picked = useRef<(element: BrowserLivePickedElement | undefined) => void>(() => undefined);
 
@@ -573,9 +650,7 @@ export function CloudBrowserPane({
     [],
   );
 
-  const placed = tab.cursor === undefined ? undefined : cursorPlacement(tab.cursor, size);
-  const pointer = useRef(placed);
-  pointer.current = placed;
+  const pointer = useRef<ReturnType<typeof cursorPlacement> | undefined>(undefined);
   const [onDarkPage, setOnDarkPage] = useState(false);
 
   const readGround = useCallback(() => {
@@ -585,145 +660,58 @@ export function CloudBrowserPane({
     if (dark !== undefined) setOnDarkPage(dark);
   }, []);
 
-  useEffect(() => {
-    if (placed !== undefined) readGround();
-  }, [readGround, placed?.x, placed?.y]);
-
-  const shownFrame = useRef<HTMLImageElement | undefined>(undefined);
-
-  const onFrame = useCallback(
-    (frame: CloudBrowserFrame) => {
-      if (frame.pageWidth > 0 && frame.pageHeight > 0) {
-        setAspect(frame.pageWidth / frame.pageHeight);
-      }
-
-      const image = new Image();
-      image.onload = () => {
-        shownFrame.current = image;
-        paint(canvas.current, image);
-        readGround();
-      };
-
-      image.src = `data:image/jpeg;base64,${frame.data}`;
-    },
-    [readGround],
-  );
-
   const visible = usePageVisible();
   const sandboxWaited = useSandboxOpen(tab.agentId) === false;
   const watched = shown && visible && !sandboxWaited;
 
-  const live = useMemo(
-    () =>
-      cloudBrowserLive({
-        open: appPlatform().openBrowserLive,
-        target: { agentId: tab.agentId, tabId: tab.id },
-        viewport: () => viewport.current,
-        onFrame,
-        onInspected: setInspected,
-        onPicked,
-      }),
-    [tab.agentId, tab.id, onFrame, onPicked, generation, watched],
-  );
+  const { body, size, pageSize, live, view, watchAgain } = useCloudLiveSurface({
+    canvas,
+    target: { agentId: tab.agentId, tabId: tab.id },
+    watched,
+    onPainted: readGround,
+    onInspected: setInspected,
+    onPicked,
+  });
 
-  const views = useCreateStore<
-    { readonly live: CloudBrowserLive; readonly view: CloudBrowserView } | undefined
-  >(undefined);
+  const [chosenPreset, setChosenPreset] = useState<BrowserViewportPreset | undefined>(undefined);
+  const inferredPreset = viewportPresetOf(pageSize);
+  const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
+
+  useEffect(() => setChosenPreset(undefined), [tab.id]);
 
   useEffect(() => {
-    if (!watched) return;
+    if (chosenPreset === undefined) return;
 
-    return forkEffect(
-      Stream.runForEach(live.views, (view) =>
-        Effect.sync(() => views.setState(() => ({ live, view }))),
-      ),
-    );
-  }, [live, watched, views]);
-  const reading = useSelector(views);
-  const view = watched && reading?.live === live ? reading.view : OPENING_VIEW;
-  useLayoutEffect(() => {
-    const element = body.current;
+    const settled =
+      pageSize !== undefined &&
+      (inferredPreset ?? BROWSER_VIEWPORT_PRESET.DESKTOP) === chosenPreset;
 
-    if (element === null) return;
-    const measure = () => setBodySize({ width: element.clientWidth, height: element.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    if (!isLive || view.stepRefused || settled) {
+      setChosenPreset(undefined);
+    }
+  }, [chosenPreset, inferredPreset, isLive, pageSize, view.stepRefused]);
 
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    if (size.width < 1 || size.height < 1) return;
-    paint(canvas.current, shownFrame.current);
-    live.resized();
-  }, [live, size.width, size.height]);
+  const preset = chosenPreset ?? inferredPreset ?? BROWSER_VIEWPORT_PRESET.DESKTOP;
+
+  const selectPreset = (next: BrowserViewportPreset) => {
+    setChosenPreset(next);
+    live.setViewportPreset(next);
+  };
+
+  const placed = tab.cursor === undefined ? undefined : cursorPlacement(tab.cursor, size);
+  pointer.current = placed;
+
+  useEffect(() => {
+    if (placed !== undefined) readGround();
+  }, [readGround, placed?.x, placed?.y]);
 
   const yours = view.driver?.yours === true;
 
-  const pointerInput = (input: RemotePointer) => {
-    live.input({
-      type: BROWSER_LIVE_CLIENT.MOUSE,
-      action: MOUSE_ACTION[input.action],
-      x: input.x,
-      y: input.y,
-      button:
-        input.button === undefined
-          ? BROWSER_LIVE_MOUSE_BUTTON.NONE
-          : (BUTTON_OF[input.button] ?? BROWSER_LIVE_MOUSE_BUTTON.NONE),
-      buttons: input.buttons & 31,
-      clickCount: input.clickCount,
-      modifiers: modifiersOf(input.modifiers),
-    });
-  };
+  const remote = remoteInputOf(live);
 
   const wheelInput = (input: RemoteWheel) => {
     setMoves(nextPageMove());
-    const clamp = (delta: number) => Math.max(-10_000, Math.min(10_000, delta));
-    live.input({
-      type: BROWSER_LIVE_CLIENT.WHEEL,
-      x: input.x,
-      y: input.y,
-      deltaX: clamp(input.deltaX),
-      deltaY: clamp(input.deltaY),
-      modifiers: modifiersOf(input.modifiers),
-    });
-  };
-
-  const keyInput = (input: RemoteKey): boolean => {
-    const { key, modifiers: held } = input;
-    const chord = { key, meta: held.meta, shift: held.shift, alt: held.alt, control: held.control };
-    const keptHere = surfaceKeepsPress({ ctrlKey: held.control, metaKey: held.meta });
-
-    if (!keptHere && chordIsWindows(chord)) return false;
-
-    if ((held.meta || held.control) && !held.alt && key.toLowerCase() === "v") return false;
-    const edit = held.meta && PAGE_EDIT_KEYS.has(key.toLowerCase());
-
-    const modifiers = edit
-      ? (modifiersOf(held) & ~BROWSER_LIVE_MODIFIER.META) | BROWSER_LIVE_MODIFIER.CONTROL
-      : modifiersOf(held);
-
-    const message: InputMessage = {
-      type: BROWSER_LIVE_CLIENT.KEY,
-      action: KEY_ACTION[input.action],
-      key: key.slice(0, 64),
-      code: input.code.slice(0, 64),
-      keyCode: Math.max(0, Math.min(255, input.keyCode)),
-      modifiers,
-    };
-
-    live.input(message);
-
-    return true;
-  };
-
-  const pasteInput = (text: string) => {
-    for (let from = 0; from < text.length; from += TEXT_PIECE_CHARS) {
-      live.input({
-        type: BROWSER_LIVE_CLIENT.TEXT,
-        text: text.slice(from, from + TEXT_PIECE_CHARS),
-      });
-    }
+    remote.wheel(input);
   };
 
   const resumable =
@@ -737,6 +725,14 @@ export function CloudBrowserPane({
   const driven = driver !== null;
 
   useEffect(() => setMoves(nextPageMove()), [address, tab.lastActedAt, size.width, size.height]);
+
+  useEffect(() => {
+    if (nudges === 0) return;
+
+    return forkEffect(
+      Effect.sleep(NUDGE_SHOWN).pipe(Effect.andThen(Effect.sync(() => setNudges(0)))),
+    );
+  }, [nudges]);
 
   const page: BrowserNotePage = { title: view.page?.title ?? tab.title, address };
 
@@ -799,22 +795,35 @@ export function CloudBrowserPane({
       ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
       : undefined;
 
-  const standingSaid =
-    standing?.agent === true ? (
-      <>
-        <AgentActorRef subject={owner.subject} models={owner.models} onOpen={owner.onOpen} />
-        {` ${USING_THIS_TAB}`}
-      </>
-    ) : (
-      standing?.words
-    );
-
-  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : standingSaid);
-  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? (standing?.words ?? "") : "");
+  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : undefined);
+  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? standing.said : "");
   useAnnounceShown(ANNOUNCE.POLITE, pickSaid ?? "");
   useAnnounceShown(ANNOUNCE.ALERT, refusal ?? "");
   useAnnounceShown(ANNOUNCE.POLITE, notice?.waiting === false ? notice.words : "");
-  const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
+  useAnnounceShown(ANNOUNCE.POLITE, nudges === 0 ? "" : standing.nudge);
+
+  const takeControl: Steer = {
+    label: "Take control",
+    icon: <MousePointerClickIcon aria-hidden="true" />,
+    variant: BUTTON_VARIANT.ATTENTION,
+    hint: standing.hint,
+    disabled: !isLive,
+    onPress: () => {
+      setNudges(0);
+      live.takeOver();
+    },
+  };
+
+  const handBack: Steer = {
+    label: "Hand back",
+    icon: <HandIcon aria-hidden="true" />,
+    variant: BUTTON_VARIANT.OUTLINE,
+    hint: standing.hint,
+    disabled: false,
+    onPress: live.handBack,
+  };
+
+  const steer = yours ? handBack : takeControl;
 
   return (
     <Fill
@@ -828,21 +837,12 @@ export function CloudBrowserPane({
         whyOff={stepsOffOf(view)}
         onOpen={live.navigate}
         disabled={!isLive}
-        steer={
-          yours
-            ? {
-                label: "Hand back",
-                icon: <HandIcon aria-hidden="true" />,
-                disabled: false,
-                onPress: live.handBack,
-              }
-            : {
-                label: "Take over",
-                icon: <MousePointerClickIcon aria-hidden="true" />,
-                disabled: !isLive,
-                onPress: live.takeOver,
-              }
-        }
+        steer={steer}
+        viewport={{
+          value: preset,
+          disabled: !isLive,
+          onChange: selectPreset,
+        }}
       >
         <Tooltip label={COMMENT_PRESS}>
           <IconButton
@@ -853,7 +853,7 @@ export function CloudBrowserPane({
             onClick={() => (picking ? stopPicking() : setPicking(true))}
           />
         </Tooltip>
-        {phone ? null : (
+        {phone || review.held.length === 0 ? null : (
           <CommentReviewPress
             review={review}
             lead={REVIEW_LEAD}
@@ -868,13 +868,8 @@ export function CloudBrowserPane({
           />
         )}
       </CloudBrowserBar>
-      <div className={STANDING_CLASS}>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
-          {said ?? ""}
-        </Text>
-      </div>
       <PageIntro intro={INTRO.BROWSER} />
-      <Fill clip ref={body} className={BODY_CLASS}>
+      <Fill clip ref={body} className={CLOUD_LIVE_CLASS.BODY}>
         <div className="relative flex-none" style={{ width: size.width, height: size.height }}>
           <RemoteSurface
             ref={canvas}
@@ -882,10 +877,11 @@ export function CloudBrowserPane({
             width={size.width}
             height={size.height}
             driving={yours}
-            onPointer={pointerInput}
+            onPointer={remote.pointer}
             onWheel={wheelInput}
-            onKey={keyInput}
-            onPaste={pasteInput}
+            onKey={remote.key}
+            onPaste={remote.paste}
+            onRefused={isLive && !picking ? () => setNudges((count) => count + 1) : undefined}
             picking={
               picking && isLive
                 ? {
@@ -991,13 +987,14 @@ export function CloudBrowserPane({
             hidden={driven || notice !== undefined}
             onDarkPage={onDarkPage}
           />
+          {said === undefined ? null : <RemoteNotice>{said}</RemoteNotice>}
         </div>
         {notice === undefined ? null : notice.waiting ? (
-          <div className={NOTICE_CLASS}>
+          <div className={CLOUD_LIVE_CLASS.NOTICE}>
             <Spinner delay label={notice.label} size={SPINNER_SIZE.REGION} />
           </div>
         ) : (
-          <div className={NOTICE_CLASS}>
+          <div className={CLOUD_LIVE_CLASS.NOTICE}>
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
               {notice.words}
             </Text>
@@ -1005,7 +1002,7 @@ export function CloudBrowserPane({
               <Button
                 size={BUTTON_SIZE.COMPACT}
                 variant={BUTTON_VARIANT.OUTLINE}
-                onClick={() => setGeneration((count) => count + 1)}
+                onClick={watchAgain}
               >
                 Watch again
               </Button>
@@ -1013,6 +1010,11 @@ export function CloudBrowserPane({
           </div>
         )}
       </Fill>
+      {isLive || yours ? (
+        <RemoteControl key={nudges} said={standing.control} nudged={nudges > 0}>
+          <SteerPress steer={steer} />
+        </RemoteControl>
+      ) : null}
     </Fill>
   );
 }
@@ -1080,7 +1082,7 @@ export function CloudBrowserDraftPane({
         disabled={opening}
       />
       {refused === undefined ? null : (
-        <div className={STANDING_CLASS}>
+        <div className={CLOUD_LIVE_CLASS.STANDING}>
           <ErrorState
             failure={failureShown({
               surface: FAILURE_SURFACE.BROWSER_OPEN,
@@ -1092,13 +1094,13 @@ export function CloudBrowserDraftPane({
           </ErrorState>
         </div>
       )}
-      <Fill clip className={BODY_CLASS}>
+      <Fill clip className={CLOUD_LIVE_CLASS.BODY}>
         {opening ? (
-          <div className={NOTICE_CLASS}>
+          <div className={CLOUD_LIVE_CLASS.NOTICE}>
             <Spinner label={`Opening in ${browserOf(owner.name)}`} size={SPINNER_SIZE.REGION} />
           </div>
         ) : (
-          <div className={NOTICE_CLASS}>
+          <div className={CLOUD_LIVE_CLASS.NOTICE}>
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
               Type an address to open it in {browserOf(owner.name)}. You drive it until you hand it
               back.

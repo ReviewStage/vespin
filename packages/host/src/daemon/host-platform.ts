@@ -69,6 +69,7 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
       DEVICE_CAPABILITY.KEEPS_IDENTITY,
       DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS,
       DEVICE_CAPABILITY.UPLOAD_FILE,
+      DEVICE_CAPABILITY.FETCH_FILE,
     ],
     deviceArch: options.arch,
     worktreeScript: ({ home, repository, worktree, agentId, branch }) =>

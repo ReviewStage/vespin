@@ -42,7 +42,7 @@ export interface AutomationsRead<Rows> {
 }
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the automations again did not go.", cause);
+  console.error("Failed to refetch automations.", cause);
 }
 
 export function useWorkspaceAutomations(
@@ -274,6 +274,7 @@ export function useAutomationActs(): AutomationActs {
         refused: (answer) =>
           "failure" in answer ? AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure] : undefined,
         retry: true,
+        went: BUZZ.WARNING,
       }),
     [acts, write],
   );
@@ -321,7 +322,7 @@ export function copyAutomationLink(automation: AutomationSummary, workspace: Wor
       workspace.slug ?? workspace.id,
     ),
   )
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The automation's link could not be copied.", cause);
       buzz(BUZZ.ERROR);
@@ -330,7 +331,7 @@ export function copyAutomationLink(automation: AutomationSummary, workspace: Wor
 
 export function copyAutomationWebhookUrl(url: string): void {
   setStringAsync(url)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The webhook's address could not be copied.", cause);
       buzz(BUZZ.ERROR);

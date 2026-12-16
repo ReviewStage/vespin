@@ -1,0 +1,56 @@
+diff --git a/dist/errors.d.ts b/dist/errors.d.ts
+index 79782e6e4c1d5ebbd9fa93d9b17de90a294fc82b..2d640c86b06d6f41c6e3efef0983aa5be7639672 100644
+--- a/dist/errors.d.ts
++++ b/dist/errors.d.ts
+@@ -43,10 +43,14 @@ export declare class InternalError extends SailError {
+ }
+ /** The Sailbox, volume, or other resource does not exist (or is another org's). */
+ export declare class NotFoundError extends SailError {
++    /** HTTP status the failure stands for: the API's own when it sent one. */
++    readonly status: number;
+     constructor(message: string, details?: SailErrorDetails);
+ }
+ /** The credential is not permitted to perform the operation. */
+ export declare class PermissionDeniedError extends SailError {
++    /** HTTP status the failure stands for: the API's own when it sent one. */
++    readonly status: number;
+     constructor(message: string, details?: SailErrorDetails);
+ }
+ /** A remote file path does not exist. */
+@@ -108,6 +112,8 @@ export declare class SailboxExecutionError extends SailError {
+ }
+ /** The Sailbox was terminated while an exec was in flight. */
+ export declare class SailboxTerminatedError extends SailboxExecutionError {
++    /** HTTP status the failure stands for: the API's own when it sent one. */
++    readonly status: number;
+     constructor(message: string, details?: SailErrorDetails);
+ }
+ /** The exec request could not be found (for example after the Sailbox
+diff --git a/dist/errors.js b/dist/errors.js
+index 721fbb49599dd3c733693c5d4db6bb0e6e2033d7..4d5546d886173b735995bc5e02b36094b83d61dc 100644
+--- a/dist/errors.js
++++ b/dist/errors.js
+@@ -52,6 +52,7 @@ exports.InternalError = InternalError;
+ class NotFoundError extends SailError {
+     constructor(message, details = {}) {
+         super(message, "NotFound", details);
++        this.status = details.status ?? 404;
+     }
+ }
+ exports.NotFoundError = NotFoundError;
+@@ -59,6 +60,7 @@ exports.NotFoundError = NotFoundError;
+ class PermissionDeniedError extends SailError {
+     constructor(message, details = {}) {
+         super(message, "PermissionDenied", details);
++        this.status = details.status ?? 403;
+     }
+ }
+ exports.PermissionDeniedError = PermissionDeniedError;
+@@ -155,6 +157,7 @@ exports.SailboxExecutionError = SailboxExecutionError;
+ class SailboxTerminatedError extends SailboxExecutionError {
+     constructor(message, details = {}) {
+         super(message, "SailboxTerminatedError", details);
++        this.status = details.status ?? 410;
+     }
+ }
+ exports.SailboxTerminatedError = SailboxTerminatedError;

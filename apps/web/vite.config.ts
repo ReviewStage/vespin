@@ -57,7 +57,7 @@ export default defineConfig({
   ],
   build: {
     reportCompressedSize: false,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: resolveEntry("./index.html"),
         about: resolveEntry("./about.html"),

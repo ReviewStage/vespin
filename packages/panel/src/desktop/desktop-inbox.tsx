@@ -1,19 +1,21 @@
-import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
+import type { NumberedAddress } from "@repo/features/link-grammar";
+import type { MentionLines } from "@repo/features/mention-link";
 import type { NewLineMark } from "@repo/features/new-line-model";
+import type { PagePlace } from "@repo/features/page-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
-  type ChoiceItem,
+  FacesAtRest,
   FILL_ELEMENT,
   Fill,
+  SideSplit,
   TOOLBAR_CORNERS,
-  TOOLBAR_INSET,
   Toolbar,
+  useSideSplit,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import {
+  type InboxThreadStripTab,
+  pageTab,
   STRIP_TAB_KIND,
   type StripTab,
   type ThreadStripTab,
@@ -21,79 +23,72 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { Predicate } from "effect";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
+import { useInboxMailThread } from "../inbox-route.js";
 import { MemberDirectory } from "../member-directory.js";
+import { HERE } from "../places/pressed-address.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   FeedManagerThreadTab,
+  FeedThreadStanding,
   FeedThreadsProvider,
-  InboxFeed,
   InboxThreadTab,
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
-import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
+import { LaterList, laterOpener } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
-import { type OpenedThread, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
-import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
+import {
+  type OpenedThread,
+  ThreadDoorsProvider,
+  ThreadSlackMark,
+} from "../tasks/manager-chat-threads.js";
+import type { OpenFileLines } from "../tasks/mention-chip.js";
+import {
+  OpenSkillFileProvider,
+  type SkillFileAsk,
+  skillFilePressed,
+} from "../tasks/open-skill-file.js";
+import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
+import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
+import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
-import { useOpenPlace } from "../tasks/use-open-link.js";
+import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
+import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import {
+  INBOX_HEAD_VIEW,
+  INBOX_VIEW_WORDS,
+  InboxViewPanes,
+  InboxViews,
+  useInboxView,
+} from "./inbox-views.js";
 import { PhoneHead } from "./phone-head.js";
-import { SIDE_PANEL_HOLDER, SidePanel, useColumnFocus, useSidePanelDrawing } from "./side-panel.js";
+import {
+  SIDE_PANEL_HOLDER,
+  SidePanel,
+  showPullRequest,
+  useColumnFocus,
+  useSidePanelDrawing,
+} from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
+import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
+
+const THREAD_PANE_FEED_MIN = 400;
 
 const NO_UNREAD: readonly StripTab[] = [];
 
-const INBOX_VIEW = {
-  FEED: "feed",
-  LATER: "later",
-} as const;
-
-type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
-
-const INBOX_VIEW_WORDS = {
-  LABEL: "Inbox views",
-  [INBOX_VIEW.FEED]: "Inbox",
-  [INBOX_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
-} as const;
-
-function inboxViews(overdue: number): readonly ChoiceItem<InboxView>[] {
-  return [
-    { value: INBOX_VIEW.FEED, label: INBOX_VIEW_WORDS[INBOX_VIEW.FEED], icon: <GLYPH.INBOX /> },
-    {
-      value: INBOX_VIEW.LATER,
-      label: INBOX_VIEW_WORDS[INBOX_VIEW.LATER],
-      icon: <GLYPH.TIME />,
-      ...(overdue === 0 ? undefined : { count: String(overdue) }),
-    },
-  ];
-}
-
-function InboxViews({
-  view,
-  onView,
-}: {
-  view: InboxView;
-  onView: (view: InboxView) => void;
-}): React.JSX.Element {
-  const overdue = useLaterOverdue();
-
-  return (
-    <ChoiceBar
-      label={INBOX_VIEW_WORDS.LABEL}
-      items={inboxViews(overdue)}
-      value={view}
-      look={CHOICE_BAR_LOOK.SEGMENTED}
-      size={CHOICE_BAR_SIZE.COMPACT}
-      onChange={onView}
-    />
-  );
-}
-
 const NO_OPEN_AGENTS: readonly string[] = [];
+
+type InboxPaneTab = ThreadStripTab | InboxThreadStripTab;
+
+function paneKey(tab: InboxPaneTab): string {
+  return tab.kind === STRIP_TAB_KIND.THREAD ? tab.thread : tab.inboxThread;
+}
 
 interface DesktopInboxProps {
   tasks: TasksControl;
@@ -160,10 +155,34 @@ const DrawnInbox = memo(function DrawnInbox({
 
   const phone = room === SHELL_ROOM.NARROW;
   const { sidePanel } = tasks;
+  const [paneTab, setPaneTab] = useState<InboxPaneTab | undefined>(undefined);
+  const [threadWidth, setThreadWidth] = useState<number | undefined>(undefined);
+  const [expandedPane, setExpandedPane] = useState<string | undefined>(undefined);
+  const shownPane = paneTab === undefined ? undefined : paneKey(paneTab);
+  const threadExpanded = shownPane !== undefined && expandedPane === shownPane;
+  useLayoutEffect(() => {
+    if (shownPane === undefined) setExpandedPane(undefined);
+  }, [shownPane]);
+
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
+
+  const measured = useSideSplit({
+    open: paneTab !== undefined,
+    expanded: threadExpanded,
+    width: threadWidth,
+    bounds: THREAD_PANE_WIDTH,
+    mainMin: THREAD_PANE_FEED_MIN,
+    label: THREAD_PANE_WORDS.RESIZE,
+    onResize: setThreadWidth,
+  });
+
+  const split =
+    phone && measured.open ? { ...measured, alone: true, crowded: true, sideHeld: true } : measured;
+
   const drawing = useSidePanelDrawing(sidePanel);
-  const views = useTabViews();
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  const threadFocused = split.open && !sideFocused && split.sideHeld;
+  const views = useTabViews();
   const area = useRef<HTMLDivElement | null>(null);
   const optionKeys = useOptionKeysIn(area);
 
@@ -180,49 +199,127 @@ const DrawnInbox = memo(function DrawnInbox({
     [onArea],
   );
 
-  const sideOptionKeys = sideFocused ? optionKeys : undefined;
+  const sideOptionKeys = threadFocused ? optionKeys : undefined;
   const feedKeys = useCallback(() => setFocus(COLUMN.MAIN), [setFocus]);
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
-  const [view, setView] = useState<InboxView>(INBOX_VIEW.FEED);
-  const chosenId = chosen?.item.id;
-  const [viewChose, setViewChose] = useState(chosenId);
+  const mailThread = useInboxMailThread();
+  const viewChoice = useInboxView(chosen?.item.id, mailThread.thread);
+  const { view, onTurn: setView } = viewChoice;
   const openPlace = useOpenPlace();
 
-  if (chosenId !== viewChose) {
-    setViewChose(chosenId);
+  const onPressTab = (pressed: TabPressed) =>
+    pressTab({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus }, pressed);
 
-    if (chosenId !== undefined) setView(INBOX_VIEW.FEED);
-  }
+  const openPanelTab = (tab: SidePanelTab, at?: PagePlace) =>
+    onPressTab({ kind: TAB_PRESS.PANEL, tab, place: at });
 
+  const openPullRequest = useSteadyDoor((pullRequest: NumberedAddress) =>
+    showPullRequest(
+      { ...sidePanel, onOpen: openPanelTab },
+      pullRequest,
+      PULL_REQUEST_VIEW.CONVERSATION,
+    ),
+  );
+
+  const openPageBeside = useSteadyDoor((page: string, at: PagePlace) =>
+    openPanelTab(pageTab(page), at),
+  );
+
+  const openFile = useSteadyDoor(
+    (path: string, lines: OpenFileLines | undefined, reads: FileReads) =>
+      onPressTab({
+        kind: TAB_PRESS.FILE,
+        ref:
+          lines === undefined
+            ? { path }
+            : { path, startLine: lines.startLine, endLine: lines.endLine },
+        commit: lines?.commit,
+        reads,
+      }),
+  );
+
+  const workspaceId = tasks.workspace?.id;
+
+  const openSkillFile = useSteadyDoor((skill: SkillFileAsk) => onPressTab(skillFilePressed(skill)));
+
+  const openGitHubFile = useSteadyDoor(
+    (path: string, lines: MentionLines | undefined, repository: string) => {
+      if (workspaceId === undefined) return;
+      openFile(path, lines, { place: { workspaceId, repository }, repository });
+    },
+  );
+
+  const openHere = useSteadyDoor(
+    openPullRequestsHere(
+      {
+        kind: HERE.INBOX_ITEM,
+        taskId: undefined,
+        workspaceId,
+        repository: null,
+        agentIds: undefined,
+        heldIds: undefined,
+      },
+      openPullRequest,
+      openPageBeside,
+      openGitHubFile,
+    ),
+  );
+
+  const openTarget = (target: ToolTarget) => {
+    if (target.kind !== TOOL_TARGET.TASK) return;
+
+    if (target.agent === undefined) tasks.onShowTask(target.task);
+    else tasks.onShowAgent(target.task, target.agent);
+  };
+
+  const openOnly = useCallback(
+    (tab: InboxPaneTab) => {
+      setPaneTab(tab);
+      setFocus(COLUMN.MAIN);
+    },
+    [setFocus],
+  );
+
+  const viewThread = useCallback(
+    ({ tab, unread }: ViewedThread) => {
+      openedUnread.current.set(tab.inboxThread, unread);
+      openOnly(tab);
+    },
+    [openOnly],
+  );
+
+  const openManagerThread = useCallback(
+    ({ agentId, root, mark }: OpenedThread) => {
+      if (mark !== undefined) {
+        const byRoot = openedMarks.current.get(agentId) ?? new Map<string, NewLineMark>();
+        byRoot.set(root, mark);
+        openedMarks.current.set(agentId, byRoot);
+      }
+
+      openOnly(threadTab(root, agentId));
+    },
+    [openOnly],
+  );
+
+  const closeThread = useCallback(() => {
+    setPaneTab(undefined);
+    setFocus(COLUMN.MAIN);
+  }, [setFocus]);
+
+  const toggleAsked = sidePanel.toggleAsked;
+  const answerToggle = sidePanel.onToggleAskedAnswered;
   useLayoutEffect(() => {
-    pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
-  });
+    if (drawing.panel === undefined && toggleAsked) answerToggle();
+  }, [drawing.panel, toggleAsked, answerToggle]);
 
-  const viewThread = useCallback(({ tab, unread }: ViewedThread) => {
-    openedUnread.current.set(tab.inboxThread, unread);
-    pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab });
-  }, []);
+  useAppCommand(
+    APP_COMMAND.CLOSE_THREAD,
+    split.open && tasks.shown && !sideFocused ? closeThread : undefined,
+  );
 
-  const openManagerThread = useCallback(({ agentId, root, mark }: OpenedThread) => {
-    if (mark !== undefined) {
-      const byRoot = openedMarks.current.get(agentId) ?? new Map<string, NewLineMark>();
-      byRoot.set(root, mark);
-      openedMarks.current.set(agentId, byRoot);
-    }
-
-    pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab: threadTab(root, agentId) });
-  }, []);
-
-  const shownThread =
-    sidePanel.open &&
-    sidePanel.tab !== undefined &&
-    !Predicate.isString(sidePanel.tab) &&
-    sidePanel.tab.kind === STRIP_TAB_KIND.THREAD
-      ? sidePanel.tab.thread
-      : undefined;
+  const shownThread = paneTab?.kind === STRIP_TAB_KIND.THREAD ? paneTab.thread : undefined;
 
   const threadDoors = useMemo(
     () => ({ open: shownThread, onOpen: openManagerThread }),
@@ -236,15 +333,12 @@ const DrawnInbox = memo(function DrawnInbox({
     return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
   };
 
-  const openTarget = (target: ToolTarget) => {
-    if (target.kind !== TOOL_TARGET.TASK) return;
+  const viewSwitch = <InboxViews choice={viewChoice} open={tasks.shown} later />;
 
-    if (target.agent === undefined) tasks.onShowTask(target.task);
-    else tasks.onShowAgent(target.task, target.agent);
-  };
-
-  const viewChoice = <InboxViews view={view} onView={setView} />;
-  const title = INBOX_VIEW_WORDS[view];
+  const title =
+    view === INBOX_HEAD_VIEW.LATER
+      ? INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]
+      : INBOX_VIEW_WORDS.INBOX;
 
   const head = phone ? (
     <PhoneHead
@@ -252,11 +346,11 @@ const DrawnInbox = memo(function DrawnInbox({
       start={phoneStart}
       title={title}
       titleReplayUnmasked
-      end={viewChoice}
+      end={viewSwitch}
       corners={TOOLBAR_CORNERS.FIT}
     />
   ) : (
-    <Toolbar title={title} titleReplayUnmasked actions={viewChoice} end={TOOLBAR_INSET.COLUMN} />
+    <Toolbar title={title} titleReplayUnmasked actions={viewSwitch} />
   );
 
   const openLater = laterOpener({
@@ -269,105 +363,168 @@ const DrawnInbox = memo(function DrawnInbox({
     onPlace: openPlace,
   });
 
+  const threadPane =
+    paneTab === undefined ? null : (
+      <ThreadPane
+        tab={paneTab}
+        alone={split.crowded}
+        findable={tasks.shown && threadFocused}
+        standing={
+          <FeedThreadStanding
+            tasks={tasks}
+            agents={named}
+            groups={shownGroups}
+            workspaceId={workspaceId}
+            tab={paneTab}
+            keys={tasks.shown && threadFocused}
+          />
+        }
+        detail={
+          paneTab.kind === STRIP_TAB_KIND.THREAD ? (
+            <ThreadSlackMark agentId={paneTab.manager} root={paneTab.thread} />
+          ) : undefined
+        }
+        back={THREAD_PANE_BACK}
+        expand={
+          split.crowded
+            ? undefined
+            : {
+                expanded: threadExpanded,
+                onToggle: () => setExpandedPane(threadExpanded ? undefined : shownPane),
+              }
+        }
+        onClose={closeThread}
+      >
+        <OptionKeysContext.Provider value={sideOptionKeys}>
+          {paneTab.kind === STRIP_TAB_KIND.THREAD ? (
+            <FeedManagerThreadTab
+              key={paneTab.thread}
+              tab={paneTab}
+              tasks={tasks}
+              agents={named}
+              opened={openingOf(paneTab)}
+            />
+          ) : (
+            <InboxThreadTab
+              key={paneTab.inboxThread}
+              itemId={paneTab.inboxThread}
+              groups={shownGroups}
+              whole={shownWhole}
+              unread={openedUnread.current.get(paneTab.inboxThread) ?? false}
+              tasks={tasks}
+              agents={named}
+              marks={marks}
+            />
+          )}
+        </OptionKeysContext.Provider>
+      </ThreadPane>
+    );
+
   return (
-    <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
+    <LinkWorkspaceProvider value={tasks.workspace?.slug ?? workspaceId}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-        <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
-          <div
-            ref={placeArea}
-            className="desktop-task relative flex min-h-0 flex-1"
-            data-panel-open={String(sidePanel.open)}
-            data-page="inbox"
-          >
-            <PageFind
-              page={FIND_PAGE.INBOX}
-              active={tasks.shown && !sideFocused}
-              hidden={sidePanel.fullScreen}
-            >
-              <Fill
-                as={FILL_ELEMENT.SECTION}
-                className="[&[hidden]]:hidden"
-                aria-label={INBOX_TITLE}
-                hidden={view !== INBOX_VIEW.FEED}
+        <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks} onOpenFile={openFile}>
+          <OpenSkillFileProvider value={openSkillFile}>
+            <OpenAddressesHere value={openHere}>
+              <div
+                ref={placeArea}
+                className="desktop-task relative flex min-h-0 flex-1"
+                data-panel-open={String(sidePanel.open)}
+                data-page="inbox"
               >
-                <ThreadDoorsProvider value={threadDoors}>
-                  <InboxFeed
-                    tasks={tasks}
-                    agents={named}
-                    groups={shownGroups}
-                    whole={shownWhole}
-                    marks={marks}
-                    reading={reading}
-                    failed={failed}
-                    onRetry={onRetry}
-                    shown={tasks.shown}
-                    workspaceId={tasks.workspace?.id}
-                    focus={chosen?.item.id}
-                    head={head}
-                    onViewThread={viewThread}
-                    keysAside={sideFocused}
-                    onFeedKeys={feedKeys}
-                  />
-                </ThreadDoorsProvider>
-              </Fill>
-              {view === INBOX_VIEW.LATER ? (
-                <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_VIEW_WORDS[INBOX_VIEW.LATER]}>
-                  {head}
-                  <LaterList onOpen={openLater} />
-                </Fill>
-              ) : null}
-            </PageFind>
-            {drawing.panel !== undefined || sidePanel.toggleAsked ? (
-              <SidePanel
-                {...drawing}
-                panel={drawing.panel ?? sidePanel}
-                unread={NO_UNREAD}
-                holder={SIDE_PANEL_HOLDER.INBOX}
-                taskId=""
-                workspaceId={tasks.workspace?.id}
-                repository={null}
-                pages={undefined}
-                agents={named}
-                openAgents={NO_OPEN_AGENTS}
-                shownAgent={undefined}
-                views={views}
-                shown={tasks.shown}
-                focused={sideFocused}
-                onOpenTarget={openTarget}
-                phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
-                taskOfTab={tasks}
-                thread={(tab) => (
-                  <OptionKeysContext.Provider value={sideOptionKeys}>
-                    <FeedManagerThreadTab
-                      key={tab.thread}
-                      tab={tab}
-                      tasks={tasks}
-                      agents={named}
-                      opened={openingOf(tab)}
+                <PageFind
+                  page={FIND_PAGE.INBOX}
+                  active={tasks.shown && !sideFocused && !split.sideHeld}
+                  hidden={sidePanel.fullScreen}
+                >
+                  <FacesAtRest>
+                    <SideSplit
+                      split={split}
+                      side={threadPane}
+                      main={
+                        <>
+                          <ThreadDoorsProvider value={threadDoors}>
+                            <InboxViewPanes
+                              view={view}
+                              tasks={tasks}
+                              agents={named}
+                              groups={shownGroups}
+                              whole={shownWhole}
+                              marks={marks}
+                              reading={reading}
+                              failed={failed}
+                              onRetry={onRetry}
+                              shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                              keysAside={sideFocused || split.sideHeld}
+                              head={head}
+                              onViewThread={viewThread}
+                              onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                              mailThread={mailThread}
+                              feed={{
+                                workspaceId,
+                                focus: chosen?.item.id,
+                                onFeedKeys: feedKeys,
+                                pagesOlder: tasks.listRead,
+                              }}
+                            />
+                          </ThreadDoorsProvider>
+                          {view === INBOX_HEAD_VIEW.LATER ? (
+                            <Fill
+                              as={FILL_ELEMENT.SECTION}
+                              aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
+                            >
+                              {head}
+                              <LaterList onOpen={openLater} />
+                            </Fill>
+                          ) : null}
+                        </>
+                      }
                     />
-                  </OptionKeysContext.Provider>
-                )}
-                inboxThread={(tab) => (
-                  <OptionKeysContext.Provider value={sideOptionKeys}>
-                    <InboxThreadTab
-                      key={tab.inboxThread}
-                      itemId={tab.inboxThread}
-                      groups={shownGroups}
-                      whole={shownWhole}
-                      unread={openedUnread.current.get(tab.inboxThread) ?? false}
-                      tasks={tasks}
+                  </FacesAtRest>
+                </PageFind>
+                {drawing.panel === undefined ? null : (
+                  <ChosenPageAsk
+                    item={
+                      paneTab?.kind === STRIP_TAB_KIND.INBOX_THREAD
+                        ? paneTab.inboxThread
+                        : undefined
+                    }
+                    thread={
+                      paneTab?.kind === STRIP_TAB_KIND.THREAD
+                        ? { managerId: paneTab.manager, root: paneTab.thread }
+                        : undefined
+                    }
+                    readerId={tasks.me}
+                  >
+                    <SidePanel
+                      {...drawing}
+                      panel={drawing.panel}
+                      unread={NO_UNREAD}
+                      holder={SIDE_PANEL_HOLDER.INBOX}
+                      taskId=""
+                      workspaceId={workspaceId}
+                      repository={null}
+                      pages={undefined}
                       agents={named}
-                      marks={marks}
+                      openAgents={NO_OPEN_AGENTS}
+                      shownAgent={undefined}
+                      views={views}
+                      shown={tasks.shown}
+                      focused={sideFocused}
+                      onOpenTarget={openTarget}
+                      phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
                     />
-                  </OptionKeysContext.Provider>
+                  </ChosenPageAsk>
                 )}
-              />
-            ) : null}
-          </div>
+              </div>
+            </OpenAddressesHere>
+          </OpenSkillFileProvider>
         </FeedThreadsProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );
 });
 
-const INBOX_TITLE = "Inbox";
+const INBOX_TITLE = INBOX_VIEW_WORDS.INBOX;
+
+const THREAD_PANE_BACK = { label: INBOX_TITLE, place: INBOX_TITLE } as const;

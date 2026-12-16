@@ -8,28 +8,37 @@ import {
   optionalReadingUnknown,
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
+  WireValueSchema,
 } from "@repo/wire";
 import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
-  agentMessageRequestSchema,
+  agentAttachmentsSchema,
+  fromMessageSchema,
   hasWordsOrFiles,
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
-import { markersAsNames } from "./file-marker.js";
+import { fileMarkers, markersAsNames, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
-import { linkLabels } from "./mention-link.js";
-import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
+import { agentPagePlaceSchema, pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
 import { readMarkSchema } from "./read-mark.js";
+import {
+  type RecordingComparisonWire,
+  type RecordingMark,
+  recordingComparisonSchema,
+  recordingMarksReadSchema,
+} from "./recording-wire.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
-import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { writeViaSchema } from "./write-via.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -43,7 +52,6 @@ export const INBOX_BOUNDS = {
   MAX_PATH_CHARS: 1_024,
   MAX_ALT_CHARS: 300,
   MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_VIDEO_BYTES,
   MAX_LABEL_CHARS: 160,
   MAX_OPTIONS: 6,
   MAX_OPTION_DETAIL_CHARS: 600,
@@ -60,6 +68,7 @@ export const INBOX_BOUNDS = {
   MAX_MESSAGE_PICTURES: 8,
   MAX_STEPS: 50,
   MAX_STEP_CHARS: 600,
+  MAX_SETUP_FACTS: 4,
   MAX_ADDRESSEE_CHARS: 512,
   MAX_OPTION_MEDIA: 12,
   MAX_POSTED_OPTION_MEDIA: 4,
@@ -113,6 +122,21 @@ export const INBOX_FIELD = {
   BOOLEAN: "boolean",
 } as const;
 
+export const BOOLEAN_ANSWER = {
+  YES: "Yes",
+  NO: "No",
+} as const;
+
+type BooleanAnswer = (typeof BOOLEAN_ANSWER)[keyof typeof BOOLEAN_ANSWER];
+
+export function booleanOfAnswer(answer: BooleanAnswer): boolean {
+  return answer === BOOLEAN_ANSWER.YES;
+}
+
+export function answerOfBoolean(value: boolean): BooleanAnswer {
+  return value ? BOOLEAN_ANSWER.YES : BOOLEAN_ANSWER.NO;
+}
+
 export const INBOX_STATUS = {
   OPEN: "open",
   ANSWERED: "answered",
@@ -120,6 +144,12 @@ export const INBOX_STATUS = {
 } as const;
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
+
+export const INBOX_PRIORITY_BOUNDS = {
+  MAX_REASON_CHARS: 48,
+  MAX_WHY_CHARS: 200,
+  MAX_BUNDLE_CHARS: 40,
+} as const;
 
 export const INBOX_STATUS_MOVES = {
   [INBOX_STATUS.OPEN]: [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED],
@@ -146,7 +176,17 @@ export const INBOX_ASK = {
   DECIDE: "decide",
   DO: "do",
   ANSWER: "answer",
+  SETUP: "setup",
 } as const;
+
+export const SETUP_CARD = {
+  CONNECT: "connect",
+  MAC: "mac",
+  CONFIRM: "confirm",
+  HAND_OFF: "hand-off",
+} as const;
+
+export type SetupCard = (typeof SETUP_CARD)[keyof typeof SETUP_CARD];
 
 export const INBOX_ASK_STATUS = {
   OPEN: "open",
@@ -172,6 +212,7 @@ export const INBOX_SETTLED_REASON = {
   TASK_DONE: "Its task is done.",
   TASK_CANCELED: "Its task was canceled.",
   AGENT_ARCHIVED: "Its agent was archived.",
+  WITH_CHIEF_OF_STAFF: "With Chief of Staff.",
 } as const;
 
 export type InboxSettledReason = (typeof INBOX_SETTLED_REASON)[keyof typeof INBOX_SETTLED_REASON];
@@ -243,6 +284,7 @@ export const INBOX_OPTION_MEDIA = {
   FILE: "file",
   PAGE: "page",
   LINK: "link",
+  AGENT_PAGE: "agent-page",
 } as const;
 
 const KNOWN_OPTION_MEDIA = [
@@ -251,6 +293,7 @@ const KNOWN_OPTION_MEDIA = [
     attachmentId: wireUuidSchema,
     mediaType: EffectSchema.String,
     caption: EffectSchema.optionalKey(EffectSchema.String),
+    marks: EffectSchema.optionalKey(recordingMarksReadSchema),
   }),
   EffectSchema.Struct({
     type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.PAGE)),
@@ -258,6 +301,13 @@ const KNOWN_OPTION_MEDIA = [
     version: pageVersionNumberSchema,
     title: EffectSchema.String,
     place: taskPagePlaceSchema,
+  }),
+  EffectSchema.Struct({
+    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.AGENT_PAGE)),
+    pageId: wireUuidSchema,
+    version: pageVersionNumberSchema,
+    title: EffectSchema.String,
+    place: agentPagePlaceSchema,
   }),
   EffectSchema.Struct({
     type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.LINK)),
@@ -297,7 +347,14 @@ export function knownOptionMedia(option: {
 
 export type InboxOptionFile = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.FILE }>;
 
-export type InboxOptionPage = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.PAGE }>;
+export type InboxOptionPage = Extract<
+  InboxOptionMedia,
+  { type: typeof INBOX_OPTION_MEDIA.PAGE | typeof INBOX_OPTION_MEDIA.AGENT_PAGE }
+>;
+
+export function isOptionPage(media: InboxOptionMedia): media is InboxOptionPage {
+  return media.type === INBOX_OPTION_MEDIA.PAGE || media.type === INBOX_OPTION_MEDIA.AGENT_PAGE;
+}
 
 const inboxOptionSchema = EffectSchema.Struct({
   label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
@@ -346,7 +403,11 @@ const inboxFieldInputSchema = EffectSchema.Union([
     options: inboxFieldSchema.fields.options.schema,
     recommended: inboxFieldSchema.fields.recommended,
   }),
-  EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_FIELD.BOOLEAN), ...FIELD_INPUT_KEYS }),
+  EffectSchema.Struct({
+    type: EffectSchema.Literal(INBOX_FIELD.BOOLEAN),
+    ...FIELD_INPUT_KEYS,
+    recommended: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(BOOLEAN_ANSWER))),
+  }),
 ]);
 
 const recommendedInputSchema = EffectSchema.Union([
@@ -517,6 +578,46 @@ const DO_FIELDS = {
 
 const ANSWER_FIELDS = answerFields(inboxFieldSchema);
 
+export const setupChangeSchema = EffectSchema.Struct({
+  from: inboxFieldValueSchema,
+  to: inboxFieldValueSchema,
+});
+
+export const SETUP_WORDS = {
+  key: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
+  title: filledText(INBOX_BOUNDS.MAX_TITLE_CHARS),
+  detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
+};
+
+const setupWireName = filledText(INBOX_BOUNDS.MAX_LABEL_CHARS);
+
+const setupDestinationSchema = EffectSchema.Struct({
+  page: setupWireName,
+  sub: EffectSchema.optionalKey(setupWireName),
+  anchor: EffectSchema.optionalKey(setupWireName),
+  workspaceId: EffectSchema.optionalKey(setupWireName),
+});
+
+export type SetupDestination = typeof setupDestinationSchema.Type;
+
+const SETUP_FIELDS = {
+  type: EffectSchema.Literal(INBOX_ASK.SETUP),
+  card: EffectSchema.Literals(Object.values(SETUP_CARD)),
+  ...SETUP_WORDS,
+  change: EffectSchema.optionalKey(setupChangeSchema),
+  destination: EffectSchema.optionalKey(setupDestinationSchema),
+  subject: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
+  facts: EffectSchema.optionalKey(
+    EffectSchema.Array(
+      EffectSchema.Struct({
+        label: setupWireName,
+        words: filledText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS),
+      }),
+    ).check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_SETUP_FACTS)),
+  ),
+  proposal: EffectSchema.optionalKey(WireValueSchema),
+};
+
 function answerFields<F extends EffectSchema.Top>(field: F) {
   return {
     type: EffectSchema.Literal(INBOX_ASK.ANSWER),
@@ -533,9 +634,12 @@ const inboxAskSchema = EffectSchema.Union([
   EffectSchema.Struct(DECIDE_FIELDS),
   EffectSchema.Struct(DO_FIELDS),
   EffectSchema.Struct(ANSWER_FIELDS),
+  EffectSchema.Struct(SETUP_FIELDS),
 ]);
 
 export type InboxAsk = typeof inboxAskSchema.Type;
+
+export type InboxSetupAsk = Extract<InboxAsk, { type: typeof INBOX_ASK.SETUP }>;
 
 function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
   pageVersion: V,
@@ -586,12 +690,14 @@ const inboxAskInputSchema = askInputSchema(pageVersionNumberSchema, inboxFieldIn
 
 export type InboxAskInput = typeof inboxAskInputSchema.Type;
 
+export type InboxAskPosted = InboxAskInput | InboxSetupAsk;
+
 export type InboxPostOptionMedia = NonNullable<
   Extract<InboxAskInput, { type: typeof INBOX_ASK.DECIDE }>["options"][number]["media"]
 >[number];
 
 export function keptInboxAsk(
-  ask: InboxAskInput,
+  ask: InboxAskPosted,
   media: readonly (readonly InboxOptionMedia[] | undefined)[] = [],
 ): InboxAsk {
   if (ask.type !== INBOX_ASK.DECIDE) return ask;
@@ -657,6 +763,12 @@ export const inboxReadAskSchema = EffectSchema.Union([
     ...ASK_STANDING_FIELDS,
   }),
   EffectSchema.Struct({
+    ...SETUP_FIELDS,
+    type: itemKind(SETUP_FIELDS.type),
+    card: literalsReadingUnknown(Object.values(SETUP_CARD), SETUP_CARD.HAND_OFF),
+    ...ASK_STANDING_FIELDS,
+  }),
+  EffectSchema.Struct({
     type: unknownTypeOf(Object.values(INBOX_ASK)),
     ...ASK_STANDING_FIELDS,
   }),
@@ -684,6 +796,8 @@ export const inboxAnswerFileSchema = EffectSchema.Struct({
   mediaType: EffectSchema.String,
   width: EffectSchema.optionalKey(inboxPictureSideSchema),
   height: EffectSchema.optionalKey(inboxPictureSideSchema),
+  marks: EffectSchema.optionalKey(recordingMarksReadSchema),
+  comparison: EffectSchema.optionalKey(recordingComparisonSchema),
 });
 
 type InboxAnswerFile = typeof inboxAnswerFileSchema.Type;
@@ -694,10 +808,12 @@ interface InboxFileRow {
   readonly mediaType: string;
   readonly width?: number | null | undefined;
   readonly height?: number | null | undefined;
+  readonly marks?: readonly RecordingMark[] | null | undefined;
+  readonly comparison?: RecordingComparisonWire | null | undefined;
 }
 
 export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
-  const { attachmentId, name, mediaType, width, height } = row;
+  const { attachmentId, name, mediaType, width, height, marks, comparison } = row;
 
   return {
     attachmentId,
@@ -706,6 +822,8 @@ export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
     ...(width === undefined || width === null || height === undefined || height === null
       ? undefined
       : { width, height }),
+    ...(marks === undefined || marks === null || marks.length === 0 ? undefined : { marks }),
+    ...(comparison === undefined || comparison === null ? undefined : { comparison }),
   };
 }
 
@@ -766,10 +884,19 @@ export function inboxThreadLetGo<
     .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
 }
 
+export const inboxSlackAuthorSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  picture: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxSlackAuthor = typeof inboxSlackAuthorSchema.Type;
+
 export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
   member: EffectSchema.optionalKey(memberRefSchema),
+  via: EffectSchema.optionalKey(writeViaSchema),
+  slackAuthor: EffectSchema.optionalKey(inboxSlackAuthorSchema),
   text: EffectSchema.String,
   files: EffectSchema.optionalKey(EffectSchema.Array(inboxAnswerFileSchema)),
   ask: optionalReadingUnknown(inboxReadAskSchema),
@@ -940,6 +1067,34 @@ export function inboxThreadSeen(
   };
 }
 
+export const INBOX_PRIORITY_TIER = {
+  NOW: "now",
+  NEXT: "next",
+  LATER: "later",
+} as const;
+
+export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
+
+export const inboxPrioritySchema = EffectSchema.Struct({
+  rankingId: wireUuidSchema,
+  rankedAt: countedNumber,
+  position: countedNumber,
+  tier: literalsReadingUnknown(Object.values(INBOX_PRIORITY_TIER), INBOX_PRIORITY_TIER.LATER),
+  reason: EffectSchema.String,
+  why: EffectSchema.optionalKey(EffectSchema.String),
+  bundle: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxPriority = typeof inboxPrioritySchema.Type;
+
+export const inboxReplacementSchema = EffectSchema.Struct({
+  id: wireUuidSchema,
+  key: EffectSchema.String,
+  title: EffectSchema.String,
+});
+
+export type InboxReplacement = typeof inboxReplacementSchema.Type;
+
 export const inboxItemSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
@@ -955,6 +1110,8 @@ export const inboxItemSchema = EffectSchema.Struct({
   answeredBy: EffectSchema.optionalKey(memberRefSchema),
   closedReason: EffectSchema.optionalKey(EffectSchema.String),
   closedBy: EffectSchema.optionalKey(memberRefSchema),
+  replacedBy: optionalReadingUnknown(inboxReplacementSchema),
+  fromMessage: optionalReadingUnknown(fromMessageSchema),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,
   settledAt: EffectSchema.optionalKey(countedNumber),
@@ -967,6 +1124,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
   setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
+  priority: optionalReadingUnknown(inboxPrioritySchema),
 });
 
 export type InboxItem = typeof inboxItemSchema.Type;
@@ -1032,7 +1190,7 @@ export const inboxCloseRequestSchema = EffectSchema.Struct({
   text: EffectSchema.optionalKey(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   ),
-  attachments: agentMessageRequestSchema.fields.attachments,
+  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, clientKey, text, attachments }) =>
@@ -1047,6 +1205,13 @@ export const inboxTakeBackRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxTakeBackRequest = typeof inboxTakeBackRequestSchema.Type;
+
+export const inboxHandOffRequestSchema = EffectSchema.Struct({
+  revision: countedNumber,
+  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
+});
+
+export type InboxHandOffRequest = typeof inboxHandOffRequestSchema.Type;
 
 export const INBOX_TAKE_BACK = {
   TAKEN: "taken",
@@ -1071,11 +1236,12 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
 export const inboxMessageRequestSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
-  attachments: agentMessageRequestSchema.fields.attachments,
+  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   revision: EffectSchema.optionalKey(countedNumber),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
+  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments, answers }) =>
@@ -1115,15 +1281,30 @@ const STARTED_TITLE_FALLBACK = "Untitled item";
 
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
-function plainLine(line: string): string {
-  if (fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line)) return "";
+const LINE_LEAD = /^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u;
 
-  return linkLabels(line.replace(/!\[/gu, "["))
-    .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u, "")
-    .replace(/[*`~]/gu, "")
-    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
-    .replace(/\s+/gu, " ")
-    .trim();
+const LONE_MARKS = /[*`~]/gu;
+
+const EDGE_UNDERSCORES = /(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu;
+
+const FILE_SLOT = "\uE000";
+
+const FILE_SLOTS = /\uE000/gu;
+
+const CUT_MARK = "…";
+
+function noTitleLine(line: string): boolean {
+  return fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line);
+}
+
+function plainMarks(words: string): string {
+  return words.replace(LONE_MARKS, "").replace(EDGE_UNDERSCORES, "").replace(/\s+/gu, " ");
+}
+
+function plainLine(line: string): string {
+  if (noTitleLine(line)) return "";
+
+  return plainMarks(linkLabels(line.replace(/!\[/gu, "[")).replace(LINE_LEAD, "")).trim();
 }
 
 function shortTitle(words: string): string {
@@ -1131,12 +1312,72 @@ function shortTitle(words: string): string {
   const cut = words.slice(0, STARTED_TITLE_CHARS);
   const space = cut.lastIndexOf(" ");
 
-  return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}${CUT_MARK}`;
 }
 
-export function inboxStartTitle(
-  request: Pick<InboxStartRequest, "title" | "text" | "attachments">,
-): string {
+interface SlottedLine {
+  readonly line: string;
+  readonly names: readonly string[];
+}
+
+function namedSlots(line: string, names: readonly string[]): string {
+  let at = 0;
+
+  return line.replace(FILE_SLOTS, () => {
+    const name = names[at] ?? "";
+
+    at += 1;
+
+    return name;
+  });
+}
+
+function startLine(text: string): SlottedLine | undefined {
+  const plain = text.replaceAll(FILE_SLOT, "");
+  const links = linkSpans(plain);
+  const names: string[] = [];
+  let slotted = "";
+  let from = 0;
+
+  for (const marker of fileMarkers(plain)) {
+    if (links.some((link) => marker.start >= link.start && marker.start < link.end)) continue;
+    slotted += plain.slice(from, marker.start) + FILE_SLOT;
+    names.push(marker.name);
+    from = marker.end;
+  }
+
+  let seen = 0;
+
+  for (const line of unescapedMarkers(slotted + plain.slice(from)).split("\n")) {
+    const count = line.match(FILE_SLOTS)?.length ?? 0;
+    const own = names.slice(seen, seen + count);
+
+    seen += count;
+
+    if (plainLine(namedSlots(line, own)) !== "") {
+      return { line, names: own };
+    }
+  }
+
+  return undefined;
+}
+
+interface StartTitleFile {
+  readonly name?: string | undefined;
+  readonly mediaType: string;
+}
+
+interface StartTitleRequest {
+  readonly title?: string | undefined;
+  readonly text: string;
+  readonly attachments?: readonly StartTitleFile[] | undefined;
+}
+
+function namedFile(request: StartTitleRequest): StartTitleFile | undefined {
+  return request.attachments?.find((each) => each.name !== undefined && each.name !== "");
+}
+
+export function inboxStartTitle(request: StartTitleRequest): string {
   if (request.title !== undefined) return request.title;
 
   const line = markersAsNames(request.text)
@@ -1144,13 +1385,147 @@ export function inboxStartTitle(
     .map(plainLine)
     .find((each) => each !== "");
 
-  return shortTitle(line ?? request.attachments?.[0]?.name ?? STARTED_TITLE_FALLBACK);
+  return shortTitle(line ?? namedFile(request)?.name ?? STARTED_TITLE_FALLBACK);
+}
+
+export const START_TITLE_PIECE = {
+  ...LINK_PIECE,
+  FILE: "file",
+} as const;
+
+export type StartTitlePiece =
+  | LinkPiece
+  | {
+      readonly kind: typeof START_TITLE_PIECE.FILE;
+      readonly name: string;
+      readonly mediaType: string | undefined;
+    };
+
+function pieceLength(piece: StartTitlePiece): number {
+  return piece.kind === START_TITLE_PIECE.WORDS ? piece.words.length : piece.name.length;
+}
+
+function cutName(name: string, room: number): string {
+  return `${name.slice(0, Math.max(room - CUT_MARK.length, 1)).trimEnd()}${CUT_MARK}`;
+}
+
+function cutChip(piece: Exclude<StartTitlePiece, { readonly kind: "words" }>, room: number) {
+  if (piece.kind === START_TITLE_PIECE.FILE) return { ...piece, name: cutName(piece.name, room) };
+
+  const name = cutName(piece.name, room);
+
+  return { ...piece, name, label: piece.label === piece.target ? piece.label : name };
+}
+
+function cutPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece[] {
+  const kept: StartTitlePiece[] = [];
+  let room = STARTED_TITLE_CHARS;
+
+  for (const piece of pieces) {
+    if (pieceLength(piece) <= room) {
+      kept.push(piece);
+      room -= pieceLength(piece);
+      continue;
+    }
+
+    if (piece.kind === START_TITLE_PIECE.WORDS) {
+      const cut = piece.words.slice(0, room);
+      const space = cut.lastIndexOf(" ");
+      const said = (space > room / 2 ? cut.slice(0, space) : cut).trimEnd();
+
+      kept.push({ kind: START_TITLE_PIECE.WORDS, words: `${said}${CUT_MARK}` });
+
+      return kept;
+    }
+
+    if (kept.length === 0) return [cutChip(piece, room)];
+    const before = kept.at(-1);
+
+    if (before?.kind === START_TITLE_PIECE.WORDS) {
+      kept[kept.length - 1] = { ...before, words: `${before.words.trimEnd()}${CUT_MARK}` };
+    } else kept.push({ kind: START_TITLE_PIECE.WORDS, words: CUT_MARK });
+
+    return kept;
+  }
+
+  return kept;
+}
+
+function slotPieces(
+  words: string,
+  names: readonly string[],
+  from: number,
+  mediaType: (name: string) => string | undefined,
+): StartTitlePiece[] {
+  const pieces: StartTitlePiece[] = [];
+
+  words.split(FILE_SLOT).forEach((said, at) => {
+    if (at > 0) {
+      const name = names[from + at - 1] ?? "";
+
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, mediaType: mediaType(name) });
+    }
+
+    if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
+  });
+
+  return pieces;
+}
+
+function trimmedPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece[] {
+  const last = pieces.length - 1;
+
+  return pieces.flatMap((piece, at): readonly StartTitlePiece[] => {
+    if (piece.kind !== START_TITLE_PIECE.WORDS) return [piece];
+    const started = at === 0 ? piece.words.trimStart() : piece.words;
+    const words = at === last ? started.trimEnd() : started;
+
+    return words === "" ? [] : [{ ...piece, words }];
+  });
+}
+
+function plainLink(piece: Extract<LinkPiece, { readonly kind: "link" }>): LinkPiece {
+  if (piece.label === piece.target) return piece;
+
+  return { ...piece, label: plainMarks(piece.label).trim(), name: plainMarks(piece.name).trim() };
+}
+
+export function inboxStartTitlePieces(
+  request: Omit<StartTitleRequest, "title">,
+): readonly StartTitlePiece[] {
+  const start = startLine(request.text);
+
+  if (start === undefined) {
+    const file = namedFile(request);
+
+    return file?.name === undefined
+      ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
+      : cutPieces([{ kind: START_TITLE_PIECE.FILE, name: file.name, mediaType: file.mediaType }]);
+  }
+
+  const mediaType = (name: string) =>
+    request.attachments?.find((each) => each.name === name)?.mediaType;
+
+  const line = start.line.replace(LINE_LEAD, "");
+  let slot = 0;
+
+  const pieces = linkPieces(line).flatMap((piece): StartTitlePiece[] => {
+    if (piece.kind === LINK_PIECE.LINK) return [plainLink(piece)];
+    const from = slot;
+
+    slot += piece.words.split(FILE_SLOT).length - 1;
+
+    return slotPieces(plainMarks(piece.words), start.names, from, mediaType);
+  });
+
+  return cutPieces(trimmedPieces(pieces));
 }
 
 export const inboxItemHomeSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
   workspaceId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type InboxItemHome = typeof inboxItemHomeSchema.Type;
@@ -1191,6 +1566,10 @@ export const inboxReadAllRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
+
+export const inboxRankNowRequestSchema = EffectSchema.Struct({ workspaceId: workspaceIdSchema });
+
+export const inboxRankNowSchema = EffectSchema.Struct({ queued: EffectSchema.Boolean });
 
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 
@@ -1326,6 +1705,14 @@ function tickedWords({ ticked, total }: AnsweredAsk): string {
     : `Ticked ${ticked} of ${total} ${stepsWord(total)}`;
 }
 
+function notDoneWords(answered: AnsweredAsk): string {
+  if (answered.ticked > 0) return tickedWords(answered);
+
+  return answered.total === undefined
+    ? "Not done"
+    : `Ticked none of ${answered.total} ${stepsWord(answered.total)}`;
+}
+
 export function answerWords(answered: AnsweredAsk): string {
   switch (answered.reply) {
     case INBOX_REPLY.CHOSE:
@@ -1341,7 +1728,7 @@ export function answerWords(answered: AnsweredAsk): string {
     case INBOX_REPLY.DONE:
       return "Done";
     case INBOX_REPLY.NOT_DONE:
-      return "Couldn't do it";
+      return notDoneWords(answered);
     case INBOX_REPLY.SUBMITTED:
       return "Filled in the form";
     case INBOX_REPLY.ACKNOWLEDGED:
@@ -1409,15 +1796,18 @@ function answerLines(header: string, reply: InboxReply, todo: InboxTodoTicks | u
   return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
 }
 
+export function inboxHeardMessage(item: Pick<InboxItem, "key" | "title">, heard: string): string {
+  const title = item.title.replace(/\s+/gu, " ").trim();
+
+  return `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${heard}.`;
+}
+
 export function inboxAnswerMessage(
   item: Pick<InboxItem, "key" | "title">,
   reply: InboxReply,
   todo?: InboxTodoTicks,
 ): string {
-  const title = item.title.replace(/\s+/gu, " ").trim();
-  const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${answerWords(replyAnswered(reply, todo))}.`;
-
-  return answerLines(header, reply, todo);
+  return answerLines(inboxHeardMessage(item, answerWords(replyAnswered(reply, todo))), reply, todo);
 }
 
 export function chatAnswerMessage(
@@ -1523,6 +1913,15 @@ function ownWordsRefusal(words: string, files: AnswerFiles): string | undefined 
 
 const NOT_TAKEN = "The ask does not take that answer.";
 
+const SETUP_TAKES_NO_WORDS = "A setup card takes no words.";
+
+function setupTakes(ask: InboxSetupAsk, reply: InboxReplyKind): boolean {
+  return (
+    reply === INBOX_REPLY.DECLINED ||
+    (reply === INBOX_REPLY.APPROVED && ask.card === SETUP_CARD.CONFIRM)
+  );
+}
+
 function stepsRefusal(
   ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>,
   answers: InboxAnswers,
@@ -1534,7 +1933,7 @@ function stepsRefusal(
   if (!ticked.every((step) => step < ask.steps.length)) return "A tick names no step of the ask.";
 
   if (answers.reply === INBOX_REPLY.DONE && ticked.length !== ask.steps.length) {
-    return "Mark done needs every step ticked.";
+    return "Done needs every step ticked.";
   }
 
   return undefined;
@@ -1569,7 +1968,17 @@ export function inboxAnswersRefusal(
       return ask.fields !== undefined && answers.reply === INBOX_REPLY.SUBMITTED
         ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
         : NOT_TAKEN;
+    case INBOX_ASK.SETUP:
+      if (!setupTakes(ask, answers.reply)) return NOT_TAKEN;
+
+      return answers.values !== undefined || answers.choices !== undefined || saysAny(words, files)
+        ? SETUP_TAKES_NO_WORDS
+        : undefined;
   }
+}
+
+export function setupSettleRefusal(ask: InboxAsk, answers: InboxAnswers): string | undefined {
+  return ask.type === INBOX_ASK.SETUP && answers.reply === INBOX_REPLY.DONE ? undefined : NOT_TAKEN;
 }
 
 export function inboxAnswersReply(answers: InboxAnswers, words: string): InboxReply {

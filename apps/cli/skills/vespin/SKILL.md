@@ -1,6 +1,6 @@
 ---
 name: vespin
-description: "Drive Vespin from a shell with the `vespin` command: create tasks, read, write, and restore their descriptions, comment on them, read the pages agents show, start coding agents and wait on them, check out an agent's branch, share a cloud agent's port by preview link, answer, start, mark read, and set reminders on inbox threads, manage the workspace's members and invitations, read and keep the workspace's shared memory, make and run automations, and list the workspace's GitHub repositories, read their files, and check the GitHub connection. Load it when asked to work with Vespin tasks, their descriptions, agents, inbox, memory, automations, or the workspace's GitHub repositories from a terminal, to script or pipe Vespin, or to wait on an agent and bring its branch local. Prefer Vespin's MCP server only when you have no shell."
+description: "Drive Vespin from a shell with the `vespin` command: create tasks, read, write, and restore their descriptions, comment on them, read the pages agents show, start coding agents and wait on them, find, make, message, and read the chat of Managers, check out an agent's branch, share a cloud agent's port by preview link, answer, start, mark read, and set reminders on inbox threads, manage the workspace's members and invitations, read and keep the workspace's shared memory, make and run automations, and list the workspace's GitHub repositories, read their files, and check the GitHub connection. Load it when asked to work with Vespin tasks, their descriptions, agents, Managers, inbox, memory, automations, or the workspace's GitHub repositories from a terminal, to script or pipe Vespin, or to wait on an agent and bring its branch local. Prefer Vespin's MCP server only when you have no shell."
 ---
 
 # vespin
@@ -30,11 +30,27 @@ vespin agent checkout <agent-id>              # fetch its branch and check it ou
 - `agent checkout` must run inside a clone of the task's repository. `agent view <id>` prints the branch, pull request, and checks.
 - Tasks are named by id, number, or key (`ACME-42`). Agents, threads, comment threads, and pages are named by id.
 
+## Managers
+
+A Manager owns an area of work, named by the first line of its instructions, and plans the work it is handed and starts its agents; the person's Chief of Staff is their point person.
+
+```sh
+vespin manager list billing                    # Managers whose name or instructions say billing, each with what it owns
+vespin task list --words billing               # tasks named for it, each with its Manager
+echo "Prorate plan changes" | vespin agent send <manager-id> -F -
+vespin agent wait <manager-id>                 # until its turn ends
+vespin agent chat <manager-id>                 # its answer, newest first
+```
+
+- Find first, with a word of the project's or repository's name. Reuse a Manager that can take work (`agent view` says whether one is archived or failed for good) and hand it the request with `agent send` rather than starting a coding agent yourself; where none owns the area, the person's Chief of Staff can take it. Start a coding agent only where the person asked for one or the work is one change on a task you found.
+- `manager create` only where nothing fits or the person asked for a new one: each call makes another.
+- A chat message that asks you names its Inbox thread, which `inbox answer` answers.
+
 Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `task list [--mine] [--status s]` · `task view <task>` · `task update <task> [--status] [--priority] [--assignee] [--name]` | Find, read, and change tasks; `--status done` marks one done |
+| `task list [--mine] [--status s] [--words w] [--manager <id\|none>]` · `task view <task>` · `task update <task> [--status] [--priority] [--assignee] [--name]` | Find, read, and change tasks; `--status done` marks one done |
 | `task relate <task> --blocked-by\|--blocks\|--sub-task\|--parent <other> [--from kind]` | Move a relation between two tasks to another kind in one step, such as a blocker made a sub-task; `--from` defaults to the other side, turning the relation around |
 | `task update <task> [--parent <task\|none>] [--blocked-by <task>] [--blocks <task>] [--remove-blocked-by <task>] [--remove-blocks <task>] [--section <section\|none>]` | Put a task under a parent or back at the top; add or take away the tasks it waits on and that wait on it (each flag again for each task); keep it in one of your sidebar sections |
 | `workspace list` · `workspace use <workspace>` · `workspace create <name>` | Your workspaces, the default marked; make one the default; create one with you as its owner (the default stays until you `use` it) |
@@ -54,8 +70,10 @@ Other commands:
 | `page list --task <task>` · `page show <page> --task <task> [--version n]` | Pages agents showed on a task; one version's HTML (the newest by default) |
 | `agent start <task> [-F prompt] [--model m --effort e] [--branch b] [--cloud\|--on <device>] [--follow\|--wait]` | Start an agent; `vespin models` lists `--model` and `--effort` values |
 | `agent continue <id> [-F note] [--at <message-id>] [--model m --effort e] [--cloud\|--on <device>] [--follow\|--wait]` | Continue an agent as the app's Continue does: it is stopped, and a new agent on its task is handed its brief and transcript, then the note. The new agent runs as you, on your own Claude or ChatGPT plan, so a teammate's agent is handed over to you. `--at` forks at one of its assistant messages instead (ids from `agent logs --json`), and it goes on. It runs on the agent's model and where it runs unless you name them |
-| `agent list [<task>] [--offset n]` · `agent view <id>` | Agents, newest first, the workspace's 50 a page (`--offset` the `nextOffset` it printed); one agent's status |
-| `agent send <id> [--queue [--message-id <uuid>]] -F <msg\|->` · `agent stop <id>` | Message an agent, or with `--queue` queue it behind the turn under way and any messages queued before it, to go once they are over (a paused queue sends nothing until `agent queue resume`); `--message-id` names the queued message with a UUID you mint, so a script can address it even where the send's answer was lost (a retry under it queues nothing more only while that message still waits); stop its turn (what it pushed stays) |
+| `agent list [<task>] [--kind manager\|coder] [--words w] [-R owner/name] [--started-by <me\|member>] [--task-status s] [--pr owner/name#n] [--archived] [--offset n]` · `agent view <id>` | Agents and Managers, newest first, the workspace's 50 a page narrowed by the flags, archived ones only with `--archived` (`--offset` the `nextOffset` it printed); one agent's status |
+| `manager list [words] [-R owner/name] [--started-by <me\|member>] [--archived]` · `manager create [<name>] [--template t] [-F <instructions\|->] [--model m --effort e] [--cloud\|--on <device>]` | The workspace's Managers, as `agent list --kind manager`; make one owned by you, from a name and its instructions or a starter template, on your default model and in the cloud unless named |
+| `agent chat <id> [--thread <message>] [--cursor c] [--limit n]` | A Manager's chat, newest first, or one thread by any of its messages (`--cursor` the `nextCursor` it printed) |
+| `agent send <id> [--thread <message> \| --queue [--message-id <uuid>]] -F <msg\|->` · `agent stop <id>` | Message an agent or a Manager, reply in one of a Manager's threads with `--thread` and any of its messages, or with `--queue` queue it behind the turn under way and any messages queued before it, to go once they are over (a paused queue sends nothing until `agent queue resume`); `--message-id` names the queued message with a UUID you mint, so a script can address it even where the send's answer was lost (a retry under it queues nothing more only while that message still waits); stop its turn (what it pushed stays) |
 | `agent queue <id>` · `agent queue resume <id>` · `agent queue hold\|release\|delete <id> <message>` · `agent queue edit <id> <message> -F <msg\|->` · `agent queue steer <id> <message> [-F <msg\|->]` · `agent queue reorder <id> <message…>` | List what waits in an agent's queue (`-q` the message ids, in order), and change it as the app's queue controls do: resume a paused queue; hold a message so the queue stops at it, or release it; delete it; write it again (its files dropped); send it now into the turn under way, optionally in new words (its files dropped); or name every message in a new order |
 | `agent update <id> --title t` · `--model m --effort e` · `--pin`/`--unpin` · `--archive [--reason r]`/`--unarchive` · `--disabled-servers a,b` | Change an agent, one change a call: rename it (empty clears), move it to another model from its next step, pin it in your sidebar, archive it (stopping a turn still running) or bring it back, or replace the MCP servers switched off for it (`""` switches all on) |
 | `agent rewind <id> <message-id>` | Take an agent back to just before one of the lines sent to it (ids from `agent logs --json`), stopping it first; that line and everything after it are dropped, and its checkout stays as it is |
@@ -80,14 +98,14 @@ Other commands:
 | `memory list` · `memory search [words…]` · `memory save <text…> [--replaces <id>]` · `memory forget <id>` | The workspace's shared memory: every memory, the few some words find, one kept as your words (or `-F <file\|->`; `--replaces` corrects one in place), one forgotten for good. |
 | `automation list [--task <task>]` · `automation view <id>` | Automations you may read, and one with its prompt and newest runs |
 | `automation create <name> --prompt <file\|-> (--cron <expr> [--timezone tz] \| --github <event> [--label l] [--branch b] \| --sentry <event> \| --trigger <json>) [-R owner/name…] [--task <task>] [--model m --effort e] [--scope personal\|workspace]` | Make an automation that starts an agent on its prompt each time it fires; `--cron` is read in this machine's time zone unless `--timezone` names one. A webhook trigger is made only in the app, which shows its secret once |
-| `automation update <id> [--name] [--prompt] [--enable\|--disable] [trigger flags] [-R…] [--model m --effort e] [--scope]` · `automation run <id>` · `automation delete <id>` | Change one (what you leave out stands), run one now (`-q` prints the agent it started), delete one |
+| `automation update <id> [--name] [--prompt] [--enable\|--disable] [trigger flags] [-R…] [--model m --effort e] [--scope]` · `automation run <id>` · `automation delete <id>` | Change one (options you leave out stay unchanged), run one now (`-q` prints the agent it started), delete one |
 | `env list` · `env set <NAME>` · `env delete <NAME> [--yes]` | The workspace's environment variables, which every cloud agent in it is handed: their names (never a value); set one, its value read from stdin alone (`printf %s "$TOKEN" \| vespin env set NPM_TOKEN`) and never shown again; delete one. Set one only with a value the person gave you for that variable. Setting and deleting take an owner or admin; `delete` piped needs `--yes` |
 | `integrations list` · `integrations connect <provider> [--account <connection>] [--add] [--no-browser]` | Your integrations' accounts, each by its connection name (`notion`, `notion-2`) and where it stands; begin connecting one, which prints the sign-in link (and opens it at a terminal): nothing is connected until the person signs in there, so hand a coding agent's link to them |
 | `integrations tools <connection>` | The tools an account offers your agents, each by its name and what it does, or why its server listed none |
 | `integrations rename <connection> <label>` · `integrations disconnect <connection> [--yes]` | Name an account; disconnect it, which takes its tools from your agents and revokes its grant. It asks at a terminal; piped or from a coding agent it needs `--yes`, so disconnect only when the person asked |
 | `sentry list` · `sentry disconnect <installation> [--yes]` | The Sentry organizations linked to the workspace; disconnect one (owners and admins), so its issues and alerts start no automation. Linking one takes the app |
 | `mcp clients` · `mcp revoke <client> [--yes]` | The coding agents you allowed on Vespin's MCP server, each by its client id; revoke one, which deletes your consent and its tokens, so it must sign in again. It asks at a terminal; piped or from a coding agent it needs `--yes`, so revoke only when the person asked, and never the client you are running in unless they mean to cut it off |
-| `agent shells <id>` · `agent shell <id> [<shell>] [--title t]` | An agent's Terminal tab shells; open a new one, or attach to one, in this terminal (Ctrl-] detaches). `shell` is interactive and refuses to run piped, so a coding agent hands it to the person |
+| `agent shells <id>` · `agent shell <id> <shell>` | A cloud agent's run action shells; follow one's output, read-only, until it ends (Ctrl-C stops following and leaves it running) |
 | `repo list` · `repo add <owner/name>` · `repo remove <owner/name>` | The GitHub repositories you can choose for a task in the workspace, each marked `app` (the workspace's installation) or `token` (added on a member's own GitHub token), and those your token may add; add one on your token, or remove one added on a token (its adder or an owner or admin) |
 | `repo cat <owner/name> <path> [--commit sha]` · `repo ls <owner/name> [path] [-r]` · `repo skills <owner/name>` | Read a file or list a folder of a repository the workspace reaches, as GitHub holds it at the default branch's head (or a commit, for `cat`), with no task naming it; the skills an agent may load by name there, the repository's then your installed ones |
 | `repo issue <owner/name> <number>` | The title, state, and link of an issue or pull request by its number |
@@ -126,7 +144,7 @@ echo '{"name":"Research"}' | vespin api POST /api/workspaces -F -
 
 Use the CLI when you have a shell: scripting, piping and filtering output (`--json | jq`), waiting on an agent with `agent wait`, streaming with `agent logs --follow`, and checking out an agent's branch locally. It also knows your working folder's repository.
 
-Use Vespin's MCP server when you have no shell, or can only call tools. `vespin mcp install claude-code|codex|cursor|vscode` connects an agent to it.
+Use Vespin's MCP server when you have no shell, or can only call tools. `vespin mcp install claude-code|codex|copilot|cursor|vscode` connects an agent to it; claude-code, codex, and copilot also get Vespin's plugin, whose skill teaches the server's tools (`--mcp-only` adds the server alone).
 
 ## Examples
 

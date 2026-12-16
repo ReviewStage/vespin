@@ -1,23 +1,16 @@
 import { useId, useState } from "react";
 import { QUOTE_CLASS } from "../../quote-face.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { useClipped } from "../../use-clipped.js";
 import { LINE_BUTTON_LOOK, LineButton } from "../line-button/line-button.js";
-import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
+import { WordsFold } from "../show-more-row/words-fold.js";
 import { Tooltip } from "../tooltip/hint.js";
-
-const QUOTE_FOLD_WORDS = {
-  MORE: "Show more",
-  LESS: "Show less",
-} as const;
 
 const FRAME = "ui-comment-quote mb-control-gap flex flex-col items-start gap-tight-gap";
 
 const QUOTE = `${QUOTE_CLASS} self-stretch data-[struck=true]:line-through data-[struck=true]:decoration-quote-strike`;
 
-const WORDS = "ui-comment-quote-words block data-[folded=true]:line-clamp-3";
-
-const FOLD = "ui-comment-quote-fold text-caption text-muted-foreground";
+const WORDS = `ui-comment-quote-words ${REPLAY_PRIVATE} block data-[folded=true]:line-clamp-3`;
 
 export function CommentQuote({
   words,
@@ -52,16 +45,7 @@ export function CommentQuote({
         )}
       </blockquote>
       {folded && !clipped ? null : (
-        <span className={FOLD}>
-          <TextButton
-            tone={TEXT_BUTTON_TONE.QUIET}
-            aria-expanded={!folded}
-            aria-controls={id}
-            onClick={() => setFolded((was) => !was)}
-          >
-            <ReplayUnmask>{folded ? QUOTE_FOLD_WORDS.MORE : QUOTE_FOLD_WORDS.LESS}</ReplayUnmask>
-          </TextButton>
-        </span>
+        <WordsFold folded={folded} controls={id} onToggle={() => setFolded((was) => !was)} />
       )}
     </div>
   );

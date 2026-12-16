@@ -24,11 +24,15 @@ function appActive(): boolean {
   return AppState.currentState === "active";
 }
 
-export function useWarmAgent(agentId: string): void {
+export function useWarmAgent(agentId: string | undefined): void {
   const acts = useHostActs();
   const active = useSyncExternalStore(onAppStateChanged, appActive);
   const agent = useFollowedAgent(agentId);
-  const warmId = active && agent !== undefined && agentWarmable(agent) ? agentId : undefined;
+
+  const warmId =
+    active && agentId !== undefined && agent !== undefined && agentWarmable(agent)
+      ? agentId
+      : undefined;
 
   useFocusEffect(
     useCallback(() => {

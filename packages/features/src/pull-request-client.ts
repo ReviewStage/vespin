@@ -12,6 +12,8 @@ import {
 } from "./pull-request-chapters-view.js";
 import type {
   RepositoryChangesAnswerView,
+  RepositoryEditHistoryAnswerView,
+  RepositoryEditHistoryParams,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
@@ -97,6 +99,15 @@ export class HostedPullRequestClient {
     return hostedCall(this.#hosted.pullRequests.overviewConversation, {
       ...numberedQuery(key),
       ...paged,
+    });
+  }
+
+  editHistory(
+    key: RepositoryEditHistoryParams,
+  ): Effect.Effect<RepositoryEditHistoryAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.pullRequests.editHistory, {
+      ...numberedQuery(key),
+      subject: key.subject,
     });
   }
 

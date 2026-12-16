@@ -12,7 +12,6 @@ import {
   type MenuChoice,
   type MenuLead,
   type MenuPhotoFile,
-  StackBarMenu,
   SWITCHER_SETTINGS,
   type SwitcherWorkspace,
   switcherHeard,
@@ -31,17 +30,17 @@ import { type ImageSourcePropType, PixelRatio } from "react-native";
 
 type NativeMenuItem = NativeStackHeaderItemMenuAction | NativeStackHeaderItemMenuSubmenu;
 
-function leadGlyph(lead: MenuLead): Glyph | undefined {
-  const look = choiceLook(lead);
+function photoSource(photo: MenuPhotoFile, size: number): ImageSourcePropType {
+  return {
+    uri: photo,
+    width: size,
+    height: size,
+    scale: PixelRatio.get(),
+  };
+}
 
-  switch (look?.kind) {
-    case MENU_ICON.GLYPH:
-      return look.glyph;
-    case MENU_ICON.PHOTO:
-      return look.fallback;
-    default:
-      return undefined;
-  }
+function photoIcon(photo: MenuPhotoFile, size: number) {
+  return { icon: photoSource(photo, size), iconRenderingMode: "original" as const };
 }
 
 function iconOf(glyph: Glyph | undefined) {
@@ -50,19 +49,48 @@ function iconOf(glyph: Glyph | undefined) {
     : { icon: { type: "sfSymbol" as const, name: glyphSymbol(glyph) } };
 }
 
+function leadIcon(lead: MenuLead) {
+  const look = choiceLook(lead);
+
+  switch (look?.kind) {
+    case MENU_ICON.GLYPH:
+      return iconOf(look.glyph);
+    case MENU_ICON.PHOTO:
+      return {
+        icon: {
+          type: "image" as const,
+          source: photoSource(look.photo, MARK_SIZE.MENU_PHOTO),
+          tinted: false,
+        },
+      };
+    default:
+      return {};
+  }
+}
+
 function entryItem(entry: BarMenuEntry): NativeMenuItem {
-  if (isMenuEntry(entry))
+  if (isMenuEntry(entry)) {
+    if (entry.disabled === true)
+      return {
+        type: "action",
+        label: entry.label,
+        ...iconOf(entry.symbol),
+        disabled: true,
+        onPress: () => {},
+      };
+
     return {
       type: "submenu",
       label: entry.label,
       ...iconOf(entry.symbol),
       items: menuItems(entry),
     };
+  }
 
   const item: NativeStackHeaderItemMenuAction = {
     type: "action",
     label: entry.label,
-    ...iconOf(leadGlyph(entry)),
+    ...leadIcon(entry),
     disabled: entry.disabled === true,
     destructive: entry.destructive === true,
     onPress: entry.onPress,
@@ -77,7 +105,7 @@ function choiceItem(choice: MenuChoice): NativeMenuItem {
   const item: NativeStackHeaderItemMenuAction = {
     type: "action",
     label: choice.label,
-    ...iconOf(leadGlyph(choice)),
+    ...leadIcon(choice),
     state: choice.on ? "on" : "off",
     onPress: choice.onPress,
   };
@@ -116,8 +144,21 @@ function nativeMenu(menu: BarMenu): NativeStackHeaderItemMenu {
   };
 }
 
+function toolbarIcon(icon: NativeMenuItem["icon"]) {
+  if (icon === undefined) return {};
+
+  if (icon.type === "sfSymbol") return { icon: icon.name };
+
+  if (icon.type === "image")
+    return icon.tinted === false
+      ? { icon: icon.source, iconRenderingMode: "original" as const }
+      : { icon: icon.source };
+
+  return {};
+}
+
 function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
-  const icon = item.icon?.type === "sfSymbol" ? { icon: item.icon.name } : {};
+  const icon = toolbarIcon(item.icon);
 
   if (item.type === "submenu")
     return (
@@ -141,22 +182,16 @@ function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
   );
 }
 
-export function barMenuItem(menu: BarMenu, rail: boolean): NativeStackHeaderItem {
-  return rail ? nativeMenu(menu) : { type: "custom", element: <StackBarMenu menu={menu} /> };
+export function barMenuItem(menu: BarMenu): NativeStackHeaderItem {
+  return nativeMenu(menu);
 }
 
-export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
-  if (!rail)
-    return (
-      <Stack.Toolbar.View>
-        <StackBarMenu menu={menu} />
-      </Stack.Toolbar.View>
-    );
-
+export function stackBarMenu(menu: BarMenu, key?: string | undefined): ReactElement {
   const item = nativeMenu(menu);
 
   return (
     <Stack.Toolbar.Menu
+      key={key}
       icon={glyphSymbol(menu.symbol)}
       accessibilityLabel={item.label}
       disabled={item.disabled === true}
@@ -168,17 +203,6 @@ export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
 }
 
 type Switcher = ComponentProps<typeof WorkspaceSwitcher>;
-
-function photoIcon(photo: MenuPhotoFile, size: number) {
-  const icon: ImageSourcePropType = {
-    uri: photo,
-    width: size,
-    height: size,
-    scale: PixelRatio.get(),
-  };
-
-  return { icon, iconRenderingMode: "original" as const };
-}
 
 function workspaceIcon(workspace: SwitcherWorkspace, size: number) {
   if (workspace.menuPhoto !== undefined) return photoIcon(workspace.menuPhoto, size);

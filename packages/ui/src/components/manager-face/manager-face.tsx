@@ -7,8 +7,9 @@ import {
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { type ReactNode, useId } from "react";
 import type { KawaiiProps } from "react-kawaii";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
-import { LOOP_FRAMES, useLoopFramesLoaded } from "../motion/loop-frames.js";
+import { useFacesShowWork, WorkingMark } from "../working-mark/working-mark.js";
 import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-characters.js";
 
 export const MANAGER_FACE_SIZE = {
@@ -43,12 +44,10 @@ const SEAT_CLASS = {
   [MANAGER_FACE_SIZE.WORDS]: "size-words-glyph",
 } as const satisfies Record<ManagerFaceSize, string>;
 
-const TYPING_SEATS: ReadonlySet<ManagerFaceSize> = new Set([
+const WORKING_SEATS: ReadonlySet<ManagerFaceSize> = new Set([
   MANAGER_FACE_SIZE.ROW,
   MANAGER_FACE_SIZE.MESSAGE,
 ]);
-
-const TYPING_DOTS = ["first", "second", "third"] as const;
 
 function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): ReactNode {
   const fill = FILL_CLASS[face.color];
@@ -86,14 +85,10 @@ function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): 
   );
 }
 
-function TypingDots(): React.JSX.Element {
-  const framesLoaded = useLoopFramesLoaded(LOOP_FRAMES.TYPING_DOTS);
-
+function WorkingBadge(): React.JSX.Element {
   return (
-    <span className="ui-manager-face-typing" data-frames-loaded={framesLoaded || undefined}>
-      {TYPING_DOTS.map((dot) => (
-        <span key={dot} />
-      ))}
+    <span className="ui-manager-face-working">
+      <WorkingMark />
     </span>
   );
 }
@@ -101,13 +96,15 @@ function TypingDots(): React.JSX.Element {
 export function ManagerFace({
   face,
   size,
-  working = false,
+  working: asked = false,
 }: {
   face: ManagerFaceValue;
   size: ManagerFaceSize;
   working?: boolean | undefined;
 }): React.JSX.Element {
   const maskId = useId().replace(/[^\w-]/g, "");
+  const showsWork = useFacesShowWork();
+  const working = asked && showsWork;
 
   return (
     <span
@@ -116,7 +113,19 @@ export function ManagerFace({
       aria-hidden="true"
     >
       {faceDrawing(drawableManagerFace(face), working, maskId)}
-      {working && TYPING_SEATS.has(size) ? <TypingDots /> : null}
+      {working && WORKING_SEATS.has(size) ? <WorkingBadge /> : null}
+    </span>
+  );
+}
+
+export function ManagerFaceNewSeat({ size }: { size: ManagerFaceSize }): React.JSX.Element {
+  return (
+    <span
+      className={`ui-manager-face-new inline-flex flex-none items-center justify-center text-muted-foreground [&>svg]:max-h-full [&>svg]:max-w-full ${SEAT_CLASS[size]}`}
+      data-size={size}
+      aria-hidden="true"
+    >
+      <GLYPH.ADD />
     </span>
   );
 }

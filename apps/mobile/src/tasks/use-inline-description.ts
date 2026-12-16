@@ -20,12 +20,11 @@ import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  alertFailure,
   askToChoose,
   type CaretAtWord,
   type DocumentFieldHandle,
   type DocumentPageMentions,
-  NOTICE_KIND,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -142,7 +141,6 @@ export function useInlineDescription(
 ): InlineDescription {
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState(() => editorOpened(body));
   const live = useRef(editor);
@@ -249,9 +247,8 @@ export function useInlineDescription(
       }
 
       if (settled.state.kind !== DOCUMENT_EDITOR_STATE.FAILED || noticed) return;
-      notices.say({
-        kind: NOTICE_KIND.REFUSED,
-        words: refusal ?? settled.state.note,
+      alertFailure({
+        message: refusal ?? settled.state.note,
         retry: () => {
           if (standing.current) save();
         },

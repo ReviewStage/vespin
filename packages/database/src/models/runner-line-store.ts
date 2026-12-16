@@ -20,16 +20,20 @@ import {
   lt,
   not,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
-import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import { alias } from "drizzle-orm/pg-core";
+import { Cause, DateTime, Duration, Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import type { SqlError } from "effect/sql/SqlError";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
+import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
+import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -238,6 +242,54 @@ const findWaiting = SqlSchema.findOneOption({
     ),
 });
 
+const findFirstWaiting = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ lineId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ lineId: sql<string>`${runnerLine.lineId}` })
+        .from(runnerLine)
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            isNotNull(runnerLine.lineId),
+            isNull(runnerLine.acceptedAt),
+            awaitsOpenTurn(),
+          ),
+        )
+        .orderBy(asc(runnerLine.seq))
+        .limit(1),
+    ),
+});
+
+const writeNoted = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    lineId: Schema.String,
+    note: Schema.String,
+  }),
+  execute: ({ userId, agentId, lineId, note }) =>
+    Database.use((db) =>
+      db
+        .update(runnerLine)
+        .set({
+          text: sql`jsonb_set(${runnerLine.text}::jsonb, '{content}', jsonb_build_array(jsonb_build_object('type', 'text', 'text', ${note}::text)) || (${runnerLine.text}::jsonb -> 'content'))::text`,
+        })
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            eq(runnerLine.lineId, lineId),
+            isNull(runnerLine.acceptedAt),
+            sql`not ((${runnerLine.text}::jsonb -> 'content') @> jsonb_build_array(jsonb_build_object('type', 'text', 'text', ${note}::text)))`,
+          ),
+        ),
+    ),
+});
+
 const deleteHandedOn = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   execute: ({ userId, agentId }) =>
@@ -320,6 +372,30 @@ const writeRequeued = SqlSchema.void({
     ),
 });
 
+const writeWaitingWordsSwapped = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    written: Schema.String,
+    missed: Schema.String,
+  }),
+  execute: ({ userId, agentId, written, missed }) =>
+    Database.use((db) =>
+      db
+        .update(runnerLine)
+        .set({ text: sql`replace(${runnerLine.text}, ${written}, ${missed})` })
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            isNotNull(runnerLine.lineId),
+            isNull(runnerLine.acceptedAt),
+            isNotNull(runnerLine.files),
+          ),
+        ),
+    ),
+});
+
 const findWaitingFiles = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ files: Schema.Array(RunnerLineFileSchema) }),
@@ -373,6 +449,177 @@ export function holdingAgentLines<A, E, R>(
     client.withTransaction(
       Effect.andThen(client`select pg_advisory_xact_lock(hashtextextended(${agentId}, 0))`, effect),
     ),
+  );
+}
+
+export const RUNNER_RETIRE_HOLD = {
+  TURN_AT_WORK: "turn at work",
+  LINE_WAITING: "line waiting",
+  AGENT_HELD: "agent row held",
+} as const;
+
+type RunnerRetireHold = (typeof RUNNER_RETIRE_HOLD)[keyof typeof RUNNER_RETIRE_HOLD];
+
+export type RunnerRetirement =
+  | { readonly retired: true; readonly bearer: string | null }
+  | { readonly retired: false; readonly heldBy: RunnerRetireHold };
+
+function agentTurnAtWork(): SQL {
+  const turnOf = eq(turns.conversationId, conversations.id);
+
+  return exists(
+    queryBuilder
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.id, agentTable.conversationId),
+          inArray(conversations.runtime, [...NATIVE_RUNTIMES]),
+          or(
+            not(exists(queryBuilder.select({ id: turns.id }).from(turns).where(turnOf))),
+            exists(
+              queryBuilder
+                .select({ id: turns.id })
+                .from(turns)
+                .where(and(turnOf, inArray(turns.status, [...TURN_OPEN]))),
+            ),
+          ),
+        ),
+      ),
+  );
+}
+
+function agentLineWaiting(userId: string, agentId: string): SQL {
+  return exists(
+    queryBuilder
+      .select({ seq: runnerLine.seq })
+      .from(runnerLine)
+      .where(
+        and(
+          eq(runnerLine.userId, userId),
+          eq(runnerLine.agentId, agentId),
+          isNotNull(runnerLine.lineId),
+          isNull(runnerLine.acceptedAt),
+          awaitsOpenTurn(),
+        ),
+      ),
+  );
+}
+
+const lockRetiringConversation = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .innerJoin(agentTable, eq(agentTable.conversationId, conversations.id))
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .for("update", { of: conversations }),
+    ),
+});
+
+const lockRetiringAgent = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .for("update", { noWait: true }),
+    ),
+});
+
+const findRetireHolds = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({
+    turnAtWork: Schema.Boolean,
+    lineWaiting: Schema.Boolean,
+  }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          turnAtWork: sql<boolean>`${agentTurnAtWork()}`,
+          lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
+        })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId))),
+    ),
+});
+
+const agentBefore = alias(agentTable, "agent_before");
+
+const clearIdleRunnerToken = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ bearer: Schema.NullOr(Schema.String) }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ runnerTokenHash: null })
+        .from(agentBefore)
+        .where(
+          and(
+            eq(agentBefore.id, agentTable.id),
+            eq(agentTable.id, agentId),
+            agentReachableBy(userId),
+            not(agentTurnAtWork()),
+            not(agentLineWaiting(userId, agentId)),
+          ),
+        )
+        .returning({ bearer: agentBefore.runnerTokenHash }),
+    ),
+});
+
+function lockHeldElsewhere(failure: StoreFailure): boolean {
+  const wrapped = isSqlError(failure) || !("cause" in failure) ? failure : failure.cause;
+  const sqlFailure = Cause.isCause(wrapped) ? Cause.squash(wrapped) : wrapped;
+
+  return isSqlError(sqlFailure) && Predicate.isTagged(sqlFailure.reason, "LockTimeoutError");
+}
+
+function agentLockedWithoutWait(userId: string, agentId: string) {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(lockRetiringAgent({ userId, agentId })).pipe(
+      Effect.as(true),
+      Effect.catchIf(lockHeldElsewhere, () => Effect.succeed(false)),
+    ),
+  );
+}
+
+export function retireIdleRunner(
+  userId: string,
+  agentId: string,
+): RunnerLineEffect<RunnerRetirement> {
+  if (!isUuid(agentId)) return Effect.succeed({ retired: true, bearer: null });
+
+  return holdingAgentLines(
+    agentId,
+    Effect.gen(function* () {
+      const reached = yield* lockRetiringConversation({ userId, agentId });
+
+      if (Option.isNone(reached)) return { retired: true, bearer: null } as const;
+
+      if (!(yield* agentLockedWithoutWait(userId, agentId))) {
+        return { retired: false, heldBy: RUNNER_RETIRE_HOLD.AGENT_HELD } as const;
+      }
+
+      const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+
+      if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      const holds = yield* findRetireHolds({ userId, agentId });
+
+      if (Option.isNone(holds)) return { retired: true, bearer: null } as const;
+
+      if (holds.value.lineWaiting && !holds.value.turnAtWork) {
+        return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;
+      }
+
+      return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
+    }),
   );
 }
 
@@ -433,6 +680,24 @@ export function runnerLineWaitingSince(
   );
 }
 
+export function firstWaitingRunnerLine(
+  userId: string,
+  agentId: string,
+): RunnerLineEffect<Option.Option<string>> {
+  return Effect.map(
+    findFirstWaiting({ userId, agentId }),
+    Option.map((row) => row.lineId),
+  );
+}
+
+export function notedRunnerLine(
+  userId: string,
+  agentId: string,
+  read: { readonly lineId: string; readonly note: string },
+): RunnerLineEffect<void> {
+  return holdingAgentLines(agentId, writeNoted({ userId, agentId, ...read }));
+}
+
 export function clearRunnerLines(userId: string, agentId: string): RunnerLineEffect<void> {
   return deleteHandedOn({ userId, agentId });
 }
@@ -476,6 +741,14 @@ export function waitingRunnerFiles(
   return Effect.map(findWaitingFiles({ userId, agentId }), (rows) =>
     rows.flatMap((row) => row.files),
   );
+}
+
+export function swapWaitingRunnerWords(
+  userId: string,
+  agentId: string,
+  swap: { readonly written: string; readonly missed: string },
+): RunnerLineEffect<void> {
+  return writeWaitingWordsSwapped({ userId, agentId, ...swap });
 }
 
 export function pendingRunnerHanded(

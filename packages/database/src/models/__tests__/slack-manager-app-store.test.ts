@@ -18,6 +18,7 @@ import { parseKeyRing } from "../provider-key-seal.js";
 import {
   createSlackManagerApp,
   installSlackManagerApp,
+  renameSlackManagerApp,
   type SlackManagerApp,
   slackManagerAppByAppId,
   slackManagerAppOfAgent,
@@ -214,17 +215,58 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
         createdByUserId: ours.userId,
       });
 
-      const stateOf = (standings: readonly { agentId: string; state: string | null }[]) =>
-        new Map(standings.map(({ agentId, state }) => [agentId, state]));
+      const standings = yield* slackManagerAppStandings(ours.userId, ours.organizationId);
 
       assert.deepEqual(
-        stateOf(yield* slackManagerAppStandings(ours.userId, ours.organizationId)),
+        new Map(
+          standings.map(({ agentId, state, handle, appId, teamId }) => [
+            agentId,
+            { state, handle, appId, teamId },
+          ]),
+        ),
         new Map([
-          [ours.agentId, null],
-          [second.id, SLACK_MANAGER_APP_STATE.CREATED],
+          [ours.agentId, { state: null, handle: null, appId: null, teamId: null }],
+          [
+            second.id,
+            {
+              state: SLACK_MANAGER_APP_STATE.CREATED,
+              handle: null,
+              appId: "A0006",
+              teamId: "T0001",
+            },
+          ],
         ]),
       );
       assert.deepEqual(yield* slackManagerAppStandings(theirs.userId, ours.organizationId), []);
+    }),
+  );
+
+  it.effect("renames its own Manager's app alone", () =>
+    Effect.gen(function* () {
+      const ours = yield* openManager;
+      const theirs = yield* openManager;
+      const owner = { organizationId: ours.organizationId, agentId: ours.agentId, appId: "A0007" };
+
+      yield* createSlackManagerApp(ring, {
+        ...owner,
+        teamId: "T0001",
+        clientId: "7.8",
+        clientSecret: Redacted.make(CLIENT_SECRET),
+        signingSecret: Redacted.make(SIGNING_SECRET),
+        createdByUserId: ours.userId,
+        handle: "release-bot",
+      });
+
+      assert.equal(
+        yield* renameSlackManagerApp({ ...owner, organizationId: theirs.organizationId }, "x"),
+        false,
+      );
+      assert.equal(yield* renameSlackManagerApp({ ...owner, appId: "A0008" }, "x"), false);
+      assert.equal(yield* renameSlackManagerApp(owner, "Ship captain"), true);
+
+      const [standing] = yield* slackManagerAppStandings(ours.userId, ours.organizationId);
+
+      assert.equal(standing?.handle, "Ship captain");
     }),
   );
 });

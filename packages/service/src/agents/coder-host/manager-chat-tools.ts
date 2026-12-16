@@ -27,7 +27,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
-import { editChatReplyInSlack } from "../../slack/slack-chat-mirror.js";
+import { editChatReplyInSlack, mirrorChatReactionToSlack } from "../../slack/slack-chat-mirror.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
 import { chatAnswerWords } from "./manager-chat-line.js";
@@ -71,9 +71,7 @@ const CHAT_REFUSAL = {
     `No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
   UNEDITED: "Not edited: your chat could not be written; try again.",
   NOT_YOURS: "Not edited: that message is not yours; you edit only your own messages.",
-  ASKED: `Not edited: that message has an ask on it; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
   GROWING: "Not edited: that message is still being written; try again once it is done.",
-  REPLIED: `Not edited: that message has replies; reply in its thread with ${AGENT_TOOL.SEND_TO_USER} instead.`,
   SPOKEN: `Not edited: that message is a line spoken on a voice call, which stays as it was said; send a new message with ${AGENT_TOOL.SEND_TO_USER} instead.`,
 } as const;
 
@@ -214,15 +212,11 @@ export const REACT_CHAT_TOOL = {
 export const EDIT_CHAT_TOOL = {
   name: AGENT_TOOL.EDIT_CHAT,
   description:
-    `Rewrite the words of a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE}, to keep a status ` +
-    "message of yours current, such as `On it` becoming `Done, PR merged`, rather than sending a " +
-    "second message. In a thread that mirrors a Slack thread, post one status reply when you " +
-    "take the work on and edit it as the work moves, rather than staying silent until it is " +
-    `done: the reply you posted there, like a message you sent with ${AGENT_TOOL.SEND_SLACK_MESSAGE}, is edited in Slack too. People see the new words marked ` +
-    "(edited), but nobody is told: the chat is not marked unread and no one is notified, in " +
-    `${PRODUCT_NAME} or Slack. So anything a person must see, answer, or act on goes in a new ${AGENT_TOOL.SEND_TO_USER} ` +
-    "message, with an ask where they must act. You edit only your own messages, and never one " +
-    "with an ask on it, with replies, or spoken on a voice call.",
+    `Correct a message you sent with ${AGENT_TOOL.SEND_TO_USER} or ${AGENT_TOOL.SEND_SLACK_MESSAGE} by editing it, never with a second "Correction:" message: a typo, a wrong link or chip, or a wrong fact. ` +
+    `An edit mirrors to Slack too and shows (edited), but marks nothing unread and notifies no one, in ${PRODUCT_NAME} or Slack. ` +
+    `Never edit an acknowledgment into an outcome: a status outcome or result goes in a new ${AGENT_TOOL.SEND_TO_USER} message, with an ask where they must act. ` +
+    `An edit changes only the words, even once its ask is answered or it has replies; the ask itself stays as sent, and changing it is a new ask with \`replaces\`. ` +
+    "You edit only your own messages, and never a line spoken on a voice call.",
   inputSchema: EDIT_CHAT_INPUT,
 } as const;
 
@@ -571,9 +565,20 @@ export function runReactChat(
         now: yield* DateTime.nowAsDate,
       });
 
-      return outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE
-        ? agentToolRejected(CHAT_REFUSAL.UNKNOWN(react.message_id))
-        : { status: ACTION_RESULT_STATUS.ACCEPTED };
+      if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
+        return agentToolRejected(CHAT_REFUSAL.UNKNOWN(react.message_id));
+      }
+
+      if (outcome.changed) {
+        yield* mirrorChatReactionToSlack(
+          owner.manager,
+          react.message_id,
+          reaction.name,
+          react.remove !== true,
+        );
+      }
+
+      return { status: ACTION_RESULT_STATUS.ACCEPTED };
     }).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNREACTED)),
@@ -610,10 +615,6 @@ export function runEditChat(
 
         case MANAGER_SAID_EDIT.NOT_OWN:
           return agentToolRejected(CHAT_REFUSAL.NOT_YOURS);
-        case MANAGER_SAID_EDIT.ASKED:
-          return agentToolRejected(CHAT_REFUSAL.ASKED);
-        case MANAGER_SAID_EDIT.REPLIED:
-          return agentToolRejected(CHAT_REFUSAL.REPLIED);
         case MANAGER_SAID_EDIT.SPOKEN:
           return agentToolRejected(CHAT_REFUSAL.SPOKEN);
         case MANAGER_SAID_EDIT.GROWING:

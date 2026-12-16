@@ -1,0 +1,36 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- scrollUntilVisible:
+    element: ".*Get the invitations work ready to ship this week.*"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn: "\\s?\\(edited\\)"
+- extendedWaitUntil:
+    visible: "Edit history"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Ada Lovelace, .*"
+    timeout: 10000
+- assertVisible: ".*this week, and tell me what's left.*"
+- waitForAnimationToEnd
+- takeScreenshot: chat-edit-history
+- tapOn: "Older version"
+- extendedWaitUntil:
+    visible: "Original · Ada Lovelace.*"
+    timeout: 10000
+- assertVisible: "Get the invitations work ready to ship."
+- waitForAnimationToEnd
+- takeScreenshot: chat-edit-history-original

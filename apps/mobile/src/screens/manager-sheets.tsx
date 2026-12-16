@@ -1,9 +1,15 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
+import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import type { Workspace } from "@repo/features/workspace-wire";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   CHOICE_MARK,
@@ -28,11 +34,13 @@ import {
   WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
 import { useHandedAgent } from "../agents/handed-agent.js";
 import {
+  useAgentInstructions,
   useAgentRepositories,
   useAgentTranscript,
   useFollowedAgent,
@@ -42,7 +50,16 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet } from "../close-sheet.js";
-import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
+import { appStateQuery } from "../host/app-state-query.js";
+import { type Proposed, useProposedManager } from "../inbox/proposal-edit-route.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
+import {
+  CLOUD,
+  runsOnOptions,
+  runsOnPicked,
+  useModelPick,
+  useRepositoryPick,
+} from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
 const WORDS = {
@@ -64,7 +81,14 @@ const WORDS = {
   CANCEL: "Cancel",
   FIXED_AFTER_CREATE: "Fixed once the Manager is made.",
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
+  ASK_FOR_GITHUB:
+    "This workspace reaches no repositories yet. Ask an owner or admin to connect GitHub or give it access to a repository.",
+  SET_UP_GITHUB: "Set up GitHub",
   CLOUD: "Cloud",
+  INSTRUCTIONS: "Instructions",
+  INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
+  INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
+  PROPOSED_INSTRUCTIONS: "It starts with the instructions proposed for it.",
 } as const;
 
 const NO_REPOSITORY_ID = "no-repository";
@@ -75,6 +99,8 @@ const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
 const NAME_FIELD_ID = "manager-name";
+
+const INSTRUCTIONS_FIELD_ID = "manager-instructions";
 
 function SheetBar({
   title,
@@ -190,21 +216,66 @@ function FaceRow({
 }
 
 export function NewManagerScreen() {
+  const { proposal } = useLocalSearchParams<{ proposal?: string }>();
+
+  return proposal === undefined ? <NewManagerForm /> : <ProposedNewManager proposal={proposal} />;
+}
+
+function ProposedNewManager({ proposal }: { readonly proposal: string }) {
+  const proposed = useProposedManager(proposal);
+  const leave = useCloseSheet();
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
+
+  if (proposed === undefined || workspace === undefined) {
+    return (
+      <>
+        <SheetBar
+          title={WORDS.NEW_MANAGER}
+          act={{ words: WORDS.CREATE, disabled: true, onPress: leave }}
+          onCancel={leave}
+        />
+        <Screen>
+          <SettingsForm>
+            <ListSection>
+              <LoadingRow words={loadingWords("the proposal")} />
+            </ListSection>
+          </SettingsForm>
+        </Screen>
+      </>
+    );
+  }
+
+  return <NewManagerForm key={proposed.subject} proposed={{ ...proposed, workspace }} />;
+}
+
+function NewManagerForm({
+  proposed,
+}: {
+  readonly proposed?: (Proposed<ManagerProposal> & { readonly workspace: Workspace }) | undefined;
+}) {
+  const asked = proposed?.request;
   const router = useRouter();
   const leave = useCloseSheet();
-  const workspace = useTasksWorkspace();
+  const chosenWorkspace = useTasksWorkspace();
+  const workspace = proposed?.workspace ?? chosenWorkspace;
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick(workspace?.id);
+  const manages = workspace !== undefined && managesWorkspace(workspace);
+
+  const model = useModelPick(
+    workspace?.id,
+    asked === undefined ? undefined : { model: asked.model, effort: asked.effort },
+  );
 
   const create = useCreateManager(workspace?.id, (agentId) =>
     router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.AGENTS)),
   );
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  const [name, setName] = useState("");
-  const [picks, setPicks] = useState<readonly string[] | undefined>(undefined);
-  const [runsOn, setRunsOn] = useState(CLOUD);
-  const [face, setFace] = useState<ManagerFace | undefined>(undefined);
+  const [name, setName] = useState(asked?.name ?? "");
+  const [picks, setPicks] = useState(asked === undefined ? undefined : (asked.repositories ?? []));
+  const [runsOn, setRunsOn] = useState(asked === undefined ? CLOUD : runsOnPicked(asked.runsOn));
+  const [face, setFace] = useState<ManagerFace | undefined>(asked?.face);
   const [facePicking, setFacePicking] = useState(false);
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
@@ -232,7 +303,15 @@ export function NewManagerScreen() {
     if (!ready || choice === undefined) return;
 
     void making.run(() =>
-      create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
+      create({
+        name: trimmed,
+        repositories: chosen,
+        runsOn,
+        choice,
+        face,
+        instructions: asked?.instructions,
+        proposal: proposed?.subject,
+      }).then((made) => {
         if ("refused" in made) return made.refused;
 
         leave();
@@ -255,15 +334,23 @@ export function NewManagerScreen() {
       />
       <Screen>
         <SettingsForm>
-          <ListSection title={WORDS.NAME} footer={making.refusal} footerTone={FOOTER_TONE.FAILURE}>
+          <ListSection
+            title={WORDS.NAME}
+            footer={
+              making.refusal ??
+              (asked?.instructions === undefined ? undefined : WORDS.PROPOSED_INSTRUCTIONS)
+            }
+            footerTone={making.refusal === undefined ? undefined : FOOTER_TONE.FAILURE}
+          >
             <WordsField
               look={WORDS_LOOK.LINE}
               placeholder={WORDS.NAME_PLACEHOLDER}
+              initialWords={asked?.name}
               onWords={(words) => {
                 setName(words);
                 changed();
               }}
-              autoFocus
+              autoFocus={asked === undefined}
               testId={NAME_FIELD_ID}
             />
           </ListSection>
@@ -275,7 +362,9 @@ export function NewManagerScreen() {
             footer={
               repositories.failed ??
               (repositories.live && repositories.options.length === 0
-                ? WORDS.NO_REPOSITORIES
+                ? manages
+                  ? WORDS.NO_REPOSITORIES
+                  : WORDS.ASK_FOR_GITHUB
                 : WORDS.REPOSITORIES_HINT)
             }
             footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
@@ -290,6 +379,13 @@ export function NewManagerScreen() {
                 onPress={repositories.retry}
               />
             )}
+            {manages && repositories.live && repositories.options.length === 0 ? (
+              <PushRow
+                label={WORDS.SET_UP_GITHUB}
+                goes={PUSH_ROW_GOES.PAGE}
+                onPress={() => router.push(SETTINGS_ROUTE.GITHUB)}
+              />
+            ) : null}
             <PickRows
               options={[...repositories.options, NO_REPOSITORY_OPTION]}
               picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
@@ -360,15 +456,24 @@ export function ManagerSettingsScreen() {
   const actions = useAgentActions(agentId, undefined);
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
+  const instructions = useAgentInstructions(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
+  const [instructing, setInstructing] = useState<string | undefined>(undefined);
   const [facePicking, setFacePicking] = useState(false);
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
+  const kept = instructions.instructions;
+  const instructed = instructing?.trim();
 
   const done = () => {
     actions.leaving();
 
     if (typed !== "" && typed !== named) actions.rename(typed);
+
+    if (kept !== undefined && instructed !== undefined && instructed !== kept.trim()) {
+      actions.changeInstructions(instructed);
+    }
+
     leave();
   };
 
@@ -400,6 +505,7 @@ export function ManagerSettingsScreen() {
                   look={WORDS_LOOK.LINE}
                   placeholder={WORDS.NAME_PLACEHOLDER}
                   initialWords={named}
+                  words={name}
                   onWords={setName}
                   testId={NAME_FIELD_ID}
                 />
@@ -427,6 +533,27 @@ export function ManagerSettingsScreen() {
                   disabled={!settled}
                 />
               </ListSection>
+              <ListSection title={WORDS.INSTRUCTIONS} footer={WORDS.INSTRUCTIONS_LINE}>
+                {kept !== undefined ? (
+                  <WordsField
+                    placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+                    label={WORDS.INSTRUCTIONS}
+                    initialWords={kept}
+                    words={instructing}
+                    onWords={setInstructing}
+                    maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                    testId={INSTRUCTIONS_FIELD_ID}
+                  />
+                ) : instructions.failed ? (
+                  <FailedReadRow
+                    label={readFailedWords("the instructions")}
+                    act={TRY_AGAIN_WORDS}
+                    onPress={instructions.retry}
+                  />
+                ) : (
+                  <LoadingRow words={loadingWords("the instructions")} />
+                )}
+              </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
                 <RepositoriesRow agentId={agentId} repositories={repositories} />
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
@@ -437,9 +564,18 @@ export function ManagerSettingsScreen() {
       </Screen>
       <FaceSheet
         face={agent?.face}
+        name={agent !== undefined && !isChiefOfStaff(agent) ? typed : undefined}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
         onPick={actions.changeFace}
+        onRename={
+          agent !== undefined && !isChiefOfStaff(agent)
+            ? (next) => {
+                setName(next);
+                actions.rename(next);
+              }
+            : undefined
+        }
       />
     </>
   );

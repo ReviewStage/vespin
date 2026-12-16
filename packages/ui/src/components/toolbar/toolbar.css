@@ -24,19 +24,6 @@
     background: var(--ui-toolbar-ground, transparent);
   }
 
-  [data-ui-profile="desktop"] .ui-toolbar {
-    -webkit-app-region: drag;
-  }
-
-  [data-ui-profile="desktop"] .ui-toolbar-actions,
-  [data-ui-profile="desktop"] .ui-toolbar-title-press,
-  [data-ui-profile="desktop"] .ui-toolbar-title-menu,
-  [data-ui-profile="desktop"] .ui-toolbar-title-edit,
-  [data-ui-profile="desktop"] .ui-toolbar-detail,
-  [data-ui-profile="desktop"] .ui-toolbar-tag {
-    -webkit-app-region: no-drag;
-  }
-
   .ui-toolbar[data-start="column"] {
     --ui-toolbar-start: var(--ui-toolbar-column-inset);
   }
@@ -199,10 +186,6 @@
     margin: 0 calc(var(--ui-toolbar-wrap-heading-end) - var(--ui-toolbar-edge-end))
       calc(-1 * var(--ui-toolbar-edge-block))
       calc(var(--ui-toolbar-wrap-heading-start) - var(--ui-toolbar-edge-start));
-  }
-
-  [data-ui-profile="desktop"] .ui-toolbar[data-wrapped="true"] > .ui-toolbar-heading {
-    -webkit-app-region: no-drag;
   }
 
   .ui-toolbar[data-wrapped="true"] > .ui-toolbar-actions {

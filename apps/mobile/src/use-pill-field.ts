@@ -1,8 +1,17 @@
-import { fileMarker, writtenMarkers } from "@repo/features/file-marker";
+import { fileMarker } from "@repo/features/file-marker";
+import {
+  chipMoves,
+  composerThumbnails,
+  localFileAddress,
+  NO_CHIPS_SEEN,
+  type PendingPicture,
+  type WrittenThumbnail,
+} from "@repo/features/picture-chips";
 import { filePill } from "@repo/features/pill-words";
 import {
   type AttachedPicture,
   type CaretAtWord,
+  type CaretBareContext,
   type ComposerPills,
   type PillFieldHandle,
   usePicturesView,
@@ -18,11 +27,6 @@ const HELD_PICTURE_PREFIX = "held-picture";
 
 const DATA_ADDRESS = /^data:([^;,]+);base64,(.+)$/u;
 
-interface WrittenPicture {
-  readonly address: string;
-  readonly file: string;
-}
-
 function deleteWritten(file: string) {
   try {
     const written = new File(file);
@@ -33,8 +37,12 @@ function deleteWritten(file: string) {
   }
 }
 
-function useHeldPictureFiles(attached: readonly AttachedPicture[]): ReadonlyMap<string, string> {
-  const [written, setWritten] = useState<ReadonlyMap<string, WrittenPicture>>(new Map());
+function useHeldPictureFiles(
+  attached: readonly AttachedPicture[],
+  pending: readonly PendingPicture[] | undefined,
+  keptThumbnails: ReadonlyMap<string, string> | undefined,
+): ReadonlyMap<string, string> {
+  const [written, setWritten] = useState<ReadonlyMap<string, WrittenThumbnail>>(new Map());
   const writing = useRef(new Map<string, string>());
 
   useEffect(() => {
@@ -50,11 +58,12 @@ function useHeldPictureFiles(attached: readonly AttachedPicture[]): ReadonlyMap<
     }
 
     for (const { id, address } of attached) {
-      const read = address === undefined ? undefined : DATA_ADDRESS.exec(address);
+      if (address === undefined || localFileAddress(address) !== undefined) continue;
+      const read = DATA_ADDRESS.exec(address);
 
       const settled = writing.current.get(id) === address || written.get(id)?.address === address;
 
-      if (address === undefined || read === null || read === undefined || settled) continue;
+      if (read === null || settled) continue;
 
       const [, mediaType = "", base64 = ""] = read;
       writing.current.set(id, address);
@@ -72,15 +81,8 @@ function useHeldPictureFiles(attached: readonly AttachedPicture[]): ReadonlyMap<
   }, [attached, written]);
 
   return useMemo(
-    () =>
-      new Map(
-        attached.flatMap(({ id, name, address }) => {
-          const file = written.get(id);
-
-          return file === undefined || file.address !== address ? [] : [[name, file.file] as const];
-        }),
-      ),
-    [attached, written],
+    () => composerThumbnails({ attached, pending, written, kept: keptThumbnails }),
+    [attached, pending, written, keptThumbnails],
   );
 }
 
@@ -92,54 +94,58 @@ export interface PillFieldHeld {
 export function usePillField(
   words: string,
   onWords: (words: string) => void,
-  pictures: Pick<AttachedPictures, "attached" | "detach">,
+  pictures: Pick<AttachedPictures, "attached" | "detach"> &
+    Partial<Pick<AttachedPictures, "pending">>,
+  keptFiles?: ReadonlySet<string> | undefined,
+  onBlur?: (() => void) | undefined,
+  keptThumbnails?: ReadonlyMap<string, string> | undefined,
 ): PillFieldHeld {
   const field = useRef<PillFieldHandle>(null);
   const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
+  const [bareWord, setBareWord] = useState<CaretBareContext | undefined>(undefined);
   const [focused, setFocused] = useState(false);
+  const { attached, pending, detach } = pictures;
 
   const held = useMemo(
-    () => new Set(pictures.attached.map((each) => each.name)),
-    [pictures.attached],
+    () =>
+      new Set([
+        ...attached.map((each) => each.name),
+        ...(pending ?? []).map((each) => each.name),
+        ...(keptFiles ?? []),
+      ]),
+    [attached, pending, keptFiles],
   );
 
-  const placing = useRef(new Set<string>());
-  const written = useRef(new Set<string>());
-  const { attached, detach } = pictures;
-  const thumbnails = useHeldPictureFiles(attached);
+  const seen = useRef(NO_CHIPS_SEEN);
+  const thumbnails = useHeldPictureFiles(attached, pending, keptThumbnails);
   const view = usePicturesView();
 
   useEffect(() => {
-    const inWords = new Set(writtenMarkers(words).map((marker) => marker.name));
+    const moves = chipMoves(words, { attached, pending }, seen.current);
+    seen.current = moves.seen;
 
-    for (const { id, name } of attached) {
-      if (written.current.has(name) && !inWords.has(name)) detach(id);
-    }
+    for (const id of moves.detach) detach(id);
 
-    const unplaced = [...held].filter(
-      (name) => !inWords.has(name) && !placing.current.has(name) && !written.current.has(name),
-    );
+    if (moves.words !== undefined) return onWords(moves.words);
 
-    written.current = new Set([...inWords].filter((name) => held.has(name)));
-    placing.current = new Set(
-      [...placing.current, ...unplaced].filter(
-        (name) => held.has(name) && !written.current.has(name),
-      ),
-    );
+    if (moves.place.length === 0) return;
 
-    if (unplaced.length === 0) return;
-
-    if (field.current !== null) return field.current.place(unplaced.map(filePill));
-    const markers = unplaced.map(fileMarker).join(" ");
+    if (field.current !== null) return field.current.place(moves.place.map(filePill));
+    const markers = moves.place.map(fileMarker).join(" ");
     onWords(words.trim() === "" ? `${markers} ` : `${words.trimEnd()} ${markers} `);
-  }, [words, onWords, held, attached, detach]);
+  }, [words, onWords, attached, pending, detach]);
 
   return {
     pills: {
       field,
       onAtWord: setAtWord,
+      onBareWord: setBareWord,
       files: held,
-      onFocusChange: setFocused,
+      onFocusChange: (next) => {
+        setFocused(next);
+
+        if (!next) onBlur?.();
+      },
       thumbnails,
       onPicturePress: (name) => {
         const source = thumbnails.get(name) ?? attached.find((each) => each.name === name)?.address;
@@ -150,8 +156,9 @@ export function usePillField(
     },
     mentions: {
       word: atWord,
+      bareWord,
       focused,
-      pick: (pill) => field.current?.pick(pill),
+      pick: (pill, word) => field.current?.pick(pill, word),
       rewrite: (words) => field.current?.rewrite(words),
     },
   };

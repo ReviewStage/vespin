@@ -80,7 +80,9 @@ export function machineCommandsProcedures(seams: MachineCommandsProcedureSeams) 
       return { command: claimed.value };
     }),
     listening: machineCommands.listening.effect(function* ({ context, input }) {
-      yield* hostedStoreOrUnavailable(markMachineListening(context.userId, input.deviceId));
+      yield* hostedStoreOrUnavailable(
+        markMachineListening(context.userId, input.deviceId, input.usage),
+      );
 
       return { listening: true } as const;
     }),

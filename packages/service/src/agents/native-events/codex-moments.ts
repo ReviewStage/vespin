@@ -47,6 +47,7 @@ const ITEM = {
   SUBAGENT: "collabAgentToolCall",
   IMAGE_VIEW: "imageView",
   COMPACTION: "contextCompaction",
+  SLEEP: "sleep",
 } as const;
 
 const FAILED_STATUSES: ReadonlySet<string> = new Set(["failed", "declined", "interrupted"]);
@@ -68,6 +69,8 @@ const PLAN_REASON_STATUS: ReadonlyMap<string, PlanStatus> = new Map([
 ]);
 
 const PLAN_NOT_INCLUDED = "To use Codex with your ChatGPT plan, upgrade";
+
+const MODEL_NOT_IN_PLAN = "not supported when using Codex with a ChatGPT account";
 
 const SAFEGUARD_REFUSALS: ReadonlySet<string | undefined> = new Set([
   CODEX_ERROR_INFO.CYBER_POLICY,
@@ -174,6 +177,10 @@ const readSubagent = Schema.decodeUnknownOption(
 
 const readImageView = Schema.decodeUnknownOption(
   Schema.Struct({ ...ITEM_FIELDS, path: Schema.String }),
+);
+
+const readSleep = Schema.decodeUnknownOption(
+  Schema.Struct({ ...ITEM_FIELDS, durationMs: Schema.Number }),
 );
 
 const readPlan = Schema.decodeUnknownOption(
@@ -359,6 +366,14 @@ function callOf(type: string, item: WireValue): Option.Option<Answered> {
         name: CODEX_TOOL.IMAGE_VIEW,
         input: { path: view.path },
         answer: { workspaceTool: false, text: PICTURE_STAND_IN, output: PICTURE_STAND_IN },
+        failed: false,
+      }));
+    case ITEM.SLEEP:
+      return Option.map(readSleep(item), (sleep) => ({
+        callId: sleep.id,
+        name: CODEX_TOOL.SLEEP,
+        input: { durationMs: sleep.durationMs },
+        answer: { workspaceTool: false, text: "", output: { durationMs: sleep.durationMs } },
         failed: false,
       }));
     default:
@@ -572,6 +587,7 @@ function planStatusOfInfo(info: WireValue | undefined): PlanStatus | undefined {
     case CODEX_ERROR_INFO.RATE_LIMIT_EXCEEDED:
     case CODEX_ERROR_INFO.FLEX_UNAVAILABLE:
     case CODEX_ERROR_INFO.SERVER_OVERLOADED:
+    case CODEX_ERROR_INFO.MODEL_NOT_FOUND:
     case CODEX_ERROR_INFO.CYBER_POLICY:
     case CODEX_ERROR_INFO.MISALIGNMENT_POLICY_VIOLATION:
     case CODEX_ERROR_INFO.TOO_MANY_DENIALS:
@@ -630,11 +646,20 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
   const plan = PLAN_REFUSAL_ORDER.find((status) => found.has(status));
   const kept = failure.slice(0, FAILURE_CHARS);
 
-  const ended: readonly NativeMoment[] = SAFEGUARD_REFUSALS.has(
-    codexErrorKind(error?.codexErrorInfo),
-  )
+  const kind = codexErrorKind(error?.codexErrorInfo);
+
+  const planExcludesModel =
+    kind === CODEX_ERROR_INFO.MODEL_NOT_FOUND && said.includes(MODEL_NOT_IN_PLAN);
+
+  const ended: readonly NativeMoment[] = SAFEGUARD_REFUSALS.has(kind)
     ? [{ kind: NATIVE_MOMENT.REFUSED, detail: kept }, { kind: NATIVE_MOMENT.RESULT }]
-    : [{ kind: NATIVE_MOMENT.RESULT, failure: kept }];
+    : [
+        {
+          kind: NATIVE_MOMENT.RESULT,
+          failure: kept,
+          ...(planExcludesModel ? { planExcludesModel } : undefined),
+        },
+      ];
 
   return [
     ...ended,

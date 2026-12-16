@@ -23,22 +23,25 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_ROLE, SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
+  instructionsHolding,
   RIG_ENVIRONMENT,
   RIG_ORIGIN,
   rigKeyRing,
@@ -103,6 +106,7 @@ interface AccountAsked {
   readonly keys: readonly ProviderKeyProvider[];
   readonly model: string;
   readonly onMac?: boolean;
+  readonly onHostVm?: boolean;
   readonly permissionMode?: AgentPermissionMode;
   readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 }
@@ -121,6 +125,15 @@ const accountWith = (asked: AccountAsked) =>
       yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
     }
 
+    if (asked.onHostVm === true) {
+      yield* registerDevice(userId, {
+        id: deviceId,
+        name: "Studio",
+        ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+      });
+    }
+
     const task = yield* startTask(userId, { name: "Teammate invitations" });
 
     const started = yield* createAgent(userId, {
@@ -136,6 +149,9 @@ const accountWith = (asked: AccountAsked) =>
         ? undefined
         : { permissionMode: asked.permissionMode }),
       ...(asked.onMac === true ? { machine: AGENT_MACHINE.DEVICE, deviceId } : undefined),
+      ...(asked.onHostVm === true
+        ? { machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider: SANDBOX_PROVIDER.HOST }
+        : undefined),
     });
 
     const agent = Option.getOrThrow(started).agent;
@@ -159,7 +175,7 @@ const harnessesOf = (userId: string) =>
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
       agyToolLists: () => Effect.succeed({}),
-      instructions: () => Effect.succeed("You are a Vespin coding agent."),
+      instructions: () => Effect.succeed(instructionsHolding("You are a Vespin coding agent.")),
       nextSequence: () => Effect.sync(() => sequence.next),
     };
 
@@ -173,8 +189,7 @@ const harnessesOf = (userId: string) =>
       environment,
       NO_GITHUB,
       Layer.succeed(AgentImage, {
-        reference: Effect.succeed("agent-image:fixture"),
-        runner: Effect.succeed([]),
+        ...fixtureAgentImage(),
       }),
     );
 
@@ -195,7 +210,7 @@ const harnessesOf = (userId: string) =>
                 : Option.none(),
     });
 
-    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
+    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(userId, command));
 
     return { api, sequence, claude, codex, gemini, reached, launches };
   });
@@ -238,6 +253,12 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     {
       name: "no payer for the new provider",
       asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE },
+      to: GPT,
+      error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
+    },
+    {
+      name: "no payer for the new provider, in a VM on its starter's Mac as in the cloud",
+      asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE, onHostVm: true },
       to: GPT,
       error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
     },
@@ -397,7 +418,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             assert.ok("sessionId" in opened, JSON.stringify(opened));
             yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
             const command = harnesses.api.commands.at(-1) ?? assert.fail("nothing launched");
-            const launched = yield* sandboxLaunch(harnesses.api, userId, command);
+            const launched = yield* sandboxLaunch(userId, command);
 
             const lines = yield* runnerLinesPast(userId, agent.id, {
               launch: launched.firstSequence,
@@ -410,6 +431,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
               agent.conversationId,
               yield* Clock.currentTimeMillis,
             );
+            harnesses.api.exit(command, 0);
 
             return lines.map((line) => line.text).join("\n");
           });

@@ -32,13 +32,12 @@ import {
   LOADING_ROW_LOOK,
   LoadingRow,
   type LongPressGroup,
-  NOTICE_KIND,
   ROW_ACTION_TONE,
   RowForEach,
   RowList,
   Screen,
+  SHAKE_UNDO_ACTION,
   useColors,
-  useFailureNotices,
   VERSION_WRITER,
   VersionRow,
   type VersionWriter,
@@ -52,6 +51,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentsOnTasks } from "../tasks/task-windows.js";
 import {
@@ -100,7 +100,6 @@ const RESTORE_BAR = "Restore";
 function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
 
   return (seq) => {
     const subject = { kind: WRITE_SUBJECT.TASK_DESCRIPTION, id: taskId };
@@ -134,11 +133,9 @@ function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
         subject,
         went: BUZZ.SUCCESS,
         done: () => {
-          notices.say({
-            kind: NOTICE_KIND.DONE,
-            words: VERSION_HISTORY_WORDS.RESTORED,
-            undo: undoOf(replaced),
-          });
+          const undo = undoOf(replaced);
+
+          if (undo !== undefined) registerShakeUndo(SHAKE_UNDO_ACTION.RESTORE_VERSION, undo);
         },
       },
     );
@@ -239,6 +236,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
               <VersionRow
                 writer={versionWriter(line.lastEdit, pictureOf, harnessOf(line.agentId))}
                 name={revisionWriterName(line.lastEdit, history.readerId)}
+                via={line.lastEdit.via}
                 summary={revisionSummary(line)}
                 at={line.lastEdit.at}
                 current={line.seq === newest}

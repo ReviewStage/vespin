@@ -34,13 +34,13 @@ Choose **Move to** in the agent's menu. We stop the agent and continue it in the
 
 ## Run agents on this Mac
 
-Turn on **Run agents on this Mac** in **Settings › Machines**. If macOS asks, allow Vespin in **System Settings › General › Login Items**.
+Turn on **Run agents on this Mac** in **Settings › Your machines**. If macOS asks, allow Vespin in **System Settings › General › Login Items**.
 
 To keep the Mac from sleeping while agents work, set **Keep this Mac awake** in **Settings › This Mac**. Closing the lid still puts it to sleep.
 
 ## Add a machine
 
-1. On the machine, as the user whose agents it should run, run `curl -fsSL https://vespin.dev/install.sh | sh` without `sudo`. **Settings › Machines › Add a machine** shows the same command. It needs no Vespin app, on a Mac either.
+1. On the machine, as the user whose agents it should run, run `curl -fsSL https://vespin.dev/install.sh | sh` without `sudo`. **Settings › Your machines › Add a machine** shows the same command. It needs no Vespin app, on a Mac either.
 2. Open the link it prints and approve the code.
 
 Before you start an agent there, sign in on that machine to Claude Code or Codex, and to GitHub with `gh auth login` or SSH. A machine only runs its owner's agents.

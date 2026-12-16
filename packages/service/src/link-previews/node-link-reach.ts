@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 import { RequestFilteringHttpsAgent } from "request-filtering-agent";
 import { HOP_FAILURE, type HopAnswer, type HopTransport } from "./link-preview-read.js";
 
@@ -26,7 +26,7 @@ function boundedBody(
       headers: Object.fromEntries(
         Object.entries(response.headers).map(([name, value]): [string, string | undefined] => [
           name,
-          Array.isArray(value) ? value.join(", ") : value,
+          Arr.isArray(value) ? value.join(", ") : value,
         ]),
       ),
       bytes: new Uint8Array(whole.buffer, whole.byteOffset, whole.byteLength),

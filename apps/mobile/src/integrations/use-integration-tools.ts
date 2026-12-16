@@ -61,7 +61,7 @@ export function useIntegrationTools(connected: readonly string[]): IntegrationTo
       if (asked === undefined) return;
 
       void acts[ACT_KIND.INTEGRATIONS_TOOLS_RETRY](asked).catch((cause: unknown) =>
-        console.error("Reading the integration's tools again did not go.", cause),
+        console.error("Failed to refetch the integration's tools.", cause),
       );
     },
   };

@@ -1,3 +1,4 @@
+import { DRAFTS_AND_SENT_WORDS } from "@repo/features/drafts-sent-model";
 import { MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
@@ -21,13 +22,13 @@ export const VERSION_HISTORY_WORDS = "Version history";
 
 export const INBOX_WORDS = "Inbox";
 
+export { DRAFTS_AND_SENT_WORDS };
+
 export const SETTINGS_WORDS = "Settings";
 
 export const ADMIN_WORDS = "Admin";
 
 export const AUTOMATIONS_WORDS = "Automations";
-
-export const MACHINES_WORDS = "Machines";
 
 export const AUTOMATION_RUNS_WORDS = "Runs";
 

@@ -47,12 +47,21 @@ import {
   Fragment,
   type Mark,
   type Node as PmNode,
+  type ResolvedPos,
   type Schema,
   Slice,
 } from "@tiptap/pm/model";
-import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  EditorState,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
+import { CLIPBOARD_FLAVOR } from "../clipboard-flavor.js";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
 import { chipOverSelection, chipSpacing, spacedChip, typedAtChipSpace } from "./chip-spacing.js";
 import {
@@ -74,6 +83,7 @@ import {
   sameTrigger,
 } from "./contract.js";
 import { copiedFileOf, dataAddress, fileOfCopy, sameFile } from "./copied-files.js";
+import { InlineCode } from "./inline-code.js";
 import {
   MENTION_NODE,
   type MentionToken,
@@ -82,7 +92,7 @@ import {
   mentionTokens,
   pastedMention,
 } from "./mention-node.js";
-import { quoteNode } from "./quote-node.js";
+import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { withoutTipTapChords, writingKeys } from "./writing-keys.js";
 
@@ -98,14 +108,14 @@ const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const SPACE = " ";
 const NEWLINE = "\n";
+const LINE_BREAK = /\r\n?|[\u2028\u2029]/gu;
 const SKILL_NODE = "skill";
 const FILE_NODE = "fileChip";
 const QUOTE_NODE = "blockquote";
 const HARD_BREAK_NODE = "hardBreak";
+const PARAGRAPH_NODE = "paragraph";
 
 const NO_COMMANDS: ReadonlySet<string> = new Set();
-
-const MENTION_RULE_PRIORITY = 60;
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
@@ -369,6 +379,10 @@ function schemaMark(schema: Schema, mark: InlineMark): Mark {
   return schema.mark(mark.name, mark.href === undefined ? null : { href: mark.href });
 }
 
+function literalParagraph(schema: Schema, line: string): PmNode {
+  return schema.node(PARAGRAPH_NODE, null, line === "" ? [] : [schema.text(line)]);
+}
+
 function paragraphsOf(schema: Schema, text: string, chipping: Chipping): PmNode[] {
   const tokens = chipTokens(text, chipping);
   const paragraphs: PmNode[] = [];
@@ -381,7 +395,7 @@ function paragraphsOf(schema: Schema, text: string, chipping: Chipping): PmNode[
     fence = fenceAfter(fence, line);
 
     if (fenceBefore !== undefined || fence !== undefined) {
-      paragraphs.push(schema.node("paragraph", null, line === "" ? [] : [schema.text(line)]));
+      paragraphs.push(literalParagraph(schema, line));
       lineStart = lineEnd + NEWLINE.length;
       continue;
     }
@@ -480,7 +494,12 @@ function chipped(
   return tr.setMeta(CHIPPED_META, true);
 }
 
-const DOCUMENT_ENTER = chainCommands(createParagraphNear, liftEmptyBlock, splitBlock);
+const DOCUMENT_ENTER = chainCommands(
+  lineAboveQuote,
+  createParagraphNear,
+  liftEmptyBlock,
+  splitBlock,
+);
 
 function removedChip(view: EditorView, key: string): boolean {
   const { selection } = view.state;
@@ -693,24 +712,6 @@ function fileNode(
 
 function composerMentionNode(drawMention: MentionDrawer | undefined) {
   return mentionNode(drawMention).extend({
-    parseHTML() {
-      return [
-        {
-          tag: `a[data-chip="${MENTION_NODE}"][href]`,
-          priority: MENTION_RULE_PRIORITY,
-          getAttrs: (element) => {
-            const link = mentionLink({
-              name: element.textContent.replace(/^@/u, ""),
-              target: element.getAttribute("href") ?? "",
-            });
-
-            const [token] = mentionTokens(link);
-
-            return token?.start === 0 && token.end === link.length ? { ...token.mention } : false;
-          },
-        },
-      ];
-    },
     renderHTML({ node }) {
       const { name, target } = node.attrs;
 
@@ -732,6 +733,7 @@ function composerExtensions(
   const kit = StarterKit.configure({
     blockquote: false,
     bulletList: false,
+    code: false,
     codeBlock: false,
     dropcursor: false,
     heading: false,
@@ -746,6 +748,7 @@ function composerExtensions(
 
   return [
     withoutTipTapChords(kit),
+    withoutTipTapChords(InlineCode),
     writingKeys.configure({ actions: WRITING_ACTIONS }),
     ...formatReports(props.format),
     skillNode(props.drawChip, chips.known),
@@ -969,6 +972,25 @@ function adoptedSlice(slice: Slice, state: ComposerState, props: ComposerEditorP
   return new Slice(content, slice.openStart, slice.openEnd);
 }
 
+function withNewlines(text: string): string {
+  return text.replace(LINE_BREAK, NEWLINE);
+}
+
+function loneMention(slice: Slice): MentionNode | undefined {
+  const line = slice.content.childCount === 1 ? slice.content.firstChild : null;
+  const only = line?.type.name === PARAGRAPH_NODE && line.childCount === 1 ? line.firstChild : null;
+
+  if (only?.type.name !== MENTION_NODE) return undefined;
+
+  return { name: String(only.attrs.name), target: String(only.attrs.target) };
+}
+
+function literalSlice(schema: Schema, text: string): Slice {
+  const lines = text.split(NEWLINE).map((line) => literalParagraph(schema, line));
+
+  return Slice.maxOpen(Fragment.fromArray(lines));
+}
+
 function pasted(
   view: EditorView,
   event: ClipboardEvent,
@@ -982,7 +1004,19 @@ function pasted(
 
   if (state.input === COMPOSER_INPUT.READ_ONLY) return true;
   const { doc, selection, schema } = view.state;
-  const words = fragmentText(slice.content);
+  const inCode = caretInCode(textOf(doc), offsetAt(doc, selection.from));
+  const carried = withNewlines(event.clipboardData?.getData(CLIPBOARD_FLAVOR.MARKDOWN) ?? "");
+  const rich = carried !== "";
+  const plain = withNewlines(event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "");
+  const literal = rich && inCode;
+
+  const given = !rich
+    ? slice
+    : literal
+      ? literalSlice(schema, plain)
+      : sliceOf(schema, carried, state);
+
+  const words = fragmentText(given.content);
 
   if (props.onPasteText?.(words) === true) return true;
 
@@ -990,29 +1024,33 @@ function pasted(
     sentText(view.state.tr.replaceSelection(sliceOf(schema, pasting, state)).doc, state.escapes)
       .length - props.maxLength;
 
-  const mention = props.mentions?.pasted(words);
+  const mention = !rich ? props.mentions?.pasted(words) : literal ? undefined : loneMention(given);
 
-  if (
-    mention !== undefined &&
-    over(`${mentionLink(mention)}${SPACE}`) <= 0 &&
-    !caretInCode(textOf(doc), offsetAt(doc, selection.from))
-  ) {
+  if (mention !== undefined && over(`${mentionLink(mention)}${SPACE}`) <= 0 && !inCode) {
     return pastedMention(view, event, () => mention);
   }
 
-  let kept = words;
+  if (rich && over(words) <= 0) {
+    view.dispatch(view.state.tr.replaceSelection(given).scrollIntoView().setMeta("paste", true));
+
+    return true;
+  }
+
+  const whole = rich ? plain : words;
+  let kept = whole;
 
   for (let excess = over(kept); excess > 0 && kept !== ""; excess = over(kept)) {
     kept = kept.slice(0, Math.max(0, kept.length - excess));
   }
 
-  if (kept === words) return false;
+  if (!rich && kept === words) return false;
 
   if (kept !== "") {
-    view.dispatch(view.state.tr.replaceSelection(sliceOf(schema, kept, state)).scrollIntoView());
+    const laid = literal ? literalSlice(schema, kept) : sliceOf(schema, kept, state);
+    view.dispatch(view.state.tr.replaceSelection(laid).scrollIntoView());
   }
 
-  props.onPasteCut?.();
+  if (kept !== whole) props.onPasteCut?.();
 
   return true;
 }
@@ -1100,6 +1138,7 @@ function composerProps(state: ComposerState, props: ComposerEditorProps): Editor
     transformPasted: (slice) => adoptedSlice(slice, state, props),
     handlePaste: (view, event, slice) => pasted(view, event, slice, state, props),
     handleDrop: (_view, event) => event.dataTransfer?.types.includes("Files") === true,
+    transformPastedText: withNewlines,
     clipboardTextParser: (text, _context, _plain, view) => sliceOf(view.state.schema, text, state),
     clipboardTextSerializer: copiedText,
   };
@@ -1290,9 +1329,20 @@ function laidInQuote(
   return false;
 }
 
-function marked(editor: Editor, state: ComposerState, maxLength: number): ComposerMark {
+function inlineBefore($at: ResolvedPos): number {
+  if ($at.parent.inlineContent) return $at.pos;
+
+  return Selection.findFrom($at, -1, true)?.to ?? $at.pos;
+}
+
+function marked(
+  editor: Editor,
+  state: ComposerState,
+  maxLength: number,
+  $at: ResolvedPos,
+): ComposerMark {
   const mark = Symbol("mark");
-  state.marks.set(mark, editor.state.selection.to);
+  state.marks.set(mark, inlineBefore($at));
 
   return {
     insert: (words) => {
@@ -1475,7 +1525,14 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
     ...editorFormatting(editor),
     clear: () => laidIn(editor, state, ""),
     replace: (text) => laidIn(editor, state, text),
-    mark: () => marked(editor, state, props.maxLength),
+    mark: () => marked(editor, state, props.maxLength, editor.state.selection.$to),
+    markEnd: () =>
+      marked(
+        editor,
+        state,
+        props.maxLength,
+        editor.state.doc.resolve(editor.state.doc.content.size),
+      ),
     chooseSkill: (name) =>
       choseChip(editor, state.trigger, editor.schema.node(SKILL_NODE, { name })),
     chooseMention: (mention) =>

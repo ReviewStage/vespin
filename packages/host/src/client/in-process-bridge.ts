@@ -122,6 +122,7 @@ export function createInProcessBridge(
       recordSurfaceEvent: reports.recordSurfaceEvent,
       onShowLink: said.onShowLink.subscribe,
       onMenuCommand: neverDelivered,
+      onSwipeCommand: neverDelivered,
       onChime: neverDelivered,
       onVoiceCallPress: neverDelivered,
     };

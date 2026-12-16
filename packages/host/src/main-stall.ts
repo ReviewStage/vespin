@@ -340,6 +340,10 @@ export function stallHeldBy(
     : STALL_HELD_BY.NATIVE;
 }
 
+export function stallSendsEvent(stall: Pick<MainStall, "native">, heldBy: StallHeldBy): boolean {
+  return stall.native !== undefined || heldBy !== STALL_HELD_BY.NATIVE;
+}
+
 export function stallFrames(
   paused: readonly PausedFrame[],
   scripts: ReadonlyMap<string, string>,

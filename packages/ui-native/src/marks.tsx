@@ -25,7 +25,7 @@ import {
   scaleEffect,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
-import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
 import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
@@ -40,7 +40,7 @@ import {
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
 import { identityLetter } from "@repo/features/workspace-tile";
-import { memo, useContext, useState } from "react";
+import { createContext, memo, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
@@ -59,6 +59,8 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
+  AGENT_TILE_LOOK,
+  type AgentTileLook,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
   REPOSITORY_CORNER,
@@ -296,7 +298,7 @@ export function Avatar({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const pinned = pinnedPictureUrl(picture);
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const photographed = pinned !== undefined && pinned !== failed;
   const corner = kind === FACE_KIND.APP ? size * TILE_ROUNDING : size / 2;
@@ -309,15 +311,17 @@ export function Avatar({
             cornerRadius={corner}
             modifiers={[foregroundStyle(placeholder ? colors.CHIP_EDGE : tileHue(id, dark))]}
           />
-          <Text
-            modifiers={[
-              font({ size: size * LETTER_SCALE, weight: "semibold", design: "rounded" }),
-              foregroundStyle(ON_IDENTITY),
-              accessibilityHidden(),
-            ]}
-          >
-            {identityLetter(name)}
-          </Text>
+          {placeholder ? null : (
+            <Text
+              modifiers={[
+                font({ size: size * LETTER_SCALE, weight: "semibold", design: "rounded" }),
+                foregroundStyle(ON_IDENTITY),
+                accessibilityHidden(),
+              ]}
+            >
+              {identityLetter(name)}
+            </Text>
+          )}
         </>
       )}
       {photographed ? (
@@ -337,11 +341,13 @@ export function AgentTile({
   size = MARK_SIZE.AVATAR,
   face,
   working = false,
+  look = AGENT_TILE_LOOK.TILE,
 }: {
   readonly harness?: ModelProvider | undefined;
   readonly size?: number | undefined;
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
+  readonly look?: AgentTileLook | undefined;
 }) {
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
@@ -350,10 +356,12 @@ export function AgentTile({
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
-      <RoundedRectangle
-        cornerRadius={size * TILE_ROUNDING}
-        modifiers={[foregroundStyle(colors.WELL)]}
-      />
+      {look === AGENT_TILE_LOOK.BARE ? null : (
+        <RoundedRectangle
+          cornerRadius={size * TILE_ROUNDING}
+          modifiers={[foregroundStyle(colors.WELL)]}
+        />
+      )}
       {harness === undefined ? (
         <Image
           {...glyphImage(GLYPH.AGENT)}
@@ -390,10 +398,20 @@ const FACE_DISC_MARK_SCALE = 2 / 3;
 
 const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
 
+const FacesShowWorkContext = createContext(true);
+
+export function FacesAtRest({ children }: { readonly children: ReactNode }) {
+  return <FacesShowWorkContext value={false}>{children}</FacesShowWorkContext>;
+}
+
+export function useFacesShowWork(): boolean {
+  return useContext(FacesShowWorkContext);
+}
+
 export const ManagerFace = memo(function ManagerFace({
   face,
   size,
-  working = false,
+  working: asked = false,
   seat = MANAGER_FACE_SEAT.MARK,
 }: {
   readonly face: ManagerFaceValue;
@@ -401,6 +419,8 @@ export const ManagerFace = memo(function ManagerFace({
   readonly working?: boolean | undefined;
   readonly seat?: ManagerFaceSeat | undefined;
 }) {
+  const showsWork = useFacesShowWork();
+  const working = asked && showsWork;
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);

@@ -9,6 +9,7 @@ import {
 import { drawnDark, onDrawnThemeChange } from "@repo/ui/appearance";
 import { Schema } from "effect";
 import { type RefObject, useEffect } from "react";
+import { insetBeside, OUTLINE_ROOM, outlineRoomAt } from "./outline-edge.js";
 
 export const PAGE_ROOM = {
   WORDS: "words",
@@ -42,23 +43,36 @@ const ROLE_OF: Readonly<Record<PageThemeVariable, string>> = {
   [PAGE_THEME_VARIABLE.TEXT_LEADING]: "--ui-type-body-leading",
   [PAGE_THEME_VARIABLE.RADIUS]: "--ui-card-radius",
   [PAGE_THEME_VARIABLE.READING_WIDTH]: "--ui-page-measure",
+  [PAGE_THEME_VARIABLE.SCROLLBAR]: "--ui-color-scrollbar",
 };
 
 const isAsk = Schema.is(pageThemeAskSchema);
 
+interface PageOutlineRoom {
+  readonly outlined: boolean;
+  readonly zoom: number;
+}
+
+const NO_OUTLINE_ROOM: PageOutlineRoom = { outlined: false, zoom: 1 };
+
 function insetIn(
   room: PageRoom,
   drawn: CSSStyleDeclaration,
+  outline: PageOutlineRoom,
 ): Pick<PageTheme, "inset" | "narrowInset"> {
   if (room === PAGE_ROOM.WORDS) return { inset: "", narrowInset: "" };
 
+  const beside = outline.outlined
+    ? outlineRoomAt(drawn.getPropertyValue(OUTLINE_ROOM).trim(), outline.zoom)
+    : "";
+
   return {
-    inset: drawn.getPropertyValue("--ui-page-inset").trim(),
-    narrowInset: drawn.getPropertyValue("--ui-page-inset-narrow").trim(),
+    inset: insetBeside(drawn.getPropertyValue("--ui-page-inset").trim(), beside),
+    narrowInset: insetBeside(drawn.getPropertyValue("--ui-page-inset-narrow").trim(), beside),
   };
 }
 
-function themeNow(room: PageRoom): PageTheme {
+function themeNow(room: PageRoom, outline: PageOutlineRoom): PageTheme {
   const drawn = getComputedStyle(document.documentElement);
 
   // SAFETY: ROLE_OF is a literal keyed by every PageThemeVariable, and by nothing else.
@@ -72,14 +86,21 @@ function themeNow(room: PageRoom): PageTheme {
   return {
     scheme: drawnDark() ? PAGE_THEME_SCHEME.DARK : PAGE_THEME_SCHEME.LIGHT,
     variables,
-    ...insetIn(room, drawn),
+    ...insetIn(room, drawn, outline),
   };
 }
 
-export function usePageTheme(frame: RefObject<HTMLIFrameElement | null>, room: PageRoom): void {
+export function usePageTheme(
+  frame: RefObject<HTMLIFrameElement | null>,
+  room: PageRoom,
+  { outlined, zoom }: PageOutlineRoom = NO_OUTLINE_ROOM,
+): void {
   useEffect(() => {
     const send = () =>
-      frame.current?.contentWindow?.postMessage(pageThemeMessage(themeNow(room)), "*");
+      frame.current?.contentWindow?.postMessage(
+        pageThemeMessage(themeNow(room, { outlined, zoom })),
+        "*",
+      );
 
     const hear = (event: MessageEvent) => {
       const framed = frame.current?.contentWindow;
@@ -97,5 +118,5 @@ export function usePageTheme(frame: RefObject<HTMLIFrameElement | null>, room: P
       window.removeEventListener("message", hear);
       stop();
     };
-  }, [frame, room]);
+  }, [frame, room, outlined, zoom]);
 }

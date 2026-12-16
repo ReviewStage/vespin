@@ -8,12 +8,21 @@ export const TILE_GLYPH_SCALE = 0.5;
 
 export const TILE_MARK_SCALE = 0.72;
 
+export const AGENT_TILE_LOOK = {
+  TILE: "tile",
+  BARE: "bare",
+} as const;
+
+export type AgentTileLook = (typeof AGENT_TILE_LOOK)[keyof typeof AGENT_TILE_LOOK];
+
 export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.ANTHROPIC]: "ClaudeMark",
   [MODEL_PROVIDER.OPENAI]: "OpenAIMark",
   [MODEL_PROVIDER.CURSOR]: "CursorMark",
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
 } as const satisfies Record<ModelProvider, string>;
+
+export const BRAND_MARK_ASSET = "BrandMark";
 
 export const REPOSITORY_CORNER = 0.25;
 

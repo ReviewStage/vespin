@@ -1,24 +1,43 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
-  CONVERSATION_PICTURE_BOUNDS,
   type ConversationMediaType,
   conversationMediaTypeSchema,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
+import { PICTURE_TYPE, type PictureType, pictureTypeSchema } from "@repo/features/picture-wire";
+import {
+  type RecordingComparisonWire,
+  type RecordingMark,
+  recordingComparisonSchema,
+  recordingMarksReadSchema,
+  recordingMarksSchema,
+} from "@repo/features/recording-wire";
 import {
   MP4_TYPE,
   PLAYABLE_VIDEO_TYPE,
   type PlayableVideoType,
   playableVideoTypeSchema,
 } from "@repo/features/video-signature";
-import { and, eq, exists, inArray, lt, notInArray, sql, sum } from "drizzle-orm";
+import { readingUnknownAs } from "@repo/wire";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  getTableName,
+  inArray,
+  isNotNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, servedColumns } from "../schemas/attachment.js";
 import { messages } from "../schemas/storage.js";
-import { attachmentBlobPurgeNudged } from "./attachment-blob-tombstones.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -40,11 +59,13 @@ export interface PictureToKeep {
   readonly contentType: ConversationMediaType;
   readonly width: number;
   readonly height: number;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 export interface StoredPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 const PICTURE_LOCK_SEED = 61;
@@ -55,6 +76,7 @@ const KeptRowSchema = Schema.Struct({
   width: Schema.Int,
   height: Schema.Int,
   byteCount: Schema.Int,
+  marks: Schema.NullOr(recordingMarksReadSchema),
 });
 
 const KEPT_COLUMNS = {
@@ -63,6 +85,7 @@ const KEPT_COLUMNS = {
   width: attachment.width,
   height: attachment.height,
   byteCount: attachment.byteCount,
+  marks: attachment.marks,
 };
 
 const KeptHashRowSchema = Schema.Struct({ ...KeptRowSchema.fields, sha256: Schema.String });
@@ -83,54 +106,6 @@ const findByHashes = SqlSchema.findAll({
     ),
 });
 
-const sumKept = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String }),
-  Result: Schema.Struct({ kept: Schema.NullOr(Schema.Number) }),
-  execute: ({ conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({ kept: sum(attachment.byteCount).mapWith(Number) })
-        .from(attachment)
-        .where(eq(attachment.conversationId, conversationId)),
-    ),
-});
-
-const rollOffOldest = SqlSchema.void({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    held: Schema.Array(Schema.String),
-    over: Schema.Number,
-  }),
-  execute: ({ conversationId, held, over }) =>
-    Database.use((db) => {
-      const oldest = db
-        .select({
-          id: attachment.id,
-          before:
-            sql<number>`sum(${attachment.byteCount}) over (order by ${attachment.createdAt}, ${attachment.id}) - ${attachment.byteCount}`.as(
-              "before",
-            ),
-        })
-        .from(attachment)
-        .where(
-          and(
-            eq(attachment.conversationId, conversationId),
-            held.length === 0 ? undefined : notInArray(attachment.id, [...held]),
-          ),
-        )
-        .as("oldest");
-
-      return db
-        .delete(attachment)
-        .where(
-          inArray(
-            attachment.id,
-            db.select({ id: oldest.id }).from(oldest).where(lt(oldest.before, over)),
-          ),
-        );
-    }),
-});
-
 const touchPictures = SqlSchema.void({
   Request: Schema.Struct({ ids: Schema.Array(Schema.String), now: Schema.Date }),
   execute: ({ ids, now }) =>
@@ -148,6 +123,7 @@ const PictureRowSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
   width: Schema.Int,
   height: Schema.Int,
+  marks: Schema.optionalKey(recordingMarksSchema),
 });
 
 const insertPictures = SqlSchema.findAll({
@@ -163,9 +139,10 @@ const insertPictures = SqlSchema.findAll({
       db
         .insert(attachment)
         .values(
-          pictures.map(({ stored, ...row }) => ({
+          pictures.map(({ stored, marks, ...row }) => ({
             ...row,
             ...storedAttachmentColumns(stored),
+            marks: marks !== undefined && marks.length > 0 ? marks : null,
             userId,
             conversationId,
             createdAt: now,
@@ -180,6 +157,7 @@ const insertPictures = SqlSchema.findAll({
 
 const StoredPictureSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
+  marks: Schema.NullOr(recordingMarksReadSchema),
   ...attachmentBodyFields,
 });
 
@@ -205,7 +183,16 @@ function pictureQuery(conversationId: string, id: string, playable: PlayableVide
 const findPicture = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
   Result: StoredPictureSchema,
-  execute: ({ conversationId, id }) => pictureQuery(conversationId, id, PLAYABLE_VIDEO_TYPE.WEBM),
+  execute: ({ conversationId, id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          ...servedColumns(PLAYABLE_VIDEO_TYPE.WEBM),
+          marks: attachment.marks,
+        })
+        .from(attachment)
+        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.id, id))),
+    ),
 });
 
 const findServedPicture = SqlSchema.findOneOption({
@@ -218,6 +205,12 @@ const findServedPicture = SqlSchema.findOneOption({
   execute: ({ conversationId, id, playable }) => pictureQuery(conversationId, id, playable),
 });
 
+function marksOf(
+  marks: readonly RecordingMark[] | null,
+): { readonly marks: readonly RecordingMark[] } | undefined {
+  return marks !== null && marks.length > 0 ? { marks } : undefined;
+}
+
 function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
   return {
     id: row.id,
@@ -225,6 +218,7 @@ function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
     width: row.width,
     height: row.height,
     byteCount: row.byteCount,
+    ...marksOf(row.marks),
   };
 }
 
@@ -244,27 +238,6 @@ function lockPictures(conversationId: string): TaskStoreEffect<void> {
   );
 }
 
-function madeRoom(
-  conversationId: string,
-  held: ReadonlyMap<string, KeptPicture>,
-  freshBytes: number,
-): TaskStoreEffect<boolean> {
-  return Effect.gen(function* () {
-    const [summed] = yield* sumKept({ conversationId });
-    const keptBytes = summed?.kept ?? 0;
-    const over = keptBytes + freshBytes - CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION;
-
-    if (over <= 0) return true;
-    const heldBytes = [...held.values()].reduce((total, picture) => total + picture.byteCount, 0);
-
-    if (keptBytes - heldBytes < over) return false;
-    yield* rollOffOldest({ conversationId, held: [...held.values()].map(({ id }) => id), over });
-    yield* attachmentBlobPurgeNudged;
-
-    return true;
-  });
-}
-
 export function keepConversationPictures(
   target: ConversationTarget,
   pictures: readonly PictureToKeep[],
@@ -279,9 +252,17 @@ export function keepConversationPictures(
 
       const fresh = [
         ...new Map(
-          pictures.flatMap((picture) =>
-            held.has(picture.sha256) ? [] : [[picture.sha256, picture] as const],
-          ),
+          pictures.flatMap((picture) => {
+            if (held.has(picture.sha256)) return [];
+            const { marks, ...rest } = picture;
+
+            return [
+              [
+                picture.sha256,
+                marks !== undefined && marks.length > 0 ? { ...rest, marks } : rest,
+              ] as const,
+            ];
+          }),
         ).values(),
       ];
 
@@ -293,10 +274,6 @@ export function keepConversationPictures(
       }
 
       if (fresh.length > 0) {
-        const freshBytes = fresh.reduce((total, picture) => total + picture.stored.byteCount, 0);
-
-        if (!(yield* madeRoom(conversationId, held, freshBytes))) return Option.none();
-
         const inserted = byHash(
           yield* insertPictures({ userId: target.userId, conversationId, pictures: fresh, now }),
         );
@@ -328,14 +305,64 @@ export function keepConversationPicture(
   );
 }
 
+const findMarksByHash = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, sha256: Schema.String }),
+  Result: Schema.Struct({ marks: Schema.NullOr(recordingMarksReadSchema) }),
+  execute: ({ conversationId, sha256 }) =>
+    Database.use((db) =>
+      db
+        .select({ marks: attachment.marks })
+        .from(attachment)
+        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.sha256, sha256))),
+    ),
+});
+
+export function readConversationPictureMarks(
+  conversationId: string,
+  sha256: string,
+): TaskStoreEffect<readonly RecordingMark[]> {
+  return Effect.map(findMarksByHash({ conversationId, sha256 }), (found) =>
+    Option.isSome(found) && found.value.marks !== null ? found.value.marks : [],
+  );
+}
+
 export function readConversationPicture(
   conversationId: string,
   id: string,
 ): TaskStoreEffect<Option.Option<StoredPicture>> {
   return Effect.map(
     findPicture({ conversationId, id }),
-    Option.map(({ contentType, ...row }) => ({ contentType, body: attachmentBodyOf(row) })),
+    Option.map(({ contentType, marks, ...row }) => ({
+      contentType,
+      body: attachmentBodyOf(row),
+      ...marksOf(marks),
+    })),
   );
+}
+
+const StoredFileRowSchema = Schema.Struct({
+  id: Schema.String,
+  blobKey: Schema.String,
+  byteCount: Schema.Int,
+});
+
+const findStoredFile = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
+  Result: StoredFileRowSchema,
+  execute: ({ conversationId, id }) =>
+    Database.use((db) =>
+      db
+        .select({ id: attachment.id, blobKey: attachment.blobKey, byteCount: attachment.byteCount })
+        .from(attachment)
+        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.id, id))),
+    ),
+});
+
+export function readConversationStoredFile(
+  conversationId: string,
+  id: string,
+): TaskStoreEffect<Option.Option<StoredAttachment>> {
+  return findStoredFile({ conversationId, id });
 }
 
 export function readServedConversationPicture(
@@ -353,18 +380,42 @@ export interface ShownAgentPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
   readonly phone: AttachmentBody | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 const ShownAgentPictureSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
+  marks: Schema.NullOr(recordingMarksReadSchema),
+  comparison: readingUnknownAs(Schema.NullOr(recordingComparisonSchema), null),
   ...attachmentBodyFields,
   ...phoneBodyFields,
 });
 
-function shownByShowMedia(pictureId: string) {
-  const part = [
+function comparisonOf(
+  comparison: RecordingComparisonWire | null,
+): { readonly comparison: RecordingComparisonWire } | undefined {
+  return comparison === null ? undefined : { comparison };
+}
+
+function shownPictureOf(row: typeof ShownAgentPictureSchema.Type): ShownAgentPicture {
+  return {
+    contentType: row.contentType,
+    body: attachmentBodyOf(row),
+    phone: phoneBodyOf(row),
+    ...marksOf(row.marks),
+    ...comparisonOf(row.comparison),
+  };
+}
+
+function showMediaPart(pictureId: string): string {
+  return JSON.stringify([
     { type: `tool-${AGENT_TOOL.SHOW_MEDIA}`, output: { pictures: [{ id: pictureId }] } },
-  ];
+  ]);
+}
+
+function shownByShowMedia(pictureId: string) {
+  const part = showMediaPart(pictureId);
 
   return exists(
     queryBuilder
@@ -373,16 +424,42 @@ function shownByShowMedia(pictureId: string) {
       .where(
         and(
           eq(messages.conversationId, attachment.conversationId),
-          sql`${messages.parts} @> ${JSON.stringify(part)}::jsonb`,
+          sql`${messages.parts} @> ${part}::jsonb`,
         ),
       ),
   );
 }
 
+const SHOWN_COMPARISON_PATH =
+  '$[*] ? (@."type" == $tool)."output"."pictures"[*] ? (@."id" == $picture)."comparison"';
+
+const SHOWN_MESSAGE = sql.identifier("shown_message");
+
+function outerAttachment(column: AnyPgColumn): SQL {
+  return sql`${sql.identifier(getTableName(attachment))}.${sql.identifier(column.name)}`;
+}
+
+function shownMessage(column: AnyPgColumn): SQL {
+  return sql`${SHOWN_MESSAGE}.${sql.identifier(column.name)}`;
+}
+
+const SHOWN_PICTURE_VARS = sql`jsonb_build_object('tool', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text, 'picture', ${outerAttachment(attachment.id)}::text)`;
+
+const SHOWN_COMPARISON = sql<unknown>`coalesce(${outerAttachment(attachment.comparison)}, (
+  select jsonb_path_query_first(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  from ${messages} as ${SHOWN_MESSAGE}
+  where ${shownMessage(messages.conversationId)} = ${outerAttachment(attachment.conversationId)}
+    and jsonb_path_exists(${shownMessage(messages.parts)}, ${SHOWN_COMPARISON_PATH}::jsonpath, ${SHOWN_PICTURE_VARS})
+  order by ${shownMessage(messages.seq)} desc
+  limit 1
+))`;
+
 const copiedColumns = {
   contentType: attachment.contentType,
   blobKey: attachment.blobKey,
   phoneBlobKey: attachment.phoneBlobKey,
+  marks: attachment.marks,
+  comparison: SHOWN_COMPARISON,
 };
 
 const findShownAgentPicture = SqlSchema.findOneOption({
@@ -413,23 +490,149 @@ export function readShownAgentPicture(
   reader: { readonly userId: string; readonly organizationId: string },
   pictureId: string,
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
+  return Effect.map(findShownAgentPicture({ ...reader, pictureId }), Option.map(shownPictureOf));
+}
+
+export interface WorkspaceShownPicture {
+  readonly picture: PictureToKeep;
+  readonly taskId: string | null;
+  readonly comparison?: RecordingComparisonWire | undefined;
+}
+
+const WorkspaceShownPictureSchema = Schema.Struct({
+  id: Schema.String,
+  contentType: conversationMediaTypeSchema,
+  marks: Schema.NullOr(recordingMarksReadSchema),
+  sha256: Schema.String,
+  width: Schema.Int,
+  height: Schema.Int,
+  byteCount: Schema.Int,
+  blobKey: Schema.String,
+  phoneBlobKey: Schema.NullOr(Schema.String),
+  phoneByteCount: Schema.NullOr(Schema.Int),
+  taskId: Schema.NullOr(Schema.String),
+  comparison: Schema.NullOr(Schema.Unknown),
+});
+
+function shownComparison(pictureId: string) {
+  const shown = `tool-${AGENT_TOOL.SHOW_MEDIA}`;
+  const part = [{ type: shown, output: { pictures: [{ id: pictureId }] } }];
+  const pictures = sql`(part.value -> 'output' -> 'pictures')`;
+
+  return sql<unknown>`(
+    select listed.picture -> 'comparison'
+    from ${messages}
+    cross join lateral jsonb_array_elements(${messages.parts}) with ordinality as part(value, at)
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(${pictures}) = 'array' then ${pictures} else '[]'::jsonb end
+    ) as listed(picture)
+    where ${messages.conversationId} = ${attachment.conversationId}
+      and ${messages.parts} @> ${JSON.stringify(part)}::jsonb
+      and part.value ->> 'type' = ${shown}
+      and listed.picture ->> 'id' = ${pictureId}
+      and listed.picture -> 'comparison' is not null
+    order by ${messages.seq} desc, part.at desc
+    limit 1
+  )`;
+}
+
+const findWorkspaceShownPicture = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    pictureId: Schema.String,
+  }),
+  Result: WorkspaceShownPictureSchema,
+  execute: ({ userId, organizationId, pictureId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: attachment.id,
+          contentType: attachment.contentType,
+          marks: attachment.marks,
+          sha256: attachment.sha256,
+          width: attachment.width,
+          height: attachment.height,
+          byteCount: attachment.byteCount,
+          blobKey: attachment.blobKey,
+          phoneBlobKey: attachment.phoneBlobKey,
+          phoneByteCount: attachment.phoneByteCount,
+          taskId: agentTable.taskId,
+          comparison: shownComparison(pictureId),
+        })
+        .from(attachment)
+        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+        .where(
+          and(
+            eq(attachment.id, pictureId),
+            eq(agentTable.organizationId, organizationId),
+            agentVisibleTo(userId),
+            shownByShowMedia(pictureId),
+          ),
+        ),
+    ),
+});
+
+const readComparison = Schema.decodeUnknownOption(recordingComparisonSchema);
+
+export function readWorkspaceShownPicture(
+  reader: { readonly userId: string; readonly organizationId: string },
+  pictureId: string,
+): TaskStoreEffect<Option.Option<WorkspaceShownPicture>> {
   return Effect.map(
-    findShownAgentPicture({ ...reader, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-    })),
+    findWorkspaceShownPicture({ ...reader, pictureId }),
+    Option.map((row) => {
+      const comparison = Option.getOrUndefined(readComparison(row.comparison));
+
+      return {
+        picture: {
+          stored: {
+            id: row.id,
+            blobKey: row.blobKey,
+            byteCount: row.byteCount,
+            ...(row.phoneBlobKey === null || row.phoneByteCount === null
+              ? undefined
+              : { phone: { blobKey: row.phoneBlobKey, byteCount: row.phoneByteCount } }),
+          },
+          sha256: row.sha256,
+          contentType: row.contentType,
+          width: row.width,
+          height: row.height,
+          ...marksOf(row.marks),
+        },
+        taskId: row.taskId,
+        ...(comparison === undefined ? undefined : { comparison }),
+      };
+    }),
   );
+}
+
+export interface ShownConversationPicture extends ShownAgentPicture {
+  readonly messageId: string | undefined;
+}
+
+function showingMessageId(conversationId: string, pictureId: string) {
+  const part = showMediaPart(pictureId);
+
+  return sql<string | null>`(
+    select ${messages.id}::text from ${messages}
+    where ${messages.conversationId} = ${conversationId}::uuid
+      and ${messages.parts} @> ${part}::jsonb
+    order by ${messages.seq} desc
+    limit 1
+  )`.as("message_id");
 }
 
 const findShownConversationPicture = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, pictureId: Schema.String }),
-  Result: ShownAgentPictureSchema,
+  Result: Schema.Struct({
+    ...ShownAgentPictureSchema.fields,
+    messageId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ conversationId, pictureId }) =>
     Database.use((db) =>
       db
-        .select(copiedColumns)
+        .select({ ...copiedColumns, messageId: showingMessageId(conversationId, pictureId) })
         .from(attachment)
         .where(
           and(
@@ -456,14 +659,10 @@ const findOwnConversationPicture = SqlSchema.findOneOption({
 export function readShownConversationPicture(
   conversationId: string,
   pictureId: string,
-): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
+): TaskStoreEffect<Option.Option<ShownConversationPicture>> {
   return Effect.map(
     findShownConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
-      body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
-    })),
+    Option.map((row) => ({ ...shownPictureOf(row), messageId: row.messageId ?? undefined })),
   );
 }
 
@@ -473,10 +672,103 @@ export function readOwnConversationPicture(
 ): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
   return Effect.map(
     findOwnConversationPicture({ conversationId, pictureId }),
-    Option.map((row) => ({
-      contentType: row.contentType,
+    Option.map(shownPictureOf),
+  );
+}
+
+export interface ShownPictureLine {
+  readonly id: string;
+  readonly contentType: PictureType;
+  readonly byteCount: number;
+  readonly body: AttachmentBody;
+}
+
+const ShownCallSchema = Schema.Struct({ messageId: Schema.String, callId: Schema.String });
+
+const ShownPicturesAskedSchema = Schema.Struct({
+  userId: Schema.String,
+  organizationId: Schema.String,
+  agentId: Schema.String,
+  calls: Schema.optionalKey(Schema.Array(ShownCallSchema)),
+  limit: Schema.Int,
+});
+
+export type ShownPicturesAsked = typeof ShownPicturesAskedSchema.Type;
+
+const ShownPictureLineSchema = Schema.Struct({
+  id: Schema.String,
+  contentType: pictureTypeSchema,
+  byteCount: Schema.Int,
+  ...attachmentBodyFields,
+});
+
+function showingPart(callId: string | undefined): SQL {
+  const called = callId === undefined ? sql`` : sql`, 'toolCallId', ${callId}::text`;
+
+  return sql`${messages.parts} @> jsonb_build_array(jsonb_build_object('type', ${`tool-${AGENT_TOOL.SHOW_MEDIA}`}::text${called}, 'output', jsonb_build_object('pictures', jsonb_build_array(jsonb_build_object('id', ${attachment.id}::text)))))`;
+}
+
+function lastShowing(asked: ShownPicturesAsked) {
+  const showing =
+    asked.calls === undefined
+      ? showingPart(undefined)
+      : (or(
+          ...asked.calls.map((call) =>
+            and(eq(messages.id, call.messageId), showingPart(call.callId)),
+          ),
+        ) ?? sql`false`);
+
+  return queryBuilder
+    .select({ seq: sql<string | null>`max(${messages.seq})`.as("shown_seq") })
+    .from(messages)
+    .where(and(eq(messages.conversationId, attachment.conversationId), showing))
+    .as("shown");
+}
+
+const findShownPictureLines = SqlSchema.findAll({
+  Request: ShownPicturesAskedSchema,
+  Result: ShownPictureLineSchema,
+  execute: (asked) => {
+    const shown = lastShowing(asked);
+
+    return Database.use((db) =>
+      db
+        .select({
+          id: attachment.id,
+          contentType: attachment.contentType,
+          byteCount: attachment.byteCount,
+          blobKey: attachment.blobKey,
+        })
+        .from(attachment)
+        .innerJoin(agentTable, eq(agentTable.conversationId, attachment.conversationId))
+        .innerJoinLateral(shown, sql`true`)
+        .where(
+          and(
+            eq(agentTable.id, asked.agentId),
+            eq(agentTable.organizationId, asked.organizationId),
+            agentVisibleTo(asked.userId),
+            inArray(attachment.contentType, Object.values(PICTURE_TYPE)),
+            isNotNull(attachment.blobKey),
+            isNotNull(shown.seq),
+          ),
+        )
+        .orderBy(desc(shown.seq), attachment.id)
+        .limit(asked.limit),
+    );
+  },
+});
+
+export function listShownAgentPictures(
+  asked: ShownPicturesAsked,
+): TaskStoreEffect<readonly ShownPictureLine[]> {
+  if (asked.calls?.length === 0 || asked.limit < 1) return Effect.succeed([]);
+
+  return Effect.map(findShownPictureLines(asked), (rows) =>
+    rows.map(({ id, contentType, byteCount, ...row }) => ({
+      id,
+      contentType,
+      byteCount,
       body: attachmentBodyOf(row),
-      phone: phoneBodyOf(row),
     })),
   );
 }

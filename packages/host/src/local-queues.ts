@@ -1,6 +1,6 @@
 import type { OutboxStore, QueuedEntry } from "@repo/sync";
 import { Clock, Data, Effect, Schema } from "effect";
-import type { LocalDatabaseConnection } from "./local-database.js";
+import { inTransaction, type LocalDatabaseConnection } from "./local-database.js";
 
 export const LOCAL_QUEUE = {
   OUTBOX: "outbox",
@@ -37,18 +37,6 @@ function draftWritten(write: () => void): Effect.Effect<boolean> {
       ),
     ),
   );
-}
-
-function inTransaction(connection: LocalDatabaseConnection, step: () => void): void {
-  connection.exec("BEGIN IMMEDIATE;");
-
-  try {
-    step();
-    connection.exec("COMMIT;");
-  } catch (cause) {
-    connection.exec("ROLLBACK;");
-    throw cause;
-  }
 }
 
 const outboxRowSchema = Schema.Struct({

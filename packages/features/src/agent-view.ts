@@ -1,4 +1,4 @@
-import { CommandPrefixSchema, literalsReadingUnknown } from "@repo/wire";
+import { CommandPrefixSchema, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -29,7 +29,6 @@ import {
   type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
-import { AUDIO_TYPE } from "./audio-signature.js";
 import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { accountContract } from "./contract/account.js";
 import { agentPullRequestsContract } from "./contract/agent-pull-requests.js";
@@ -42,10 +41,10 @@ import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
+import { sentContract } from "./contract/sent.js";
 import { slackConfigTokenContract } from "./contract/slack-config-token.js";
 import { slackManagerAppContract } from "./contract/slack-manager-app.js";
 import { voiceContract } from "./contract/voice.js";
-import { CONVERSATION_MEDIA_TYPE } from "./conversation-picture-wire.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE } from "./github-image.js";
@@ -56,9 +55,11 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxAnswerSchema,
   inboxCloseRequestSchema,
+  inboxHandOffRequestSchema,
   inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
+  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -105,8 +106,8 @@ import {
   pushDeviceUnregisterRequestSchema,
 } from "./push-device-wire.js";
 import { readMarkSchema } from "./read-mark.js";
-import { replyButtonSentSchema } from "./reply-button-wire.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
+import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   slackConfigTokenRequestSchema,
@@ -115,7 +116,7 @@ import {
 import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
-  slackManagerAppRequestSchema,
+  slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   soundAddRequestSchema,
@@ -123,7 +124,7 @@ import {
   soundIdSchema,
   soundRenameRequestSchema,
 } from "./sound-clip-wire.js";
-import { MP4_TYPE, playableVideoTypeSchema } from "./video-signature.js";
+import { playableVideoTypeSchema } from "./video-signature.js";
 import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
 
@@ -140,6 +141,7 @@ const AGENT_ACCOUNT_CALLS = {
   githubToken: githubTokenContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
+  sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
     providerKeys: accountContract.providerKeys,
@@ -239,6 +241,14 @@ const {
   ...PULL_REQUEST_WRITE_VIEW_RENAMES
 } = AGENT_NOT_FOUND_RENAMES;
 
+const {
+  [HOSTED_API_ERROR.LOCAL_AGENT_REFUSED]: _rewindMacAway,
+  [HOSTED_API_ERROR.DEVICE_REMOVED]: _rewindMacRemoved,
+  ...REWIND_RENAMES
+} = AGENT_NOT_FOUND_RENAMES;
+
+export const AGENT_REWIND_RENAMES = REWIND_RENAMES;
+
 const AGENT_PAGE_CALLS = {
   agents: {
     read: agentsContract.read,
@@ -297,8 +307,6 @@ export type AgentCallFailure = (typeof AGENT_CALL_FAILURE)[keyof typeof AGENT_CA
 
 const failureSchema = EffectSchema.Literals(Object.values(AGENT_CALL_FAILURE));
 
-export const isAgentCallFailure = EffectSchema.is(failureSchema);
-
 const failed = EffectSchema.Struct({
   failure: failureSchema,
   cause: EffectSchema.optionalKey(failureFactsSchema),
@@ -309,7 +317,7 @@ const failedReaching = EffectSchema.Struct({
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
   provider: EffectSchema.optionalKey(modelProviderSchema),
-  localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+  localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
   ...billingRequiredDataSchema.fields,
 });
@@ -396,6 +404,9 @@ export const thisMacHostSetAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...hostDoneAnswerViewSchema.members[1].fields,
     anotherAccount: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+    outsideApplications: EffectSchema.optionalKey(
+      EffectSchema.Struct({ appName: EffectSchema.String }),
+    ),
   }),
 ]);
 
@@ -527,6 +538,14 @@ export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchem
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
+export const sentListAnswerViewSchema = answerView(sentContract.list);
+
+export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
+
+export const sentListParamsSchema = sentRequestSchema;
+
+export type SentListParams = typeof sentListParamsSchema.Type;
+
 export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
 
 export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
@@ -546,13 +565,17 @@ export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
 export type SlackManagerAppInstallUrlAnswerView =
   typeof slackManagerAppInstallUrlAnswerViewSchema.Type;
 
-export const slackManagerAppParamsSchema = slackManagerAppRequestSchema;
-
-export type SlackManagerAppParams = typeof slackManagerAppParamsSchema.Type;
-
 export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSchema;
 
 export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
+
+export const slackManagerAppRenameAnswerViewSchema = answerView(slackManagerAppContract.rename);
+
+export type SlackManagerAppRenameAnswerView = typeof slackManagerAppRenameAnswerViewSchema.Type;
+
+export const slackManagerAppRenameParamsSchema = slackManagerAppRenameRequestSchema;
+
+export type SlackManagerAppRenameParams = typeof slackManagerAppRenameParamsSchema.Type;
 
 export const soundIdParamsSchema = EffectSchema.Struct({ id: soundIdSchema });
 
@@ -713,6 +736,10 @@ const agentMessageAnswerViewSchema = answerView(messagesContract.send);
 
 export type AgentMessageAnswerView = typeof agentMessageAnswerViewSchema.Type;
 
+export const attachmentUploadAnswerViewSchema = answerView(messagesContract.attachmentUpload);
+
+export type AttachmentUploadAnswerView = typeof attachmentUploadAnswerViewSchema.Type;
+
 export const agentChatSendAnswerViewSchema = answerView(messagesContract.chatSend);
 
 export type AgentChatSendAnswerView = typeof agentChatSendAnswerViewSchema.Type;
@@ -774,6 +801,26 @@ export const managerChatPinParamsSchema = EffectSchema.Struct({
 export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
 
 export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
+
+export const managerChatVersionsParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
+
+export const messagePreviewParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  holderAgentId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  holderMessageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export const messagePreviewAnswerViewSchema = answerView(messagesContract.preview);
+
+export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
+
+export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
 
@@ -845,28 +892,6 @@ export type AgentRunActionAnswerView = typeof agentRunActionAnswerViewSchema.Typ
 export const agentRunActionStopAnswerViewSchema = answerView(agentsContract.stopRunAction);
 
 export type AgentRunActionStopAnswerView = typeof agentRunActionStopAnswerViewSchema.Type;
-
-export const replyButtonAnswerViewSchema = answerView(agentsContract.readButton);
-
-export type ReplyButtonAnswerView = typeof replyButtonAnswerViewSchema.Type;
-
-export const replyButtonPressAnswerViewSchema = answerView(agentsContract.pressButton);
-
-export type ReplyButtonPressAnswerView = typeof replyButtonPressAnswerViewSchema.Type;
-
-export const replyButtonParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.String,
-  buttonId: EffectSchema.String,
-});
-
-export type ReplyButtonParams = typeof replyButtonParamsSchema.Type;
-
-export const replyButtonPressParamsSchema = EffectSchema.Struct({
-  ...replyButtonParamsSchema.fields,
-  sent: replyButtonSentSchema,
-});
-
-export type ReplyButtonPressParams = typeof replyButtonPressParamsSchema.Type;
 
 export const agentMessagesParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -1249,6 +1274,13 @@ export const agentInboxCloseParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxCloseParams = typeof agentInboxCloseParamsSchema.Type;
 
+export const agentInboxHandOffParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  ...inboxHandOffRequestSchema.fields,
+});
+
+export type AgentInboxHandOffParams = typeof agentInboxHandOffParamsSchema.Type;
+
 export const agentInboxTakeBackParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   ...inboxTakeBackRequestSchema.fields,
@@ -1287,6 +1319,12 @@ export const agentInboxStartParamsSchema = EffectSchema.Struct({
 });
 
 export type AgentInboxStartParams = typeof agentInboxStartParamsSchema.Type;
+
+export const agentInboxRankNowParamsSchema = inboxRankNowRequestSchema;
+
+export const agentInboxRankNowViewSchema = answerView(inboxContract.rankNow);
+
+export type AgentInboxRankNowView = typeof agentInboxRankNowViewSchema.Type;
 
 export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
@@ -1343,6 +1381,7 @@ export type AgentInboxReadAllView = typeof agentInboxReadAllViewSchema.Type;
 
 export const agentInboxOlderPageParamsSchema = EffectSchema.Struct({
   before: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentInboxOlderPageParams = typeof agentInboxOlderPageParamsSchema.Type;
@@ -1418,12 +1457,7 @@ export const agentPartViewSchema = answerView(messagesContract.agentPart);
 export type AgentPartView = typeof agentPartViewSchema.Type;
 
 const servedFileTypeSchema = literalsReadingUnknown(
-  [
-    ...Object.values(AGENT_ATTACHMENT_TYPE),
-    CONVERSATION_MEDIA_TYPE.WEBM,
-    MP4_TYPE,
-    ...Object.values(AUDIO_TYPE),
-  ],
+  Object.values(AGENT_ATTACHMENT_TYPE),
   AGENT_ATTACHMENT_TYPE.OTHER,
 );
 

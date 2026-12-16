@@ -3,7 +3,7 @@ import { COMMAND_WORDS, SLASH_COMMAND, type SlashCommand } from "@repo/features/
 import { useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useSizeScale } from "./accessibility.js";
-import type { MentionCrumb, MentionSuggestionGroup } from "./composer-head.js";
+import type { MentionCrumb, MentionSuggestion, MentionSuggestionGroup } from "./composer-head.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { type PreviewLook, type PreviewNode, suggestionMark } from "./row-preview-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
@@ -129,7 +129,7 @@ function offerTree(
     crumb:
       crumb === undefined
         ? undefined
-        : { title: crumb.name, mark: suggestionMark(crumb.glyph, undefined, look) },
+        : { title: crumb.name, mark: suggestionMark(crumb.glyph, crumb.mark, look) },
     empty: source.empty,
     chevron: offerGlyph(GLYPH.DISCLOSURE),
     back: offerGlyph(GLYPH.BACK),
@@ -235,6 +235,41 @@ export interface OfferedPicks {
     | (OfferSource & { readonly pick: (group: string, id: string) => void })
     | undefined;
   readonly skill: (OfferSource & { readonly pick: (name: string) => void }) | undefined;
+}
+
+export interface BareMentionOffer {
+  readonly suggestions: readonly MentionSuggestion[];
+  readonly pick: (id: string) => void;
+}
+
+export function useBareOfferTree(offer: BareMentionOffer | undefined): string | undefined {
+  const colors = useColors();
+  const scale = useSizeScale();
+  const dark = useColorScheme() === "dark";
+
+  const look = useMemo(
+    (): PreviewLook => ({
+      colors,
+      tone: (tone) => toneColor(colors, tone),
+      scale,
+      dark,
+      pixelRatio: PixelRatio.get(),
+    }),
+    [colors, scale, dark],
+  );
+
+  return useMemo(() => {
+    if (offer === undefined || offer.suggestions.length === 0) return undefined;
+
+    return JSON.stringify({
+      items: offer.suggestions.map((row) => ({
+        id: row.id,
+        title: row.name,
+        mark: suggestionMark(row.glyph, row.mark, look),
+      })),
+      ink: look.colors.TEXT,
+    });
+  }, [offer, look]);
 }
 
 export function offerPressed(press: OfferPress, offered: OfferedPicks): void {

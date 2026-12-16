@@ -14,8 +14,9 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { m4aBytes, pngBytes } from "@repo/wire/testing";
+import { m4aBytes, mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
 import { keepPictureBytesOne, type PictureBytes } from "../../storage/attachment-keeps.js";
@@ -27,6 +28,7 @@ import {
   openGithubUser,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
 import { EVIDENCE_WORDS, postPullRequestEvidence } from "./pull-request-evidence.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -158,11 +160,14 @@ const openAgent = (installationId: number) =>
 
     return {
       installation,
+      task,
       agent,
       target: { userId, conversationId: agent.conversationId },
       otherTarget: { userId, conversationId: other.conversationId },
     };
   });
+
+const messageIdOf = (pictureId: string) => `${pictureId.slice(0, -12)}000000000000`;
 
 const keptBeside = (
   target: ConversationTarget,
@@ -181,6 +186,7 @@ const keptBeside = (
     if (shown) {
       const db = yield* Database;
       yield* db.insert(messages).values({
+        id: messageIdOf(kept.id),
         ...target,
         seq: mark,
         clientId: randomUUID(),
@@ -206,8 +212,9 @@ const post = (
   opened: Effect.Success<ReturnType<typeof openAgent>>,
   github: ReturnType<typeof repository>,
   input: WireBoundaryInput,
+  sandbox?: InboxSandboxDoor,
 ) =>
-  postPullRequestEvidence(opened.target, opened.agent, unparsedWire(input)).pipe(
+  postPullRequestEvidence(opened.target, opened.agent, unparsedWire(input), sandbox).pipe(
     Effect.provide(githubReaching([opened.installation], undefined, {}, github.script).layer),
   );
 
@@ -338,6 +345,187 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
         });
 
         assert.ok(github.sent.every((each) => each.method === "GET"));
+      }),
+  );
+
+  it.effect("uploads an animated GIF and collapsed steps details for a marked recording", () =>
+    Effect.gen(function* () {
+      const opened = yield* openAgent(46);
+      const github = repository(ASSETS.STANDS);
+
+      const marks: readonly RecordingMark[] = [
+        { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Invite flow" },
+        { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link" },
+        { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "See expiry notice" },
+      ];
+
+      const videoId = yield* keptBeside(opened.target, 1, true, {
+        bytes: mp4Bytes(16, 12),
+        contentType: CONVERSATION_MEDIA_TYPE.MP4,
+        width: 16,
+        height: 12,
+        marks,
+      });
+
+      const fakeGif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00]);
+      let passedMarks: readonly RecordingMark[] = [];
+
+      const sandbox: InboxSandboxDoor = () =>
+        Promise.resolve({
+          checkout: "/workspace/repository",
+          readFile: () => Promise.resolve(null),
+          renderRecordingGif: (options) => {
+            passedMarks = options.marks;
+
+            return Promise.resolve(fakeGif);
+          },
+        });
+
+      const written = yield* post(
+        opened,
+        github,
+        {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [{ id: videoId, caption: "Expired invite walkthrough" }],
+        },
+        sandbox,
+      );
+
+      assert.equal(written.status, ACTION_RESULT_STATUS.ACCEPTED);
+      assert.deepEqual(passedMarks, marks);
+
+      const treeCall = github.sent.find((each) => each.path.endsWith("/git/trees"));
+      const uploadedPath = treeCall?.body.tree?.[0]?.path ?? "";
+
+      assert.match(uploadedPath, /^pr-12\/1-expired-invite-walkthrough-[0-9a-f]{12}\.gif$/u);
+      assert.ok(github.body().includes("**Expired invite walkthrough**"));
+      assert.ok(github.body().includes(`width="920"`));
+      assert.ok(
+        github
+          .body()
+          .includes(
+            `(https://vespin.dev/workspace-${opened.task.workspaceId}/task/${opened.task.id}/agent/${opened.agent.id}/message/${messageIdOf(videoId)})`,
+          ),
+      );
+      assert.ok(github.body().includes("<summary>2 steps · open in Vespin</summary>"));
+      assert.ok(github.body().includes("- **Invite flow** (`0:00`)"));
+      assert.ok(github.body().includes("  - `0:02` See expiry notice"));
+    }),
+  );
+
+  it.effect(
+    "puts the comparison MP4 and its GIF preview on pr-assets, the preview linking to the MP4, when before_id is given",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(47);
+        const github = repository(ASSETS.STANDS);
+
+        const beforeMarks: readonly RecordingMark[] = [
+          { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+          {
+            kind: RECORDING_MARK_KIND.STEP,
+            timeMs: 1_000,
+            text: "Click Accept invite",
+            note: "This invite has expired",
+          },
+        ];
+
+        const afterMarks: readonly RecordingMark[] = [
+          { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+          {
+            kind: RECORDING_MARK_KIND.STEP,
+            timeMs: 1_000,
+            text: "Click Accept invite",
+            note: "Hunter Park joined Acme",
+          },
+        ];
+
+        const beforeId = yield* keptBeside(opened.target, 1, true, {
+          bytes: mp4Bytes(16, 12),
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          width: 16,
+          height: 12,
+          marks: beforeMarks,
+        });
+
+        const afterId = yield* keptBeside(opened.target, 2, true, {
+          bytes: mp4Bytes(24, 12),
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          width: 24,
+          height: 12,
+          marks: afterMarks,
+        });
+
+        const fakeVideo = mp4Bytes(48, 12);
+        const fakeGif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00]);
+        let passedBeforeMarks: readonly RecordingMark[] = [];
+        let passedAfterMarks: readonly RecordingMark[] = [];
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: "/workspace/repository",
+            readFile: () => Promise.resolve(null),
+            renderComparison: (options) => {
+              passedBeforeMarks = options.beforeMarks;
+              passedAfterMarks = options.afterMarks;
+
+              return Promise.resolve({ video: fakeVideo, preview: fakeGif });
+            },
+          });
+
+        const written = yield* post(
+          opened,
+          github,
+          {
+            repository: RELAY_FULL_NAME,
+            number: NUMBER,
+            lines: LINES,
+            media: [
+              {
+                id: afterId,
+                before_id: beforeId,
+                before_label: "main",
+                after_label: "this PR",
+                caption: "Invite acceptance fix",
+              },
+            ],
+          },
+          sandbox,
+        );
+
+        assert.equal(written.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.deepEqual(passedBeforeMarks, beforeMarks);
+        assert.deepEqual(passedAfterMarks, afterMarks);
+
+        const treeCall = github.sent.find((each) => each.path.endsWith("/git/trees"));
+
+        const [videoPath = "", previewPath = ""] = (treeCall?.body.tree ?? []).map(
+          (each) => each.path,
+        );
+
+        assert.match(videoPath, /^pr-12\/1-invite-acceptance-fix-[0-9a-f]{12}\.mp4$/u);
+        assert.match(previewPath, /^pr-12\/1-invite-acceptance-fix-[0-9a-f]{12}\.gif$/u);
+        assert.ok(github.body().includes("**Invite acceptance fix**"));
+        assert.ok(
+          github
+            .body()
+            .includes(
+              `<a href="https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/${videoPath}?raw=true"><img src="https://github.com/${RELAY_FULL_NAME}/blob/pr-assets/${previewPath}?raw=true"`,
+            ),
+        );
+        assert.ok(
+          github.body().includes("<summary>1 step · before vs after · open in Vespin</summary>"),
+        );
+        assert.ok(github.body().includes("| Time | Step | Before · main | After · this PR |"));
+        assert.ok(
+          github
+            .body()
+            .includes(
+              "| `0:01` | Click Accept invite | This invite has expired | Hunter Park joined Acme |",
+            ),
+        );
       }),
   );
 });

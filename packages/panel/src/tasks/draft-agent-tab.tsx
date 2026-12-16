@@ -18,7 +18,7 @@ import type { TranscriptCards } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useHandedWords } from "./box-words.js";
 import { ConnectAgentBanner } from "./connect-agent-banner.js";
-import { ForkChip, SuggestionChip } from "./fork-action.js";
+import { ForkChip } from "./fork-action.js";
 import { NewTaskRunsOnChip, useStartRunsOn } from "./runs-on.js";
 import type { AgentComposerControl, ComposerNote } from "./use-agent-composer.js";
 import type { AgentDraft, AgentsControl } from "./use-agents.js";
@@ -71,15 +71,12 @@ export function DraftAgentTab({
   const latest = useRef(control);
   latest.current = control;
 
-  const { fork, suggestion } = draft;
+  const { fork } = draft;
   const listed = [...(control.agents ?? []), ...(control.archived ?? [])];
   const source = fork === undefined ? undefined : listed.find((agent) => agent.id === fork.agentId);
 
   const unswitchedServers =
     fork === undefined ? newAgentServersOff : (source?.disabledServers ?? NONE_OFF);
-
-  const suggester =
-    suggestion === undefined ? undefined : listed.find((agent) => agent.id === suggestion.agentId);
 
   const choice = draft.choice ?? (source === undefined ? fallback : forkChoice(source));
 
@@ -127,23 +124,6 @@ export function DraftAgentTab({
 
     if (fork === undefined && !hasWordsOrFiles(prompt, draft.attachments)) return;
 
-    if (suggestion !== undefined) {
-      void starting.run(() =>
-        latest.current.startSuggestion(
-          draft.id,
-          suggestion,
-          prompt,
-          draft.choice,
-          draft.attachments,
-          draft.disabledServers,
-          runsOn,
-          draft.permissionMode,
-        ),
-      );
-
-      return;
-    }
-
     void starting.run(() => {
       if (draft.refused !== undefined) latest.current.onDraftChange({ refused: undefined });
       const { id, choice, attachments, disabledServers, permissionMode } = draft;
@@ -188,9 +168,7 @@ export function DraftAgentTab({
   };
 
   const startsTalk =
-    fork === undefined && suggestion === undefined
-      ? { start: talk, starting: sending || unpaid !== undefined }
-      : undefined;
+    fork === undefined ? { start: talk, starting: sending || unpaid !== undefined } : undefined;
 
   const composer: AgentComposerControl = {
     held: { words: useHandedWords(draft.prompt), attachments: draft.attachments },
@@ -217,14 +195,6 @@ export function DraftAgentTab({
         {fork === undefined ? null : (
           <ForkChip fork={fork} source={source} cards={cards} onDrop={control.onDropFork} />
         )}
-        {suggestion === undefined ? null : (
-          <SuggestionChip
-            suggestion={suggestion}
-            source={suggester}
-            cards={cards}
-            onDrop={control.onDropFork}
-          />
-        )}
         {unpaid === undefined || models === undefined ? null : (
           <div className={COMPOSER_DOCK_CLASS}>
             <ConnectAgentBanner models={models} unpaid={unpaid} />
@@ -232,6 +202,7 @@ export function DraftAgentTab({
         )}
         <AgentComposer
           status={AGENT_STATUS.STARTING}
+          uploadsMedia
           sendsEmpty={fork !== undefined}
           startsGoal={fork === undefined}
           composer={composer}
@@ -261,19 +232,15 @@ export function DraftAgentTab({
           followsUp={false}
           keywords={control.keywords}
           skills={control.readSkills}
-          tools={
-            suggestion === undefined
-              ? (narrow) => (
-                  <NewTaskRunsOnChip
-                    devices={devices}
-                    device={device}
-                    disabled={sending}
-                    narrow={narrow}
-                    onChoose={choosePlace}
-                  />
-                )
-              : undefined
-          }
+          tools={(narrow) => (
+            <NewTaskRunsOnChip
+              devices={devices}
+              device={device}
+              disabled={sending}
+              narrow={narrow}
+              onChoose={choosePlace}
+            />
+          )}
         />
       </AgentTabFoot>
     </AgentTabFrame>

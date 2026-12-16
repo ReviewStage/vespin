@@ -145,9 +145,24 @@ env:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
+            - repeat:
+                times: 20
+                while:
+                  notVisible:
+                    id: "home-tile-automations"
+                commands:
+                  - swipe:
+                      start: "50%, 40%"
+                      end: "50%, 54%"
+                      duration: 1500
             - swipe:
-                start: "12%, 42%"
-                end: "28%, 42%"
+                start: "50%, 35%"
+                end: "50%, 55%"
+                duration: 1500
+            - waitForAnimationToEnd
+            - swipe:
+                start: "12%, 65%"
+                end: "28%, 65%"
                 duration: 600
       - runFlow:
           when:
@@ -290,7 +305,7 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-- assertVisible: "Agents"
+- assertVisible: "Origin"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
 - runFlow:
@@ -304,7 +319,7 @@ env:
     env:
       POINT: 50%, 30%
 - assertNotVisible: "Stop"
-- assertVisible: "Created by .*"
+- assertVisible: "Build teammate invitations"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -316,7 +331,7 @@ env:
       - waitForAnimationToEnd
       - assertVisible: "Stop"
       - takeScreenshot: task-agent-swipe
-      - tapOn: "Created by .*"
+      - tapOn: "Task relations.*"
       - waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml
@@ -499,6 +514,13 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Pinned"
+          direction: UP
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd

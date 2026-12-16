@@ -16,9 +16,7 @@ import { type Href, useRouter, useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { useDms } from "../agents/use-dms.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
-import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { listStandsAside } from "../place-standing.js";
 import { SETTINGS_ROUTE, useOpenSettings, useSettingsAccount } from "../settings-button.js";
 import { SIDEBAR_STEP, type SidebarStep, stepSidebarAside } from "../split-columns.js";
@@ -31,7 +29,6 @@ import { AgentListSections } from "./dms-screens.js";
 const SIDEBAR_PLACE = {
   CALL: "place-call",
   SEARCH: "place-search",
-  INBOX: "place-inbox",
   TASKS: "place-tasks",
   AUTOMATIONS: "place-automations",
   ACCOUNT: "place-account",
@@ -44,7 +41,6 @@ const SETTINGS_WORDS = "Settings";
 
 const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: Href }> = new Map([
   [SIDEBAR_PLACE.SEARCH, { tab: IOS_TAB.SEARCH, route: "/search" }],
-  [SIDEBAR_PLACE.INBOX, { tab: IOS_TAB.INBOX, route: SPLIT_TAB.INBOX }],
   [SIDEBAR_PLACE.TASKS, { tab: IOS_TAB.TASKS, route: SPLIT_TAB.TASKS }],
   [
     SIDEBAR_PLACE.AUTOMATIONS,
@@ -53,7 +49,6 @@ const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: 
 ]);
 
 const TAB_PLACE = {
-  [IOS_TAB.INBOX]: SIDEBAR_PLACE.INBOX,
   [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
   [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
   [IOS_TAB.SEARCH]: SIDEBAR_PLACE.SEARCH,
@@ -111,8 +106,6 @@ function SidebarFoot() {
 export function AppSidebarPane() {
   const router = useRouter();
   const switcher = useWorkspaceSwitcher();
-  const inboxShown = useInboxShown();
-  const waiting = useInboxTabBadge();
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const openSettings = useOpenSettings();
@@ -176,14 +169,6 @@ export function AppSidebarPane() {
               symbol={GLYPH.SEARCH}
               label={IOS_PLACE_WORDS.SEARCH}
             />
-            {inboxShown ? (
-              <PlaceRow
-                id={SIDEBAR_PLACE.INBOX}
-                symbol={GLYPH.ACTIVITY}
-                label={IOS_PLACE_WORDS.INBOX}
-                count={waiting}
-              />
-            ) : null}
             <PlaceRow id={SIDEBAR_PLACE.TASKS} symbol={GLYPH.TASK} label={IOS_PLACE_WORDS.TASKS} />
             <PlaceRow
               id={SIDEBAR_PLACE.AUTOMATIONS}

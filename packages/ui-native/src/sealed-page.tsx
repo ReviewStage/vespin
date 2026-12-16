@@ -1,4 +1,9 @@
 import {
+  PAGE_OUTLINE_ACT,
+  PAGE_OUTLINE_TYPE,
+  type PageOutlineAsk,
+} from "@repo/features/page-outline";
+import {
   PAGE_PICK_ACT,
   PAGE_PICK_TYPE,
   type PageMark,
@@ -43,6 +48,7 @@ import {
   type WebViewProps,
 } from "react-native-webview";
 import { type BrandColors, useColors } from "./tokens/colors.js";
+import { LAYOUT_MARGIN, RADIUS, READING_WIDTH } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const HANDED_IN = "about:blank";
@@ -56,7 +62,9 @@ const FONT = {
   MONO: "ui-monospace, Menlo, monospace",
 } as const;
 
-const PAGE_INSET = "16px";
+const PAGE_INSET = `${String(LAYOUT_MARGIN.WIDE)}px`;
+
+const PAGE_NARROW_INSET = `${String(LAYOUT_MARGIN.NARROW)}px`;
 
 const REVEAL_MS = 200;
 
@@ -83,7 +91,7 @@ interface PageView {
 
 const PageWebView: ComponentType<WebViewProps & RefAttributes<PageView>> = WebView;
 
-function askScript(ask: PagePickAsk): string {
+function askScript(ask: PagePickAsk | PageOutlineAsk): string {
   return `window.postMessage(${JSON.stringify(ask)}, "*"); true;`;
 }
 
@@ -120,15 +128,16 @@ function themeOf(colors: BrandColors, dark: boolean): PageTheme {
     [PAGE_THEME_VARIABLE.FONT_MONO]: FONT.MONO,
     [PAGE_THEME_VARIABLE.TEXT_SIZE]: `${String(TEXT_SIZE.BODY)}px`,
     [PAGE_THEME_VARIABLE.TEXT_LEADING]: "1.5",
-    [PAGE_THEME_VARIABLE.RADIUS]: "10px",
-    [PAGE_THEME_VARIABLE.READING_WIDTH]: "100%",
+    [PAGE_THEME_VARIABLE.RADIUS]: `${String(RADIUS.M)}px`,
+    [PAGE_THEME_VARIABLE.READING_WIDTH]: `${String(READING_WIDTH)}px`,
+    [PAGE_THEME_VARIABLE.SCROLLBAR]: colors.FILL_STRONG,
   };
 
   return {
     scheme: dark ? PAGE_THEME_SCHEME.DARK : PAGE_THEME_SCHEME.LIGHT,
     variables,
     inset: PAGE_INSET,
-    narrowInset: PAGE_INSET,
+    narrowInset: PAGE_NARROW_INSET,
   };
 }
 
@@ -167,6 +176,7 @@ type SealedPageProps = {
   readonly html: string | undefined;
   readonly title: string;
   readonly onLoaded?: (() => void) | undefined;
+  readonly section?: string | undefined;
   readonly marks?: readonly PageMark[] | undefined;
   readonly onComment?: ((picked: PagePicked) => void) | undefined;
   readonly onOpenMark?: ((path: string) => void) | undefined;
@@ -265,6 +275,7 @@ function SealedPageAt({
   html,
   title,
   onLoaded,
+  section,
   fontScale,
   ...comments
 }: SealedPageProps & { readonly fontScale: number }) {
@@ -278,6 +289,7 @@ function SealedPageAt({
   const starting = `vespin-starting-${useId()}`;
   const [{ html: drawn, placed }, setDrawn] = useState<PageDrawn>({ html, placed: 0 });
   const scrolled = useRef(0);
+  const sectionShown = useRef(false);
 
   useEffect(() => {
     if (html === undefined) return;
@@ -301,6 +313,18 @@ function SealedPageAt({
     setLoads((was) => was + 1);
 
     if (!loaded) onLoaded?.();
+
+    if (section !== undefined && !sectionShown.current) {
+      sectionShown.current = true;
+      view.current?.injectJavaScript(
+        askScript({
+          type: PAGE_OUTLINE_TYPE,
+          act: PAGE_OUTLINE_ACT.REVEAL,
+          anchor: section,
+          smooth: false,
+        }),
+      );
+    }
   };
 
   return (
@@ -327,6 +351,8 @@ function SealedPageAt({
         allowFileAccess={false}
         allowsInlineMediaPlayback
         setSupportMultipleWindows={false}
+        directionalLockEnabled
+        decelerationRate="normal"
         contentInsetAdjustmentBehavior="automatic"
         style={[styles.page, { backgroundColor: colors.GROUND }]}
         accessibilityLabel={title}
@@ -338,7 +364,7 @@ function SealedPageAt({
   );
 }
 
-export function SealedPage({ html, title, onLoaded, ...comments }: SealedPageProps) {
+export function SealedPage({ html, title, onLoaded, section, ...comments }: SealedPageProps) {
   const { fontScale } = useWindowDimensions();
 
   return (
@@ -348,6 +374,7 @@ export function SealedPage({ html, title, onLoaded, ...comments }: SealedPagePro
         html={html}
         title={title}
         onLoaded={onLoaded}
+        section={section}
         fontScale={fontScale}
         {...comments}
       />

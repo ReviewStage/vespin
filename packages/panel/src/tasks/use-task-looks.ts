@@ -1,6 +1,6 @@
 import { READ_MARK, type ReadMark, readsUnread } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { taskUnreadAt } from "@repo/features/task-list-model";
 import {
   DESCRIPTION_ACTOR,
@@ -130,7 +130,8 @@ export function useTaskLooks(
             failure: {
               surface: FAILURE_SURFACE.ACT,
               act: ACT_KIND.TASKS_MARK_READ,
-              cause: marked,
+              cause: FAILURE_CONDITION.REFUSED,
+              refused: true,
               about: { taskId },
             },
           });

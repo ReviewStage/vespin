@@ -1,5 +1,6 @@
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary } from "@repo/features/agent-wire";
 import {
+  agentShellPlace,
   primaryRunAction,
   RUN_ACTION_WORDS,
   repositoryRunActions,
@@ -139,7 +140,7 @@ async function stopLocalAction(
   queries: QueryClient,
   agentId: string,
   action: HeldAction,
-): Promise<void> {
+): Promise<boolean> {
   const failure = await askAct(ACT_KIND.MAC_SHELL_STOP_ACTION, {
     agentId,
     actionId: action.id,
@@ -150,23 +151,31 @@ async function stopLocalAction(
 
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId] });
 
-  if (failure !== undefined) {
-    pressFailed(ACT_KIND.MAC_SHELL_STOP_ACTION, agentId, failure.cause, WORDS.NOT_STOPPED);
-  }
+  if (failure === undefined) return true;
+  pressFailed(ACT_KIND.MAC_SHELL_STOP_ACTION, agentId, failure.cause, WORDS.NOT_STOPPED);
+
+  return false;
 }
 
 async function stopAction(
   queries: QueryClient,
   agentId: string,
   action: HeldAction,
-): Promise<void> {
+): Promise<boolean> {
   const answer = await askAct(ACT_KIND.AGENTS_RUN_ACTION_STOP, {
     agentId,
     actionId: action.id,
   }).catch((cause: unknown) => ({ failure: cause }));
 
-  if ("terminals" in answer) queries.setQueryData([QUERY_ROOT.AGENT_SHELLS, agentId], answer);
-  else pressFailed(ACT_KIND.AGENTS_RUN_ACTION_STOP, agentId, answer, WORDS.NOT_STOPPED);
+  if ("terminals" in answer) {
+    queries.setQueryData([QUERY_ROOT.AGENT_SHELLS, agentId], answer);
+
+    return true;
+  }
+
+  pressFailed(ACT_KIND.AGENTS_RUN_ACTION_STOP, agentId, answer, WORDS.NOT_STOPPED);
+
+  return false;
 }
 
 type UseRunActionPressResult = {
@@ -174,6 +183,7 @@ type UseRunActionPressResult = {
   readonly runnable: boolean;
   readonly run: (action: HeldAction) => void;
   readonly stop: (action: HeldAction) => void;
+  readonly restart: (action: HeldAction) => void;
 };
 
 export function useRunActionPress(agentId: string, local: boolean): UseRunActionPressResult {
@@ -186,7 +196,9 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
     void press.finally(() => setBusy(false));
   };
 
-  const runLocal = (held: HeldAction) => {
+  const startOf = (held: HeldAction): (() => Promise<void>) | undefined => {
+    if (!local) return () => runAction(queries, agentId, held, false, undefined);
+
     const action = runActionsIn(actions, RUN_ACTION_PLACE.LOCAL).find(
       (each) => each.id === held.id,
     );
@@ -194,21 +206,31 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
     if (action === undefined) {
       pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, undefined, WORDS.NOT_RUN);
 
-      return;
+      return undefined;
     }
 
-    pressed(runLocalAction(queries, agentId, action, undefined));
+    return () => runLocalAction(queries, agentId, action, undefined);
   };
+
+  const stopOf = (held: HeldAction): Promise<boolean> =>
+    local ? stopLocalAction(queries, agentId, held) : stopAction(queries, agentId, held);
 
   return {
     busy,
     runnable: !local || read,
-    run: (action) =>
-      local ? runLocal(action) : pressed(runAction(queries, agentId, action, false, undefined)),
-    stop: (action) =>
-      pressed(
-        local ? stopLocalAction(queries, agentId, action) : stopAction(queries, agentId, action),
-      ),
+    run: (action) => {
+      const start = startOf(action);
+
+      if (start !== undefined) pressed(start());
+    },
+    stop: (action) => pressed(stopOf(action).then(() => undefined)),
+    restart: (action) => {
+      const start = startOf(action);
+
+      if (start !== undefined) {
+        pressed(stopOf(action).then((stopped) => (stopped ? start() : undefined)));
+      }
+    },
   };
 }
 
@@ -229,7 +251,7 @@ export interface RunOffer {
 }
 
 export function useRunActions(
-  agent: Pick<AgentSummary, "id" | "machine" | "mac"> | undefined,
+  agent: Pick<AgentSummary, "id" | "machine" | "mac" | "interactiveUnavailable"> | undefined,
   shown: boolean,
   onShowShell: ((terminal: ShownShell) => void) | undefined,
 ): RunOffer | undefined {
@@ -237,15 +259,16 @@ export function useRunActions(
   const [busy, setBusy] = useState(false);
   const openSettings = useOpenSettings();
   const agentId = agent?.id ?? "";
-  const local = agent?.machine === AGENT_MACHINE.DEVICE;
+  const runPlace = agent === undefined ? undefined : agentShellPlace(agent);
+  const local = runPlace === RUN_ACTION_PLACE.LOCAL;
 
   const macShells = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
   const thisMac = useThisMac()?.deviceId;
 
   const reached =
-    agent !== undefined &&
-    (!local || (macShells && thisMac !== undefined && agent.mac?.deviceId === thisMac));
+    runPlace !== undefined &&
+    (!local || (macShells && thisMac !== undefined && agent?.mac?.deviceId === thisMac));
 
   const { place, actions: kept } = useRepositoryRunActions(agentId, reached);
   const actions = runActionsIn(kept, local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD);
@@ -270,12 +293,12 @@ export function useRunActions(
   const press = (action: RunAction, runs: boolean): Promise<void> => {
     if (local) {
       return runs
-        ? stopLocalAction(queries, agentId, action)
+        ? stopLocalAction(queries, agentId, action).then(() => undefined)
         : runLocalAction(queries, agentId, action, onShowShell);
     }
 
     return runs
-      ? stopAction(queries, agentId, action)
+      ? stopAction(queries, agentId, action).then(() => undefined)
       : runAction(queries, agentId, action, stopped, onShowShell);
   };
 

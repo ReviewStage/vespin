@@ -43,7 +43,7 @@ import {
 } from "@repo/features/mention-link";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import { placeChipLook } from "@repo/features/place-chip-model";
-import { type ReplyButtonLink, readReplyButtonLink } from "@repo/features/reply-button-wire";
+import { readReplyButtonLink } from "@repo/features/reply-button-wire";
 import { Match } from "effect";
 import type {
   Blockquote,
@@ -61,6 +61,33 @@ import type {
   Text,
 } from "mdast";
 import { HTML_TOKEN, type HtmlToken, htmlTokens } from "./html-tokens.js";
+import { PROSE_SIZE, ROLE_SIZE } from "./tokens/type.js";
+
+export const MARKDOWN_LOOK = {
+  MESSAGE: "message",
+  CONVERSATION: "conversation",
+  LINE: "line",
+  STEPPED_BACK: "stepped-back",
+} as const;
+
+export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+
+export interface ProseType {
+  readonly fontSize: number;
+  readonly lineHeight?: number;
+}
+
+export function proseType(look: MarkdownLook): ProseType {
+  switch (look) {
+    case MARKDOWN_LOOK.LINE:
+      return { fontSize: ROLE_SIZE.ROW_LINE };
+    case MARKDOWN_LOOK.STEPPED_BACK:
+    case MARKDOWN_LOOK.MESSAGE:
+      return { fontSize: PROSE_SIZE };
+    case MARKDOWN_LOOK.CONVERSATION:
+      return { fontSize: ROLE_SIZE.MESSAGE.SIZE, lineHeight: ROLE_SIZE.MESSAGE.LINE_HEIGHT };
+  }
+}
 
 export const MARKDOWN_BLOCK = {
   HEADING: "heading",
@@ -82,7 +109,6 @@ export const MARKDOWN_RUN = {
   CODE: "code",
   LINK: "link",
   CHIP: "chip",
-  SUGGESTION: "suggestion",
   PICTURE: "picture",
   BREAK: "break",
 } as const;
@@ -128,12 +154,6 @@ export interface MarkdownChip {
   readonly written?: string | undefined;
 }
 
-export interface MarkdownSuggestion {
-  readonly link: ReplyButtonLink;
-  readonly words: string;
-  readonly target: LinkTarget;
-}
-
 export interface MarkedWords {
   readonly from: number;
   readonly to: number;
@@ -157,7 +177,6 @@ export type MarkdownRun =
       readonly runs: readonly MarkdownRun[];
     }
   | { readonly kind: typeof MARKDOWN_RUN.CHIP; readonly chip: MarkdownChip }
-  | { readonly kind: typeof MARKDOWN_RUN.SUGGESTION; readonly suggestion: MarkdownSuggestion }
   | { readonly kind: typeof MARKDOWN_RUN.PICTURE; readonly name: string }
   | { readonly kind: typeof MARKDOWN_RUN.BREAK };
 
@@ -166,7 +185,7 @@ interface MarkdownListItem {
   readonly blocks: readonly MarkdownBlock[];
 }
 
-export interface PictureBlock {
+interface PictureBlock {
   readonly source: string;
   readonly alt: string;
   readonly caption: string | undefined;
@@ -216,6 +235,7 @@ export interface MarkdownReading {
   readonly now: number;
   readonly zone: string;
   readonly typed?: boolean | undefined;
+  readonly quoteLines?: boolean | undefined;
   readonly githubWords?: boolean | undefined;
   readonly diagrams?: boolean | undefined;
   readonly pictures?: Pick<ReadonlySet<string>, "has"> | undefined;
@@ -369,34 +389,6 @@ function githubPagesUnder(node: Nodes, reader: Reader): readonly string[] {
   return own === undefined ? inner : [own, ...inner];
 }
 
-function replyButtonsUnder(node: Nodes, reader: Reader): readonly ReplyButtonLink[] {
-  const href = linkHrefOf(node, reader);
-  const own = href === undefined ? undefined : readReplyButtonLink(href);
-
-  const inner =
-    "children" in node
-      ? node.children.flatMap((child: Nodes) => replyButtonsUnder(child, reader))
-      : [];
-
-  return own === undefined ? inner : [own, ...inner];
-}
-
-export function markdownReplyButtons(
-  words: string,
-  reading: MarkdownReading,
-): readonly ReplyButtonLink[] {
-  if (markdownTooDeep(words)) return [];
-  const tree = keptMarkdownTree(words);
-  const links = replyButtonsUnder(tree, { reading, definitions: definitionsIn(tree) });
-
-  return links.filter(
-    (link, at) =>
-      links.findIndex(
-        (each) => each.agentId === link.agentId && each.buttonId === link.buttonId,
-      ) === at,
-  );
-}
-
 export function markdownGithubPages(words: string, reading: MarkdownReading): readonly string[] {
   if (markdownTooDeep(words)) return [];
   const tree = keptMarkdownTree(words);
@@ -429,10 +421,7 @@ function linkRunOf(
       button.workspace,
     );
 
-    return {
-      kind: MARKDOWN_RUN.SUGGESTION,
-      suggestion: { link: button, words, target: linkTarget(agentHref) },
-    };
+    return { kind: MARKDOWN_RUN.LINK, target: linkTarget(agentHref), runs: runs() };
   }
 
   const chip = linkChip(href, words, reader.reading);
@@ -738,7 +727,9 @@ function tableBlock(node: Table, reader: Reader): MarkdownBlock {
   };
 }
 
-function quoteBlock(node: Blockquote, reader: Reader): MarkdownBlock {
+function quoteBlock(node: Blockquote, outside: Reader): MarkdownBlock {
+  const typed = outside.reading.typed === true || outside.reading.quoteLines === true;
+  const reader = { ...outside, reading: { ...outside.reading, typed } };
   const [first, ...rest] = node.children;
   const words = first?.type === "paragraph" ? first.children[0] : undefined;
   const marker = words?.type === "text" ? alertMarkerOf(words.value) : undefined;
@@ -1270,13 +1261,8 @@ function chipHeardAsWritten(chip: MarkdownChip): string {
   return chip.heard;
 }
 
-function suggestionHeardAsWritten(suggestion: MarkdownSuggestion): string {
-  return suggestion.words;
-}
-
 interface LineHearing {
   readonly chip: (chip: MarkdownChip) => string;
-  readonly suggestion: (suggestion: MarkdownSuggestion) => string;
 }
 
 function heardRun(run: MarkdownRun, hearing: LineHearing): string {
@@ -1288,8 +1274,6 @@ function heardRun(run: MarkdownRun, hearing: LineHearing): string {
       return run.runs.map((each) => heardRun(each, hearing)).join("");
     case MARKDOWN_RUN.CHIP:
       return hearing.chip(run.chip);
-    case MARKDOWN_RUN.SUGGESTION:
-      return hearing.suggestion(run.suggestion);
     case MARKDOWN_RUN.PICTURE:
       return run.name;
     case MARKDOWN_RUN.BREAK:
@@ -1300,11 +1284,7 @@ function heardRun(run: MarkdownRun, hearing: LineHearing): string {
 function holdsChip(run: MarkdownRun): boolean {
   if (run.kind === MARKDOWN_RUN.LINK) return run.runs.some(holdsChip);
 
-  return (
-    run.kind === MARKDOWN_RUN.CHIP ||
-    run.kind === MARKDOWN_RUN.SUGGESTION ||
-    run.kind === MARKDOWN_RUN.PICTURE
-  );
+  return run.kind === MARKDOWN_RUN.CHIP || run.kind === MARKDOWN_RUN.PICTURE;
 }
 
 const LINK_CARD_KINDS: ReadonlySet<EntityKind> = new Set([
@@ -1355,15 +1335,14 @@ export function linkCardLine(chip: MarkdownChip): string {
 export function heardLine(
   runs: readonly MarkdownRun[],
   chipHeard: (chip: MarkdownChip) => string = chipHeardAsWritten,
-  suggestionHeard: (suggestion: MarkdownSuggestion) => string = suggestionHeardAsWritten,
 ): string | undefined {
-  const hearing = { chip: chipHeard, suggestion: suggestionHeard };
+  const hearing = { chip: chipHeard };
 
   return runs.some(holdsChip) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
 }
 
 export function lineWords(runs: readonly MarkdownRun[]): string {
-  const hearing = { chip: chipHeardAsWritten, suggestion: suggestionHeardAsWritten };
+  const hearing = { chip: chipHeardAsWritten };
 
   return runs.map((run) => heardRun(run, hearing)).join("");
 }

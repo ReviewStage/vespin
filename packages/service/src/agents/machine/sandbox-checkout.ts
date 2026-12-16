@@ -1,42 +1,62 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
-import type { DatabaseServices } from "@repo/database/core/query";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
-import { Context, Effect, Option, Tracer } from "effect";
+import { Duration, Effect, Option, type Tracer } from "effect";
+import { agentUserCommand } from "../agent-user-command.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import type {
-  RepositoryFirewall,
-  RepositorySandbox,
-  SandboxRunOptions,
-} from "../repository-shell.js";
-import {
-  type FirewallSession,
-  type FirewallSources,
-  sandboxFirewall,
-} from "../sandbox-firewall.js";
+import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
+import { HOST_NAME_RESOLVED_FIRST } from "../sandbox-host-name.js";
+import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 
 const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
-const FOLDERS_TO_AGENT = [
-  `for folder in ${WORKSPACE}/*; do`,
-  `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${WORKSPACE}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
-  `  if find "$folder" -xdev -mindepth 1 ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} +; then chown -h ${AGENT_USER} "$folder"; else echo "$folder was not wholly handed to ${AGENT_USER}" >&2; fi`,
-  "done",
+const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
+
+const STATE_FOLDER = `${WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
+
+const STATE_FOLDER_TO_AGENT = `if [ -d ${STATE_FOLDER} ] && [ ! -L ${STATE_FOLDER} ]; then chown ${AGENT_USER} ${STATE_FOLDER}; fi`;
+
+export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; }; chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
+
+function foldersToAgent(root: string): readonly string[] {
+  return [
+    `for folder in ${root}/*; do`,
+    `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${root}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
+    `  if find "$folder" -xdev -mindepth 1 ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} +; then chown -h ${AGENT_USER} "$folder"; else echo "$folder was not wholly handed to ${AGENT_USER}" >&2; fi`,
+    "done",
+  ];
+}
+
+function asRoot(lines: readonly string[]): CommandAsk {
+  return { command: "sudo", args: ["-n", "bash", "-c", lines.join("\n")] };
+}
+
+const TO_AGENT = [
+  "set -e",
+  `chown ${AGENT_USER} ${WORKSPACE}`,
+  STATE_FOLDER_TO_AGENT,
+  SAFE_DIRECTORY_DECLARED,
+  ...foldersToAgent(WORKSPACE),
+  `if mountpoint -q ${SEED}; then`,
+  `  chown ${AGENT_USER} ${SEED}`,
+  ...foldersToAgent(SEED),
+  "fi",
 ];
 
-export const WORKSPACE_TO_AGENT: CommandAsk = {
-  command: "sudo",
-  args: [
-    "-n",
-    "bash",
-    "-c",
-    [
-      "set -e",
-      `chown ${AGENT_USER} ${WORKSPACE}`,
-      "git config --system --add safe.directory '*'",
-      ...FOLDERS_TO_AGENT,
-    ].join("\n"),
-  ],
+export const WORKSPACE_TO_AGENT: CommandAsk = asRoot(TO_AGENT);
+
+const HOST_NAMED_HANDOVER_BOUND = Duration.seconds(65);
+
+export const HOST_NAMED_WORKSPACE_TO_AGENT: CommandAsk = {
+  ...asRoot([HOST_NAME_RESOLVED_FIRST, ...TO_AGENT]),
+  within: HOST_NAMED_HANDOVER_BOUND,
 };
+
+export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = asRoot([
+  "set -e",
+  `chown ${AGENT_USER} ${WORKSPACE}`,
+  STATE_FOLDER_TO_AGENT,
+  SAFE_DIRECTORY_DECLARED,
+]);
 
 export const handoverWarned = (ran: CommandRun) =>
   ran.stderr.trim() === ""
@@ -46,32 +66,18 @@ export const handoverWarned = (ran: CommandRun) =>
       );
 
 function asAgent(ask: SandboxRunOptions): CommandAsk {
-  const names = Object.keys(ask.env ?? {});
-
-  return {
-    command: "sudo",
-    args: [
-      "-n",
-      "-u",
-      AGENT_USER,
-      ...(names.length === 0 ? [] : [`--preserve-env=${names.join(",")}`]),
-      "--",
-      "bash",
-      "-c",
-      ask.command,
-    ],
+  return agentUserCommand({
+    command: "bash",
+    args: ["-c", ask.command],
     ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
     ...(ask.env === undefined ? undefined : { env: ask.env }),
-  };
+    ...(ask.within === undefined ? undefined : { within: ask.within }),
+  });
 }
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-export function firewallSessionOf(place: SandboxRunning, userId: string): FirewallSession {
-  return { userId, name: place.name, sandboxSessionId: place.running };
-}
-
-export function runUnder<A, E>(
+function runUnder<A, E>(
   run: SandboxRunner,
   parent: Option.Option<Tracer.AnySpan>,
   effect: Effect.Effect<A, E>,
@@ -84,34 +90,10 @@ export function runUnder<A, E>(
   );
 }
 
-function servicesOf(context: Context.Context<DatabaseServices>): Context.Context<DatabaseServices> {
-  return Context.omit(Tracer.ParentSpan)(context);
-}
-
-export function repositoryFirewallOver(
-  api: SandboxService,
-  context: Context.Context<DatabaseServices>,
-  session: FirewallSession,
-  beside: FirewallSources,
-  carries?: string,
-): RepositoryFirewall {
-  const firewall = sandboxFirewall(api);
-
-  return {
-    write: (sources) =>
-      Effect.provideContext(
-        firewall.write(session, { ...beside, ...sources }),
-        servicesOf(context),
-      ),
-    ...(carries === undefined ? undefined : { carries }),
-  };
-}
-
 export function repositorySandboxOver(
   api: SandboxService,
   place: SandboxRunning,
   run: SandboxRunner,
-  firewall: RepositoryFirewall,
 ): RepositorySandbox {
   return {
     run: (ask, parent) =>
@@ -124,6 +106,5 @@ export function repositorySandboxOver(
           stderr: ran.stderr,
         })),
       ),
-    firewall,
   };
 }

@@ -1,36 +1,27 @@
-import type { ManagerFace } from "@repo/features/manager-face";
-import type { ModelProvider } from "@repo/features/models-wire";
 import type { TranscriptWriters } from "@repo/ui-native";
 import { useMemo } from "react";
 import { useMemberFaces } from "../member-pictures.js";
-
-const READER_WORDS = "You";
+import { useAgentRowsOf } from "../tasks/task-windows.js";
 
 export function useTranscriptWriters({
-  name,
-  harness,
-  face,
-  readerId,
   workspaceId,
+  senders,
 }: {
-  readonly name: string;
-  readonly harness: ModelProvider | undefined;
-  readonly face: ManagerFace | undefined;
-  readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
+  readonly senders: readonly string[];
 }): TranscriptWriters {
   const memberOf = useMemberFaces(workspaceId);
-  const readerName = readerId === undefined ? undefined : memberOf(readerId)?.name;
+  const sending = useAgentRowsOf(senders);
 
-  return useMemo(
-    () => ({
-      agent: { name, harness, face },
-      reader: { name: readerName ?? READER_WORDS, userId: readerId },
+  return useMemo(() => {
+    const faces = new Map(sending.map((agent) => [agent.id, agent.face ?? undefined]));
+
+    return {
       faces: {
-        manager: face,
+        manager: undefined,
         picture: (userId) => (userId === undefined ? undefined : memberOf(userId)?.picture),
       },
-    }),
-    [name, harness, face, readerName, readerId, memberOf],
-  );
+      agentFace: (agentId) => faces.get(agentId),
+    };
+  }, [memberOf, sending]);
 }

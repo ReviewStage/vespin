@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import { CONNECTION_LOST_DETAIL, connectionLostFailure } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
   completeLaterItem,
@@ -17,14 +18,16 @@ import {
 } from "@repo/database/models/manager-chat-messages";
 import { stampPresence } from "@repo/database/models/presence-store";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
+import { createTask } from "@repo/database/models/task-store";
 import {
   type SettledAgentTurn,
   SettledTurnListener,
   storeWriter,
 } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { turns } from "@repo/database/schemas/storage";
+import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -33,7 +36,9 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
-import { PUSH_KIND } from "@repo/features/inbox-push-wire";
+import { HOSTED_API_VERSION } from "@repo/features/client-identity";
+import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
+import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -42,15 +47,28 @@ import {
   INBOX_WIRE_VERSION,
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { agentName } from "@repo/features/model-label";
 import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import {
+  CARRY_ON_REASON,
+  type CarryOnLineMetadata,
+  MESSAGE_CHANNEL,
+  MESSAGE_ROLE,
+  TURN_ORIGIN,
+  TURN_STATUS,
+} from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Duration, Effect, Layer, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import {
+  HOST_VM_AWAY_DETAIL,
+  hostAwayDetail,
+  launchStoppedDetail,
+} from "../agents/coder-host/status.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -58,7 +76,13 @@ import {
 } from "../due-checks/due-check-handler.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { laterReminderDueCheck, pushSettledTurn, pushThreadPost } from "./inbox-pushes.js";
+import {
+  heldPushDueCheck,
+  laterReminderDueCheck,
+  pushSettledTurn,
+  pushThreadPost,
+  pushThreadSettled,
+} from "./inbox-pushes.js";
 
 const memberAwayPhone = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -76,6 +100,11 @@ const memberAwayPhone = Effect.gen(function* () {
 
   return userId;
 });
+
+const pushedFor = (turn: SettledAgentTurn) =>
+  Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
+    pushSettledTurn(turn, agent),
+  );
 
 const REMINDED_AT = new Date("2026-12-07T12:00:00Z");
 const IN_AN_HOUR = new Date("2026-12-07T13:00:00Z");
@@ -215,9 +244,9 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
 
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
-      yield* pushSettledTurn(yield* failedTurnOf(userId));
+      yield* pushedFor(yield* failedTurnOf(userId));
       const refused = yield* refusedTurnsOf(userId);
-      yield* Effect.forEach(refused, pushSettledTurn, { discard: true });
+      yield* Effect.forEach(refused, pushedFor, { discard: true });
 
       assert.deepEqual(
         [sender.sent.length, refused.map((turn) => turn.status)],
@@ -237,7 +266,7 @@ it.layer(getTestDB())("a held phone alert", (it) => {
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
       yield* stampPresence(userId);
-      yield* pushSettledTurn(yield* failedTurnOf(userId));
+      yield* pushedFor(yield* failedTurnOf(userId));
       assert.equal(sender.sent.length, 0);
 
       yield* TestClock.adjust(Duration.minutes(1));
@@ -250,6 +279,38 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       assert.equal(sender.sent.length, 1);
     }).pipe(
       Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("sounds once when several are released together", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      yield* stampPresence(userId);
+
+      const turnIds: string[] = [];
+
+      for (const _ of [1, 2, 3]) {
+        const turn = yield* failedTurnOf(userId);
+        yield* pushedFor(turn);
+        turnIds.push(turn.turnId);
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
+
+      expect(sender.sent).toHaveLength(3);
+
+      expect(
+        sender.sent
+          .filter(({ payload }) => payload.aps.sound !== undefined)
+          .map(({ payload }) => payload.turnId),
+      ).toEqual([turnIds.at(-1)]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
@@ -304,6 +365,82 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
+
+  it.effect(
+    "uses the post category for devices on the current API version and reply for older ones",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* (yield* Database)
+          .insert(user)
+          .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+
+        const currentPhone = {
+          token: randomUUID().replaceAll("-", "").repeat(2),
+          environment: PUSH_ENVIRONMENT.SANDBOX,
+        };
+
+        const olderPhone = {
+          token: randomUUID().replaceAll("-", "").repeat(2),
+          environment: PUSH_ENVIRONMENT.SANDBOX,
+        };
+
+        yield* registerPushDevice(userId, {
+          ...currentPhone,
+          bundleId: "dev.vespin.ios",
+          apiVersion: HOSTED_API_VERSION,
+        });
+        yield* registerPushDevice(userId, {
+          ...olderPhone,
+          bundleId: "dev.vespin.ios",
+          apiVersion: 25,
+        });
+        yield* setPushDeviceNotify(userId, currentPhone, PUSH_NOTIFY.AWAY);
+        yield* setPushDeviceNotify(userId, olderPhone, PUSH_NOTIFY.AWAY);
+
+        yield* pushThreadPost({
+          item: {
+            id: randomUUID(),
+            agentId: randomUUID(),
+            key: "nightly",
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "Nightly iOS checks are green",
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: "All 14 flows passed.",
+                createdAt: 1,
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: false,
+          taskId: randomUUID(),
+          workspaceId: randomUUID(),
+        });
+
+        expect(
+          new Map(sender.sent.map((sent) => [sent.device.token, sent.payload.aps.category])),
+        ).toEqual(
+          new Map([
+            [currentPhone.token, PUSH_CATEGORY.POST],
+            [olderPhone.token, PUSH_CATEGORY.REPLY],
+          ]),
+        );
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
 });
 
 it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
@@ -336,11 +473,14 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         const alerts = () =>
           sender.sent.map(({ payload: { aps, kind, ...place } }) => ({
             alert: aps.alert,
+            category: aps.category,
+            mutableContent: aps["mutable-content"],
             kind,
             place,
           }));
 
-        const ask = { title: "Reminder", body: "Rebase onto main?" };
+        const managerSubtitle = agentName(manager);
+        const ask = { title: "Reminder", subtitle: managerSubtitle, body: "Rebase onto main?" };
 
         assert.deepEqual(
           [...new Set(armed.map((check) => JSON.stringify(check)))],
@@ -365,7 +505,15 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
             [
               { laterItemId: sentFirst.id, ...first },
               { laterItemId: sentSecond.id, ...second },
-            ].map((place) => JSON.stringify({ alert: ask, kind: PUSH_KIND.REMINDER, place })),
+            ].map((place) =>
+              JSON.stringify({
+                alert: ask,
+                category: PUSH_CATEGORY.REMINDER,
+                mutableContent: 1,
+                kind: PUSH_KIND.REMINDER,
+                place,
+              }),
+            ),
           ),
         );
 
@@ -378,9 +526,20 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
 
         assert.deepEqual(alerts().slice(2), [
           {
-            alert: { title: "Reminder", body: "Cut the release at noon." },
+            alert: {
+              title: "Reminder",
+              subtitle: managerSubtitle,
+              body: "Cut the release at noon.",
+            },
+            category: PUSH_CATEGORY.REMINDER,
+            mutableContent: 1,
             kind: PUSH_KIND.REMINDER,
-            place: { laterItemId: later.id, agentId: manager.id, chatId: chat.chatId },
+            place: {
+              laterItemId: later.id,
+              agentId: manager.id,
+              chatId: chat.chatId,
+              markdown: "Cut the **release** at noon.",
+            },
           },
         ]);
       }).pipe(
@@ -505,11 +664,584 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
               laterItemId: saved.id,
               agentId: manager.id,
               chatId: chat.chatId,
+              markdown: "Cut the **release** at noon.",
             },
           ],
         );
       }).pipe(
         Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+});
+
+const insertFailedTurn = (
+  userId: string,
+  conversationId: string,
+  failure: string | null,
+  failureDetail: string | null = null,
+) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+
+    const [turn] = yield* (yield* Database)
+      .insert(turns)
+      .values({
+        userId,
+        conversationId,
+        origin: TURN_ORIGIN.TYPED,
+        status: TURN_STATUS.FAILED,
+        failure,
+        failureDetail,
+        queuedAt: now,
+        startedAt: now,
+        settledAt: now,
+      })
+      .returning({ id: turns.id });
+
+    if (turn === undefined) throw new Error("turn was not inserted");
+
+    return {
+      userId,
+      conversationId,
+      turnId: turn.id,
+      status: TURN_STATUS.FAILED,
+      failure,
+      failureDetail,
+      ranMs: 0,
+    } satisfies SettledAgentTurn;
+  });
+
+const insertTurnMessage = (
+  userId: string,
+  conversationId: string,
+  turnId: string,
+  seq: number,
+  sender: (typeof MESSAGE_SENDER)[keyof typeof MESSAGE_SENDER],
+  metadata: CarryOnLineMetadata | null = null,
+) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+
+    yield* (yield* Database).insert(messages).values({
+      userId,
+      conversationId,
+      seq,
+      turnId,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      sender,
+      parts: [{ type: "text", text: "Check status" }],
+      metadata,
+      createdAt: now,
+      placedAt: now,
+    });
+  });
+
+it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) => {
+  it.effect(
+    "maps every TURN_FAILURE code and failureDetail to actionable copy and subtitle",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+
+        const cases: readonly {
+          readonly failure: string | null;
+          readonly failureDetail?: string | null | undefined;
+          readonly exhaustCarryOn?: boolean;
+          readonly expectedSubtitle: string;
+          readonly expectedBody: string;
+        }[] = [
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: "Internal stack trace with leaked-marker-value",
+            expectedSubtitle: "Relay · Model call failed",
+            expectedBody: "The model call failed.",
+          },
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: "Error: prompt is too long for this model",
+            expectedSubtitle: "Relay · Context limit reached",
+            expectedBody: "The conversation was too long for the model.",
+          },
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: connectionLostFailure(
+              "api.anthropic.com",
+              CONNECTION_LOST_DETAIL.GAVE_UP,
+            ),
+            expectedSubtitle: "Relay · Connection lost",
+            expectedBody: "The connection to the model's provider was lost and did not come back.",
+          },
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: hostAwayDetail("Studio"),
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Machine offline",
+            expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
+          },
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: HOST_VM_AWAY_DETAIL,
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Machine offline",
+            expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
+          },
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING),
+            expectedSubtitle: "Relay · Could not start",
+            expectedBody:
+              "The machine couldn't start this agent: it failed while fetching the repository. Send a message to try again.",
+          },
+          {
+            failure: TURN_FAILURE.PERSISTENCE,
+            expectedSubtitle: "Relay · Save failed",
+            expectedBody: "Could not save the agent's progress.",
+          },
+          {
+            failure: TURN_FAILURE.DEADLINE,
+            expectedSubtitle: "Relay · Timed out",
+            expectedBody: "It ran out of time.",
+          },
+          {
+            failure: TURN_FAILURE.INCOMPLETE,
+            expectedSubtitle: "Relay · Turn incomplete",
+            expectedBody: "The turn ended before the agent finished.",
+          },
+          {
+            failure: TURN_FAILURE.COMPACTION,
+            expectedSubtitle: "Relay · Compaction failed",
+            expectedBody: "Could not compact the conversation.",
+          },
+          {
+            failure: TURN_FAILURE.ABANDONED,
+            expectedSubtitle: "Relay · Timed out",
+            expectedBody: "It ran out of time.",
+          },
+          {
+            failure: TURN_FAILURE.SESSION_ENDED,
+            expectedSubtitle: "Relay · Session ended",
+            expectedBody: "The agent's session ended and cannot be reached again.",
+          },
+          {
+            failure: TURN_FAILURE.LINE_UNTAKEN,
+            expectedSubtitle: "Relay · No machine available",
+            expectedBody: "No machine picked the turn up in time.",
+          },
+          {
+            failure: TURN_FAILURE.NO_PROGRESS,
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Stopped responding",
+            expectedBody: "The agent stopped responding.",
+          },
+          {
+            failure: TURN_FAILURE.RUNNER_LOST,
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Run interrupted",
+            expectedBody: "The agent's run was cut off before the turn ended.",
+          },
+          {
+            failure: TURN_FAILURE.PLAN_LIMIT,
+            expectedSubtitle: "Relay · Usage limit reached",
+            expectedBody: "The plan hit its usage limit and the turn could not go on.",
+          },
+          {
+            failure: TURN_FAILURE.REFUSAL,
+            expectedSubtitle: "Relay · Provider safeguard",
+            expectedBody: "The model provider's safeguards flagged this conversation.",
+          },
+          {
+            failure: TURN_FAILURE.SANDBOX,
+            expectedSubtitle: "Relay · Sandbox failed",
+            expectedBody: "The sandbox or checkout failed.",
+          },
+          {
+            failure: null,
+            expectedSubtitle: "Relay · Turn failed",
+            expectedBody: "The turn failed unexpectedly. Open to inspect or try again.",
+          },
+        ];
+
+        for (const each of cases) {
+          const conversationId = yield* agentConversationOf(userId);
+
+          const settled = yield* insertFailedTurn(
+            userId,
+            conversationId,
+            each.failure,
+            each.failureDetail ?? null,
+          );
+
+          if (each.exhaustCarryOn === true) {
+            for (const seq of [1, 2, 3]) {
+              yield* insertTurnMessage(
+                userId,
+                conversationId,
+                settled.turnId,
+                seq,
+                MESSAGE_SENDER.APP,
+                {
+                  channel: MESSAGE_CHANNEL.CARRY_ON,
+                  reason: CARRY_ON_REASON.RUNNER_LOST,
+                },
+              );
+            }
+          }
+
+          const before = sender.sent.length;
+          yield* pushedFor(settled);
+          expect(sender.sent).toHaveLength(before + 1);
+          const alert = sender.sent.at(-1)?.payload.aps.alert;
+          expect(alert?.subtitle).toBe(each.expectedSubtitle);
+          expect(alert?.body).toBe(each.expectedBody);
+          expect(alert?.body).not.toBe("Your agent failed.");
+          expect(alert?.body).not.toContain("leaked-marker-value");
+          expect(alert?.body).not.toContain("Studio");
+          expect(alert?.body).not.toContain("start a new one");
+        }
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect(
+    "suppresses auto-recovering carry-on failures until the carry-on limit is reached",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const conversationId = yield* agentConversationOf(userId);
+        const settled = yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.RUNNER_LOST);
+
+        yield* pushedFor(settled);
+        expect(sender.sent).toHaveLength(0);
+
+        for (const seq of [1, 2, 3]) {
+          yield* insertTurnMessage(
+            userId,
+            conversationId,
+            settled.turnId,
+            seq,
+            MESSAGE_SENDER.APP,
+            {
+              channel: MESSAGE_CHANNEL.CARRY_ON,
+              reason: CARRY_ON_REASON.RUNNER_LOST,
+            },
+          );
+        }
+
+        yield* pushedFor(settled);
+        expect(sender.sent).toHaveLength(1);
+        expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBe("Relay · Run interrupted");
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect("suppresses failures for Manager-owned workers while the Manager is active", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+      const task = yield* createTask(userId, { name: "Build fix", organizationId: workspaceId });
+
+      const worker = Option.getOrThrow(
+        yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Build fix\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          startedByAgentId: manager.id,
+        }),
+      ).agent;
+
+      const settled = yield* insertFailedTurn(userId, worker.conversationId, TURN_FAILURE.SANDBOX);
+      yield* pushedFor(settled);
+      expect(sender.sent).toHaveLength(0);
+
+      yield* (yield* Database)
+        .update(agentTable)
+        .set({ archivedAt: yield* DateTime.nowAsDate })
+        .where(eq(agentTable.id, manager.id));
+
+      yield* pushedFor(settled);
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBe("Build fix · Sandbox failed");
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect(
+    "suppresses Manager failures without a human asker and sends them when a member asked",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+
+        const wakeup = yield* insertFailedTurn(userId, manager.conversationId, TURN_FAILURE.MODEL);
+        yield* insertTurnMessage(
+          userId,
+          manager.conversationId,
+          wakeup.turnId,
+          1,
+          MESSAGE_SENDER.APP,
+        );
+        yield* pushedFor(wakeup);
+        expect(sender.sent).toHaveLength(0);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        const report = yield* insertFailedTurn(userId, manager.conversationId, TURN_FAILURE.MODEL);
+        yield* insertTurnMessage(
+          userId,
+          manager.conversationId,
+          report.turnId,
+          2,
+          MESSAGE_SENDER.AGENT,
+        );
+        yield* pushedFor(report);
+        expect(sender.sent).toHaveLength(0);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        const asked = yield* insertFailedTurn(
+          userId,
+          manager.conversationId,
+          TURN_FAILURE.PLAN_LIMIT,
+        );
+
+        yield* insertTurnMessage(
+          userId,
+          manager.conversationId,
+          asked.turnId,
+          3,
+          MESSAGE_SENDER.MEMBER,
+        );
+        yield* pushedFor(asked);
+        expect(sender.sent).toHaveLength(1);
+        expect(sender.sent[0]?.payload.aps.alert).toEqual({
+          title: agentName(manager),
+          subtitle: "Turn failed · Usage limit reached",
+          body: "The plan hit its usage limit and the turn could not go on.",
+        });
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect("sets agent and task subtitle on thread pushes and 24h TTL on alerts only", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(REMINDED_AT.getTime());
+      const userId = yield* memberAwayPhone;
+      const workspaceId = yield* openWorkspace(userId);
+      const manager = yield* openManagerAgent(userId, workspaceId);
+
+      const task = yield* createTask(userId, {
+        name: "Release v0.25",
+        organizationId: workspaceId,
+      });
+
+      const { itemId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+
+      yield* pushThreadPost({
+        item: {
+          id: itemId,
+          agentId: manager.id,
+          key: "release",
+          revision: 1,
+          version: INBOX_WIRE_VERSION,
+          title: "Cut the release?",
+          needsReply: false,
+          status: INBOX_STATUS.OPEN,
+          waitsOn: { userId, name: "Test User" },
+          thread: [
+            {
+              id: randomUUID(),
+              author: INBOX_MESSAGE_AUTHOR.AGENT,
+              text: "All checks are green.",
+              createdAt: 1,
+              ask: {
+                type: INBOX_ASK.DECIDE,
+                options: [{ label: "Ship now" }, { label: "Wait" }],
+                status: INBOX_ASK_STATUS.OPEN,
+              },
+            },
+          ],
+          postedAt: 1,
+          updatedAt: 1,
+        },
+        asked: true,
+        taskId: task.id,
+        workspaceId,
+      });
+
+      const expectedExpiration = Math.floor(
+        (REMINDED_AT.getTime() + Duration.toMillis(Duration.hours(24))) / 1000,
+      );
+
+      expect(sender.sent).toHaveLength(1);
+      expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBe(
+        `${agentName(manager)} · Release v0.25`,
+      );
+      expect(sender.sent[0]?.expiration).toBe(expectedExpiration);
+
+      yield* pushThreadSettled(itemId);
+      expect(sender.sent).toHaveLength(2);
+      expect(sender.sent[1]?.expiration).toBeUndefined();
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect(
+    "keeps the failure category visible in subtitle even when the task name is long",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const longName = "Very long task title ".repeat(8).trim();
+
+        const task = yield* createTask(userId, {
+          name: longName,
+          organizationId: workspaceId,
+        });
+
+        const started = Option.getOrThrow(
+          yield* createAgent(userId, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            descriptionSnapshot: "# Long\n",
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        const settled = yield* insertFailedTurn(
+          userId,
+          started.agent.conversationId,
+          TURN_FAILURE.PLAN_LIMIT,
+        );
+
+        yield* pushedFor(settled);
+        expect(sender.sent).toHaveLength(1);
+        const subtitle = sender.sent[0]?.payload.aps.alert?.subtitle ?? "";
+        expect(subtitle.endsWith(" · Usage limit reached")).toBe(true);
+        expect(subtitle.length).toBeLessThanOrEqual(120);
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect("suppresses a failed turn once a newer turn has superseded it", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const conversationId = yield* agentConversationOf(userId);
+      const older = yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.MODEL);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.MODEL);
+
+      yield* pushedFor(older);
+      expect(sender.sent).toHaveLength(0);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect(
+    "drops the optional subtitle when a choice-ask payload nears the 4 KB APNs limit",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+
+        const task = yield* createTask(userId, {
+          name: "Release v0.25",
+          organizationId: workspaceId,
+        });
+
+        const { itemId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const wideLabel = "漢".repeat(155);
+
+        yield* pushThreadPost({
+          item: {
+            id: itemId,
+            agentId: manager.id,
+            key: "big-choice",
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "漢".repeat(120),
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: "漢".repeat(240),
+                createdAt: 1,
+                ask: {
+                  type: INBOX_ASK.DECIDE,
+                  options: [
+                    { label: `${wideLabel}1` },
+                    { label: `${wideLabel}2` },
+                    { label: `${wideLabel}3` },
+                    { label: `${wideLabel}4` },
+                    { label: `${wideLabel}5` },
+                    { label: `${wideLabel}6` },
+                  ],
+                  status: INBOX_ASK_STATUS.OPEN,
+                },
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: true,
+          taskId: task.id,
+          workspaceId,
+        });
+
+        expect(sender.sent).toHaveLength(1);
+        expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBeUndefined();
+      }).pipe(
+        Effect.provide(dueCheckListener),
         Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
       );
     },

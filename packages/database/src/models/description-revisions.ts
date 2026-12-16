@@ -14,6 +14,7 @@ import {
   type DescriptionRevisionsAnswer,
   UNKNOWN_AGENT_LABEL,
 } from "@repo/features/task-wire";
+import { withVia } from "@repo/features/write-via";
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
@@ -21,7 +22,7 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
+import { oauthClient, user } from "../schemas/auth.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -44,6 +45,7 @@ export interface DescriptionSaveRecord {
   readonly after: string;
   readonly changes: number;
   readonly savedBefore: Option.Option<Date>;
+  readonly viaClientId?: string | undefined;
 }
 
 const RevisionRowSchema = Schema.Struct({
@@ -51,6 +53,7 @@ const RevisionRowSchema = Schema.Struct({
   actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
   userId: Schema.NullOr(Schema.String),
   agentId: Schema.NullOr(Schema.String),
+  viaClientId: Schema.NullOr(Schema.String),
   changes: Schema.Number,
   at: InstantColumnSchema,
   restoredFrom: Schema.NullOr(Schema.Number),
@@ -69,6 +72,7 @@ const findNewestRevision = SqlSchema.findOneOption({
           actor: descriptionRevision.actor,
           userId: descriptionRevision.userId,
           agentId: descriptionRevision.agentId,
+          viaClientId: descriptionRevision.viaClientId,
           changes: descriptionRevision.changes,
           at: descriptionRevision.at,
           restoredFrom: descriptionRevision.restoredFrom,
@@ -87,6 +91,7 @@ const insertRevision = SqlSchema.findOne({
     actor: Schema.Literals(Object.values(DESCRIPTION_ACTOR)),
     userId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
+    viaClientId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     description: Schema.String,
     changes: Schema.Number,
     startedAt: Schema.Date,
@@ -125,6 +130,8 @@ const LastEditRowSchema = Schema.Struct({
   agentId: Schema.NullOr(Schema.String),
   agentModel: Schema.NullOr(Schema.String),
   agentTitle: Schema.NullOr(Schema.String),
+  viaClientId: Schema.NullOr(Schema.String),
+  viaName: Schema.NullOr(Schema.String),
 });
 
 const findLastEdit = SqlSchema.findOneOption({
@@ -141,10 +148,13 @@ const findLastEdit = SqlSchema.findOneOption({
           agentId: descriptionRevision.agentId,
           agentModel: agentTable.model,
           agentTitle: agentTable.title,
+          viaClientId: descriptionRevision.viaClientId,
+          viaName: oauthClient.name,
         })
         .from(descriptionRevision)
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
+        .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
         .where(eq(descriptionRevision.taskId, taskId))
         .orderBy(desc(descriptionRevision.seq))
         .limit(1),
@@ -187,11 +197,14 @@ const findRevisionLines = SqlSchema.findAll({
           changes: descriptionRevision.changes,
           restoredFrom: descriptionRevision.restoredFrom,
           restoredAt: restored.at,
+          viaClientId: descriptionRevision.viaClientId,
+          viaName: oauthClient.name,
         })
         .from(descriptionRevision)
         .innerJoin(task, eq(task.id, descriptionRevision.taskId))
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
+        .leftJoin(oauthClient, eq(oauthClient.clientId, descriptionRevision.viaClientId))
         .leftJoin(
           restored,
           and(
@@ -284,9 +297,11 @@ function editorOf(row: { readonly editorId: string | null; readonly editorName: 
 }
 
 function lastEditOf(row: LastEditRow): DescriptionLastEdit {
+  const { by } = editorOf(row);
+
   return {
     actor: row.actor,
-    ...editorOf(row),
+    ...(by === undefined ? undefined : withVia({ by }, row)),
     ...(row.actor === DESCRIPTION_ACTOR.AGENT
       ? { label: row.agentTitle ?? row.agentModel ?? UNKNOWN_AGENT_LABEL }
       : undefined),
@@ -304,6 +319,10 @@ function agentOf(writer: DescriptionWriter): string | null {
   return writer.actor === DESCRIPTION_ACTOR.AGENT ? writer.agentId : null;
 }
 
+function viaOf(record: DescriptionSaveRecord): string | null {
+  return record.writer.actor === DESCRIPTION_ACTOR.DEVELOPER ? (record.viaClientId ?? null) : null;
+}
+
 function restoredOf(writer: DescriptionWriter): number | null {
   return writer.actor === DESCRIPTION_ACTOR.DEVELOPER ? (writer.restoredFrom ?? null) : null;
 }
@@ -317,6 +336,7 @@ function joins(newest: RevisionRow, record: DescriptionSaveRecord, now: Date): b
     newest.actor === writer.actor &&
     newest.userId === memberOf(record) &&
     newest.agentId === agentOf(writer) &&
+    newest.viaClientId === viaOf(record) &&
     now.getTime() - newest.at.getTime() <= DESCRIPTION_REVISION.JOIN_WITHIN_MS
   );
 }
@@ -381,6 +401,7 @@ export function recordRevision(
       actor: writer.actor,
       userId: memberOf(record),
       agentId: agentOf(writer),
+      viaClientId: viaOf(record),
       description: after,
       changes: record.changes,
       startedAt: now,

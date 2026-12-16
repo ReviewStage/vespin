@@ -138,7 +138,7 @@ function installAsked(
       request: { skills: chosen, sha: preview.sha },
       missing:
         unknown.length > 0
-          ? `The source holds no skill named ${unknown.join(", ")}; the ones above are what it holds.`
+          ? `The source has no skill named ${unknown.join(", ")}; it has the ones listed above.`
           : "Name the skills to install with --skill.",
     };
   }

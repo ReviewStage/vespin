@@ -1,19 +1,39 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { recordAgentSandboxTerminalOpened } from "@repo/database/models/agent-sandbox-holds";
+import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
+import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
+import { registerDevice } from "@repo/database/models/device-store";
+import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
+import { progressTurns, turnStatusOf } from "@repo/database/models/turn-state";
 import { agentTable } from "@repo/database/schemas/agent";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { turns } from "@repo/database/schemas/storage";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { DUE_CHECK_ACTED, dueCheckMoved } from "../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../due-checks/due-check-handlers.js";
 import { keepRunningSandboxesUp } from "./coder-host/reconcile.js";
-import { touchRunningTurnSandbox } from "./sandbox-use.js";
+import { touchedHeldSandbox, touchRunningTurnSandbox } from "./sandbox-use.js";
 
 const MINUTE = Duration.toMillis(Duration.minutes(1));
+
+const turnDeadlines = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.TURN_DEADLINE];
 
 const agentConversation = Effect.gen(function* () {
   const userId = yield* openAccount;
@@ -33,10 +53,10 @@ const agentConversation = Effect.gen(function* () {
 
 it.layer(getTestDB())("sandbox keep-up", (it) => {
   it.effect.each([
-    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 10 },
-    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 7 },
-    { name: "the idle window, for another account", deadlineIn: 15, keptFor: 5, other: true },
-  ])("a running turn's heartbeat keeps its sandbox up to $name", (row) =>
+    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 15 },
+    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 12 },
+    { name: "the idle window, for another account", deadlineIn: 15, keptFor: 10, other: true },
+  ])("a running turn's heartbeat keeps its sandbox up past $name, by the put-away grace", (row) =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox();
       const { userId, conversationId } = yield* agentConversation;
@@ -83,15 +103,150 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
       for (const { name, endsIn } of kept) {
         sandboxes.stand({ name, expiresAt: now + endsIn * MINUTE });
         yield* recordAgentSandboxOpen(agentId, { sandboxName: name, ...use });
-        yield* recordAgentSandboxTerminalOpened(name, "terminal-1", new Date(now));
+        yield* recordAgentSandboxBeat(
+          name,
+          { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "relay" },
+          new Date(now),
+        );
       }
 
       yield* keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer));
 
       assert.deepEqual(
         kept.map(({ name }) => sandboxes.state.sandboxes.get(name)?.expiresAt),
-        [now + 4 * MINUTE, now + 5 * MINUTE],
+        [now + 4 * MINUTE, now + 10 * MINUTE],
       );
+    }),
+  );
+
+  it.effect(
+    "an attached terminal's beat keeps its sandbox up though no row of it was written",
+    () =>
+      Effect.gen(function* () {
+        const sandboxes = memorySandbox();
+        const now = yield* Clock.currentTimeMillis;
+        sandboxes.stand({ name: "sandbox-unrecorded", expiresAt: now + MINUTE });
+
+        yield* touchedHeldSandbox("sandbox-unrecorded", {
+          kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+          holder: "terminal-1",
+        }).pipe(Effect.provide(sandboxes.layer));
+
+        assert.equal(
+          sandboxes.state.sandboxes.get("sandbox-unrecorded")?.expiresAt,
+          now + 10 * MINUTE,
+        );
+      }),
+  );
+
+  it.effect(
+    "the sweep ends a persistent turn as finished the margin before its cloud sandbox's ceiling, and not before",
+    () =>
+      Effect.gen(function* () {
+        const start = yield* Clock.currentTimeMillis;
+        const sandboxes = memorySandbox({}, { endsByOf: () => start + 30 * MINUTE });
+        const { userId, agentId, conversationId } = yield* agentConversation;
+        const name = "sandbox-persistent-turn";
+        sandboxes.stand({ name, expiresAt: start + MINUTE });
+        const turnId = randomUUID();
+
+        yield* Effect.flatMap(Database, (db) =>
+          Effect.all([
+            writeAgentRunnerRecord(userId, "runner-session", {
+              agentId,
+              sandboxName: name,
+              firstSequence: 0,
+              fingerprint: null,
+              permissionMode: null,
+              sandboxSessionId: "sandbox-session",
+              commandId: null,
+            }),
+            db.insert(turns).values({
+              id: turnId,
+              userId,
+              conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.RUNNING,
+              reasoningEffort: PERSISTENT_EFFORT.EFFORT,
+              queuedAt: new Date(start),
+              startedAt: new Date(start),
+              leaseUntil: new Date(start + 15 * MINUTE),
+            }),
+          ]),
+        );
+
+        const layer = Layer.merge(sandboxes.layer, noNetwork);
+        yield* keepRunningSandboxesUp(start).pipe(Effect.provide(sandboxes.layer));
+        yield* TestClock.adjust(14 * MINUTE);
+        yield* progressTurns(conversationId, 0, yield* Clock.currentTimeMillis, true);
+        yield* TestClock.adjust(5 * MINUTE);
+
+        assert.deepEqual(
+          yield* turnDeadlines
+            .handle(turnId, yield* Clock.currentTimeMillis)
+            .pipe(Effect.provide(layer)),
+          dueCheckMoved(start + 20 * MINUTE + 1),
+        );
+
+        yield* TestClock.adjust(MINUTE + 1);
+
+        assert.deepEqual(
+          yield* turnDeadlines
+            .handle(turnId, yield* Clock.currentTimeMillis)
+            .pipe(Effect.provide(layer)),
+          DUE_CHECK_ACTED,
+        );
+        assert.deepEqual(
+          yield* turnStatusOf(conversationId, turnId),
+          Option.some(TURN_STATUS.SETTLED),
+        );
+      }),
+  );
+
+  it.effect("the sweep keeps a running turn's host VM up, as it keeps a cloud sandbox", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const { userId, agentId, conversationId } = yield* agentConversation;
+      const now = yield* Clock.currentTimeMillis;
+      const name = "sandbox-host-turn";
+      sandboxes.stand({ name, expiresAt: now + MINUTE });
+      const deviceId = randomUUID();
+      yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+
+      yield* Effect.flatMap(Database, (db) =>
+        Effect.all([
+          db
+            .update(agentTable)
+            .set({
+              machine: AGENT_MACHINE.DEVICE,
+              sandboxProvider: SANDBOX_PROVIDER.HOST,
+              deviceId,
+            })
+            .where(eq(agentTable.id, agentId)),
+          writeAgentRunnerRecord(userId, "runner-session", {
+            agentId,
+            sandboxName: name,
+            firstSequence: 0,
+            fingerprint: null,
+            permissionMode: null,
+            sandboxSessionId: "sandbox-session",
+            commandId: null,
+          }),
+          db.insert(turns).values({
+            userId,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.RUNNING,
+            queuedAt: new Date(now),
+            startedAt: new Date(now),
+            leaseUntil: new Date(now + 15 * MINUTE),
+          }),
+        ]),
+      );
+
+      yield* keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer));
+
+      assert.equal(sandboxes.state.sandboxes.get(name)?.expiresAt, now + 10 * MINUTE);
     }),
   );
 });

@@ -10,7 +10,7 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import type { FileChip } from "@repo/features/attachment-model";
+import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import { formatBytes } from "@repo/features/number-format";
@@ -36,12 +36,13 @@ import { useQueries } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
-import { knownPictureSize, PictureBlock } from "../picture-block.js";
+import { knownPictureSize, PICTURE_FIT, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
+import { useOpenMediaComments } from "./media-comment-counts.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;
@@ -116,12 +117,32 @@ function usePictureStates(
 function heldFiles(
   items: readonly ViewedPicture[],
   states: readonly PictureState[],
+  beforeStates: readonly PictureState[],
 ): readonly HeldFile[] {
   return items.flatMap(({ picture, words }, index) => {
     const state = states[index];
 
     if (state?.kind !== PICTURE_STATE.READY) return [];
-    const file = { name: viewerName(words, picture), mediaType: picture.mediaType, url: state.url };
+    const beforeState = beforeStates[index];
+
+    const comparison: RecordingComparison | undefined =
+      picture.comparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
+        ? {
+            beforeUrl: beforeState.url,
+            beforeLabel: picture.comparison.beforeLabel,
+            afterLabel: picture.comparison.afterLabel,
+            beforeMarks: picture.comparison.beforeMarks,
+          }
+        : undefined;
+
+    const file: FileChip = {
+      name: viewerName(words, picture),
+      mediaType: picture.mediaType,
+      url: state.url,
+      mediaId: picture.id,
+      ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
+      ...(comparison === undefined ? undefined : { comparison }),
+    };
 
     return [{ file, id: picture.id }];
   });
@@ -157,7 +178,12 @@ function OpenViewer({
     items.map((each) => each.picture.id),
   );
 
-  const files = heldFiles(items, states);
+  const beforeStates = usePictureStates(
+    door,
+    items.map((each) => each.picture.comparison?.beforeId),
+  );
+
+  const files = heldFiles(items, states, beforeStates);
   const at = files.findIndex((each) => each.id === id);
 
   return at < 0 ? null : (
@@ -212,9 +238,29 @@ function ShownOne({
   onOpen: () => void;
 }): ReactNode {
   const state = usePicture(pictureQuery(door.owner, shown.picture.id, door.read), pictureUnread);
+  const [openComments] = useOpenMediaComments([shown.picture.id]);
+  const wireComparison = shown.picture.comparison;
+
+  const beforeState = usePicture(
+    {
+      ...pictureQuery(door.owner, wireComparison?.beforeId ?? "", door.read),
+      enabled: wireComparison !== undefined,
+    },
+    pictureUnread,
+  );
 
   const video =
     state.kind === PICTURE_STATE.READY && (isVideoDataUrl(state.url) || isAudioDataUrl(state.url));
+
+  const comparison: RecordingComparison | undefined =
+    wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
+      ? {
+          beforeUrl: beforeState.url,
+          beforeLabel: wireComparison.beforeLabel,
+          afterLabel: wireComparison.afterLabel,
+          beforeMarks: wireComparison.beforeMarks,
+        }
+      : undefined;
 
   return (
     <PictureBlock
@@ -226,7 +272,11 @@ function ShownOne({
           ? undefined
           : knownPictureSize(shown.picture.width, shown.picture.height)
       }
+      marks={shown.picture.marks}
+      comparison={comparison}
       onOpen={onOpen}
+      fit={PICTURE_FIT.CHAT}
+      openComments={openComments}
     />
   );
 }
@@ -276,9 +326,12 @@ function KeptTile({
   caption: string;
   onOpen: (id: string) => void;
 }): ReactNode {
+  const [openComments] = useOpenMediaComments([picture.id]);
+
   return (
     <PictureSetTile
       state={usePicture(pictureQuery(door.owner, picture.id, door.read), pictureUnread)}
+      openComments={openComments}
       width={picture.width}
       height={picture.height}
       words={words}
@@ -323,6 +376,71 @@ export function ShownPictures({
   if (door === undefined || all.length === 0) return null;
 
   return <ShownSet door={door} shown={all} />;
+}
+
+interface ChatPictureDoor {
+  readonly door: AgentPictureDoor;
+  readonly byKey: ReadonlyMap<string, ShownPicture & { readonly picture: KeptPicture }>;
+  readonly open: (key: string) => void;
+}
+
+const ChatPicturesContext = createContext<ChatPictureDoor | undefined>(undefined);
+
+export function ChatPictures({
+  shown,
+  children,
+}: {
+  shown: readonly (ShownPicture & { readonly key: string })[];
+  children: ReactNode;
+}): ReactNode {
+  const door = useContext(AgentPicturesContext);
+  const { open, viewer } = useViewer(door);
+
+  const chat = useMemo(() => {
+    if (door === undefined) return undefined;
+
+    const kept = shown.flatMap((each) =>
+      each.picture === undefined ? [] : [{ ...each, picture: each.picture }],
+    );
+
+    const items = kept.map((each) => ({
+      picture: each.picture,
+      words: each.caption === "" ? each.name : each.caption,
+    }));
+
+    return {
+      door,
+      byKey: new Map(kept.map((each) => [each.key, each] as const)),
+      open: (key: string) => {
+        const id = kept.find((each) => each.key === key)?.picture.id;
+
+        if (id !== undefined) open(items, id);
+      },
+    };
+  }, [door, shown, open]);
+
+  return (
+    <ChatPicturesContext value={chat}>
+      {children}
+      {viewer}
+    </ChatPicturesContext>
+  );
+}
+
+export function useChatPictureDrawer(): ((address: string) => ReactNode | undefined) | undefined {
+  const chat = useContext(ChatPicturesContext);
+
+  return useMemo(() => {
+    if (chat === undefined) return undefined;
+
+    return (address: string) => {
+      const shown = chat.byKey.get(address);
+
+      return shown === undefined ? undefined : (
+        <ShownOne door={chat.door} shown={shown} onOpen={() => chat.open(address)} />
+      );
+    };
+  }, [chat]);
 }
 
 export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
@@ -421,7 +539,12 @@ function ShownStills({
     const caption = only.caption === "" ? undefined : only.caption;
 
     return (
-      <PictureBlock state={{ kind: PICTURE_STATE.READING }} alt={only.name} caption={caption} />
+      <PictureBlock
+        state={{ kind: PICTURE_STATE.READING }}
+        alt={only.name}
+        caption={caption}
+        fit={PICTURE_FIT.CHAT}
+      />
     );
   }
 
@@ -608,6 +731,10 @@ export function useLineAttachments(message: AgentTranscriptMessage): UseLineAtta
   return { attachments, reading };
 }
 
+function playsInLine(chip: FileChip): boolean {
+  return isVideoDataUrl(chip.url) || isAudioDataUrl(chip.url);
+}
+
 function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
   const door = useContext(AgentPicturesContext);
 
@@ -616,12 +743,36 @@ function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
     files.map(({ pictureId }) => pictureId),
   );
 
-  return files.map(({ pictureId, ...chip }, index): FileChip => {
-    const state = states[index];
+  const beforeStates = usePictureStates(
+    door,
+    files.map(({ wireComparison }) => wireComparison?.beforeId),
+  );
 
-    return pictureId !== undefined && state?.kind === PICTURE_STATE.READY
-      ? { ...chip, url: state.url }
-      : chip;
+  return files.map(({ pictureId, wireComparison, ...chip }, index): FileChip => {
+    const state = states[index];
+    const beforeState = beforeStates[index];
+
+    const comparison: RecordingComparison | undefined =
+      wireComparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
+        ? {
+            beforeUrl: beforeState.url,
+            beforeLabel: wireComparison.beforeLabel,
+            afterLabel: wireComparison.afterLabel,
+            beforeMarks: wireComparison.beforeMarks,
+          }
+        : chip.comparison;
+
+    const url =
+      pictureId !== undefined && state?.kind === PICTURE_STATE.READY ? state.url : chip.url;
+
+    return {
+      ...chip,
+      url,
+      ...(pictureId === undefined || chip.mediaId !== undefined
+        ? undefined
+        : { mediaId: pictureId }),
+      ...(comparison === undefined ? undefined : { comparison }),
+    };
   });
 }
 
@@ -658,6 +809,35 @@ export function KeptFileChips({
   const drawn = new Set(useContext(WordFilesContext)?.names);
   const chips = useKeptChips(files.filter((file) => !drawn.delete(file.name)));
   const addToDescription = useAddToDescription();
+  const [viewing, setViewing] = useState<number | undefined>(undefined);
+  const played = chips.filter(playsInLine);
+  const rest = chips.filter((chip) => !playsInLine(chip));
+  const playedComments = useOpenMediaComments(played.map((chip) => chip.mediaId));
 
-  return <AttachedFileChips files={chips} uploading={sending} action={addToDescription} />;
+  return (
+    <>
+      {played.map((chip, index) => (
+        <PictureBlock
+          key={index}
+          state={{ kind: PICTURE_STATE.READY, url: chip.url }}
+          alt={chip.name}
+          caption={undefined}
+          marks={chip.marks}
+          comparison={chip.comparison}
+          onOpen={() => setViewing(index)}
+          openComments={playedComments[index]}
+        />
+      ))}
+      {viewing === undefined ? null : (
+        <AttachmentViewer
+          files={played}
+          at={viewing}
+          onAt={setViewing}
+          onClose={() => setViewing(undefined)}
+          action={addToDescription}
+        />
+      )}
+      <AttachedFileChips files={rest} uploading={sending} action={addToDescription} />
+    </>
+  );
 }

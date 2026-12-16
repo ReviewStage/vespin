@@ -33,7 +33,11 @@ function helperStamp(source) {
   return hash.digest("hex");
 }
 
-for (const helper of [...NATIVE_HELPERS, BUNDLED_HOST.launcher]) {
+for (const helper of [
+  ...NATIVE_HELPERS,
+  BUNDLED_HOST.launcher,
+  BUNDLED_HOST.smolvmService.launcher,
+]) {
   const source = path.join(appRoot, "native", "macos", helper.source);
   const output = path.join(outputDirectory, helper.binary);
   const stampPath = path.join(outputDirectory, `${helper.binary}.stamp`);

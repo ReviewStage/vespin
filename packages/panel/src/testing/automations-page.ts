@@ -38,13 +38,14 @@ import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeAll, beforeEach, vi } from "vitest";
 import { useAutomationsRoute } from "../automations-route.js";
+import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { AutomationsPage } from "../desktop/automations-page.js";
 import { OpenFeedbackProvider } from "../open-feedback.js";
 import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
 import { useBoardDoor } from "../places/routed-doors.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./app-bridge.js";
 import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "./app-platform.js";
 import {
@@ -55,7 +56,7 @@ import {
   stateWith,
   type WrittenTasksView,
 } from "./app-state.js";
-import { composerEditor, editorBundleLanded, installEditorLayout } from "./composer.js";
+import { editorBundleLanded, installEditorLayout } from "./composer.js";
 import { settleQueries, withQueryClient } from "./copy-feedback.js";
 import { installScrollIntoView } from "./scroll-into-view.js";
 import { tasksControl } from "./tasks-control.js";
@@ -206,7 +207,11 @@ function layIntegrations(workspaceId: string): void {
     world.sentryRefusals > 0
       ? { failed: true as const }
       : {
-          rows: { sentry: world.sentryRead, slack: { configured: true, channelRepositories: {} } },
+          rows: {
+            linear: { configured: false, organizations: [] },
+            sentry: world.sentryRead,
+            slack: { configured: true, channelRepositories: {} },
+          },
         };
 
   if (world.sentryRefusals > 0) world.sentryRefusals -= 1;
@@ -235,6 +240,11 @@ class AutomationsWorld {
   olderRunsAnswers: AutomationWorkspaceRunsOlderView[] = [];
   olderRunsAsked = 0;
   runsAsked: string[] = [];
+  runRequests: {
+    readonly automationId: string;
+    readonly payload?: string | undefined;
+    readonly replayRunId?: string | undefined;
+  }[] = [];
   runsHeld = false;
   runHeld = false;
   answerRun: ((failure: AutomationCallFailure) => void) | undefined;
@@ -308,6 +318,7 @@ beforeEach(() => {
   world.olderRunsAnswers = [];
   world.olderRunsAsked = 0;
   world.runsAsked = [];
+  world.runRequests = [];
   world.runsHeld = false;
   world.runHeld = false;
   world.answerRun = undefined;
@@ -403,6 +414,11 @@ beforeEach(() => {
 
       if (request.kind === ACT_KIND.AUTOMATIONS_RUN) {
         world.runsAsked.push(request.payload.automationId);
+        world.runRequests.push({
+          automationId: request.payload.automationId,
+          payload: request.payload.payload,
+          replayRunId: request.payload.replayRunId,
+        });
 
         if (world.runHeld) {
           return new Promise((resolve) => {
@@ -745,7 +761,11 @@ export function button(name: string): HTMLButtonElement {
 }
 
 function promptEditor(page: HTMLElement): TiptapEditorHTMLElement {
-  return composerEditor(page.querySelector(".automation-prompt") ?? assert.fail("no prompt"));
+  const prompt = page.querySelector(".automation-prompt") ?? assert.fail("no prompt");
+  const element = prompt.querySelector<TiptapEditorHTMLElement>(EDITOR_ROOT_SELECTOR);
+  assert.ok(element, "the prompt's editor is mounted");
+
+  return element;
 }
 
 export function writePrompt(page: HTMLElement, words: string): void {
@@ -756,9 +776,15 @@ export function writePrompt(page: HTMLElement, words: string): void {
   });
 }
 
-export function type(field: HTMLInputElement | null, value: string): void {
+export function type(field: HTMLInputElement | HTMLTextAreaElement | null, value: string): void {
   assert.ok(field, "the field is drawn");
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  const prototype =
+    field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
   act(() => {
     setter?.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));

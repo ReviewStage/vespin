@@ -3,7 +3,8 @@ import { readerZone } from "@repo/features/date-mention";
 import type { Pill } from "@repo/features/pill-words";
 import type { ChipMarkOf } from "./chip-mark-model.js";
 import type { NativePill, NativeWord } from "./pill-field-native.js";
-import { pillLook } from "./pill-look.js";
+import { nativePillLook } from "./pill-look.js";
+import type { StatusTone } from "./tokens/status-tone.js";
 
 export interface CaretAtWord extends AtWord {
   readonly start: number;
@@ -37,10 +38,48 @@ export function toldWord(word: CaretAtWord | undefined): NativeWord | undefined 
   return word === undefined ? undefined : { start: word.start, text: word.text };
 }
 
-export function drawnPill(pill: Pill, repository: string | null, markOf?: ChipMarkOf): NativePill {
+export function drawnPill(
+  pill: Pill,
+  repository: string | null,
+  tone: (tone: StatusTone) => string,
+  dark: boolean,
+  markOf?: ChipMarkOf,
+  thumbnail?: string | undefined,
+): NativePill {
   const reading = { repository, now: Date.now(), zone: readerZone() };
 
-  return { markdown: pill.markdown, ...pillLook(pill, reading, markOf) };
+  return nativePillLook(pill, reading, tone, dark, markOf, undefined, thumbnail);
+}
+
+export interface CaretBareContext {
+  readonly before: string;
+  readonly after: string;
+  readonly caret: number;
+}
+
+export interface CaretBareLine {
+  readonly bareBefore?: string | undefined;
+  readonly bareAfter?: string | undefined;
+  readonly caret: number;
+  readonly selected: boolean;
+}
+
+export function caretBareContext(line: CaretBareLine): CaretBareContext | undefined {
+  if (line.selected) return undefined;
+  const before = line.bareBefore ?? "";
+
+  if (before === "") return undefined;
+
+  return { before, after: line.bareAfter ?? "", caret: line.caret };
+}
+
+export function sameBareContext(
+  one: CaretBareContext | undefined,
+  other: CaretBareContext | undefined,
+): boolean {
+  return (
+    one?.before === other?.before && one?.after === other?.after && one?.caret === other?.caret
+  );
 }
 
 export function sameAtWord(one: CaretAtWord | undefined, other: CaretAtWord | undefined): boolean {

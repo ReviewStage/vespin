@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, readStandingStarter } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
@@ -13,7 +13,7 @@ import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { TURN_STATUS } from "@repo/wire";
 import {
   isStoredToolPart,
@@ -127,27 +127,20 @@ function reportLine(
   );
 }
 
-const starterOf = (agent: Agent) =>
-  Effect.gen(function* () {
-    if (agent.startedByAgentId === null) return Option.none<Agent>();
-    const starter = yield* readAgent(agent.userId, agent.startedByAgentId);
-
-    return Option.filter(
-      starter,
-      (found) => found.archivedAt === null && found.organizationId === agent.organizationId,
-    );
-  });
-
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
-): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox> {
+  agent: Option.Option<Agent>,
+): Effect.Effect<
+  void,
+  never,
+  DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry
+> {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;
-    const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return;
-    const starter = yield* starterOf(agent.value);
+    const starter = yield* readStandingStarter(agent.value);
 
     if (Option.isNone(starter)) return;
 
@@ -179,11 +172,11 @@ export function reportToStarter(
       step,
     );
 
-    const agentSessions = yield* sessionsFor(turn.userId);
+    const agentSessions = yield* sessionsFor(starter.value.userId);
     yield* steerAgent(
       agentSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
-      turn.userId,
+      starter.value.userId,
       starter.value,
       {
         text: reportLine(mention, turn, why, words),

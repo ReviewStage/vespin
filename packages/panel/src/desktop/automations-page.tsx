@@ -37,6 +37,7 @@ import {
 } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import type { WorkspaceLinear } from "@repo/features/linear-install-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
@@ -59,8 +60,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  GAP,
-  Inline,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
@@ -101,6 +100,7 @@ import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
+import { useProposedAutomation } from "../proposal-edit.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -695,16 +695,16 @@ function AutomationsTabs({
   ] as const;
 
   return (
-    <Inline gap={GAP.SECTION}>
+    <>
       <ChoiceBar<AutomationsTabKind>
         label={AUTOMATIONS_TABS_HEARD.TABS}
         items={tabs}
         value={tab}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
+        look={CHOICE_BAR_LOOK.UNDERLINE}
         onChange={(kind) => door.open({ kind })}
       />
       {children}
-    </Inline>
+    </>
   );
 }
 
@@ -945,14 +945,26 @@ function useWorkspaceSlackBot(workspaceId: string): boolean | undefined {
   return slack === undefined ? undefined : slack.team !== undefined;
 }
 
+function useWorkspaceLinear(workspaceId: string): WorkspaceLinear | undefined {
+  return useQuery(workspaceIntegrationsQuery(workspaceId)).data?.linear;
+}
+
 function WorkspaceEditor({
   workspaceId,
   editor,
 }: {
   workspaceId: string;
-  editor: (sentry: SentryOffer, slackBot: boolean | undefined) => React.JSX.Element;
+  editor: (
+    sentry: SentryOffer,
+    slackBot: boolean | undefined,
+    linear: WorkspaceLinear | undefined,
+  ) => React.JSX.Element;
 }): React.JSX.Element {
-  return editor(useWorkspaceSentry(workspaceId), useWorkspaceSlackBot(workspaceId));
+  return editor(
+    useWorkspaceSentry(workspaceId),
+    useWorkspaceSlackBot(workspaceId),
+    useWorkspaceLinear(workspaceId),
+  );
 }
 
 function AutomationsPages({
@@ -972,6 +984,10 @@ function AutomationsPages({
   const workspacesRead = useWorkspacesRead();
   const offered = useOfferedPresets(workspace?.id);
   const [made, setMade] = useState<string | undefined>(undefined);
+
+  const keptProposal = useProposedAutomation(
+    standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.proposal : undefined,
+  );
 
   const [newTarget, setNewTarget] = useState<string | undefined>(
     standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.target : undefined,
@@ -1043,14 +1059,20 @@ function AutomationsPages({
 
   if (asked !== newTarget) setNewTarget(asked);
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
+  const proposed = editing === AUTOMATIONS_PAGE.NEW ? keptProposal : undefined;
 
-  const editor = (sentry: SentryOffer, slackBot: boolean | undefined) => (
+  const editor = (
+    sentry: SentryOffer,
+    slackBot: boolean | undefined,
+    linear: WorkspaceLinear | undefined,
+  ) => (
     <Fragment key={target}>
       <AutomationEditor
-        key={editing}
+        key={proposed === undefined ? editing : proposed.subject}
         automation={opened}
         preset={preset}
         target={target}
+        proposed={proposed}
         workspace={workspace}
         offersOwner={offersOwner}
         repositories={tasks.newTask.repositoriesIn(workspace?.id)}
@@ -1064,6 +1086,7 @@ function AutomationsPages({
         onRuns={tasks.onAutomationRuns}
         sentry={sentry}
         slackBot={slackBot}
+        linear={linear}
         onDeleted={(automationId) =>
           door.open({ kind: AUTOMATIONS_PAGE.LIST, deleted: automationId })
         }
@@ -1078,7 +1101,7 @@ function AutomationsPages({
   return (
     <Fragment key={workspace?.id}>
       {workspace === undefined ? (
-        editor(SENTRY_UNREAD, undefined)
+        editor(SENTRY_UNREAD, undefined, undefined)
       ) : (
         <WorkspaceEditor workspaceId={workspace.id} editor={editor} />
       )}

@@ -7,6 +7,7 @@ import {
 import type { ListedPullRequest } from "@repo/features/task-wire";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import { agentWorksForWhere } from "@repo/host/task-list-windows";
 import {
   and,
   caseWhen,
@@ -133,16 +134,13 @@ export function listedAgentIn(
   return collections.agents.get(agentId);
 }
 
-export type AgentsStartedBy = { readonly userId: string } | { readonly agentId: string };
+export type AgentsOf = { readonly workingFor: string } | { readonly startedByAgent: string };
 
-export function useAgentsStartedBy(
-  carried: boolean,
-  by: AgentsStartedBy,
-): readonly ListedAgent[] | undefined {
+export function useAgentsOf(carried: boolean, by: AgentsOf): readonly ListedAgent[] | undefined {
   const { agents } = useTaskListCollections();
   const reads = useTaskListComplete() && carried;
-  const userId = "userId" in by ? by.userId : undefined;
-  const agentId = "agentId" in by ? by.agentId : undefined;
+  const userId = "workingFor" in by ? by.workingFor : undefined;
+  const agentId = "startedByAgent" in by ? by.startedByAgent : undefined;
 
   const { data } = useLiveQuery((q) => {
     if (!reads) return undefined;
@@ -151,7 +149,7 @@ export function useAgentsStartedBy(
     const theirs =
       userId === undefined
         ? all.where(({ agent }) => eq(agent.startedByAgentId, agentId))
-        : all.where(({ agent }) => eq(agent.startedBy?.userId, userId));
+        : all.where(({ agent }) => agentWorksForWhere(agent, userId));
 
     return theirs
       .orderBy(({ agent }) => agent.createdAt)

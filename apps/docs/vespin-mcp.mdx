@@ -44,7 +44,17 @@ Open **Settings › Vespin MCP & CLI**, choose your agent under **Connect an app
   </Tab>
 </Tabs>
 
-Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install claude-code`, `codex`, `cursor`, or `vscode` runs the first step for you.
+Any other agent that supports remote MCP servers connects the same way: give it the server URL and sign in. With the [CLI](/cli), `vespin mcp install cursor` or `vscode` runs the first step for you.
+
+## Install the Vespin plugin
+
+In Claude Code, Codex, and GitHub Copilot CLI, the CLI installs the Vespin plugin instead. It's an [Agent Plugin](https://agent-plugins.org/specification) that adds the server along with a `vespin` skill, which teaches the agent the server's tools and how to link the tasks, agents, and pages it names:
+
+```sh
+npx vespin mcp install claude-code   # or codex, or copilot
+```
+
+Claude Code needs version 2.1.292 or later. The plugin holds no key, so sign in as below once it's installed. In Claude Code, type `/mcp` and choose **plugin:vespin:vespin**. In Codex, run `codex mcp login vespin`. Copilot CLI asks when it first connects. To add only the server, as in the steps above, add `--mcp-only`.
 
 ## Sign in
 
@@ -58,6 +68,12 @@ Signing in opens a Vespin page that names the agent and asks you to **Allow** or
 An access token lasts 15 minutes. A refresh token lapses after 30 days unused. Clients register themselves, by dynamic client registration or a client ID metadata document, so there's nothing to set up first.
 
 An agent you start through Vespin MCP doesn't report back to the agent that started it. Ask that agent to check on it with `read_agent`.
+
+An agent reads a Manager's chat and its threads with `read_manager_chat`. To reply in a thread, such as to answer the Manager's question there, it passes the id of any of that thread's messages as `threadRoot` to `message_agent`.
+
+## What teammates see
+
+What an agent writes through Vespin MCP is still yours, and reads "via" the app beside your name, such as "Ada Lovelace via Claude Code". The name is the one the app signed in with, never words the agent writes. The mark shows on agent chats, Manager chats, thread replies, answers to asks, description versions, and Inbox previews.
 
 ## Disconnect an agent
 

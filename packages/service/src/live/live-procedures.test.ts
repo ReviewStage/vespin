@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
@@ -12,12 +13,15 @@ import {
   upsertBrowserTab,
 } from "@repo/database/models/agent-browser-tabs";
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
+import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import {
   actOnDescriptionCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   startDescriptionCommentThread,
+  startMediaCommentThread,
 } from "@repo/database/models/description-comments";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
@@ -31,6 +35,7 @@ import {
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import { childConversationId } from "@repo/database/models/ids";
+import { keepInboxRanking } from "@repo/database/models/inbox-rankings";
 import {
   type InstalledSkillOwner,
   installSkill,
@@ -71,6 +76,7 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { accountViewChoice } from "@repo/database/schemas";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
@@ -114,13 +120,13 @@ import {
   accountPreferencesOfLiveRows,
   accountSoundsOfLiveRows,
 } from "@repo/features/account-preferences-live";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import {
   AGENT_TRANSCRIPT_READ,
-  SLACK_SENDER_ROWS,
   TRANSCRIPT_HEAD,
   type TranscriptHead,
 } from "@repo/features/agent-transcript-live";
@@ -136,17 +142,32 @@ import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
-import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
-import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_ARCH,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  DEVICE_PLATFORM,
+} from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
-import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
+import {
+  INBOX_ITEMS_READ,
+  INBOX_PRIORITY_SERVED,
+  INBOX_THREAD_READ,
+  TASK_INBOX_READ,
+} from "@repo/features/inbox-live";
+import {
+  INBOX_ASK,
+  INBOX_BOUNDS,
+  INBOX_PRIORITY_TIER,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -156,10 +177,12 @@ import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { AnyLiveRead } from "@repo/features/live-read";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_POLL_URL,
+  LIVE_READ_HOLD,
   LIVE_USER_QUERY,
   liveDigestOf,
   type SealedLiveQueryWire,
@@ -236,7 +259,7 @@ import {
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
   Deferred,
@@ -253,6 +276,8 @@ import {
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -278,15 +303,16 @@ import {
   type InstallationFixture,
   repositoryIdOf,
 } from "../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   firstIntegrationAccount,
   integrationConnectOf,
 } from "../testing/integration-connect.js";
+import { LinearApp, linearAppService } from "../triggers/linear/linear-app-config.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
-import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
 import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -330,6 +356,7 @@ const SENTRY_HELD_SLACK_NOT = Layer.mergeAll(
     ),
   ),
   Layer.succeed(SlackBot, slackBotOver(undefined)),
+  Layer.succeed(LinearApp, linearAppService(undefined, ["LINEAR_APP_CLIENT_ID"])),
 );
 
 const ask = (options: {
@@ -493,6 +520,29 @@ it.layer(getTestDB())("the account's live reads", (it) => {
           },
           "dana's own row, clip, and last Runs on pick alone",
         );
+      }),
+  );
+
+  it.effect(
+    "a write to a setting the desktop keeps apart from this read still moves the account's preferences answer",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        yield* writeAccountPreferences(dana, {
+          agentPermissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+        });
+
+        const digest = () =>
+          Effect.map(ask({ bearer: dana, path: "/api/live/account-preferences" }), (answered) => {
+            const answer = Schema.decodeUnknownSync(ACCOUNT_PREFERENCES_READ.answer)(answered.body);
+
+            return answer.queries.preferences.digest;
+          });
+
+        const before = yield* digest();
+        yield* writeAccountPreferences(dana, { agentPermissionMode: AGENT_PERMISSION_MODE.AUTO });
+
+        assert.notEqual(yield* digest(), before);
       }),
   );
 });
@@ -1148,6 +1198,16 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.ok(Option.isSome(started));
         const { agent } = started.value;
 
+        yield* reactAgentMessage({
+          senderAgentId: agent.id,
+          lineId: "line-1",
+          reactorAgentId: agent.id,
+          kind: "thumbsup",
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-12-09T12:00:00Z"),
+        });
+
         const own = yield* askTranscript({ bearer: owner, agentId: agent.id });
         assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
         const answer = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(own.body);
@@ -1160,10 +1220,14 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           "launch",
           "messages",
           "queueRevision",
+          "reactions",
           "turns",
           "window",
           "windowParts",
           "workers",
+        ]);
+        assert.deepEqual(answer.queries.reactions?.rows, [
+          { lineId: "line-1", reactorAgentId: agent.id, kind: "thumbsup" },
         ]);
 
         const idsOf = (rows: readonly unknown[] | undefined) =>
@@ -1276,6 +1340,101 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       }),
   );
 
+  it.effect(
+    "a host VM agent whose Mac went to sleep heads its transcript with the Mac's name for its owner, and with no name for a teammate",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(task.workspaceId, teammate);
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: "Fix the invitations.",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+
+        yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const turnId = randomUUID();
+        const target = { userId: owner, conversationId: agent.conversationId };
+        yield* writer.enqueueTurn(target, {
+          turnId,
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "turn_0",
+        });
+
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          HOST_VM_AWAY_DETAIL,
+        );
+
+        const asleepFor = (bearer: string) =>
+          Effect.map(
+            askTranscript({ bearer, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED }),
+            ({ body }) =>
+              Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head?.hostAsleep,
+          );
+
+        assert.deepEqual(
+          [yield* asleepFor(owner), yield* asleepFor(teammate)],
+          [{ host: "Studio Mac" }, {}],
+        );
+      }),
+  );
+
+  it.effect("a host VM agent's failed turn heads its transcript with no Mac launch line", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+      const started = yield* createAgent(owner, {
+        taskId: task.id,
+        idempotencyKey: randomUUID(),
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: "acme/relay",
+        descriptionSnapshot: null,
+        prompt: "Fix the invitations.",
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      });
+
+      const { agent } = Option.getOrThrow(started);
+      yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const target = { userId: owner, conversationId: agent.conversationId };
+      yield* writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" });
+
+      yield* settleRunnerLostTurns(
+        writer,
+        agent.conversationId,
+        yield* Clock.currentTimeMillis,
+        launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING, DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN),
+      );
+
+      const { body } = yield* askTranscript({
+        bearer: owner,
+        agentId: agent.id,
+        head: TRANSCRIPT_HEAD.ASKED,
+      });
+
+      const head = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head;
+
+      assert.deepEqual([head?.launch, head?.launchUnstarted], [undefined, undefined]);
+    }),
+  );
+
   const delegatedAt = (agent: { readonly conversationId: string; readonly userId: string }) =>
     Effect.gen(function* () {
       const db = yield* Database;
@@ -1379,75 +1538,67 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       }),
   );
 
-  it.effect(
-    "a line from a Slack teammate with no account reads as Slack's to a build that knows the kind, and as a former member's to an older one",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openUser;
-        const task = yield* startTask(owner, { name: "Team dinner" });
+  it.effect("a line from a Slack teammate with no account reads as Slack's", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Team dinner" });
 
-        const { agent } = Option.getOrThrow(
-          yield* createAgent(owner, {
-            taskId: task.id,
-            idempotencyKey: randomUUID(),
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            repository: "acme/relay",
-            descriptionSnapshot: "# Team dinner\n",
-            prompt: null,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Team dinner\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        }),
+      );
+
+      yield* (yield* Database).insert(messages).values({
+        userId: owner,
+        conversationId: agent.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.USER,
+        parts: [],
+        metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "8 of us, Friday 7pm", by: "Hunter" },
+        placedAt: new Date(0),
+        sender: MESSAGE_SENDER.SLACK,
+        senderName: "Hunter",
+      });
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const senders = () => {
+        const statement = Option.getOrThrow(
+          agentTranscriptRead.statements({
+            userId: owner,
+            id: agent.id,
+            call: "",
+            head: "",
+            ownerId: owner,
+            conversationId: agent.conversationId,
+            parentConversationId: agent.conversationId,
+            agentId: agent.id,
           }),
+        ).window;
+
+        return Effect.map(sql.unsafe(statement.sql, [...statement.params]), (rows) =>
+          Schema.decodeUnknownSync(
+            Schema.Array(
+              Schema.Struct({
+                sender: Schema.NullOr(Schema.String),
+                senderName: Schema.NullOr(Schema.String),
+              }),
+            ),
+          )(rows),
         );
+      };
 
-        yield* (yield* Database).insert(messages).values({
-          userId: owner,
-          conversationId: agent.conversationId,
-          seq: 1,
-          clientId: randomUUID(),
-          role: MESSAGE_ROLE.USER,
-          parts: [],
-          metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "8 of us, Friday 7pm", by: "Hunter" },
-          placedAt: new Date(0),
-          sender: MESSAGE_SENDER.SLACK,
-          senderName: "Hunter",
-        });
-
-        const sql = yield* SqlClient.SqlClient;
-
-        const sendersFor = (slackSender: string) => {
-          const statement = Option.getOrThrow(
-            agentTranscriptRead.statements({
-              userId: owner,
-              id: agent.id,
-              call: "",
-              head: "",
-              ownerId: owner,
-              conversationId: agent.conversationId,
-              parentConversationId: agent.conversationId,
-              agentId: agent.id,
-              slackSender,
-            }),
-          ).window;
-
-          return Effect.map(sql.unsafe(statement.sql, [...statement.params]), (rows) =>
-            Schema.decodeUnknownSync(
-              Schema.Array(
-                Schema.Struct({
-                  sender: Schema.NullOr(Schema.String),
-                  senderName: Schema.NullOr(Schema.String),
-                }),
-              ),
-            )(rows),
-          );
-        };
-
-        assert.deepEqual(yield* sendersFor(SLACK_SENDER_ROWS.SHOWN), [
-          { sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" },
-        ]);
-        assert.deepEqual(yield* sendersFor(""), [
-          { sender: MESSAGE_SENDER.MEMBER, senderName: "Hunter" },
-        ]);
-      }),
+      assert.deepEqual(yield* senders(), [{ sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" }]);
+    }),
   );
 
   it.effect(
@@ -1486,7 +1637,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
               agentId: agent.id,
-              slackSender: "",
             }),
           ).boot;
 
@@ -1555,62 +1705,38 @@ const askScope = (options: {
     return { status: response.status, body };
   });
 
-it.layer(getTestDB())("a plan's and an agent's inbox live reads", (it) => {
+it.layer(getTestDB())("a task's inbox live read", (it) => {
   it.effect(
-    "a plan's inbox, or an agent's, is answered polled as its items, threads, and files for an account that reaches it, and not found for one that does not",
+    "a task's inbox is answered polled as its items, threads, and files for an account that reaches it, and not found for one that does not",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
         const stranger = yield* openUser;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
+        const scope = { path: "/api/live/task-inbox", id: task.id };
 
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/relay",
-          descriptionSnapshot: "# Teammate invitations\n",
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
+        const polled = yield* askScope({ bearer: owner, ...scope });
+        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+        const answer = Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(polled.body);
+        assert.equal(answer.url, LIVE_POLL_URL);
+        assert.deepEqual(Object.keys(answer.queries).toSorted(), ["files", "items", "messages"]);
 
-        assert.ok(Option.isSome(started));
-
-        const scopes = [
-          { path: "/api/live/task-inbox", id: task.id },
-          { path: "/api/live/agent-inbox", id: started.value.agent.id },
-        ];
-
-        for (const scope of scopes) {
-          const polled = yield* askScope({ bearer: owner, ...scope });
-          assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, scope.path);
-          const answer = Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(polled.body);
-          assert.equal(answer.url, LIVE_POLL_URL);
-          assert.deepEqual(Object.keys(answer.queries).toSorted(), ["files", "items", "messages"]);
-
-          for (const [part, query] of Object.entries(answer.queries)) {
-            assert.deepEqual(query.rows, [], `${part} holds nothing yet`);
-          }
-
-          assert.deepEqual(yield* askScope({ bearer: stranger, ...scope }), {
-            status: HOSTED_HTTP_STATUS.NOT_FOUND,
-            body: { error: HOSTED_API_ERROR.NOT_FOUND },
-          });
-          assert.deepEqual(
-            yield* askScope({
-              bearer: owner,
-              userId: stranger,
-              ...scope,
-            }),
-            {
-              status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
-              body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-            },
-            "a read naming another account is signed out",
-          );
+        for (const [part, query] of Object.entries(answer.queries)) {
+          assert.deepEqual(query.rows, [], `${part} holds nothing yet`);
         }
 
+        assert.deepEqual(yield* askScope({ bearer: stranger, ...scope }), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+        assert.deepEqual(
+          yield* askScope({ bearer: owner, userId: stranger, ...scope }),
+          {
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+            body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+          },
+          "a read naming another account is signed out",
+        );
         assert.deepEqual(
           yield* askScope({
             bearer: owner,
@@ -1869,7 +1995,7 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
 
 it.layer(getTestDB())("a workspace's integrations live read", (it) => {
   it.effect(
-    "a member is answered their workspace's active Sentry installations, its Slack bot's team, default repository, and channels' repositories, and whether the deployment holds each integration; another workspace's never appear, an outsider is not found, and a read named for another account is signed out",
+    "a member is answered their workspace's active Sentry installations and Linear organizations, its Slack bot's team, default repository, and channels' repositories, and whether the deployment holds each integration; another workspace's never appear, an outsider is not found, and a read named for another account is signed out",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -1902,6 +2028,21 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
         yield* sentry(uninstalled, workspaceId, owner);
         yield* markIntegrationInstallationDeleted(TRIGGER_PROVIDER.SENTRY, uninstalled);
         yield* sentry(theirs, elsewhere, outsider);
+        const [linearOrganization, theirLinear] = [randomUUID(), randomUUID()];
+
+        for (const [externalId, organizationId, userId] of [
+          [linearOrganization, workspaceId, owner],
+          [theirLinear, elsewhere, outsider],
+        ] as const) {
+          yield* linkIntegrationInstallation({
+            provider: TRIGGER_PROVIDER.LINEAR,
+            externalId,
+            organizationId,
+            userId,
+            accountLabel: "Acme",
+          });
+        }
+
         yield* linkSlackInstallation({
           organizationId: workspaceId,
           teamId: "T0001",
@@ -1931,6 +2072,7 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
             assert.equal(answer.url, LIVE_POLL_URL);
 
             const rows = Schema.decodeUnknownSync(WORKSPACE_INTEGRATIONS_READ.rows)({
+              linearOrganizations: answer.queries.linearOrganizations.rows,
               sentryInstallations: answer.queries.sentryInstallations.rows,
               slackInstallation: answer.queries.slackInstallation.rows,
               slackChannelRepositories: answer.queries.slackChannelRepositories.rows,
@@ -1940,6 +2082,10 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           });
 
         const expected = {
+          linear: {
+            configured: false,
+            organizations: [{ organizationId: linearOrganization, name: "Acme" }],
+          },
           sentry: {
             configured: true,
             installations: [{ installationId: active, account: "acme" }],
@@ -2667,7 +2813,6 @@ const askHeld = (
   paging?: {
     readonly page?: string;
     readonly build?: Readonly<Record<string, string>>;
-    readonly healedAt?: number;
   },
   withheldHealedAt = 0,
 ) =>
@@ -2677,7 +2822,6 @@ const askHeld = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
-      Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
       Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
@@ -2712,11 +2856,11 @@ const askHeld = (
   });
 
 const UNPAGED_BUILD = {
-  [CLIENT_HEADER.CLIENT]: "desktop/0.47.0",
-  [CLIENT_HEADER.API_VERSION]: "11",
+  [CLIENT_HEADER.CLIENT]: "desktop/0.60.1",
+  [CLIENT_HEADER.API_VERSION]: "21",
 };
 
-const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "13" };
+const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "21" };
 
 const askTaskPage = (bearer: string, sync: string, page: string = LIVE_FIRST_PAGE) =>
   Effect.map(
@@ -2938,19 +3082,14 @@ const openItem = (userId: string) =>
 const clientKeysOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly clientKey: string | null }).clientKey);
 
-const askPagedItems = (bearer: string, sync: string, apiVersion: string) =>
+const askPagedItems = (bearer: string, sync: string, paged: boolean) =>
   Effect.map(
     askHeld(
       bearer,
-      `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`,
+      paged
+        ? `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`
+        : "/api/live/inbox-items",
       sync,
-      undefined,
-      {
-        build: {
-          [CLIENT_HEADER.CLIENT]: "desktop/0.48.0",
-          [CLIENT_HEADER.API_VERSION]: apiVersion,
-        },
-      },
     ),
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
   );
@@ -2961,7 +3100,7 @@ const textsOf = (part: { readonly rows?: readonly unknown[] }) =>
 
 it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it) => {
   it.effect(
-    "a reply past the sync id carries the new message alone to a reader paging threads, and the thread whole to a released build",
+    "a reply past the sync id carries the new message alone to a reader paging threads, and the thread whole to one that does not page them",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -2979,15 +3118,13 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
           yield* postInboxMessage(dana, itemId, { text, clientKey: randomUUID() });
         }
 
-        const current = String(INBOX_THREADS.API_VERSION);
-        const released = String(INBOX_THREADS.API_VERSION - 1);
-        const pagedPast = (yield* askPagedItems(dana, "", current)).stamps.sync?.next;
-        const releasedPast = (yield* askPagedItems(dana, "", released)).stamps.sync?.next;
-        assert.ok(pagedPast !== undefined && releasedPast !== undefined);
+        const pagedPast = (yield* askPagedItems(dana, "", true)).stamps.sync?.next;
+        const wholePast = (yield* askPagedItems(dana, "", false)).stamps.sync?.next;
+        assert.ok(pagedPast !== undefined && wholePast !== undefined);
 
         yield* postInboxMessage(dana, itemId, { text: "Shipped", clientKey: randomUUID() });
-        const paged = yield* askPagedItems(dana, pagedPast, current);
-        const whole = yield* askPagedItems(dana, releasedPast, released);
+        const paged = yield* askPagedItems(dana, pagedPast, true);
+        const whole = yield* askPagedItems(dana, wholePast, false);
 
         assert.deepEqual(idsOf(paged.items), [itemId]);
         assert.deepEqual(textsOf(paged.messages), ["Shipped"]);
@@ -3071,6 +3208,72 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.deepEqual(
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
           [[itemId], undefined, [itemId], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "an unread item past the window a recent build holds is carried to it until it is read, then answered gone, and one handed to a teammate is answered with its new owner",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-10-15T09:00:00Z"));
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const read = yield* openItem(dana);
+        const handed = yield* openItem(dana);
+        const now = yield* Clock.currentTimeMillis;
+        const settledAt = new Date(now - 2 * 86_400_000);
+        const settledFrom = String(now - 86_400_000);
+        const db = yield* Database;
+
+        const [handedRow] = yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(inArray(inboxItem.id, [read, handed]))
+          .returning({
+            id: inboxItem.id,
+            taskId: inboxItem.taskId,
+            workspaceId: inboxItem.organizationId,
+          })
+          .pipe(Effect.map((rows) => rows.filter((row) => row.id === handed)));
+
+        assert.ok(handedRow?.taskId != null);
+        yield* joinWorkspace(handedRow.workspaceId, eli);
+
+        const build = {
+          [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const ask = (sync: string) =>
+          Effect.map(
+            askHeld(
+              dana,
+              `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=${settledFrom}`,
+              sync,
+              undefined,
+              { build },
+            ),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* ask("");
+        assert.deepEqual(idsOf(whole.stamps), [read, handed].toSorted());
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* markInboxItemRead(dana, read);
+        yield* db.update(task).set({ assigneeId: eli }).where(eq(task.id, handedRow.taskId));
+        const moved = yield* ask(past);
+
+        // SAFETY: an items part's rows are the read's own rows, each naming whom it waits on.
+        const waitsOn = (moved.items.rows ?? []).map(
+          (row) => (row as { readonly waitsOn: string }).waitsOn,
+        );
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone, waitsOn],
+          [[handed], [read], [handed], [read], [eli]],
         );
       }),
   );
@@ -3377,6 +3580,85 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
   );
 });
 
+it.layer(getTestDB())("a picture's comments' live read in delta mode", (it) => {
+  it.effect(
+    "a held reader whose Inbox picture's item moves out of reach is answered whole, with no thread or comment",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const erin = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const elsewhere = yield* startTask(erin, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: started.id, agentId },
+          { key: "review", title: "Review the invite flow", body: "It is up." },
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+        const db = yield* Database;
+
+        const [picture] = yield* db
+          .insert(attachment)
+          .values({
+            organizationId: started.workspaceId,
+            inboxItemId: itemId,
+            contentType: "image/png",
+            blobKey: "attachments/live-procedures-test",
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        assert.ok(picture !== undefined);
+
+        const threadId = commentThreadOf(
+          yield* startMediaCommentThread(
+            { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+            { clientKey: randomUUID(), media: { id: picture.id }, words: "Crop the header." },
+          ),
+        ).id;
+
+        const askPicture = (sync: string, hub?: SyncService) =>
+          Effect.map(
+            askHeld(dana, `/api/live/media-comments?id=${picture.id}`, sync, hub),
+            (body) => Schema.decodeUnknownSync(MEDIA_COMMENTS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* askPicture("");
+        assert.deepEqual(idsOf(whole.threads), [threadId]);
+        const past = whole.threads.sync?.next ?? assert.fail("no sync id");
+        const waiting = yield* Queue.unbounded<void>();
+        const wakes = yield* Queue.unbounded<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(
+                Queue.offer(waiting, undefined),
+                Effect.as(Queue.take(wakes), []),
+              ),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const held = yield* Effect.forkChild(askPicture(past, hub));
+        yield* Queue.take(waiting);
+        yield* db.update(inboxItem).set({ taskId: elsewhere.id }).where(eq(inboxItem.id, itemId));
+        yield* Queue.offer(wakes, undefined);
+        yield* TestClock.adjust(LIVE_READ_HOLD);
+        const answered = yield* Fiber.join(held);
+
+        assert.equal(answered.threads.sync?.past, undefined, "answered whole");
+
+        for (const part of Object.values(answered)) {
+          assert.deepEqual([...idsOf(part), ...(part.gone ?? [])], [], JSON.stringify(part));
+        }
+      }),
+  );
+});
+
 const askTaskInbox = (bearer: string, taskId: string, sync: string) =>
   Effect.map(
     askHeld(bearer, `/api/live/task-inbox?id=${taskId}`, sync),
@@ -3515,7 +3797,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
 
         const withheld = (reader: string) =>
           taskInboxRead.delta?.withheld?.(
-            { userId: reader, id: invites.id, wordless: "" },
+            { userId: reader, id: invites.id },
             itemsMoved([addressed, deleted]),
           ).items;
 
@@ -3525,7 +3807,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         assert.deepEqual(
           yield* selectedIds(
             taskInboxRead.delta?.lost?.(
-              { userId: dana, id: invites.id, wordless: "" },
+              { userId: dana, id: invites.id },
               itemsMoved([addressed, deleted]),
             ),
           ),
@@ -5677,6 +5959,104 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* TestClock.adjust(Duration.seconds(25));
         const deleted = yield* Fiber.join(heldPages);
         assert.deepEqual(deltaOf(deleted.pages), { whole: true, rows: [], gone: [] });
+      }),
+  );
+});
+
+const RANKED_BEFORE = 23;
+
+const askItemsAs = (bearer: string, sync: string, apiVersion: number) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=1`, sync, undefined, {
+      build: {
+        [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+        [CLIENT_HEADER.API_VERSION]: String(apiVersion),
+      },
+    }),
+    (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+  );
+
+const CHIEF_CHOICE = {
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+  permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+};
+
+it.layer(getTestDB())("the inbox items' priority, by the client's API version", (it) => {
+  it.effect(
+    "joins the Chief of Staff's rank onto open items from version 24, and leaves an older client's answer and hold as they were",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const task = yield* startTask(dana, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(dana, task.workspaceId, task.id);
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: task.id, agentId },
+          {
+            key: "review",
+            title: "Review the invite flow",
+            body: "It is up.",
+            ask: { type: INBOX_ASK.DO, steps: [] },
+          },
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+
+        const chiefId = Option.getOrThrow(
+          yield* ensureChiefOfStaff({ userId: dana, workspaceId: task.workspaceId }, CHIEF_CHOICE),
+        );
+
+        const olderBefore = yield* askItemsAs(dana, "", RANKED_BEFORE);
+        const olderPast = olderBefore.items.sync?.next;
+        const ranked = yield* askItemsAs(dana, "", INBOX_PRIORITY_SERVED.API_VERSION);
+        const rankedPast = ranked.items.sync?.next;
+
+        expect(olderPast).toBeDefined();
+        expect(rankedPast).toBeDefined();
+        expect(ranked.items.rows).toEqual([
+          expect.objectContaining({ id: itemId, priority: null }),
+        ]);
+
+        const kept = yield* keepInboxRanking(dana, chiefId, [
+          {
+            itemId,
+            tier: INBOX_PRIORITY_TIER.NOW,
+            reason: "Unblocks release",
+            why: "Invites ship today",
+          },
+        ]);
+
+        const held = yield* Effect.forkChild(askItemsAs(dana, olderPast ?? "", RANKED_BEFORE));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const olderHeld = yield* Fiber.join(held);
+
+        expect(Object.values(olderHeld).flatMap((part) => idsOf(part))).toEqual([]);
+
+        const olderAfter = yield* askItemsAs(dana, "", RANKED_BEFORE);
+        const rowsBefore = olderBefore.items.rows;
+        const rowsAfter = olderAfter.items.rows;
+
+        expect(JSON.stringify(rowsAfter)).toBe(JSON.stringify(rowsBefore));
+        expect(Object.keys(rowsAfter?.[0] ?? {})).not.toContain("priority");
+
+        const moved = yield* askItemsAs(dana, rankedPast ?? "", INBOX_PRIORITY_SERVED.API_VERSION);
+
+        expect(idsOf(moved.stamps)).toEqual([itemId]);
+        expect(moved.items.rows).toEqual([
+          expect.objectContaining({
+            id: itemId,
+            priority: {
+              rankingId: kept.rankingId,
+              rankedAt: kept.rankedAt.getTime(),
+              position: 0,
+              tier: INBOX_PRIORITY_TIER.NOW,
+              reason: "Unblocks release",
+              why: "Invites ship today",
+            },
+          }),
+        ]);
       }),
   );
 });

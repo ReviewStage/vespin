@@ -2,9 +2,9 @@ import type { AgentFork } from "@repo/features/agent-fork-model";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentStatus,
   type AgentSummary,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, type NumberedAddress } from "@repo/features/link-grammar";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
@@ -21,7 +21,6 @@ import {
   InlineEdit,
   PlusIcon,
   TABS_GROUND,
-  TABS_MARK,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
@@ -30,6 +29,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   draftTab,
@@ -59,7 +59,7 @@ import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
-import { agentForkDoors, ForkProvider, type SuggestDoor } from "../tasks/fork-action.js";
+import { agentForkDoors, ForkProvider } from "../tasks/fork-action.js";
 import { RunActionsButton, runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
@@ -166,7 +166,7 @@ export function AgentMenuTab({
   doors: TabDoors;
   surfaceOpen: boolean;
   keys: boolean;
-  terminals: Pick<AgentTerminalDoors, "onOpenTerminal" | "onOpenLocal">;
+  terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShown: ((shown: ShownTab | undefined) => void) | undefined;
   run?: MenuSubmenu | undefined;
@@ -314,7 +314,6 @@ interface StripAgentTabProps {
   onCloseTab: (tab: MainTab) => void;
   onCloseOthers: (tab: MainTab) => void;
   onPin: (agentId: string, pinned: boolean) => void;
-  onOpenTerminal?: ((agentId: string) => void) | undefined;
   onOpenLocal?: ((agentId: string) => void) | undefined;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
@@ -360,7 +359,6 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   onCloseTab,
   onCloseOthers,
   onPin,
-  onOpenTerminal,
   onOpenLocal,
   onOpenBrowser,
   onShowShell,
@@ -420,7 +418,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
     doors,
     surfaceOpen,
     keys,
-    terminals: { onOpenTerminal, onOpenLocal },
+    terminals: { onOpenLocal },
     onOpenBrowser,
     onShown,
   };
@@ -589,7 +587,7 @@ export function TaskTopbar({
     <>
       <Toolbar
         lead={details === undefined ? look?.icon : undefined}
-        title={renaming ? (rename.asked ?? task.name) : task?.name}
+        title={renaming ? (rename.asked ?? task.name) : <ReplayPrivate>{task?.name}</ReplayPrivate>}
         titleEdit={
           renaming
             ? {
@@ -649,7 +647,6 @@ export function MainTabBars({
   pins,
   keys,
   shown,
-  onOpenTerminal,
   onOpenLocal,
   onOpenBrowser,
   onShowShell,
@@ -668,7 +665,6 @@ export function MainTabBars({
   };
   keys: boolean;
   shown: boolean;
-  onOpenTerminal?: ((agentId: string) => void) | undefined;
   onOpenLocal?: ((agentId: string) => void) | undefined;
   onOpenBrowser?: ((agentId: string) => void) | undefined;
   onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
@@ -732,7 +728,6 @@ export function MainTabBars({
           <TabStrip
             label="Agents"
             ground={TABS_GROUND.GROUND}
-            mark={TABS_MARK.UNDERLINE}
             onMove={(from, to) => {
               const entry = strip[from];
 
@@ -774,7 +769,6 @@ export function MainTabBars({
                     if (at !== undefined) closeOthersOf(at)?.();
                   }}
                   onPin={pins.onPin}
-                  onOpenTerminal={onOpenTerminal}
                   onOpenLocal={onOpenLocal}
                   onOpenBrowser={onOpenBrowser}
                   onShowShell={onShowShell}
@@ -829,9 +823,9 @@ export function MainTabContent({
   cards,
   onFork,
   onContinue,
-  onSuggest,
   threads,
   chat = false,
+  readOnly = false,
 }: {
   tab: Exclude<MainTab, typeof MAIN_TAB.OVERVIEW>;
   agents: AgentsSource;
@@ -843,11 +837,11 @@ export function MainTabContent({
   cards: TaskCards;
   onFork?: ((fork: AgentFork) => void) | undefined;
   onContinue?:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
-  onSuggest?: SuggestDoor | undefined;
   threads?: AgentThreads | undefined;
   chat?: boolean | undefined;
+  readOnly?: boolean | undefined;
 }): React.JSX.Element {
   const agents = useTaskAgentsFor(
     agentsSource,
@@ -892,7 +886,6 @@ export function MainTabContent({
                   control: agents,
                   onFork,
                   onContinue,
-                  onSuggest,
                   cards: cards.agent(agentId),
                   onOpenTarget,
                 })
@@ -926,6 +919,7 @@ export function MainTabContent({
                 cards={cards.agent(agentId)}
                 onHeld={views.onAgentHeld}
                 threads={threads}
+                readOnly={readOnly}
               />
             )}
           </LazyBoundary>

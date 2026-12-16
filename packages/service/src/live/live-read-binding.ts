@@ -28,6 +28,7 @@ import {
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
+  Array as Arr,
   Context,
   Duration,
   type Effect,
@@ -289,6 +290,10 @@ function allBuilt<Read extends AnyLiveRead>(
   return Option.all(statements) as Option.Option<Readonly<Record<PartOf<Read>, LiveStatement>>>;
 }
 
+function isOwnSources(value: OwnSource | readonly OwnSource[]): value is readonly OwnSource[] {
+  return Arr.isArray(value);
+}
+
 function ownParts<Read extends AnyLiveRead>(
   read: Read,
   own: LiveDeltaBinding<Read>["own"],
@@ -302,8 +307,7 @@ function ownParts<Read extends AnyLiveRead>(
   ][]) {
     if (named === undefined) continue;
     const key = read.parts[part]?.key ?? "";
-    // SAFETY: a part names one source or a list of them, and `Array.isArray` does not narrow a readonly list away.
-    const sources: readonly OwnSource[] = Array.isArray(named) ? named : [named as OwnSource];
+    const sources: readonly OwnSource[] = isOwnSources(named) ? named : [named];
 
     const keyed = sources.map((source): OwnKeyed => {
       if ("topic" in source) {

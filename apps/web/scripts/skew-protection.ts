@@ -5,7 +5,7 @@ const PRELOAD_HELPER = "\0vite/preload-helper.js";
 
 const PRELOAD_START = "let promise = Promise.resolve();";
 const PRELOAD_IMPORT = "return baseModule().catch(handlePreloadError);";
-const PRELOAD_STYLESHEET_FAILED = 'link.addEventListener("error", () => rej(';
+const PRELOAD_STYLESHEET_SETTLE = "const handleSettle = (e) => {";
 
 const PIN_SECONDS = 30;
 
@@ -65,8 +65,8 @@ function withPinnedPreload(code: string): string {
 
   const restyled = replacedOnce(
     pinned,
-    PRELOAD_STYLESHEET_FAILED,
-    PRELOAD_STYLESHEET_FAILED.replace("rej(", "restyleFromOwnDeployment(link) || rej("),
+    PRELOAD_STYLESHEET_SETTLE,
+    `${PRELOAD_STYLESHEET_SETTLE}if (e.type === "error" && restyleFromOwnDeployment(link)) return;`,
   );
 
   return `${PIN_DEPLOYMENT}${restyled}`;

@@ -1,18 +1,13 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -40,28 +35,21 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
+- scrollUntilVisible:
+    element: "Pick any"
+    direction: UP
+    centerElement: true
+    timeout: 30000
 - extendedWaitUntil:
     visible: "A done card, Recommended.*"
     timeout: 15000
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Pick any"
-          direction: UP
-          centerElement: true
 - waitForAnimationToEnd
 - tapOn: "A done card, Recommended.*"
 - assertVisible:
@@ -71,15 +59,10 @@ env:
 - assertVisible:
     text: "A done card, Recommended.*"
     selected: false
-- repeat:
-    times: 4
-    while:
-      notVisible: "None of these"
-    commands:
-      - swipe:
-          from:
-            text: "A done card|Two states of the dock|Leave it as it is"
-          direction: UP
+- scrollUntilVisible:
+    element: "None of these"
+    direction: DOWN
+    centerElement: true
 - tapOn: "None of these"
 - assertVisible:
     text: "None of these"
@@ -96,12 +79,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -133,12 +112,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -152,7 +127,7 @@ env:
           times: 6
           while:
             notVisible:
-              text: "Mark done"
+              text: "Select all"
               above:
                 id: "composer-field"
           commands:
@@ -160,19 +135,14 @@ env:
                 start: "50%, 78%"
                 end: "50%, 62%"
                 duration: 1000
-- tapOn: "Mark done"
+- tapOn: "Select all"
+- assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
-- assertVisible:
-    text: "Mark done"
-    selected: true
-- assertNotVisible: "Done 3/3"
 - waitForAnimationToEnd
-- takeScreenshot: unpick-do-pressed
-- tapOn: "Mark done"
-- assertVisible:
-    text: "Mark done"
-    selected: false
+- takeScreenshot: unpick-do-all
+- tapOn: "Select none"
+- assertNotVisible: ".*the provider's login.*, ticked"
 - assertNotVisible: ".*your registrar\\., ticked"
-- assertNotVisible:
+- assertVisible:
     text: "Send"
     enabled: true

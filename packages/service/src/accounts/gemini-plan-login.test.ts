@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -12,18 +12,25 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
+import { SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
+import { Cause, Clock, Effect, Layer, Logger, Option, Predicate, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import { recordingProductAnalytics } from "../events/server-events.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { keptAfterResponse } from "../http/after-response.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
+
+const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
-const IMAGE = "agent-image:test";
+const BASE = { snapshotId: "snap_base" } as const;
 
 const SIGN_IN_URL =
   "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test&state=abc";
@@ -54,14 +61,21 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
+const ANALYTICS = recordingProductAnalytics();
+
+const countedRejections = (userId: string) =>
+  ANALYTICS.recorded
+    .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_REJECT)
+    .map((event) => event.properties);
+
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = (writesLogin: boolean) => {
+const agySandbox = (writesLogin: boolean, installs: boolean) => {
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
-      const coded = loginCommand(sandbox.state.commands)?.stdin === `${CODE}\n`;
+      const coded = loginCommand(sandbox.state.commands)?.input.includes(`${CODE}\n`) === true;
 
       if (script === `cat '${AGY_PATH.OUTPUT}'`)
         return { exitCode: 0, stdout: PRINTED, stderr: "" };
@@ -78,7 +92,8 @@ const agySandbox = (writesLogin: boolean) => {
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
 
-      if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
+      if (script === agyInstallScript())
+        return { exitCode: installs ? 0 : 1, stdout: "", stderr: "" };
 
       return { exitCode: 1, stdout: "", stderr: "" };
     },
@@ -87,7 +102,24 @@ const agySandbox = (writesLogin: boolean) => {
   return sandbox;
 };
 
-const openAccounts = (writesLogin = true) =>
+const BASE_REFUSED = "the agent base snapshot could not be read";
+
+const baseGiven: AgentBaseSeam = (create) => create(BASE);
+
+const REBUILT = { snapshotId: "snap_rebuilt" } as const;
+
+const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
+  create(BASE).pipe(
+    Effect.catchIf(
+      (failure) => Predicate.isTagged(failure, "SnapshotGone"),
+      () => create(REBUILT),
+    ),
+  );
+
+const baseRefused: AgentBaseSeam = () =>
+  Effect.fail(new SandboxUnavailable({ retryable: true, detail: BASE_REFUSED }));
+
+const openAccounts = (writesLogin = true, installs = true, agentBase = baseGiven) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -111,7 +143,8 @@ const openAccounts = (writesLogin = true) =>
       });
     }
 
-    const sandbox = agySandbox(writesLogin);
+    const sandbox = agySandbox(writesLogin, installs);
+    const deferred = keptAfterResponse();
     const logged: string[] = [];
 
     const procedures = providerKeysProcedures({
@@ -119,10 +152,17 @@ const openAccounts = (writesLogin = true) =>
         Effect.succeed(
           Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
         ),
-      agentImageReference: Effect.succeed(IMAGE),
+      agentBase,
     });
 
-    const ask = (userId: string, path: string, body?: WireBoundaryInput, method = "POST") =>
+    const ask = (
+      userId: string,
+      path: string,
+      body?: WireBoundaryInput,
+      method = "POST",
+      later = false,
+      sandboxes: Layer.Layer<SandboxRegistry> = sandbox.layer,
+    ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {
           logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
@@ -133,9 +173,10 @@ const openAccounts = (writesLogin = true) =>
           Layer.succeed(Database, db),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(HostedEnvironment, ENVIRONMENT),
-          sandbox.layer,
-          recordingProductAnalytics().layer,
+          sandboxes,
+          ANALYTICS.layer,
           Logger.layer([recorder]),
+          later ? deferred.layer : Layer.empty,
         );
 
         const request = new Request(new URL(path, ORIGIN), {
@@ -155,7 +196,7 @@ const openAccounts = (writesLogin = true) =>
         return { status: response.status, body: answered, text };
       });
 
-    return { owner, other, sandbox, ask, logged };
+    return { owner, other, sandbox, ask, logged, deferred };
   });
 
 const PATH = {
@@ -187,11 +228,23 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         yield* ask(other, PATH.CANCEL, { loginId });
         assert.equal(sandbox.state.deleted.length, 0, "another account's cancel drops nothing");
 
+        assert.deepEqual(
+          sandbox.state.made.map((made) =>
+            made.expiresAt === undefined ? undefined : made.expiresAt - made.createdAt,
+          ),
+          [10 * 60 * 1000],
+          "the login's box lives only as long as the login",
+        );
+
         const login = loginCommand(sandbox.state.commands);
         assert.equal(login?.ask.command, "sh");
         assert.match(
           login?.ask.args.at(-1) ?? "",
           / acp --login > '\/home\/agent\/agy-login\.out' 2>&1$/u,
+        );
+        assert.equal(
+          login !== undefined && "stdin" in login.ask ? login.ask.stdin : undefined,
+          true,
         );
         assert.equal(login?.ask.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
         assert.equal(
@@ -201,7 +254,15 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
 
         const coded = yield* ask(owner, PATH.CODE, { loginId, code: ` ${CODE}\n` });
         assert.equal(coded.body.outcome, GEMINI_PLAN_LOGIN.SIGNING_IN);
-        assert.equal(loginCommand(sandbox.state.commands)?.stdin, `${CODE}\n`);
+        assert.deepEqual(login?.input, [`${CODE}\n`]);
+        assert.ok(
+          !sandbox.state.commands.some((command) => command.ask.args.join(" ").includes(CODE)),
+        );
+        assert.ok(
+          !sandbox.state.files.some(({ file }) =>
+            Buffer.from(file.contents).toString("utf8").includes(CODE),
+          ),
+        );
 
         const connected = yield* ask(owner, PATH.POLL, { loginId });
         assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
@@ -241,5 +302,128 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(removed.status, 200);
         assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
+  );
+  it.effect.each([
+    { path: "refused when agy exits", exits: true, waited: "0 millis", rejection: "refused" },
+    { path: "expired", exits: false, waited: "11 minutes", rejection: "expired" },
+  ] as const)(
+    "a login $path is logged and counted once, by its provider, kind and rejection alone",
+    ({ exits, waited, rejection }) =>
+      Effect.gen(function* () {
+        const { owner, sandbox, ask, logged } = yield* openAccounts();
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const login = loginCommand(sandbox.state.commands) ?? assert.fail("agy never started");
+
+        if (exits) login.exit = 1;
+        yield* TestClock.adjust(waited);
+
+        const polls = [
+          yield* ask(owner, PATH.POLL, { loginId }),
+          yield* ask(owner, PATH.POLL, { loginId }),
+        ];
+
+        const counted = { provider: "google", kind: "gemini_plan", rejection };
+        assert.deepEqual(
+          polls.map((poll) => poll.body.outcome),
+          [rejection, rejection],
+        );
+        assert.deepEqual(countedRejections(owner), [counted]);
+        assert.equal(
+          logged.filter((line) =>
+            line.startsWith(JSON.stringify(["a provider key was rejected", counted])),
+          ).length,
+          1,
+        );
+        assert.ok(logged.every((line) => !line.includes(loginId) && !line.includes(SIGN_IN_URL)));
+      }),
+  );
+  it.effect(
+    "a login canceled before its sandbox fails to start is never counted as refused, and one left standing is",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, deferred } = yield* openAccounts(true, false);
+        const provisioned = Effect.andThen(deferred.run, deferred.run);
+        const canceled = yield* ask(owner, PATH.START, undefined, "POST", true);
+        yield* ask(owner, PATH.CANCEL, { loginId: String(canceled.body.loginId) });
+        yield* provisioned;
+        const afterCancel = countedRejections(owner);
+        yield* ask(owner, PATH.START, undefined, "POST", true);
+        yield* provisioned;
+
+        assert.deepEqual(afterCancel, []);
+        assert.deepEqual(countedRejections(owner), [
+          { provider: "google", kind: "gemini_plan", rejection: "refused" },
+        ]);
+      }),
+  );
+
+  it.effect("a base the image cannot give answers unavailable, says why, and opens no login", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask, logged } = yield* openAccounts(true, true, baseRefused);
+      const started = yield* ask(owner, PATH.START);
+
+      assert.equal(started.status, 503);
+      assert.ok(logged.some((line) => line.includes(BASE_REFUSED)));
+      assert.deepEqual(sandbox.state.made, []);
+    }),
+  );
+
+  it.effect("a base gone between the lookup and the box is read again, and the login goes on", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true, true, baseRebuiltWhenGone);
+      sandbox.state.goneSnapshots.add(BASE.snapshotId);
+      const started = yield* ask(owner, PATH.START);
+      const waiting = yield* ask(owner, PATH.POLL, { loginId: String(started.body.loginId) });
+
+      assert.equal(waiting.body.outcome, GEMINI_PLAN_LOGIN.AWAITING_CODE);
+      assert.deepEqual(
+        sandbox.state.made.map((made) => made.from),
+        [{ snapshotId: REBUILT.snapshotId }],
+      );
+    }),
+  );
+
+  it.effect("a login its database copied from production is never reached from a Preview", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true);
+      const started = yield* ask(owner, PATH.START);
+      const loginId = String(started.body.loginId);
+      const commands = sandbox.state.commands.length;
+      const touched = sandbox.state.touched.length;
+
+      const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW).pipe(
+        Layer.provide(Layer.succeedContext(yield* Effect.context<DatabaseServices>())),
+      );
+
+      yield* ask(owner, PATH.POLL, { loginId }, "POST", false, preview);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE }, "POST", false, preview);
+      yield* ask(owner, PATH.CANCEL, { loginId }, "POST", false, preview);
+
+      assert.equal(sandbox.state.commands.length, commands);
+      assert.equal(sandbox.state.touched.length, touched);
+      assert.deepEqual(sandbox.state.deleted, []);
+      assert.equal(sandbox.state.sandboxes.size, 1);
+    }),
+  );
+
+  it.effect("a deployment whose sandboxes take no native stdin refuses the login up front", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts();
+      const { service, registry } = sandbox;
+      const stdinless = { ...service, capabilities: { ...service.capabilities, stdin: false } };
+
+      const sandboxes = Layer.succeed(SandboxRegistry, {
+        ...registry,
+        cloud: () => Effect.succeed(stdinless),
+      });
+
+      const started = yield* ask(owner, PATH.START, undefined, "POST", false, sandboxes);
+
+      assert.deepEqual(
+        { status: started.status, body: started.body },
+        { status: 409, body: { error: "sandbox-unsupported" } },
+      );
+      assert.deepEqual(sandbox.state.made, []);
+    }),
   );
 });

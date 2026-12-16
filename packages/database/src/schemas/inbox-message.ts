@@ -3,11 +3,13 @@ import {
   type InboxAnswers,
   type InboxMessageAuthor,
   type InboxReadAsk,
+  type InboxSlackAuthor,
 } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
   type ManagerChatAuthor,
+  type ManagerChatIntent,
 } from "@repo/features/manager-chat-live";
 import { sql } from "drizzle-orm";
 import {
@@ -24,10 +26,10 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { searchDocument, trigramIndexed } from "../search-expressions.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
-import { user } from "./auth.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
+import { oauthClient, user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
 import { turns } from "./storage.js";
 
@@ -52,29 +54,25 @@ export const inboxMessage = pgTable(
     itemId: uuid("item_id").references(() => inboxItem.id, { onDelete: "cascade" }),
     author: text("author").$type<InboxMessageAuthor>().notNull(),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    viaClientId: text("via_client_id"),
     text: text("text").notNull(),
     itemText: text("item_text"),
     ask: jsonb("ask").$type<InboxReadAsk>(),
     answers: jsonb("answers").$type<InboxAnswers>(),
     addresseeId: text("addressee_id").references(() => user.id, { onDelete: "set null" }),
     clientKey: text("client_key"),
-    slackDm: jsonb("slack_dm").$type<{
-      readonly channel: string;
-      readonly ts: string;
-      readonly to?: string;
-      readonly thread?: string;
-      readonly settled?: boolean;
-    }>(),
     agentId: uuid("agent_id").references(() => agentTable.id, { onDelete: "cascade" }),
     chatId: text("chat_id"),
     seq: bigint("seq", { mode: "number" }).generatedByDefaultAsIdentity().notNull(),
     authorName: text("author_name"),
+    slackAuthor: jsonb("slack_author").$type<InboxSlackAuthor>(),
     attachments: jsonb("attachments")
       .$type<readonly ManagerChatAttachment[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
     threadRoot: text("thread_root"),
     broadcast: boolean("broadcast").notNull().default(false),
+    intent: text("intent").$type<ManagerChatIntent>(),
     threadSummary: jsonb("thread_summary").$type<InboxThreadSummary>(),
     turnId: uuid("turn_id").references(() => turns.id, { onDelete: "set null" }),
     lineId: uuid("line_id"),
@@ -103,6 +101,8 @@ export const inboxMessage = pgTable(
       .on(table.agentId, table.threadRoot, table.seq)
       .where(sql`${table.threadRoot} is not null`),
     index("inbox_message_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    index("inbox_message_search").using("gin", searchDocument(table.text)),
+    index("inbox_message_search_trigram").using("gin", trigramIndexed(table.text)),
     check(
       "inbox_message_place",
       sql`(${table.agentId} is null) = (${table.chatId} is null) and (${table.itemId} is not null or ${table.chatId} is not null) and (${table.chatId} is null or ${table.authorName} is not null)`,
@@ -124,10 +124,15 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
     authorKind: sql<ManagerChatAuthor>`case ${table.author} when ${literal(INBOX_MESSAGE_AUTHOR.MEMBER)} then ${literal(MANAGER_CHAT_AUTHOR.PERSON)} else ${literal(MANAGER_CHAT_AUTHOR.AGENT)} end`,
     authorUserId: sql<string | null>`${table.userId}`,
     authorName: sql<string>`${table.authorName}`,
+    viaClientId: sql<string | null>`${table.viaClientId}`,
+    viaName: sql<
+      string | null
+    >`(select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${table.viaClientId})`,
     text: sql<string>`${table.text}`,
     attachments: sql<readonly ManagerChatAttachment[]>`${table.attachments}`,
     threadRoot: sql<string | null>`${table.threadRoot}`,
     broadcast: sql<boolean>`${table.broadcast}`,
+    intent: sql<ManagerChatIntent | null>`${table.intent}`,
     turnId: sql<string | null>`${table.turnId}`,
     lineId: sql<string | null>`${table.lineId}`,
     inboxMessageId: sql<

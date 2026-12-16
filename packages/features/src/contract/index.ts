@@ -8,6 +8,7 @@ import { agentPullRequestsContract } from "./agent-pull-requests.js";
 import { agentsContract } from "./agents.js";
 import { automationsContract } from "./automations.js";
 import { billingContract } from "./billing.js";
+import { composerDraftsContract } from "./composer-drafts.js";
 import { customMcpServersContract } from "./custom-mcp-servers.js";
 import { descriptionCommentsContract } from "./description-comments.js";
 import { deviceAgentsContract } from "./device-agents.js";
@@ -25,12 +26,15 @@ import { liveContract } from "./live.js";
 import { liveActivitiesContract } from "./live-activities.js";
 import { machineCommandsContract } from "./machine-commands.js";
 import { mcpClientsContract } from "./mcp-clients.js";
+import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
 import { modelsContract } from "./models.js";
+import { pageCommentsContract } from "./page-comments.js";
 import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
 import { repositoryPinsContract } from "./repository-pins.js";
+import { sentContract } from "./sent.js";
 import { slackConfigTokenContract } from "./slack-config-token.js";
 import { slackManagerAppContract } from "./slack-manager-app.js";
 import { supportAccessContract } from "./support-access.js";
@@ -42,6 +46,8 @@ import { voiceContract } from "./voice.js";
 import { workspaceEnvironmentContract } from "./workspace-environment.js";
 import { workspaceGithubContract } from "./workspace-github.js";
 import { workspaceInvitationsContract } from "./workspace-invitations.js";
+import { workspaceLinearContract } from "./workspace-linear.js";
+import { workspaceRulesContract } from "./workspace-rules.js";
 import { workspaceSandboxSetupContract } from "./workspace-sandbox-setup.js";
 import { workspaceSandboxSizeContract } from "./workspace-sandbox-size.js";
 import { workspaceSentryContract } from "./workspace-sentry.js";
@@ -62,7 +68,7 @@ export { integrationStatusesReadSchema } from "./integrations.js";
 
 export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
 
-export { RETIRED_TASK_PATHS, TASK_START_STATUS } from "./tasks.js";
+export { TASK_START_STATUS } from "./tasks.js";
 
 export type HostedContract = {
   account: typeof accountContract;
@@ -75,6 +81,7 @@ export type HostedContract = {
   agents: typeof agentsContract;
   automations: typeof automationsContract;
   billing: typeof billingContract;
+  composerDrafts: typeof composerDraftsContract;
   customMcpServers: typeof customMcpServersContract;
   dictation: typeof dictationContract;
   events: typeof eventsContract;
@@ -89,6 +96,8 @@ export type HostedContract = {
   liveActivities: typeof liveActivitiesContract;
   deviceAgents: typeof deviceAgentsContract;
   machineCommands: typeof machineCommandsContract;
+  mediaComments: typeof mediaCommentsContract;
+  pageComments: typeof pageCommentsContract;
   mcpClients: typeof mcpClientsContract;
   messages: typeof messagesContract;
   models: typeof modelsContract;
@@ -105,12 +114,15 @@ export type HostedContract = {
   taskFollowers: typeof taskFollowersContract;
   taskSections: typeof taskSectionsContract;
   later: typeof laterContract;
+  sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceEnvironment: typeof workspaceEnvironmentContract;
   workspaceSandboxSetup: typeof workspaceSandboxSetupContract;
   workspaceSandboxSize: typeof workspaceSandboxSizeContract;
   workspaceGithub: typeof workspaceGithubContract;
   workspaceInvitations: typeof workspaceInvitationsContract;
+  workspaceLinear: typeof workspaceLinearContract;
+  workspaceRules: typeof workspaceRulesContract;
   workspaceSentry: typeof workspaceSentryContract;
   workspaceSlackBot: typeof workspaceSlackBotContract;
   workspaces: typeof workspacesContract;
@@ -127,6 +139,7 @@ export const hostedContract: HostedContract = {
   agents: agentsContract,
   automations: automationsContract,
   billing: billingContract,
+  composerDrafts: composerDraftsContract,
   customMcpServers: customMcpServersContract,
   dictation: dictationContract,
   events: eventsContract,
@@ -141,6 +154,8 @@ export const hostedContract: HostedContract = {
   liveActivities: liveActivitiesContract,
   deviceAgents: deviceAgentsContract,
   machineCommands: machineCommandsContract,
+  mediaComments: mediaCommentsContract,
+  pageComments: pageCommentsContract,
   mcpClients: mcpClientsContract,
   messages: messagesContract,
   models: modelsContract,
@@ -157,12 +172,15 @@ export const hostedContract: HostedContract = {
   taskFollowers: taskFollowersContract,
   taskSections: taskSectionsContract,
   later: laterContract,
+  sent: sentContract,
   voice: voiceContract,
   workspaceEnvironment: workspaceEnvironmentContract,
   workspaceSandboxSetup: workspaceSandboxSetupContract,
   workspaceSandboxSize: workspaceSandboxSizeContract,
   workspaceGithub: workspaceGithubContract,
   workspaceInvitations: workspaceInvitationsContract,
+  workspaceLinear: workspaceLinearContract,
+  workspaceRules: workspaceRulesContract,
   workspaceSentry: workspaceSentryContract,
   workspaceSlackBot: workspaceSlackBotContract,
   workspaces: workspacesContract,

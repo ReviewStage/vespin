@@ -20,11 +20,9 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  LIST_VARIANT,
-  List,
-  ListRow,
   MacDownloadLink,
   NoticeCard,
+  SetupCard,
   STATUS_TONE,
 } from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
@@ -296,9 +294,13 @@ function ConnectRow({
   actions?: ReactNode;
 }): ReactNode {
   return (
-    <List label={MAC_CONNECT_WORDS.LABEL} variant={LIST_VARIANT.CARD} fingerTall>
-      <ListRow leading={leading} title={title} description={description} actions={actions} />
-    </List>
+    <SetupCard
+      label={MAC_CONNECT_WORDS.LABEL}
+      leading={leading}
+      title={title}
+      description={description}
+      actions={actions}
+    />
   );
 }
 

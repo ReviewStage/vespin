@@ -2,12 +2,22 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import {
+  agentQueueNow,
+  pauseAgentQueue,
+  queueAgentMessage,
+} from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
+  automationRunsOn,
   createAutomation,
+  readAutomation,
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { registerDevice } from "@repo/database/models/device-store";
+import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
@@ -16,12 +26,22 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
+import { member, organization } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  joinWorkspace,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
-import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
+import { AGENT_KIND, AGENT_MACHINE, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
+import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -30,11 +50,12 @@ import {
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
-import { WORDLESS_NOTES } from "@repo/features/inbox-live";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
+import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -44,18 +65,53 @@ import {
   inboxReadAllSchema,
   inboxReadStateSchema,
   inboxTakenBackSchema,
+  SETUP_CARD,
+  setupSettleRefusal,
 } from "@repo/features/inbox-wire";
+import {
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+  SKILL_SETUP_KEY,
+} from "@repo/features/installed-skill-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
+import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import {
+  PROPOSAL_SETUP_KEY,
+  type ProposalSetupKey,
+  SETUP_PROPOSAL_KIND,
+} from "@repo/features/setup-proposal-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import type { WireBoundaryInput } from "@repo/wire";
-import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+import { SETUP_RESULT } from "@repo/features/tool-call-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
+import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import type { WireBoundaryInput, WireValue } from "@repo/wire";
+import { and, eq } from "drizzle-orm";
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
+import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
+import { authApp } from "../auth/auth-app.js";
+import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
+import { answerInboxAsk, postInboxThread, readOpenAsk } from "../inbox/inbox-store.js";
+import { answeredAsMember } from "../inbox/member-answer.js";
+import { settleSetupAsks, settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
+import type { WebServices } from "../runtime.js";
 import {
   ACCOUNT_INBOX,
   AGENT_MESSAGES,
@@ -83,10 +139,54 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { runSettings } from "./settings-tool.js";
+import { runSkills } from "./skills-tool.js";
+import { runWorkspaceSetup } from "./workspace-setup-tool.js";
+
+const readSetting = Schema.decodeUnknownSync(
+  Schema.Struct({
+    setting: Schema.Struct({
+      value: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
+    }),
+  }),
+);
+
+const readMade = Schema.decodeUnknownSync(
+  Schema.Struct({ automation: Schema.Struct({ id: Schema.String }) }),
+);
+
+const readListed = Schema.decodeUnknownSync(
+  Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String })) }),
+);
+
+const OFFERED_EVERY_ACCOUNT = integrationConnectOf(() => CONNECTOR_ASKED_NOTHING);
+
+const OFFERED_ELSEWHERE = integrationConnectOf(() => ({
+  ...CONNECTOR_ASKED_NOTHING,
+  allowedAccounts: { domains: [], emails: ["elsewhere@example.com"] },
+}));
+
+const readSetup = Schema.decodeUnknownSync(
+  Schema.Struct({
+    setup: Schema.Struct({
+      kind: Schema.String,
+      key: Schema.String,
+      title: Schema.String,
+      change: Schema.optionalKey(
+        Schema.Struct({
+          from: Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
+          to: Schema.Union([Schema.String, Schema.Number, Schema.Boolean]),
+        }),
+      ),
+    }),
+  }),
+);
 
 const readThreadSchema = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -693,6 +793,405 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
+  const CONNECT_GMAIL = {
+    key: "connect-gmail",
+    title: "Connect Gmail",
+    body: "Connect Gmail so I can watch your inbox.",
+    ask: { type: INBOX_ASK.SETUP, card: SETUP_CARD.CONNECT, key: "gmail", title: "Connect Gmail" },
+    needsReply: false,
+  } as const;
+
+  it.effect(
+    "a setup card's X declines it through the answer path and its agent hears it, though it takes no other answer from the member",
+    () =>
+      Effect.gen(function* () {
+        const { post, message, read, transcript } = yield* openInbox();
+        const asked = yield* post(CONNECT_GMAIL);
+        assert.ok(Result.isSuccess(asked));
+        const { id } = asked.success;
+        const askId = openAskOf(asked.success);
+
+        const sent = (reply: string) =>
+          Effect.map(
+            message(id, { text: "", clientKey: randomUUID(), answers: { ask: askId, reply } }),
+            (answered) => answered.status,
+          );
+
+        assert.deepEqual(
+          [yield* sent(INBOX_REPLY.DONE), yield* sent(INBOX_REPLY.DECLINED)],
+          [HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_HTTP_STATUS.OK],
+        );
+        assert.equal(
+          (yield* read()).items.find((each) => each.id === id)?.status,
+          INBOX_STATUS.ANSWERED,
+        );
+        assert.ok(
+          (yield* transcript()).lines.some((line) =>
+            line?.includes(" chose Not now, so nothing changed."),
+          ),
+        );
+      }),
+  );
+
+  it.effect("linking GitHub to the account settles its open GitHub setup card", () =>
+    Effect.gen(function* () {
+      const { owner, post, read, run } = yield* openInbox();
+
+      const asked = yield* post({
+        ...CONNECT_GMAIL,
+        key: "connect-github",
+        ask: { ...CONNECT_GMAIL.ask, key: "github", title: "Connect GitHub" },
+      });
+
+      assert.ok(Result.isSuccess(asked));
+
+      const linkGitHub = async () => {
+        await authDatabaseHooks.account.create.after({ userId: owner, providerId: "github" });
+
+        return new Response(null);
+      };
+
+      const noWorkspaces = {
+        createOrganization: () => Effect.fail(new Cause.UnknownError("no workspace is made here")),
+      };
+
+      const services = yield* run(Effect.context<WebServices>());
+
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        authApp(linkGitHub, noWorkspaces).pipe(
+          HttpRouter.provideRequest(Layer.succeedContext(services)),
+        ),
+        { disableLogger: true },
+      );
+
+      yield* Effect.promise(() =>
+        handler(new Request("https://app.test/api/auth/link-social", { method: "POST" })),
+      );
+      yield* Effect.promise(() => dispose());
+
+      assert.equal(
+        (yield* read()).items.find((each) => each.id === asked.success.id)?.status,
+        INBOX_STATUS.ANSWERED,
+      );
+    }),
+  );
+
+  it.effect(
+    "a connect settles the open setup card for that provider only as the member it waits on, and its agent hears it connected",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, post, read, transcript, run } = yield* openInbox();
+        const asked = yield* post(CONNECT_GMAIL);
+        assert.ok(Result.isSuccess(asked));
+        yield* joinWorkspace(task.workspaceId, other);
+        yield* updateTask(owner, task.id, { assigneeId: other });
+
+        const status = Effect.map(
+          read(),
+          ({ items }) => items.find((each) => each.id === asked.success.id)?.status,
+        );
+
+        yield* run(settleSetupAsks(owner, "gmail"));
+        const afterOwner = yield* status;
+        yield* run(settleSetupAsks(other, "gmail"));
+
+        assert.deepEqual([afterOwner, yield* status], [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED]);
+        assert.ok((yield* transcript()).lines.some((line) => line?.includes(" connected Gmail.")));
+      }),
+  );
+
+  it.effect(
+    "a setup card's answer stands, sent again or not, where the agent cannot be woken from that route",
+    () =>
+      Effect.gen(function* () {
+        const { owner, post, read, run } = yield* openInbox();
+        const asked = yield* post({ ...CONNECT_GMAIL, needsReply: true });
+        assert.ok(Result.isSuccess(asked));
+        const itemId = asked.success.id;
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+        const services = yield* run(Effect.context<WebServices>());
+
+        const answer = {
+          text: "",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.DONE },
+          refusalOf: setupSettleRefusal,
+        };
+
+        const sent = Effect.provideContext(
+          answeredAsMember(storeWriter({ tools: CODER_TOOL_SET }), owner, itemId, answer).pipe(
+            Effect.ignore,
+          ),
+          Context.omit(NativeAgentSessions)(services),
+        );
+
+        const status = Effect.map(
+          read(),
+          ({ items }) => items.find((each) => each.id === itemId)?.status,
+        );
+
+        yield* sent;
+        const once = yield* status;
+        yield* sent;
+
+        assert.deepEqual([once, yield* status], [INBOX_STATUS.ANSWERED, INBOX_STATUS.ANSWERED]);
+      }),
+  );
+
+  it.effect(
+    "a workspace setting's write settles that workspace's open setup card and leaves another workspace's open",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, read, run } = yield* openInbox();
+
+        const asked = yield* post({
+          key: "rename-workspace",
+          title: "Rename the workspace",
+          body: "Rename the workspace to Acme.",
+          ask: {
+            type: INBOX_ASK.SETUP,
+            card: SETUP_CARD.CONFIRM,
+            key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+            title: "Rename the workspace",
+            change: { from: "Old", to: "Acme" },
+          },
+          needsReply: false,
+        });
+
+        assert.ok(Result.isSuccess(asked));
+
+        const statusNow = () =>
+          Effect.map(
+            read(),
+            (page) => page.items.find((each) => each.id === asked.success.id)?.status,
+          );
+
+        const elsewhere = yield* openWorkspace(owner);
+        yield* run(
+          settleWorkspaceSetupAsks(owner, elsewhere, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
+        );
+        const afterElsewhere = yield* statusNow();
+        yield* run(
+          settleWorkspaceSetupAsks(owner, task.workspaceId, SETTINGS_SEARCH_ROW.WORKSPACE_RENAME),
+        );
+
+        assert.deepEqual(
+          [afterElsewhere, yield* statusNow()],
+          [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED],
+        );
+      }),
+  );
+
+  it.effect(
+    "a proposal card's Create makes the automation it proposes but refuses a webhook's, and a Manager created from the editor settles its card",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, read, message, ask } = yield* openInbox();
+
+        const automation = {
+          repositories: [],
+          name: "Morning triage",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: SCHEDULE_PRESET.WEEKDAYS,
+            timezone: "America/New_York",
+          },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
+        };
+
+        const manager = {
+          name: "Release desk",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+        };
+
+        const proposals = {
+          [PROPOSAL_SETUP_KEY.AUTOMATION]: {
+            kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+            request: automation,
+            runsOn: null,
+          },
+          [PROPOSAL_SETUP_KEY.MANAGER]: { kind: SETUP_PROPOSAL_KIND.MANAGER, request: manager },
+        };
+
+        const proposed = (
+          key: ProposalSetupKey,
+          subject: string,
+          proposal: WireValue = proposals[key],
+        ) =>
+          Effect.gen(function* () {
+            const asked = yield* post({
+              key: `propose-${subject}`,
+              title: "A proposal",
+              body: "Approve it to create it.",
+              ask: {
+                type: INBOX_ASK.SETUP,
+                card: SETUP_CARD.CONFIRM,
+                key,
+                title: "A proposal",
+                change: { from: "", to: "created" },
+                subject,
+                proposal,
+              },
+              needsReply: false,
+            });
+
+            assert.ok(Result.isSuccess(asked));
+
+            return asked.success.id;
+          });
+
+        const statusOf = (itemId: string) =>
+          Effect.map(read(), (page) => page.items.find((each) => each.id === itemId)?.status);
+
+        const pressedSubject = randomUUID();
+        const pressedItem = yield* proposed(PROPOSAL_SETUP_KEY.AUTOMATION, pressedSubject);
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, pressedItem)).id;
+
+        const pressed = yield* message(pressedItem, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        const webhookSubject = randomUUID();
+
+        const webhookItem = yield* proposed(PROPOSAL_SETUP_KEY.AUTOMATION, webhookSubject, {
+          ...proposals[PROPOSAL_SETUP_KEY.AUTOMATION],
+          request: { ...automation, trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
+        });
+
+        const webhookPressed = yield* message(webhookItem, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: {
+            ask: Option.getOrThrow(yield* readOpenAsk(owner, webhookItem)).id,
+            reply: INBOX_REPLY.APPROVED,
+          },
+        });
+
+        const editedSubject = randomUUID();
+        const editedItem = yield* proposed(PROPOSAL_SETUP_KEY.MANAGER, editedSubject);
+        const before = yield* statusOf(editedItem);
+
+        const made = yield* ask(
+          request(HOSTED_SERVICE_PATH.MANAGERS, owner, {
+            method: "POST",
+            body: {
+              ...manager,
+              idempotencyKey: randomUUID(),
+              workspaceId: task.workspaceId,
+              name: "Release desk, edited",
+              proposal: editedSubject,
+            },
+          }),
+        );
+
+        const madeOnPress = yield* readAutomation(owner, pressedSubject);
+
+        assert.deepEqual(
+          {
+            pressed: pressed.status,
+            made: Option.map(madeOnPress, (one) => one.name),
+            webhook: [
+              webhookPressed.status,
+              yield* statusOf(webhookItem),
+              Option.isSome(yield* readAutomation(owner, webhookSubject)),
+            ],
+            edited: [before, made.status, yield* statusOf(editedItem)],
+          },
+          {
+            pressed: HOSTED_HTTP_STATUS.OK,
+            made: Option.some("Morning triage"),
+            webhook: [HOSTED_HTTP_STATUS.BAD_REQUEST, INBOX_STATUS.OPEN, false],
+            edited: [INBOX_STATUS.OPEN, HOSTED_HTTP_STATUS.CREATED, INBOX_STATUS.ANSWERED],
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "an automation created from a proposal's editor runs on the machine the proposal named, when the member owns it and only one open card names it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, post, ask } = yield* openInbox();
+        const studio = randomUUID();
+        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+
+        const automation = {
+          repositories: [],
+          name: "Morning triage",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: SCHEDULE_PRESET.WEEKDAYS,
+            timezone: "America/New_York",
+          },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
+        };
+
+        const editedOn = (deviceId: string, cards = 1) =>
+          Effect.gen(function* () {
+            const subject = randomUUID();
+
+            for (const copy of Array.from({ length: cards }, (_, index) => index)) {
+              const posted = yield* post({
+                key: `propose-${subject}-${copy}`,
+                title: "A proposal",
+                body: "Approve it to create it.",
+                ask: {
+                  type: INBOX_ASK.SETUP,
+                  card: SETUP_CARD.CONFIRM,
+                  key: PROPOSAL_SETUP_KEY.AUTOMATION,
+                  title: "A proposal",
+                  change: { from: "", to: "created" },
+                  subject,
+                  proposal: {
+                    kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+                    request: automation,
+                    runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+                  },
+                },
+                needsReply: false,
+              });
+
+              assert.ok(Result.isSuccess(posted));
+            }
+
+            const made = yield* ask(
+              request(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+                method: "POST",
+                body: {
+                  ...automation,
+                  workspaceId: task.workspaceId,
+                  name: "Morning triage, edited",
+                  proposal: subject,
+                },
+              }),
+            );
+
+            return Option.map(
+              yield* readAutomation(owner, readMade(made.body).automation.id),
+              automationRunsOn,
+            );
+          });
+
+        assert.deepEqual(
+          {
+            owned: yield* editedOn(studio),
+            unowned: yield* editedOn(randomUUID()),
+            twoCards: yield* editedOn(studio, 2),
+          },
+          {
+            owned: Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: studio }),
+            unowned: Option.some(null),
+            twoCards: Option.some(null),
+          },
+        );
+      }),
+  );
+
   it.effect(
     "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",
     () =>
@@ -806,7 +1305,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a member's resolve without a word on a Manager's chat ask, from a client that draws one, is their message in the ask's thread the Manager hears by its id, gone once the ask is asked again",
+    "a member's resolve without a word on a Manager's chat ask from the app is their message in the ask's thread the Manager hears by its id, gone once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -820,7 +1319,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const headers = new Headers(closing.headers);
         headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
-        headers.set(CLIENT_HEADER.API_VERSION, String(WORDLESS_NOTES.API_VERSION));
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
 
         const closed = yield* ask(new Request(closing, { headers }));
 
@@ -1197,6 +1696,493 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual(yield* closing(second.success, owner), taken);
         yield* joinWorkspace(task.workspaceId, other);
         assert.deepEqual(yield* closing(first.success, other), taken);
+      }),
+  );
+
+  const managerOpened = Effect.gen(function* () {
+    const inbox = yield* openInbox();
+    const db = yield* Database;
+    yield* db
+      .update(agentTable)
+      .set({ kind: AGENT_KIND.MANAGER })
+      .where(eq(agentTable.id, inbox.agent.id));
+    const manager = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
+
+    const settings = (input: WireBoundaryInput, offered = OFFERED_EVERY_ACCOUNT) =>
+      inbox.run(
+        runSettings(managerCall(manager), unparsedWire(input), () =>
+          assert.fail("the sandbox was opened"),
+        ).pipe(Effect.provide(offered)),
+      );
+
+    const settingNow = (key: string) =>
+      Effect.map(
+        settings({ action: "get", key }),
+        (answered) => readSetting(answered).setting.value,
+      );
+
+    return { ...inbox, db, manager, settings, settingNow };
+  });
+
+  it.effect("a just-do setting the Manager sets is changed at once and answered done", () =>
+    Effect.gen(function* () {
+      const { settings, settingNow } = yield* managerOpened;
+      const set = yield* settings({ action: "set", key: "soundWhen", value: SOUND_WHEN.ALWAYS });
+
+      assert.deepEqual(readSetup(set).setup, {
+        kind: SETUP_RESULT.DONE,
+        key: "soundWhen",
+        title: "Play a sound",
+        change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
+      });
+      assert.equal(yield* settingNow("soundWhen"), SOUND_WHEN.ALWAYS);
+    }),
+  );
+
+  it.effect.each([
+    {
+      outcome: "their Change applies it",
+      key: "agentPermissionMode",
+      to: AGENT_PERMISSION_MODE.AUTO,
+      taken: false,
+    },
+    {
+      outcome: "their Change turns their own experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.TURN_CHANGES],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change turns the workspace's experiment on",
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.QUIET_TASK_NUDGES],
+      to: true,
+      taken: false,
+    },
+    {
+      outcome: "their Change sets the default effort new agents start on",
+      key: SETTINGS_SEARCH_ROW.AGENT_EFFORT,
+      to: "low",
+      taken: false,
+    },
+    {
+      outcome:
+        "a Change whose write fails reopens the card, and the Manager never hears it changed",
+      key: SETTINGS_SEARCH_ROW.WORKSPACE_SLUG,
+      to: `taken-${randomUUID().slice(0, 8)}`,
+      taken: true,
+    },
+  ])("an ask-tier setting waits on the member's Change in the card it posts: $outcome", (row) =>
+    Effect.gen(function* () {
+      const { owner, manager, db, message, transcript, settings, settingNow } =
+        yield* managerOpened;
+
+      const before = yield* settingNow(row.key);
+      const set = yield* settings({ action: "set", key: row.key, value: row.to });
+      assert.equal(set.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(set));
+      assert.equal(yield* settingNow(row.key), before);
+
+      if (row.taken) {
+        const other = yield* openWorkspace(owner);
+        yield* db
+          .update(organization)
+          .set({ slug: String(row.to) })
+          .where(eq(organization.id, other));
+      }
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+      const pressed = yield* message(itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+      });
+
+      const heard = (yield* transcript()).lines.some((line) => line?.includes(" (was ") === true);
+
+      assert.deepEqual(
+        {
+          pressed: pressed.status === HOSTED_HTTP_STATUS.OK,
+          value: yield* settingNow(row.key),
+          open: Option.isSome(yield* readOpenAsk(owner, itemId)),
+          heard,
+        },
+        row.taken
+          ? { pressed: false, value: before, open: true, heard: false }
+          : { pressed: true, value: row.to, open: false, heard: true },
+      );
+    }),
+  );
+
+  it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, settings } = yield* managerOpened;
+
+      yield* settings({ action: "set", key: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES });
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const { ask } = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+
+      assert.deepEqual(ask.type === INBOX_ASK.SETUP ? ask.destination : undefined, {
+        page: "environment",
+        anchor: "environment-variables",
+        workspaceId: manager.organizationId,
+      });
+    }),
+  );
+
+  it.effect("a skill the Manager removes stays until the member presses Remove on its card", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, message, run, transcript } = yield* managerOpened;
+
+      const installed = yield* installSkill(owner, {
+        owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
+        name: "release-notes",
+        description: "Does release notes.",
+        userInvocable: true,
+        source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+        files: [
+          {
+            path: "SKILL.md",
+            bytes: new TextEncoder().encode("---\nname: release-notes\n---\n# Notes\n"),
+          },
+        ],
+      });
+
+      const id = Option.getOrThrow(installed).id;
+
+      const skills = (input: WireBoundaryInput) =>
+        run(
+          runSkills(managerCall(manager), unparsedWire(input), () =>
+            assert.fail("the sandbox was opened"),
+          ),
+        );
+
+      const listedNames = Effect.map(skills({ action: "list" }), (answered) =>
+        JSON.stringify(answered).includes(id),
+      );
+
+      const asked = yield* skills({ action: "remove", id });
+      assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
+      const before = yield* listedNames;
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+      yield* queueAgentMessage(owner, manager.id, { id: randomUUID(), text: "Then tidy up." });
+      yield* pauseAgentQueue(manager.id, QUEUE_PAUSE.STOPPED);
+      const pausedBefore = (yield* agentQueueNow(manager.id)).paused?.because;
+
+      yield* message(itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+      });
+
+      const heard = (yield* transcript()).lines;
+
+      assert.deepEqual(
+        {
+          listed: [before, yield* listedNames],
+          heard: heard.some((line) => line?.includes(" removed release-notes.") === true),
+          rawKey: heard.some((line) => line?.includes(SKILL_SETUP_KEY.REMOVE) === true),
+          paused: [pausedBefore, (yield* agentQueueNow(manager.id)).paused?.because],
+        },
+        {
+          listed: [true, false],
+          heard: true,
+          rawKey: false,
+          paused: [QUEUE_PAUSE.STOPPED, undefined],
+        },
+      );
+    }),
+  );
+
+  it.effect(
+    "the setup tool's remove member posts a card, and only the owner's press removes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, db, message, transcript, run } = yield* managerOpened;
+        yield* joinWorkspace(manager.organizationId, other);
+
+        const memberNow = Effect.map(
+          db
+            .select({ id: member.id })
+            .from(member)
+            .where(
+              and(eq(member.userId, other), eq(member.organizationId, manager.organizationId)),
+            ),
+          (rows) => rows.length === 1,
+        );
+
+        const posted = yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "remove", subject: "members", id: other }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const before = yield* memberNow;
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const pressed = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.deepEqual(
+          {
+            before,
+            pressed: pressed.status,
+            after: yield* memberNow,
+            heard: (yield* transcript()).lines.some((line) => line?.includes(" removed ")),
+          },
+          { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
+        );
+      }),
+  );
+
+  it.effect("the setup tool's server list never hands the model a server's address", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+
+      yield* addCustomMcpServer({
+        id: randomUUID(),
+        userId: owner,
+        name: "Docs",
+        url: "https://mcp.example.com/sse?key=held-in-the-address",
+        auth: CUSTOM_MCP_AUTH.NONE,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        sealed: undefined,
+        tools: [],
+        at: new Date(0),
+      });
+
+      const listed = JSON.stringify(
+        yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "list", subject: "mcp-servers" }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        [listed.includes("Docs"), listed.includes("mcp.example.com")],
+        [true, false],
+      );
+    }),
+  );
+
+  it.effect(
+    "an integration not offered to the member's account is left out of list, and its set posts no Connect card",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        const listed = readListed(yield* settings({ action: "list" }, OFFERED_ELSEWHERE));
+        const set = yield* settings({ action: "set", key: "gmail" }, OFFERED_ELSEWHERE);
+
+        const cards = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(
+          {
+            listed: listed.settings.some((setting) => setting.key === "gmail"),
+            set: readSetup(set).setup.kind,
+            cards: cards.length,
+          },
+          { listed: false, set: SETUP_RESULT.CANT, cards: 0 },
+        );
+      }),
+  );
+
+  it.effect(
+    "a Connect card's reason that names its integration replaces the generic line, and one that does not is refused",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        const reason = "Connect Gmail and I'll watch your inbox for the invite replies.";
+        const unnamed = yield* settings({ action: "set", key: "gmail", reason: "  " });
+        assert.equal(unnamed.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(unnamed));
+        const set = yield* settings({ action: "set", key: "gmail", reason });
+        assert.equal(set.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(set));
+
+        const posted = yield* db
+          .select({ text: inboxMessage.text, ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(
+          posted.map(({ text, ask }) => ({ text, ask: { ...ask, destination: undefined } })),
+          [
+            {
+              text: reason,
+              ask: {
+                type: INBOX_ASK.SETUP,
+                card: SETUP_CARD.CONNECT,
+                key: "gmail",
+                title: "Connect Gmail",
+                status: INBOX_ASK_STATUS.OPEN,
+                destination: undefined,
+              },
+            },
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "a second Connect card for an integration whose card the same Manager still has open posts nothing, while another integration's, or one only another agent's card asks for, still posts",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask, manager, db, settings } = yield* managerOpened;
+        yield* settings({ action: "set", key: "linear" });
+        const again = yield* settings({ action: "set", key: "linear" });
+        yield* settings({ action: "set", key: "sentry" });
+        const other = (yield* startedAgent(owner, task.id, ask)).agent;
+
+        yield* db
+          .update(inboxItem)
+          .set({ agentId: other.id })
+          .where(eq(inboxItem.agentId, manager.id));
+
+        yield* settings({ action: "set", key: "linear" });
+
+        const posted = yield* db
+          .select({ agentId: inboxItem.agentId, ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId));
+
+        const keysOf = (agentId: string) =>
+          posted
+            .filter((row) => row.agentId === agentId)
+            .map(({ ask }) => (ask !== null && "key" in ask ? ask.key : null))
+            .toSorted();
+
+        expect({
+          again: again.status,
+          other: keysOf(other.id),
+          manager: keysOf(manager.id),
+        }).toEqual({
+          again: ACTION_RESULT_STATUS.ACCEPTED,
+          other: ["linear", "sentry"],
+          manager: ["linear"],
+        });
+      }),
+  );
+
+  it.effect("a never-tier setting, or one above the member's role, is answered can't-here", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, settings } = yield* managerOpened;
+      const never = yield* settings({ action: "set", key: SETTINGS_SEARCH_ROW.DELETE_ACCOUNT });
+
+      yield* db
+        .update(member)
+        .set({ role: WORKSPACE_ROLE.MEMBER })
+        .where(and(eq(member.userId, owner), eq(member.organizationId, manager.organizationId)));
+
+      const above = yield* settings({
+        action: "set",
+        key: SETTINGS_SEARCH_ROW.WORKSPACE_RENAME,
+        value: "Renamed",
+      });
+
+      assert.deepEqual(
+        [readSetup(never).setup.kind, readSetup(above).setup.kind],
+        [SETUP_RESULT.CANT, SETUP_RESULT.CANT],
+      );
+    }),
+  );
+
+  it.effect(
+    "loosening workingStyle posts a confirm card, while tightening applies at once with Done",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, message, settings, settingNow } = yield* managerOpened;
+
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+
+        const loosen = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.AUTONOMOUS,
+        });
+
+        assert.equal(loosen.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no confirm card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const approved = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.equal(approved.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.AUTONOMOUS);
+
+        const tighten = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.BALANCED,
+        });
+
+        assert.deepEqual(readSetup(tighten).setup, {
+          kind: SETUP_RESULT.DONE,
+          key: "workingStyle",
+          title: "Working style",
+          change: { from: WORKING_STYLE.AUTONOMOUS, to: WORKING_STYLE.BALANCED },
+        });
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.BALANCED);
+
+        const tightenMore = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.CHECK_WITH_ME,
+        });
+
+        assert.deepEqual(readSetup(tightenMore).setup, {
+          kind: SETUP_RESULT.DONE,
+          key: "workingStyle",
+          title: "Working style",
+          change: { from: WORKING_STYLE.BALANCED, to: WORKING_STYLE.CHECK_WITH_ME },
+        });
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
       }),
   );
 });

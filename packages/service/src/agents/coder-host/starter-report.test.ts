@@ -2,24 +2,29 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import { SettledTurnListener } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { getTestDB, joinWorkspace, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
+import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
+import { expect } from "vitest";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
 import { githubReaching } from "../../testing/github-app-fake.js";
 import { recordingSessions } from "../../testing/recording-sessions.js";
+import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { startBoot } from "./boot.js";
 import { reportToStarter } from "./starter-report.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -75,10 +80,55 @@ const openStarted = () =>
     return { member, starter, agent, sessionId };
   });
 
+const openStartedByChiefOfStaff = () =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const member = `user-${randomUUID()}`;
+    const teammate = `user-${randomUUID()}`;
+    yield* db.insert(user).values([
+      { id: member, name: "Test User", email: `${member}@app.test` },
+      { id: teammate, name: "Teammate", email: `${teammate}@app.test` },
+    ]);
+    yield* connectAgentApiKeys(member);
+    yield* connectAgentApiKeys(teammate);
+    const organizationId = yield* openWorkspace(member);
+    yield* joinWorkspace(organizationId, teammate);
+    const chief = yield* openChiefOfStaff(member, organizationId);
+    const task = yield* createTask(teammate, { organizationId });
+
+    const agent = Option.getOrThrow(
+      yield* createAgent(teammate, {
+        taskId: task.id,
+        descriptionSnapshot: null,
+        repository: null,
+        prompt: "Record the starter.",
+        title: "Record the starter",
+        idempotencyKey: randomUUID(),
+        startedByAgentId: chief.id,
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        payer: AGENT_PAYER.API_KEY,
+      }),
+    ).agent;
+
+    const chiefSession = `wrun_${randomUUID()}`;
+    yield* claimRuntimeSession(
+      { userId: member, conversationId: chief.conversationId },
+      chiefSession,
+      new Date(T0 - 60_000),
+    );
+
+    return { teammate, chiefSession, agent };
+  });
+
 const reporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
   Layer.succeed(SettledTurnListener, {
     heard: (turn) =>
-      reportToStarter(agentSessions.sessionsFor, turn).pipe(
+      Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
+        reportToStarter(agentSessions.sessionsFor, turn, agent),
+      ).pipe(
+        Effect.orDie,
         Effect.provide(Layer.merge(githubReaching([]).layer, memorySandbox().layer)),
       ),
   });
@@ -154,6 +204,38 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
     }),
   );
 
+  it.effect("a private Chief of Staff hears from the agent it started for a teammate", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { chiefSession, agent } = yield* openStartedByChiefOfStaff();
+
+      yield* endedAt(agent, RUN_STATUS.SUCCEEDED, T0, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      expect(agentSessions.sent.map((each) => each.sessionId)).toEqual([chiefSession]);
+      expect(said(agentSessions)).toContain(REPORT);
+    }),
+  );
+
+  it.effect("nothing is handed to a starter whose owner cannot read the agent's repository", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStartedByChiefOfStaff();
+      const db = yield* Database;
+      yield* db
+        .update(agentTable)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .where(eq(agentTable.id, agent.id));
+
+      yield* endedAt(agent, RUN_STATUS.FAILED, T0, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      expect(agentSessions.sent).toEqual([]);
+    }),
+  );
+
   it.effect("nothing is handed to a starter that stands in another workspace", () =>
     Effect.gen(function* () {
       const agentSessions = recordingSessions();
@@ -171,5 +253,108 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
 
       assert.deepEqual(agentSessions.sent, []);
     }),
+  );
+});
+
+it.layer(SUITE)("a started agent's failed boot handed to its starter", (it) => {
+  it.effect("a first launch that fails to boot tells its starter why", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { member, agent } = yield* openStarted();
+
+      const failing = {
+        ...agentSessions.sessions,
+        boot: () =>
+          Effect.succeed({
+            outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+            sessionId: `wrun_${randomUUID()}`,
+            up: Effect.succeed(BOOT_FAILURE.CHECKOUT_FAILED),
+          } as const),
+      };
+
+      yield* startBoot(failing, agent, {
+        id: randomUUID(),
+        sendKey: randomUUID(),
+        text: "Record the starter.",
+        attachments: [],
+        line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+      }).pipe(Effect.provide(githubReaching([]).layer));
+
+      const notice = said(agentSessions);
+      expect(agentSessions.sent).toHaveLength(1);
+      expect(notice).toContain("failed to boot");
+      expect(notice).toContain("the repository couldn't be checked out");
+      expect(notice).toContain(agent.id);
+    }),
+  );
+
+  it.effect.each([
+    { name: "a sandbox that didn't open", failure: BOOT_FAILURE.MACHINE_UNAVAILABLE, boots: 2 },
+    { name: "a missed deadline", failure: BOOT_FAILURE.NO_RESPONSE, boots: 1 },
+    { name: "a sandbox refusal", failure: BOOT_FAILURE.SANDBOX_REFUSED, boots: 1 },
+  ])(
+    "a first launch failed by $name boots $boots times before its starter hears once",
+    ({ failure, boots }) =>
+      Effect.gen(function* () {
+        const agentSessions = recordingSessions();
+        const { member, agent } = yield* openStarted();
+        let booted = 0;
+
+        const failing = {
+          ...agentSessions.sessions,
+          boot: () =>
+            Effect.sync(() => {
+              booted += 1;
+
+              return {
+                outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+                sessionId: `wrun_${randomUUID()}`,
+                up: Effect.succeed(failure),
+              } as const;
+            }),
+        };
+
+        yield* startBoot(failing, agent, {
+          id: randomUUID(),
+          sendKey: randomUUID(),
+          text: "Record the starter.",
+          attachments: [],
+          line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: member } },
+        }).pipe(Effect.provide(githubReaching([]).layer));
+
+        expect(booted).toBe(boots);
+        expect(agentSessions.sent).toHaveLength(1);
+        expect(said(agentSessions)).toContain("failed to boot");
+      }),
+  );
+
+  it.effect(
+    "a private Chief of Staff hears that the agent it started for a teammate failed to boot",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = recordingSessions();
+        const { teammate, chiefSession, agent } = yield* openStartedByChiefOfStaff();
+
+        const failing = {
+          ...agentSessions.sessions,
+          boot: () =>
+            Effect.succeed({
+              outcome: SESSION_SEND_OUTCOME.ACCEPTED,
+              sessionId: `wrun_${randomUUID()}`,
+              up: Effect.succeed(BOOT_FAILURE.CHECKOUT_FAILED),
+            } as const),
+        };
+
+        yield* startBoot(failing, agent, {
+          id: randomUUID(),
+          sendKey: randomUUID(),
+          text: "Record the starter.",
+          attachments: [],
+          line: { sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate } },
+        }).pipe(Effect.provide(githubReaching([]).layer));
+
+        expect(agentSessions.sent.map((each) => each.sessionId)).toEqual([chiefSession]);
+        expect(said(agentSessions)).toContain("failed to boot");
+      }),
   );
 });

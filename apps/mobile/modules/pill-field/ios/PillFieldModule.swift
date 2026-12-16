@@ -7,7 +7,7 @@ public final class PillFieldModule: Module {
     Name("PillField")
 
     View(PillFieldView.self) {
-      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer")
+      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer", "onBareOffer", "onPastePictures")
 
       Prop("value") { (view: PillFieldView, value: ValueRecord) in
         view.take(joinedRuns(value.runs), seen: value.seen)
@@ -29,12 +29,24 @@ public final class PillFieldModule: Module {
         view.editable = editable ?? true
       }
 
+      Prop("pastesPictures") { (view: PillFieldView, pastes: Bool?) in
+        view.pastesPictures = pastes ?? false
+      }
+
       Prop("offer") { (view: PillFieldView, json: String?) in
         view.takeOffer(json)
       }
 
       Prop("offerBare") { (view: PillFieldView, json: String?) in
         view.takeOfferBare(json)
+      }
+
+      Prop("bareHighlight") { (view: PillFieldView, highlight: BareHighlightRecord?) in
+        view.setBareHighlight(highlight.map { NSRange(location: $0.start, length: $0.length) })
+      }
+
+      Prop("bareOffer") { (view: PillFieldView, json: String?) in
+        view.takeBareOffer(json)
       }
 
       AsyncFunction("insertPills") { (view: PillFieldView, pills: [PillRecord], word: WordRecord?) in
@@ -169,6 +181,12 @@ struct PillRecord: Record {
   @Field var emojiFill: UIColor? = nil
   @Field var emojiFillDark: UIColor? = nil
   @Field var emojiEdge: UIColor? = nil
+  @Field var faceLetter: String? = nil
+  @Field var faceHue: UIColor? = nil
+  @Field var faceHueDark: UIColor? = nil
+  @Field var faceInk: UIColor? = nil
+  @Field var facePicture: String? = nil
+  @Field var faceRound: Bool? = nil
   @Field var tint: UIColor? = nil
 }
 
@@ -180,6 +198,11 @@ struct RunRecord: Record {
 struct WordRecord: Record {
   @Field var start: Int = 0
   @Field var text: String = ""
+}
+
+struct BareHighlightRecord: Record {
+  @Field var start: Int = 0
+  @Field var length: Int = 0
 }
 
 struct Word {
@@ -227,6 +250,7 @@ struct Pill: Equatable {
   let thumbnail: String?
   let tint: UIColor?
   let emoji: EmojiFace?
+  let face: LetterFace?
 
   struct EmojiFace: Equatable {
     let emoji: String
@@ -235,13 +259,32 @@ struct Pill: Equatable {
     let edge: UIColor?
   }
 
-  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil, tint: UIColor? = nil) {
+  struct LetterFace: Equatable {
+    let letter: String
+    let hue: UIColor
+    let hueDark: UIColor
+    let ink: UIColor
+    let picture: String?
+    let round: Bool
+  }
+
+  init(
+    markdown: String,
+    words: String,
+    glyph: String,
+    heard: String,
+    thumbnail: String? = nil,
+    emoji: EmojiFace? = nil,
+    face: LetterFace? = nil,
+    tint: UIColor? = nil
+  ) {
     self.markdown = markdown
     self.words = words
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
     self.emoji = emoji
+    self.face = face
     self.tint = tint
   }
 
@@ -255,6 +298,18 @@ struct Pill: Equatable {
       self.emoji = EmojiFace(emoji: emoji, fill: fill, fillDark: record.emojiFillDark ?? fill, edge: record.emojiEdge)
     } else {
       self.emoji = nil
+    }
+    if let letter = record.faceLetter, !letter.isEmpty, let hue = record.faceHue {
+      self.face = LetterFace(
+        letter: letter,
+        hue: hue,
+        hueDark: record.faceHueDark ?? hue,
+        ink: record.faceInk ?? .white,
+        picture: record.facePicture,
+        round: record.faceRound ?? true
+      )
+    } else {
+      self.face = nil
     }
     tint = record.tint
   }
@@ -423,7 +478,19 @@ private let thumbnailCorner: CGFloat = 4
 
 private let emojiFaceScale: CGFloat = 0.62
 
+private let faceLetterScale: CGFloat = 0.56
+
 private let emojiFaceEdgeWidth: CGFloat = 0.5
+
+func dataURIImage(_ address: String) -> UIImage? {
+  guard address.hasPrefix("data:image/"),
+    let comma = address.firstIndex(of: ","),
+    address[..<comma].contains(";base64")
+  else { return nil }
+  let encoded = String(address[address.index(after: comma)...])
+  guard let data = Data(base64Encoded: encoded) else { return nil }
+  return UIImage(data: data)
+}
 
 final class PillView: UIView {
   private let glyph = UIImageView()
@@ -457,6 +524,7 @@ final class PillView: UIView {
     addSubview(label)
     showThumbnail()
     showEmojiFace()
+    showLetterFace()
 
     if isUserInteractionEnabled {
       addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pressed)))
@@ -469,10 +537,16 @@ final class PillView: UIView {
   }
 
   private func showThumbnail() {
-    guard let address = pill.thumbnail, let url = URL(string: address) else { return }
+    guard let address = pill.thumbnail else { return }
     glyph.layer.cornerRadius = thumbnailCorner
     glyph.layer.cornerCurve = .continuous
     glyph.clipsToBounds = true
+    if let decoded = dataURIImage(address) {
+      glyph.image = decoded
+      glyph.contentMode = .scaleAspectFit
+      return
+    }
+    guard let url = URL(string: address) else { return }
     let side = (ceil(pillFont().pointSize) + PillSpace.rise * 2) * UITraitCollection.current.displayScale
 
     glyph.sd_setImage(
@@ -501,6 +575,42 @@ final class PillView: UIView {
     edgeEmojiFace()
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PillView, _: UITraitCollection) in
       view.edgeEmojiFace()
+    }
+  }
+
+  private func showLetterFace() {
+    guard pill.emoji == nil, let letterFace = pill.face else { return }
+    face.text = letterFace.letter
+    face.textAlignment = .center
+    face.textColor = letterFace.ink
+    face.backgroundColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark ? letterFace.hueDark : letterFace.hue
+    }
+    face.layer.cornerCurve = .continuous
+    face.clipsToBounds = true
+    insertSubview(face, belowSubview: glyph)
+    glyph.isHidden = true
+    guard let address = letterFace.picture else { return }
+    glyph.layer.cornerCurve = .continuous
+    glyph.clipsToBounds = true
+    glyph.contentMode = .scaleAspectFill
+    if let decoded = dataURIImage(address) {
+      glyph.image = decoded
+      glyph.isHidden = false
+      return
+    }
+    guard let url = URL(string: address) else { return }
+    let side = (ceil(pillFont().pointSize) + PillSpace.rise * 2) * UITraitCollection.current.displayScale
+    glyph.sd_setImage(
+      with: url,
+      placeholderImage: nil,
+      options: [],
+      context: [.imageThumbnailPixelSize: CGSize(width: side, height: side)],
+      progress: nil
+    ) { [weak self] image, _, _, _ in
+      guard let self, image != nil else { return }
+      self.glyph.isHidden = false
+      self.setNeedsLayout()
     }
   }
 
@@ -535,14 +645,21 @@ final class PillView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     let glyphSide = ceil(label.font.pointSize)
+    let square = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
     glyph.frame =
-      pill.thumbnail == nil
+      pill.thumbnail == nil && pill.face == nil
       ? CGRect(x: PillSpace.leading, y: 0, width: glyphSide, height: bounds.height)
-      : CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+      : square
     if pill.emoji != nil {
-      face.frame = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+      face.frame = square
       face.layer.cornerRadius = glyphSide / 2
       face.font = UIFont.systemFont(ofSize: glyphSide * emojiFaceScale)
+    } else if let letterFace = pill.face {
+      let radius = letterFace.round ? glyphSide / 2 : thumbnailCorner
+      face.frame = square
+      face.layer.cornerRadius = radius
+      face.font = UIFont.systemFont(ofSize: glyphSide * faceLetterScale, weight: .semibold)
+      glyph.layer.cornerRadius = radius
     }
     let wordsStart = glyph.frame.maxX + PillSpace.gap
     label.frame = CGRect(
@@ -556,10 +673,41 @@ final class PillView: UIView {
 
 final class PillTextView: UITextView {
   weak var field: PillFieldView?
+  private(set) var beginning = false
+
+  override func becomeFirstResponder() -> Bool {
+    beginning = true
+    defer { beginning = false }
+    let became = super.becomeFirstResponder()
+    if !became { field?.editingRefused() }
+
+    return became
+  }
+
+  override var contentOffset: CGPoint {
+    get { super.contentOffset }
+    set { super.contentOffset = isScrollEnabled ? newValue : .zero }
+  }
+
+  override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+    super.setContentOffset(
+      isScrollEnabled ? contentOffset : .zero,
+      animated: isScrollEnabled && animated
+    )
+  }
 
   override func copy(_ sender: Any?) {
     guard let field else { return super.copy(sender) }
     field.copySelection()
+  }
+
+  override func paste(_ sender: Any?) {
+    guard let field, isEditable, field.pasted(from: UIPasteboard.general) else { return super.paste(sender) }
+  }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    let picture = action == #selector(paste(_:)) && isEditable && field?.pastesPictures == true
+    return (picture && UIPasteboard.general.hasImages) || super.canPerformAction(action, withSender: sender)
   }
 
   override func cut(_ sender: Any?) {
@@ -604,6 +752,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onFocusChange = EventDispatcher()
   let onPillPress = EventDispatcher()
   let onOffer = EventDispatcher()
+  let onBareOffer = EventDispatcher()
+  let onPastePictures = EventDispatcher()
+
+  var pastesPictures = false
 
   private lazy var offerList: OfferController = {
     let list = OfferController()
@@ -654,9 +806,29 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var toldHeight: CGFloat?
 
-  private var measured: (length: Int, width: CGFloat)?
+  private var measured: (minLength: Int, width: CGFloat)?
+
+  private var needsReveal = false
+
+  private var atMaxHeight: Bool {
+    guard textView.isScrollEnabled, let measured else { return false }
+    let width = bounds.width
+    return width > 0 && measured.width == width && textView.textStorage.length >= measured.minLength
+  }
 
   private var quiet = false
+
+  private var bareHighlightRange: NSRange?
+
+  private var bareOfferData: BareOfferData?
+
+  private lazy var bareOfferBar: BareOfferController = {
+    let controller = BareOfferController()
+    controller.model.onPick = { [weak self] id in self?.onBareOffer(["id": id]) }
+    return controller
+  }()
+
+  private var reportedFocused = false
 
   var look = Look() {
     didSet {
@@ -739,6 +911,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func insertPills(_ pills: [Pill], over word: Word?) {
+    clearBareHighlight()
     let storage = textView.textStorage
     let range = pickRange(over: word)
     guard editable, !pills.isEmpty, NSMaxRange(range) <= storage.length else { return }
@@ -767,6 +940,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func rewriteWord(_ text: String, over word: Word?) {
+    clearBareHighlight()
     let range = pickRange(over: word)
     guard editable, NSMaxRange(range) <= textView.textStorage.length,
       let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
@@ -811,6 +985,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let held = heldRuns()
     redraw(held.isEmpty ? runs : runs + [.words("\n")] + held, force: false)
     textView.selectedRange = NSRange(location: textView.textStorage.length, length: 0)
+    needsReveal = true
+    setNeedsLayout()
     changed()
   }
 
@@ -823,7 +999,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-    keying = !quiet
+    keying = !quiet && (range.length > 0 || !text.isEmpty)
     keyTimed = false
     return true
   }
@@ -838,18 +1014,144 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
-    guard !quiet else { return }
-    tell()
+    guard !quiet, !keying else { return }
+    tell(textChanged: false)
+  }
+
+  func editingRefused() {
+    guard reportedFocused, !textView.isFirstResponder else { return }
+    reportedFocused = false
+    onFocusChange(["focused": false])
+  }
+
+  func textViewShouldBeginEditing(_ textView: UITextView) -> Bool {
+    guard editable else { return false }
+    if self.textView.beginning, textView.window != nil, !reportedFocused {
+      reportedFocused = true
+      onFocusChange(["focused": true])
+    }
+    return true
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
-    onFocusChange(["focused": true])
+    if !reportedFocused {
+      reportedFocused = true
+      onFocusChange(["focused": true])
+    }
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
-    onFocusChange(["focused": false])
+    clearBareHighlight()
+    bareOfferBar.hide()
+    if reportedFocused {
+      reportedFocused = false
+      onFocusChange(["focused": false])
+    }
     if offerBares != nil { offerList.hide() }
     offerList.cancelOpening()
+  }
+
+  override func willMove(toWindow newWindow: UIWindow?) {
+    super.willMove(toWindow: newWindow)
+    if newWindow == nil { bareOfferBar.hide() }
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    updateBareOfferBar()
+  }
+
+  func takeBareOffer(_ json: String?) {
+    bareOfferData = readBareOffer(json)
+    updateBareOfferBar()
+  }
+
+  private func updateBareOfferBar() {
+    guard let offer = bareOfferData,
+      !offer.items.isEmpty,
+      textView.isFirstResponder,
+      !offerShown,
+      let window,
+      let rect = bareAnchorRect(in: window)
+    else {
+      bareOfferBar.hide()
+      return
+    }
+    bareOfferBar.show(offer, above: rect, in: window)
+  }
+
+  private func bareAnchorRect(in window: UIWindow) -> CGRect? {
+    if let range = bareHighlightRange,
+      NSMaxRange(range) <= textView.textStorage.length,
+      let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+      let end = textView.position(from: start, offset: range.length),
+      let textRange = textView.textRange(from: start, to: end)
+    {
+      let rect = textView.firstRect(for: textRange)
+      if !rect.isNull && !rect.isEmpty {
+        return textView.convert(rect, to: window)
+      }
+    }
+    if let selected = textView.selectedTextRange {
+      let rect = textView.caretRect(for: selected.end)
+      if !rect.isNull && !rect.isEmpty {
+        return textView.convert(rect, to: window)
+      }
+    }
+    return textView.convert(textView.bounds, to: window)
+  }
+
+  func setBareHighlight(_ range: NSRange?) {
+    let storage = textView.textStorage
+    let next: NSRange? = {
+      guard let range,
+        textView.isFirstResponder,
+        range.location >= 0,
+        range.length > 0,
+        NSMaxRange(range) <= storage.length
+      else { return nil }
+      return range
+    }()
+    guard next != bareHighlightRange else {
+      updateBareOfferBar()
+      return
+    }
+    quiet = true
+    storage.beginEditing()
+    if let previous = bareHighlightRange {
+      applyForeground(look.text, in: previous, storage: storage)
+    }
+    if let next {
+      applyForeground(look.placeholder, in: next, storage: storage)
+    }
+    storage.endEditing()
+    quiet = false
+    bareHighlightRange = next
+    textView.typingAttributes = baseAttributes()
+    updateBareOfferBar()
+  }
+
+  private func clearBareHighlight() {
+    guard let previous = bareHighlightRange else { return }
+    bareHighlightRange = nil
+    let storage = textView.textStorage
+    quiet = true
+    storage.beginEditing()
+    applyForeground(look.text, in: previous, storage: storage)
+    storage.endEditing()
+    quiet = false
+    textView.typingAttributes = baseAttributes()
+  }
+
+  private func applyForeground(_ color: UIColor, in range: NSRange, storage: NSTextStorage) {
+    let clampedLocation = min(max(range.location, 0), storage.length)
+    let clampedLength = min(range.length, storage.length - clampedLocation)
+    guard clampedLength > 0 else { return }
+    let clamped = NSRange(location: clampedLocation, length: clampedLength)
+    storage.enumerateAttribute(.attachment, in: clamped) { value, piece, _ in
+      if value == nil {
+        storage.addAttribute(.foregroundColor, value: color, range: piece)
+      }
+    }
   }
 
   private func baseAttributes() -> [NSAttributedString.Key: Any] {
@@ -944,6 +1246,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   private func redraw(_ runs: [Run], force: Bool) {
     let held = heldRuns()
     guard force || runs != held else { return }
+    bareHighlightRange = nil
     let selected = textView.selectedRange
     let atEnd = selected.length == 0 && selected.location == textView.textStorage.length
     let selectionStart = markdownOffset(of: selected.location, in: held)
@@ -966,25 +1269,71 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
-    placeholderLabel.isHidden = textView.textStorage.length > 0
-    setNeedsLayout()
-    tell(typedAt: typedAt)
+    let hasText = textView.textStorage.length > 0
+    if placeholderLabel.isHidden != hasText {
+      placeholderLabel.isHidden = hasText
+    }
+    if !atMaxHeight {
+      setNeedsLayout()
+    }
+    tell(typedAt: typedAt, textChanged: true)
   }
 
-  private func tell(typedAt: TimeInterval? = nil) {
+  private func tell(typedAt: TimeInterval? = nil, textChanged: Bool = true) {
     let line = caretLine()
     let selected = textView.selectedRange
+    let hasSelection = selected.length > 0
+    let mention = hasSelection ? (before: "", after: "") : mentionSlice(before: line.before, after: line.after)
+    let bare = hasSelection ? (before: "", after: "") : bareSlice(before: line.before, after: line.after)
     var words: [String: Any] = [
-      "runs": heldRuns().map(\.told),
-      "before": line.before,
-      "after": line.after,
+      "before": mention.before,
+      "after": mention.after,
+      "bareBefore": bare.before,
+      "bareAfter": bare.after,
       "caret": line.caret,
-      "selected": selected.length > 0,
+      "selected": hasSelection,
       "changes": changes,
     ]
+    if textChanged {
+      words["runs"] = heldRuns().map(\.told)
+    }
     if let typedAt { words["typedAt"] = typedAt * 1000 }
     onWords(words)
-    followOffer(before: line.before, selected: selected.length > 0, typed: typedAt != nil)
+    followOffer(before: line.before, selected: hasSelection, typed: typedAt != nil)
+  }
+
+  private func mentionSlice(before: String, after: String) -> (before: String, after: String) {
+    guard let lastAt = before.lastIndex(of: "@") else { return ("", "") }
+    let start = lastAt == before.startIndex ? lastAt : before.index(before: lastAt)
+    let beforeTail = start == before.startIndex ? before : String(before[start...])
+    let afterHead: String
+    if let stop = after.firstIndex(where: { $0.isWhitespace }) {
+      afterHead = String(after[..<stop])
+    } else {
+      afterHead = after
+    }
+    return (beforeTail, afterHead)
+  }
+
+  private func bareSlice(before: String, after: String) -> (before: String, after: String) {
+    guard !before.isEmpty, before.last?.isWhitespace != true else { return ("", "") }
+    let string = textView.textStorage.string as NSString
+    let caret = min(textView.selectedRange.location, string.length)
+    if insideFence(string.substring(to: caret)) { return ("", "") }
+    let afterHead = after.first.map(String.init) ?? ""
+    var spaces = 0
+    var index = before.endIndex
+    while index > before.startIndex {
+      let prev = before.index(before: index)
+      if before[prev].isWhitespace {
+        spaces += 1
+        if spaces == 2 {
+          return (String(before[prev...]), afterHead)
+        }
+      }
+      index = prev
+    }
+    return (before, afterHead)
   }
 
   private func caretLine() -> (before: String, after: String, caret: Int) {
@@ -1006,30 +1355,38 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   private static let atWord = try? NSRegularExpression(
-    pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,5})?)$"
+    pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,4} ?|[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){5})?)$"
   )
 
   private static let slashWord = try? NSRegularExpression(pattern: "(^|\\s)/([A-Za-z0-9-]*)$")
 
-  private func wordQuery(_ pattern: NSRegularExpression?, in before: String) -> String? {
-    let range = NSRange(location: 0, length: (before as NSString).length)
-    guard let match = pattern?.firstMatch(in: before, options: [], range: range) else { return nil }
+  private func wordQuery(_ pattern: NSRegularExpression?, sigil: Character, in before: String) -> String? {
+    guard let last = before.lastIndex(of: sigil) else { return nil }
+    let start = last == before.startIndex ? last : before.index(before: last)
+    let slice = start == before.startIndex ? before : String(before[start...])
+    let range = NSRange(location: 0, length: (slice as NSString).length)
+    guard let match = pattern?.firstMatch(in: slice, options: [], range: range) else { return nil }
     let query = match.range(at: 2)
-    return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
+    return query.location == NSNotFound ? "" : (slice as NSString).substring(with: query)
   }
 
   private func activeWord(_ before: String) -> OfferWord? {
     let slash = slashWord(before)
-    if let query = wordQuery(Self.atWord, in: before) {
-      if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
-      return OfferWord(sigil: OfferSigil.mention, query: query)
+    if let query = wordQuery(Self.atWord, sigil: "@", in: before) {
+      let string = textView.textStorage.string as NSString
+      let caret = min(textView.selectedRange.location, string.length)
+      let mark = max(caret - (query as NSString).length - 1, 0)
+      if !insideFence(string.substring(to: mark)) {
+        if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
+        return OfferWord(sigil: OfferSigil.mention, query: query)
+      }
     }
     return slash
   }
 
   private func slashWord(_ before: String) -> OfferWord? {
     let atEnd = textView.selectedRange.location == textView.textStorage.length
-    guard atEnd, let query = wordQuery(Self.slashWord, in: before) else { return nil }
+    guard atEnd, let query = wordQuery(Self.slashWord, sigil: "/", in: before) else { return nil }
     let string = textView.textStorage.string as NSString
     let mark = max(string.length - (query as NSString).length - 1, 0)
     let ahead = string.substring(to: mark)
@@ -1203,6 +1560,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
   }
 
+  func pasted(from board: UIPasteboard) -> Bool {
+    guard let plan = pastePlan(pastedItems(board)) else { return false }
+
+    if !plan.words.isEmpty { textView.insertText(plan.words) }
+    guard pastesPictures else { return true }
+
+    let kept = keptPastedPictures(plan, from: board)
+    onPastePictures(["uris": kept.uris, "dropped": kept.pasted])
+    return true
+  }
+
   func copySelection() {
     let selected = textView.selectedRange
     guard selected.length > 0 else { return }
@@ -1232,31 +1600,54 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let most = line * CGFloat(maxLines)
     let length = textView.textStorage.length
 
-    if textView.isScrollEnabled, let measured, measured.width == width, length >= measured.length {
-      textView.frame = bounds
-      placeholderLabel.frame = CGRect(x: 0, y: 0, width: width, height: line)
-      if textView.isFirstResponder { textView.scrollRangeToVisible(textView.selectedRange) }
+    if textView.isScrollEnabled, let measured, measured.width == width, length >= measured.minLength {
+      if textView.frame != bounds { textView.frame = bounds }
+      let placeholderFrame = CGRect(x: 0, y: 0, width: width, height: line)
+      if placeholderLabel.frame != placeholderFrame { placeholderLabel.frame = placeholderFrame }
+      if needsReveal {
+        needsReveal = false
+        if textView.isFirstResponder { textView.scrollRangeToVisible(textView.selectedRange) }
+      }
       return
     }
 
-    measured = (length, width)
     let natural = ceil(textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     let height = max(line, min(natural, most))
     let scrolls = natural > most
-    textView.frame = bounds
-    placeholderLabel.frame = CGRect(x: 0, y: 0, width: width, height: line)
+    if scrolls {
+      let excessLines = Int(floor((natural - most) / max(line, 1)))
+      let safeMin = max(1, length - excessLines)
+      let kept = measured?.width == width ? min(measured!.minLength, safeMin) : safeMin
+      measured = (kept, width)
+    } else {
+      measured = nil
+    }
+    if textView.frame != bounds { textView.frame = bounds }
+    let placeholderFrame = CGRect(x: 0, y: 0, width: width, height: line)
+    if placeholderLabel.frame != placeholderFrame { placeholderLabel.frame = placeholderFrame }
 
     if textView.isScrollEnabled != scrolls {
       textView.isScrollEnabled = scrolls
     }
 
-    if scrolls, textView.isFirstResponder {
-      textView.scrollRangeToVisible(textView.selectedRange)
+    if !scrolls, textView.contentOffset != .zero {
+      textView.contentOffset = .zero
     }
 
-    if let toldHeight, abs(toldHeight - height) < heightStep { return }
+    if scrolls, textView.isFirstResponder {
+      needsReveal = false
+      textView.scrollRangeToVisible(textView.selectedRange)
+    } else {
+      needsReveal = false
+    }
+
+    if let toldHeight, abs(toldHeight - height) < heightStep {
+      updateBareOfferBar()
+      return
+    }
     toldHeight = height
     setViewSize(CGSize(width: CGFloat.nan, height: height))
     onHeight(["height": height])
+    updateBareOfferBar()
   }
 }

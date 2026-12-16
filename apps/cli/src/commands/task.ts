@@ -1,8 +1,10 @@
+import { isWireUuid } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { TASK_FILE_QUERY_FLAG } from "@repo/features/contract";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { INBOX_STATUS, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { taskHoldsEachWord, taskSearchWordsOf } from "@repo/features/task-search";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BLOCK_CHANGE,
@@ -25,6 +27,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { fileRefused } from "../file-refusal.js";
 import { taskArgument } from "../flags.js";
 import { originRepository } from "../git.js";
+import { memberNamed } from "../members.js";
 import { answer, CommandFailed, columns, confirmOrYes, note, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId, signedInMemberId } from "../tasks.js";
@@ -38,7 +41,7 @@ const ASSIGNEE_WORD = { NONE: "none", ME: "me" } as const;
 const NONE_WORD = "none";
 
 function taskJson(task: Omit<TaskSummary, "agents">, workspaceName: string | undefined) {
-  const { id, number, name, status, priority, repository, assignee, workspaceId } = task;
+  const { id, number, name, status, priority, repository, assignee, manager, workspaceId } = task;
 
   return {
     id,
@@ -50,6 +53,7 @@ function taskJson(task: Omit<TaskSummary, "agents">, workspaceName: string | und
     priority: priority ?? null,
     repository,
     assignee: assignee ?? null,
+    manager: manager === undefined ? null : { agentId: manager.agentId, name: manager.name },
     workspaceId,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
@@ -82,6 +86,34 @@ function workspaceNamed(workspaces: readonly Workspace[], id: string): string | 
   return workspaces.find((workspace) => workspace.id === id)?.name;
 }
 
+const searchWordsFilterOf = Effect.fnUntraced(function* (asked: Option.Option<string>) {
+  if (Option.isNone(asked)) return undefined;
+  const words = taskSearchWordsOf(asked.value);
+
+  if (words === undefined) {
+    return yield* new CommandFailed({
+      exit: CLI_EXIT.USAGE,
+      message: "Give --words a word to look for, or leave it out to list every task.",
+    });
+  }
+
+  return words;
+});
+
+const managerFilterOf = Effect.fnUntraced(function* (named: Option.Option<string>) {
+  if (Option.isNone(named)) return undefined;
+  const asked = named.value.trim().toLowerCase();
+
+  if (asked === NONE_WORD) return null;
+
+  if (isWireUuid(asked)) return asked;
+
+  return yield* new CommandFailed({
+    exit: CLI_EXIT.USAGE,
+    message: `--manager ${named.value} names no Manager; name one by its id, as vespin manager list prints it, or none.`,
+  });
+});
+
 const listCommand = Command.make(
   "list",
   {
@@ -93,9 +125,23 @@ const listCommand = Command.make(
       Flag.optional,
       Flag.withDescription("Only the tasks that stand here"),
     ),
+    manager: Flag.String("manager").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Only the tasks under this Manager, by its id, or none for those under none",
+      ),
+    ),
+    words: Flag.String("words").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Only the tasks whose name or repository holds each of these words, such as a project's name",
+      ),
+    ),
   },
-  ({ mine, status }) =>
+  ({ mine, status, manager, words }) =>
     Effect.gen(function* () {
+      const managerId = yield* managerFilterOf(manager);
+      const searched = yield* searchWordsFilterOf(words);
       const { workspace } = yield* resolveWorkspace;
       const { hosted } = yield* session;
       const me = mine ? yield* signedInMemberId : undefined;
@@ -105,7 +151,9 @@ const listCommand = Command.make(
         (task) =>
           task.workspaceId === workspace.id &&
           (Option.isNone(status) || task.status === status.value) &&
-          (me === undefined || task.assignee?.userId === me),
+          (me === undefined || task.assignee?.userId === me) &&
+          (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
+          (searched === undefined || taskHoldsEachWord(task, searched)),
       );
 
       const found = listed.map((task) => ({
@@ -126,6 +174,7 @@ const listCommand = Command.make(
                   task.status ?? "",
                   task.priority ?? "",
                   task.working > 0 ? `${task.working} working` : "",
+                  task.manager?.name ?? "",
                   task.name,
                 ]),
               ),
@@ -139,6 +188,14 @@ const listCommand = Command.make(
     {
       command: "vespin task list --mine --status in-progress",
       description: "Your tasks under way",
+    },
+    {
+      command: "vespin task list --words billing",
+      description: "The tasks whose name or repository says billing, each with its Manager",
+    },
+    {
+      command: "vespin task list --manager <manager-id>",
+      description: "The tasks under one Manager",
     },
   ]),
 );
@@ -516,7 +573,7 @@ const deleteCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; required where stdin is no terminal"),
+      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
     ),
   },
   ({ task, yes }) =>
@@ -666,35 +723,6 @@ function memberIdOf(taskId: string, named: string) {
     const { members } = yield* taskMembersOf(taskId);
 
     return yield* memberNamed(members, named);
-  });
-}
-
-function memberNamed(members: readonly WorkspaceMember[], named: string) {
-  return Effect.gen(function* () {
-    const lowered = named.toLowerCase();
-
-    const matches = members.filter(
-      (member) =>
-        member.userId === named ||
-        member.email.toLowerCase() === lowered ||
-        member.name.toLowerCase() === lowered,
-    );
-
-    const [only, ...others] = matches;
-
-    if (only !== undefined && others.length === 0) return only.userId;
-    const listed = members.map((member) => `  ${member.email}  ${member.name}`);
-
-    return yield* new CommandFailed({
-      exit: CLI_EXIT.USAGE,
-      message: [
-        only === undefined
-          ? `${named} is no member of the task's workspace.`
-          : `${named} names several members; name one by email.`,
-        "Its members:",
-        ...listed,
-      ].join("\n"),
-    });
   });
 }
 

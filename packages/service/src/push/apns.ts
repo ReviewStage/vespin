@@ -46,6 +46,12 @@ export const APNS_PUSH_TYPE = {
 
 type ApnsPushType = (typeof APNS_PUSH_TYPE)[keyof typeof APNS_PUSH_TYPE];
 
+export const APNS_INTERRUPTION_LEVEL = {
+  PASSIVE: "passive",
+} as const;
+
+type ApnsInterruptionLevel = (typeof APNS_INTERRUPTION_LEVEL)[keyof typeof APNS_INTERRUPTION_LEVEL];
+
 export const APNS_PRIORITY = {
   IMMEDIATE: 10,
   CONSERVE_POWER: 5,
@@ -98,9 +104,14 @@ type ApnsLiveActivityEvent =
   (typeof APNS_LIVE_ACTIVITY_EVENT)[keyof typeof APNS_LIVE_ACTIVITY_EVENT];
 
 interface ApnsAps {
-  readonly alert?: { readonly title: string; readonly body?: string };
+  readonly alert?: {
+    readonly title: string;
+    readonly subtitle?: string;
+    readonly body?: string;
+  };
   readonly badge?: number;
   readonly sound?: string;
+  readonly "interruption-level"?: ApnsInterruptionLevel;
   readonly category?: string;
   readonly "thread-id"?: string;
   readonly "mutable-content"?: 1;

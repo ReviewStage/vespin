@@ -5,12 +5,12 @@ import {
   productOpenMilliseconds,
   productPictureBytes,
 } from "@repo/features/analytics";
-import Constants from "expo-constants";
 import { useCallback } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "./host/host-provider.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 interface PictureShownMore {
   readonly bytes?: number | undefined;

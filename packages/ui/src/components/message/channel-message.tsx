@@ -1,19 +1,21 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import {
-  CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,
   CHAT_THREAD_WORDS,
   repliesWords,
+  threadButtonWords,
 } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
+import { PencilLineIcon } from "../../icons/icons.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayUnmask } from "../../session-replay-marks.js";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
+import { EditedMark, type EditHistory } from "./edit-history.js";
 import { MessageActions, MessageFrame } from "./message.js";
 import { LATER_MARK, type LaterMark, LaterMarkShown, ReminderGlyph } from "./reminder-mark.js";
 
@@ -56,6 +58,7 @@ function PinnedLine({ words, by }: { words: string; by: ReactNode }): React.JSX.
 export function ChannelMessage({
   avatar,
   name,
+  via,
   at,
   sentAt,
   mark,
@@ -67,6 +70,8 @@ export function ChannelMessage({
   under,
   messageId,
   edited = false,
+  editing = false,
+  history,
   faded = false,
   later,
   settled,
@@ -76,6 +81,7 @@ export function ChannelMessage({
 }: {
   avatar: ReactNode;
   name: ReactNode;
+  via?: ReactNode;
   at?: ReactNode;
   sentAt?: number | undefined;
   mark?: ReactNode;
@@ -87,6 +93,8 @@ export function ChannelMessage({
   under?: ReactNode;
   messageId?: string | undefined;
   edited?: boolean | undefined;
+  editing?: boolean | undefined;
+  history?: EditHistory | undefined;
   faded?: boolean | undefined;
   later?: LaterMark | undefined;
   settled?: SettledSaid | undefined;
@@ -95,6 +103,7 @@ export function ChannelMessage({
   children: ReactNode;
 }): React.JSX.Element {
   const joined = continues && settled === undefined;
+  const marked = edited && !editing;
 
   return (
     <MessageFrame
@@ -110,7 +119,7 @@ export function ChannelMessage({
     >
       {pinned === undefined ? null : <PinnedLine words={pinned} by={pinnedBy} />}
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {joined ? <ContinuedGutter later={later} sentAt={sentAt} /> : avatar}
+        {joined ? <ContinuedGutter later={later} sentAt={editing ? undefined : sentAt} /> : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
@@ -119,6 +128,9 @@ export function ChannelMessage({
         {joined ? null : settled !== undefined ? (
           <p className="ui-channel-message-head ui-channel-message-settled m-0 min-w-0 text-body text-muted-foreground">
             <span className="font-ui-semibold text-foreground">{name}</span>{" "}
+            {via === undefined || via === null ? null : (
+              <span className="ui-channel-message-via me-ui-6 inline-flex align-middle">{via}</span>
+            )}
             <span className="ui-channel-message-did">{SETTLED_DID[settled]}</span>
             {at === undefined ? null : (
               <span className="ms-ui-6 whitespace-nowrap text-caption">{at}</span>
@@ -137,6 +149,9 @@ export function ChannelMessage({
         ) : (
           <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
+            {via === undefined || via === null ? null : (
+              <span className="ui-channel-message-via flex min-w-0 self-center">{via}</span>
+            )}
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
@@ -147,13 +162,13 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
+          className={`ui-channel-message-words ${REPLAY_PRIVATE} min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${marked ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}
-          {edited ? (
+          {marked ? (
             <span className="ui-channel-message-edited ms-ui-4 text-caption text-muted-foreground">
-              <ReplayUnmask>{CHAT_EDIT_WORDS.EDITED}</ReplayUnmask>
+              <EditedMark history={history} />
             </span>
           ) : null}
         </div>
@@ -172,21 +187,37 @@ export function ChannelMessage({
   );
 }
 
+function ThreadUnread(): React.JSX.Element {
+  return (
+    <span className="ui-thread-replies-unread flex flex-none items-center gap-icon-gap-compact text-working">
+      <span className="size-status-dot flex-none rounded-disc bg-working" aria-hidden="true" />
+      {CHAT_THREAD_WORDS.UNREAD}
+    </span>
+  );
+}
+
 export function ThreadReplies({
   count,
   faces,
   open = false,
   mark,
   lastAt,
+  drafted = false,
+  unread = false,
   onOpen,
 }: {
   count: number;
   mark?: MetaReasonValue | undefined;
+  drafted?: boolean | undefined;
+  unread?: boolean | undefined;
   lastAt?: number | undefined;
   faces: readonly ReactNode[];
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
+  const showDraft = drafted && !open;
+  const showUnread = unread && !open;
+
   return (
     <ButtonPrimitive
       type="button"
@@ -205,16 +236,23 @@ export function ThreadReplies({
       )}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          {count === 0 && mark !== undefined ? (
+          {count === 0 && mark !== undefined && !showDraft ? (
             <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
               <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
               <MetaReasonWords reason={mark} />
             </span>
           ) : (
             <>
-              <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
-                {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+              <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
+                {showDraft && count === 0 ? (
+                  <>
+                    <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
+                    <PencilLineIcon aria-hidden="true" />
+                  </>
+                ) : null}
+                {threadButtonWords(count, drafted, open)}
               </span>
+              {showUnread ? <ThreadUnread /> : null}
               {mark === undefined ? null : (
                 <span className="min-w-0 overflow-hidden whitespace-nowrap">
                   <MetaReason reason={mark} />
@@ -257,10 +295,38 @@ export function ThreadRule({
   );
 }
 
-export function NewMessagesRule(): React.JSX.Element {
+export const NEW_MESSAGES_STANDING = {
+  UNREAD: "unread",
+  READ: "read",
+} as const;
+
+export type NewMessagesStanding =
+  (typeof NEW_MESSAGES_STANDING)[keyof typeof NEW_MESSAGES_STANDING];
+
+const NEW_MESSAGES_WEIGHT = {
+  [NEW_MESSAGES_STANDING.UNREAD]: "font-ui-semibold",
+  [NEW_MESSAGES_STANDING.READ]: "font-ui-regular",
+} as const satisfies Record<NewMessagesStanding, string>;
+
+const NEW_MESSAGES_LINE = {
+  [NEW_MESSAGES_STANDING.UNREAD]: "h-ui-2",
+  [NEW_MESSAGES_STANDING.READ]: "h-px",
+} as const satisfies Record<NewMessagesStanding, string>;
+
+export function newMessagesStandingOf(unread: boolean): NewMessagesStanding {
+  return unread ? NEW_MESSAGES_STANDING.UNREAD : NEW_MESSAGES_STANDING.READ;
+}
+
+export function NewMessagesRule({
+  standing = NEW_MESSAGES_STANDING.UNREAD,
+}: {
+  standing?: NewMessagesStanding | undefined;
+}): React.JSX.Element {
   return (
-    <div className="ui-new-messages-rule flex items-center gap-ui-8 pb-ui-6 text-caption font-ui-semibold text-accent-ink">
-      <span className="h-px flex-1 bg-accent-ink" />
+    <div
+      className={`ui-new-messages-rule flex items-center gap-ui-8 pb-ui-6 text-caption text-accent-ink ${NEW_MESSAGES_WEIGHT[standing]}`}
+    >
+      <span className={`flex-1 bg-accent-ink ${NEW_MESSAGES_LINE[standing]}`} />
       <span className="flex-none">{CHAT_NEW_WORDS}</span>
     </div>
   );

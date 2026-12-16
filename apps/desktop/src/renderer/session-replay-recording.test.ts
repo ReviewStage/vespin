@@ -5,7 +5,14 @@ import { gunzipSync } from "node:zlib";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { CHOICE_SELECT, ChoiceList, useFilePicker } from "@repo/ui";
 import { writeWithheldSheet } from "@repo/ui/session-replay-marks";
-import { isRecord, jsonRoundTrip, text, valueFromJsonText, type WireValue } from "@repo/wire";
+import {
+  isRecord,
+  isWireArray,
+  jsonRoundTrip,
+  text,
+  valueFromJsonText,
+  type WireValue,
+} from "@repo/wire";
 import posthog, { type CaptureResult } from "posthog-js/dist/module.no-external";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -70,26 +77,27 @@ function drawPage(): void {
     <link rel="stylesheet" href="styles.css" />
     <!-- standup-notes -->
     <main>
-      <h1>Quarterly roadmap</h1>
-      <a href="https://example.test/invite?token=private-token">roadmap</a>
+      <h1>Settings</h1>
+      <p class="replay-private">Quarterly roadmap</p>
+      <a href="https://example.test/invite?token=private-token">Open the invite</a>
       <svg><use href="#file-icon-ts" /></svg>
-      <p title="feature-branch" aria-label="Folder">feature-branch</p>
-      <button type="button">Delete</button>
+      <p title="feature-branch" aria-label="Folder">Branch</p>
+      <button type="button">Archive</button>
       <input value="typed-secret" placeholder="Folder" />
       <div contenteditable="true" role="textbox" aria-placeholder="Delete">
         <p>typed-secret <span contenteditable="false" data-chip="skill"><span class="skill-chip">/feature-branch</span></span></p>
       </div>
       <ul>
         <li class="sidebar-repository">
-          <span id="thread-9b1c" data-thread="thread-9b1c">roadmap</span>
-          <label for="thread-9b1c" aria-describedby="thread-9b1c">Folder</label>
+          <span id="thread-9b1c" data-thread="thread-9b1c">Sidebar</span>
+          <label for="thread-9b1c" aria-describedby="thread-9b1c">Name</label>
         </li>
       </ul>
       <svg>
         <rect name="thread-9b1c" width="8" height="8" />
-        <a xlink:href="https://example.test/ticket?token=private-token"><text>roadmap</text></a>
+        <a xlink:href="https://example.test/ticket?token=private-token"><text>Ticket</text></a>
       </svg>
-      <data value="thread-9b1c">Folder</data>
+      <data value="thread-9b1c">Value</data>
     </main>`;
 }
 
@@ -103,8 +111,8 @@ function Controls(): React.JSX.Element {
       legend: "Workspace",
       select: CHOICE_SELECT.ONE,
       options: [
-        { value: "workspace-71a2", label: "Folder" },
-        { value: "workspace-8c4d", label: "roadmap" },
+        { value: "workspace-71a2", label: "Inbox" },
+        { value: "workspace-8c4d", label: "Board" },
       ],
       value: ["workspace-8c4d"],
       onChange: () => undefined,
@@ -113,8 +121,8 @@ function Controls(): React.JSX.Element {
       legend: "Tasks",
       select: CHOICE_SELECT.MANY,
       options: [
-        { value: "task-3f0e", label: "Folder" },
-        { value: "task-5a6b", label: "roadmap" },
+        { value: "task-3f0e", label: "Ready" },
+        { value: "task-5a6b", label: "Done" },
       ],
       value: [],
       onChange: () => undefined,
@@ -176,7 +184,7 @@ function opened(value: WireValue): WireValue {
       : value;
   }
 
-  if (Array.isArray(value)) return value.map(opened);
+  if (isWireArray(value)) return value.map(opened);
 
   if (!isRecord(value)) return value;
 
@@ -188,7 +196,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the recorder loads before anything records, a stop while it loads holds, and what it records has no words", async () => {
+test("the recorder loads before anything records, a stop while it loads holds, and what it records shows the app's words and none of a person's", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
   drawPage();
@@ -227,7 +235,10 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   assert.ok(recording.includes("#file-icon-ts"), "the icon's symbol");
   assert.ok(recording.includes("own-sheet-rule"), "the panel's own adopted sheet");
 
+  for (const word of ["Settings", "Archive", "Board"]) assert.ok(recording.includes(word), word);
+
   for (const word of WORDS) assert.ok(!recording.includes(word), word);
+
   applySessionReplay(bootstrap(false), importRecorder);
   applySessionReplay(bootstrap(true, "user-4"), importRecorder);
   await vi.advanceTimersByTimeAsync(10_000);

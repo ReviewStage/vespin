@@ -11,7 +11,7 @@ import {
   type ThreadPanelState,
   threadPanelStart,
 } from "@repo/ui-native/thread-panel-model";
-import { useIsFocused, usePathname, useRouter, useSegments } from "expo-router";
+import { useFocusEffect, usePathname, useRouter, useSegments } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -173,28 +173,21 @@ export function useOpenChatThread(agentId: string): (root: string) => void {
 
 export function useChatThreadPanel(agentId: string): void {
   const panel = use(ThreadPanelContext);
-  const focused = useIsFocused();
   const open = panel?.open?.agentId === agentId;
   const close = panel?.close ?? noClose;
-  const wasFocused = useRef(focused);
   const openNow = useRef(open);
 
   useEffect(() => {
     openNow.current = open;
   }, [open]);
 
-  useEffect(() => {
-    const lost = wasFocused.current && !focused;
-    wasFocused.current = focused;
-
-    if (lost && openNow.current) close();
-  }, [focused, close]);
-
-  useEffect(
-    () => () => {
-      if (openNow.current) close();
-    },
-    [close],
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (openNow.current) close();
+      },
+      [close],
+    ),
   );
 }
 

@@ -11,8 +11,8 @@ import {
   accessibilityLabel,
   buttonStyle,
   controlSize,
-  font,
   foregroundStyle,
+  imageScale,
   lineLimit,
   type ModifierConfig,
   monospacedDigit,
@@ -27,12 +27,14 @@ import {
   newAboveCounted,
 } from "@repo/features/new-above-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
+import { BUZZ, buzz } from "./haptics.js";
+import { useRollingCount } from "./rolling-count.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const NO_KEYS: readonly string[] = [];
@@ -62,34 +64,42 @@ export function NewItemsPill({
   readonly onShow: () => void;
 }) {
   const colors = useColors();
-  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+  const rolling = useRollingCount(count);
 
   if (count === 0) return null;
 
   return (
     <SwiftUIButton
-      onPress={onShow}
+      onPress={() => {
+        buzz(BUZZ.LIGHT);
+        onShow();
+      }}
       modifiers={[
-        buttonStyle(BUTTON_LOOK.PROMINENT),
+        buttonStyle(BUTTON_LOOK.GLASS_PROMINENT),
         controlSize(BUTTON_SIZE.SMALL),
-        SwiftModifiers.buttonBorderShape("roundedRectangle"),
+        SwiftModifiers.buttonBorderShape("capsule"),
         tint(colors.ATTENTION_FILL),
+        foregroundStyle(colors.ON_ACCENT),
         ...(toward === NEW_ITEMS_TOWARD.DOWN ? [accessibilityLabel(jumpLabel(count))] : []),
       ]}
     >
-      <HStack spacing={GLYPH_GAP.REGULAR}>
+      <HStack spacing={GLYPH_GAP.COMPACT}>
         <Image
           {...glyphImage(toward === NEW_ITEMS_TOWARD.UP ? GLYPH.NEW_ABOVE : GLYPH.JUMP_DOWN)}
-          size={glyph}
           color={colors.ON_ACCENT}
-          modifiers={[accessibilityHidden()]}
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            imageScale("small"),
+            accessibilityHidden(),
+          ]}
         />
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
             foregroundStyle(colors.ON_ACCENT),
             monospacedDigit(),
             lineLimit(1),
+            ...rolling,
           ]}
         >
           {newWords(count)}
@@ -101,7 +111,7 @@ export function NewItemsPill({
 
 export function NewAbovePill({ count, onShow }: Pick<ListNewAbove, "count" | "onShow">) {
   return (
-    <HStack modifiers={[padding({ top: SPACE.S1 })]}>
+    <HStack modifiers={[padding({ top: SPACE.S2 })]}>
       <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={count} onShow={onShow} />
     </HStack>
   );
@@ -120,11 +130,54 @@ function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
+export interface ListRest {
+  readonly resting: () => boolean;
+  readonly onRest: (heard: () => void) => () => void;
+}
+
+export const ALWAYS_RESTING: ListRest = {
+  resting: () => true,
+  onRest: () => () => undefined,
+};
+
+interface HeldRest {
+  readonly rest: ListRest;
+  readonly heard: (resting: boolean) => void;
+}
+
+function heldRest(): HeldRest {
+  const waiting = new Set<() => void>();
+  let resting = true;
+
+  return {
+    rest: {
+      resting: () => resting,
+      onRest: (heard) => {
+        waiting.add(heard);
+
+        return () => {
+          waiting.delete(heard);
+        };
+      },
+    },
+    heard: (now) => {
+      const settled = now && !resting;
+      resting = now;
+
+      if (!settled) return;
+      [...waiting].forEach((heard) => {
+        heard();
+      });
+    },
+  };
+}
+
 export interface ListNewAbove {
   readonly scroll: ModifierConfig;
   readonly count: number;
   readonly onShow: () => void;
   readonly drawn: number;
+  readonly rest: ListRest;
 }
 
 export function useListNewAbove(
@@ -141,11 +194,14 @@ export function useListNewAbove(
   const { away } = place;
   const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
+  const [held] = useState(heldRest);
   const before = useRef({ keys, narrowing });
 
   const scroll = useMemo(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
+        held.heard(phase === RESTING.IDLE);
+
         if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
 
         setPlace((was) => {
@@ -159,7 +215,7 @@ export function useListNewAbove(
           return was.away === far && was.drags === drags ? was : { away: far, drags };
         });
       }),
-    [],
+    [held],
   );
 
   const [seen, setSeen] = useState<HeldRows | undefined>(undefined);
@@ -209,5 +265,5 @@ export function useListNewAbove(
     setDrawn((was) => was + 1);
   }, []);
 
-  return { scroll, count: count.counted.size, onShow, drawn };
+  return { scroll, count: count.counted.size, onShow, drawn, rest: held.rest };
 }

@@ -25,10 +25,13 @@ import {
   threadReadSync,
   userSync,
 } from "@repo/database/sync/tables";
+import { presentedClient } from "@repo/features/client-identity";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_CHAT_PINS_SHOWN,
   MANAGER_THREAD_REPLIES_SHOWN,
+  MANAGER_THREADS_CLAIMS,
   MANAGER_THREADS_PAGE,
   MANAGER_THREADS_READ,
 } from "@repo/features/manager-threads-live";
@@ -46,6 +49,7 @@ import {
   THREAD_ROOT,
   THREAD_ROOT_MESSAGE_ID,
   THREAD_UNREAD,
+  threadAsksReader,
   threadReminderFor,
   threadsMemberIsIn,
   threadsPinnedOn,
@@ -68,6 +72,8 @@ import { lostReach, lostReachWhere, TASK_ADMISSION_TABLES } from "./task-reach.j
 
 const SEQ = /^\d{1,15}$/u;
 
+const RELEASED_THREADS_PAGE = 50;
+
 const LATER_REPLY_TABLE = alias(inboxMessage, "later_reply");
 
 const LATER_REPLY = chatColumnsOf(LATER_REPLY_TABLE);
@@ -76,20 +82,78 @@ const UNPINNED_TABLE = alias(inboxMessage, "unpinned_message");
 
 const STILL_PINNED_TABLE = alias(inboxMessage, "still_pinned_message");
 
+const OPEN_ASKED_TABLE = alias(inboxMessage, "open_asked_message");
+
+const OPEN_ASKED = chatColumnsOf(OPEN_ASKED_TABLE);
+
 function beforeOf(before: string): SQL | undefined {
   if (before === "") return undefined;
 
   return SEQ.test(before) ? sql`${THREAD_LATEST_SEQ} < ${Number(before)}` : sql`false`;
 }
 
-function pageOf(userId: string, before: string) {
+function claimsFor(request: Request): string {
+  const client = presentedClient(request.headers);
+
+  if (client === undefined || client.apiVersion < MANAGER_THREADS_CLAIMS.API_VERSION) {
+    return MANAGER_THREADS_CLAIMS.UNSERVED;
+  }
+
+  return client.apiVersion >= MANAGER_THREADS_CLAIMS.ASKS_API_VERSION
+    ? MANAGER_THREADS_CLAIMS.ASKS
+    : MANAGER_THREADS_CLAIMS.LOADED;
+}
+
+function claimsServed(claims: string): boolean {
+  return claims === MANAGER_THREADS_CLAIMS.LOADED || claims === MANAGER_THREADS_CLAIMS.ASKS;
+}
+
+function claimsReader(userId: string, claims: string): SQL {
+  return (
+    or(
+      THREAD_MENTIONS_UNREAD,
+      sql`${threadReminderFor(userId).remindAt} is not null`,
+      claims === MANAGER_THREADS_CLAIMS.ASKS ? threadAsksReader(userId) : undefined,
+    ) ?? sql`false`
+  );
+}
+
+function threadsShown(claims: string): number {
+  return claimsServed(claims) ? MANAGER_THREADS_PAGE : RELEASED_THREADS_PAGE;
+}
+
+function newestOf(userId: string, before: string, claims: string) {
   return threadsMemberIsIn(
     userId,
     { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
     { before: beforeOf(before) },
   )
     .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
-    .limit(MANAGER_THREADS_PAGE + 1);
+    .limit(threadsShown(claims) + 1);
+}
+
+function claimsLoaded(before: string, claims: string): boolean {
+  return claimsServed(claims) && before === "";
+}
+
+function pageOf(userId: string, before: string, claims: string): SQL {
+  const newest = sql`${newestOf(userId, before, claims)}`;
+
+  if (!claimsLoaded(before, claims)) return newest;
+
+  const claimed = threadsMemberIsIn(
+    userId,
+    { agentId: THREAD_ROOT.agentId, rootId: THREAD_ROOT.id },
+    { before: claimsReader(userId, claims) },
+  );
+
+  return sql`(${newest}) union (${claimed})`;
+}
+
+function claimedBeside(userId: string, before: string, claims: string): SQL | undefined {
+  if (!claimsLoaded(before, claims)) return undefined;
+
+  return sql`(${THREAD_ROOT.agentId}, ${THREAD_ROOT.id}) in (${pageOf(userId, before, claims)})`;
 }
 
 function threadColumns(userId: string) {
@@ -106,6 +170,7 @@ function threadColumns(userId: string) {
       managerFace: agentTable.face,
       unread: THREAD_UNREAD,
       mentionsUnread: THREAD_MENTIONS_UNREAD,
+      asksReader: threadAsksReader(userId),
       markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
       remindMessageId: threadReminderFor(userId).chatId,
       setAside: threadReminderFor(userId).setAside,
@@ -120,16 +185,19 @@ function threadColumns(userId: string) {
   };
 }
 
-function threadsStatement(userId: string, before: string) {
+function threadsStatement(userId: string, before: string, claims: string) {
+  const claimed = claimedBeside(userId, before, claims);
+
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.threads,
     { ordered: false, ...threadColumns(userId) },
-    (selection) =>
-      ownOrder(
-        threadsMemberIsIn(userId, selection, { before: beforeOf(before) })
-          .orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id)
-          .limit(MANAGER_THREADS_PAGE + 1),
-      ),
+    (selection) => {
+      const threads = threadsMemberIsIn(userId, selection, {
+        before: claimed ?? beforeOf(before),
+      }).orderBy(desc(THREAD_LATEST_SEQ), THREAD_ROOT.agentId, THREAD_ROOT.id);
+
+      return ownOrder(claimed === undefined ? threads.limit(threadsShown(claims) + 1) : threads);
+    },
   );
 }
 
@@ -155,18 +223,34 @@ const ASK_KEYED = exists(
     .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
 );
 
+const FROM_OPEN_ASK = exists(
+  queryBuilder
+    .select({ one: sql`1` })
+    .from(inboxItem)
+    .innerJoin(OPEN_ASKED_TABLE, eq(OPEN_ASKED_TABLE.id, inboxItem.openAskMessageId))
+    .where(
+      and(
+        eq(inboxItem.agentId, chatColumns.agentId),
+        eq(inboxItem.status, INBOX_STATUS.OPEN),
+        eq(OPEN_ASKED_TABLE.agentId, chatColumns.agentId),
+        eq(OPEN_ASKED.threadRoot, chatColumns.threadRoot),
+        sql`${OPEN_ASKED.seq} <= ${chatColumns.seq}`,
+      ),
+    ),
+);
+
 const SHOWN_IN_THREAD = and(
   sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED),
+  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK),
 );
 
 function inThreads(threads: SQL): SQL {
   return sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${threads})`;
 }
 
-function messagesStatement(userId: string, before: string) {
+function messagesStatement(userId: string, before: string, claims: string) {
   const { columns, instants } = managerChatMessageColumns(userId);
-  const inPage = inThreads(sql`${pageOf(userId, before)}`);
+  const inPage = inThreads(pageOf(userId, before, claims));
 
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.messages,
@@ -193,7 +277,7 @@ const PINNED = exists(
 
 const PINNED_SHOWN = and(
   sql`not ${settlesAsk(inboxMessage)}`,
-  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED),
+  or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, FROM_OPEN_ASK, PINNED),
 );
 
 function pinnedPageOf(userId: string, agentId: string) {
@@ -239,7 +323,13 @@ function pinnedMessagesStatement(userId: string, agentId: string) {
             eq(chatColumns.agentId, agentId),
             inPage,
             sql`not ${settlesAsk(inboxMessage)}`,
-            or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED),
+            or(
+              isNull(chatColumns.threadRoot),
+              AMONG_LATEST_REPLIES,
+              ASK_KEYED,
+              FROM_OPEN_ASK,
+              PINNED,
+            ),
           ),
         ),
   );
@@ -268,10 +358,11 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     githubRepositoryReadSync,
   ],
   topics: ({ userId }) => topicsOf(userId),
-  statements: ({ userId, before }) => ({
-    threads: threadsStatement(userId, before),
-    messages: messagesStatement(userId, before),
+  statements: ({ userId, before, claims }) => ({
+    threads: threadsStatement(userId, before, claims),
+    messages: messagesStatement(userId, before, claims),
   }),
+  serve: (_params, _query, request) => Effect.succeed({ claims: claimsFor(request) }),
 });
 
 export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
@@ -316,7 +407,7 @@ function shownIdsOf(shown: SQL | undefined) {
   return sql<readonly string[]>`array(${replies})`;
 }
 
-function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited: boolean) {
+function threadRowsStatement(userId: string, narrowed: SQL | undefined, shown: number | undefined) {
   const { columns, instants } = threadColumns(userId);
 
   return liveRowsStatement(
@@ -337,7 +428,7 @@ function threadRowsStatement(userId: string, narrowed: SQL | undefined, limited:
         THREAD_ROOT.id,
       );
 
-      return ownOrder(limited ? threads.limit(MANAGER_THREADS_PAGE + 1) : threads);
+      return ownOrder(shown === undefined ? threads : threads.limit(shown + 1));
     },
   );
 }
@@ -398,23 +489,33 @@ function shownIn(threads: SQL): SQL {
   return and(inThreads(threads), SHOWN_IN_THREAD) ?? sql`false`;
 }
 
-function threadRowsParts(userId: string, before: string) {
-  const shown = shownIn(sql`${pageOf(userId, before)}`);
+function threadRowsParts(userId: string, before: string, claims: string) {
+  const claimed = claimedBeside(userId, before, claims);
+  const shown = shownIn(pageOf(userId, before, claims));
 
   return {
-    threads: threadRowsStatement(userId, beforeOf(before), true),
+    threads: threadRowsStatement(
+      userId,
+      claimed ?? beforeOf(before),
+      claimed === undefined ? threadsShown(claims) : undefined,
+    ),
     messages: threadMessagesStatement(userId, shown),
     files: threadFilesStatement(shown),
   };
 }
 
-function threadRowsDelta(userId: string, before: string, moved: SyncMoved) {
+function threadRowsDelta(userId: string, before: string, claims: string, moved: SyncMoved) {
   const replied = and(beforeOf(before), repliedThreadsOf(moved));
   const touched = and(beforeOf(before), or(repliedThreadsOf(moved), markedThreadsOf(moved)));
-  const shown = shownIn(sql`${memberThreadsOf(userId, replied)}`);
+
+  const drawn = claimsLoaded(before, claims)
+    ? or(replied, and(touched, claimsReader(userId, claims)))
+    : replied;
+
+  const shown = shownIn(sql`${memberThreadsOf(userId, drawn)}`);
 
   return {
-    threads: threadRowsStatement(userId, touched, false),
+    threads: threadRowsStatement(userId, touched, undefined),
     messages: threadMessagesStatement(userId, shown),
     files: threadFilesStatement(shown),
   };
@@ -468,7 +569,7 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
     githubRepositoryReadSync,
   ],
   topics: ({ userId }) => threadRowsTopics(userId),
-  statements: ({ userId, before }) => threadRowsParts(userId, before),
+  statements: ({ userId, before, claims }) => threadRowsParts(userId, before, claims),
   delta: {
     whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
@@ -483,8 +584,10 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
     lost: ({ userId }, moved) => lostReach(userId, moved),
-    statements: ({ userId, before }, moved) => threadRowsDelta(userId, before, moved),
+    statements: ({ userId, before, claims }, moved) =>
+      threadRowsDelta(userId, before, claims, moved),
   },
+  serve: (_params, _query, request) => Effect.succeed({ claims: claimsFor(request) }),
 });
 
 function pinnedThreadRowsStatement(userId: string, agentId: string, narrowed: SQL | undefined) {
@@ -637,7 +740,13 @@ function unpinnedWhere(userId: string, agentId: string, moved: SyncMoved): SQL |
         inThreads(sql`${pinnedPageOf(userId, agentId)}`),
         sql`not ${settlesAsk(inboxMessage)}`,
         not(
-          or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED, PINNED) ?? sql`false`,
+          or(
+            isNull(chatColumns.threadRoot),
+            AMONG_LATEST_REPLIES,
+            ASK_KEYED,
+            FROM_OPEN_ASK,
+            PINNED,
+          ) ?? sql`false`,
         ),
       ),
     );

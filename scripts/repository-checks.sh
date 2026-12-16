@@ -121,6 +121,10 @@ pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --che
 
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
+pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/agent-plugin.ts --check
+
+pnpm --dir "$APP_REPO_ROOT/packages/service" exec tsx scripts/member-mcp-docs.ts
+pnpm --dir "$APP_REPO_ROOT/apps/cli" exec tsx scripts/cli-docs.ts
 
 node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
 
@@ -146,6 +150,7 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ]; then
   git -C "$APP_REPO_ROOT" fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
   export FETCHED_READS_BASE="${FETCHED_READS_BASE:-$GITHUB_SHA^1}"
   export OVERLAY_BASELINE_BASE="${OVERLAY_BASELINE_BASE:-$GITHUB_SHA^1}"
+  export HOOK_DEPS_BASELINE_BASE="${HOOK_DEPS_BASELINE_BASE:-$GITHUB_SHA^1}"
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/fetched-reads.ts
 
@@ -227,14 +232,22 @@ if [[ -n "$undeclared_web_packages" ]]; then
     exit 1
 fi
 
-sandbox_sdk_escapes=$(grep -rnE --include='*.ts' --include='*.tsx' --include='*.mjs' --include='package.json' \
-    --exclude-dir=node_modules '"@vercel/(sandbox|oidc)"' \
-    "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" "$APP_REPO_ROOT/tools" |
-    grep -vE "^$APP_REPO_ROOT/(packages/sandbox/src/vercel/|packages/sandbox/package\.json:|tools/claude-code-probe/)" || true)
+sandbox_sdk_names() {
+    grep -rnE --include='*.ts' --include='*.tsx' --include='*.mjs' --include='package.json' \
+        --exclude-dir=node_modules "$1" \
+        "$APP_REPO_ROOT/apps" "$APP_REPO_ROOT/packages" "$APP_REPO_ROOT/tools" |
+        grep -vE "^$APP_REPO_ROOT/($2|packages/sandbox/package\.json:)" || true
+}
+sandbox_sdk_escapes=$(
+    sandbox_sdk_names '"@computesdk/' 'packages/sandbox/src/provider/'
+    sandbox_sdk_names '"computesdk"' 'packages/sandbox/src/'
+    sandbox_sdk_names '"@vercel/oidc"' 'packages/sandbox/src/(provider|vercel-usage)/'
+    sandbox_sdk_names '"@vercel/sandbox"' '(tools/claude-code-probe/|packages/sandbox/src/(provider|vercel-usage)/)'
+)
 sandbox_repository_reaches=$(grep -rnoE --include='*.ts' '(from|import) "@repo/[a-z-]+' \
     "$APP_REPO_ROOT/packages/sandbox/src" | grep -v '"@repo/wire$' || true)
 if [[ -n "$sandbox_sdk_escapes" || -n "$sandbox_repository_reaches" ]]; then
-    printf 'error: only packages/sandbox/src/vercel/ names @vercel/sandbox or @vercel/oidc, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
+    printf 'error: only packages/sandbox/src/provider/ names a ComputeSDK provider, only packages/sandbox/src/ names computesdk, only its provider/ and vercel-usage/ name @vercel/oidc, only its provider/ and vercel-usage/ and tools/claude-code-probe/ name @vercel/sandbox, and @repo/sandbox reaches no workspace package but @repo/wire:\n%s%s\n' \
         "${sandbox_sdk_escapes:+$sandbox_sdk_escapes$'\n'}" "$sandbox_repository_reaches" >&2
     exit 1
 fi
@@ -420,8 +433,8 @@ node --input-type=module -e '
       ])
       .join("|"),
   );
-  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
-  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
+  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|documentPickerWasCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in|\bcancelled\(\)/g;
+  const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/host\/src\/node\/smolvm\/smolvm-api\.ts$|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");
   const offenders = [];

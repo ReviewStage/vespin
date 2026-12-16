@@ -1,3 +1,4 @@
+import { AGENT_KIND, type AgentKind, MANAGER_ROLE, type ManagerRole } from "./agent-wire.js";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR, type ManagerFace } from "./manager-face.js";
 
 const MANAGER_TEMPLATE = {
@@ -92,3 +93,56 @@ export const MANAGER_TEMPLATE_DRAFT = {
 } as const satisfies Record<ManagerTemplate, ManagerTemplateDraft>;
 
 export const MANAGER_TEMPLATES: readonly ManagerTemplate[] = Object.values(MANAGER_TEMPLATE);
+
+const UNNAMED_MEMBER = "this member";
+
+export function chiefOfStaffStarterInstructions(memberName: string): string {
+  const name = memberName.trim() === "" ? UNNAMED_MEMBER : memberName.trim();
+
+  return [
+    `You're ${name}'s Chief of Staff: their point person for getting work done.`,
+    "- Hand each request to the Manager that owns it, or start agents on it directly, and see it through.",
+    "- Set up new Managers when an area of work would benefit from an owner.",
+    `- Check in on progress and bring ${name} only what needs their call.`,
+  ].join("\n");
+}
+
+export function managerTemplateMatchingInstructions(
+  instructions: string,
+): ManagerTemplate | undefined {
+  const trimmed = instructions.trim();
+
+  if (trimmed === "") return undefined;
+
+  return MANAGER_TEMPLATES.find(
+    (template) => MANAGER_TEMPLATE_DRAFT[template].instructions.trim() === trimmed,
+  );
+}
+
+export interface ResolvableManagerInstructions {
+  readonly kind: AgentKind;
+  readonly managerRole?: ManagerRole | null | undefined;
+  readonly managerTemplate?: ManagerTemplate | null | undefined;
+  readonly instructions?: string | null | undefined;
+}
+
+export function resolvedManagerInstructions(
+  agent: ResolvableManagerInstructions,
+  servedMemberName?: string | null,
+): string | null {
+  if (agent.kind !== AGENT_KIND.MANAGER) return null;
+
+  if (agent.instructions !== undefined && agent.instructions !== null) {
+    return agent.instructions === "" ? null : agent.instructions;
+  }
+
+  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+    return chiefOfStaffStarterInstructions(servedMemberName ?? "");
+  }
+
+  if (agent.managerTemplate !== undefined && agent.managerTemplate !== null) {
+    return MANAGER_TEMPLATE_DRAFT[agent.managerTemplate]?.instructions ?? null;
+  }
+
+  return null;
+}

@@ -3,11 +3,16 @@ import {
   type LinkDestination,
   type NumberedAddress,
   openableLinkOf,
+  pageOnAgentTask,
   type ReadLink,
   taskNumberOf,
   withTaskId,
 } from "@repo/features/link-grammar";
-import { type DescriptionMention, MENTION_KIND } from "@repo/features/mention-link";
+import {
+  type DescriptionMention,
+  MENTION_KIND,
+  type MentionLines,
+} from "@repo/features/mention-link";
 import type { PagePlace } from "@repo/features/page-wire";
 import { isGitHubAddress } from "@repo/host/acts";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -31,7 +36,7 @@ import {
   addressOf,
   beside,
   go,
-  type HERE,
+  HERE,
   NOTHING,
   placeAddress,
   ROUTE,
@@ -41,11 +46,12 @@ import {
 import { type Holding, pullRequestBeside } from "../places/pull-request-beside.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { askPageSection } from "./page-section-ask.js";
 import { pullRequestsOnGitHubNow } from "./pull-request-opens.js";
 import { numberedTaskIdNow } from "./use-link-standing.js";
 
 export type PagesHere = {
-  readonly kind: typeof HERE.TASK;
+  readonly kind: typeof HERE.TASK | typeof HERE.INBOX_ITEM;
   readonly agentId?: string | undefined;
 } & Holding;
 
@@ -149,7 +155,7 @@ const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>
     if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
 
     if ("agentId" in at) {
-      return here.agentId === undefined
+      return here.agentId === undefined && here.kind !== HERE.INBOX_ITEM
         ? NOTHING
         : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
     }
@@ -160,6 +166,12 @@ const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>
     return beside({ kind: THING.PAGE, pageId: at.pageId, place });
   },
 };
+
+function pageAnchorOf(address: Address): string | undefined {
+  const place = address.kind === ADDRESS.PLACE ? address.routed?.link.place : undefined;
+
+  return place?.kind === LINK_DESTINATION.PAGE ? place.anchor : undefined;
+}
 
 function besidePages(address: Address, here: PagesHere): Route {
   switch (address.kind) {
@@ -173,6 +185,15 @@ function besidePages(address: Address, here: PagesHere): Route {
 
     case ADDRESS.PULL_REQUEST:
       return pullRequestBeside(address, here);
+    case ADDRESS.FILE:
+      return address.repository === undefined || here.workspaceId === undefined
+        ? NOTHING
+        : beside({
+            kind: THING.FILE,
+            path: address.path,
+            lines: address.lines,
+            repository: address.repository,
+          });
     default:
       return NOTHING;
   }
@@ -182,6 +203,7 @@ export function openPullRequestsHere(
   here: PagesHere,
   open: (pullRequest: NumberedAddress) => void,
   openPage: (pageId: string, place: PagePlace) => void,
+  openFile?: (path: string, lines: MentionLines | undefined, repository: string) => void,
 ): OpenAddressHere {
   return (address) => {
     if (address.href === undefined) return false;
@@ -191,7 +213,17 @@ export function openPullRequestsHere(
     const { thing } = routed;
 
     if (thing.kind === THING.PAGE && thing.place !== undefined) {
+      const anchor = pageAnchorOf(address);
+
+      if (anchor !== undefined) askPageSection(thing.pageId, anchor);
       openPage(thing.pageId, thing.place);
+
+      return true;
+    }
+
+    if (thing.kind === THING.FILE) {
+      if (thing.repository === undefined || openFile === undefined) return false;
+      openFile(thing.path, thing.lines, thing.repository);
 
       return true;
     }
@@ -209,7 +241,7 @@ function placeOfMention(mention: DescriptionMention): LinkDestination {
     : { kind: LINK_DESTINATION.SECTION, taskId: mention.taskId, anchor: mention.anchor };
 }
 
-function byListedTaskId(
+function byListedPlace(
   link: ReadLink,
   client: QueryClient,
   collections: TaskListCollections,
@@ -221,7 +253,12 @@ function byListedTaskId(
       ? undefined
       : numberedTaskIdNow(client, collections)({ workspace: link.workspace, number });
 
-  return taskId === undefined ? link : { ...link, place: withTaskId(link.place, taskId) };
+  const place = taskId === undefined ? link.place : withTaskId(link.place, taskId);
+
+  return {
+    ...link,
+    place: pageOnAgentTask(place, (agentId) => collections.agents.get(agentId)?.taskId),
+  };
 }
 
 function external(address: Address): Route {
@@ -339,7 +376,7 @@ export function useOpenLink(): (href: string) => void {
   return useCallback(
     (href: string) =>
       openAddress(
-        addressOf(href, router, (link) => byListedTaskId(link, queryClient, collections)),
+        addressOf(href, router, (link) => byListedPlace(link, queryClient, collections)),
         { openPlace, openHere, listed, onGitHub: pullRequestsOnGitHubNow(queryClient) },
       ),
     [openPlace, openHere, listed, queryClient, collections, router],

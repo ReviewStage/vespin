@@ -1,8 +1,18 @@
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { type CarriedDraft, carryDraft, type DraftEnd } from "@repo/features/inbox-draft";
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
-import { threadDraftEnd } from "../inbox/use-thread-answer.js";
+import { composerDraftSync } from "../composer-draft-sync.js";
+import { useInboxRowsSource } from "../host/host-provider.js";
+import { dropSentThreadDraft, threadDraftEnd } from "../inbox/use-thread-answer.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
-import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
+import {
+  clearSentAgentDraft,
+  keepDraft,
+  keepPictures,
+  keptDraft,
+  keptPictures,
+} from "./composer-drafts.js";
+import { useFollowedAgent } from "./use-agent.js";
 
 export const THREAD_BOX = {
   CHAT: "chat",
@@ -15,7 +25,19 @@ export type ThreadBoxStands =
 
 const lastStood = new Map<string, Map<string, ThreadBoxStands>>();
 
-function keptReplyEnd(agentId: string, root: string): DraftEnd {
+function keptReplyEnd(
+  agentId: string,
+  root: string,
+  taskId: string | null,
+  workspaceId: string | undefined,
+): DraftEnd {
+  const place = {
+    kind: COMPOSER_DRAFT_PLACE.AGENT,
+    taskId,
+    agentId,
+    thread: root,
+  } as const;
+
   const room = () =>
     (keptDraft(agentId, root)?.words ?? "") === "" && keptPictures(agentId, root).length === 0;
 
@@ -23,8 +45,9 @@ function keptReplyEnd(agentId: string, root: string): DraftEnd {
     if (room()) return undefined;
     const words = keptDraft(agentId, root)?.words ?? "";
     const pictures = keptPictures(agentId, root);
-    keepDraft(agentId, root, undefined);
-    keepPictures(agentId, root, []);
+    clearSentAgentDraft(agentId, root);
+
+    if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, place);
 
     return { words, files: pictures.map((picture) => picture.file) };
   };
@@ -32,6 +55,9 @@ function keptReplyEnd(agentId: string, root: string): DraftEnd {
   const lay = (draft: CarriedDraft) => {
     keepDraft(agentId, root, { words: draft.words, laidFor: undefined });
     keepPictures(agentId, root, draft.files.map(heldPictureOf));
+
+    if (workspaceId !== undefined)
+      composerDraftSync.noteAgentDraft(workspaceId, place, draft.words, draft.files);
   };
 
   return { room, take, lay };
@@ -54,6 +80,26 @@ export function useThreadBoxCarry(
   const box = stands?.box;
   const itemId = stands?.box === THREAD_BOX.INBOX ? stands.itemId : undefined;
   const unknown = useRef(false);
+  const rows = useInboxRowsSource();
+  const agent = useFollowedAgent(agentId);
+  const workspaceId = agent?.workspaceId;
+  const taskId = agent?.taskId ?? null;
+
+  const inboxEndOf = (targetItemId: string): DraftEnd => {
+    const row = rows.row(targetItemId);
+
+    return threadDraftEnd(
+      targetItemId,
+      {
+        kind: COMPOSER_DRAFT_PLACE.INBOX,
+        taskId: row?.taskId ?? taskId,
+        agentId: row?.agentId ?? agentId,
+        itemId: targetItemId,
+      },
+      workspaceId,
+      row?.revision,
+    );
+  };
 
   const carry = useEffectEvent(() => {
     if (stands === undefined) {
@@ -75,10 +121,14 @@ export function useThreadBoxCarry(
 
     if (last === undefined || sameStand(last, stands)) return;
 
+    const left = last.box === THREAD_BOX.INBOX ? rows.row(last.itemId) : undefined;
+
+    if (left !== undefined) dropSentThreadDraft(left, workspaceId);
+
     if (last.box === THREAD_BOX.INBOX && stands.box === THREAD_BOX.INBOX) return;
-    const chatEnd = chat ?? keptReplyEnd(agentId, root);
-    const from = last.box === THREAD_BOX.CHAT ? chatEnd : threadDraftEnd(last.itemId);
-    const to = stands.box === THREAD_BOX.CHAT ? chatEnd : threadDraftEnd(stands.itemId);
+    const chatEnd = chat ?? keptReplyEnd(agentId, root, taskId, workspaceId);
+    const from = last.box === THREAD_BOX.CHAT ? chatEnd : inboxEndOf(last.itemId);
+    const to = stands.box === THREAD_BOX.CHAT ? chatEnd : inboxEndOf(stands.itemId);
 
     carryDraft(from, to);
   });

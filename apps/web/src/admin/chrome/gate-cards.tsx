@@ -2,10 +2,10 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ADMIN_GATE_WORDS } from "@repo/panel/admin/gate-words";
 import { SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
 import {
+  AuthMark,
   AuthPage,
   BUTTON_VARIANT,
   Button,
-  ProductMark,
   SIGN_IN_UNFINISHED,
   SocialSignInCard,
   ViewingAsBanner,
@@ -14,14 +14,6 @@ import { UNREPORTED } from "@repo/ui/reported-failure";
 import { useMutation } from "@tanstack/react-query";
 import { authClient, stopImpersonating } from "../../auth-client";
 import { useSocialSignIn } from "../../sign-in-choices";
-
-function AdminMark(): React.JSX.Element {
-  return (
-    <span className="inline-flex w-13">
-      <ProductMark fill inherit />
-    </span>
-  );
-}
 
 export function SignInCard(): React.JSX.Element {
   const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
@@ -50,7 +42,7 @@ function Centered({
   action: { label: string; onPress: () => void };
 }): React.JSX.Element {
   return (
-    <AuthPage mark={<AdminMark />} title={title} description={description}>
+    <AuthPage mark={<AuthMark />} title={title} description={description}>
       <Button variant={BUTTON_VARIANT.OUTLINE} onClick={action.onPress}>
         {action.label}
       </Button>

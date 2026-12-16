@@ -15,6 +15,7 @@ import {
   slackAgentThread,
   slackChannelRepository,
   slackChatMessage,
+  slackHeardMessage,
   slackInstallation,
   slackMember,
 } from "../schemas/slack-installation.js";
@@ -634,7 +635,9 @@ const SlackPostSchema = Schema.Struct({
   direct: Schema.Boolean,
 });
 
-export type SlackPost = typeof SlackPostSchema.Type;
+const PostedSlackPostSchema = Schema.Struct({ ...SlackPostSchema.fields, postedAt: Schema.Date });
+
+export type SlackPost = typeof PostedSlackPostSchema.Type;
 
 const insertChatMessage = SqlSchema.void({
   Request: Schema.Struct({
@@ -653,7 +656,7 @@ const insertChatMessage = SqlSchema.void({
 
 const findChatMessage = SqlSchema.findOneOption({
   Request: ChatMessageKeySchema,
-  Result: SlackPostSchema,
+  Result: PostedSlackPostSchema,
   execute: ({ agentId, chatId }) =>
     Database.use((db) =>
       db
@@ -663,9 +666,120 @@ const findChatMessage = SqlSchema.findOneOption({
           ts: slackChatMessage.ts,
           managerApp: slackChatMessage.managerApp,
           direct: slackChatMessage.direct,
+          postedAt: slackChatMessage.createdAt,
         })
         .from(slackChatMessage)
         .where(and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId))),
+    ),
+});
+
+const SlackChatTargetSchema = Schema.Struct({
+  agentId: Schema.String,
+  chatId: Schema.String,
+  managerApp: Schema.Boolean,
+});
+
+export type SlackChatTarget = typeof SlackChatTargetSchema.Type;
+
+const SlackMessagePlaceSchema = Schema.Struct({
+  organizationId: Schema.String,
+  channelId: Schema.String,
+  ts: Schema.String,
+  managerApp: Schema.Boolean,
+});
+
+export type SlackMessagePlace = typeof SlackMessagePlaceSchema.Type;
+
+const SlackMessageAtSchema = Schema.Struct({
+  organizationId: Schema.String,
+  channelId: Schema.String,
+  ts: Schema.String,
+});
+
+const findChatMessagesAt = SqlSchema.findAll({
+  Request: SlackMessageAtSchema,
+  Result: SlackChatTargetSchema,
+  execute: ({ organizationId, channelId, ts }) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: slackChatMessage.agentId,
+          chatId: slackChatMessage.chatId,
+          managerApp: slackChatMessage.managerApp,
+        })
+        .from(slackChatMessage)
+        .where(
+          and(
+            eq(slackChatMessage.organizationId, organizationId),
+            eq(slackChatMessage.channelId, channelId),
+            eq(slackChatMessage.ts, ts),
+          ),
+        ),
+    ),
+});
+
+const findHeardOfChatMessage = SqlSchema.findOneOption({
+  Request: ChatMessageKeySchema,
+  Result: SlackMessagePlaceSchema,
+  execute: ({ agentId, chatId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: slackHeardMessage.organizationId,
+          channelId: slackHeardMessage.channelId,
+          ts: slackHeardMessage.ts,
+          managerApp: slackHeardMessage.managerApp,
+        })
+        .from(slackHeardMessage)
+        .where(and(eq(slackHeardMessage.agentId, agentId), eq(slackHeardMessage.chatId, chatId)))
+        .limit(1),
+    ),
+});
+
+const SlackHeardSchema = Schema.Struct({
+  agentId: Schema.String,
+  userId: Schema.String,
+  chatId: Schema.NullOr(Schema.String),
+  managerApp: Schema.Boolean,
+});
+
+export type SlackHeard = typeof SlackHeardSchema.Type;
+
+const insertHeardMessage = SqlSchema.void({
+  Request: Schema.Struct({
+    ...SlackMessageAtSchema.fields,
+    ...SlackHeardSchema.fields,
+    now: Schema.Date,
+  }),
+  execute: ({ now, ...row }) =>
+    Database.use((db) =>
+      db
+        .insert(slackHeardMessage)
+        .values({ ...row, createdAt: now })
+        .onConflictDoNothing(),
+    ),
+});
+
+const findHeardMessages = SqlSchema.findAll({
+  Request: SlackMessageAtSchema,
+  Result: SlackHeardSchema,
+  execute: ({ organizationId, channelId, ts }) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: slackHeardMessage.agentId,
+          userId: slackHeardMessage.userId,
+          chatId: slackHeardMessage.chatId,
+          managerApp: slackHeardMessage.managerApp,
+        })
+        .from(slackHeardMessage)
+        .where(
+          and(
+            eq(slackHeardMessage.organizationId, organizationId),
+            eq(slackHeardMessage.channelId, channelId),
+            eq(slackHeardMessage.ts, ts),
+          ),
+        ),
     ),
 });
 
@@ -1032,7 +1146,7 @@ export function slackThreadOfChatRoot(
 }
 
 export function recordSlackChatMessage(
-  message: typeof ChatMessageKeySchema.Type & SlackPost,
+  message: typeof ChatMessageKeySchema.Type & typeof SlackPostSchema.Type,
 ): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => insertChatMessage({ ...message, now }));
 }
@@ -1042,6 +1156,35 @@ export function slackPostOfChatMessage(
   chatId: string,
 ): TaskStoreEffect<Option.Option<SlackPost>> {
   return findChatMessage({ agentId, chatId });
+}
+
+export function slackChatMessagesAt(
+  organizationId: string,
+  channelId: string,
+  ts: string,
+): TaskStoreEffect<readonly SlackChatTarget[]> {
+  return findChatMessagesAt({ organizationId, channelId, ts });
+}
+
+export function slackHeardOfChatMessage(
+  agentId: string,
+  chatId: string,
+): TaskStoreEffect<Option.Option<SlackMessagePlace>> {
+  return findHeardOfChatMessage({ agentId, chatId });
+}
+
+export function recordSlackHeardMessage(
+  heard: typeof SlackMessageAtSchema.Type & SlackHeard,
+): TaskStoreEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => insertHeardMessage({ ...heard, now }));
+}
+
+export function slackHeardMessagesAt(
+  organizationId: string,
+  channelId: string,
+  ts: string,
+): TaskStoreEffect<readonly SlackHeard[]> {
+  return findHeardMessages({ organizationId, channelId, ts });
 }
 
 export function claimSlackThreadChatRoot(

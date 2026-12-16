@@ -128,7 +128,7 @@ function DraftRuns({
     const inner = <DraftRuns runs={run.runs} onOpenLink={onOpenLink} colors={colors} />;
 
     if (run.kind === DRAFT_RUN.MARK) {
-      const code = run.mark === DRAFT_MARK.CODE && { backgroundColor: colors.WELL };
+      const code = run.mark === DRAFT_MARK.CODE && { backgroundColor: colors.FILL_STRONG };
 
       return (
         <Text key={at} style={[MARK_LOOK[run.mark], code]}>

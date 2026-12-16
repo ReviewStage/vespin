@@ -2,6 +2,7 @@ import type { ListeningPortsAnswer, PortLabel } from "@repo/features/listening-p
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { Result, Schema } from "effect";
 import { SANDBOX_BROWSER } from "../browser/sandbox-browser.js";
+import { SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { labelOf } from "./port-label.js";
 
 const SOCKET_TABLES = ["/proc/net/tcp", "/proc/net/tcp6"] as const;
@@ -16,7 +17,10 @@ const ROOT_UID = "0";
 
 const PUBLISHERS: ReadonlySet<string> = new Set(["docker-proxy", "rootlesskit"]);
 
-const OWN_PORTS: ReadonlySet<number> = new Set([SANDBOX_BROWSER.DEVTOOLS_PORT]);
+const OWN_PORTS: ReadonlySet<number> = new Set([
+  SANDBOX_BROWSER.DEVTOOLS_PORT,
+  ...Object.values(SANDBOX_SERVICE_PORT),
+]);
 
 const LISTENERS_MARK = "vespin-listeners";
 

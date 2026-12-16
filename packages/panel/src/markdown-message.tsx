@@ -1,7 +1,7 @@
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import { matchRanges } from "@repo/features/search-tokens";
 import { keySpansIn } from "@repo/features/workspace-key";
-import { SEARCH_MATCH_CLASS } from "@repo/ui";
+import { InlineCode, SEARCH_MATCH_CLASS } from "@repo/ui";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -11,6 +11,7 @@ import {
   markdownStep,
 } from "@repo/ui/markdown";
 import { isWireString } from "@repo/wire";
+import { Array as Arr } from "effect";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import { createContext, memo, type ReactNode, useContext, useMemo } from "react";
 import { DescriptionDiagram } from "./description-diagram.js";
@@ -292,9 +293,7 @@ const COMPONENTS: MarkdownComponents = {
   pre: NoteFence,
 };
 
-const LINE_CODE: MarkdownComponents["code"] = ({ children }) => (
-  <code className="transcript-inline-code">{children}</code>
-);
+const LINE_CODE: MarkdownComponents["code"] = ({ children }) => <InlineCode>{children}</InlineCode>;
 
 function plainLink(
   href: string | undefined,
@@ -421,7 +420,7 @@ function diagramCode(pre: HastElement | undefined): string | undefined {
   if (rest.length > 0 || code?.type !== "element" || code.tagName !== "code") return undefined;
   const classes = code.properties.className;
 
-  if (!Array.isArray(classes) || !classes.includes(DIAGRAM_FENCE_CLASS)) return undefined;
+  if (!Arr.isArray(classes) || !classes.includes(DIAGRAM_FENCE_CLASS)) return undefined;
 
   if (!code.children.every((child) => child.type === "text")) return undefined;
 
@@ -462,7 +461,7 @@ function NoteFence({
 
   return (
     <TranscriptCodeBlock
-      className={Array.isArray(classes) ? classes.join(" ") : undefined}
+      className={Arr.isArray(classes) ? classes.join(" ") : undefined}
       node={code}
     />
   );

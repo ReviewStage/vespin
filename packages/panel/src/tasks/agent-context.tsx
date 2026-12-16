@@ -107,9 +107,6 @@ function ContextBody({
           {payer}
         </p>
       )}
-      <p className="m-0 text-caption-inline text-muted-foreground">
-        As of the agent's last step. ~ marks an estimate.
-      </p>
     </>
   );
 }

@@ -38,6 +38,7 @@ export type LostTurn = typeof LostTurnSchema.Type;
 
 export type LostTurnEnd =
   | { readonly status: typeof RUN_STATUS.CANCELED }
+  | { readonly status: typeof RUN_STATUS.SUCCEEDED }
   | {
       readonly status: typeof RUN_STATUS.FAILED;
       readonly failure: typeof TURN_FAILURE.SESSION_ENDED;
@@ -55,7 +56,8 @@ export type LostRunnerFailure =
   | typeof TURN_FAILURE.NO_PROGRESS
   | typeof TURN_FAILURE.RUNNER_LOST
   | typeof TURN_FAILURE.DEADLINE
-  | typeof TURN_FAILURE.PLAN_LIMIT;
+  | typeof TURN_FAILURE.PLAN_LIMIT
+  | typeof TURN_FAILURE.SANDBOX;
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 

@@ -1,6 +1,11 @@
 import { requireNativeView } from "expo";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import { type NativeSyntheticEvent, useColorScheme } from "react-native";
+import {
+  type NativeSyntheticEvent,
+  type StyleProp,
+  useColorScheme,
+  type ViewStyle,
+} from "react-native";
 import { longPressTree } from "./list-row.js";
 import { filledGroups, type LongPressGroup, menuPressAt } from "./row-menu-model.js";
 import type { PreviewTree } from "./row-preview-model.js";
@@ -13,6 +18,7 @@ interface PressedPlace {
 interface NativeContextMenuProps {
   readonly menu: string;
   readonly corner: number;
+  readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPressPlace: (event: NativeSyntheticEvent<PressedPlace>) => void;
   readonly onPressPreview: () => void;
   readonly children: ReactNode;
@@ -22,6 +28,8 @@ const MODULE = "NativeInteractions";
 
 const VIEW = "ContextMenuView";
 
+const NO_MENU = "";
+
 const NativeContextMenu: ComponentType<NativeContextMenuProps> =
   requireNativeView<NativeContextMenuProps>(MODULE, VIEW);
 
@@ -30,23 +38,29 @@ export function ContextMenu({
   title,
   preview,
   corner = 0,
+  style,
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
   readonly title?: string | undefined;
   readonly preview?: { readonly tree: PreviewTree; readonly onPress: () => void } | undefined;
   readonly corner?: number | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
 
-  if (filledGroups(groups).length === 0) return children;
+  const menu =
+    filledGroups(groups).length === 0
+      ? NO_MENU
+      : longPressTree(groups, title, colors, dark, preview?.tree);
 
   return (
     <NativeContextMenu
-      menu={longPressTree(groups, title, colors, dark, preview?.tree)}
+      menu={menu}
       corner={corner}
+      style={style}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
       onPressPreview={() => preview?.onPress()}
     >

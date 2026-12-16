@@ -15,8 +15,14 @@ cd "$APP_REPO_ROOT"
 
 if [[ $(uname -s) == Darwin ]]; then
     pnpm install --frozen-lockfile
+    if [[ $(uname -m) == arm64 ]]; then
+        pnpm --filter @repo/host-daemon smolvm
+    fi
 else
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+    if [[ -z ${CI:-} ]] && [[ $(uname -m) == x86_64 || $(uname -m) == aarch64 ]]; then
+        pnpm --filter @repo/host-daemon smolvm
+    fi
 fi
 
 if [[ -z ${CI:-} ]]; then

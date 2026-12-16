@@ -14,7 +14,11 @@ export * from "./agent-boot.js";
 
 export * from "./agent-browser-tab.js";
 
+export * from "./agent-desktop-driver.js";
+
 export * from "./agent-follower.js";
+
+export * from "./agent-message-reaction.js";
 
 export * from "./agent-pin.js";
 
@@ -24,6 +28,8 @@ export * from "./agent-queue.js";
 
 export * from "./agent-read.js";
 
+export * from "./agent-recording-session.js";
+
 export * from "./agent-repository.js";
 
 export * from "./agent-runner-lease.js";
@@ -31,6 +37,8 @@ export * from "./agent-runner-lease.js";
 export * from "./agent-runner-record.js";
 
 export * from "./agent-sandbox.js";
+
+export * from "./agent-session-sandbox.js";
 
 export * from "./agent-wakeup.js";
 
@@ -42,13 +50,15 @@ export * from "./auth.js";
 
 export * from "./automation.js";
 
+export * from "./base-snapshot.js";
+
 export * from "./claude-session-entry.js";
+
+export * from "./composer-draft.js";
 
 export * from "./conversation-usage.js";
 
 export * from "./custom-mcp-server.js";
-
-export * from "./description-comment.js";
 
 export * from "./description-revision.js";
 
@@ -82,6 +92,10 @@ export * from "./held-push.js";
 
 export * from "./host-pairing.js";
 
+export * from "./host-sandbox.js";
+
+export * from "./host-workspace-seed.js";
+
 export * from "./inbox.js";
 
 export * from "./inbox-item-read.js";
@@ -89,6 +103,10 @@ export * from "./inbox-item-read.js";
 export * from "./inbox-message.js";
 
 export * from "./inbox-message-alias.js";
+
+export * from "./inbox-message-version.js";
+
+export * from "./inbox-ranking.js";
 
 export * from "./installed-skill.js";
 
@@ -112,6 +130,8 @@ export * from "./manager-chat-reaction.js";
 
 export * from "./memory.js";
 
+export * from "./message-quote.js";
+
 export * from "./native-call-key.js";
 
 export * from "./origin.js";
@@ -126,19 +146,23 @@ export * from "./pull-request-chapters.js";
 
 export * from "./push-device.js";
 
+export * from "./red-pull-request-notice.js";
+
 export * from "./reply-button.js";
 
 export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
 
-export * from "./sandbox-firewall.js";
-
-export * from "./sandbox-firewall-clone.js";
+export * from "./sandbox-namespace-record.js";
 
 export * from "./sandbox-owner.js";
 
+export * from "./sandbox-release-tombstone.js";
+
 export * from "./sandbox-terminal-lease.js";
+
+export * from "./session-claim.js";
 
 export * from "./slack-config-token.js";
 
@@ -186,11 +210,17 @@ export * from "./workspace-former-slug.js";
 
 export * from "./workspace-preference.js";
 
+export * from "./workspace-rule.js";
+
+export * from "./workspace-sandbox-provider.js";
+
 export * from "./workspace-sandbox-script.js";
 
 export * from "./workspace-sandbox-script-run.js";
 
 export * from "./workspace-sandbox-size.js";
+
+export * from "./workspace-seed.js";
 
 export * from "./workspace-token-repository.js";
 

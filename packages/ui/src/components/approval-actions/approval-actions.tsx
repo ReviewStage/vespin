@@ -35,12 +35,27 @@ export const APPROVAL_COMMAND_PLACE = {
 export type ApprovalCommandPlace =
   (typeof APPROVAL_COMMAND_PLACE)[keyof typeof APPROVAL_COMMAND_PLACE];
 
+export const APPROVAL_OFFER = {
+  ONCE_OR_ALWAYS: "once-or-always",
+  ONCE_OR_SENDERS: "once-or-senders",
+  ONCE: "once",
+} as const;
+
+export type ApprovalOffer = (typeof APPROVAL_OFFER)[keyof typeof APPROVAL_OFFER];
+
 const WORDS = {
   ALLOW: APPROVAL_PRESS_WORDS.ALLOW,
   ALLOW_FOR_AGENT: APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT,
+  ALLOW_SENDERS: APPROVAL_PRESS_WORDS.ALLOW_SENDERS,
   ALLOWING: APPROVAL_PRESS_WORDS.ALLOWING,
   ...DENY_NOTE_WORDS,
 } as const;
+
+const ALWAYS_WORDS = {
+  [APPROVAL_OFFER.ONCE_OR_ALWAYS]: WORDS.ALLOW_FOR_AGENT,
+  [APPROVAL_OFFER.ONCE_OR_SENDERS]: WORDS.ALLOW_SENDERS,
+  [APPROVAL_OFFER.ONCE]: WORDS.ALLOW_FOR_AGENT,
+} as const satisfies Record<ApprovalOffer, string>;
 
 export interface DenyNoteDoors {
   readonly busy: boolean;
@@ -111,6 +126,7 @@ export function ApprovalActions({
   note,
   command,
   commandPlace = APPROVAL_COMMAND_PLACE.IN_PRESS,
+  offer = APPROVAL_OFFER.ONCE_OR_ALWAYS,
   onAnswer,
 }: {
   answering?: ApprovalAction | undefined;
@@ -119,6 +135,7 @@ export function ApprovalActions({
   note?: ((doors: DenyNoteDoors) => ReactNode) | undefined;
   command?: string | undefined;
   commandPlace?: ApprovalCommandPlace | undefined;
+  offer?: ApprovalOffer | undefined;
   onAnswer: (action: ApprovalAction, message?: string) => void;
 }): React.JSX.Element {
   const [denying, setDenying] = useState(false);
@@ -150,22 +167,24 @@ export function ApprovalActions({
           >
             {WORDS.ALLOW}
           </Button>
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            disabled={out && answering !== APPROVAL_ACTION.ALLOW_FOR_AGENT}
-            busy={answering === APPROVAL_ACTION.ALLOW_FOR_AGENT}
-            busyLabel={WORDS.ALLOWING}
-            onClick={() => onAnswer(APPROVAL_ACTION.ALLOW_FOR_AGENT)}
-          >
-            {command === undefined || commandPlace !== APPROVAL_COMMAND_PLACE.IN_PRESS ? (
-              WORDS.ALLOW_FOR_AGENT
-            ) : (
-              <>
-                {`${WORDS.ALLOW_FOR_AGENT} `}
-                <CommandWords variant={TEXT_VARIANT.LABEL}>{command}</CommandWords>
-              </>
-            )}
-          </Button>
+          {offer === APPROVAL_OFFER.ONCE ? null : (
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              disabled={out && answering !== APPROVAL_ACTION.ALLOW_FOR_AGENT}
+              busy={answering === APPROVAL_ACTION.ALLOW_FOR_AGENT}
+              busyLabel={WORDS.ALLOWING}
+              onClick={() => onAnswer(APPROVAL_ACTION.ALLOW_FOR_AGENT)}
+            >
+              {command === undefined || commandPlace !== APPROVAL_COMMAND_PLACE.IN_PRESS ? (
+                ALWAYS_WORDS[offer]
+              ) : (
+                <>
+                  {`${ALWAYS_WORDS[offer]} `}
+                  <CommandWords variant={TEXT_VARIANT.LABEL}>{command}</CommandWords>
+                </>
+              )}
+            </Button>
+          )}
           <Button variant={BUTTON_VARIANT.OUTLINE} disabled={out} onClick={() => setDenying(true)}>
             {WORDS.DENY}
           </Button>

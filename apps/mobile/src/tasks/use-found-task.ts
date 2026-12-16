@@ -50,7 +50,7 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
 }
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the task again did not go.", cause);
+  console.error("Failed to refetch the task.", cause);
 }
 
 function unlistedFound(

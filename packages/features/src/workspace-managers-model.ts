@@ -29,7 +29,7 @@ export const MANAGER_SORT_WORDS = {
   [MANAGER_SORT.CREATED]: "Date created",
 } as const satisfies Record<ManagerSort, string>;
 
-export const DEFAULT_MANAGER_SORT: ManagerSort = MANAGER_SORT.CREATED;
+export const DEFAULT_MANAGER_SORT: ManagerSort = MANAGER_SORT.RECENT_ACTIVITY;
 
 type SortedManager = ListedManager &
   Pick<ListedAgent, "title" | "status" | "runStartedAt" | "settledAt">;
@@ -112,6 +112,29 @@ export function managersFirst<Agent>(
   return agents.toSorted((one, other) => rank(one) - rank(other));
 }
 
+export interface ManagersApart<Agent> {
+  readonly managers: readonly Agent[];
+  readonly agents: readonly Agent[];
+}
+
+export function managersApart<Agent>(
+  agents: readonly Agent[],
+  summaryOf: (agent: Agent) => Pick<AgentSummary, "kind" | "managerRole" | "taskId"> | undefined,
+): ManagersApart<Agent> {
+  const manager = (agent: Agent): boolean => {
+    const summary = summaryOf(agent);
+
+    return summary !== undefined && isManager(summary);
+  };
+
+  const sorted = managersFirst(agents, summaryOf);
+
+  return {
+    managers: sorted.filter(manager),
+    agents: sorted.filter((agent) => !manager(agent)),
+  };
+}
+
 type ServingManager = Pick<
   ListedAgent,
   "kind" | "managerRole" | "taskId" | "workspaceId" | "startedBy"
@@ -146,12 +169,12 @@ export function managerChatUnread(
   );
 }
 
-export interface PinnedManager<Agent extends AgentSummary = ListedAgent> {
+export interface PinnedManager<Agent extends Pick<AgentSummary, "id"> = ListedAgent> {
   readonly agent: Agent;
   readonly place: PinPlace;
 }
 
-export function pinnedManagersOf<Agent extends AgentSummary>(
+export function pinnedManagersOf<Agent extends Pick<AgentSummary, "id">>(
   managers: readonly Agent[],
   pins: readonly TaskAgentPin[],
 ): readonly PinnedManager<Agent>[] {

@@ -40,10 +40,12 @@ import { useAppCommand } from "./app-commands.js";
 import {
   FIND_DETAIL_ATTRIBUTE,
   FIND_DETAILS_LEFT_OUT,
+  FIND_SCOPE_ATTRIBUTE,
   type FindPainting,
   findRanges,
   matchFrom,
   NO_PAINTING,
+  placed,
   releaseFolds,
   repaint,
   reveal,
@@ -121,14 +123,12 @@ interface FindScopeDoors {
   readonly offer: (source: FindSource | undefined) => void;
   readonly press: (chord: FindChord) => void;
   readonly offerDetails: (offered: boolean) => void;
-  readonly hold: () => () => void;
 }
 
 const FindScopeContext = createContext<FindScopeDoors>({
   offer: () => undefined,
   press: () => undefined,
   offerDetails: () => undefined,
-  hold: () => () => undefined,
 });
 
 const FindDetailsContext = createContext(true);
@@ -156,18 +156,24 @@ function useFindMatches(
   query: string,
   leftOut: string | undefined,
   kept: { readonly at: number; readonly onAt: (at: number) => void },
-  held: { readonly now: () => boolean; readonly drawing: boolean },
 ): FindMatches {
   const painting = useRef<FindPainting>(NO_PAINTING);
+  const live = useRef<Range | undefined>(undefined);
+  const anchor = useRef<Range | undefined>(undefined);
   const folds = useRef(new Set<HTMLDetailsElement>());
   const [tally, setTally] = useState<FindTally>({ count: 0, at: -1 });
   const { onAt } = kept;
-  const { now: drawingNow, drawing } = held;
 
   const paint = useCallback(
     (next: FindPainting) => {
       repaint(painting.current, next);
       painting.current = next;
+      const current = next.ranges[next.at];
+      live.current ??= document.createRange();
+
+      if (current === undefined) anchor.current = undefined;
+      else if (current.startContainer.isConnected) anchor.current = placed(live.current, current);
+
       setTally({ count: next.ranges.length, at: next.at });
       onAt(next.at);
     },
@@ -183,18 +189,13 @@ function useFindMatches(
       return;
     }
 
-    if (drawing || drawingNow()) return;
-
     const search = (shown: boolean) => {
-      const held = painting.current;
       const ranges = findRanges(root, query, leftOut);
       const resume = resumed.current;
       resumed.current = -1;
 
       const at =
-        resume >= 0 && resume < ranges.length
-          ? resume
-          : matchFrom(ranges, held.ranges[held.at], root);
+        resume >= 0 && resume < ranges.length ? resume : matchFrom(ranges, anchor.current, root);
 
       paint({ ranges, at });
       const range = ranges[at];
@@ -206,7 +207,7 @@ function useFindMatches(
     search(true);
 
     return watchText(root, () => search(false));
-  }, [root, query, leftOut, paint, drawing, drawingNow]);
+  }, [root, query, leftOut, paint]);
 
   useEffect(() => () => repaint(painting.current, NO_PAINTING), []);
 
@@ -413,11 +414,6 @@ export function useFindSource(source: FindSource | undefined): void {
   }, [offer, source]);
 }
 
-export function useFindWait(drawing: boolean): void {
-  const { hold } = useContext(FindScopeContext);
-  useLayoutEffect(() => (drawing ? hold() : undefined), [hold, drawing]);
-}
-
 export function useFindPress(): (chord: FindChord) => void {
   return useContext(FindScopeContext).press;
 }
@@ -460,9 +456,6 @@ export function FindScope({
   const drawn = useDisclosure(open);
   const [source, setSource] = useState<FindSource | undefined>(undefined);
   const [offerings, setOfferings] = useState(0);
-  const holds = useRef(0);
-  const [drawing, setDrawing] = useState(false);
-  const drawingNow = useCallback(() => holds.current > 0, []);
   const offered = offerings > 0;
 
   const { value: detailsSearched, choose: setDetailsSearched } = useAccountChoice(
@@ -480,7 +473,6 @@ export function FindScope({
     open ? query : "",
     searchesDetails ? undefined : FIND_DETAILS_LEFT_OUT,
     { at, onAt },
-    { now: drawingNow, drawing },
   );
 
   const sourceMatches = useSourceMatches(source, open ? query : "");
@@ -527,29 +519,20 @@ export function FindScope({
     offer: setSource,
     press: (chord) => pressed.current(chord),
     offerDetails: (offering) => setOfferings((held) => held + (offering ? 1 : -1)),
-    hold: () => {
-      holds.current += 1;
-      setDrawing(true);
-
-      return () => {
-        holds.current -= 1;
-
-        if (holds.current === 0) setDrawing(false);
-      };
-    },
   }));
 
   return (
     <Fill
       ref={setRoot}
       className={className === undefined ? FIND_SCOPE : `${className} ${FIND_SCOPE}`}
+      {...{ [FIND_SCOPE_ATTRIBUTE]: "" }}
       {...props}
     >
       {!drawn.mounted || (drawn.leaving && motionHeld()) ? null : (
         <FindBar
           query={query}
           onQuery={setQuery}
-          tally={drawing ? undefined : tallied}
+          tally={tallied}
           details={
             offered ? { searched: detailsSearched, onSearched: setDetailsSearched } : undefined
           }

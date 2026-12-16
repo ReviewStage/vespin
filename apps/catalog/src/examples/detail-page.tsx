@@ -171,7 +171,7 @@ function TaskInPanel(): React.JSX.Element {
           items={PANEL_TABS}
           value="conversation"
           onChange={() => undefined}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
           panels={(value) => ({ tab: `panel-${value}-tab`, panel: `panel-${value}-panel` })}
         />
       }

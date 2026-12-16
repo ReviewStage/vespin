@@ -1,4 +1,4 @@
-import { Predicate, Struct } from "effect";
+import { Array as Arr, Predicate, Struct } from "effect";
 import type { IntegrationProvider } from "./integration-wire.js";
 import { COMPUTER_ACTION, type ComputerAction } from "./machine-command-wire.js";
 import { countWords } from "./words.js";
@@ -84,6 +84,7 @@ export const CALL_KIND = {
   CHAT_THREAD_READ: "chat-thread-read",
   CHAT_SEARCH: "chat-search",
   CHAT_REACT: "chat-react",
+  AGENT_REACT: "agent-react",
   CHAT_EDIT: "chat-edit",
   LIST_TASKS: "list-tasks",
   REMEMBER: "remember",
@@ -185,6 +186,7 @@ export const CALL_WORDS = {
   [CALL_KIND.CHAT_THREAD_READ]: { verb: "Read a thread of the chat", code: false },
   [CALL_KIND.CHAT_SEARCH]: { verb: "Searched the chat:", code: false },
   [CALL_KIND.CHAT_REACT]: { verb: "Reacted in the chat:", code: false },
+  [CALL_KIND.AGENT_REACT]: { verb: "Reacted to the agent's message:", code: false },
   [CALL_KIND.CHAT_EDIT]: { verb: "Edited in the chat:", code: false },
   [CALL_KIND.LIST_TASKS]: { verb: "Listed the tasks", code: false },
   [CALL_KIND.REMEMBER]: { verb: "Saved to memory:", code: false },
@@ -218,6 +220,7 @@ const BROWSER_ACTION_WORDS: ReadonlyMap<string, string> = new Map([
   ["console", "read the console"],
   ["close", "closed"],
   ["record", "started recording"],
+  ["mark", "marked recording"],
   ["stop_recording", "stopped recording"],
 ]);
 
@@ -232,6 +235,7 @@ const COMPUTER_ACTION_WORDS = {
   [COMPUTER_ACTION.SET_VALUE]: "Set a value in",
   [COMPUTER_ACTION.PERFORM_SECONDARY_ACTION]: "Acted in",
   [COMPUTER_ACTION.RECORD]: "Started recording",
+  [COMPUTER_ACTION.MARK]: "Marked recording",
   [COMPUTER_ACTION.STOP_RECORDING]: "Stopped recording",
 } as const satisfies { readonly [Action in ComputerAction]: string };
 
@@ -246,6 +250,7 @@ const COMPUTER_ACTION_NOT_RUN_WORDS = {
   [COMPUTER_ACTION.SET_VALUE]: "Didn't set a value in",
   [COMPUTER_ACTION.PERFORM_SECONDARY_ACTION]: "Didn't act in",
   [COMPUTER_ACTION.RECORD]: "Didn't start recording",
+  [COMPUTER_ACTION.MARK]: "Didn't mark recording",
   [COMPUTER_ACTION.STOP_RECORDING]: "Didn't stop recording",
 } as const satisfies { readonly [Action in ComputerAction]: string };
 
@@ -492,10 +497,10 @@ export type TurnRow<B> =
 export function readAlike<Value>(a: Value, b: Value, depth: number): boolean {
   if (Object.is(a, b)) return true;
 
-  if (Array.isArray(a) || Array.isArray(b)) {
+  if (Arr.isArray(a) || Arr.isArray(b)) {
     return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
+      Arr.isArray(a) &&
+      Arr.isArray(b) &&
       a.length === b.length &&
       a.every((item, at) => readAlike(item, b[at], depth))
     );

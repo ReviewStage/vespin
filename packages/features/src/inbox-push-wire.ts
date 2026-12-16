@@ -1,5 +1,10 @@
 import { Schema as EffectSchema, flow, Option } from "effect";
-import { iosAgentRoute, iosAppRouteOf } from "./ios-app-links.js";
+import {
+  iosAgentRoute,
+  iosAppRouteOf,
+  iosCatchUpRoute,
+  iosInboxMessageRoute,
+} from "./ios-app-links.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 
 export const PUSH_KIND = {
@@ -14,16 +19,24 @@ export const PUSH_KIND = {
 export const PUSH_CATEGORY = {
   DECIDE: "inbox-decide",
   REPLY: "inbox-reply",
+  POST: "inbox-post",
+  REMINDER: "later-reminder",
   RUN_FAILED: "agent-run-failed",
 } as const;
 
 export const INBOX_PUSH_ACTION = {
   REPLY: "reply",
+  MARK_DONE: "mark-done",
+  REMINDER_SNOOZE_1H: "reminder-snooze-1h",
+  REMINDER_DONE: "reminder-done",
 } as const;
 
 export const INBOX_PUSH_PRESS = {
   CHOOSE: "choose",
   REPLY: "reply",
+  MARK_DONE: "mark-done",
+  REMINDER_SNOOZE_1H: "reminder-snooze-1h",
+  REMINDER_DONE: "reminder-done",
 } as const;
 
 const OPTION_PLACE = /^(?:0|[1-9]\d{0,2})$/u;
@@ -84,7 +97,7 @@ const inboxPushSchema = EffectSchema.Union([
 
 export type InboxPush = typeof inboxPushSchema.Type;
 
-export type InboxPushPress =
+export type ThreadPushPress =
   | {
       readonly kind: typeof INBOX_PUSH_PRESS.CHOOSE;
       readonly itemId: string;
@@ -97,8 +110,24 @@ export type InboxPushPress =
       readonly text: string;
     };
 
+export type InboxPushPress =
+  | ThreadPushPress
+  | {
+      readonly kind: typeof INBOX_PUSH_PRESS.MARK_DONE;
+      readonly itemId: string;
+      readonly revision: number;
+    }
+  | {
+      readonly kind: typeof INBOX_PUSH_PRESS.REMINDER_SNOOZE_1H;
+      readonly laterItemId: string;
+    }
+  | {
+      readonly kind: typeof INBOX_PUSH_PRESS.REMINDER_DONE;
+      readonly laterItemId: string;
+    };
+
 export interface InboxPushResponse {
-  readonly route: string;
+  readonly route?: string;
   readonly press?: InboxPushPress;
 }
 
@@ -141,7 +170,16 @@ export function inboxPushOfRequest(request: InboxPushRequest): InboxPush | undef
 
 function routeOf(
   push: Exclude<InboxPush, { readonly kind: typeof PUSH_KIND.SETTLED }>,
+  press: InboxPushPress | undefined,
 ): string | undefined {
+  if (
+    press?.kind === INBOX_PUSH_PRESS.MARK_DONE ||
+    press?.kind === INBOX_PUSH_PRESS.REMINDER_SNOOZE_1H ||
+    press?.kind === INBOX_PUSH_PRESS.REMINDER_DONE
+  ) {
+    return undefined;
+  }
+
   if (push.kind === PUSH_KIND.RUN_FAILED) return iosAgentRoute(push.agentId);
 
   if ("chatId" in push) {
@@ -152,13 +190,21 @@ function routeOf(
     });
   }
 
+  if (push.kind === PUSH_KIND.REMINDER) return iosInboxMessageRoute(push.itemId, push.messageId);
+
+  if (push.kind === PUSH_KIND.ASK && press === undefined) return iosCatchUpRoute(push.itemId);
+
   return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: push.itemId });
 }
 
-function pressOf(
+function threadPressOf(
   push: typeof threadPushSchema.Type,
   action: InboxPushAction,
 ): InboxPushPress | undefined {
+  if (push.kind === PUSH_KIND.POST && action.actionId === INBOX_PUSH_ACTION.MARK_DONE) {
+    return { kind: INBOX_PUSH_PRESS.MARK_DONE, itemId: push.itemId, revision: push.revision };
+  }
+
   if (action.actionId === INBOX_PUSH_ACTION.REPLY) {
     const text = action.text?.trim() ?? "";
 
@@ -173,17 +219,40 @@ function pressOf(
     : { kind: INBOX_PUSH_PRESS.CHOOSE, itemId: push.itemId, messageId: push.messageId, option };
 }
 
+function reminderPressOf(
+  push: typeof threadReminderPushSchema.Type | typeof chatReminderPushSchema.Type,
+  action: InboxPushAction,
+): InboxPushPress | undefined {
+  if (action.actionId === INBOX_PUSH_ACTION.REMINDER_SNOOZE_1H) {
+    return { kind: INBOX_PUSH_PRESS.REMINDER_SNOOZE_1H, laterItemId: push.laterItemId };
+  }
+
+  if (action.actionId === INBOX_PUSH_ACTION.REMINDER_DONE) {
+    return { kind: INBOX_PUSH_PRESS.REMINDER_DONE, laterItemId: push.laterItemId };
+  }
+
+  return undefined;
+}
+
 export function inboxPushResponseOf(
   push: InboxPush | undefined,
   action: InboxPushAction,
 ): InboxPushResponse | undefined {
   if (push === undefined || push.kind === PUSH_KIND.SETTLED) return undefined;
-  const route = routeOf(push);
-
-  if (route === undefined) return undefined;
 
   const press =
-    push.kind === PUSH_KIND.ASK || push.kind === PUSH_KIND.POST ? pressOf(push, action) : undefined;
+    push.kind === PUSH_KIND.ASK || push.kind === PUSH_KIND.POST
+      ? threadPressOf(push, action)
+      : push.kind === PUSH_KIND.REMINDER
+        ? reminderPressOf(push, action)
+        : undefined;
 
-  return press === undefined ? { route } : { route, press };
+  const route = routeOf(push, press);
+
+  if (route === undefined && press === undefined) return undefined;
+
+  return {
+    ...(route === undefined ? undefined : { route }),
+    ...(press === undefined ? undefined : { press }),
+  };
 }

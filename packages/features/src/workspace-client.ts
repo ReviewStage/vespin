@@ -29,6 +29,11 @@ import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
+import {
+  type WorkspaceLinear,
+  workspaceLinearDisconnectRequestSchema,
+  workspaceLinearRequestSchema,
+} from "./linear-install-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import {
   type WorkspaceSentry,
@@ -295,6 +300,37 @@ export class HostedWorkspaceClient {
     );
   }
 
+  linearInstall(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceLinearRequestSchema)({ workspaceId }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaceLinear.install, admitted),
+      (answer) => answer.url,
+    );
+  }
+
+  linearDisconnect(
+    workspaceId: string,
+    organizationId: string,
+  ): Effect.Effect<WorkspaceCallResult<WorkspaceLinear>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceLinearDisconnectRequestSchema)({ workspaceId, organizationId }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.workspaceLinear.disconnect, admitted),
+      (answer) => answer,
+    );
+  }
+
   sentryInstall(
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<string>, never, HttpClient.HttpClient> {
@@ -338,21 +374,6 @@ export class HostedWorkspaceClient {
       hostedCall(this.#hosted.workspaceSlackBot.read, {
         [WORKSPACE_SLACK_BOT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
       }),
-      (answer) => answer,
-    );
-  }
-
-  slackBotConnect(
-    workspaceId: string,
-  ): Effect.Effect<WorkspaceCallResult<WorkspaceSlackBot>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspaceSlackBotRequestSchema)({ workspaceId }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaceSlackBot.connect, admitted),
       (answer) => answer,
     );
   }

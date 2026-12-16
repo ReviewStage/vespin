@@ -3,10 +3,13 @@ import type { LaunchPath } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import type { CommandExit, SandboxError, SandboxFile } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import {
   type Brand,
   Context,
@@ -16,19 +19,14 @@ import {
   type Option,
   type Redacted,
 } from "effect";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
 import type {
   AgentRepositoryRead,
   CheckoutRefused,
   CheckoutServices,
 } from "../coder-host/checkout.js";
-import type {
-  FirewallLaunch,
-  FirewallSources,
-  LaunchSwapKind,
-  LaunchSwaps,
-  PlaceholderSwap,
-} from "../sandbox-firewall.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import type { KeyRefusal, PlanRefusal } from "../sessions/agent-sessions.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { FileProbe, SandboxUpload } from "./sandbox-upload.js";
@@ -60,6 +58,7 @@ export interface MachineLayout {
   readonly linesRead: boolean;
   readonly diskSessions: boolean;
   readonly permissionModes: boolean;
+  readonly fetchesFiles: boolean;
 }
 
 export interface RunnerMark {
@@ -94,6 +93,7 @@ export interface FoundPlace {
   readonly runner: RecordedRunner | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
+  readonly sandboxProvider?: SandboxProviderKey | undefined;
 }
 
 interface ResumedPlace {
@@ -102,31 +102,9 @@ interface ResumedPlace {
   readonly setUpDue?: boolean;
 }
 
-interface MachineFirewall {
-  readonly write: (
-    place: MachinePlace,
-    userId: string,
-    sources: FirewallSources,
-  ) => Effect.Effect<void, SandboxError, DatabaseServices>;
-  readonly keepLaunch: (
-    place: MachinePlace,
-    userId: string,
-    launch: FirewallLaunch,
-  ) => Effect.Effect<void, SandboxError, DatabaseServices>;
-}
-
 export interface RunnerCredential {
   readonly variable: string;
   readonly value: Redacted.Redacted<string>;
-  readonly target: Pick<PlaceholderSwap, "domain" | "path" | "alsoOn">;
-  readonly header: string;
-  readonly scheme: string;
-  readonly slot: LaunchSwapKind;
-}
-
-export interface DeliveredCredentials {
-  readonly env: Readonly<Record<string, string>>;
-  readonly swaps: LaunchSwaps;
 }
 
 export const RESTORE_OUTCOME = {
@@ -193,6 +171,7 @@ export interface OpenedPlace {
   readonly checkoutPath: string;
   readonly finishCheckout: Effect.Effect<void, { readonly _tag: string }>;
   readonly path?: LaunchPath;
+  readonly sourceMissed?: boolean;
 }
 
 export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
@@ -202,10 +181,11 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly name: MachineName;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
+  readonly mark: RunnerMark;
   readonly firstLines: (
     ready: A,
     handle: RunnerHandle,
-  ) => Effect.Effect<{ readonly lines: string; readonly mark: RunnerMark }, EL, RL>;
+  ) => Effect.Effect<string | undefined, EL, RL>;
   readonly abandon: (ready: A) => Effect.Effect<void, { readonly _tag: string }, RL>;
 }
 
@@ -222,10 +202,6 @@ export interface AgentMachineService {
   readonly layout: (
     agent: Agent,
   ) => Effect.Effect<MachineLayout, LaunchRefused | { readonly _tag: string }>;
-  readonly deliverCredentials: (
-    agent: Agent,
-    credentials: readonly RunnerCredential[],
-  ) => DeliveredCredentials;
   readonly open: <A, E, R, B, EB, RB>(
     ask: MachineOpen<B, EB, RB>,
     use: (opened: OpenedPlace, beside: B) => Effect.Effect<A, E, R>,
@@ -248,7 +224,10 @@ export interface AgentMachineService {
     },
     record: RunnerRecord,
   ) => Effect.Effect<void, SandboxError | StoreFailure, DatabaseServices>;
-  readonly firewall: MachineFirewall;
+  readonly writeGitHubCredential: <E, R>(
+    place: MachinePlace,
+    credential: Effect.Effect<RepositoryCredential | undefined, E, R>,
+  ) => Effect.Effect<void, E | SandboxError, R>;
   readonly resume: (
     found: FoundPlace,
     agent: Agent,
@@ -269,6 +248,10 @@ export interface AgentMachineService {
     place: MachinePlace,
     files: readonly HomeFile[],
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
+  readonly fetchFiles: (
+    place: MachinePlace,
+    files: readonly StoredRunnerLineFile[],
+  ) => Effect.Effect<readonly string[], SandboxError | LaunchRefused | BlobStoreFailure>;
   readonly checkOutMissing: (
     place: MachinePlace,
     target: ConversationTarget,
@@ -327,6 +310,48 @@ export interface AgentMachineService {
     session: string,
     path: string,
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly burnedVideo: (
+    session: string,
+    path: string,
+    marks: readonly RecordingMark[],
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly renderRecordingGif: (
+    session: string,
+    options: {
+      readonly bytes: Uint8Array;
+      readonly extension: string;
+      readonly marks: readonly RecordingMark[];
+    },
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly burnedComparisonVideo: (
+    session: string,
+    options: {
+      readonly beforePath: string;
+      readonly afterPath: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly renderComparison: (
+    session: string,
+    options: {
+      readonly beforeBytes: Uint8Array;
+      readonly beforeExtension: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterBytes: Uint8Array;
+      readonly afterExtension: string;
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
+  ) => Effect.Effect<RenderedComparison | undefined, SandboxError>;
+}
+
+export interface RenderedComparison {
+  readonly video: Uint8Array;
+  readonly preview: Uint8Array | undefined;
 }
 
 export const PHONE_COPY = {
@@ -347,11 +372,27 @@ export interface SelfUpload {
     kind: PhoneCopyKind,
     upload: SandboxUpload,
   ) => Effect.Effect<boolean, SandboxError>;
+  readonly uploadBurnedVideo: (
+    path: string,
+    marks: readonly RecordingMark[],
+    upload: SandboxUpload,
+  ) => Effect.Effect<boolean, SandboxError>;
+  readonly uploadBurnedComparisonVideo: (
+    options: {
+      readonly beforePath: string;
+      readonly afterPath: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
+    upload: SandboxUpload,
+  ) => Effect.Effect<boolean, SandboxError>;
 }
 
 export type MachineLifecycle = Omit<
   AgentMachineService,
-  "layout" | "open" | "resume" | "checkOutMissing" | "deliverCredentials" | "launchRunner"
+  "layout" | "open" | "resume" | "checkOutMissing" | "launchRunner"
 >;
 
 export class AgentMachine extends Context.Service<AgentMachine, AgentMachineService>()(

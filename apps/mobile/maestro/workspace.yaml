@@ -1,4 +1,6 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -7,7 +9,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
@@ -34,6 +36,19 @@ appId: dev.vespin.ios
     env:
       TAB: Tasks
 - assertNotVisible: "Weekly digest email"
+- waitForAnimationToEnd
+- takeScreenshot: workspace-switched-tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
+      - assertVisible: "Relay"
+      - waitForAnimationToEnd
+      - takeScreenshot: workspace-switched-home
 - stopApp
 - launchApp:
     arguments:
@@ -41,9 +56,9 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Home|Tasks"
     timeout: 30000
 - assertNotVisible: "Release manager"
 - runFlow:
@@ -66,5 +81,5 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - assertVisible: "Needs you.*[1-9][0-9]*"

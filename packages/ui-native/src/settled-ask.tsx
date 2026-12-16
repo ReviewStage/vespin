@@ -1,32 +1,47 @@
+import { HStack, Image, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
+import {
+  accessibilityHidden,
+  accessibilityLabel,
+  accessibilityValue,
+  buttonStyle,
+  foregroundStyle,
+} from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { ASK_PRESS, unnamedStep } from "@repo/features/inbox-ask-words";
-import { fieldValueOf, type InboxDraft, picksNone } from "@repo/features/inbox-draft";
+import { unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
+import {
+  allStepsTicked,
+  fieldValueOf,
+  type InboxDraft,
+  picksNone,
+} from "@repo/features/inbox-draft";
 import {
   decideButtons,
   type InboxDecideAsk,
+  type InboxDoAsk,
   type InboxKnownAsk,
 } from "@repo/features/inbox-list-model";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
+  answeredAsk,
+  answerWords,
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_OPTION_MEDIA,
-  INBOX_REPLY,
   type InboxField,
   type InboxOption,
   type InboxOptionMedia,
   type InboxOptionPage,
-  type InboxReplyKind,
   knownOptionMedia,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import type { ReactNode } from "react";
+import { useScaledSize } from "./accessibility.js";
 import {
   ANSWER_FIELD,
   type AnswerField,
@@ -39,9 +54,15 @@ import {
 } from "./ask-card.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
-import { GLYPH } from "./glyph.js";
+import { font } from "./font.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
+import { useRecycledRowState } from "./recycled-row.js";
+import { Text } from "./text.js";
 import type { ThreadMessage } from "./thread-page.js";
+import { useColors } from "./tokens/colors.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
 const FIELD_KIND = {
   [INBOX_FIELD.TEXT]: ANSWER_FIELD.TEXT,
@@ -83,12 +104,14 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
         title: piece.caption ?? (recording ? RECORDING_WORD : PICTURE_WORD),
         caption: piece.caption,
         source,
+        ...(recording && piece.marks !== undefined ? { marks: piece.marks } : undefined),
         onRetry: () => doors.retry(piece.attachmentId),
         onOpen: recording ? doors.openVideoElsewhere : undefined,
       };
     }
 
     case INBOX_OPTION_MEDIA.PAGE:
+    case INBOX_OPTION_MEDIA.AGENT_PAGE:
       return {
         kind: CHOICE_MEDIA.PAGE,
         title: piece.title,
@@ -134,31 +157,18 @@ export function cardFields(
   });
 }
 
-type DoReply = typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE;
-
-function settledPress({ press }: Pick<InboxDraft, "press">): DoReply | undefined {
-  return press === INBOX_REPLY.DONE || press === INBOX_REPLY.NOT_DONE ? press : undefined;
-}
-
-export function doActs(
-  decision: InboxReplyKind | undefined,
-  press?: ((reply: DoReply) => void) | undefined,
-): readonly AskAct[] {
-  return [
-    {
-      label: ASK_PRESS.DONE,
-      symbol: GLYPH.CHECK,
-      pressed: decision === INBOX_REPLY.DONE,
-      onPress: press === undefined ? undefined : () => press(INBOX_REPLY.DONE),
-    },
-    {
-      label: ASK_PRESS.NOT_DONE,
-      symbol: GLYPH.UNDO,
-      quiet: true,
-      pressed: decision === INBOX_REPLY.NOT_DONE,
-      onPress: press === undefined ? undefined : () => press(INBOX_REPLY.NOT_DONE),
-    },
-  ];
+function doOutcome(
+  ask: InboxDoAsk,
+  draft: Pick<InboxDraft, "steps" | "press">,
+): string | undefined {
+  return draft.press === undefined
+    ? undefined
+    : answerWords(
+        answeredAsk(ask, {
+          reply: draft.press,
+          steps: ask.steps.length === 0 ? [] : draft.steps,
+        }),
+      );
 }
 
 export function decideActs(
@@ -181,7 +191,50 @@ export function decideActs(
   });
 }
 
-export function SettledAskCard({
+const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
+
+function FoldedAskCard({
+  ask,
+  children,
+}: {
+  readonly ask: InboxKnownAsk;
+  readonly children: ReactNode;
+}): ReactNode {
+  const [open, setOpen] = useRecycledRowState(false);
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  const label = unpickedAskWords(ask);
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.S2}>
+      <SwiftUIButton
+        onPress={() => setOpen((was) => !was)}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(label),
+          accessibilityValue(open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED),
+        ]}
+      >
+        <HStack alignment="center" spacing={GLYPH_GAP.COMPACT}>
+          <Image
+            {...glyphImage(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
+            size={glyph}
+            color={colors.TEXT_MUTED}
+            modifiers={[accessibilityHidden()]}
+          />
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            {label}
+          </Text>
+        </HStack>
+      </SwiftUIButton>
+      {open ? children : null}
+    </VStack>
+  );
+}
+
+function SettledAskBody({
   ask,
   draft,
   title,
@@ -229,20 +282,39 @@ export function SettledAskCard({
       <StepList
         steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
         ticked={draft.steps ?? []}
-        acts={doActs(settledPress(draft))}
+        all={allStepsTicked(ask, draft)}
+        outcome={doOutcome(ask, draft)}
         {...linked}
       />
     );
   }
 
-  if (ask.fields === undefined) return null;
+  if (ask.type === INBOX_ASK.SETUP || ask.fields === undefined) return null;
 
   return <AnswerFields fields={cardFields(ask.fields, draft)} />;
+}
+
+export function SettledAskCard({
+  folded = false,
+  ...props
+}: {
+  readonly ask: InboxKnownAsk;
+  readonly draft: InboxDraft;
+  readonly title: string;
+  readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  readonly doors?: OptionMediaDoors | undefined;
+  readonly look?: ChoiceListLook | undefined;
+  readonly folded?: boolean | undefined;
+}): ReactNode {
+  const body = <SettledAskBody {...props} />;
+
+  return folded ? <FoldedAskCard ask={props.ask}>{body}</FoldedAskCard> : body;
 }
 
 export function chatAnswerParts(
   answer: ChatAnswerShown,
   links: Pick<OptionMediaDoors, "repository" | "openLink">,
+  doors?: OptionMediaDoors | undefined,
 ): Pick<ThreadMessage, "stamp" | "answered" | "values"> {
   const { ask } = answer;
 
@@ -254,8 +326,10 @@ export function chatAnswerParts(
         <SettledAskCard
           ask={ask.ask}
           draft={ask.draft}
-          title={cardTitle(ask.title)}
+          title={storedTitle(ask.title)}
           links={links}
+          doors={doors}
+          folded={ask.folded}
         />
       ),
   };

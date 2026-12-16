@@ -65,8 +65,7 @@
 
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
   gap: calc(var(--ui-icon-gap) - var(--sidebar-account-overhang));
-  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang))
-    calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
+  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang)) 0;
 }
 
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
@@ -292,6 +291,7 @@
   .desktop-task
   > .side-panel[data-full-screen="true"] {
   margin-left: 0;
+  background: var(--side-panel-ground);
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -300,8 +300,9 @@
   .desktop-task
   > .side-panel
   > .ui-resize-edge {
-  top: var(--desktop-bar-height);
-  left: calc(-1 * var(--sheet-gap) / 2);
+  z-index: calc(var(--ui-z-menu) - 1);
+  top: 0;
+  left: 0;
   transform: translateX(-50%);
 }
 
@@ -526,6 +527,7 @@
   top: calc(var(--title-bar-middle) - var(--ui-control-height) / 2);
   left: var(--title-bar-left);
   display: flex;
+  gap: var(--ui-tight-gap);
 }
 
 .desktop-shell[data-sidebar-collapsed="false"] .title-bar-controls:not([data-edge]),

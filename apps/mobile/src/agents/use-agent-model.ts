@@ -1,8 +1,9 @@
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
+import { agentSwitchPermissionMode } from "@repo/features/agent-runtime-modes";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
+import { choiceAtModel, effortDescription, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
@@ -65,6 +66,7 @@ export function useAgentModelPick(
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
   const catalog = read?.models ?? NO_MODELS;
+
   const runtime = agent?.runtime;
 
   const transcript = useHeldTranscript(agentId)?.rows;
@@ -80,7 +82,7 @@ export function useAgentModelPick(
   );
 
   const reach = transcript?.word?.switchReach;
-  const permissionMode = agent?.permissionMode;
+  const permissionMode = agentSwitchPermissionMode(agent);
 
   const offered = useMemo(() => {
     if (goalRunning !== false || reach === undefined) {
@@ -132,7 +134,11 @@ export function useAgentModelPick(
       effortOptions(offered, model),
       agent?.effort === undefined
         ? undefined
-        : { id: agent.effort, label: effortLabel(agent.effort) },
+        : {
+            id: agent.effort,
+            label: effortLabel(agent.effort),
+            hint: effortDescription(agent.effort),
+          },
     ),
     model,
     effort: agent?.effort,

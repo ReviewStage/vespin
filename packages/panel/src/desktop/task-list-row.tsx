@@ -36,7 +36,6 @@ import {
   TASK_ROW_CELL,
   TaskRow,
   type TaskRowCell,
-  type TaskRowEdges,
   Time,
   VisuallyHidden,
 } from "@repo/ui";
@@ -150,7 +149,6 @@ export function TaskListRow({
   menuGroups = [],
   unlisted = false,
   more = true,
-  edges,
   unread,
   card,
   place,
@@ -174,7 +172,6 @@ export function TaskListRow({
   menuGroups?: readonly (readonly MenuEntry[])[] | undefined;
   unlisted?: boolean | undefined;
   more?: boolean | undefined;
-  edges?: TaskRowEdges | undefined;
   unread?: boolean | undefined;
   card?: ReactNode;
   place?: VirtualRowPlace | undefined;
@@ -322,7 +319,6 @@ export function TaskListRow({
       note={rename.refused ? RENAME_FAILED_NOTE : undefined}
       menu={menu}
       more={more}
-      edges={edges}
       unread={unread === true}
       hint={card === undefined || rename.editing ? undefined : { Hint: RowHint, label: task.name }}
       disabled={actions.deletion.busy}

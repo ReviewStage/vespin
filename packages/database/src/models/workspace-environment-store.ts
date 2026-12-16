@@ -58,6 +58,8 @@ export interface SetWorkspaceVariable {
 
 const SealedSchema = Schema.Struct({ name: Schema.String, ...SealedFieldsSchema.fields });
 
+const FlaggedSealedSchema = Schema.Struct({ ...SealedSchema.fields, secret: Schema.Boolean });
+
 const sealedColumns = {
   keyVersion: variable.keyVersion,
   sealedDataKey: variable.sealedDataKey,
@@ -91,11 +93,11 @@ const findListed = SqlSchema.findAll({
 
 const findSealed = SqlSchema.findAll({
   Request: Schema.String,
-  Result: SealedSchema,
+  Result: FlaggedSealedSchema,
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select({ name: variable.name, ...sealedColumns })
+        .select({ name: variable.name, secret: variable.secret, ...sealedColumns })
         .from(variable)
         .where(eq(variable.organizationId, organizationId))
         .orderBy(asc(variable.name)),
@@ -247,23 +249,41 @@ export const openWorkspaceConfigsFor = /* @__PURE__ */ Effect.fnUntraced(functio
   return configs;
 });
 
-export const openWorkspaceEnvironment = /* @__PURE__ */ Effect.fnUntraced(function* (
+export interface OpenedWorkspaceEnvironment {
+  readonly environment: Readonly<Record<string, string>>;
+  readonly secrets: readonly string[];
+  readonly unopened: number;
+}
+
+export const openWorkspaceEnvironmentNamingSecrets = /* @__PURE__ */ Effect.fnUntraced(function* (
   ring: KeyRing,
   organizationId: string,
-): Effect.fn.Return<Record<string, string>, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<OpenedWorkspaceEnvironment, StoreFailure, DatabaseServices> {
   const rows = yield* findSealed(organizationId);
   const environment: Record<string, string> = {};
+  const secrets: string[] = [];
+  let unopened = 0;
 
   for (const row of rows) {
     const opened = openWorkspaceVariable(ring, { organizationId, name: row.name }, row);
 
     if (Result.isFailure(opened)) {
       yield* Effect.logWarning(`The workspace variable ${row.name} cannot be opened.`);
+
+      if (row.secret) unopened += 1;
       continue;
     }
 
     environment[row.name] = Redacted.value(opened.success);
+
+    if (row.secret) secrets.push(row.name);
   }
 
-  return environment;
+  return { environment, secrets, unopened };
 });
+
+export const openWorkspaceEnvironment = (ring: KeyRing, organizationId: string) =>
+  Effect.map(
+    openWorkspaceEnvironmentNamingSecrets(ring, organizationId),
+    (opened) => opened.environment,
+  );

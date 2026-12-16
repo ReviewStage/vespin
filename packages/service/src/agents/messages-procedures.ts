@@ -5,6 +5,7 @@ import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/a
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
+import { readInboxMessageVersions } from "@repo/database/models/inbox-message-versions";
 import {
   deleteOwnManagerChatThread,
   editManagerChatMessage,
@@ -22,8 +23,9 @@ import {
   reactManagerChat,
   reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
+import { readLinkedMessage } from "@repo/database/models/message-previews";
+import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
@@ -36,7 +38,6 @@ import {
   AGENT_CURSOR_START,
   AGENT_KIND,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentMessagesAnswer,
   type AgentNewestAnswer,
   type AgentOlderAnswer,
@@ -50,6 +51,8 @@ import {
 import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { managerChatReadingAskedOf } from "@repo/features/manager-chat-reading-wire";
+import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -74,7 +77,12 @@ import {
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import {
+  editChatAnswerInSlack,
+  mirrorChatReactionToSlack,
+  postMemberChatReplyToSlack,
+} from "../slack/slack-chat-mirror.js";
+import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
@@ -110,8 +118,11 @@ import {
   transcriptNow,
   transcriptPast,
 } from "./coder-host/transcript.js";
+import { readManagerChatAsMember } from "./manager-chat-reading.js";
+import { keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
 import { reactionNamed } from "./reaction-emoji.js";
-import { standingCallsOf, transcriptHeadOfPage } from "./transcript-head.js";
+import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
+import { handedFilesOrNone } from "./uploaded-files.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
 
@@ -169,9 +180,8 @@ const beforeNamed = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const titledByModel = (parent: ConversationTarget) =>
-  Effect.map(
-    listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY),
-    (rows) => rows.length > 0,
+  Effect.map(listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
+    rows.some((row) => row.baseUrl === null),
   );
 
 function titleAwaitedOf(parent: ConversationTarget, childConversationId?: string): TitleAwaited {
@@ -228,6 +238,14 @@ function titleEdgeOf(parent: ConversationTarget, childConversationId?: string): 
 
 function readsNow(wait: string | undefined): boolean {
   return wait === TRANSCRIPT_NOW_QUERY.NONE;
+}
+
+function seenBy<P extends { readonly page: TranscriptPage }>(
+  read: P,
+  reader: string,
+  agent: Pick<Agent, "userId">,
+): P {
+  return { ...read, page: pageSeenBy(read.page, reader, agent.userId) };
 }
 
 function transcriptAnswer(
@@ -304,23 +322,6 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
 
-const mirroredReply = (
-  userId: string,
-  agent: Agent,
-  threadRoot: string,
-  words: { readonly text: string; readonly attachments?: readonly AgentAttachment[] },
-) =>
-  Effect.gen(function* () {
-    const names = yield* readAccountNames([userId]);
-    const member = names.get(userId);
-
-    if (member === undefined) return;
-    yield* postChatReplyToSlack(agent, threadRoot, words.text, {
-      member,
-      attachments: words.attachments ?? [],
-    });
-  });
-
 const isRowId = Schema.is(wireUuidSchema);
 
 const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
@@ -371,6 +372,7 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
           undoInboxMessageEdit(edited).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
         ),
       );
+      yield* afterResponse("an answer's Slack edit", editChatAnswerInSlack(messageId));
 
       return { changed: true };
   }
@@ -441,11 +443,11 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
             };
 
       const titled = yield* hostedStoreOrUnavailable(readAgent(context.userId, agent.id));
-      const calls = yield* hostedStoreOrUnavailable(standingCallsOf(context.userId, agent.id));
+      const calls = yield* hostedStoreOrUnavailable(agentBesideOf(context.userId, agent.id));
 
       return {
         ...transcriptAnswer(
-          page,
+          seenBy({ page }, context.userId, agent).page,
           Option.match(titled, {
             onNone: () => agent.title,
             onSome: (now: Agent) => now.title,
@@ -463,8 +465,10 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
-        const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, channel, delegationId, lines, comment, ...words } = input.body;
+        const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
+        const { retry, channel, delegationId, lines, comment, attachments, ...typed } = input.body;
+        const handed = yield* handedFilesOrNone(context.userId, target, attachments);
+        const words = handed === undefined ? typed : { ...typed, attachments: handed };
 
         const metadata =
           comment === undefined
@@ -496,12 +500,42 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         return txid === undefined ? { agent: summary } : { agent: summary, txid };
       }),
 
+    attachmentUpload: signedIn.attachmentUpload.effect(function* ({ input, context }) {
+      const presigned = yield* hostedStoreOrUnavailable(
+        presignClientUpload(context.userId, input).pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("ClientUploadUnkeyed", () =>
+            Effect.as(
+              Effect.logError("A client upload needs the session secret to sign its owner."),
+              Option.none(),
+            ),
+          ),
+        ),
+      );
+
+      if (Option.isNone(presigned)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+      return presigned.value;
+    }),
+
     chatSend: hosted.messages
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
-        const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { id, retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
+        const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
+
+        const {
+          id,
+          retry,
+          threadRoot,
+          broadcast: _broadcast,
+          showLinked,
+          attachments,
+          ...typed
+        } = input.body;
+
+        const handed = yield* handedFilesOrNone(context.userId, target, attachments);
+        const words = handed === undefined ? typed : { ...typed, attachments: handed };
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
 
         if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
@@ -525,10 +559,26 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           minted: chat.id,
         });
 
+        if (outcome !== STEER_OUTCOME.REPEATED) {
+          yield* keepQuotesOfSend({
+            senderUserId: context.userId,
+            holder: { agentId: agent.id, messageId },
+            place: { kind: QUOTE_PLACE.CHAT, agentId: agent.id },
+            text: words.text,
+            showLinked: showLinked === true,
+          });
+        }
+
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
           yield* afterResponse(
             "a chat reply's Slack post",
-            mirroredReply(context.userId, agent, chat.threadRoot, words),
+            postMemberChatReplyToSlack(
+              context.userId,
+              agent,
+              chat.threadRoot,
+              outcome === STEER_OUTCOME.QUEUED ? undefined : messageId,
+              words,
+            ),
           );
         }
 
@@ -544,6 +594,21 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           ? { agent: summary, messageId }
           : { agent: summary, txid, messageId };
       }),
+
+    chatRead: signedIn.chatRead.effect(function* ({ input, context }) {
+      const { id, ...query } = input;
+      const asked = managerChatReadingAskedOf(query);
+
+      if (asked === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+      const reading = yield* hostedStoreOrUnavailable(
+        readManagerChatAsMember(context.userId, id, asked),
+      );
+
+      if ("refused" in reading) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return reading.read;
+    }),
 
     chatReact: hosted.messages
       .use(accountMiddleware(seams.resolveUserId))
@@ -583,6 +648,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
         }
 
+        if (outcome.changed && agent.kind === AGENT_KIND.MANAGER) {
+          yield* afterResponse(
+            "a chat reaction's Slack mirror",
+            mirrorChatReactionToSlack(agent, named, reaction.name, input.body.reacted),
+          );
+        }
+
         return { changed: outcome.changed };
       }),
 
@@ -620,6 +692,58 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       }
 
       return { changed: outcome.changed };
+    }),
+
+    chatVersions: signedIn.chatVersions.effect(function* ({ input, context }) {
+      const { agent } = yield* reachedAgent(context.userId, input.id);
+      const named = input.message;
+
+      const versions = yield* hostedStoreOrUnavailable(
+        readInboxMessageVersions(context.userId, {
+          agentId: agent.id,
+          messageId: named,
+          rowId: isRowId(named) ? named : null,
+        }),
+      );
+
+      return {
+        versions: versions.map(({ text, writtenAt }) => ({
+          text,
+          writtenAt: writtenAt.getTime(),
+        })),
+      };
+    }),
+
+    preview: signedIn.preview.effect(function* ({ input, context }) {
+      const { holderAgent, holder } = input;
+
+      if (holderAgent !== undefined && holder !== undefined) {
+        const quoted = yield* hostedStoreOrUnavailable(
+          readMessageQuote(context.userId, {
+            holder: { agentId: yield* pathUuid(holderAgent), messageId: holder },
+            linked: { agentId: yield* pathUuid(input.id), messageId: input.message },
+          }),
+        );
+
+        if (Option.isNone(quoted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+        return { preview: quoted.value };
+      }
+
+      const { agent } = yield* reachedAgent(context.userId, input.id);
+      const named = input.message;
+
+      const linked = yield* hostedStoreOrUnavailable(
+        readLinkedMessage(context.userId, {
+          agentId: agent.id,
+          messageId: named,
+          rowId: isRowId(named) ? named : null,
+        }),
+      );
+
+      if (Option.isNone(linked)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return { preview: messagePreviewOf(agent, linked.value) };
     }),
 
     chatEdit: hosted.messages
@@ -882,13 +1006,17 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         Effect.all(
           {
             titled: gate(readAgent(context.userId, agent.id)),
-            calls: gate(standingCallsOf(context.userId, agent.id)),
+            calls: gate(agentBesideOf(context.userId, agent.id)),
           },
           { concurrency: "unbounded" },
         );
 
-      const newest = yield* hostedStoreOrUnavailable(
-        transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
+      const newest = seenBy(
+        yield* hostedStoreOrUnavailable(
+          transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
+        ),
+        context.userId,
+        agent,
       );
 
       const { rewound } = newest;

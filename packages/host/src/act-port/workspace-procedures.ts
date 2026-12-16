@@ -21,6 +21,12 @@ function isSentryAddress(url: string): boolean {
   return URL.canParse(url) && new URL(url).origin === SENTRY_ORIGIN;
 }
 
+const LINEAR_ORIGIN = "https://linear.app";
+
+function isLinearAddress(url: string): boolean {
+  return URL.canParse(url) && new URL(url).origin === LINEAR_ORIGIN;
+}
+
 const SLACK_ORIGIN = "https://slack.com";
 
 function isSlackAddress(url: string): boolean {
@@ -39,6 +45,7 @@ function isStripeAddress(url: string): boolean {
 type ConnectActs = Pick<
   HostActTable,
   | "WORKSPACE_GITHUB_CONNECT"
+  | "WORKSPACE_LINEAR_INSTALL"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "SLACK_MANAGER_APP_INSTALL_URL"
@@ -67,6 +74,18 @@ export function workspaceProcedures(
         try: () => openExternal(url, githubLanding),
         catch: () => errors.REFUSED(),
       });
+    }),
+    [WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL]: actPort[
+      WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL
+    ].effect(function* ({ input, errors }) {
+      const url = yield* declaredAnswer(
+        WORKSPACE_ACTS.WORKSPACE_LINEAR_INSTALL,
+        acts.WORKSPACE_LINEAR_INSTALL,
+        input,
+      );
+
+      if (!isLinearAddress(url)) return yield* Effect.fail(errors.REFUSED());
+      yield* Effect.tryPromise({ try: () => openExternal(url), catch: () => errors.REFUSED() });
     }),
     [WORKSPACE_ACT_KIND.WORKSPACE_SENTRY_INSTALL]: actPort[
       WORKSPACE_ACT_KIND.WORKSPACE_SENTRY_INSTALL

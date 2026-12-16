@@ -12,10 +12,10 @@ import { devicesNamed } from "@repo/database/models/device-store";
 import { cutOffTurnLines, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { CARRY_ON_REASON, type CarryOnLineMetadata, type CarryOnReason } from "@repo/wire";
 import { Clock, Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -23,13 +23,18 @@ import { MESSAGE_CHANNEL, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { afterResponse } from "../../http/after-response.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { hostLostOf } from "./status.js";
+import { agentFailureOf, hostLostOf, hostVmLapsedOf } from "./status.js";
 import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-export type CarryOnServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox;
+export type CarryOnServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | GitHubApp
+  | SandboxRegistry;
 
 const CARRY_ON = {
   WINDOW: Duration.hours(1),
@@ -55,7 +60,7 @@ type CarryOnTurn = Pick<
 >;
 
 interface CarryOnInput {
-  readonly agent: Pick<Agent, "archivedAt" | "machine">;
+  readonly agent: Pick<Agent, "archivedAt" | "machine" | "sandboxProvider">;
   readonly turn: CarryOnTurn | undefined;
   readonly unanswered: number;
   readonly queued: boolean;
@@ -98,17 +103,20 @@ function carryOnPrompt(reason: CarryOnReason, sentMeanwhile: boolean): string {
 }
 
 function cutOffReasonOf(
-  agent: Pick<Agent, "machine">,
+  agent: SandboxedAgent,
   turn: CarryOnTurn | undefined,
 ): CarryOnReason | undefined {
   if (turn?.status !== TURN_STATUS.FAILED) return undefined;
-  const onMac = agent.machine === AGENT_MACHINE.DEVICE;
 
-  if (turn.failure === TURN_FAILURE.RUNNER_LOST) {
-    return onMac ? CARRY_ON_REASON.HOST_RESTART : CARRY_ON_REASON.RUNNER_LOST;
+  if (agentFailureOf(turn) === AGENT_FAILURE.DISK_FULL) return undefined;
+
+  if (turn.failure === TURN_FAILURE.RUNNER_LOST || turn.failure === TURN_FAILURE.NO_PROGRESS) {
+    return runsInSandbox(agent) ? CARRY_ON_REASON.RUNNER_LOST : CARRY_ON_REASON.HOST_RESTART;
   }
 
-  return hostLostOf(turn) === undefined ? undefined : CARRY_ON_REASON.HOST_RESTART;
+  return hostLostOf(turn) === undefined && !hostVmLapsedOf(turn)
+    ? undefined
+    : CARRY_ON_REASON.HOST_RESTART;
 }
 
 function carryOnDecision(input: CarryOnInput): CarryOnDecision {

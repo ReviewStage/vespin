@@ -1,6 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { agentBootStepped } from "@repo/database/models/agent-boot-store";
 import {
   type AgentSandboxBeat,
+  agentSandboxBeatsOf,
   keepAgentSandboxTerminals,
   recordAgentSandboxBeat,
   recordAgentSandboxTerminalEnded,
@@ -13,10 +15,14 @@ import {
   recordAgentSandboxBooting,
   recordAgentSandboxDiscarded,
   recordAgentSandboxOpen,
+  recordAgentSandboxReplaced,
+  recordAgentSandboxReplacedUndeleted,
   recordAgentSandboxStopped,
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
-import { runningTurnDeadline } from "@repo/database/models/turn-state";
+import { endPersistentTurnBy, runningTurnDeadline } from "@repo/database/models/turn-state";
+import type { BootStep } from "@repo/features/agent-boot";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { SANDBOX_LEASE_TTL, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
@@ -25,7 +31,7 @@ const SANDBOX_USE = {
   WRITE_EVERY: Duration.minutes(1),
 } as const;
 
-const RUNNING_TURN_KEEP_UP = Duration.times(SANDBOX_LEASE_TTL, 2);
+const RUNNING_TURN_LEASE_TTL = Duration.times(SANDBOX_LEASE_TTL, 2);
 
 const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
@@ -52,16 +58,10 @@ export const recordedSandboxOpen = (
     Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use, fresh)),
   );
 
-const recordedSandboxUse = (sandboxName: string): Effect.Effect<void, never, DatabaseServices> =>
-  loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
-
-export const touchedAgentSandbox = (
+export const recordedSandboxUse = (
   sandboxName: string,
-): Effect.Effect<void, SandboxError, Sandbox | DatabaseServices> =>
-  Effect.andThen(
-    Effect.flatMap(Sandbox, (sandbox) => sandbox.touch(sandboxName)),
-    recordedSandboxUse(sandboxName),
-  );
+): Effect.Effect<void, never, DatabaseServices> =>
+  loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
 
 export const touchAgentSandbox = (
   sandboxName: string,
@@ -85,6 +85,22 @@ export const keptUpIfEnding = (
     return extended;
   });
 
+export const persistentTurnEndedBeforeCeiling = (
+  turnId: string,
+  sandboxName: string,
+): Effect.Effect<boolean, SandboxError | StoreFailure, Sandbox | DatabaseServices> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    const listed = yield* sandbox.get(sandboxName);
+    const ceiling = listed?.endsBy;
+
+    if (ceiling === undefined) return false;
+    const now = yield* Clock.currentTimeMillis;
+    const by = Math.max(now, ceiling - TURN_DEADLINE.SANDBOX_CEILING_MARGIN_MS);
+
+    return yield* endPersistentTurnBy(turnId, new Date(by));
+  });
+
 export const touchRunningTurnSandbox = (
   sandboxName: string,
   target: { readonly userId: string; readonly conversationId: string },
@@ -102,7 +118,7 @@ export const touchRunningTurnSandbox = (
     );
 
     const until = Option.map(deadline, (at) =>
-      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_KEEP_UP)),
+      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_LEASE_TTL)),
     );
 
     yield* touchAgentSandbox(sandboxName, Option.getOrUndefined(until));
@@ -115,6 +131,22 @@ export const recordedSandboxBooting = (
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       recordAgentSandboxBooting(agentId, sandboxName, new Date(now)),
+    ),
+  );
+
+const BOOT_STEP_WRITE_LIMIT = Duration.seconds(2);
+
+export const recordedBootStep = (
+  agentId: string,
+  step: BootStep,
+): Effect.Effect<void, never, DatabaseServices> =>
+  agentBootStepped(agentId, step).pipe(
+    Effect.timeoutOrElse({
+      duration: BOOT_STEP_WRITE_LIMIT,
+      orElse: () => Effect.logWarning("an agent's boot step was not recorded in time"),
+    }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`an agent's boot step was not recorded: ${failure._tag}`),
     ),
   );
 
@@ -137,12 +169,44 @@ export const recordedSandboxDiscarded = (
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(recordAgentSandboxDiscarded(sandboxName));
 
+export const recordedSandboxReplaced = (
+  sandboxName: string,
+): Effect.Effect<void, never, DatabaseServices> =>
+  loggedIfFailed(recordAgentSandboxReplaced(sandboxName));
+
+export const recordedSandboxReplacedUndeleted = (
+  sandboxName: string,
+): Effect.Effect<void, never, DatabaseServices> =>
+  loggedIfFailed(
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      recordAgentSandboxReplacedUndeleted(sandboxName, new Date(now)),
+    ),
+  );
+
 export const recordedSandboxStopped = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       recordAgentSandboxStopped(sandboxName, new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL))),
+    ),
+  );
+
+const beatUnwrittenLogged = (sandboxName: string, beat: AgentSandboxBeat, now: number) =>
+  agentSandboxBeatsOf(sandboxName).pipe(
+    Effect.map((stored) =>
+      stored.find((each) => each.kind === beat.kind && each.holder === beat.holder),
+    ),
+    Effect.flatMap((last) =>
+      last === undefined
+        ? Effect.logInfo("a sandbox beat found no sandbox row to hold")
+        : Effect.logInfo(
+            `a sandbox beat was not written: the last one is ${now - last.beatAt.getTime()} ms old`,
+          ).pipe(Effect.annotateLogs({ beatAgeMs: now - last.beatAt.getTime() })),
+    ),
+    Effect.annotateLogs({ sandboxName, beatKind: beat.kind }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a sandbox's unwritten beat was not read: ${failure._tag}`),
     ),
   );
 
@@ -159,7 +223,21 @@ export const recordedSandboxBeat = (
       ),
     );
 
-    if (written) yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
+    if (written) {
+      return yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
+    }
+
+    yield* beatUnwrittenLogged(sandboxName, beat, now);
+  });
+
+export const touchedHeldSandbox = (
+  sandboxName: string,
+  beat: AgentSandboxBeat,
+): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    yield* loggedIfFailed(Effect.asVoid(recordAgentSandboxBeat(sandboxName, beat, new Date(now))));
+    yield* touchAgentSandbox(sandboxName);
   });
 
 export const recordedSandboxBeatReleased = (

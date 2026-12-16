@@ -1,23 +1,41 @@
-import { NotificationFeedbackType, notificationAsync, selectionAsync } from "expo-haptics";
+import {
+  ImpactFeedbackStyle,
+  impactAsync,
+  NotificationFeedbackType,
+  notificationAsync,
+  selectionAsync,
+} from "expo-haptics";
+import { Platform } from "react-native";
+import {
+  BUZZ,
+  type Buzz,
+  dispatchBuzz,
+  type HapticDriver,
+  IMPACT_STYLE,
+  type ImpactStyle,
+  NOTIFICATION_STYLE,
+  type NotificationStyle,
+} from "./haptics-model.js";
 
-export const BUZZ = {
-  SUCCESS: "success",
-  WARNING: "warning",
-  ERROR: "error",
-  SELECTION: "selection",
-} as const;
+export { BUZZ, type Buzz };
 
-export type Buzz = (typeof BUZZ)[keyof typeof BUZZ];
+const IMPACT_FEEDBACK = {
+  [IMPACT_STYLE.LIGHT]: ImpactFeedbackStyle.Light,
+  [IMPACT_STYLE.MEDIUM]: ImpactFeedbackStyle.Medium,
+} as const satisfies Record<ImpactStyle, ImpactFeedbackStyle>;
 
 const NOTIFICATION_FEEDBACK = {
-  [BUZZ.SUCCESS]: NotificationFeedbackType.Success,
-  [BUZZ.WARNING]: NotificationFeedbackType.Warning,
-  [BUZZ.ERROR]: NotificationFeedbackType.Error,
-} as const;
+  [NOTIFICATION_STYLE.SUCCESS]: NotificationFeedbackType.Success,
+  [NOTIFICATION_STYLE.WARNING]: NotificationFeedbackType.Warning,
+  [NOTIFICATION_STYLE.ERROR]: NotificationFeedbackType.Error,
+} as const satisfies Record<NotificationStyle, NotificationFeedbackType>;
+
+const IOS_DRIVER: HapticDriver = {
+  selection: () => selectionAsync(),
+  impact: (style) => impactAsync(IMPACT_FEEDBACK[style]),
+  notification: (style) => notificationAsync(NOTIFICATION_FEEDBACK[style]),
+};
 
 export function buzz(kind: Buzz): void {
-  const played =
-    kind === BUZZ.SELECTION ? selectionAsync() : notificationAsync(NOTIFICATION_FEEDBACK[kind]);
-
-  played.catch((cause: unknown) => console.error("The buzz did not go.", cause));
+  dispatchBuzz(kind, Platform.OS === "ios" ? IOS_DRIVER : undefined);
 }

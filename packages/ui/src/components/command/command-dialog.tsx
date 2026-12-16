@@ -46,6 +46,7 @@ export interface CommandItem extends ComboboxOption {
   readonly keywords?: readonly string[] | undefined;
   readonly onSelect: () => void;
   readonly replayMasked?: boolean | undefined;
+  readonly replayPrivate?: boolean | undefined;
 }
 
 export interface CommandGroup {
@@ -119,13 +120,13 @@ const CommandRow = memo(function CommandRow({
 }): React.JSX.Element {
   const marked = (words: ReactNode) =>
     words === undefined ? undefined : (
-      <ReplayWords unmasked={unmasked} masked={item.replayMasked}>
+      <ReplayWords unmasked={unmasked} masked={item.replayMasked} privately={item.replayPrivate}>
         {words}
       </ReplayWords>
     );
 
   const option =
-    unmasked || item.replayMasked === true
+    unmasked || item.replayMasked === true || item.replayPrivate === true
       ? {
           ...item,
           label: marked(item.label),

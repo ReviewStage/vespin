@@ -8,9 +8,16 @@ import {
   hostShownName,
 } from "@repo/features/host-connect-words";
 import {
-  HOST_PAIRING_CALL_FAILURE,
-  type HostPairingFailed,
-} from "@repo/features/host-pairing-view";
+  failedStanding,
+  PAIRING_ANSWER,
+  PAIRING_SENDING,
+  PAIRING_STANDING,
+  PAIRING_UNANSWERED,
+  type PairingAnswer,
+  type PairingSending,
+  type PairingStanding,
+  readStanding,
+} from "@repo/features/host-pairing-standing";
 import { type HostPairingAnswer, shownHostUserCode } from "@repo/features/host-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -33,7 +40,7 @@ import {
   Text,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useState } from "react";
 import { askAct } from "../act.js";
@@ -46,68 +53,12 @@ const hostConnectStore = createStore<string | undefined>(undefined);
 
 const WORDS = HOST_CONNECT_WORDS;
 
-const STANDING = {
-  READING: "reading",
-  UNREAD: "unread",
-  ASKING: "asking",
-  CONNECTED: "connected",
-  DENIED: "denied",
-  REFUSED: "refused",
-} as const;
-
-const ANSWER = {
-  CONNECT: "connect",
-  DENY: "deny",
-} as const;
-
-type Answer = (typeof ANSWER)[keyof typeof ANSWER];
-
-const SENDING = {
-  ...ANSWER,
-  UNANSWERED: "unanswered",
-} as const;
-
-type Sending = (typeof SENDING)[keyof typeof SENDING];
-
-type Standing =
-  | { readonly kind: typeof STANDING.READING | typeof STANDING.UNREAD }
-  | {
-      readonly kind: typeof STANDING.ASKING;
-      readonly box: HostPairingAnswer;
-      readonly sending?: Sending;
-    }
-  | {
-      readonly kind: typeof STANDING.CONNECTED | typeof STANDING.DENIED;
-      readonly box: HostPairingAnswer;
-    }
-  | { readonly kind: typeof STANDING.REFUSED; readonly refusal: HostPairingFailed };
-
-const UNANSWERED: HostPairingFailed = { failure: HOST_PAIRING_CALL_FAILURE.UNANSWERED };
-
-function failedStanding(failed: HostPairingFailed, unanswered: Standing): Standing {
-  return failed.failure === HOST_PAIRING_CALL_FAILURE.UNANSWERED
-    ? unanswered
-    : { kind: STANDING.REFUSED, refusal: failed };
-}
-
 function hostPairingQueryOptions(code: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.HOST_PAIRING, code],
     queryFn: () => askAct(ACT_KIND.HOSTS_PAIRING_READ, { code }),
     retry: false,
   });
-}
-
-function readStanding(pairing: UseQueryResult<HostPairingAnswer | HostPairingFailed>): Standing {
-  if (pairing.isPending || (pairing.isError && pairing.isFetching))
-    return { kind: STANDING.READING };
-
-  if (pairing.isError) return failedStanding(UNANSWERED, { kind: STANDING.UNREAD });
-  const answer = pairing.data;
-
-  return "failure" in answer
-    ? failedStanding(answer, { kind: STANDING.UNREAD })
-    : { kind: STANDING.ASKING, box: answer };
 }
 
 export function useOpenHostConnect(): (code: string) => void {
@@ -131,12 +82,12 @@ function AskDialog({
 }: {
   code: string;
   box: HostPairingAnswer;
-  sending: Sending | undefined;
+  sending: PairingSending | undefined;
   connected: boolean;
-  onAnswer: (answer: Answer) => void;
+  onAnswer: (answer: PairingAnswer) => void;
   onClose: () => void;
 }): React.JSX.Element {
-  const inFlight = sending === SENDING.CONNECT || sending === SENDING.DENY;
+  const inFlight = sending === PAIRING_SENDING.CONNECT || sending === PAIRING_SENDING.DENY;
   const settled = inFlight || connected;
 
   return (
@@ -152,17 +103,17 @@ function AskDialog({
           onCancel={onClose}
           other={{
             verb: WORDS.DENY,
-            onPress: () => onAnswer(ANSWER.DENY),
-            busy: sending === SENDING.DENY,
+            onPress: () => onAnswer(PAIRING_ANSWER.DENY),
+            busy: sending === PAIRING_SENDING.DENY,
             running: WORDS.DENYING,
           }}
           act={{
             verb: WORDS.CONNECT,
             tone: DIALOG_TONE.PRIMARY,
             running: WORDS.CONNECTING,
-            onPress: () => onAnswer(ANSWER.CONNECT),
-            busy: sending === SENDING.CONNECT,
-            disabled: sending === SENDING.DENY,
+            onPress: () => onAnswer(PAIRING_ANSWER.CONNECT),
+            busy: sending === PAIRING_SENDING.CONNECT,
+            disabled: sending === PAIRING_SENDING.DENY,
             landed: connected,
             onShown: onClose,
           }}
@@ -191,7 +142,7 @@ function AskDialog({
         <ErrorLine
           level={ANNOUNCE.ALERT}
           error={
-            sending === SENDING.UNANSWERED
+            sending === PAIRING_SENDING.UNANSWERED
               ? {
                   words: WORDS.UNANSWERED,
                   failure: unreadShown(FAILURE_SURFACE.HOST_PAIRING_ANSWER),
@@ -276,25 +227,34 @@ export function HostConnectDialog({
 
   const [afterPress, setAfterPress] = useState<{
     readonly code: string;
-    readonly standing: Standing;
+    readonly standing: PairingStanding;
   }>();
 
   const standing = afterPress?.code === code ? afterPress.standing : readStanding(pairing);
 
   const answer = useCallback(
-    (box: HostPairingAnswer, pressed: Answer) => {
-      setAfterPress({ code, standing: { kind: STANDING.ASKING, box, sending: pressed } });
+    (box: HostPairingAnswer, pressed: PairingAnswer) => {
+      setAfterPress({ code, standing: { kind: PAIRING_STANDING.ASKING, box, sending: pressed } });
 
       const sent =
-        pressed === ANSWER.CONNECT
+        pressed === PAIRING_ANSWER.CONNECT
           ? sendHostsPairingApprove({ code })
           : sendHostsPairingDeny({ code });
 
       sent
-        .catch(() => UNANSWERED)
+        .catch(() => PAIRING_UNANSWERED)
         .then((answered) => {
-          const unanswered = { kind: STANDING.ASKING, box, sending: SENDING.UNANSWERED } as const;
-          const ended = pressed === ANSWER.CONNECT ? STANDING.CONNECTED : STANDING.DENIED;
+          const unanswered = {
+            kind: PAIRING_STANDING.ASKING,
+            box,
+            sending: PAIRING_SENDING.UNANSWERED,
+          } as const;
+
+          const ended =
+            pressed === PAIRING_ANSWER.CONNECT
+              ? PAIRING_STANDING.CONNECTED
+              : PAIRING_STANDING.DENIED;
+
           setAfterPress({
             code,
             standing:
@@ -306,19 +266,19 @@ export function HostConnectDialog({
   );
 
   switch (standing.kind) {
-    case STANDING.ASKING:
-    case STANDING.CONNECTED:
+    case PAIRING_STANDING.ASKING:
+    case PAIRING_STANDING.CONNECTED:
       return (
         <AskDialog
           code={code}
           box={standing.box}
-          sending={standing.kind === STANDING.ASKING ? standing.sending : undefined}
-          connected={standing.kind === STANDING.CONNECTED}
+          sending={standing.kind === PAIRING_STANDING.ASKING ? standing.sending : undefined}
+          connected={standing.kind === PAIRING_STANDING.CONNECTED}
           onAnswer={(pressed) => answer(standing.box, pressed)}
           onClose={onClose}
         />
       );
-    case STANDING.DENIED:
+    case PAIRING_STANDING.DENIED:
       return (
         <EndedDialog
           title={hostDeniedTitle(standing.box)}
@@ -327,12 +287,12 @@ export function HostConnectDialog({
           onClose={onClose}
         />
       );
-    case STANDING.REFUSED:
+    case PAIRING_STANDING.REFUSED:
       return <EndedDialog {...hostConnectRefusalWords(standing.refusal)} onClose={onClose} />;
     default:
       return (
         <ReadingDialog
-          unread={standing.kind === STANDING.UNREAD}
+          unread={standing.kind === PAIRING_STANDING.UNREAD}
           onRetry={() => void pairing.refetch()}
           onClose={onClose}
         />

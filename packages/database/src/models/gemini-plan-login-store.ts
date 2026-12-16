@@ -105,13 +105,17 @@ const lockLogin = SqlSchema.findAll({
 });
 
 const writeCommand = SqlSchema.findAll({
-  Request: Schema.Struct({ ...OwnerSchema.fields, commandId: Schema.String }),
+  Request: Schema.Struct({
+    ...OwnerSchema.fields,
+    commandId: Schema.String,
+    sandboxName: Schema.String,
+  }),
   Result: Schema.Struct({ loginId: Schema.String }),
-  execute: ({ commandId, ...owner }) =>
+  execute: ({ commandId, sandboxName, ...owner }) =>
     Database.use((db) =>
       db
         .update(accountGeminiPlanLogin)
-        .set({ commandId })
+        .set({ commandId, sandboxName })
         .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
         .returning({ loginId: accountGeminiPlanLogin.loginId }),
     ),
@@ -125,14 +129,16 @@ const writeCodeSent = SqlSchema.void({
     ),
 });
 
-const settleLogin = SqlSchema.void({
+const settleLogin = SqlSchema.findAll({
   Request: Schema.Struct({ ...OwnerSchema.fields, outcome: SettledSchema }),
+  Result: Schema.Struct({ loginId: Schema.String }),
   execute: ({ outcome, ...owner }) =>
     Database.use((db) =>
       db
         .update(accountGeminiPlanLogin)
         .set({ outcome })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome))),
+        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
+        .returning({ loginId: accountGeminiPlanLogin.loginId }),
     ),
 });
 
@@ -225,9 +231,10 @@ export function withGeminiPlanLoginLocked<A, E, R>(
 
 export function recordGeminiPlanLoginCommand(
   owner: GeminiPlanLoginOwner,
+  sandboxName: string,
   commandId: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(writeCommand({ ...owner, commandId }), (rows) => rows.length > 0);
+  return Effect.map(writeCommand({ ...owner, commandId, sandboxName }), (rows) => rows.length > 0);
 }
 
 export function recordGeminiPlanLoginCodeSent(
@@ -240,8 +247,8 @@ export function recordGeminiPlanLoginCodeSent(
 export function settleGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
   outcome: GeminiPlanLoginSettled,
-): TaskStoreEffect<void> {
-  return settleLogin({ ...owner, outcome });
+): TaskStoreEffect<boolean> {
+  return Effect.map(settleLogin({ ...owner, outcome }), (rows) => rows.length > 0);
 }
 
 export function dropGeminiPlanLogin(

@@ -5,7 +5,6 @@ import { Database } from "@repo/database/core/query";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -102,8 +101,6 @@ const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
 const GEMINI_MODEL_CHECK_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
-
-const GEMINI_API_VERSION = 12;
 
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -238,7 +235,6 @@ function request(
     body?: WireBoundaryInput;
     query?: string;
     path?: string;
-    apiVersion?: number | undefined;
   } = {},
 ) {
   const url = new URL(init.path ?? KEYS_PATH, ORIGIN);
@@ -250,19 +246,13 @@ function request(
     headers: {
       ...(userId === undefined ? undefined : { authorization: `Bearer ${userId}` }),
       ...(init.body === undefined ? undefined : { "content-type": "application/json" }),
-      ...(init.apiVersion === undefined
-        ? undefined
-        : {
-            [CLIENT_HEADER.CLIENT]: `${CLIENT_PLATFORM.DESKTOP}/1.0.0`,
-            [CLIENT_HEADER.API_VERSION]: String(init.apiVersion),
-          }),
     },
     ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
   });
 }
 
-const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVersion?: number) =>
-  request(userId, { method: "PUT", body: { provider, key }, apiVersion });
+const save = (userId: string, provider: ProviderKeyProvider, key: string) =>
+  request(userId, { method: "PUT", body: { provider, key } });
 
 const remove = (userId: string, provider: string, kind?: string) =>
   request(userId, {
@@ -441,6 +431,11 @@ const countedProviders = (userId: string) =>
     .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_CREATE)
     .map((event) => event.properties);
 
+const countedRejections = (userId: string) =>
+  ANALYTICS.recorded
+    .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_REJECT)
+    .map((event) => event.properties);
+
 it.layer(getTestDB())("the provider keys route", (it) => {
   it.effect(
     "a key the provider accepts is kept and answered as its hint, verified, at the instant it was saved, and never as itself",
@@ -562,6 +557,79 @@ it.layer(getTestDB())("the provider keys route", (it) => {
       }),
   );
 
+  const REFUSED_KEY = "sk-ant-api03-refused-000000000000000000rfsd";
+  const FAILING_KEY = "sk-proj-failing-0000000000000000000000fail";
+  const NOT_A_SETUP_TOKEN = "sk-ant-api03-not-a-setup-token-00000000000000tokn";
+
+  it.effect.each([
+    {
+      path: "invalid",
+      key: REFUSED_KEY,
+      saves: (owner: string) => [save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, REFUSED_KEY)],
+      counted: {
+        provider: "anthropic",
+        kind: "api_key",
+        rejection: "invalid",
+        upstream_status: 401,
+      },
+    },
+    {
+      path: "wrong_provider",
+      key: KEY.ANTHROPIC,
+      saves: (owner: string) => [save(owner, PROVIDER_KEY_PROVIDER.OPENAI, KEY.ANTHROPIC)],
+      counted: { provider: "openai", kind: "api_key", rejection: "wrong_provider" },
+    },
+    {
+      path: "unreachable",
+      key: FAILING_KEY,
+      saves: (owner: string) => [save(owner, PROVIDER_KEY_PROVIDER.OPENAI, FAILING_KEY)],
+      counted: {
+        provider: "openai",
+        kind: "api_key",
+        rejection: "unreachable",
+        upstream_status: 500,
+      },
+    },
+    {
+      path: "too_many_tries",
+      key: REFUSED_KEY,
+      saves: (owner: string) =>
+        Array.from({ length: 11 }, () => save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, REFUSED_KEY)),
+      counted: { provider: "anthropic", kind: "api_key", rejection: "too_many_tries" },
+    },
+    {
+      path: "a subscription refusal",
+      key: NOT_A_SETUP_TOKEN,
+      saves: (owner: string) => [
+        saveToken(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, NOT_A_SETUP_TOKEN),
+      ],
+      counted: { provider: "anthropic", kind: "claude_setup_token", rejection: "invalid" },
+    },
+  ])(
+    "a key rejected as $path is logged and counted by its provider, kind, rejection and upstream status alone",
+    ({ key, saves, counted }) =>
+      Effect.gen(function* () {
+        const { owner, ask, logged } = yield* openAccounts({
+          ring: KEK.ONE,
+          provider: new Map([[FAILING_KEY, HTTP_STATUS.SERVER_ERROR]]),
+        });
+
+        let answered = keysOf(yield* ask(request(owner)));
+
+        for (const each of saves(owner)) answered = keysOf(yield* ask(each));
+
+        assert.equal(answered.rejected, counted.rejection);
+        assert.deepEqual(countedRejections(owner).at(-1), counted);
+        assert.ok(
+          logged.some((line) =>
+            line.startsWith(JSON.stringify(["a provider key was rejected", counted])),
+          ),
+        );
+        assert.ok(logged.every((line) => !line.includes(key)));
+        assert.ok(!JSON.stringify(countedRejections(owner)).includes(key));
+      }),
+  );
+
   it.effect(
     "a Gemini key Google lists models for but will not run Gemini 4 Neon on keeps nothing, and says why in the words Google's docs give each refusal",
     () =>
@@ -638,9 +706,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
 
         for (const [{ key }, rejected] of refusals) {
-          const saved = yield* ask(
-            save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key, GEMINI_API_VERSION),
-          );
+          const saved = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key));
 
           assert.deepEqual(keysOf(saved), { keys: [], rejected }, key);
           assert.ok(logged.every((line) => !line.includes(key)));
@@ -794,6 +860,69 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
+    "a gateway's token is kept unchecked beside its base URL, which a save without one leaves alone and an explicit null clears",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, checks, logged } = yield* openAccounts({ ring: KEK.ONE });
+        const gateway = "https://gateway.example.test/v1";
+        const token = "your-api-key-1";
+
+        const put = (body: Record<string, WireBoundaryInput>) =>
+          ask(
+            request(owner, {
+              method: "PUT",
+              body: { provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, ...body },
+            }),
+          );
+
+        const withSecret = yield* put({
+          key: token,
+          baseUrl: "https://me:pw@gateway.example.test",
+        });
+
+        assert.equal(withSecret.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const added = keysOf(
+          yield* put({ key: token, baseUrl: "https://Gateway.Example.test/v1/" }),
+        );
+
+        const [kept] = added.keys;
+        const subscriptionId = kept?.id ?? "";
+
+        assert.equal(added.keys.length, 1);
+        assert.equal(kept?.baseUrl, gateway);
+        assert.equal(kept?.status, PROVIDER_KEY_STATUS.UNVERIFIED);
+        assert.deepEqual(
+          checks,
+          [],
+          "neither the gateway nor the provider is asked about the token",
+        );
+
+        const prefixed = "sk-gateway-tok2";
+        const resavedAnswer = yield* put({ key: prefixed, subscriptionId });
+        const resaved = keysOf(resavedAnswer);
+
+        assert.equal(resaved.keys[0]?.hint, "…tok2");
+        assert.ok(!resavedAnswer.text.includes(prefixed), "the hint never spells out the token");
+
+        assert.deepEqual(
+          resaved.keys.map((key) => [key.id, key.baseUrl, key.status]),
+          [[subscriptionId, gateway, PROVIDER_KEY_STATUS.UNVERIFIED]],
+        );
+        assert.deepEqual(checks, []);
+
+        const cleared = keysOf(yield* put({ key: KEY.ANTHROPIC, subscriptionId, baseUrl: null }));
+
+        assert.deepEqual(
+          cleared.keys.map((key) => [key.id, key.baseUrl, key.status]),
+          [[subscriptionId, undefined, PROVIDER_KEY_STATUS.VERIFIED]],
+        );
+        assert.ok(checks.length > 0, "a key without a gateway is checked with its provider");
+        assert.ok(logged.every((line) => !line.includes(token) && !line.includes(gateway)));
+      }),
+  );
+
+  it.effect(
     "a Claude setup-token is kept sealed and unverified as a subscription beside the keys, never sent to a provider, answered or logged, and removed by its kind for the bearer's account alone",
     () =>
       Effect.gen(function* () {
@@ -914,6 +1043,57 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         yield* refresh(other);
 
         assert.deepEqual([byOwner, asked()], [2, 2]);
+      }),
+  );
+
+  it.effect.each([
+    {
+      path: "refused by OpenAI's poll",
+      pollStatus: HTTP_STATUS.BAD_REQUEST,
+      waited: "0 millis",
+      counted: {
+        provider: "openai",
+        kind: "chatgpt_oauth",
+        rejection: "refused",
+        upstream_status: HTTP_STATUS.BAD_REQUEST,
+      },
+    },
+    {
+      path: "expired",
+      pollStatus: HTTP_STATUS.FORBIDDEN,
+      waited: "16 minutes",
+      counted: { provider: "openai", kind: "chatgpt_oauth", rejection: "expired" },
+    },
+  ] as const)(
+    "a device-code login $path is logged and counted once, by its provider, kind, rejection and upstream status alone",
+    ({ pollStatus, waited, counted }) =>
+      Effect.gen(function* () {
+        const device = fakeDeviceAuth();
+        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE, auth: device.auth });
+        const { loginId } = startOf(yield* ask(startDevice(owner)));
+        device.state.codePollStatus = pollStatus;
+        yield* TestClock.adjust(waited);
+
+        const polls = [
+          pollOf(yield* ask(pollDevice(owner, loginId))),
+          pollOf(yield* ask(pollDevice(owner, loginId))),
+        ];
+
+        assert.deepEqual(
+          polls.map((poll) => poll.outcome),
+          [counted.rejection, counted.rejection],
+        );
+        assert.deepEqual(countedRejections(owner), [counted]);
+        assert.equal(
+          logged.filter((line) =>
+            line.startsWith(JSON.stringify(["a provider key was rejected", counted])),
+          ).length,
+          1,
+        );
+
+        for (const secret of [loginId, DEVICE.AUTH_ID, DEVICE.USER_CODE]) {
+          assert.ok(logged.every((line) => !line.includes(secret)));
+        }
       }),
   );
 

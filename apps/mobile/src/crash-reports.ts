@@ -1,11 +1,12 @@
 import { RENEWAL_REFUSED } from "@repo/credentials";
 import { type AccountProvider, signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { sentryUser } from "@repo/features/sentry-account";
+import { logNamingAccount, sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
 import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import { type ShownFailureReport, sendShownFailure } from "@repo/features/shown-failure";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import type { SignInFailure } from "@repo/features/words";
 import { sentryReportingEnabled } from "@repo/host";
@@ -19,9 +20,12 @@ import {
   expoRouterIntegration,
   extendAppStart,
   finishExtendedAppStart,
+  getActiveSpan,
   getClient,
+  getCurrentScope,
   getExtendedAppStartSpan,
   init,
+  logger,
   mobileReplayIntegration,
   nativeCrash,
   type ReactNativeClient,
@@ -36,6 +40,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { type Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
+import * as Updates from "expo-updates";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -45,6 +50,7 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
@@ -54,6 +60,8 @@ type SentryBuild = typeof SentryBuildSchema.Type;
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 
 const BUILD_NUMBER_TAG = "build_number";
+
+const OTA_UPDATE_TAG = "ota_update_id";
 
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
@@ -116,19 +124,35 @@ const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, 
 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
+let namedAccountId: string | undefined;
+
+function otaUpdateId(): string | undefined {
+  return Updates.isEnabled && !Updates.isEmbeddedLaunch
+    ? (Updates.updateId ?? undefined)
+    : undefined;
+}
+
+function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "release" | "dist"> {
+  const updateId = otaUpdateId();
+
+  if (updateId !== undefined) return { dist: updateId };
+  const version = Constants.expoConfig?.version;
+  const buildNumber = INSTALLED_BUILD_NUMBER;
+  const bundleId = Constants.expoConfig?.ios?.bundleIdentifier;
+
+  return version && buildNumber && bundleId
+    ? { release: `${bundleId}@${version}+${buildNumber}`, dist: buildNumber }
+    : {};
+}
+
 function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof init>[0] {
   const build = sentryBuild();
-  const version = Constants.expoConfig?.version;
-  const buildNumber = Constants.expoConfig?.ios?.buildNumber;
-  const bundleId = Constants.expoConfig?.ios?.bundleIdentifier;
 
   return {
     dsn: build.dsn,
     enabled,
     environment: environmentOf(build),
-    ...(version && buildNumber && bundleId
-      ? { release: `${bundleId}@${version}+${buildNumber}`, dist: buildNumber }
-      : undefined),
+    ...releaseOptions(),
     enableNetworkBreadcrumbs: false,
     beforeBreadcrumb: (breadcrumb) => {
       const kept = withoutAccessTokens(breadcrumb);
@@ -136,6 +160,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
       return kept && tapWithoutWords(kept);
     },
     beforeSend: eventWithoutAccessTokens,
+    beforeSendLog: (log) => logNamingAccount(log, namedAccountId),
     beforeSendTransaction: transactionWithoutRouteKeys,
     tracesSampleRate: 1,
     ...(launch ? { profilesSampleRate: 1 } : undefined),
@@ -172,8 +197,6 @@ function nameTap(span: Span): void {
 
 let screensTraced = false;
 
-let namedAccountId: string | undefined;
-
 function traceScreens(): void {
   const options = getClient<ReactNativeClient>()?.getOptions();
 
@@ -206,11 +229,13 @@ function traceScreensAfterLaunch(): void {
 }
 
 function startCrashReports(): void {
-  const buildNumber = Constants.expoConfig?.ios?.buildNumber;
+  const buildNumber = INSTALLED_BUILD_NUMBER;
+  const updateId = otaUpdateId();
 
   init(sentryOptions(standing, true));
 
-  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+  if (updateId !== undefined) setTag(OTA_UPDATE_TAG, updateId);
+  else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
@@ -339,6 +364,10 @@ export function keepHostLine(message: string): void {
       },
     });
   }
+}
+
+export function reportShownFailure(report: ShownFailureReport): void {
+  sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report);
 }
 
 export function reportSignInEnd(provider: AccountProvider, end: SignInEnd, refusal?: Error): void {

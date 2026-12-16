@@ -12,11 +12,14 @@ import {
 import {
   claimSlackThreadChatRoot,
   recordSlackAgentThread,
+  recordSlackChatMessage,
 } from "@repo/database/models/slack-installation-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
+import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -39,16 +42,17 @@ import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
-  MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatPaging,
   managerChatPageOf,
   managerChatThreadPageOf,
 } from "@repo/features/manager-chat-live";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { expect } from "vitest";
 import { postInboxThread } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
@@ -82,6 +86,34 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
+const SLACK_REPLY_LINK = "https://acme.slack.com/archives/C0001/p1764000000000300";
+
+const slackLineOf = (userId: string, agentId: string, seq: number) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+
+    const [line] = yield* db
+      .insert(messages)
+      .values({
+        userId,
+        conversationId: agent?.conversationId ?? "",
+        seq,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.USER,
+        parts: [],
+        metadata: {
+          channel: MESSAGE_CHANNEL.SLACK,
+          words: "Seen it, thanks",
+          url: SLACK_REPLY_LINK,
+        },
+        placedAt: SENT_AT,
+      })
+      .returning({ id: messages.id });
+
+    return line?.id ?? "";
+  });
+
 const FUNNEL = [{ id: randomUUID(), mediaType: "image/png", caption: "The funnel" }];
 
 const say = (
@@ -90,6 +122,7 @@ const say = (
   text: string,
   inReplyTo: string | null = null,
   attachments = FUNNEL,
+  lineId: string | null = null,
 ) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
@@ -106,7 +139,7 @@ const say = (
       inReplyTo,
       broadcast: false,
       turnId: null,
-      lineId: null,
+      lineId,
       now: SENT_AT,
     });
 
@@ -159,20 +192,13 @@ const askedInChat = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-const livePageOf = (
-  reader: string,
-  agentId: string,
-  before?: number,
-  paging?: ManagerChatPaging,
-  settledRows: string = MANAGER_CHAT_SETTLED_ROWS.SERVED,
-) =>
+const livePageOf = (reader: string, agentId: string, before?: number, paging?: ManagerChatPaging) =>
   Effect.gen(function* () {
     const asked = {
       userId: reader,
       id: agentId,
       before: before === undefined ? "" : String(before),
       paging: paging ?? "",
-      settledRows,
     };
 
     const statements = Option.getOrThrow(managerChatRead.statements(asked));
@@ -187,12 +213,7 @@ const livePageOf = (
     return managerChatPageOf(rows, paging);
   });
 
-const liveThreadOf = (
-  reader: string,
-  agentId: string,
-  root: string,
-  settledRows: string = MANAGER_CHAT_SETTLED_ROWS.SERVED,
-) =>
+const liveThreadOf = (reader: string, agentId: string, root: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
       managerChatThreadRead.statements({
@@ -200,7 +221,6 @@ const liveThreadOf = (
         id: agentId,
         root,
         before: "",
-        settledRows,
       }),
     );
 
@@ -241,7 +261,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             id: agentId,
             before: "",
             paging: "",
-            settledRows: "",
           })).some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
@@ -431,7 +450,69 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and no other message",
+    "summarizes a thread a Slack-only person replied in with their Slack picture beside their name",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const root = yield* say(owner, agentId, "Hub fixes");
+        const db = yield* Database;
+        const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+        const picture = "https://avatars.slack-edge.com/hunter_72.png";
+
+        const [line] = yield* db
+          .insert(messages)
+          .values({
+            userId: owner,
+            conversationId: agent?.conversationId ?? "",
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [],
+            metadata: {
+              channel: MESSAGE_CHANNEL.SLACK,
+              words: "One more thing",
+              by: "Hunter",
+              by_avatar: picture,
+            },
+            placedAt: SENT_AT,
+          })
+          .returning({ id: messages.id });
+
+        const outcome = yield* writeManagerChatMessage(owner, {
+          agentId,
+          id: randomUUID().slice(0, 8),
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: null,
+          authorName: "Hunter",
+          text: "One more thing",
+          attachments: [],
+          inReplyTo: root.id,
+          broadcast: false,
+          turnId: null,
+          lineId: line?.id ?? null,
+          now: SENT_AT,
+        });
+
+        assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE);
+        const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+        expect(page.messages.find(({ id }) => id === root.id)?.thread?.repliers).toEqual([
+          {
+            kind: MANAGER_CHAT_AUTHOR.PERSON,
+            userId: null,
+            name: "Hunter",
+            picture,
+            firstAt: SENT_AT.getTime(),
+          },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and a reply written in Slack, and no other message, a top-level line from Slack included, and links each reply in Slack to that very message",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -439,7 +520,11 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const agentId = yield* openManager(owner, workspace);
         const mirrored = yield* say(owner, agentId, "Posted in Slack");
         const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
-        const plain = yield* say(owner, agentId, "Only here");
+        const unposted = yield* say(owner, agentId, "Not posted", mirrored.id);
+        const slackLine = yield* slackLineOf(owner, agentId, 1);
+        const fromSlack = yield* say(owner, agentId, "Seen it", mirrored.id, FUNNEL, slackLine);
+        const reactedLine = yield* slackLineOf(owner, agentId, 2);
+        const plain = yield* say(owner, agentId, "Only here", null, FUNNEL, reactedLine);
         const db = yield* Database;
 
         yield* db.insert(slackInstallation).values({
@@ -465,20 +550,37 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         yield* claimSlackThreadChatRoot({ ...thread, root: mirrored.id });
 
+        yield* recordSlackChatMessage({
+          agentId,
+          chatId: reply.id,
+          organizationId: workspace,
+          channelId: "C0001",
+          ts: "1764000000.000200",
+          managerApp: false,
+          direct: false,
+        });
+
         const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
         assert.deepEqual(
-          page.messages.map(({ id, slackMirrored, slackThreadUrl }) => ({
+          page.messages.map(({ id, slackMirrored, slackThreadUrl, slackWritten }) => ({
             id,
             slackMirrored,
             slackThreadUrl,
+            slackWritten,
           })),
           [
-            { id: plain.id, slackMirrored: undefined, slackThreadUrl: undefined },
+            {
+              id: plain.id,
+              slackMirrored: undefined,
+              slackThreadUrl: undefined,
+              slackWritten: undefined,
+            },
             {
               id: mirrored.id,
               slackMirrored: true,
               slackThreadUrl: "https://slack.com/archives/C0001/p1764000000000100",
+              slackWritten: undefined,
             },
           ],
         );
@@ -488,15 +590,43 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         assert.deepEqual(
           [
             opened.root?.slackMirrored,
-            opened.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+            opened.messages.map(({ id, slackMirrored, slackWritten, slackMessageUrl }) => ({
+              id,
+              slackMirrored,
+              slackWritten,
+              slackMessageUrl,
+            })),
           ],
-          [true, [{ id: reply.id, slackMirrored: undefined }]],
+          [
+            true,
+            [
+              {
+                id: fromSlack.id,
+                slackMirrored: undefined,
+                slackWritten: true,
+                slackMessageUrl: SLACK_REPLY_LINK,
+              },
+              {
+                id: unposted.id,
+                slackMirrored: undefined,
+                slackWritten: undefined,
+                slackMessageUrl: undefined,
+              },
+              {
+                id: reply.id,
+                slackMirrored: undefined,
+                slackWritten: undefined,
+                slackMessageUrl:
+                  "https://slack.com/archives/C0001/p1764000000000200?thread_ts=1764000000.000100&cid=C0001",
+              },
+            ],
+          ],
         );
       }),
   );
 
   it.effect(
-    "draws a member's answers and resolve notes on an ask in its thread for a client that reads them as chat rows, and keeps them out of the thread's summary and an older client's read, a re-asked answer included",
+    "draws a member's answers and resolve notes on an ask in its thread as chat rows, and keeps them out of the thread's summary, a re-asked answer included",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -543,21 +673,19 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           .where(eq(inboxMessage.clientKey, note.clientKey));
 
         const current = yield* liveThreadOf(owner, agentId, asked.id);
-        const older = yield* liveThreadOf(owner, agentId, asked.id, "");
 
         assert.deepEqual(
           {
             current: current.messages.map((message) => message.id),
-            older: older.messages.map((message) => message.id),
             count: current.root?.thread?.count,
           },
-          { current: [note.id, answer.id, said.id], older: [said.id], count: 1 },
+          { current: [note.id, answer.id, said.id], count: 1 },
         );
       }),
   );
 
   it.effect(
-    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, only for a client that draws one, and for none once the ask is asked again",
+    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, and none once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -594,129 +722,94 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           .set({ itemId: item?.id ?? "" })
           .where(eq(inboxMessage.clientKey, resolve.clientKey));
 
-        const drawn = (settledRows: string) =>
-          Effect.map(liveThreadOf(owner, agentId, asked.id, settledRows), (thread) => ({
+        const drawn = () =>
+          Effect.map(liveThreadOf(owner, agentId, asked.id), (thread) => ({
             chat: thread.messages.map((message) => message.id),
             ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
           }));
 
-        assert.deepEqual(
-          {
-            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
-            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
-          },
-          {
-            drawing: { chat: [resolve.id, said.id], ask: [""] },
-            released: { chat: [said.id], ask: [] },
-          },
-        );
+        assert.deepEqual(yield* drawn(), { chat: [resolve.id, said.id], ask: [""] });
 
         yield* db
           .update(inboxItem)
           .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
           .where(eq(inboxItem.id, item?.id ?? ""));
 
-        assert.deepEqual(
-          {
-            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
-            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
-            oldest: yield* drawn(""),
-          },
-          {
-            drawing: { chat: [said.id], ask: [] },
-            released: { chat: [said.id], ask: [] },
-            oldest: { chat: [said.id], ask: [] },
-          },
-        );
+        assert.deepEqual(yield* drawn(), { chat: [said.id], ask: [] });
       }),
   );
 
-  it.effect(
-    "draws an agent's withdraw of its ask as the agent's own row only for a client that draws one",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const workspace = yield* openWorkspace(owner);
-        const agentId = yield* openManager(owner, workspace);
-        const asked = yield* say(owner, agentId, "App icon: sign off?");
-        const said = yield* say(owner, agentId, "Looks good", asked.id);
-        const clientKey = randomUUID();
+  it.effect("draws an agent's withdraw of its ask as the agent's own row", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const agentId = yield* openManager(owner, workspace);
+      const asked = yield* say(owner, agentId, "App icon: sign off?");
+      const said = yield* say(owner, agentId, "Looks good", asked.id);
+      const clientKey = randomUUID();
 
-        const withdrew = yield* writeManagerChatMessage(owner, {
+      const withdrew = yield* writeManagerChatMessage(owner, {
+        agentId,
+        id: randomUUID().slice(0, 8),
+        clientKey,
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Chief of Staff",
+        text: "Went with the current icon.",
+        attachments: [],
+        inReplyTo: asked.id,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: SENT_AT,
+      });
+
+      assert.equal(withdrew.status, MANAGER_CHAT_OUTCOME.DONE);
+      const db = yield* Database;
+
+      const [item] = yield* db
+        .insert(inboxItem)
+        .values({
+          userId: owner,
+          organizationId: workspace,
           agentId,
-          id: randomUUID().slice(0, 8),
-          clientKey,
-          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-          authorUserId: null,
-          authorName: "Chief of Staff",
-          text: "Went with the current icon.",
-          attachments: [],
-          inReplyTo: asked.id,
-          broadcast: false,
-          turnId: null,
-          lineId: null,
-          now: SENT_AT,
-        });
+          addresseeId: owner,
+          key: asked.id,
+          revision: 2,
+          version: INBOX_WIRE_VERSION,
+          title: "App icon: sign off?",
+          needsReply: false,
+          status: INBOX_STATUS.CLOSED,
+          answeredBy: null,
+          closedBy: null,
+          answerKey: null,
+          postedAt: SENT_AT,
+          updatedAt: SENT_AT,
+        })
+        .returning({ id: inboxItem.id });
 
-        assert.equal(withdrew.status, MANAGER_CHAT_OUTCOME.DONE);
-        const db = yield* Database;
+      yield* db
+        .update(inboxMessage)
+        .set({ itemId: item?.id ?? "" })
+        .where(eq(inboxMessage.clientKey, clientKey));
 
-        const [item] = yield* db
-          .insert(inboxItem)
-          .values({
-            userId: owner,
-            organizationId: workspace,
-            agentId,
-            addresseeId: owner,
-            key: asked.id,
-            revision: 2,
-            version: INBOX_WIRE_VERSION,
-            title: "App icon: sign off?",
-            needsReply: false,
-            status: INBOX_STATUS.CLOSED,
-            answeredBy: null,
-            closedBy: null,
-            answerKey: null,
-            postedAt: SENT_AT,
-            updatedAt: SENT_AT,
-          })
-          .returning({ id: inboxItem.id });
+      const thread = yield* liveThreadOf(owner, agentId, asked.id);
 
-        yield* db
-          .update(inboxMessage)
-          .set({ itemId: item?.id ?? "" })
-          .where(eq(inboxMessage.clientKey, clientKey));
-
-        const drawn = (settledRows: string) =>
-          Effect.map(liveThreadOf(owner, agentId, asked.id, settledRows), (thread) =>
-            thread.messages.map((message) => message.id),
-          );
-
-        assert.deepEqual(
-          {
-            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
-            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
-            oldest: yield* drawn(""),
-          },
-          {
-            drawing: [withdrew.message.id, said.id],
-            released: [said.id],
-            oldest: [said.id],
-          },
-        );
-      }),
+      assert.deepEqual(
+        thread.messages.map((message) => message.id),
+        [withdrew.message.id, said.id],
+      );
+    }),
   );
 });
 
 const blobs = memoryBlobStore();
 
-const OLDER_THAN_SETTLED_ROWS = "";
-
 it.layer(Layer.merge(getTestDB(), blobs.layer))(
   "a Manager's chat ask kept on its chat row",
   (it) => {
     it.effect(
-      "reads, for a client of any version and beside an ask still kept on a second row, as one chat message whose ask joins by its key, on the chat's page and in its thread",
+      "reads, beside an ask still kept on a second row, as one chat message whose ask joins by its key, on the chat's page and in its thread",
       () =>
         Effect.gen(function* () {
           const owner = yield* openAccount("Dean Stratakos");
@@ -728,40 +821,35 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))(
           const twinnedInThread = yield* askedInChat(owner, agentId, root.id, false);
           const inThread = yield* askedInChat(owner, agentId, root.id, true);
 
-          for (const settledRows of [OLDER_THAN_SETTLED_ROWS, MANAGER_CHAT_SETTLED_ROWS.SERVED]) {
-            const page = yield* livePageOf(owner, agentId, undefined, undefined, settledRows);
-            const thread = yield* liveThreadOf(owner, agentId, root.id, settledRows);
-            const asks = chatAsksByMessage(page.asks ?? [], agentId);
+          const page = yield* livePageOf(owner, agentId);
+          const thread = yield* liveThreadOf(owner, agentId, root.id);
+          const asks = chatAsksByMessage(page.asks ?? [], agentId);
 
-            const threadAsks = (thread.asks ?? []).map((item) =>
-              chatThreadAsk(item, item.thread ?? []),
-            );
+          const threadAsks = (thread.asks ?? []).map((item) =>
+            chatThreadAsk(item, item.thread ?? []),
+          );
 
-            assert.deepEqual(
-              {
-                shown: [twinned, top].map(
-                  ({ chatId }) => page.messages.filter((message) => message.id === chatId).length,
-                ),
-                asking: [twinned, top].map(({ chatId }) =>
-                  asks.get(chatId)?.thread?.map(({ id, ask }) => [id, ask?.status]),
-                ),
-                lines: chatThreadLines(thread.messages, threadAsks)
-                  .map((line) =>
-                    line.kind === CHAT_THREAD_LINE.CHAT ? line.message.id : line.kind,
-                  )
-                  .sort(),
-              },
-              {
-                shown: [1, 1],
-                asking: [
-                  [[twinned.rowId, INBOX_ASK_STATUS.OPEN]],
-                  [[top.rowId, INBOX_ASK_STATUS.OPEN]],
-                ],
-                lines: [twinnedInThread.chatId, inThread.chatId].sort(),
-              },
-              `settled rows "${settledRows}"`,
-            );
-          }
+          assert.deepEqual(
+            {
+              shown: [twinned, top].map(
+                ({ chatId }) => page.messages.filter((message) => message.id === chatId).length,
+              ),
+              asking: [twinned, top].map(({ chatId }) =>
+                asks.get(chatId)?.thread?.map(({ id, ask }) => [id, ask?.status]),
+              ),
+              lines: chatThreadLines(thread.messages, threadAsks)
+                .map((line) => (line.kind === CHAT_THREAD_LINE.CHAT ? line.message.id : line.kind))
+                .sort(),
+            },
+            {
+              shown: [1, 1],
+              asking: [
+                [[twinned.rowId, INBOX_ASK_STATUS.OPEN]],
+                [[top.rowId, INBOX_ASK_STATUS.OPEN]],
+              ],
+              lines: [twinnedInThread.chatId, inThread.chatId].sort(),
+            },
+          );
         }),
     );
   },

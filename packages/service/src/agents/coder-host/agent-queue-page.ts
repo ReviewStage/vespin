@@ -40,7 +40,7 @@ export function wireQueue(read: AgentQueueRead, now: Date): AgentQueue {
               files: message.attachments.map((file) => ({
                 name: file.name,
                 mediaType: file.mediaType,
-                id: file.id,
+                id: file.stored === undefined ? file.id : (file.kept?.id ?? file.id),
               })),
             }),
       };

@@ -115,7 +115,7 @@ export function OwnServersRow({
             workspaceId,
             disabled,
             onSwitch,
-            onOpenSettings: () => openSettings({ page: SETTINGS_VIEW.INTEGRATIONS }),
+            onOpenSettings: () => openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }),
           }}
           statuses={statuses}
           face={

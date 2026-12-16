@@ -71,19 +71,6 @@ export const accountInboxAutomationSchema = EffectSchema.Struct({
   updatedAt: countedNumber,
 });
 
-export const accountInboxAgentSchema = EffectSchema.Struct({
-  agentId: wireUuidSchema,
-  items: countedNumber,
-  toDo: countedNumber,
-  updatedAt: countedNumber,
-  agentTitle: accountTasklessEntrySchema.fields.agentTitle,
-  agentModel: accountTasklessEntrySchema.fields.agentModel,
-  automationId: accountTasklessEntrySchema.fields.automationId,
-  automationName: accountTasklessEntrySchema.fields.automationName,
-  repository: accountTasklessEntrySchema.fields.repository,
-  workspaceId: accountTasklessEntrySchema.fields.workspaceId,
-});
-
 export const accountFailedRunSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   automationId: wireUuidSchema,
@@ -102,7 +89,6 @@ export const accountInboxAnswerSchema = EffectSchema.Struct({
   tasks: EffectSchema.Array(accountInboxTaskSchema),
   taskless: EffectSchema.optionalKey(EffectSchema.Array(accountTasklessEntrySchema)),
   automations: EffectSchema.optionalKey(EffectSchema.Array(accountInboxAutomationSchema)),
-  agents: EffectSchema.optionalKey(EffectSchema.Array(accountInboxAgentSchema)),
   failedRuns: EffectSchema.optionalKey(EffectSchema.Array(accountFailedRunSchema)),
   cursor: EffectSchema.String,
   readAt: countedNumber,

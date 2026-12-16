@@ -22,11 +22,14 @@ import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/descriptio
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import {
   ADD_TASK,
+  HOME_RUN,
   type HomeGroups,
+  type HomeRun,
   homeGroups,
+  homePinnedGroup,
+  homeRunManagers,
+  homeRunsCount,
   UNREAD_HEAD,
-  UNREAD_RUN,
-  type UnreadRun,
 } from "@repo/features/home-groups-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import {
@@ -36,11 +39,14 @@ import {
   threadsWaitingWords,
 } from "@repo/features/inbox-list-model";
 import {
+  IOS_CATCH_UP_ROUTE,
   IOS_NEW_AGENT_ROUTE,
+  IOS_TAB,
   iosAgentRoute,
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { taskActivity } from "@repo/features/ios-system-activity";
 import {
   LINK_DESTINATION,
@@ -55,8 +61,10 @@ import {
 import { LIST_READ, LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { pullRequestMarkLabel } from "@repo/features/pull-request-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
   agentLastMovedAt,
@@ -144,7 +152,6 @@ import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
-  AGENTS_FOLD,
   AgentRow,
   type AgentRowState,
   agentPreview,
@@ -187,6 +194,7 @@ import {
   managerPreview,
   menuWithout,
   NoSelection,
+  OriginSection,
   PATH_PART,
   PartedSections,
   ProblemLine,
@@ -199,6 +207,7 @@ import {
   type RowAction,
   type RowAsker,
   RowDisclosure,
+  type RowDrop,
   type RowFold,
   RowForEach,
   RowList,
@@ -225,7 +234,6 @@ import {
   useDockRoom,
   useMinute,
   useRowAsker,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   WORDS_KIND,
@@ -244,12 +252,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAgentPinned } from "../agents/agent-pins-drawn.js";
-import { useWorkspaceChief } from "../agents/chief-ask.js";
+import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
+import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
+import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -276,7 +285,7 @@ import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
-import { useOnOwnTab } from "../tab-route.js";
+import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useHandTask } from "../tasks/handed-task.js";
 import {
   type SectionIconAsk,
@@ -284,7 +293,11 @@ import {
   useSectionIconAsk,
 } from "../tasks/section-icon-ask.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
-import { useAgentPullRequestsOf, useAgentWindow } from "../tasks/task-windows.js";
+import {
+  useAgentPullRequestRow,
+  useAgentPullRequestsOf,
+  useAgentWindow,
+} from "../tasks/task-windows.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
@@ -313,6 +326,7 @@ import {
 } from "../tasks/use-inline-description.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useListRead } from "../tasks/use-list-read.js";
+import { useOriginMessage, useTaskOriginTrail } from "../tasks/use-origin-trail.js";
 import {
   askSubTaskAdd,
   type QuickAdd,
@@ -344,6 +358,7 @@ import {
   useTaskWrites,
   useWaiting,
 } from "../tasks/use-tasks.js";
+import { readDroppedItems } from "../use-attached-pictures.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
@@ -356,7 +371,7 @@ import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./rela
 import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
-const TASKS_TITLE = "Tasks";
+const TASKS_TITLE = IOS_PLACE_WORDS.TASKS;
 
 function useHomeStands(): boolean {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
@@ -405,6 +420,7 @@ const WORDS = {
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
   ARCHIVED: "Archived",
+  OPEN_PULL_REQUEST: "Open pull request",
 } as const;
 
 const LINE_PART = " · ";
@@ -426,7 +442,7 @@ function copyTaskLink(task: TaskSummary, workspace: Workspace | undefined): void
       workspace.slug ?? workspace.id,
     ),
   )
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The task's link could not be copied.", cause);
       buzz(BUZZ.ERROR);
@@ -1297,16 +1313,15 @@ function UnreadSection({
   listing,
   hold,
 }: {
-  readonly unread: readonly UnreadRun<ListedAgent>[];
+  readonly unread: readonly HomeRun<ListedAgent>[];
   readonly listing: TasksListing;
   readonly hold: TreeHold;
 }) {
-  const asking = useAgentRowAsk();
   const markManagerRead = useMarkManagerRead();
 
   const markAllRead = () => {
     for (const run of unread) {
-      if (run.kind === UNREAD_RUN.MANAGER) markManagerRead(run.agent.id);
+      if (run.kind === HOME_RUN.MANAGER) markManagerRead(run.agent.id);
       else {
         for (const { task } of run.rows) {
           if (listing.lookOf(task).unread) listing.markRead(task.id, false);
@@ -1315,10 +1330,7 @@ function UnreadSection({
     }
   };
 
-  const count = unread.reduce(
-    (sum, run) => sum + (run.kind === UNREAD_RUN.MANAGER ? 1 : run.rows.length),
-    0,
-  );
+  const count = homeRunsCount(unread);
 
   return (
     <ListSection
@@ -1341,23 +1353,39 @@ function UnreadSection({
         ],
       ]}
     >
-      {unread.map((run, at) =>
-        run.kind === UNREAD_RUN.MANAGER ? (
-          <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
-        ) : (
-          <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
-        ),
-      )}
+      <HomeRuns runs={unread} listing={listing} hold={hold} />
     </ListSection>
+  );
+}
+
+function HomeRuns({
+  runs,
+  listing,
+  hold,
+}: {
+  readonly runs: readonly HomeRun<ListedAgent>[];
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const asking = useAgentRowAsk();
+
+  return runs.map((run, at) =>
+    run.kind === HOME_RUN.MANAGER ? (
+      <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
+    ) : (
+      <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
+    ),
   );
 }
 
 function GroupSection({
   group,
+  runs,
   listing,
   hold,
 }: {
   readonly group: TaskTreeGroup;
+  readonly runs?: readonly HomeRun<ListedAgent>[] | undefined;
   readonly listing: TasksListing;
   readonly hold: TreeHold;
 }) {
@@ -1368,6 +1396,7 @@ function GroupSection({
   const quick = useQuickAdd(into ?? NO_QUICK_ADD, listing.placing.placeStarted);
   const home = useHomeStands();
   const folded = headed && hold.folded(group);
+  const count = runs === undefined ? group.rows.length : homeRunsCount(runs);
 
   const addTask =
     into === undefined
@@ -1402,15 +1431,19 @@ function GroupSection({
       repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
-      count={group.rows.length}
-      foldable={headed && (group.rows.length > 0 || quick.drafting || quick.pending.length > 0)}
+      count={count}
+      foldable={headed && (count > 0 || quick.drafting || quick.pending.length > 0)}
       folded={folded}
       onFold={(shut) => foldAfterRelease(quick, shut, (next) => hold.setFolded(group, next))}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
       {home ? null : lines}
-      <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      {runs === undefined ? (
+        <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      ) : (
+        <HomeRuns runs={runs} listing={listing} hold={hold} />
+      )}
       {home ? lines : null}
       {!home || addTask === undefined || quick.drafting ? null : (
         <AddRow label={ADD_TASK} onPress={addTask} />
@@ -1445,11 +1478,17 @@ function notRead(shows: ListShows, onRefresh: () => Promise<void>): ReactElement
 
 function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
   const home = useHomeStands();
+  const pins = useDrawnAgentPins();
 
   return useMemo(
-    () => (home ? homeGroups({ tree, managers }) : { unread: [], tree, managers }),
-    [home, tree, managers],
+    () =>
+      home ? homeGroups({ tree, managers, pins }) : { unread: [], pinned: [], tree, managers },
+    [home, tree, managers, pins],
   );
+}
+
+function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
+  return homeRunManagers(runs).map((agent) => agent.id);
 }
 
 function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
@@ -1465,19 +1504,20 @@ function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly stri
 
 function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
   return home.unread.flatMap((run) =>
-    run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : shownRowIds(run.rows, hold),
+    run.kind === HOME_RUN.MANAGER ? [run.agent.id] : shownRowIds(run.rows, hold),
   );
 }
 
-function unreadTaskIds(home: HomeGroups<ListedAgent>): readonly string[] {
+function risingIds(home: HomeGroups<ListedAgent>): readonly string[] {
   return home.unread.flatMap((run) =>
-    run.kind === UNREAD_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
+    run.kind === HOME_RUN.ROWS ? run.rows.map((row) => row.task.id) : [run.agent.id],
   );
 }
 
 function newAboveKeys(home: HomeGroups<ListedAgent>, tree: TaskTree): readonly string[] {
   return [
-    ...home.unread.flatMap((run) => (run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : [])),
+    ...home.unread.flatMap((run) => (run.kind === HOME_RUN.MANAGER ? [run.agent.id] : [])),
+    ...managerIds(home.pinned),
     ...treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
   ];
 }
@@ -1500,7 +1540,14 @@ function shownTaskIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly s
     .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
     .flatMap((group) => shownRowIds(group.rows, hold));
 
-  return [...(hold.unreadFolded ? [] : unreadIds(home, hold)), ...groups];
+  const pinned = homePinnedGroup(home);
+  const pinnedShown = pinned !== undefined && !hold.folded(pinned);
+
+  return [
+    ...(hold.unreadFolded ? [] : unreadIds(home, hold)),
+    ...(pinnedShown ? managerIds(home.pinned) : []),
+    ...groups,
+  ];
 }
 
 function treeEmpty(tree: TaskTree): boolean {
@@ -1508,7 +1555,10 @@ function treeEmpty(tree: TaskTree): boolean {
 }
 
 function useTasksFirstLoaded(workspaceId: string | undefined, loaded: boolean): boolean {
-  const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined }>();
+  const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined } | undefined>(
+    () => (loaded ? { workspaceId } : undefined),
+  );
+
   const held = latched !== undefined && latched.workspaceId === workspaceId;
 
   if (loaded && !held) setLatched({ workspaceId });
@@ -1534,7 +1584,8 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
+  const homeStands = useHomeStands();
+  const managers = useWorkspaceManagers(homeStands ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
   const { chief, none: noChief } = useWorkspaceChief();
 
@@ -1554,7 +1605,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const newAbove = useMemo(
     () => ({
       keys: newAboveKeys(home, tree),
-      rising: unreadTaskIds(home),
+      rising: risingIds(home),
       shown: shownTaskIds(home, hold),
       narrowing: [workspaceId, firstLoaded],
     }),
@@ -1617,10 +1668,34 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           {home.unread.length === 0 ? null : (
             <UnreadSection unread={home.unread} listing={listing} hold={hold} />
           )}
+          <PinnedSection home={home} listing={listing} hold={hold} />
         </PartedSections>
       )}
       {none && noChief ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
+  );
+}
+
+function PinnedSection({
+  home,
+  listing,
+  hold,
+}: {
+  readonly home: HomeGroups<ListedAgent>;
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const pinned = homePinnedGroup(home);
+
+  if (pinned === undefined) return null;
+
+  return (
+    <GroupSection
+      group={pinned}
+      runs={home.pinned.length === 0 ? undefined : home.pinned}
+      listing={listing}
+      hold={hold}
+    />
   );
 }
 
@@ -1648,9 +1723,7 @@ function TreeSections({
       {home.unread.length === 0 ? null : (
         <UnreadSection unread={home.unread} listing={listing} hold={hold} />
       )}
-      {tree.pinned === undefined ? null : (
-        <GroupSection group={tree.pinned} listing={listing} hold={hold} />
-      )}
+      <PinnedSection home={home} listing={listing} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}
@@ -1812,7 +1885,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
 }
 
 function taskActs(
-  task: TaskSummary | undefined,
+  task: TaskSummary,
   doors: {
     readonly newAgent: (task: TaskSummary) => void;
   },
@@ -1821,14 +1894,7 @@ function taskActs(
     {
       label: WORDS.NEW_AGENT,
       symbol: GLYPH.AGENT,
-      disabled: task === undefined,
-      onPress: () => (task === undefined ? undefined : doors.newAgent(task)),
-    },
-    {
-      label: WORDS.NEW_SUB_TASK,
-      symbol: GLYPH.SUB_TASK,
-      disabled: task === undefined,
-      onPress: () => (task === undefined ? undefined : askSubTaskAdd(task.id)),
+      onPress: () => doors.newAgent(task),
     },
   ];
 }
@@ -1956,6 +2022,14 @@ function OverviewHead({
   const following = useFollowingChip(task);
   const members = useListedMembers(task.workspaceId);
 
+  const memberName = useMemo(() => {
+    const byId = new Map(members.map((member) => [member.userId, member.name] as const));
+
+    return (userId: string) => byId.get(userId);
+  }, [members]);
+
+  const requester = taskRequesterOf(task, memberName);
+
   const photoOf = useMenuPhotos(
     pictureOf,
     useMemo(() => members.map(({ userId }) => userId), [members]),
@@ -1980,10 +2054,32 @@ function OverviewHead({
       following={following}
       menus={standingMenus(overview, members, photoOf)}
       createdBy={
-        task.createdBy === undefined
+        requester === undefined
           ? undefined
-          : `${WORDS.CREATED_BY} ${task.createdBy.name}${LINE_PART}${provenanceText(task.createdAt, now)}`
+          : `${WORDS.CREATED_BY} ${requester.name}${LINE_PART}${provenanceText(task.createdAt, now)}`
       }
+    />
+  );
+}
+
+function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
+  const { task } = overview;
+  const held = useTaskOriginTrail(task);
+  const stepOf = useWorkspaceStepOf();
+  const openLink = useOpenLink(task.workspaceId);
+  const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
+  const message = useOriginMessage(from);
+
+  if (held === undefined) return null;
+
+  return (
+    <OriginSection
+      trail={held.trail}
+      workspace={stepOf(held.workspaceId)}
+      endedAt={task.createdAt}
+      endedWords={ORIGIN_WORDS.CREATED_TASK}
+      message={message}
+      onOpenLink={openLink}
     />
   );
 }
@@ -2365,7 +2461,7 @@ function agentMenu({
             label: CHANGE_FACE,
             symbol: GLYPH.CHANGE_FACE,
             tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => askFace(agent.id, face),
+            onPress: () => askFace(agent.id, face, isChiefOfStaff(agent) ? undefined : name),
           },
         ]),
   ];
@@ -2618,16 +2714,12 @@ export function ManagerTaskRow({
   agent,
   asking,
   among = MANAGER_ROW_AMONG.OTHERS,
-  needsYou,
   unread = managerChatUnread(agent),
-  fold,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
-  readonly needsYou?: number | undefined;
   readonly unread?: boolean | undefined;
-  readonly fold?: RowFold | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2635,8 +2727,16 @@ export function ManagerTaskRow({
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
+  const onDrop = (drop: RowDrop) => layDrop(agent.id, drop);
+
   if (face === undefined)
-    return <TaskAgentRow line={{ agent, waiting: 0, pullRequest: undefined }} asking={asking} />;
+    return (
+      <TaskAgentRow
+        line={{ agent, waiting: 0, pullRequest: undefined }}
+        asking={asking}
+        onDrop={onDrop}
+      />
+    );
 
   return (
     <TaskRow
@@ -2649,15 +2749,23 @@ export function ManagerTaskRow({
         working: state === GLYPH_STATE.WORKING,
       }}
       unread={unread}
-      needsYou={needsYou}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
-      fold={fold}
-      foldWords={AGENTS_FOLD}
       {...acts}
       preview={managerPreview({ ...preview, face })}
+      onDrop={onDrop}
     />
+  );
+}
+
+function layDrop(agentId: string, drop: RowDrop): void {
+  if (drop.texts.length > 0) layOnAgent(agentId, { pasted: drop.texts });
+
+  if (drop.pictures.length + drop.files.length + drop.unreadable === 0) return;
+
+  void readDroppedItems(drop.pictures, drop.files, drop.unreadable).then((read) =>
+    layOnAgent(agentId, { read }),
   );
 }
 
@@ -2678,7 +2786,6 @@ export type AgentListLine = {
   readonly agent: ListedAgent;
   readonly unread: boolean;
   readonly needsYou: number;
-  readonly fold: RowFold | undefined;
 };
 
 export function AgentListRow({
@@ -2697,9 +2804,7 @@ export function AgentListRow({
       agent={agent}
       asking={asking}
       among={MANAGER_ROW_AMONG.MANAGERS}
-      needsYou={line.needsYou}
       unread={line.unread}
-      fold={line.fold}
     />
   ) : (
     <AgentLineRow line={line} asking={asking} />
@@ -2714,11 +2819,45 @@ function AgentLineRow({
   readonly asking: AgentAsking;
 }) {
   const { agent, needsYou, unread } = line;
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const name = agentName(agent);
   const harness = providerOf(agent.model);
   const state = agentGlyphState(agent.status);
   const step = useHeldAgentStep(agent.id, agent.status);
+  const pullRequest = useAgentPullRequestRow(agent.id)?.pullRequest;
   const { link, acts } = useAgentRowParts(agent, name, asking);
+  const platform = useDevicePlatform(agent.mac?.deviceId);
+  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
+
+  const onDrop =
+    agent.kind === AGENT_KIND.MANAGER ? (drop: RowDrop) => layDrop(agent.id, drop) : undefined;
+
+  const pullRequestMenu: readonly LongPressGroup[] =
+    pullRequest === undefined
+      ? []
+      : [
+          [
+            {
+              label: WORDS.OPEN_PULL_REQUEST,
+              symbol: GLYPH.PULL_REQUEST,
+              detail: `#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: () => {
+                const named = pullRequestAddressOf(pullRequest.url);
+
+                if (named === undefined) {
+                  openInSafari(pullRequest.url);
+
+                  return;
+                }
+
+                const key = { workspaceId: agent.workspaceId, ...named };
+                router.push(onOwnTab(iosRepositoryPullRequestRoute(key, agent.id)));
+              },
+            },
+          ],
+        ];
 
   return (
     <TaskRow
@@ -2731,11 +2870,13 @@ function AgentLineRow({
         working: state === GLYPH_STATE.WORKING,
       }}
       unread={unread}
-      needsYou={needsYou}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
+      pullRequest={pullRequest}
       at={agentLastMovedAt(agent)}
       link={link}
       {...acts}
+      menu={[...pullRequestMenu, ...acts.menu]}
+      onDrop={onDrop}
       preview={agentPreview({
         name,
         harness,
@@ -2744,9 +2885,10 @@ function AgentLineRow({
         task: undefined,
         model: modelLabel(agent.model),
         runsOn: agentRunsOnWords(agent),
+        runsOnGlyph: placeGlyph,
         step,
         waiting: needsYou,
-        pullRequest: undefined,
+        pullRequest,
       })}
     />
   );
@@ -2758,8 +2900,10 @@ export function TaskAgentRow({
   named = false,
   asking,
   nest,
+  onDrop,
 }: {
   readonly line: TaskAgentLine;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
   readonly nest?: AgentNest | undefined;
   readonly task?: TaskSummary | undefined;
   readonly named?: boolean | undefined;
@@ -2775,6 +2919,7 @@ export function TaskAgentRow({
   const { acts } = useAgentRowParts(agent, name, asking);
 
   const platform = useDevicePlatform(agent.mac?.deviceId);
+  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
   return (
     <AgentRow
@@ -2784,7 +2929,7 @@ export function TaskAgentRow({
       face={agent.face}
       state={agentState(agent.status)}
       runsOn={runsOn}
-      runsOnGlyph={runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform })}
+      runsOnGlyph={placeGlyph}
       waiting={waiting}
       depth={nest?.depth}
       fold={nest?.fold}
@@ -2815,6 +2960,7 @@ export function TaskAgentRow({
             }
       }
       {...acts}
+      onDrop={onDrop}
       preview={agentPreview({
         name,
         harness,
@@ -2823,6 +2969,7 @@ export function TaskAgentRow({
         task: task === undefined ? undefined : { name: task.name, status: task.status },
         model: modelLabel(agent.model),
         runsOn,
+        runsOnGlyph: placeGlyph,
         step,
         waiting,
         pullRequest,
@@ -2845,6 +2992,7 @@ function OverviewAgents({
   readonly asking: AgentAsking;
 }) {
   const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const newAgent = useNewAgent();
   const inboxShown = useInboxShown();
   const { task } = overview;
@@ -2910,7 +3058,7 @@ function OverviewAgents({
           symbol={GLYPH.INBOX}
           label={threadsWaitingWords(overview.waitingElsewhere)}
           tone={LINK_ROW_TONE.ATTENTION}
-          onPress={() => router.navigate("/inbox")}
+          onPress={() => router.push(onOwnTab(IOS_CATCH_UP_ROUTE))}
         />
       )}
     </ListSection>
@@ -3527,6 +3675,7 @@ function OverviewPage({
       <ListSection>
         <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
       </ListSection>
+      <OverviewOrigin overview={overview} />
       <OverviewRelations overview={overview} />
       <OverviewAgents overview={overview} asking={asking} />
       <OverviewArchived overview={overview} asking={asking} />
@@ -3605,16 +3754,20 @@ function TasksStackList({
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const pushed = useOwnTab() !== IOS_TAB.TASKS;
+  const ownBar = !pushed && !APP_SIDEBAR;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const rail = useSideRail();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
+  useSurfaceOpen(pushed ? PRODUCT_SURFACE.TASKS : undefined);
 
   return (
     <>
-      <Stack.Screen options={{ title: TASKS_TITLE, headerShown: true }}>
+      <Stack.Screen
+        options={{ title: TASKS_TITLE, headerShown: true, headerLargeTitleEnabled: ownBar }}
+      >
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}
@@ -3624,10 +3777,11 @@ function TasksStackList({
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      {APP_SIDEBAR ? <StackBarLead lead={pageLead} /> : <SettingsBarButton switcher={switcher} />}
+      {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
+      {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
-        {railSwitcher}
-        {stackBarMenu(viewMenu, rail)}
+        {pushed ? null : railSwitcher}
+        {stackBarMenu(viewMenu)}
       </Stack.Toolbar>
       <Screen>
         <TasksTree
@@ -3649,7 +3803,7 @@ type TaskDetailDoors = Pick<TasksListing, "setStatus" | "askDelete">;
 
 type TaskDetail = {
   readonly detail: ReactNode;
-  readonly detailBar: ColumnBar;
+  readonly detailBar: ColumnBar | undefined;
 };
 
 const NO_STATUS_DOORS = { setStatus: () => undefined, workingAgents: () => 0 } as const;
@@ -3707,29 +3861,31 @@ function useTaskDetail(
       <TaskMissing taskId={selected} />
     );
 
-  const acts = taskActs(overview?.task, { newAgent });
-
   const detailBar =
     overview === undefined
-      ? { acts }
-      : {
-          acts,
-          menu: menuWithout(
-            taskMenu(overview, {
-              askDelete,
-              copyWords: keeping.copyWords,
-              history,
-              editDescription: editDoor,
-              openRelation,
-              moveDoor,
-            }),
+      ? undefined
+      : (() => {
+          const acts = taskActs(overview.task, { newAgent });
+
+          return {
             acts,
-          ),
-          path: {
-            path: taskPath(overview.task, overview.workspace),
-            status: overview.task.status,
-          },
-        };
+            menu: menuWithout(
+              taskMenu(overview, {
+                askDelete,
+                copyWords: keeping.copyWords,
+                history,
+                editDescription: editDoor,
+                openRelation,
+                moveDoor,
+              }),
+              acts,
+            ),
+            path: {
+              path: taskPath(overview.task, overview.workspace),
+              status: overview.task.status,
+            },
+          };
+        })();
 
   return { detail, detailBar };
 }
@@ -3829,7 +3985,6 @@ export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
   const colors = useColors();
-  const rail = useSideRail();
   const found = useFoundTask(id, workspace);
   const pushStarted = usePushStarted();
   const held = useTaskOverview(found.taskId, pushStarted);
@@ -3895,7 +4050,7 @@ export function TaskScreen() {
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
           <Stack.Toolbar placement="right">
-            {stackBarMenu(menu, rail)}
+            {stackBarMenu(menu)}
             <Stack.Toolbar.Button
               icon={glyphSymbol(GLYPH.AGENT)}
               accessibilityLabel={WORDS.NEW_AGENT}

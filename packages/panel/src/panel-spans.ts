@@ -4,6 +4,7 @@ import {
   SENTRY_WINDOW_SPAN,
 } from "@repo/features/sentry-tracing";
 import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
+import type { LiveSealError } from "@repo/host/app-state";
 import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { useCallback, useRef } from "react";
 
@@ -42,6 +43,7 @@ export const PANEL_SPAN_ATTRIBUTE = {
   FIRST_ROWS: "transcript.first_rows_ms",
   LIVE_SEAL: "transcript.live_seal_ms",
   LIVE_ROWS: "transcript.live_rows_ms",
+  LIVE_SEAL_ATTEMPTS: "transcript.live_seal_attempts",
   DESCRIPTION_CHARS: "task.description_chars",
   TASK_COUNT: "window.task_count",
   ITEM_COUNT: "inbox.item_count",
@@ -58,7 +60,7 @@ export const PANEL_SPAN_ATTRIBUTE = {
   PRESS_PAGE_WAIT: "press.page_wait_ms",
 } as const;
 
-export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
+type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
 
 export const TRANSCRIPT_PATH_ATTRIBUTE = "transcript.path";
 
@@ -69,9 +71,12 @@ export const TRANSCRIPT_PATH = {
 
 export type TranscriptPath = (typeof TRANSCRIPT_PATH)[keyof typeof TRANSCRIPT_PATH];
 
-type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
+export const LIVE_SEAL_ERROR_ATTRIBUTE = "transcript.live_seal_error";
+
+export type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
   Partial<SurfaceOpenAttributes> &
-  Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>>;
+  Partial<Readonly<Record<typeof TRANSCRIPT_PATH_ATTRIBUTE, TranscriptPath>>> &
+  Partial<Readonly<Record<typeof LIVE_SEAL_ERROR_ATTRIBUTE, LiveSealError>>>;
 
 export interface PanelSpan {
   readonly name: PanelSpanName;

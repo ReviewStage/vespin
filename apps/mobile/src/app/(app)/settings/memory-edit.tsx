@@ -9,18 +9,17 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaceMemories, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
+  alertFailure,
   BUZZ,
   ConfirmAsk,
   EmptyState,
   GLYPH,
   ListSection,
-  NOTICE_KIND,
   SCREEN_GROUND,
   Screen,
   SettingsForm,
   TRY_AGAIN_WORDS,
   useColors,
-  useFailureNotices,
   WordsField,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -79,7 +78,7 @@ export default function MemoryEditScreen() {
 }
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the memories again did not go.", cause);
+  console.error("Failed to refetch memories.", cause);
 }
 
 function MemoryEditor({
@@ -98,7 +97,6 @@ function MemoryEditor({
   const close = useCloseSheet();
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
 
   const held = useHeld(useMemo(() => selectWorkspaceMemories(workspaceId), [workspaceId]));
   const rows = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
@@ -143,9 +141,8 @@ function MemoryEditor({
         refused: memorySaveRefusal,
         unanswered: MEMORY_SAVE_FAILED,
         inPlace: (refusal) => {
-          notices.say({
-            kind: NOTICE_KIND.REFUSED,
-            words: refusal,
+          alertFailure({
+            message: refusal,
             retry: () =>
               router.push({
                 pathname: SETTINGS_ROUTE.MEMORY_EDIT,

@@ -4,6 +4,7 @@ import {
   type ModifierConfig,
 } from "@expo/ui/swift-ui/modifiers";
 import { flow, Option, Schema } from "effect";
+import type { TitleMark } from "./bar-title-model.js";
 import { ROW_INSET } from "./tokens/space.js";
 
 const MODIFIER = {
@@ -22,12 +23,14 @@ const MODIFIER = {
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
+  DROP_ON_ROW: "vespinDropOnRow",
   ROW_MENU: "vespinRowMenu",
   ROW_SWIPES: "vespinRowSwipes",
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
   ROW_TIME: "vespinRowTime",
   WORKING_BREATH: "vespinWorkingBreath",
+  DICTATION_WAVE: "vespinDictationWave",
 } as const;
 
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
@@ -40,6 +43,18 @@ export function rowTime(at: number): ModifierConfig {
 
 export function workingBreath(): ModifierConfig {
   return createModifier(MODIFIER.WORKING_BREATH, {});
+}
+
+export interface DictationWaveOptions {
+  readonly level: number;
+  readonly active: boolean;
+  readonly barWidth: number;
+  readonly barGap: number;
+  readonly restRatio: number;
+}
+
+export function dictationWave(options: DictationWaveOptions): ModifierConfig {
+  return createModifier(MODIFIER.DICTATION_WAVE, { ...options });
 }
 
 export function cellFocusRingOff(): ModifierConfig {
@@ -89,18 +104,8 @@ export function barSubtitle(
 
 export type InkedWords = { readonly words: string; readonly ink?: string | undefined };
 
-export type BarTitleMark = {
+export type BarTitleMark = TitleMark & {
   readonly title: string;
-  readonly asset: string;
-  readonly ink?: { readonly light: string; readonly dark: string } | undefined;
-  readonly emoji?:
-    | {
-        readonly emoji: string;
-        readonly fill: string;
-        readonly fillDark: string;
-        readonly edge: string;
-      }
-    | undefined;
 };
 
 export function stackScrollEdge({
@@ -154,6 +159,25 @@ const DroppedPicturesSchema = Schema.Struct({
 
 const DroppedLinkSchema = Schema.Struct({ url: Schema.String });
 
+const DroppedFileSchema = Schema.Struct({
+  uri: Schema.String,
+  name: Schema.String,
+  mimeType: Schema.String,
+});
+
+const RowDropSchema = Schema.Struct({
+  pictures: Schema.Array(Schema.String),
+  files: Schema.Array(DroppedFileSchema),
+  texts: Schema.Array(Schema.String),
+  unreadable: Schema.Number,
+});
+
+export type DroppedFile = typeof DroppedFileSchema.Type;
+
+export type RowDrop = typeof RowDropSchema.Type;
+
+const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
+
 const PressedPlaceSchema = Schema.Struct({ path: Schema.Array(Schema.Number) });
 
 const decodePressedPlace = Schema.decodeUnknownOption(PressedPlaceSchema);
@@ -194,6 +218,35 @@ export function dropLink(onDrop: (url: string) => void): ModifierConfig {
       decodeDroppedLink,
       Option.map(({ url }) => onDrop(url)),
     ),
+  );
+}
+
+export interface RowDropFill {
+  readonly color: string;
+  readonly corner: number;
+  readonly leading: number;
+  readonly trailing: number;
+  readonly vertical: number;
+}
+
+export function rowDropCarries(drop: RowDrop): boolean {
+  return drop.pictures.length + drop.files.length + drop.texts.length > 0 || drop.unreadable > 0;
+}
+
+export function dropOnRow(fill: RowDropFill, onDrop: (drop: RowDrop) => void): ModifierConfig {
+  return createModifierWithEventListener(
+    MODIFIER.DROP_ON_ROW,
+    flow(
+      decodeRowDrop,
+      Option.map((drop) => (rowDropCarries(drop) ? onDrop(drop) : undefined)),
+    ),
+    {
+      fill: fill.color,
+      corner: fill.corner,
+      leading: fill.leading,
+      trailing: fill.trailing,
+      vertical: fill.vertical,
+    },
   );
 }
 

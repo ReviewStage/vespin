@@ -90,17 +90,15 @@ export function parked<Database>(
   };
 
   const use = async <A>(step: (database: Database) => Promise<A>): Promise<A> => {
-    for (;;) {
-      const database = await gate.opened;
+    const database = await gate.opened;
 
-      if (database !== current) continue;
-      using += 1;
+    if (database !== current) return use(step);
+    using += 1;
 
-      try {
-        return await step(database);
-      } finally {
-        letGo();
-      }
+    try {
+      return await step(database);
+    } finally {
+      letGo();
     }
   };
 

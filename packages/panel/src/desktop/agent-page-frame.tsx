@@ -10,6 +10,7 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
+  DeveloperMark,
   FILL_ELEMENT,
   Fill,
   IconButton,
@@ -49,12 +50,19 @@ const MANAGER_SKELETON = {
   NAME: "144px",
 } as const;
 
+const MANAGER_VIEW_ORDER_ALL: readonly ManagerView[] = Object.values(MANAGER_VIEW).filter(
+  (view) => view !== MANAGER_VIEW.TRANSCRIPT,
+);
+
 function holdView(): void {}
 
-export function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
+export function managerViews(
+  open: number,
+  shown: readonly ManagerView[] = MANAGER_VIEW_ORDER_ALL,
+): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
 
-  return [
+  const items: readonly ChoiceItem<ManagerView>[] = [
     {
       value: MANAGER_VIEW.MESSAGES,
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
@@ -76,7 +84,15 @@ export function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
       icon: <GLYPH.STATUS />,
     },
+    {
+      value: MANAGER_VIEW.TRANSCRIPT,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.TRANSCRIPT],
+      icon: <GLYPH.TERMINAL />,
+      mark: <DeveloperMark />,
+    },
   ];
+
+  return items.filter((item) => shown.includes(item.value));
 }
 
 function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): React.JSX.Element {

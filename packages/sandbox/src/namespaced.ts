@@ -1,125 +1,257 @@
-import { Effect, Predicate } from "effect";
-import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
-import type {
-  CreatedSandbox,
-  DriveOrigin,
-  ListedSandbox,
-  SandboxCreate,
-  SandboxDrive,
-  SandboxSession,
-  SandboxTarget,
+import { SANDBOX_RECORD_KIND, type SandboxRecordKind } from "@repo/wire";
+import { type Duration, Effect, Predicate } from "effect";
+import type { SandboxService } from "./sandbox.js";
+import {
+  SANDBOX_CALL,
+  type SandboxCall,
+  type SandboxCreate,
+  type SandboxError,
+  type SandboxSource,
+  type SandboxTarget,
+  SandboxUnavailable,
+  SNAPSHOT_PROGRESS,
+  SnapshotGone,
 } from "./vocabulary.js";
 
-function namespaceOf(namespace: string) {
-  const inner = (name: string) => `${namespace}${name}`;
-  const outer = (name: string) => name.slice(namespace.length);
-  const holds = (name: string) => name.startsWith(namespace);
-
-  const tags = (each: Readonly<Record<string, string>>) =>
-    Object.fromEntries(Object.entries(each).map(([key, value]) => [key, inner(value)]));
-
-  const untagged = (each: Readonly<Record<string, string>> | undefined) =>
-    each === undefined
-      ? undefined
-      : Object.fromEntries(
-          Object.entries(each).map(([key, value]) => [key, holds(value) ? outer(value) : value]),
-        );
-
-  const target = (each: SandboxTarget): SandboxTarget =>
-    Predicate.isString(each) ? inner(each) : { ...each, name: inner(each.name) };
-
-  const origin = (each: DriveOrigin): DriveOrigin =>
-    "base" in each ? { base: inner(each.base) } : { ownedBy: inner(each.ownedBy) };
-
-  const drive = (each: SandboxDrive): SandboxDrive => {
-    if ("fill" in each) return { ...each, fill: inner(each.fill) };
-
-    return "fork" in each ? { ...each, fork: origin(each.fork) } : each;
-  };
-
-  const ask = (each: SandboxCreate): SandboxCreate => ({
-    ...each,
-    name: inner(each.name),
-    tags: tags(each.tags),
-    ...(each.drive === undefined ? undefined : { drive: drive(each.drive) }),
-  });
-
-  const listed = <S extends ListedSandbox>(each: S): S => ({
-    ...each,
-    name: outer(each.name),
-    tags: untagged(each.tags),
-  });
-
-  const session = (each: SandboxSession): SandboxSession => ({
-    ...each,
-    sandboxName:
-      each.sandboxName !== undefined && holds(each.sandboxName)
-        ? outer(each.sandboxName)
-        : each.sandboxName,
-  });
-
-  return { inner, holds, tags, target, ask, listed, session };
+export interface SandboxRecord {
+  readonly provider: string;
+  readonly namespace: string;
+  readonly kind: SandboxRecordKind;
+  readonly id: string;
 }
 
-export function namespacedSandbox(sandbox: SandboxService, namespace: string): SandboxService {
-  const named = namespaceOf(namespace);
+export interface SandboxRecords {
+  readonly holds: (record: SandboxRecord) => Effect.Effect<boolean, SandboxUnavailable>;
+  readonly record: (
+    record: SandboxRecord,
+    retention: Duration.Duration | undefined,
+  ) => Effect.Effect<void, SandboxUnavailable>;
+  readonly forget: (record: SandboxRecord) => Effect.Effect<void, SandboxUnavailable>;
+}
 
-  const handedOuter = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.gen(function* () {
-      const hand = yield* EndedSessionsOnDelete;
+export interface SandboxScope {
+  readonly namespace: string;
+  readonly holds: (id: string) => boolean;
+  readonly records?: SandboxRecords | undefined;
+}
 
-      return yield* Effect.provideService(effect, EndedSessionsOnDelete, (sessions) =>
-        hand(sessions.map(named.session)),
-      );
+const NOT_OURS = {
+  [SANDBOX_RECORD_KIND.SANDBOX]: "is not this deployment's sandbox",
+  [SANDBOX_RECORD_KIND.SNAPSHOT]: "is not this deployment's snapshot",
+} as const satisfies Record<SandboxRecordKind, string>;
+
+function idOf(target: SandboxTarget): string {
+  return Predicate.isString(target) ? target : target.name;
+}
+
+function snapshotOf(from: SandboxSource): string | undefined {
+  return "snapshotId" in from ? from.snapshotId : undefined;
+}
+
+export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope): SandboxService {
+  const labeled = (label: string) => `${scope.namespace}${label}`;
+  const { records } = scope;
+
+  const recordOf = (kind: SandboxRecordKind, id: string): SandboxRecord => ({
+    provider: sandbox.provider,
+    namespace: scope.namespace,
+    kind,
+    id,
+  });
+
+  const heldAs = (kind: SandboxRecordKind, id: string) => {
+    const sandbox = kind === SANDBOX_RECORD_KIND.SANDBOX;
+
+    if (sandbox && scope.holds(id)) return Effect.succeed(true);
+
+    return records === undefined ? Effect.succeed(!sandbox) : records.holds(recordOf(kind, id));
+  };
+
+  const keptOrUndone = <A>(
+    made: Effect.Effect<A, SandboxError>,
+    kind: SandboxRecordKind,
+    idOfMade: (made: A) => string | undefined,
+    undo: (id: string) => Effect.Effect<void, SandboxError>,
+  ): Effect.Effect<A, SandboxError> =>
+    Effect.tap(made, (value) => {
+      const id = idOfMade(value);
+
+      if (records === undefined || id === undefined) return Effect.void;
+
+      return records
+        .record(
+          recordOf(kind, id),
+          kind === SANDBOX_RECORD_KIND.SNAPSHOT ? sandbox.snapshotRetention : undefined,
+        )
+        .pipe(Effect.tapError(() => Effect.ignore(undo(id))));
     });
 
+  const snapshotForgotten = (snapshotId: string) =>
+    records === undefined
+      ? Effect.void
+      : records
+          .forget(recordOf(SANDBOX_RECORD_KIND.SNAPSHOT, snapshotId))
+          .pipe(Effect.catch((unforgotten) => Effect.logWarning(unforgotten.message)));
+
+  const notOurs = (call: SandboxCall, kind: SandboxRecordKind, id: string) =>
+    new SandboxUnavailable({ call, retryable: false, detail: `${id} ${NOT_OURS[kind]}` });
+
+  const ours = <A, E>(
+    call: SandboxCall,
+    kind: SandboxRecordKind,
+    id: string,
+    act: () => Effect.Effect<A, E>,
+    otherwise: (refusal: SandboxUnavailable) => Effect.Effect<A, E>,
+  ): Effect.Effect<A, E | SandboxUnavailable> =>
+    Effect.flatMap(heldAs(kind, id), (holds) => {
+      if (holds) return act();
+      const refusal = notOurs(call, kind, id);
+
+      return Effect.andThen(Effect.logError(refusal.message), otherwise(refusal));
+    });
+
+  const within = <A>(
+    call: SandboxCall,
+    target: SandboxTarget,
+    act: () => Effect.Effect<A, SandboxError>,
+  ): Effect.Effect<A, SandboxError> =>
+    ours(call, SANDBOX_RECORD_KIND.SANDBOX, idOf(target), act, Effect.fail);
+
+  const restoring = <A>(
+    call: SandboxCall,
+    from: SandboxSource,
+    act: () => Effect.Effect<A, SandboxError>,
+  ): Effect.Effect<A, SandboxError> => {
+    const snapshotId = snapshotOf(from);
+
+    if (snapshotId === undefined) return act();
+
+    const forgetIfGone = (failure: SandboxError) =>
+      failure instanceof SnapshotGone ? snapshotForgotten(snapshotId) : Effect.void;
+
+    return ours(
+      call,
+      SANDBOX_RECORD_KIND.SNAPSHOT,
+      snapshotId,
+      () => Effect.tapError(act(), forgetIfGone),
+      () => Effect.fail(new SnapshotGone({ call })),
+    );
+  };
+
+  const ownVolume = <A>(name: string, act: () => Effect.Effect<A, SandboxError>) => {
+    if (scope.holds(name)) return act();
+
+    const refused = new SandboxUnavailable({
+      call: SANDBOX_CALL.VOLUME,
+      retryable: false,
+      detail: `${name} is not this deployment's volume`,
+    });
+
+    return Effect.andThen(Effect.logError(refused.message), Effect.fail(refused));
+  };
+
+  const ownMounts = <A>(
+    ask: SandboxCreate,
+    act: () => Effect.Effect<A, SandboxError>,
+  ): Effect.Effect<A, SandboxError> => {
+    const foreign = (ask.volumes ?? []).find((mount) => !scope.holds(mount.volume));
+
+    return foreign === undefined ? act() : ownVolume(foreign.volume, act);
+  };
+
   return {
-    listTagged: (tag, value) =>
-      Effect.map(sandbox.listTagged(tag, named.inner(value)), (listed) =>
-        listed.filter((each) => named.holds(each.name)).map(named.listed),
-      ),
-    sessionsOf: (name) =>
-      Effect.map(sandbox.sessionsOf(named.inner(name)), (sessions) => sessions.map(named.session)),
-    get: (name) =>
-      Effect.map(sandbox.get(named.inner(name)), (found) =>
-        found === undefined ? undefined : named.listed(found),
-      ),
-    driveStands: (name) => sandbox.driveStands(named.inner(name)),
-    ownDriveStands: (sandboxName) => sandbox.ownDriveStands(named.inner(sandboxName)),
-    resume: (name) => Effect.map(sandbox.resume(named.inner(name)), named.listed),
-    create: (ask) => handedOuter(Effect.map(sandbox.create(named.ask(ask)), named.listed)),
-    getOrCreate: (ask, onCreate) =>
-      handedOuter(
-        Effect.map(
-          sandbox.getOrCreate(
-            named.ask(ask),
-            onCreate === undefined
-              ? undefined
-              : (created: CreatedSandbox) => onCreate(named.listed(created)),
+    ...sandbox,
+    namespace: scope.namespace,
+    get: (name) => within(SANDBOX_CALL.GET, name, () => sandbox.get(name)),
+    create: (ask) =>
+      restoring(SANDBOX_CALL.CREATE, ask.from, () =>
+        ownMounts(ask, () =>
+          keptOrUndone(
+            sandbox.create({ ...ask, label: labeled(ask.label) }),
+            SANDBOX_RECORD_KIND.SANDBOX,
+            (opened) => opened.name,
+            sandbox.delete,
           ),
-          named.listed,
         ),
       ),
-    delete: (name) => handedOuter(sandbox.delete(named.inner(name))),
-    deleteDrive: (name) => sandbox.deleteDrive(named.inner(name)),
-    stop: (target) => sandbox.stop(named.target(target)),
-    updateTags: (name, tags) => sandbox.updateTags(named.inner(name), named.tags(tags)),
-    updatePorts: (name, ports) => sandbox.updatePorts(named.inner(name), ports),
-    run: (target, ask) => sandbox.run(named.target(target), ask),
-    start: (target, ask) => sandbox.start(named.target(target), ask),
-    writeStdin: (target, commandId, text) =>
-      sandbox.writeStdin(named.target(target), commandId, text),
-    commandExit: (target, commandId, within) =>
-      sandbox.commandExit(named.target(target), commandId, within),
+    getOrCreate: (ask) => {
+      const opened = () =>
+        ownMounts(ask, () =>
+          keptOrUndone(
+            sandbox.getOrCreate({ ...ask, label: labeled(ask.label) }),
+            SANDBOX_RECORD_KIND.SANDBOX,
+            (got) => (got.created ? got.sandbox.name : undefined),
+            sandbox.delete,
+          ),
+        );
+
+      const restored = () => restoring(SANDBOX_CALL.GET_OR_CREATE, ask.from, opened);
+
+      return ask.id === undefined
+        ? restored()
+        : within(SANDBOX_CALL.GET_OR_CREATE, ask.id, restored);
+    },
+    resume: (name) => within(SANDBOX_CALL.RESUME, name, () => sandbox.resume(name)),
+    delete: (name) => within(SANDBOX_CALL.DELETE, name, () => sandbox.delete(name)),
+    pause: (target) => within(SANDBOX_CALL.PAUSE, target, () => sandbox.pause(target)),
+    route: (target, port) => within(SANDBOX_CALL.ROUTE, target, () => sandbox.route(target, port)),
+    run: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.run(target, ask)),
+    start: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.start(target, ask)),
+    commandInput: (target, commandId, input) =>
+      within(SANDBOX_CALL.CMD, target, () => sandbox.commandInput(target, commandId, input)),
+    commandExit: (target, commandId, bound) =>
+      within(SANDBOX_CALL.CMD, target, () => sandbox.commandExit(target, commandId, bound)),
     commandStderrTail: (target, commandId, secrets) =>
-      sandbox.commandStderrTail(named.target(target), commandId, secrets),
-    kill: (target, commandId) => sandbox.kill(named.target(target), commandId),
-    writeFiles: (target, files) => sandbox.writeFiles(named.target(target), files),
-    openInteractive: (target) => sandbox.openInteractive(named.target(target)),
-    connectPty: (shell) => sandbox.connectPty(shell),
-    updateNetworkPolicy: (target, policy) =>
-      sandbox.updateNetworkPolicy(named.target(target), policy),
-    snapshot: (target, expiresAfter) => sandbox.snapshot(named.target(target), expiresAfter),
-    touch: (name, bound) => sandbox.touch(named.inner(name), bound),
+      within(SANDBOX_CALL.LOGS, target, () =>
+        sandbox.commandStderrTail(target, commandId, secrets),
+      ),
+    kill: (target, commandId) =>
+      within(SANDBOX_CALL.KILL, target, () => sandbox.kill(target, commandId)),
+    writeFiles: (target, files) =>
+      within(SANDBOX_CALL.FS_WRITE, target, () => sandbox.writeFiles(target, files)),
+    readFile: (target, path, maxBytes) =>
+      within(SANDBOX_CALL.FS_READ, target, () => sandbox.readFile(target, path, maxBytes)),
+    touch: (name, bound) => within(SANDBOX_CALL.TOUCH, name, () => sandbox.touch(name, bound)),
+    snapshotSource: (target) =>
+      within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshotSource(target)),
+    snapshotStarted: (target, source) =>
+      within(SANDBOX_CALL.SNAPSHOT, target, () =>
+        keptOrUndone(
+          sandbox.snapshotStarted(target, source),
+          SANDBOX_RECORD_KIND.SNAPSHOT,
+          (snapshot) => snapshot.id,
+          sandbox.deleteSnapshot,
+        ),
+      ),
+    snapshotProgress: (name, taking) =>
+      within(SANDBOX_CALL.SNAPSHOT, name, () =>
+        keptOrUndone(
+          sandbox.snapshotProgress(name, taking),
+          SANDBOX_RECORD_KIND.SNAPSHOT,
+          (progress) =>
+            progress.status === SNAPSHOT_PROGRESS.TAKEN ? progress.snapshotId : undefined,
+          () => Effect.void,
+        ),
+      ),
+    snapshot: (target) =>
+      within(SANDBOX_CALL.SNAPSHOT, target, () =>
+        keptOrUndone(
+          sandbox.snapshot(target),
+          SANDBOX_RECORD_KIND.SNAPSHOT,
+          (snapshot) => snapshot.id,
+          sandbox.deleteSnapshot,
+        ),
+      ),
+    deleteSnapshot: (snapshotId) =>
+      ours(
+        SANDBOX_CALL.SNAPSHOT,
+        SANDBOX_RECORD_KIND.SNAPSHOT,
+        snapshotId,
+        () => Effect.andThen(sandbox.deleteSnapshot(snapshotId), snapshotForgotten(snapshotId)),
+        () => Effect.void,
+      ),
+    volumeStands: (name) => ownVolume(name, () => sandbox.volumeStands(name)),
+    deleteVolume: (name) => ownVolume(name, () => sandbox.deleteVolume(name)),
+    volumeNames: Effect.map(sandbox.volumeNames, (names) => names.filter(scope.holds)),
   };
 }

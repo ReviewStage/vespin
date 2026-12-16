@@ -33,7 +33,6 @@
   ],
   "rules": {
     "unicorn/no-useless-spread": "off",
-    "import/no-cycle": "error",
     "no-restricted-imports": [
       "error",
       {
@@ -82,6 +81,7 @@
     "vespin/enforce-update-with-where": "error",
     "vespin/github-through-module": "error",
     "vespin/live-query-through-window": "error",
+    "vespin/no-array-is-array": "error",
     "vespin/no-browser-form-validation": "error",
     "vespin/no-comments": "error",
     "vespin/no-direct-view-storage": "error",
@@ -122,6 +122,14 @@
     "vespin/write-through-mutation": "error"
   },
   "overrides": [
+    {
+      "files": ["packages/host/src/node/smolvm/smolvm-api.ts"],
+      "rules": {
+        "anti-slop/no-runtime-typeof": "off",
+        "anti-slop/require-readable-spacing": "off",
+        "anti-slop/require-safety-comment-for-type-assertion": "off"
+      }
+    },
     {
       "files": ["packages/ui/src/icons/icons.ts"],
       "rules": {

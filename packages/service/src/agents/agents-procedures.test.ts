@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, updateManagerInstructionsCommitted } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -62,6 +68,7 @@ function scriptedSandbox(state: SandboxState) {
     share: () => Effect.die("the tab shares nothing"),
     unshare: () => Effect.die("the tab shares nothing"),
     preview: () => Effect.die("the tab previews nothing"),
+    revivePreview: () => Effect.die("the tab previews nothing"),
     shared: () => Effect.die("the tab shares nothing"),
     start: (sessionId, terminalId) =>
       Effect.sync(() => {
@@ -75,6 +82,7 @@ function scriptedSandbox(state: SandboxState) {
     kill: () => Effect.succeed(Result.succeed(undefined)),
     run: () => Effect.die("no test runs a run action here"),
     stop: () => Effect.die("no test stops a run action here"),
+    output: () => Effect.die("no test reads a run action's output here"),
     resume: (sessionId) =>
       Effect.sync(() => {
         asked.push({ what: "resume", sessionId });
@@ -208,7 +216,6 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
           ...(init.method === undefined ? undefined : { method: init.method }),
           ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
         }),
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
         (answered) => ({ status: answered.status, body: JSON.parse(answered.text) }),
       );
 
@@ -284,6 +291,87 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
         assert.equal(signed.status, 400);
         assert.equal(signed.text, '{"error":"invalid-request"}');
         assert.deepEqual(sandbox.asked, []);
+      }),
+  );
+
+  it.effect(
+    "a cloud agent's new terminal is refused before its sandbox is woken or started in",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* openAgent;
+        const sandbox = scriptedSandbox(SANDBOX_STATE.STOPPED);
+        const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox.layer);
+
+        const opened = yield* call(terminalsOf(agent.id), "Bearer owner", {
+          method: "POST",
+          body: {},
+        });
+
+        assert.deepEqual(opened, { status: 403, body: { error: "not-permitted" } });
+        assert.deepEqual(sandbox.asked, []);
+      }),
+  );
+});
+
+it.layer(SUITE)("the workspace agents list", (it) => {
+  it.effect(
+    "a member narrows the list to the workspace's Managers, each with the first line of its instructions as what it owns, or to its coding agents, and a stranger reads the workspace as none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        const stranger = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        yield* updateManagerInstructionsCommitted(
+          owner,
+          manager.id,
+          "## You own billing: invoices and Stripe.\nShip weekly.",
+        );
+        const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+        const sandbox = scriptedSandbox(SANDBOX_STATE.RUNNING);
+
+        const call = yield* standing(
+          new Map([
+            ["Bearer owner", owner],
+            ["Bearer stranger", stranger],
+          ]),
+          sandbox.layer,
+        );
+
+        const listed = (query: string, bearer = "Bearer owner") =>
+          Effect.map(call(`/api/agents?workspaceId=${workspaceId}&${query}`, bearer), (read) => ({
+            status: read.status,
+            ids:
+              read.status === 200
+                ? read.body.agents.map((agent: { readonly id: string; readonly owns?: string }) =>
+                    agent.owns === undefined ? agent.id : [agent.id, agent.owns],
+                  )
+                : read.body,
+          }));
+
+        expect(yield* listed("kind=manager")).toEqual({
+          status: 200,
+          ids: [[manager.id, "You own billing: invoices and Stripe."]],
+        });
+        expect(yield* listed("kind=coder")).toEqual({ status: 200, ids: [coder] });
+        expect(yield* listed(`kind=manager&startedBy=${stranger}`)).toEqual({
+          status: 200,
+          ids: [],
+        });
+        expect(yield* listed("pullRequestNumber=7")).toEqual({
+          status: 400,
+          ids: { error: "invalid-request" },
+        });
+        expect(
+          yield* listed("pullRequestRepository=acme/app&pullRequestNumber=2147483648"),
+        ).toEqual({
+          status: 400,
+          ids: { error: "invalid-request" },
+        });
+        expect(yield* listed("kind=manager", "Bearer stranger")).toEqual({
+          status: 404,
+          ids: { error: "not-found" },
+        });
       }),
   );
 });

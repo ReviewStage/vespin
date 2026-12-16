@@ -17,7 +17,7 @@ export function NoticeCard({
   line?: ReactNode;
   actions?: ReactNode;
   tone?: StatusTone;
-  glyph: ReactNode;
+  glyph?: ReactNode;
   glyphLook?: BannerGlyph;
   look?: BannerLook;
   children?: ReactNode;

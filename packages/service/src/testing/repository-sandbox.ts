@@ -1,9 +1,7 @@
 import { CHECKOUT_IDENTITY_VARIABLE } from "@repo/features/checkout-identity";
-import { type CommandRun, type NetworkPolicy, OPEN_INTERNET } from "@repo/sandbox";
-import { Effect } from "effect";
+import type { CommandRun } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../agents/repository-shell.js";
-import { composePolicy, type FirewallSources } from "../agents/sandbox-firewall.js";
 
 interface SandboxRun {
   readonly command: string;
@@ -18,8 +16,6 @@ interface ScriptedClone {
 
 export interface SandboxDouble extends RepositorySandbox {
   readonly runs: SandboxRun[];
-  readonly policies: NetworkPolicy[];
-  readonly policiesDuringClone: NetworkPolicy[];
   checkedOut: string | undefined;
   readonly clones: { repository: string; branch: string; url: string }[];
   readonly extraClones: { folder: string; branch: string; url: string }[];
@@ -36,23 +32,11 @@ function result(exitCode: number, stdout = "", stderr = ""): CommandRun {
   return { exitCode, stdout, stderr };
 }
 
-export function sandboxDouble(
-  commands: CommandTable,
-  options: { readonly firewall?: boolean } = {},
-): SandboxDouble {
+export function sandboxDouble(commands: CommandTable): SandboxDouble {
   const { PATH, VARIABLE } = REPOSITORY_SANDBOX_CONTRACT;
-  let policy: NetworkPolicy = OPEN_INTERNET;
-
-  const composed = (sources: FirewallSources) =>
-    Effect.sync(() => {
-      policy = composePolicy(sources, new Map());
-      double.policies.push(policy);
-    });
 
   const double: SandboxDouble = {
     runs: [],
-    policies: [],
-    policiesDuringClone: [],
     checkedOut: undefined,
     clones: [],
     extraClones: [],
@@ -72,7 +56,6 @@ export function sandboxDouble(
       const folder = env?.[VARIABLE.FOLDER];
 
       if (folder !== undefined) {
-        double.policiesDuringClone.push(policy);
         double.extraClones.push({
           folder,
           branch: env?.[VARIABLE.BRANCH] ?? "",
@@ -85,7 +68,6 @@ export function sandboxDouble(
       const url = env?.[VARIABLE.URL];
 
       if (url !== undefined) {
-        double.policiesDuringClone.push(policy);
         double.clones.push({
           repository: env?.[VARIABLE.REPOSITORY] ?? "",
           branch: env?.[VARIABLE.BRANCH] ?? "",
@@ -130,11 +112,6 @@ export function sandboxDouble(
 
       return Promise.reject(new Error(`the sandbox double was handed a run it does not know`));
     },
-    ...(options.firewall === false
-      ? undefined
-      : {
-          firewall: { write: composed },
-        }),
   };
 
   return double;

@@ -2,14 +2,20 @@ import { mentionLinksIn, mentionName } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { SlackBlock } from "./slack-bot.js";
 
-const SLACK_MARKDOWN_CHARS = 12_000;
+export const SLACK_MARKDOWN_CHARS = 12_000;
 
 const CUT_MARK = "…";
 
 const WEB_LINK = /^https?:\/\//iu;
 
+const SLACK_CONTROL = /<([!@#][^<>]*)>/gu;
+
 export function slackClipped(words: string, bound: number): string {
   return words.length <= bound ? words : `${words.slice(0, bound - CUT_MARK.length)}${CUT_MARK}`;
+}
+
+export function slackControlsPlain(text: string): string {
+  return text.replaceAll(SLACK_CONTROL, "$1");
 }
 
 function withPlainMentions(markdown: string): string {
@@ -40,4 +46,8 @@ export function slackOpenInBlock(link: string): SlackBlock {
     type: "context",
     elements: [{ type: "mrkdwn", text: `<${link}|Open in ${PRODUCT_NAME}>` }],
   };
+}
+
+export function slackEditedBlock(): SlackBlock {
+  return { type: "context", elements: [{ type: "mrkdwn", text: "(edited)" }] };
 }

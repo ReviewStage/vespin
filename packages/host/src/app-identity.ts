@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import type { AppFlavor } from "./app-flavor.js";
 
 const RELEASE_APP_NAME = PRODUCT_NAME;
 
@@ -11,6 +12,7 @@ const INSTANCE_NAME_MAX_LENGTH = 48;
 export interface AppIdentityContext {
   packaged: boolean;
   developerIdSigned: boolean;
+  flavor: Pick<AppFlavor, "flavor" | "appName">;
   instance?: string | undefined;
 }
 
@@ -30,9 +32,10 @@ export function resolveInstance(launch: {
 export function resolveAppName({
   packaged,
   developerIdSigned,
+  flavor,
   instance,
 }: AppIdentityContext): string {
-  if (packaged) return developerIdSigned ? RELEASE_APP_NAME : AD_HOC_APP_NAME;
+  if (packaged) return developerIdSigned ? flavor.appName : AD_HOC_APP_NAME;
 
   return instance === undefined ? DEVELOPMENT_APP_NAME : `${DEVELOPMENT_APP_NAME} ${instance}`;
 }

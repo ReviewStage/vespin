@@ -19,7 +19,7 @@ export function isWorkspaceOrderJson(value: UnparsedWireValue): value is string 
   return Option.isSome(decodeOrder(value));
 }
 
-export function workspaceOrderFrom(value: UnparsedWireValue): readonly string[] {
+function workspaceOrderFrom(value: UnparsedWireValue): readonly string[] {
   return [...new Set(Option.getOrElse(decodeOrder(value), () => []))];
 }
 

@@ -21,6 +21,7 @@ export const TASK_WINDOW = {
   PAGE: "page",
   PERSON: "person",
   ABOUT_AGENT: "about-agent",
+  FROM_MANAGER: "from-manager",
   RECENT: "recent",
   LIVE: "live",
   WORKSPACE: "workspace",
@@ -50,6 +51,7 @@ export type TaskWindow =
       readonly workspaceId: string | undefined;
       readonly agentId: string;
     }
+  | { readonly kind: typeof TASK_WINDOW.FROM_MANAGER; readonly agentId: string }
   | { readonly kind: typeof TASK_WINDOW.RECENT; readonly since: number }
   | {
       readonly kind: typeof TASK_WINDOW.LIVE;
@@ -61,7 +63,8 @@ export type TaskWindow =
 export const AGENT_WINDOW = {
   IDS: "ids",
   STARTED_BY_AGENT: "started-by-agent",
-  STARTED_BY_MEMBER: "started-by-member",
+  FROM_MANAGER: "from-manager",
+  WORKING_FOR_MEMBER: "working-for-member",
   WORKSPACE: "workspace",
   MANAGERS: "managers",
 } as const;
@@ -69,8 +72,9 @@ export const AGENT_WINDOW = {
 export type AgentWindow =
   | { readonly kind: typeof AGENT_WINDOW.IDS; readonly ids: readonly string[] }
   | { readonly kind: typeof AGENT_WINDOW.STARTED_BY_AGENT; readonly agentId: string }
+  | { readonly kind: typeof AGENT_WINDOW.FROM_MANAGER; readonly agentId: string }
   | {
-      readonly kind: typeof AGENT_WINDOW.STARTED_BY_MEMBER;
+      readonly kind: typeof AGENT_WINDOW.WORKING_FOR_MEMBER;
       readonly workspaceId: string | undefined;
       readonly userId: string;
     }
@@ -147,6 +151,8 @@ export function taskWindowWhere(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
         or(eq(task.origin?.agentId, window.agentId), eq(task.manager?.agentId, window.agentId)),
       );
+    case TASK_WINDOW.FROM_MANAGER:
+      return eq(task.fromMessage?.agentId, window.agentId);
     case TASK_WINDOW.RECENT:
       return or(gte(task.createdAt, window.since), taskOpen(task));
     case TASK_WINDOW.LIVE:
@@ -157,6 +163,16 @@ export function taskWindowWhere(
     case TASK_WINDOW.WORKSPACE:
       return inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id));
   }
+}
+
+export function agentWorksForWhere(
+  agent: Ref<ListedAgent>,
+  userId: string,
+): IR.BasicExpression<boolean> {
+  return or(
+    inArray(userId, agent.worksFor),
+    and(isUndefined(agent.worksFor), eq(agent.startedBy?.userId, userId)),
+  );
 }
 
 export function agentWindowWhere(
@@ -170,10 +186,12 @@ export function agentWindowWhere(
       return inArray(agent.id, [...window.ids]);
     case AGENT_WINDOW.STARTED_BY_AGENT:
       return and(eq(agent.startedByAgentId, window.agentId), unarchived);
-    case AGENT_WINDOW.STARTED_BY_MEMBER:
+    case AGENT_WINDOW.FROM_MANAGER:
+      return eq(agent.fromMessage?.agentId, window.agentId);
+    case AGENT_WINDOW.WORKING_FOR_MEMBER:
       return and(
         inWorkspace(window.workspaceId, (id) => eq(agent.workspaceId, id)),
-        eq(agent.startedBy?.userId, window.userId),
+        agentWorksForWhere(agent, window.userId),
         unarchived,
       );
     case AGENT_WINDOW.WORKSPACE:

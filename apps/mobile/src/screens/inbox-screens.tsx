@@ -1,3 +1,4 @@
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -16,7 +17,10 @@ import {
   FEED_SECTION,
   FEED_SECTIONS_OPEN_AT_FIRST,
   type FeedSection,
+  feedNeedsYouCount,
+  feedUnreadCount,
   INBOX_FEED_WORDS,
+  waitingOnWords,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -45,9 +49,14 @@ import {
 } from "@repo/features/inbox-list-model";
 import {
   inboxAnsweredAsks,
+  inboxAnsweredInWords,
   inboxAnsweredMarks,
-  inboxHeldAsks,
+  inboxResolvedNoteAsks,
+  inboxSetAsideAsks,
+  shownSettledAnswer,
+  threadResolvedAsk,
 } from "@repo/features/inbox-settled-asks";
+import { undeliveredAnswers, withoutUndeliveredAnswers } from "@repo/features/inbox-undelivered";
 import {
   INBOX_BOUNDS,
   INBOX_STATUS,
@@ -56,34 +65,37 @@ import {
   inboxThreadRunStart,
   inboxThreadWithOlder,
   inboxWaitsOn,
+  openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
-import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import {
+  CHAT_ASK_FOCUS,
+  type ChatAskPlace,
+  chatAskPlaceOf,
+  listedChatRoot,
+  managerThreadHref,
+} from "@repo/features/ios-chat-ask-route";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
-  heldThreadRootOf,
-  rootOfThreadRead,
-  threadRootOf,
-} from "@repo/features/manager-chat-thread-read";
+  CHAT_ASK,
+  chatAskOf,
+  inboxNoteSaid,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
+import { rootOfThreadRead } from "@repo/features/manager-chat-thread-read";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { cardTitle } from "@repo/features/plain-words";
-import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
+import { storedTitle } from "@repo/features/plain-words";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import {
-  loadingWords,
-  noSelectionWords,
-  PATH_OPENS,
-  readFailedWords,
-  TERM,
-} from "@repo/features/words";
+import { loadingWords, PATH_OPENS, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   INBOX_FEED,
@@ -97,20 +109,20 @@ import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
-  type BarAction,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
   ChipPullRequestsProvider,
   EmptyState,
+  FacesAtRest,
   type FeedListSection,
   GLYPH,
   GlassDock,
-  glyphSymbol,
+  HeldAsk,
+  type LongPressGroup,
   type MarkdownVideo,
   menuWithout,
   NewerAskCard,
-  NoSelection,
   type OptionMediaDoors,
   PATH_PART,
   type PictureRef,
@@ -119,6 +131,7 @@ import {
   RowForEach,
   type RowSubmenu,
   Screen,
+  SettledAskCard,
   StackSubtitle,
   type ThreadEvent,
   type ThreadMessage,
@@ -128,28 +141,27 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal, Struct } from "effect";
-import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   type ComponentProps,
-  createContext,
   memo,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
+import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
-import { useAppReadyCount } from "../app-ready.js";
+import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -162,39 +174,37 @@ import {
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
+import { useChatAskRoute } from "../inbox/use-held-route.js";
 import {
   type InboxThreadHeld,
   useInboxActs,
   useInboxListing,
   useInboxThread,
-  useReadOnOpen,
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
+import { type InboxFeedRead, type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
 import { useItemReactions } from "../inbox/use-item-marks.js";
+import { useInboxItemSeen } from "../inbox/use-item-seen.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
+  type ThreadAnswer,
   useThreadAnswer,
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
-import { useLaterBarAct } from "../later/later-route.js";
 import { type Later, useLater } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
-import { useNoteOpened } from "../search/recent-opened.js";
-import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns, useShowSidebarAct } from "../split-columns.js";
-import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
+import { STAYS_PAGE } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { StackColumnBar, stackAct } from "../stack-column-bar.js";
+import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -202,13 +212,11 @@ import { useAgentRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
-import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import {
+  type AskSeen,
   answeredParts,
   askCardMedia,
   HeldAskCard,
-  NO_THREAD_ACTS,
   ThreadComposer,
   threadActs,
   threadAsking,
@@ -218,9 +226,20 @@ import {
 import { InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
-const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
+const OPENED_FROM = { PARAM: "from", LIST: "list" } as const;
 
-const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
+type InboxThreadParams = {
+  readonly [OPENED_FROM.PARAM]: typeof OPENED_FROM.LIST;
+  readonly [STAYS_PAGE.PARAM]?: string;
+};
+
+function listOpenParams(stays: string | undefined): InboxThreadParams {
+  return stays === undefined
+    ? { [OPENED_FROM.PARAM]: OPENED_FROM.LIST }
+    : { [OPENED_FROM.PARAM]: OPENED_FROM.LIST, [STAYS_PAGE.PARAM]: stays };
+}
+
+const AGENT_INBOX_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX];
 
 const READING_THREAD = loadingWords("the thread");
 
@@ -239,11 +258,6 @@ const doNothing = (): void => undefined;
 const PLAYED_LABEL = {
   [INBOX_MEDIA.VIDEO]: "Video",
   [INBOX_MEDIA.AUDIO]: "Sound clip",
-} as const;
-
-const STEP_WORDS = {
-  PREVIOUS: APP_SHORTCUTS[APP_COMMAND.PREVIOUS_INBOX_ITEM].label,
-  NEXT: APP_SHORTCUTS[APP_COMMAND.NEXT_INBOX_ITEM].label,
 } as const;
 
 const handedOrders = new Map<string, readonly string[]>();
@@ -329,7 +343,7 @@ function InboxRowView({
   const waitsOn = inboxWaitsOn(item);
   const { name: agentName, harness } = useAgentLabel(item.agentId);
   const links = useRowLinkNames(item);
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
   const keeping = useKeeping();
@@ -372,20 +386,26 @@ function InboxRowView({
 
   const { by } = activity;
   const member = by.agent ? undefined : by.member;
+  const slackAuthor = by.agent ? undefined : by.slackAuthor;
+  const slackPicture = slackAvatarUrl(slackAuthor?.picture);
 
   const shown: ActivityShown = {
     id: item.id,
-    who: by.agent ? agentName : inboxMemberName(member, readerId),
+    who: by.agent ? agentName : (slackAuthor?.name ?? inboxMemberName(member, readerId)),
+    via: by.agent || slackAuthor !== undefined ? undefined : by.via,
     did: activity.did,
     face: by.agent
       ? { agent: true, harness, manager: managerFace }
       : {
           agent: false,
-          person: {
-            name: member?.name ?? inboxMemberName(member, readerId),
-            id: member?.userId,
-            picture: member === undefined ? undefined : pictureOf(member.userId),
-          },
+          person:
+            slackAuthor === undefined
+              ? {
+                  name: member?.name ?? inboxMemberName(member, readerId),
+                  id: member?.userId,
+                  picture: member === undefined ? undefined : pictureOf(member.userId),
+                }
+              : { name: slackAuthor.name, id: undefined, picture: slackPicture },
         },
     kind: activity.kind,
     needsYou: activity.needsYou,
@@ -463,7 +483,7 @@ function DecideRow({
   const options = decide.options.map((option) => ({
     label: option.label,
     recommended: recommended.includes(option.label),
-    onPress: () => answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
+    onPress: () => answer.sendPick({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
   }));
 
   return <ActivityRow {...shown} options={options} note={answer.note} />;
@@ -529,46 +549,19 @@ const THREAD_MENU_STANDING: BarMenu = { ...MORE, choices: [], actions: [] };
 
 const THREAD_MENU_DIMMED: BarMenu = { ...THREAD_MENU_STANDING, disabled: true };
 
-type ThreadBarItems = {
-  readonly previous: (() => void) | undefined;
-  readonly next: (() => void) | undefined;
-  readonly menu: BarMenu;
-  readonly rail: boolean;
-};
-
-function threadBar({ previous, next, menu, rail }: ThreadBarItems) {
-  return (
-    <Stack.Toolbar placement="right">
-      <Stack.Toolbar.Button
-        accessibilityLabel={STEP_WORDS.PREVIOUS}
-        disabled={previous === undefined}
-        icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-        onPress={previous ?? doNothing}
-      >
-        {STEP_WORDS.PREVIOUS}
-      </Stack.Toolbar.Button>
-      <Stack.Toolbar.Button
-        accessibilityLabel={STEP_WORDS.NEXT}
-        disabled={next === undefined}
-        icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-        onPress={next ?? doNothing}
-      >
-        {STEP_WORDS.NEXT}
-      </Stack.Toolbar.Button>
-      {stackBarMenu(menu, rail)}
-    </Stack.Toolbar>
-  );
+function threadBar(menu: BarMenu) {
+  return <Stack.Toolbar placement="right">{stackBarMenu(menu)}</Stack.Toolbar>;
 }
 
-export function threadRouteBar(rail: boolean) {
+export function threadRouteBar() {
   return (
-    <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
-      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING, rail })}
+    <Stack.Screen name={THREAD_ROUTE} options={{ title: "" }}>
+      {threadBar(THREAD_MENU_STANDING)}
     </Stack.Screen>
   );
 }
 
-function olderLine(
+export function olderLine(
   older: ThreadOlder,
   carried: readonly InboxMessage[],
 ): ComponentProps<typeof ThreadPage>["older"] {
@@ -591,17 +584,18 @@ function olderLine(
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
-function ThreadDetail({
-  listed,
-  readerId,
-  place,
-}: {
-  readonly listed: InboxThreadHeld;
-  readonly readerId: string | undefined;
-  readonly place: ThreadPlace;
-}) {
-  const colors = useColors();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+export interface ThreadDrawnExtra {
+  readonly messageMenu?: readonly LongPressGroup[] | undefined;
+  readonly onLater?: ((subject: LaterSubject) => void) | undefined;
+}
+
+export function useThreadDrawn(
+  listed: InboxThreadHeld,
+  readerId: string | undefined,
+  answer: ThreadAnswer,
+  seen?: AskSeen,
+  extra?: ThreadDrawnExtra,
+) {
   const { holder, item: carriedItem } = listed;
   const workspaceId = holderWorkspaceId(holder);
   const carried = carriedItem.thread ?? NO_MESSAGES;
@@ -615,7 +609,8 @@ function ThreadDetail({
     [carriedItem, carried, older.messages],
   );
 
-  const title = cardTitle(item.title, useTitleLinkNames(item.title));
+  useClaimThreadBox(item.agentId, item.id);
+  const title = storedTitle(item.title, useTitleLinkNames(item.title));
   const task = holderTask(holder);
   const openLink = useOpenLink(workspaceId);
   const { name: agentName, harness, face: agentFace } = agentLabelOf(useShownAgent(item.agentId));
@@ -623,9 +618,7 @@ function ThreadDetail({
   const agentMark = useChipMarkOf()({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });
 
   const writerManager =
-    agentMark?.kind === CHIP_MARK.MANAGER
-      ? { face: agentMark.face, working: agentMark.working }
-      : undefined;
+    agentMark?.kind === CHIP_MARK.MANAGER ? { face: agentMark.face, working: false } : undefined;
 
   const undelivered = useUndeliveredShown(item);
 
@@ -634,15 +627,22 @@ function ThreadDetail({
     [undelivered.item, agentName, readerId],
   );
 
+  const heldAnswers = useMemo(
+    () => undeliveredAnswers(item.thread, undelivered.lines),
+    [item.thread, undelivered.lines],
+  );
+
   const settledAsks = useMemo(() => {
     const thread = undelivered.item.thread ?? [];
 
     return {
-      answered: inboxAnsweredAsks(thread),
+      answered: withoutUndeliveredAnswers(inboxAnsweredAsks(thread), heldAnswers.compact),
+      inWords: withoutUndeliveredAnswers(inboxAnsweredInWords(thread), heldAnswers.compact),
+      resolvedNotes: inboxResolvedNoteAsks(undelivered.item, thread),
       marked: inboxAnsweredMarks(thread),
-      held: inboxHeldAsks(thread),
+      setAside: inboxSetAsideAsks(thread),
     };
-  }, [undelivered.item]);
+  }, [undelivered.item, heldAnswers]);
 
   const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
 
@@ -675,9 +675,9 @@ function ThreadDetail({
     () =>
       new Map(
         messages.flatMap((message) =>
-          message.drawn.flatMap(({ kind, attachmentId }) =>
+          message.drawn.flatMap(({ kind, attachmentId, marks }) =>
             kind === INBOX_MEDIA.VIDEO || kind === INBOX_MEDIA.AUDIO
-              ? [[attachmentId, kind] as const]
+              ? [[attachmentId, { kind, marks }] as const]
               : [],
           ),
         ),
@@ -703,6 +703,8 @@ function ThreadDetail({
 
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
+  const workspaceStepOf = useWorkspaceStepOf();
+  const chatMade = useMessagesMade("agent" in holder ? holder.agent.id : undefined);
 
   const openThreadOnWeb = useOpenThreadOnWeb(workspaceId);
   const openOnWeb = () => openThreadOnWeb({ taskId: task?.id, itemId: item.id });
@@ -714,17 +716,292 @@ function ThreadDetail({
 
   const threadFiles = useThreadMedia(item.id, media, pending);
   const { pictureSizes, sourceOf, retry } = threadFiles;
-  useReplyDrawnCount(item.thread);
-  useReadOnOpen(listed);
-  useScreenActivity((all) => threadActivity(listed, all));
-  useNoteOpened({
-    kind: SEARCH_FOUND_KIND.INBOX,
-    id: item.id,
-    workspaceId,
+  const writerOpen = useWriterOpen();
+  const later = useLater();
+  const reacting = useItemReactions(item.id, item.agentId);
+
+  const root = carried[0];
+  const whole = listed.reading !== true && carried.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const replies =
+    whole && root !== undefined ? { root: root.id, count: carried.length - 1 } : undefined;
+
+  const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
+  const compactLines = new Set(heldAnswers.compact.map((line) => line.key));
+
+  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
+
+  const askDoors: OptionMediaDoors = {
+    source: sourceOf,
+    retry,
+    openPage: openOptionPage,
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
+  };
+
+  const askLinks = { repository: holderRepository(holder), openLink };
+  const askTitle = storedTitle(item.title);
+  const itemThread = item.thread ?? [];
+
+  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
+    events.get(at)?.map((event) => {
+      const resolved = threadResolvedAsk(itemThread, event.key);
+
+      return {
+        ...event,
+        who: event.who.agent
+          ? {
+              ...event.who,
+              harness,
+              manager: writerManager,
+              onOpen: writerOpen(item.agentId, event.who),
+            }
+          : {
+              ...event.who,
+              picture: pictureOf(event.who.id),
+              onOpen: writerOpen(item.agentId, { agent: false, userId: event.who.id }),
+            },
+        ...(resolved === undefined
+          ? undefined
+          : {
+              ask: (
+                <SettledAskCard
+                  ask={resolved}
+                  draft={EMPTY_INBOX_DRAFT}
+                  title={askTitle}
+                  links={askLinks}
+                  doors={askDoors}
+                  folded
+                />
+              ),
+            }),
+      };
+    });
+
+  const persisted = new Set(itemThread.map((message) => message.id));
+
+  const threadLink = linkOf(
+    { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+    workspaceStep,
+  );
+
+  const openAskMessageId =
+    item.status === INBOX_STATUS.OPEN ? openAskOf(itemThread)?.message.id : undefined;
+
+  const marksOf = (
+    id: string,
+  ): Pick<ThreadMessage, "link" | "more" | "menu" | "reminded" | "reactions"> => {
+    if (!persisted.has(id)) return {};
+    const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
+    const offered = reacting.offersOf(id);
+
+    return {
+      link: threadLink,
+      more:
+        id === openAskMessageId
+          ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
+          : undefined,
+      menu: [
+        ...offered.groups,
+        ...(extra?.messageMenu ?? []),
+        later.messageGroup(subject, extra?.onLater),
+      ],
+      reminded: later.marked(subject),
+      reactions: offered.reactions,
+    };
+  };
+
+  const chatAsk = chatAskOf(item, readerId);
+  const setup = setupItemAsked(item);
+
+  const otherAskedId =
+    chatAsk?.kind === CHAT_ASK.OTHER && setup === undefined
+      ? openAskOf(itemThread)?.message.id
+      : undefined;
+
+  const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
+    const shownAnswer = shownSettledAnswer(
+      settledAsks.answered.get(message.id),
+      settledAsks.inWords.get(message.id),
+      settledAsks.resolvedNotes.get(message.id),
+    );
+
+    const otherAsk =
+      chatAsk?.kind === CHAT_ASK.OTHER && message.id === otherAskedId ? chatAsk : undefined;
+
+    const setAside = settledAsks.setAside.get(message.id);
+    const newer = newerAsks.has(message.id);
+
+    return {
+      ...message,
+      settles: noteSaid.get(message.id),
+      after: eventsOf(index),
+      ...answeredParts(
+        compactLines.has(message.id) ? { ...message, values: undefined } : message,
+        shownAnswer,
+        { title: askTitle, links: askLinks, doors: askDoors },
+      ),
+      held:
+        otherAsk !== undefined ? (
+          <HeldAsk
+            card={
+              <SettledAskCard
+                ask={otherAsk.ask}
+                draft={EMPTY_INBOX_DRAFT}
+                title={askTitle}
+                links={askLinks}
+                doors={askDoors}
+              />
+            }
+            waiting={waitingOnWords(otherAsk.waitsOn.name)}
+          />
+        ) : setAside !== undefined ? (
+          <HeldAskCard ask={setAside} title={askTitle} links={askLinks} doors={askDoors} />
+        ) : newer ? (
+          <NewerAskCard words={NEWER_APP_ASK} />
+        ) : undefined,
+      settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
+      undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
+      writer: {
+        ...message.writer,
+        id: message.writer.agent ? undefined : message.writer.userId,
+        picture: message.writer.agent
+          ? undefined
+          : (message.writer.slackPicture ?? pictureOf(message.writer.userId)),
+        harness: message.writer.agent ? harness : undefined,
+        manager: message.writer.agent ? writerManager : undefined,
+        onOpen: writerOpen(item.agentId, message.writer),
+      },
+      ...messageFiles(message, threadFiles, openOnWeb),
+      ...marksOf(message.id),
+      made: chatMade.own.get(message.id) ?? (index === 0 ? chatMade.own.get(item.id) : undefined),
+    };
   });
+
+  const pictureSource = (written: string): PictureRef | null | undefined => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    return named === undefined || named.itemId !== item.id ? written : sourceOf(named.attachmentId);
+  };
+
+  const pictureSize = (written: string): ImageDimensions | undefined => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    return named === undefined || named.itemId !== item.id
+      ? undefined
+      : (pictureSizes.get(named.attachmentId) ?? drawnSizes.get(named.attachmentId));
+  };
+
+  const retryPicture = (written: string) => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    if (named !== undefined && named.itemId === item.id) retry(named.attachmentId);
+  };
+
+  const videoAt = (written: string): MarkdownVideo | undefined => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+    const entry = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
+
+    if (named === undefined || entry === undefined) return undefined;
+
+    return {
+      source: sourceOf(named.attachmentId),
+      label: PLAYED_LABEL[entry.kind],
+      audio: entry.kind === INBOX_MEDIA.AUDIO,
+      ...(entry.marks === undefined ? undefined : { marks: entry.marks }),
+      onOpenElsewhere: openOnWeb,
+      onRetry: () => retry(named.attachmentId),
+    };
+  };
+
+  const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
+
+  const linkStanding = useLinkStandings(
+    messageWords,
+    holderRepository(holder),
+    workspaces.find((each) => each.id === workspaceId),
+  );
+
+  const chipPullRequests = useChipPullRequests(task?.id);
+
+  const otherAsk = chatAsk?.kind === CHAT_ASK.OTHER;
+  const threadAsk = threadAsking(item, answer, askDoors, seen, otherAsk);
+  const composes = setup === undefined;
+
+  const asking =
+    !heldAnswers.holdsAsk && messages.some((message) => message.id === threadAsk?.messageId)
+      ? threadAsk
+      : undefined;
+
+  const askInThread = asking !== undefined || heldAnswers.holdsAsk;
+
+  const withPictures = (node: ReactNode) => (
+    <PicturesProvider
+      owner={PICTURE_OWNER.INBOX}
+      ownerId={item.id}
+      kind={PRODUCT_PICTURE_KIND.INBOX}
+    >
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
+    </PicturesProvider>
+  );
+
+  return {
+    item,
+    holder,
+    workspaceId,
+    task,
+    title,
+    agentName,
+    harness,
+    agentFace,
+    carried,
+    older,
+    workspaceStep,
+    openOnWeb,
+    later,
+    laterMenu: later.threadMenu(item, extra?.onLater),
+    reacting,
+    replies,
+    opening: eventsOf(-1),
+    messages: drawn,
+    drawing: {
+      repository: holderRepository(holder),
+      onOpenLink: openLink,
+      pictureSource,
+      pictureSize,
+      onRetryPicture: retryPicture,
+      videoAt,
+      linkStanding,
+      workspaceStepOf,
+    },
+    asking,
+    askInThread,
+    otherAsk,
+    composes,
+    askDoors,
+    withPictures,
+  };
+}
+
+function ThreadDetail({
+  listed,
+  readerId,
+  place,
+  focusMessage,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly place: ThreadPlace;
+  readonly focusMessage?: string | undefined;
+}) {
+  const colors = useColors();
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  useReplyDrawnCount(listed.item.thread);
+  useInboxItemSeen(listed);
+  useScreenActivity((all) => threadActivity(listed, all));
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const writerOpen = useWriterOpen();
 
   const shown = useRef(false);
   useEffect(() => {
@@ -738,34 +1015,60 @@ function ThreadDetail({
   const navigation = useNavigation();
   const { [STAYS_PAGE.PARAM]: stays } = useLocalSearchParams<{ [STAYS_PAGE.PARAM]?: string }>();
 
-  const threadRoute = (id: string) => {
-    const pathname = onOwnTab(`/inbox/${encodeURIComponent(id)}`);
+  const chatAskRoute = useChatAskRoute();
 
-    return stays === undefined ? pathname : { pathname, params: { [STAYS_PAGE.PARAM]: stays } };
-  };
+  const inboxRoute = (id: string) => ({
+    pathname: onOwnTab(`/inbox/${encodeURIComponent(id)}`),
+    params: listOpenParams(stays),
+  });
 
   const openStarted = (id: string) => {
     if (!shown.current || !navigation.isFocused()) return;
 
-    if (place.inStack) router.replace(threadRoute(id));
-    else place.onOpen(id);
+    if (!place.inStack) {
+      place.onOpen(id);
+
+      return;
+    }
+
+    const chat = chatAskRoute(id, CHAT_ASK_FOCUS.ASK);
+    router.replace(chat === undefined ? inboxRoute(id) : onOwnTab(chat));
   };
 
   const stepTo = (id: string | undefined) => {
     if (id === undefined || !place.inStack) return;
+    const chat = chatAskRoute(id, CHAT_ASK_FOCUS.ASK);
+
+    if (chat !== undefined) {
+      router.replace(onOwnTab(chat));
+
+      return;
+    }
+
     handedOrders.set(id, place.steps.order);
-    router.replace(threadRoute(id));
+    router.replace(inboxRoute(id));
   };
 
-  const stepOf = (id: string | undefined) => (id === undefined ? undefined : () => stepTo(id));
-
-  const focused = useIsFocused();
-  const rail = useSideRail();
-  useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
+  useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
-  const later = useLater();
-  const reacting = useItemReactions(item.id, item.agentId);
+  const thread = useThreadDrawn(listed, readerId, answer);
+
+  useEffect(() => {
+    if (
+      focusMessage === undefined ||
+      thread.older.load === undefined ||
+      thread.older.loading ||
+      thread.older.failed
+    ) {
+      return;
+    }
+
+    if (thread.messages.some((message) => message.id === focusMessage)) return;
+    thread.older.load();
+  }, [focusMessage, thread.messages, thread.older]);
+  const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
+  const { reacting, asking, askInThread, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
@@ -777,13 +1080,13 @@ function ThreadDetail({
       keeping.copyWords(
         linkOf(
           { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
-          workspaceStep,
+          thread.workspaceStep,
         ),
       ),
   };
 
   const menu = threadMenu(item, answer, doors);
-  const acts = threadActs(item, answer, doors);
+  const acts = threadActs(item, answer);
 
   const openAgent = {
     label: PATH_OPENS.AGENT,
@@ -819,140 +1122,6 @@ function ThreadDetail({
     ],
   };
 
-  const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
-
-  const root = carried[0];
-  const whole = listed.reading !== true && carried.length <= INBOX_BOUNDS.MAX_MESSAGES_READ;
-
-  const replies =
-    whole && root !== undefined ? { root: root.id, count: carried.length - 1 } : undefined;
-
-  const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
-
-  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
-    events.get(at)?.map((event) => ({
-      ...event,
-      who: event.who.agent
-        ? { ...event.who, harness, manager: writerManager }
-        : { ...event.who, picture: pictureOf(event.who.id) },
-    }));
-
-  const persisted = new Set((item.thread ?? []).map((message) => message.id));
-
-  const marksOf = (id: string): Pick<ThreadMessage, "menu" | "reminded" | "reactions"> => {
-    if (!persisted.has(id)) return {};
-    const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
-    const offered = reacting.offersOf(id);
-
-    return {
-      menu: [...offered.groups, later.messageGroup(subject)],
-      reminded: later.marked(subject),
-      reactions: offered.reactions,
-    };
-  };
-
-  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
-
-  const askDoors: OptionMediaDoors = {
-    source: sourceOf,
-    retry,
-    openPage: openOptionPage,
-    openLink,
-    openVideoElsewhere: openOnWeb,
-    repository: holderRepository(holder),
-  };
-
-  const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
-    const answered = settledAsks.answered.get(message.id);
-    const held = settledAsks.held.get(message.id);
-    const newer = newerAsks.has(message.id);
-    const links = { repository: holderRepository(holder), openLink };
-
-    return {
-      ...message,
-      settles: noteSaid.get(message.id),
-      after: eventsOf(index),
-      ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
-      held:
-        held !== undefined ? (
-          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} doors={askDoors} />
-        ) : newer ? (
-          <NewerAskCard words={NEWER_APP_ASK} />
-        ) : undefined,
-      settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
-      undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
-      writer: {
-        ...message.writer,
-        id: message.writer.agent ? undefined : message.writer.userId,
-        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
-        harness: message.writer.agent ? harness : undefined,
-        manager: message.writer.agent ? writerManager : undefined,
-        onOpen: writerOpen(item.agentId, message.writer),
-      },
-      ...messageFiles(message, threadFiles, openOnWeb),
-      ...marksOf(message.id),
-    };
-  });
-
-  const pictureSource = (written: string): PictureRef | null | undefined => {
-    const named = inboxAttachmentOf(inboxPictureDestination(written));
-
-    return named === undefined || named.itemId !== item.id ? written : sourceOf(named.attachmentId);
-  };
-
-  const pictureSize = (written: string): ImageDimensions | undefined => {
-    const named = inboxAttachmentOf(inboxPictureDestination(written));
-
-    return named === undefined || named.itemId !== item.id
-      ? undefined
-      : (pictureSizes.get(named.attachmentId) ?? drawnSizes.get(named.attachmentId));
-  };
-
-  const retryPicture = (written: string) => {
-    const named = inboxAttachmentOf(inboxPictureDestination(written));
-
-    if (named !== undefined && named.itemId === item.id) retry(named.attachmentId);
-  };
-
-  const videoAt = (written: string): MarkdownVideo | undefined => {
-    const named = inboxAttachmentOf(inboxPictureDestination(written));
-    const kind = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
-
-    if (named === undefined || kind === undefined) return undefined;
-
-    return {
-      source: sourceOf(named.attachmentId),
-      label: PLAYED_LABEL[kind],
-      audio: kind === INBOX_MEDIA.AUDIO,
-      onOpenElsewhere: openOnWeb,
-      onRetry: () => retry(named.attachmentId),
-    };
-  };
-
-  const linkStanding = useLinkStandings(
-    messageWords,
-    holderRepository(holder),
-    workspaces.find((each) => each.id === workspaceId),
-  );
-
-  const chipPullRequests = useChipPullRequests(task?.id);
-
-  const threadAsk = threadAsking(item, answer, askDoors);
-
-  const asking = messages.some((message) => message.id === threadAsk?.messageId)
-    ? threadAsk
-    : undefined;
-
-  const withPictures = (node: ReactNode) => (
-    <PicturesProvider
-      owner={PICTURE_OWNER.INBOX}
-      ownerId={item.id}
-      kind={PRODUCT_PICTURE_KIND.INBOX}
-    >
-      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
-    </PicturesProvider>
-  );
-
   const page = (
     <ThreadPage
       path={path}
@@ -960,38 +1129,34 @@ function ThreadDetail({
       manager={"agent" in holder ? holder.agent.face : undefined}
       pathActions={pathActions}
       title={title}
-      messages={drawn}
-      replies={replies}
-      older={olderLine(older, carried)}
-      opening={eventsOf(-1)}
-      repository={holderRepository(holder)}
-      onOpenLink={openLink}
-      pictureSource={pictureSource}
-      pictureSize={pictureSize}
-      onRetryPicture={retryPicture}
-      videoAt={videoAt}
-      linkStanding={linkStanding}
+      messages={thread.messages}
+      replies={thread.replies}
+      older={olderLine(thread.older, thread.carried)}
+      opening={thread.opening}
+      {...thread.drawing}
       standing={
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
       asking={asking}
+      focusMessage={focusMessage}
       {...(inStack
         ? {}
         : {
             pathInHead: true,
             acts: APP_SIDEBAR ? [] : acts,
             menu: APP_SIDEBAR ? undefined : menuWithout(menu, acts),
-            foot: (
+            foot: composes ? (
               <ThreadComposer
                 item={item}
                 answer={answer}
                 agentName={agentName}
                 place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
-                askInThread={asking !== undefined}
+                askInThread={askInThread}
+                forOther={thread.otherAsk}
                 inColumn
               />
-            ),
+            ) : undefined,
           })}
     />
   );
@@ -1025,22 +1190,20 @@ function ThreadDetail({
           leading={regular}
         />
       )}
-      {threadBar({
-        previous: stepOf(place.steps.previous),
-        next: stepOf(place.steps.next),
-        menu: compactMenu,
-        rail,
-      })}
+      {threadBar(compactMenu)}
       <GlassDock
         bar={
-          <ThreadComposer
-            item={item}
-            answer={answer}
-            agentName={agentName}
-            place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
-            doors={askDoors}
-            askInThread={asking !== undefined}
-          />
+          composes ? (
+            <ThreadComposer
+              item={item}
+              answer={answer}
+              agentName={agentName}
+              place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+              doors={askDoors}
+              askInThread={askInThread}
+              forOther={thread.otherAsk}
+            />
+          ) : null
         }
       >
         <Screen>{page}</Screen>
@@ -1075,20 +1238,6 @@ function ThreadNotDrawn({
   return <EmptyState title={THREAD_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />;
 }
 
-function ThreadColumn({
-  id,
-  onOpen,
-}: {
-  readonly id: string;
-  readonly onOpen: (id: string) => void;
-}) {
-  const { listed, readerId, feed, retry } = useInboxThread(id);
-
-  if (listed === undefined) return <ThreadNotDrawn feed={feed} onRetry={retry} />;
-
-  return <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: false, onOpen }} />;
-}
-
 type InboxHeld = {
   readonly agent?: string | undefined;
   readonly remind: ReturnType<typeof useRemind>;
@@ -1102,57 +1251,52 @@ function useInboxFeedScreen(held: InboxHeld) {
   const acts = useInboxActs();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
-  useAppReadyCount(
-    shown.held > 0 || standingHolds(shown.inbox),
-    PRODUCT_LANDING.INBOX,
-    undefined,
-    shown.inbox === HELD_STANDING.NEVER_FAILED,
-  );
-
   const foldOf = (section: FeedSection) => ({
     folded: !sectionsOpen[section],
     onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
   });
 
-  return { shown, foldOf, refresh: acts.refresh };
+  return {
+    shown,
+    foldOf,
+    refresh: acts.refresh,
+  };
+}
+
+export function inboxNotRead({ standing, retry, retryThreads }: InboxFeedRead): ReactNode {
+  if (standing === HELD_STANDING.NEVER_FAILED) {
+    return (
+      <EmptyState
+        title={FEED_WORDS.notRead}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+      />
+    );
+  }
+
+  if (retryThreads === undefined) return undefined;
+
+  return (
+    <EmptyState
+      title={THREADS_NOT_READ}
+      symbol={GLYPH.FAILED}
+      readFailed
+      action={{ label: TRY_AGAIN_WORDS, onPress: retryThreads, look: BUTTON_LOOK.BORDERED }}
+    />
+  );
 }
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
-  const { standing, retry } = screen.shown;
+  const { standing } = screen.shown;
   const words = FEED_WORDS;
 
   if (standing === HELD_STANDING.NEVER)
     return <EmptyState title={words.reading} symbol={words.glyph} loading />;
 
-  if (standing === HELD_STANDING.NEVER_FAILED) {
-    return (
-      <EmptyState
-        title={words.notRead}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{
-          label: TRY_AGAIN_WORDS,
-          onPress: retry,
-          look: BUTTON_LOOK.BORDERED,
-        }}
-      />
-    );
-  }
+  const notRead = inboxNotRead(screen.shown);
 
-  if (screen.shown.retryThreads !== undefined) {
-    return (
-      <EmptyState
-        title={THREADS_NOT_READ}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{
-          label: TRY_AGAIN_WORDS,
-          onPress: screen.shown.retryThreads,
-          look: BUTTON_LOOK.BORDERED,
-        }}
-      />
-    );
-  }
+  if (notRead !== undefined) return notRead;
 
   if (screen.shown.retryOlder !== undefined) {
     return (
@@ -1188,7 +1332,7 @@ function feedSections(
   const needs = {
     key: FEED_SECTION.NEEDS_YOU,
     title: INBOX_FEED_WORDS.NEEDS_YOU,
-    count: shown.needsYou.filter((entry) => entry.need !== undefined).length,
+    count: feedNeedsYouCount(shown.needsYou),
     entries: shown.needsYou,
     quiet: needsFold.folded ? undefined : INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
     fold: needsFold,
@@ -1197,7 +1341,7 @@ function feedSections(
   const fresh = {
     key: FEED_SECTION.NEW,
     title: INBOX_FEED_WORDS.NEW,
-    count: shown.fresh.filter((entry) => entry.unread).length,
+    count: feedUnreadCount(shown.fresh),
     entries: shown.fresh,
     fold: foldOf(FEED_SECTION.NEW),
   };
@@ -1232,39 +1376,41 @@ function feedView(
   onOpenItem: (id: string) => void,
 ) {
   const { shown } = screen;
-  const listing = shown.entries.length > 0;
 
-  return (
-    <InboxFeedList
-      sections={feedSections(screen)}
-      readerId={shown.readerId}
-      workspaceId={shown.workspaceId}
-      onOpenItem={onOpenItem}
-      onRefresh={screen.refresh}
-      later={held.later}
-      removeDue={held.remind.removeDue}
-      failure={
-        listing && shown.retryThreads !== undefined
-          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
-          : undefined
-      }
-      empty={listing ? undefined : <FeedEmpty screen={screen} />}
-      onAtEnd={shown.onAtEnd}
+  const ready = (
+    <AppReadyCount
+      shown={shown.held > 0 || standingHolds(shown.inbox)}
+      landing={PRODUCT_LANDING.INBOX}
+      rowsKept={undefined}
+      failed={shown.inbox === HELD_STANDING.NEVER_FAILED}
     />
   );
-}
 
-function inboxFeedColumn(
-  screen: ReturnType<typeof useInboxFeedScreen>,
-  held: InboxHeld,
-  select: (id: string) => void,
-  later: BarAction,
-) {
-  return {
-    chosen: false,
-    view: feedView(screen, held, select),
-    bar: { title: INBOX_TITLE, action: later },
-  };
+  const sections = feedSections(screen);
+  const listing = sections.some((section) => section.entries.length > 0);
+
+  const failure =
+    shown.retryThreads === undefined
+      ? undefined
+      : { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads };
+
+  return (
+    <>
+      {ready}
+      <InboxFeedList
+        sections={sections}
+        readerId={shown.readerId}
+        workspaceId={shown.workspaceId}
+        onOpenItem={onOpenItem}
+        onRefresh={screen.refresh}
+        later={held.later}
+        removeDue={held.remind.removeDue}
+        failure={listing ? failure : undefined}
+        empty={listing ? undefined : <FeedEmpty screen={screen} />}
+        onAtEnd={shown.onAtEnd}
+      />
+    </>
+  );
 }
 
 function useFeedPush(
@@ -1273,104 +1419,46 @@ function useFeedPush(
 ): (id: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const chatAskRoute = useChatAskRoute();
+  const latest = useRef({ screen, stays, router, onOwnTab, chatAskRoute });
 
-  return (id) => {
+  useEffect(() => {
+    latest.current = { screen, stays, router, onOwnTab, chatAskRoute };
+  });
+
+  return useCallback((id: string) => {
+    const current = latest.current;
+    const sections = feedSections(current.screen);
+
+    const item = sections
+      .flatMap((section) => section.entries)
+      .find((entry) => entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === id);
+
+    const chat = current.chatAskRoute(
+      id,
+      CHAT_ASK_FOCUS.ASK,
+      item?.kind === FEED_ENTRY.TASK_THREAD ? item.item : undefined,
+    );
+
+    if (chat !== undefined) {
+      current.router.push(current.onOwnTab(chat));
+
+      return;
+    }
+
     handedOrders.set(
       id,
-      feedSections(screen)
+      sections
         .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
         .flatMap((entry) => (entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [])),
     );
 
-    const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));
-
-    router.push(
-      stays === undefined ? route : { pathname: route, params: { [STAYS_PAGE.PARAM]: stays } },
-    );
-  };
-}
-
-const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;
-
-const InboxFeedBar = memo(function InboxFeedBar() {
-  const colors = useColors();
-  const switcher = useWorkspaceSwitcher();
-  const railSwitcher = useRailSwitcher(switcher);
-  const later = useLaterBarAct();
-
-  return (
-    <>
-      <Stack.Screen options={INBOX_BAR} />
-      <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
-      <Stack.Toolbar placement="right">
-        {stackAct(later, colors.TEXT)}
-        {railSwitcher}
-      </Stack.Toolbar>
-    </>
-  );
-});
-
-function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
-  const screen = useInboxFeedScreen(held);
-  const open = useFeedPush(screen);
-
-  return (
-    <>
-      <InboxFeedBar />
-      <Screen>{feedView(screen, held, open)}</Screen>
-    </>
-  );
-}
-
-function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
-  const screen = useInboxFeedScreen(held);
-  const open = useFeedPush(screen);
-  const showSidebar = useShowSidebarAct();
-  const lead = showSidebar === undefined ? [] : [showSidebar];
-  const later = useLaterBarAct();
-
-  return (
-    <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, lead, action: later }} />
-      <Screen>{feedView(screen, held, open)}</Screen>
-    </>
-  );
-}
-
-function InboxFeedSplitScreen({
-  selected,
-  select,
-  held,
-}: {
-  readonly selected: string | undefined;
-  readonly select: (id: string) => void;
-  readonly held: InboxHeld;
-}) {
-  const screen = useInboxFeedScreen(held);
-
-  useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
-
-  const later = useLaterBarAct();
-  const list = inboxFeedColumn(screen, held, select, later);
-
-  const detail =
-    selected === undefined ? (
-      <NoSelection title={noSelectionWords(TERM.INBOX_ITEM)} />
-    ) : (
-      <ThreadColumn key={selected} id={selected} onOpen={select} />
+    const route = current.onOwnTab(
+      iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
     );
 
-  const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
-  const first = useListColumn({ ...list, chosen: selected !== undefined });
-  const firstDetailBar = useDetailColumnBar(detailBar);
-  const build = useSplitBuild();
-
-  return (
-    <>
-      <Stack.Screen options={{ headerShown: false, title: INBOX_TITLE }} />
-      <TabColumns build={build} {...first} detail={detail} detailBar={firstDetailBar} />
-    </>
-  );
+    current.router.push({ pathname: route, params: listOpenParams(current.stays) });
+  }, []);
 }
 
 function useThreadSteps(id: string): ThreadSteps {
@@ -1396,37 +1484,6 @@ function useThreadSteps(id: string): ThreadSteps {
   const at = order.indexOf(id);
 
   return at < 0 ? { order } : { order, previous: order[at - 1], next: order[at + 1] };
-}
-
-export function InboxListScreen() {
-  const shared = useContext(InboxHeldContext);
-
-  return shared === undefined ? <InboxOwnRoot /> : <InboxLayouts held={shared} />;
-}
-
-function InboxOwnRoot() {
-  const held = useInboxHeld();
-
-  return (
-    <>
-      <InboxLayouts held={held} />
-      {held.later.sheet}
-    </>
-  );
-}
-
-function InboxLayouts({ held }: { readonly held: InboxHeld }) {
-  const sizeClass = useWindowSizeClass();
-  const feedAlone = APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
-  const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
-
-  if (feedAlone) return <InboxFeedPage held={held} />;
-
-  if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
-    return <InboxFeedSplitScreen selected={selected} select={select} held={held} />;
-  }
-
-  return <InboxFeedStack held={held} />;
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
@@ -1467,13 +1524,17 @@ const AgentFeedBar = memo(function AgentFeedBar({
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const { name, face, harness } = useAgentLabel(agentId);
-  const options = useMemo(() => ({ title: name, headerLargeTitleEnabled: false }), [name]);
+
+  const options = useMemo(
+    () => ({ title: name, headerTitle: name, headerLargeTitleEnabled: false }),
+    [name],
+  );
 
   return (
     <>
       <Stack.Screen options={options} />
       <StackSubtitle
-        words={INBOX_TITLE}
+        words={AGENT_INBOX_TITLE}
         leading={regular}
         face={{ title: name, face, harness, working: false }}
       />
@@ -1498,10 +1559,10 @@ export function AgentInboxList({
   const held = useInboxHeld(id);
 
   return (
-    <>
+    <FacesAtRest>
       <AgentFeedStack held={held} agentId={id} views={views} />
       {held.later.sheet}
-    </>
+    </FacesAtRest>
   );
 }
 
@@ -1511,27 +1572,7 @@ export function AgentInboxScreen() {
   return <AgentInboxList id={id} />;
 }
 
-const InboxHeldContext = createContext<InboxHeld | undefined>(undefined);
-
-export function InboxHeldProvider({ children }: { readonly children: ReactNode }) {
-  const held = useInboxHeld();
-
-  return (
-    <InboxHeldContext value={held}>
-      {children}
-      {held.later.sheet}
-    </InboxHeldContext>
-  );
-}
-
-type ChatAskPlace = {
-  readonly agentId: string;
-  readonly message: string;
-  readonly root: string | undefined;
-  readonly placed: boolean;
-};
-
-function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
+export function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
   const { page } = useManagerThreads(message !== undefined);
@@ -1541,83 +1582,77 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 
   const listed =
-    message === undefined
-      ? undefined
-      : (threadRootOf(page?.threads, agentId, message) ??
-        (page?.threads.some((each) => each.agentId === agentId && each.rootId === message)
-          ? message
-          : undefined) ??
-        heldThreadRootOf(chatHeld, message));
+    message === undefined ? undefined : listedChatRoot(page?.threads, chatHeld, agentId, message);
 
   const seeking = message !== undefined && listed === undefined;
   const sought = useManagerChatThread(agentId, seeking ? message : undefined);
-  const soughtRoot = rootOfThreadRead(heldValue(sought));
 
   if (item === undefined || message === undefined) return undefined;
 
-  return {
-    agentId: item.agentId,
-    message,
-    root: listed ?? soughtRoot,
-    placed:
-      !seeking ||
-      soughtRoot !== undefined ||
-      sought.standing === HELD_STANDING.LIVE ||
-      sought.standing === HELD_STANDING.NEVER_FAILED,
-  };
+  return chatAskPlaceOf(item.agentId, message, listed, {
+    root: rootOfThreadRead(heldValue(sought)),
+    settled:
+      sought.standing === HELD_STANDING.LIVE || sought.standing === HELD_STANDING.NEVER_FAILED,
+  });
 }
 
 export function InboxThreadScreen() {
-  const params = useLocalSearchParams<{ id: string; [STAYS_PAGE.PARAM]?: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    message?: string;
+    [STAYS_PAGE.PARAM]?: string;
+    [OPENED_FROM.PARAM]?: string;
+  }>();
+
   const { id } = params;
+  const fromList = params[OPENED_FROM.PARAM] === OPENED_FROM.LIST;
   const { listed, readerId, feed, retry } = useInboxThread(id);
   const steps = useThreadSteps(id);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const chat = useChatAskPlace(listed?.item);
-  const feedAlone = APP_SIDEBAR;
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
   const chatPlaced = chat?.placed === true;
-  const focused = useIsFocused();
   const steppedAside = useRef(false);
 
-  useEffect(() => {
-    if (
-      chatAgent === undefined ||
-      chatMessage === undefined ||
-      !chatPlaced ||
-      !focused ||
-      steppedAside.current
-    )
-      return;
-    steppedAside.current = true;
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        chatAgent === undefined ||
+        chatMessage === undefined ||
+        !chatPlaced ||
+        steppedAside.current
+      )
+        return;
+      steppedAside.current = true;
 
-    router.replace({
-      pathname: onOwnTab(MANAGER_THREAD_ROUTE),
-      params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
-    });
-  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused]);
+      const { pathname, params } = managerThreadHref(
+        { agentId: chatAgent, message: chatMessage, root: chatRoot, placed: true },
+        fromList ? CHAT_ASK_FOCUS.ASK : CHAT_ASK_FOCUS.MESSAGE,
+      );
 
-  const handing =
-    params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
-      ? undefined
-      : id;
+      router.replace({ pathname: onOwnTab(pathname), params });
+    }, [chatAgent, chatMessage, chatRoot, chatPlaced, fromList, onOwnTab, router]),
+  );
 
-  const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
-  const rail = useSideRail();
-  useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
-  useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.THREAD, listed !== undefined);
+  useSurfaceOpen(PRODUCT_SURFACE.THREAD, id);
+  useOpenDrawnCount(PRODUCT_SURFACE.THREAD, listed !== undefined);
 
   return (
-    <>
+    <FacesAtRest>
       {listed !== undefined && (chat === undefined || chat.placed) ? (
-        <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
+        <ThreadDetail
+          listed={listed}
+          readerId={readerId}
+          place={{ inStack: true, steps }}
+          focusMessage={params.message}
+        />
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
-          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
+          {threadBar(THREAD_MENU_DIMMED)}
           <Screen>
             {chat === undefined || chat.placed ? (
               <ThreadNotDrawn feed={feed} onRetry={retry} />
@@ -1627,6 +1662,6 @@ export function InboxThreadScreen() {
           </Screen>
         </>
       )}
-    </>
+    </FacesAtRest>
   );
 }

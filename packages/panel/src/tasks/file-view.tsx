@@ -1,10 +1,16 @@
 import { shortCommit } from "@repo/features/code-ref-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
+import { loadingWords } from "@repo/features/words";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BreadcrumbBar,
+  EmptyState,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  FILL_ELEMENT,
   FILL_FLOW,
   Fill,
   IconButton,
@@ -14,7 +20,6 @@ import {
   ProviderMark,
   RESIZE_EDGE_SIDE,
   type ResizeEdgeHandle,
-  SidePanelIcon,
   TEXT_ELEMENT,
   TEXT_FONT,
   TEXT_TRUNCATE,
@@ -24,7 +29,8 @@ import {
   useResizeEdge,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { useQueryClient } from "@tanstack/react-query";
+import { FolderTreeIcon } from "@repo/ui/icons";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
   Fragment,
@@ -40,14 +46,17 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { FILE_TREE_WIDTH, type FileTreeWidth } from "../desktop/folded-groups.js";
 import { KEY_LAYERS, PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
+import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
 import {
+  installedSkillsQuery,
   readHeld,
   repositoryFileQuery,
   repositoryFolderQuery,
   repositoryPathsQuery,
   repositoryReadPlace,
 } from "../live-reads.js";
+import { SKILL_CONTENT_READ, useSkillContent } from "../settings/skill-file-dialog.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
@@ -69,10 +78,12 @@ import { linkPressOf } from "./use-open-link.js";
 import {
   FILE_HISTORY_STEP,
   type FileHistoryStep,
-  type FileReadPlace,
   type OpenFile,
+  type RepositoryFilePlace,
+  type SkillFilePlace,
 } from "./use-side-panel.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
+import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
 const UNLISTED: TasksTreeAnswer = { failure: TASK_CALL_FAILURE.UNANSWERED };
 
@@ -115,7 +126,7 @@ function PlaceToggle({
     <span ref={box} className="file-tree-toggle flex data-[place=over]:hidden" data-place={place}>
       <Tooltip label={label}>
         <IconButton
-          icon={<SidePanelIcon />}
+          icon={<FolderTreeIcon aria-hidden="true" />}
           label={label}
           aria-expanded={open}
           onClick={onToggle}
@@ -162,6 +173,24 @@ export function TreeToggle({
         float={toggles.float}
         box={toggles.overBox}
         words={words}
+      />
+    </>
+  );
+}
+
+export function TreeRoomProbe({ toggles }: { toggles: PaneToggles }): React.JSX.Element {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="file-tree-toggle flex data-[place=over]:hidden"
+        data-place={PANE_PLACE.BESIDE}
+      />
+      <span
+        ref={toggles.overBox}
+        aria-hidden="true"
+        className="file-tree-toggle flex data-[place=over]:hidden"
+        data-place={PANE_PLACE.OVER}
       />
     </>
   );
@@ -418,14 +447,18 @@ function BarPathWords({ path }: { path: BarPath }): React.JSX.Element {
   );
 }
 
+function paneShown(room: PaneRoom): boolean {
+  return room.narrow ? room.toggles.over && !room.toggles.peeked : room.toggles.open;
+}
+
 export function paneToggleAction(
   room: PaneRoom,
   words: ToggleWords = FILES_TOGGLE,
   detail?: string,
 ): MenuAction {
   return {
-    label: room.toggles.over && !room.toggles.peeked ? words.open : words.closed,
-    icon: <SidePanelIcon />,
+    label: paneShown(room) ? words.open : words.closed,
+    icon: <FolderTreeIcon aria-hidden="true" />,
     detail,
     onSelect: room.toggle,
   };
@@ -464,7 +497,7 @@ function historyActions(history: FileHistory): MenuAction[] {
   ];
 }
 
-export function FileViewBar({
+function FileViewBar({
   history,
   lead,
   menu,
@@ -550,7 +583,7 @@ export function FileView({
   onBrowse,
   history,
 }: {
-  place: FileReadPlace;
+  place: RepositoryFilePlace;
   repository: string | null;
   file: OpenFile;
   openGitHub: (url: string) => void;
@@ -720,6 +753,69 @@ export function FileView({
             edge={edge}
           />
         ) : null}
+      </Fill>
+    </Fill>
+  );
+}
+
+const NO_NOTES: readonly WholeFileNote[] = [];
+
+export function SkillFileView({
+  place,
+  file,
+  history,
+}: {
+  place: SkillFilePlace;
+  file: OpenFile;
+  history: FileHistory;
+}): React.JSX.Element {
+  const { read, retry } = useSkillContent(place.workspaceId, place.skillId);
+  const listed = useQuery(installedSkillsQuery(place.workspaceId)).data;
+  const removed = listed !== undefined && !listed.some((each) => each.id === place.skillId);
+  const ready = !removed && read.kind === SKILL_CONTENT_READ.READ;
+
+  const fileViewEnd = useFileViewEnd({
+    path: file.path,
+    ready,
+    readText: () =>
+      Promise.resolve(
+        ready
+          ? { kind: WHOLE_TEXT.READ, text: read.content.skillFile }
+          : { kind: WHOLE_TEXT.UNREAD, cause: undefined },
+      ),
+  });
+
+  return (
+    <Fill className="file-view">
+      <FileViewBar
+        history={history}
+        lead={<BarPathWords path={{ path: file.path, browse: undefined }} />}
+        {...fileViewEnd}
+      />
+      <Fill as={FILL_ELEMENT.SECTION} className="file-tab bg-card-code" aria-label={file.path}>
+        {removed ? (
+          <EmptyState alert>This skill was removed.</EmptyState>
+        ) : read.kind === SKILL_CONTENT_READ.READ ? (
+          <WholeFile
+            name={file.path}
+            text={read.content.skillFile}
+            revision={place.skillId}
+            lit={file.range}
+            notes={NO_NOTES}
+            findFrom={file.range?.startLine ?? 1}
+            reveal={{ range: file.range ?? { startLine: 1, endLine: 1 }, at: file.opened }}
+          />
+        ) : read.kind === SKILL_CONTENT_READ.READING ? (
+          <WholeFileSkeleton label={loadingWords("the file")} />
+        ) : (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.SKILL_READ)}
+            onRetry={retry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {read.line}
+          </ErrorState>
+        )}
       </Fill>
     </Fill>
   );

@@ -1,5 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { iosRouteRenamed } from "./ios-app-links.js";
+import {
+  type AppLinkComponent,
+  IOS_APP_LINK_COMPONENTS,
+  IOS_PAGE_PARAM,
+  IOS_TAB,
+  iosAppRouteOf,
+  iosRouteHidesTabs,
+  iosRouteOnTab,
+  iosRouteRenamed,
+  iosRouteTab,
+} from "./ios-app-links.js";
+import { LINK_DESTINATION } from "./link-grammar.js";
+
+function matchesAasaPattern(pattern: string, pathname: string): boolean {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", ".*");
+
+  return new RegExp(`^${escaped}$`, "u").test(pathname);
+}
+
+function aasaClaims(
+  pathname: string,
+  components: readonly AppLinkComponent[] = IOS_APP_LINK_COMPONENTS,
+): boolean {
+  for (const component of components) {
+    if (matchesAasaPattern(component["/"], pathname)) return component.exclude !== true;
+  }
+
+  return false;
+}
+
+describe("IOS_APP_LINK_COMPONENTS", () => {
+  it("claims task-nested agent and message links above the task-subpath exclusion", () => {
+    const taskAgentMessageIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/task/*/agent/*/message/*" && component.exclude !== true,
+    );
+
+    const taskAgentIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/task/*/agent/*" && component.exclude !== true,
+    );
+
+    const taskExcludeIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/task/*/*" && component.exclude === true,
+    );
+
+    expect(taskAgentMessageIndex).toBeGreaterThanOrEqual(0);
+    expect(taskAgentIndex).toBeGreaterThanOrEqual(0);
+    expect(taskExcludeIndex).toBeGreaterThan(taskAgentMessageIndex);
+    expect(taskExcludeIndex).toBeGreaterThan(taskAgentIndex);
+    expect(aasaClaims("/stage/task/13410/agent/agent-1")).toBe(true);
+    expect(aasaClaims("/stage/task/13410/agent/agent-1/message/msg-1")).toBe(true);
+    expect(aasaClaims("/stage/task/13410/versions")).toBe(false);
+  });
+
+  it("lets the first matching wildcard component win when agent subpath exclusion precedes agent message allowance", () => {
+    const agentMessageIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/agent/*/message/*" && component.exclude !== true,
+    );
+
+    const agentExcludeIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/agent/*/*" && component.exclude === true,
+    );
+
+    expect(agentMessageIndex).toBeGreaterThanOrEqual(0);
+    expect(agentExcludeIndex).toBeGreaterThan(agentMessageIndex);
+
+    const reordered = [...IOS_APP_LINK_COMPONENTS];
+    const [agentExclude] = reordered.splice(agentExcludeIndex, 1);
+
+    if (agentExclude !== undefined) reordered.splice(agentMessageIndex, 0, agentExclude);
+
+    expect(aasaClaims("/stage/task/13410/agent/agent-1/message/msg-1")).toBe(true);
+    expect(aasaClaims("/stage/task/13410/agent/agent-1/message/msg-1", reordered)).toBe(false);
+  });
+});
 
 describe("iosRouteRenamed", () => {
   it.each([
@@ -10,10 +83,18 @@ describe("iosRouteRenamed", () => {
       now: "/agents/agent-1?message=message-1",
     },
     {
-      name: "an agent's chat thread on a tab",
+      name: "an agent's chat thread on the removed Inbox tab",
       was: "/(inbox)/tasks/agent/agent-1/thread/root-1",
-      now: "/(inbox)/agents/agent-1/thread/root-1",
+      now: "/(agents)/agents/agent-1/thread/root-1",
     },
+    { name: "the Inbox root", was: "/inbox", now: "/inbox/catch-up" },
+    { name: "the Inbox root with a trailing slash", was: "/inbox/", now: "/inbox/catch-up" },
+    {
+      name: "the Inbox root on the removed Inbox tab",
+      was: "/(inbox)/inbox",
+      now: "/(agents)/inbox/catch-up",
+    },
+    { name: "an Inbox thread", was: "/inbox/item-1", now: "/inbox/item-1" },
     { name: "the DMs list", was: "/dms", now: "/agents" },
     {
       name: "an agent on the DMs tab",
@@ -22,7 +103,61 @@ describe("iosRouteRenamed", () => {
     },
     { name: "a task", was: "/tasks/task-1", now: "/tasks/task-1" },
     { name: "a task's new agent", was: "/tasks/new-agent", now: "/tasks/new-agent" },
+    {
+      name: "the personal Integrations page",
+      was: "/settings/integrations",
+      now: "/settings/connected-accounts",
+    },
+    {
+      name: "the personal Integrations page with a slash and a query",
+      was: "/settings/integrations/?q=x",
+      now: "/settings/connected-accounts/?q=x",
+    },
+    { name: "one integration", was: "/settings/integration", now: "/settings/integration" },
   ])("$name", ({ was, now }) => {
     expect(iosRouteRenamed(was)).toBe(now);
+  });
+});
+
+describe("iosRouteHidesTabs", () => {
+  it("hides the tab bar on agent turn changes and turn file diff screens", () => {
+    expect(iosRouteHidesTabs("/agents/[id]/turn/[line]")).toBe(true);
+    expect(iosRouteHidesTabs("/agents/[id]/turn/[line]/file")).toBe(true);
+  });
+});
+
+describe("Inbox link routing", () => {
+  it("routes Inbox links to Catch Up on the Home tab by default and keeps standing tabs", () => {
+    const route = iosAppRouteOf({ kind: LINK_DESTINATION.INBOX });
+
+    expect(route).toBe("/inbox/catch-up");
+    expect(iosRouteTab(route)).toBe(IOS_TAB.AGENTS);
+    expect(iosRouteOnTab(route, undefined)).toBe("/(agents)/inbox/catch-up");
+    expect(iosRouteOnTab(route, IOS_TAB.TASKS)).toBe("/(tasks)/inbox/catch-up");
+    expect(iosRouteOnTab("/inbox/item-1", undefined)).toBe("/(agents)/inbox/item-1");
+    expect(iosRouteOnTab("/inbox/item-1", IOS_TAB.SEARCH)).toBe("/(search)/inbox/item-1");
+  });
+});
+
+describe("a page's route on iOS", () => {
+  it("carries the section a link names, so the page opens there", () => {
+    const onTask = iosAppRouteOf({
+      kind: LINK_DESTINATION.PAGE,
+      taskId: "38722a0f-2c74-50d3-8848-f596fe278703",
+      pageId: "0c212492-542a-438f-a68b-05e2728aee56",
+      anchor: "ui-built-from-existing-controls",
+    });
+
+    const onAgent = iosAppRouteOf({
+      kind: LINK_DESTINATION.PAGE,
+      agentId: "agent-1",
+      pageId: "page-1",
+      anchor: "seats",
+    });
+
+    expect(new URLSearchParams(onTask.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe(
+      "ui-built-from-existing-controls",
+    );
+    expect(new URLSearchParams(onAgent.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe("seats");
   });
 });

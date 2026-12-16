@@ -14,7 +14,14 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { loadsAFrame, PAGE_LINK_ROUTE, PageLinks, readPageLink } from "./page-links.js";
+import {
+  loadsAFrame,
+  PAGE_LINK_ROUTE,
+  PageLinks,
+  readPageLink,
+  readPageShareLink,
+} from "./page-links.js";
+import { standalonePageDocument } from "./standalone-page-document.js";
 
 export type PageSandboxAppServices = DatabaseServices | PageLinks;
 
@@ -37,7 +44,7 @@ const sandboxPageEndpoint = /* @__PURE__ */ Effect.fn("web/sandboxPageEndpoint")
 
     const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
 
-    if (!loadsAFrame(request)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    const framed = loadsAFrame(request);
     const address = new URL(request.url);
     const { sandbox } = yield* PageLinks;
 
@@ -46,13 +53,23 @@ const sandboxPageEndpoint = /* @__PURE__ */ Effect.fn("web/sandboxPageEndpoint")
     }
 
     const token = address.searchParams.get(PAGE_LINK_ROUTE.TOKEN_QUERY) ?? "";
-    const linked = readPageLink(sandbox, token, yield* Clock.currentTimeMillis);
+
+    const linked = framed
+      ? readPageLink(sandbox, token, yield* Clock.currentTimeMillis)
+      : readPageShareLink(sandbox, token);
 
     if (linked === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     const { userId, owner, pageId, version } = linked;
     const page = yield* hostedStoreOrUnavailable(readPageVersion(userId, owner, pageId, version));
 
     if (Option.isNone(page)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+    if (!framed) {
+      return HttpServerResponse.text(standalonePageDocument(page.value.title, page.value.html), {
+        status: HOSTED_HTTP_STATUS.OK,
+        headers: sandboxPageResponseHeaders([]),
+      });
+    }
 
     return HttpServerResponse.text(withPageScripts(page.value.html), {
       status: HOSTED_HTTP_STATUS.OK,

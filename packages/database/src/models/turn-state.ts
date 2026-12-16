@@ -3,9 +3,11 @@ import {
   type CheckoutRestoreSnapshot,
   checkoutRestoreSnapshotSchema,
 } from "@repo/features/checkout-restore";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TurnFilesSummarySchema, type TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import {
+  SANDBOX_PROVIDER,
   TURN_OPEN,
   TURN_ORIGIN,
   TURN_STATUS,
@@ -25,6 +27,7 @@ import {
   isNull,
   lt,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -34,10 +37,12 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
-import { messages, turns } from "../schemas/storage.js";
+import { conversations, messages, turns } from "../schemas/storage.js";
 import { TurnUsageColumnSchema } from "./columns.js";
 import { keepTurnUsage } from "./conversation-usage.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { noReceiptOfLine } from "./message-reads.js";
+import { QUIET_TASK_SUBJECT, quietTaskChecksArmed } from "./task-stalls.js";
 
 type TurnStateEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -57,20 +62,44 @@ const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const IdSchema = Schema.Struct({ id: Schema.String });
 
-function capSince(at: Date): Date {
-  return new Date(at.getTime() - TURN_DEADLINE.CAP_MS);
+const persistentTurn = eq(turns.reasoningEffort, PERSISTENT_EFFORT.EFFORT);
+
+function capOf(reasoningEffort: string | null): number {
+  return reasoningEffort === PERSISTENT_EFFORT.EFFORT
+    ? TURN_DEADLINE.PERSISTENT_QUIET_MS
+    : TURN_DEADLINE.CAP_MS;
 }
 
-function pastCapAt(at: Date) {
-  const since = capSince(at);
+function capSince(at: Date, capMs: number): Date {
+  return new Date(at.getTime() - capMs);
+}
 
+function capFromBefore(since: Date) {
   return or(lt(turns.capFrom, since), and(isNull(turns.capFrom), lt(turns.startedAt, since)));
 }
 
-function withinCapAt(at: Date) {
-  const since = capSince(at);
-
+function capFromSince(since: Date) {
   return or(gte(turns.capFrom, since), and(isNull(turns.capFrom), gte(turns.startedAt, since)));
+}
+
+function pastCapAt(at: Date) {
+  return or(
+    capFromBefore(capSince(at, TURN_DEADLINE.CAP_MS)),
+    and(persistentTurn, capFromBefore(capSince(at, TURN_DEADLINE.PERSISTENT_QUIET_MS))),
+    lt(turns.endsBy, at),
+  );
+}
+
+function withinCapAt(at: Date) {
+  return and(
+    capFromSince(capSince(at, TURN_DEADLINE.CAP_MS)),
+    or(
+      isNull(turns.reasoningEffort),
+      ne(turns.reasoningEffort, PERSISTENT_EFFORT.EFFORT),
+      capFromSince(capSince(at, TURN_DEADLINE.PERSISTENT_QUIET_MS)),
+    ),
+    or(isNull(turns.endsBy), gte(turns.endsBy, at)),
+  );
 }
 
 function lapsedAt(at: Date) {
@@ -248,6 +277,7 @@ const endOpen = SqlSchema.findAll({
           usage: row.usage,
           responseIds: [...row.responseIds],
           files: row.files,
+          payer: sql`(select ${agentTable.payer} from ${agentTable} where ${agentTable.conversationId} = coalesce((select ${conversations.parentConversationId} from ${conversations} where ${conversations.id} = ${turns.conversationId}), ${turns.conversationId}))`,
         })
         .where(
           and(
@@ -268,24 +298,49 @@ const pushDeadlines = SqlSchema.findAll({
     attempt: Schema.Number,
     until: Schema.Date,
     before: Schema.Date,
+    heardAt: Schema.NullOr(Schema.Date),
   }),
   Result: IdSchema,
-  execute: (request) =>
-    Database.use((db) =>
+  execute: (request) => {
+    const until = request.until.toISOString();
+    const before = request.before.toISOString();
+    const renewing = lt(turns.leaseUntil, request.before);
+    const heard = request.heardAt;
+
+    const capBehind =
+      heard === null
+        ? undefined
+        : and(
+            persistentTurn,
+            lt(
+              sql`coalesce(${turns.capFrom}, ${turns.startedAt})`,
+              new Date(heard.getTime() - TURN_DEADLINE.RENEW_AFTER_MS),
+            ),
+          );
+
+    return Database.use((db) =>
       db
         .update(turns)
-        .set({ leaseUntil: request.until })
+        .set({
+          leaseUntil: sql`case when ${turns.leaseUntil} < ${before}::timestamptz then ${until}::timestamptz else ${turns.leaseUntil} end`,
+          ...(heard === null
+            ? undefined
+            : {
+                capFrom: sql`case when ${persistentTurn} then greatest(coalesce(${turns.capFrom}, ${heard.toISOString()}::timestamptz), ${heard.toISOString()}::timestamptz) else ${turns.capFrom} end`,
+              }),
+        })
         .where(
           and(
             eq(turns.conversationId, request.conversationId),
             eq(turns.status, TURN_STATUS.RUNNING),
             eq(turns.attempt, request.attempt),
             isNull(turns.cancelRequestedAt),
-            lt(turns.leaseUntil, request.before),
+            capBehind === undefined ? renewing : or(renewing, capBehind),
           ),
         )
         .returning({ id: turns.id }),
-    ),
+    );
+  },
 });
 
 const writeSnapshot = SqlSchema.void({
@@ -430,6 +485,29 @@ const findQueued = SqlSchema.findOneOption({
     ),
 });
 
+const findQueuedInWorkspace = SqlSchema.findOneOption({
+  Request: Schema.Struct({ organizationId: Schema.String, at: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ organizationId, at }) =>
+    Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .where(
+          and(
+            eq(agentTable.organizationId, organizationId),
+            ne(agentTable.machine, AGENT_MACHINE.DEVICE),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            gte(turns.leaseUntil, at),
+            isNull(turns.cancelRequestedAt),
+            isNull(turns.waitsUntil),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
 const findStatus = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, turnId: Schema.String }),
   Result: Schema.Struct({ status: TurnStatusSchema }),
@@ -448,14 +526,9 @@ const AwaitingRunnerSchema = Schema.Struct({
   turnId: Schema.String,
 });
 
-const QueuedAwaitingSchema = Schema.Struct({
-  ...AwaitingRunnerSchema.fields,
-  leaseUntil: Schema.Date,
-});
-
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
-  Result: QueuedAwaitingSchema,
+  Result: AwaitingRunnerSchema,
   execute: ({ before, at, limit }) =>
     Database.use((db) =>
       db
@@ -463,7 +536,6 @@ const findAwaitingRunner = SqlSchema.findAll({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
-          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
@@ -512,6 +584,7 @@ const findUntaken = SqlSchema.findAll({
             eq(messages.awaitsTurnId, turnId),
             isNull(messages.turnId),
             isNull(messages.withdrawnAt),
+            noReceiptOfLine(),
           ),
         ),
     ),
@@ -589,7 +662,11 @@ const holdRunning = SqlSchema.findAll({
 });
 
 const holdQueued = SqlSchema.findAll({
-  Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    until: Schema.Date,
+    pickupWithinMs: Schema.Number,
+  }),
   Result: IdSchema,
   execute: (row) =>
     Database.use((db) =>
@@ -597,7 +674,7 @@ const holdQueued = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
-          leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PICKUP_MS),
+          leaseUntil: new Date(row.until.getTime() + row.pickupWithinMs),
         })
         .where(
           and(
@@ -613,11 +690,6 @@ const holdQueued = SqlSchema.findAll({
 const WaitedTurnSchema = Schema.Struct({
   ...AwaitingRunnerSchema.fields,
   status: TurnStatusSchema,
-});
-
-const ReleasedTurnSchema = Schema.Struct({
-  ...WaitedTurnSchema.fields,
-  waitedUntil: Schema.Date,
 });
 
 const WAITING_STATUSES = [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED];
@@ -705,47 +777,6 @@ const pushQueued = SqlSchema.void({
     ),
 });
 
-const releaseWaited = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: ReleasedTurnSchema,
-  execute: ({ at, limit }) =>
-    Database.use((db) => {
-      const waited = db.$with("waited").as(
-        db
-          .select({
-            id: turns.id,
-            waitedUntil: sql<Date>`${turns.waitsUntil}`
-              .mapWith(turns.waitsUntil)
-              .as("waited_until"),
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
-              isNull(turns.cancelRequestedAt),
-              lte(turns.waitsUntil, at),
-            ),
-          )
-          .orderBy(asc(turns.waitsUntil), asc(turns.id))
-          .limit(limit),
-      );
-
-      return db
-        .with(waited)
-        .update(turns)
-        .set({ waitsUntil: null })
-        .from(waited)
-        .where(eq(turns.id, waited.id))
-        .returning({
-          userId: turns.userId,
-          conversationId: turns.conversationId,
-          turnId: turns.id,
-          status: turns.status,
-          waitedUntil: waited.waitedUntil,
-        });
-    }),
-});
-
 const releasePlanWaits = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, at: Schema.Date }),
   Result: WaitedTurnSchema,
@@ -810,8 +841,10 @@ const LapsedTurnSchema = Schema.Struct({
   attempt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Date),
   capFrom: Schema.NullOr(Schema.Date),
+  endsBy: Schema.NullOr(Schema.Date),
   cancelRequestedAt: Schema.NullOr(Schema.Date),
   leaseUntil: Schema.Date,
+  reasoningEffort: Schema.NullOr(Schema.String),
 });
 
 const findLapsed = SqlSchema.findAll({
@@ -826,8 +859,10 @@ const findLapsed = SqlSchema.findAll({
           attempt: turns.attempt,
           startedAt: turns.startedAt,
           capFrom: turns.capFrom,
+          endsBy: turns.endsBy,
           cancelRequestedAt: turns.cancelRequestedAt,
           leaseUntil: turns.leaseUntil,
+          reasoningEffort: turns.reasoningEffort,
         })
         .from(turns)
         .where(and(eq(turns.conversationId, conversationId), lapsedAt(at)))
@@ -843,34 +878,6 @@ const LapsedAgentSchema = Schema.Struct({
   deviceId: Schema.NullOr(Schema.String),
 });
 
-const findLapsedAgents = SqlSchema.findAll({
-  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: LapsedAgentSchema,
-  execute: ({ at, limit }) =>
-    Database.use((db) =>
-      db
-        .select({
-          id: agentTable.id,
-          userId: agentTable.userId,
-          conversationId: agentTable.conversationId,
-          machine: agentTable.machine,
-          deviceId: agentTable.deviceId,
-        })
-        .from(turns)
-        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
-        .where(lapsedAt(at))
-        .groupBy(
-          agentTable.id,
-          agentTable.userId,
-          agentTable.conversationId,
-          agentTable.machine,
-          agentTable.deviceId,
-        )
-        .orderBy(sql`random()`)
-        .limit(limit),
-    ),
-});
-
 const AGENT_OF_TURN_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -882,12 +889,16 @@ const AGENT_OF_TURN_COLUMNS = {
 const TURN_DUE_COLUMNS = {
   startedAt: turns.startedAt,
   capFrom: turns.capFrom,
+  endsBy: turns.endsBy,
+  reasoningEffort: turns.reasoningEffort,
   leaseUntil: turns.leaseUntil,
 };
 
 const TurnDueSchema = Schema.Struct({
   startedAt: Schema.NullOr(Schema.Date),
   capFrom: Schema.NullOr(Schema.Date),
+  endsBy: Schema.NullOr(Schema.Date),
+  reasoningEffort: Schema.NullOr(Schema.String),
   leaseUntil: Schema.Date,
 });
 
@@ -946,13 +957,73 @@ const findRunningDeadline = SqlSchema.findOneOption({
     ),
 });
 
-const findRunningSandboxes = SqlSchema.findAll({
+const findUnendedPersistentSandboxes = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({
+    turnId: Schema.String,
+    sandboxName: Schema.String,
+    agentId: Schema.String,
+  }),
   execute: ({ at, limit }) =>
     Database.use((db) =>
       db
-        .select({ sandboxName: agentRunnerRecord.sandboxName })
+        .selectDistinct({
+          turnId: turns.id,
+          sandboxName: agentRunnerRecord.sandboxName,
+          agentId: agentRunnerRecord.agentId,
+        })
+        .from(turns)
+        .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
+        .innerJoin(
+          agentRunnerRecord,
+          and(
+            eq(agentRunnerRecord.userId, agentTable.userId),
+            eq(agentRunnerRecord.agentId, agentTable.id),
+          ),
+        )
+        .where(
+          and(
+            eq(turns.status, TURN_STATUS.RUNNING),
+            persistentTurn,
+            isNull(turns.endsBy),
+            isNull(turns.cancelRequestedAt),
+            gt(turns.leaseUntil, at),
+            eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+            isNotNull(agentRunnerRecord.sandboxSessionId),
+          ),
+        )
+        .limit(limit),
+    ),
+});
+
+const setEndsBy = SqlSchema.findAll({
+  Request: Schema.Struct({ turnId: Schema.String, by: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ turnId, by }) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ endsBy: by })
+        .where(
+          and(
+            eq(turns.id, turnId),
+            eq(turns.status, TURN_STATUS.RUNNING),
+            persistentTurn,
+            isNull(turns.endsBy),
+            isNull(turns.cancelRequestedAt),
+          ),
+        )
+        .returning({ id: turns.id }),
+    ),
+});
+
+const findRunningSandboxes = SqlSchema.findAll({
+  Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ sandboxName: Schema.String, agentId: Schema.String }),
+  execute: ({ at, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ sandboxName: agentRunnerRecord.sandboxName, agentId: agentRunnerRecord.agentId })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
         .innerJoin(
@@ -966,11 +1037,14 @@ const findRunningSandboxes = SqlSchema.findAll({
           and(
             eq(turns.status, TURN_STATUS.RUNNING),
             gt(turns.leaseUntil, at),
-            eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+            or(
+              eq(agentTable.machine, AGENT_MACHINE.VERCEL),
+              eq(agentTable.sandboxProvider, SANDBOX_PROVIDER.HOST),
+            ),
             isNotNull(agentRunnerRecord.sandboxSessionId),
           ),
         )
-        .groupBy(agentRunnerRecord.sandboxName)
+        .groupBy(agentRunnerRecord.sandboxName, agentRunnerRecord.agentId)
         .orderBy(sql`random()`)
         .limit(limit),
     ),
@@ -1155,6 +1229,12 @@ export function dropAwaitingNothing(
           yield* deleteQueued({ turnId, conversationId: target.conversationId });
       }),
     { discard: true },
+  ).pipe(
+    Effect.andThen(
+      turnIds.length === 0
+        ? Effect.void
+        : quietTaskChecksArmed(QUIET_TASK_SUBJECT.CONVERSATION, target.conversationId),
+    ),
   );
 }
 
@@ -1238,6 +1318,7 @@ export function progressTurns(
   conversationId: string,
   attempt: number,
   now: number,
+  heard = false,
 ): TurnStateEffect<number> {
   return Effect.map(
     pushDeadlines({
@@ -1245,6 +1326,7 @@ export function progressTurns(
       attempt,
       until: new Date(now + TURN_DEADLINE.PROGRESS_MS),
       before: new Date(now + TURN_DEADLINE.PROGRESS_MS - TURN_DEADLINE.RENEW_AFTER_MS),
+      heardAt: heard ? new Date(now) : null,
     }),
     (rows) => rows.length,
   );
@@ -1252,6 +1334,10 @@ export function progressTurns(
 
 export function hasOpenTurn(conversationId: string): TurnStateEffect<boolean> {
   return Effect.map(findOpen({ conversationId }), Option.isSome);
+}
+
+export function workspaceTurnQueued(organizationId: string, at: Date): TurnStateEffect<boolean> {
+  return Effect.map(findQueuedInWorkspace({ organizationId, at }), Option.isSome);
 }
 
 export function queuedTurnOf(conversationId: string): TurnStateEffect<Option.Option<string>> {
@@ -1281,7 +1367,7 @@ export function turnStatusOf(
   );
 }
 
-export type AwaitingRunner = typeof QueuedAwaitingSchema.Type;
+export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;
 
 export function turnsAwaitingRunner(
   before: Date,
@@ -1334,9 +1420,11 @@ export function holdTurn(
 export function holdQueuedTurns(
   target: TurnTarget,
   until: Date,
+  pickupWithinMs: number,
 ): TurnStateEffect<readonly string[]> {
-  return Effect.flatMap(holdQueued({ conversationId: target.conversationId, until }), (held) =>
-    waitsArmed(held, until),
+  return Effect.flatMap(
+    holdQueued({ conversationId: target.conversationId, until, pickupWithinMs }),
+    (held) => waitsArmed(held, until),
   );
 }
 
@@ -1345,13 +1433,6 @@ export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffe
 }
 
 export type WaitedTurn = typeof WaitedTurnSchema.Type;
-
-export function releaseWaitedTurns(
-  at: Date,
-  limit: number,
-): TurnStateEffect<readonly (typeof ReleasedTurnSchema.Type)[]> {
-  return releaseWaited({ at, limit });
-}
 
 export function waitedTurnOf(
   turnId: string,
@@ -1400,26 +1481,53 @@ export function lapsedTurnsOf(
   return findLapsed({ conversationId, at });
 }
 
-export function pastCap(turn: Pick<LapsedTurn, "startedAt" | "capFrom">, at: Date): boolean {
+type TurnCap = Pick<LapsedTurn, "startedAt" | "capFrom" | "reasoningEffort">;
+
+export function pastCap(turn: TurnCap, at: Date): boolean {
   const from = turn.capFrom ?? turn.startedAt;
 
-  return from !== null && at.getTime() - from.getTime() > TURN_DEADLINE.CAP_MS;
+  return from !== null && at.getTime() - from.getTime() > capOf(turn.reasoningEffort);
 }
 
-export function lapsedSince(
-  turn: Pick<LapsedTurn, "startedAt" | "capFrom" | "leaseUntil">,
-): number {
+export function pastEnd(turn: Pick<LapsedTurn, "endsBy">, at: Date): boolean {
+  return turn.endsBy !== null && at.getTime() > turn.endsBy.getTime();
+}
+
+export function lapsedSince(turn: TurnCap & Pick<LapsedTurn, "endsBy" | "leaseUntil">): number {
   const from = turn.capFrom ?? turn.startedAt;
 
-  return from === null
-    ? turn.leaseUntil.getTime()
-    : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
-}
-
-export function runningTurnSandboxes(at: Date, limit: number): TurnStateEffect<readonly string[]> {
-  return Effect.map(findRunningSandboxes({ at, limit }), (rows) =>
-    rows.map((row) => row.sandboxName),
+  return Math.min(
+    turn.leaseUntil.getTime(),
+    from === null ? Infinity : from.getTime() + capOf(turn.reasoningEffort),
+    turn.endsBy === null ? Infinity : turn.endsBy.getTime(),
   );
+}
+
+export function unendedPersistentTurnSandboxes(
+  at: Date,
+  limit: number,
+): TurnStateEffect<
+  ReadonlyArray<{ readonly turnId: string; readonly sandboxName: string; readonly agentId: string }>
+> {
+  return findUnendedPersistentSandboxes({ at, limit });
+}
+
+export function endPersistentTurnBy(turnId: string, by: Date): TurnStateEffect<boolean> {
+  return Effect.gen(function* () {
+    const set = yield* setEndsBy({ turnId, by });
+
+    if (set.length === 0) return false;
+    yield* armedTurnDeadline(turnId, by);
+
+    return true;
+  });
+}
+
+export function runningTurnSandboxes(
+  at: Date,
+  limit: number,
+): TurnStateEffect<ReadonlyArray<{ readonly sandboxName: string; readonly agentId: string }>> {
+  return findRunningSandboxes({ at, limit });
 }
 
 export function runningTurnDeadline(
@@ -1453,8 +1561,4 @@ export function overdueTurnDeadlines(
   );
 }
 
-export type LapsedAgent = typeof LapsedAgentSchema.Type;
-
-export function lapsedAgents(at: Date, limit: number): TurnStateEffect<readonly LapsedAgent[]> {
-  return findLapsedAgents({ at, limit });
-}
+type LapsedAgent = typeof LapsedAgentSchema.Type;

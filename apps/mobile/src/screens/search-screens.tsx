@@ -77,6 +77,7 @@ import {
   type NativeStackNavigationProp,
   Stack,
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
@@ -90,6 +91,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
@@ -97,11 +99,13 @@ import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
+import { useHeldRoute, useOnTabHeld } from "../inbox/use-held-route.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useLater } from "../later/use-later.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
+import { useAfterPushTransition } from "../push-stood.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
   type SearchFound,
@@ -114,7 +118,7 @@ import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings
 import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
-import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
+import { OwnTabContext, tabGroupOf, useOnTab, useOwnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -290,7 +294,8 @@ function useOpenPicked(
   { leave, beside }: SearchOpens,
 ): (id: string) => void {
   const router = useRouter();
-  const onTab = useOnTab();
+  const onTab = useOnTabHeld();
+  const heldRoute = useHeldRoute();
 
   return (id) => {
     lowerKeyboard();
@@ -299,7 +304,7 @@ function useOpenPicked(
     if (route === undefined) return;
 
     if (beside !== undefined) {
-      openBeside(router, iosRouteOnTab(route, IOS_TAB.SEARCH), () => beside.pick(id));
+      openBeside(router, iosRouteOnTab(heldRoute(route), IOS_TAB.SEARCH), () => beside.pick(id));
       showPickedPage();
 
       return;
@@ -575,7 +580,7 @@ function FoundList({
 
   return (
     <RowList
-      look={LIST_LOOK.PLAIN}
+      look={LIST_LOOK.DETAIL}
       searched={query}
       scopes={scopes}
       selected={picked?.picked}
@@ -587,13 +592,21 @@ function FoundList({
       }}
       empty={empty}
     >
-      {shown.tasks.length === 0 ? null : (
+      {shown.agents.length === 0 ? null : (
         <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
-          count={found.tasks.length}
-          {...cut(SEARCH_SECTION.TASKS)}
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
+          count={found.agents.length}
+          {...cut(SEARCH_SECTION.AGENTS)}
         >
-          <TaskRows tasks={shown.tasks} listing={listing} />
+          {shown.agents.map((line) => (
+            <TaskAgentRow
+              key={line.agent.id}
+              line={line}
+              task={line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)}
+              named
+              asking={asking}
+            />
+          ))}
         </ListSection>
       )}
       {shown.inbox.length === 0 ? null : (
@@ -612,37 +625,14 @@ function FoundList({
           />
         </ListSection>
       )}
-      {shown.agents.length === 0 ? null : (
+      {shown.settings.length === 0 ? null : (
         <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
-          count={found.agents.length}
-          {...cut(SEARCH_SECTION.AGENTS)}
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
+          count={found.settings.length}
+          {...cut(SEARCH_SECTION.SETTINGS)}
         >
-          {shown.agents.map((line) => (
-            <TaskAgentRow
-              key={line.agent.id}
-              line={line}
-              task={line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)}
-              named
-              asking={asking}
-            />
-          ))}
-        </ListSection>
-      )}
-      {shown.people.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
-          count={found.people.length}
-          {...cut(SEARCH_SECTION.PEOPLE)}
-        >
-          {shown.people.map((member) => (
-            <FoundPersonRow
-              key={member.userId}
-              member={member}
-              readerId={found.readerId}
-              look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
-              onOpen={() => onOpen(member.userId)}
-            />
+          {shown.settings.map((view) => (
+            <FoundSettingsRow key={view} view={view} />
           ))}
         </ListSection>
       )}
@@ -662,14 +652,29 @@ function FoundList({
           ))}
         </ListSection>
       )}
-      {shown.settings.length === 0 ? null : (
+      {shown.tasks.length === 0 ? null : (
         <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
-          count={found.settings.length}
-          {...cut(SEARCH_SECTION.SETTINGS)}
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
+          count={found.tasks.length}
+          {...cut(SEARCH_SECTION.TASKS)}
         >
-          {shown.settings.map((view) => (
-            <FoundSettingsRow key={view} view={view} />
+          <TaskRows tasks={shown.tasks} listing={listing} />
+        </ListSection>
+      )}
+      {shown.people.length === 0 ? null : (
+        <ListSection
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
+          count={found.people.length}
+          {...cut(SEARCH_SECTION.PEOPLE)}
+        >
+          {shown.people.map((member) => (
+            <FoundPersonRow
+              key={member.userId}
+              member={member}
+              readerId={found.readerId}
+              look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
+              onOpen={() => onOpen(member.userId)}
+            />
           ))}
         </ListSection>
       )}
@@ -699,7 +704,7 @@ function useRecentScreen(opens: SearchOpens) {
 
   const results = (
     <RowList
-      look={LIST_LOOK.PLAIN}
+      look={LIST_LOOK.DETAIL}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
@@ -796,7 +801,7 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
 
   return (
     <Screen>
-      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+      <RowList look={LIST_LOOK.DETAIL} onSelect={open}>
         <StartSections managers={managers} asking={asking} goTo={goTo} />
       </RowList>
     </Screen>
@@ -824,10 +829,11 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
   );
 }
 
-function useSearchTabBegun(): boolean {
-  const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
+function useSearchTabBegun(pushed: boolean): boolean {
+  const segments = useSegments();
+  const shown = pushed || iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.SEARCH;
   const settled = useLaunchSettled();
-  const [begun, begin] = useState(settled);
+  const [begun, begin] = useState(pushed || settled);
 
   useEffect(() => {
     if (shown || settled) startTransition(() => begin(true));
@@ -915,9 +921,19 @@ function SearchStackScreen(words: SearchWords) {
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
-  const begun = useSearchTabBegun();
+  const pushed = useOwnTab() !== IOS_TAB.SEARCH;
+  const focused = useIsFocused();
+  const ready = useAfterPushTransition();
+  const opened = useRef(false);
+  const begun = useSearchTabBegun(pushed);
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
+
+  useEffect(() => {
+    if (APP_SIDEBAR || !focused || !ready || opened.current) return;
+    opened.current = true;
+    field.focusOnce();
+  }, [field, focused, ready]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
@@ -942,7 +958,7 @@ function SearchStackScreen(words: SearchWords) {
           onCancelButtonPress={() => setQuery("")}
         />
       </Stack.Screen>
-      <SettingsBarButton switcher={switcher} />
+      {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />

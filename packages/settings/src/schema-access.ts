@@ -1,7 +1,7 @@
 import type { ProductSettingValue } from "@repo/features/analytics";
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
 import type { AppSettingId, DescribedSetting } from "@repo/wire/app-settings";
-import { Schema } from "effect";
+import { Array as Arr } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
 import { introsSeenUnion } from "./intros.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
@@ -16,7 +16,7 @@ import type {
   SettingsVisibility,
   StoredSettingValue,
 } from "./schema-types.js";
-import { SETTING_ROWS, SETTINGS_RESET_SCOPE } from "./schema-types.js";
+import { SETTING_ROWS } from "./schema-types.js";
 
 type GuardValue<Definition> = Definition extends {
   guard(value: UnparsedWireValue): SettingGuardResult<infer Value>;
@@ -70,6 +70,7 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.agentEnter.field,
   APP_SETTING_SCHEMA.commitAuthor.field,
   APP_SETTING_SCHEMA.agentPermissionMode.field,
+  APP_SETTING_SCHEMA.workingStyle.field,
   APP_SETTING_SCHEMA.setupFinished.field,
   APP_SETTING_SCHEMA.setupPlace.field,
   APP_SETTING_SCHEMA.soundWhen.field,
@@ -253,14 +254,6 @@ export function accountPreferencesToPush(
   return written;
 }
 
-const SettingsResetScopeSchema = Schema.Literals(Object.values(SETTINGS_RESET_SCOPE));
-
-const readsSettingsResetScope = Schema.is(SettingsResetScopeSchema);
-
-export function isSettingsResetScope(value: UnparsedWireValue): value is SettingsResetScope {
-  return readsSettingsResetScope(value);
-}
-
 export function settingFieldForId(id: string): AppSettingField | undefined {
   return APP_SETTING_FIELDS.find((field) =>
     APP_SETTING_SCHEMA[field].ids.some((candidate) => candidate === id),
@@ -270,7 +263,7 @@ export function settingFieldForId(id: string): AppSettingField | undefined {
 function isDescribedSettingList(
   value: DescribedSetting | readonly DescribedSetting[],
 ): value is readonly DescribedSetting[] {
-  return Array.isArray(value);
+  return Arr.isArray(value);
 }
 
 function descriptionsFor(

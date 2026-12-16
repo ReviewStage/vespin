@@ -27,9 +27,9 @@ its own, so a hook and a callback cannot disagree. The channels beside it carry
 events rather than state: a one-shot to a named receiver a late subscriber must
 not receive, or a reading that expires before the next version could carry it.
 
-`renderer-runtime.ts` is **the bundle's one Effect edge**. Work that is
-a fiber of its own runs under the services it builds once, read through
-`rendererServicesNow`, so nothing here builds a second runtime to fork on.
+`renderer-runtime.ts` is **the bundle's one Effect edge**. Work that is a
+fiber of its own forks through its helpers (`rendererFork`, `rendererPromise`,
+`rendererPause`), so nothing here builds a second runtime to fork on.
 
 Effects leave on the window's act port alone, one oRPC call per kind from
 `ACT_KIND`, its payload and answer checked against `@repo/host/contract`, a

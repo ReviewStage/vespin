@@ -4,24 +4,54 @@ import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
-import { readConversationPicture } from "@repo/database/models/conversation-pictures";
-import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
-import { storeWriter } from "@repo/database/models/writer";
-import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import {
-  CONVERSATION_MEDIA_TYPE,
-  CONVERSATION_PICTURE_BOUNDS,
-} from "@repo/features/conversation-picture-wire";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
-import type { WireBoundaryInput } from "@repo/wire";
-import { m4aBytes, pngBytes } from "@repo/wire/testing";
-import { Effect, Layer, Option } from "effect";
+  MANAGER_CHAT_OUTCOME,
+  readManagerChatPage,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { recordOrigin } from "@repo/database/models/origins";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
+import { createTask } from "@repo/database/models/task-store";
+import { storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
+import { origin, originLink } from "@repo/database/schemas/origin";
+import { messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  getTestDB,
+  openRunningTurn,
+  openWorkspace,
+  takeAutomationLine,
+  takeChatLine,
+} from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS, AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
+import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
+import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
+import { and, eq } from "drizzle-orm";
+import { DateTime, Effect, Layer, Option } from "effect";
+import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
-import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
-import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
+import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
+import { AGENT_WAIT_OUTCOME, runWaitForAgent } from "../../member-mcp/wait.js";
+import { modelCatalogOf } from "../../providers/model-catalog.js";
+import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import {
   BLOB_STORE_FAILURE,
@@ -32,7 +62,9 @@ import {
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
+import { slackFileTransferFake } from "../../testing/slack-file-transfer-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
+import { keptHandedImages } from "../attached-files.js";
 import { CODER } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { runSendToUser } from "./send-to-user-tool.js";
@@ -76,6 +108,27 @@ const selfUploadingSandbox =
     },
   });
 
+const unlandedSandbox =
+  (whole: Uint8Array, read: Uint8Array): InboxSandboxDoor =>
+  async () => ({
+    ...(await sandboxWithScreenshot()),
+    readFile: () =>
+      Promise.resolve(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(read);
+            controller.close();
+          },
+        }),
+      ),
+    selfUpload: {
+      probe: (_path, headBytes) =>
+        Promise.resolve({ size: whole.byteLength, head: whole.subarray(0, headBytes) }),
+      upload: () => Promise.resolve(),
+      uploadPhoneCopy: () => Promise.resolve(false),
+    },
+  });
+
 const copyRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const store = yield* BlobStore;
@@ -114,29 +167,6 @@ const openManager = Effect.gen(function* () {
   return agent;
 });
 
-const transcriptFilled = (manager: Agent) =>
-  keepStoredPictures(
-    { userId: manager.userId, conversationId: manager.conversationId },
-    Array.from(
-      {
-        length:
-          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION /
-          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
-      },
-      () => ({
-        stored: {
-          id: randomUUID(),
-          blobKey: randomUUID(),
-          byteCount: CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
-        },
-        sha256: randomUUID(),
-        contentType: CONVERSATION_MEDIA_TYPE.PNG,
-        width: 4,
-        height: 3,
-      }),
-    ),
-  );
-
 const callOf = (caller: Agent, clientKey: string): AgentCall => {
   const agentSessions = fakeAgentSessions().agentSessions("deployment");
 
@@ -149,53 +179,280 @@ const callOf = (caller: Agent, clientKey: string): AgentCall => {
   };
 };
 
-const sent = (manager: Agent, text: string, clientKey = randomUUID()) =>
-  runSendToUser(callOf(manager, clientKey), unparsedWire({ text }), sandboxWithScreenshot).pipe(
-    Effect.provideService(SlackBot, NO_SLACK),
-  );
-
 const WITH_SCREENSHOT = `The form now reads well.\n\n![The form](${SCREENSHOT_PATH})`;
+
+const MIRRORED_ROOT = "r0r0r0r0";
+
+const SLACK_UPLOAD_URL = "https://files.slack.test/upload";
+
+const mirroredSlackThread = (manager: Agent) =>
+  Effect.gen(function* () {
+    const thread = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
+    const completed: Readonly<Record<string, string>>[] = [];
+    const names: string[] = [];
+    const sent: Uint8Array[] = [];
+
+    const api: SlackWebApi = (method, args) => {
+      switch (method) {
+        case "auth.test":
+          return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
+        case "files.getUploadURLExternal":
+          if (args.filename !== undefined) names.push(args.filename);
+
+          return Effect.succeed({ ok: true, upload_url: SLACK_UPLOAD_URL, file_id: "F0001" });
+        case "files.completeUploadExternal":
+          completed.push(args);
+
+          return Effect.succeed({ ok: true, files: [{ id: "F0001" }] });
+        case "files.info":
+          return Effect.succeed({
+            ok: true,
+            file: { shares: { public: { C0001: [{ ts: "1700000000.000200" }] } } },
+          });
+        default:
+          return Effect.succeed({ ok: true, channel: "C0001", ts: "1700000000.000201" });
+      }
+    };
+
+    const transfer = slackFileTransferFake({}, (url, body) =>
+      Effect.promise(async () => {
+        const bytes = new Uint8Array(await new Response(body.stream).arrayBuffer());
+
+        if (url === SLACK_UPLOAD_URL) sent.push(bytes);
+      }),
+    );
+
+    yield* linkSlackInstallation({
+      organizationId: manager.organizationId,
+      teamId: "T0001",
+      teamName: "Team",
+      userId: manager.userId,
+    });
+    yield* recordSlackAgentThread({
+      organizationId: manager.organizationId,
+      ...thread,
+      agentId: manager.id,
+      userId: manager.userId,
+      origin: SLACK_THREAD_ORIGIN.START,
+    });
+
+    const root = yield* writeManagerChatMessage(manager.userId, {
+      agentId: manager.id,
+      id: MIRRORED_ROOT,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: manager.userId,
+      authorName: "Ada Lovelace",
+      text: "How does the form look?",
+      attachments: [],
+      inReplyTo: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date("2026-12-10T12:00:00Z"),
+    });
+
+    assert.equal(root.status, MANAGER_CHAT_OUTCOME.DONE);
+    yield* claimSlackThreadChatRoot({
+      organizationId: manager.organizationId,
+      ...thread,
+      agentId: manager.id,
+      root: MIRRORED_ROOT,
+    });
+
+    return { bot: slackBotOver(api, transfer), completed, names, sent };
+  });
+
+const workerOf = (manager: Agent) =>
+  Effect.gen(function* () {
+    const { id: taskId } = yield* createTask(manager.userId, {
+      organizationId: manager.organizationId,
+      name: "Invite flow",
+    });
+
+    const started = yield* createAgent(manager.userId, {
+      taskId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: null,
+      prompt: "Fix the invite flow.",
+      repository: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.CODER,
+    });
+
+    return Option.getOrThrow(started).agent;
+  });
+
+const KEPT_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 800, text: "Send the invite" },
+];
+
+const BURNED = mp4Bytes(20, 14);
+
+const keptRecording = (worker: Agent, bytes: Uint8Array, marks: readonly RecordingMark[]) =>
+  Effect.gen(function* () {
+    const blobKey = `kept/${randomUUID()}.webm`;
+    blobs.objects.set(blobKey, { bytes, contentType: CONVERSATION_MEDIA_TYPE.WEBM, etag: '"1"' });
+
+    const kept = yield* keepStoredPictures(
+      { userId: worker.userId, conversationId: worker.conversationId },
+      [
+        {
+          stored: { id: randomUUID(), blobKey, byteCount: bytes.byteLength },
+          sha256: sha256Hex(bytes),
+          contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+          width: 16,
+          height: 12,
+          marks,
+        },
+      ],
+    );
+
+    return Option.getOrThrow(kept)[0]?.id ?? "";
+  });
+
+const shownBy = (worker: Agent, pictures: readonly WireRecord[]) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    yield* db.insert(messages).values({
+      id: randomUUID(),
+      userId: worker.userId,
+      conversationId: worker.conversationId,
+      seq: 1,
+      clientId: randomUUID(),
+      placedAt: yield* DateTime.nowAsDate,
+      role: "assistant",
+      parts: [
+        {
+          type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+          toolCallId: `call-${randomUUID()}`,
+          state: "output-available",
+          input: { images: [] },
+          output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures },
+        },
+      ],
+    });
+  });
 
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => {
-  it.effect("a picture sent once the transcript is full is posted with the message", () =>
+  it.effect("a picture keeps the place in the words it was written at", () =>
     Effect.gen(function* () {
       const manager = yield* openManager;
-      assert.ok(Option.isSome(yield* transcriptFilled(manager)));
 
-      const posted = yield* sent(manager, WITH_SCREENSHOT);
+      const posted = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: `Before.\n\n![The form](${SCREENSHOT_PATH} "The form")\n\nAfter.` }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
       assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
-      const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.equal(line?.text, "Before.\n\n\n\nAfter.");
+
       assert.deepEqual(
-        chat.map((line) => line.attachments.length),
-        [1],
+        line?.attachments.map((file) => ("at" in file ? file.at : undefined)),
+        [9],
+      );
+    }),
+  );
+
+  it.effect("a picture in a reply on a Slack-mirrored thread is shared in that Slack thread", () =>
+    Effect.gen(function* () {
+      const manager = yield* openManager;
+      const slack = yield* mirroredSlackThread(manager);
+
+      const posted = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: WITH_SCREENSHOT, thread_ts: MIRRORED_ROOT }),
+        sandboxWithScreenshot,
+      ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      assert.deepEqual(
+        slack.completed.map((args) => JSON.parse(args.files ?? "[]")),
+        [[{ id: "F0001", title: "The form" }]],
       );
     }),
   );
 
   it.effect(
-    "a retry of a message already sent, under the same call key, answers that message and rolls no picture off",
+    "a worker's kept recording in a reply on a Slack-mirrored thread is shared as its burned MP4",
     () =>
       Effect.gen(function* () {
         const manager = yield* openManager;
-        const clientKey = randomUUID();
-        const first = yield* sent(manager, "The form now reads well.", clientKey);
-        assert.equal(first.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(first));
-        const filled = yield* transcriptFilled(manager);
-        assert.ok(Option.isSome(filled));
+        const worker = yield* workerOf(manager);
+        const id = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        yield* shownBy(worker, [{ id }]);
+        const slack = yield* mirroredSlackThread(manager);
+        const burns: (readonly RecordingMark[])[] = [];
 
-        const again = yield* sent(manager, WITH_SCREENSHOT, clientKey);
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.resolve(null),
+            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+            burnedVideo: ({ marks }) => {
+              burns.push(marks);
 
-        assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
-        assert.equal(again.message_id, first.message_id);
+              return Promise.resolve(BURNED);
+            },
+          });
 
-        const kept = yield* Effect.forEach(filled.value, (picture) =>
-          Effect.map(readConversationPicture(manager.conversationId, picture.id), Option.isSome),
-        );
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: `The invite flow.\n\n![The flow](${id})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandbox,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
 
-        assert.ok(kept.every(Boolean), "every picture the transcript kept is still kept");
+        expect(posted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(burns).toEqual([KEPT_MARKS]);
+        expect(slack.names).toEqual(["picture-1.mp4"]);
+        expect(slack.sent).toEqual([BURNED]);
+      }),
+  );
+
+  it.effect(
+    "two kept recordings each shown as the other's comparison are both shared side by side",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const worker = yield* workerOf(manager);
+        const one = yield* keptRecording(worker, webmBytes(16, 12), KEPT_MARKS);
+        const other = yield* keptRecording(worker, webmBytes(24, 12), KEPT_MARKS);
+        yield* shownBy(worker, [
+          { id: one, comparison: { beforeId: other } },
+          { id: other, comparison: { beforeId: one } },
+        ]);
+        const slack = yield* mirroredSlackThread(manager);
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.resolve(null),
+            writeFile: ({ name }) => Promise.resolve(`/attachments/${name}`),
+            burnedComparisonVideo: () => Promise.resolve(BURNED),
+          });
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({
+            text: `Both flows.\n\n![One](${one})\n\n![Other](${other})`,
+            thread_ts: MIRRORED_ROOT,
+          }),
+          sandbox,
+        ).pipe(Effect.provideService(SlackBot, slack.bot));
+
+        expect(posted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        expect(slack.names).toEqual(["picture-1.mp4", "picture-2.mp4"]);
+        expect(slack.sent).toEqual([BURNED, BURNED]);
       }),
   );
 
@@ -214,6 +471,48 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's pictures", (it) => 
 
         assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
         assert.equal(store.objects.size, 1);
+      }),
+  );
+
+  it.effect("a sound clip of tens of MB is kept in the chat", () =>
+    Effect.gen(function* () {
+      const store = memoryBlobStore();
+      const manager = yield* openManager;
+
+      const posted = yield* runSendToUser(
+        callOf(manager, randomUUID()),
+        unparsedWire({ text: WITH_SCREENSHOT }),
+        selfUploadingSandbox(store, mp4Padded(m4aBytes(), 10_000_000)),
+      ).pipe(Effect.provideService(SlackBot, NO_SLACK), Effect.provide(store.layer));
+
+      assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+      const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+      assert.deepEqual(
+        chat.map((line) => line.attachments.length),
+        [1],
+      );
+    }),
+  );
+
+  it.effect(
+    "a clip whose own upload never lands is left out, never kept from the sandbox's cut-short read",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const clip = mp4Padded(m4aBytes(), 10_000_000);
+
+        const posted = yield* runSendToUser(
+          callOf(manager, randomUUID()),
+          unparsedWire({ text: WITH_SCREENSHOT }),
+          unlandedSandbox(clip, clip.subarray(0, 1_000_000)),
+        ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        assert.deepEqual(
+          chat.map((line) => line.attachments.length),
+          [0],
+        );
       }),
   );
 
@@ -263,7 +562,167 @@ const REGION_ASK = {
   options: [{ label: "us-east" }, { label: "eu-west" }],
 } as const;
 
+const handedPicture = (manager: Agent, name: string, bytes = pngBytes(4, 3)) =>
+  Effect.gen(function* () {
+    const [handed] = yield* keptHandedImages(
+      { userId: manager.userId, conversationId: manager.conversationId },
+      [
+        {
+          name,
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          data: Buffer.from(bytes).toString("base64"),
+        },
+      ],
+    );
+
+    const kept = handed?.kept;
+
+    if (kept === undefined || !("id" in kept)) return yield* Effect.die("the picture was not kept");
+
+    return kept.id;
+  });
+
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
+  it.effect(
+    "a message keeps the intent it names, one naming none keeps none, and one with an ask is an ask whatever it names",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const plain = yield* asked(manager, { text: "Looking into the queue now." });
+
+        const result = yield* asked(manager, {
+          text: "The queue drains again.",
+          intent: MANAGER_CHAT_INTENT.RESULT,
+        });
+
+        const question = yield* asked(manager, {
+          text: "Which queue should we keep?",
+          intent: MANAGER_CHAT_INTENT.QUIET,
+          ask: QUEUE_ASK,
+        });
+
+        const intents = new Map(
+          (yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).map((line) => [
+            line.id,
+            line.intent,
+          ]),
+        );
+
+        expect(
+          [plain, result, question].map((sent) => intents.get(String(sent.message_id))),
+        ).toEqual([null, MANAGER_CHAT_INTENT.RESULT, MANAGER_CHAT_INTENT.ASK]);
+      }),
+  );
+
+  it.effect(
+    "an ask draws, in its words and as an option's media, pictures a teammate handed the Manager with message_agent images",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const before = yield* handedPicture(manager, "before.png");
+        const after = yield* handedPicture(manager, "after.png");
+
+        const posted = yield* asked(manager, {
+          text: `Ship the new form?\n\n![The form](${before} "Before")`,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [
+              { label: "Approve", media: [{ path: after, caption: "After" }] },
+              { label: "Request changes" },
+            ],
+          },
+        });
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+        const [line] = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        expect(line?.attachments.length).toBe(1);
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(
+            { userId: manager.userId, agentId: manager.id },
+            String(posted.message_id),
+          ),
+        );
+
+        const ask = openAskOf(item.thread ?? [])?.message.ask;
+        const options = ask !== undefined && "options" in ask ? ask.options : [];
+        expect(options.map((option) => option.media?.map((media) => media.type))).toEqual([
+          [INBOX_OPTION_MEDIA.FILE],
+          undefined,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "an ask drawing a picture of the Manager's conversation too large for the inbox is refused and writes no chat line",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const screenshot = new Uint8Array(3_500_000);
+        screenshot.set(pngBytes(4, 3));
+        const large = yield* handedPicture(manager, "screen.png", screenshot);
+
+        const posted = yield* asked(manager, {
+          text: `Ship the new form?\n\n![The form](${large} "Before")`,
+          ask: QUEUE_ASK,
+        });
+
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(posted.reason)).toContain(large);
+        expect(String(posted.reason)).not.toContain(
+          `${(AGENT_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1)} MB`,
+        );
+        expect(yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "an option's media whose sandbox file is named like a picture id is read from the sandbox, and refused for what that file is",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const named = randomUUID();
+
+        const holding =
+          (bytes: Uint8Array): InboxSandboxDoor =>
+          async () => ({
+            ...(await sandboxWithScreenshot()),
+            readFile: () =>
+              Promise.resolve(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    controller.enqueue(bytes);
+                    controller.close();
+                  },
+                }),
+              ),
+          });
+
+        const postedWith = (door: InboxSandboxDoor) =>
+          runSendToUser(
+            callOf(manager, randomUUID()),
+            unparsedWire({
+              text: "Ship the new form?",
+              ask: {
+                type: INBOX_ASK.DECIDE,
+                options: [
+                  { label: "Approve", media: [{ path: named }] },
+                  { label: "Request changes" },
+                ],
+              },
+            }),
+            door,
+          ).pipe(Effect.provideService(SlackBot, NO_SLACK));
+
+        const posted = yield* postedWith(holding(pngBytes(4, 3)));
+        expect(posted.status, JSON.stringify(posted)).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const notes = yield* postedWith(holding(new TextEncoder().encode("plain notes")));
+        expect(notes.status, JSON.stringify(notes)).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(notes.reason)).toContain("is not a PNG, JPEG, or WebP image");
+      }),
+  );
+
   it.effect(
     "an ask beside an open one in its thread is refused with that ask's words, and taken once it names that ask as the one it replaces",
     () =>
@@ -293,6 +752,28 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const standing = yield* agentInboxItemOfKey(poster, queueKey);
         assert.equal(Option.getOrThrow(standing).status, INBOX_STATUS.OPEN);
 
+        const waited = yield* runWaitForAgent(
+          {
+            caller: {
+              kind: AGENT_CALLER.MEMBER,
+              userId: manager.userId,
+              workspaceId: manager.organizationId,
+              clientId: randomUUID(),
+            },
+          },
+          { agentId: manager.id },
+        ).pipe(Effect.provide(modelCatalogOf([])));
+
+        expect(waited).toMatchObject({
+          outcome: AGENT_WAIT_OUTCOME.ASKED,
+          asks: [
+            {
+              threadId: Option.getOrThrow(standing).id,
+              askId: openAskOf(Option.getOrThrow(standing).thread ?? [])?.message.id,
+            },
+          ],
+        });
+
         const folded = yield* asked(manager, {
           text: "Which queue sends the invitation emails, and which region hosts it?",
           thread_ts: queueKey,
@@ -301,8 +782,207 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         });
 
         assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
-        const replaced = yield* agentInboxItemOfKey(poster, queueKey);
-        assert.equal(Option.getOrThrow(replaced).status, INBOX_STATUS.CLOSED);
+        const replaced = Option.getOrThrow(yield* agentInboxItemOfKey(poster, queueKey));
+        assert.equal(replaced.status, INBOX_STATUS.CLOSED);
+        const foldedKey = String(folded.message_id);
+
+        const again = yield* asked(manager, {
+          text: "Which queue, which region, and who owns the sender domain?",
+          thread_ts: queueKey,
+          ask: { type: INBOX_ASK.ANSWER },
+          replaces: foldedKey,
+        });
+
+        assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
+        const againKey = String(again.message_id);
+
+        const itemOf = (key: string) =>
+          Effect.map(agentInboxItemOfKey(poster, key), Option.getOrThrow);
+
+        const replacing = yield* itemOf(foldedKey);
+        const last = yield* itemOf(againKey);
+        const byFolded = { id: replacing.id, key: foldedKey, title: replacing.title };
+        const byAgain = { id: last.id, key: againKey, title: last.title };
+        expect(replaced.replacedBy).toEqual(byFolded);
+        expect(replacing.replacedBy).toEqual(byAgain);
+        expect(last.replacedBy).toBeUndefined();
+
+        const listedFor = (readerId: string) => memberAgentInboxItems(readerId, manager.id);
+
+        const listed = yield* listedFor(manager.userId);
+        expect(listed.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
+        expect(listed.find((item) => item.id === replacing.id)?.replacedBy).toEqual(byAgain);
+
+        const outsider = yield* openManager;
+        const theirs = yield* listedFor(outsider.userId);
+        expect(
+          theirs.flatMap((item) => (item.replacedBy === undefined ? [] : [item.replacedBy])),
+        ).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "on a mixed member + automation turn, a top-level chat_send ask is refused without fromMessage, links to AUTOMATION_RUN with no member fromMessage when naming the run, and auto-links on an automation-only turn",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const poster = { userId: manager.userId, agentId: manager.id };
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+
+        const auto = Option.getOrThrow(
+          yield* createAutomation(manager.userId, {
+            organizationId: manager.organizationId,
+            name: "Nightly check",
+            trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+            action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check status." },
+            guards: AUTOMATION_DEFAULT_GUARDS,
+            nextRunAt: null,
+            webhookSecretHash: null,
+          }),
+        );
+
+        const run = Option.getOrThrow(
+          yield* recordAutomationRun(auto, {
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+            firedAt: new Date(1_000),
+          }),
+        );
+
+        const runOriginId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id },
+          requesterUserId: null,
+        });
+
+        const autoTurn = yield* openRunningTurn(target, []);
+        yield* takeAutomationLine(target, {
+          automation: auto.name,
+          automationId: auto.id,
+          turnId: autoTurn,
+          origins: [runOriginId],
+        });
+
+        const autoPosted = yield* asked(manager, {
+          text: "Ship the nightly fix?",
+          ask: QUEUE_ASK,
+        });
+
+        expect(autoPosted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const autoItem = Option.getOrThrow(
+          yield* agentInboxItemOfKey(poster, String(autoPosted.message_id)),
+        );
+
+        expect(autoItem.fromMessage).toBeUndefined();
+
+        const autoMessageId = autoItem.thread?.[0]?.id ?? "";
+
+        const autoOrigins = yield* Database.use((db) =>
+          db
+            .select({ kind: origin.kind, runId: origin.automationRunId })
+            .from(originLink)
+            .innerJoin(origin, eq(origin.id, originLink.originId))
+            .where(
+              and(
+                eq(originLink.subjectKind, ORIGIN_SUBJECT.MESSAGE),
+                eq(originLink.inboxMessageId, autoMessageId),
+              ),
+            ),
+        );
+
+        expect(autoOrigins).toEqual([{ kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id }]);
+
+        const mixedTurn = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, {
+          member: manager.userId,
+          chatId: "a1a1a1a1",
+          turnId: mixedTurn,
+        });
+        yield* takeAutomationLine(target, {
+          automation: auto.name,
+          automationId: auto.id,
+          turnId: mixedTurn,
+          origins: [runOriginId],
+        });
+
+        const refused = yield* asked(manager, {
+          text: "Which region hosts it?",
+          ask: REGION_ASK,
+        });
+
+        expect(refused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(refused.reason)).toContain("Name fromMessage");
+        expect(String(refused.reason)).toContain("a1a1a1a1");
+        expect(String(refused.reason)).toContain(run.id);
+
+        const namedRun = yield* asked(manager, {
+          text: "Which region hosts it?",
+          ask: REGION_ASK,
+          fromMessage: run.id,
+        });
+
+        expect(namedRun.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const namedItem = Option.getOrThrow(
+          yield* agentInboxItemOfKey(poster, String(namedRun.message_id)),
+        );
+
+        expect(namedItem.fromMessage).toBeUndefined();
+
+        const namedMessageId = namedItem.thread?.[0]?.id ?? "";
+
+        const namedOrigins = yield* Database.use((db) =>
+          db
+            .select({ kind: origin.kind, runId: origin.automationRunId })
+            .from(originLink)
+            .innerJoin(origin, eq(origin.id, originLink.originId))
+            .where(
+              and(
+                eq(originLink.subjectKind, ORIGIN_SUBJECT.MESSAGE),
+                eq(originLink.inboxMessageId, namedMessageId),
+              ),
+            ),
+        );
+
+        expect(namedOrigins).toEqual([{ kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id }]);
+      }),
+  );
+
+  it.effect(
+    "on a multi-message turn from the same person, a top-level ask without fromMessage is refused, while an in-thread ask with thread_ts attributes to that thread rather than a later message",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const poster = { userId: manager.userId, agentId: manager.id };
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, { member: manager.userId, chatId: "a1a1a1a1", turnId });
+        yield* takeChatLine(manager, { member: manager.userId, chatId: "b2b2b2b2", turnId });
+
+        const topLevelRefused = yield* asked(manager, {
+          text: "Which queue sends the invitation emails?",
+          ask: QUEUE_ASK,
+        });
+
+        expect(topLevelRefused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(topLevelRefused.reason)).toContain("Name fromMessage");
+        expect(String(topLevelRefused.reason)).toContain("a1a1a1a1");
+        expect(String(topLevelRefused.reason)).toContain("b2b2b2b2");
+
+        const inThread = yield* asked(manager, {
+          text: "Which queue sends the invitation emails?",
+          thread_ts: "a1a1a1a1",
+          ask: QUEUE_ASK,
+        });
+
+        expect(inThread.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(poster, String(inThread.message_id)),
+        );
+
+        expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
       }),
   );
 });

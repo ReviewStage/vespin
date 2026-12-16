@@ -15,6 +15,12 @@ export interface ToolResultPurge {
   readonly sessionMarks: readonly string[];
 }
 
+export interface ToolPartHolder {
+  readonly userId: string;
+  readonly type: string;
+  readonly connection: string | null;
+}
+
 export interface ToolResultsPurged {
   readonly parts: number;
   readonly pictures: number;
@@ -175,6 +181,33 @@ const deletePictures = SqlSchema.findAll({
         .returning({ id: attachment.id }),
     ),
 });
+
+const findToolPartHolders = SqlSchema.findAll({
+  Request: Schema.Struct({ partTypes: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    userId: Schema.String,
+    type: Schema.String,
+    connection: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ partTypes }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        select distinct messages.user_id as "userId", part ->> 'type' as "type",
+            part -> 'input' ->> 'connection' as "connection"
+          from messages cross join lateral jsonb_array_elements(messages.parts) part
+          where (${client.or(
+            partTypes.map((type) => client`messages.parts @> ${JSON.stringify([{ type }])}::jsonb`),
+          )})
+            and part ->> 'type' in ${client.in(partTypes)}`,
+    ),
+});
+
+export function listToolPartHolders(
+  partTypes: readonly string[],
+): Effect.Effect<readonly ToolPartHolder[], StoreFailure, DatabaseServices> {
+  return partTypes.length === 0 ? Effect.succeed([]) : findToolPartHolders({ partTypes });
+}
 
 interface RewrittenParts {
   readonly parts: readonly WireValue[];

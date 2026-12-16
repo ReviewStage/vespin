@@ -3,15 +3,11 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "#128"
     timeout: 30000
-- runFlow:
-    when:
-      notVisible: "2 queued"
-    commands:
-      - swipe:
-          from: "#128"
-          direction: LEFT
-      - waitForAnimationToEnd:
-          timeout: 5000
+- swipe:
+    from: "#128"
+    direction: LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
 - extendedWaitUntil:
     visible: "2 queued"
     timeout: 5000

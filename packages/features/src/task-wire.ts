@@ -30,6 +30,7 @@ import { pinPositionSchema } from "./pin-order.js";
 import { type ReadMark, readMarkSchema } from "./read-mark.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
+import { writeViaSchema } from "./write-via.js";
 
 export const TASK_BOUNDS = {
   MAX_NAME_CHARS: 200,
@@ -314,6 +315,19 @@ export function blocksWork(
   return blocker !== undefined && !isTaskSettled(blocker.status);
 }
 
+function managersAgentUnderManager(request: {
+  asManager?: boolean;
+  agent?: TaskAgentStart;
+  managerAgentId?: string | null;
+}): boolean {
+  return (
+    request.asManager !== true ||
+    (request.agent !== undefined &&
+      request.managerAgentId !== undefined &&
+      request.managerAgentId !== null)
+  );
+}
+
 function relationsThroughOneDoor(request: {
   relation?: TaskCreateRelation;
   relations?: readonly TaskCreateRelation[];
@@ -363,6 +377,7 @@ export const taskCreateRequestSchema = EffectSchema.Struct({
   priority: EffectSchema.optionalKey(taskPrioritySchema),
   assigneeId: EffectSchema.optionalKey(taskAssigneeIdSchema),
   managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
+  asManager: EffectSchema.optionalKey(EffectSchema.Boolean),
   parentTaskId: EffectSchema.optionalKey(wireUuidSchema),
   relation: EffectSchema.optionalKey(taskCreateRelationSchema),
   relations: EffectSchema.optionalKey(
@@ -373,6 +388,7 @@ export const taskCreateRequestSchema = EffectSchema.Struct({
   mode: EffectSchema.optionalKey(taskModeSchema),
 }).check(
   EffectSchema.makeFilter(agentStartsUnplanned),
+  EffectSchema.makeFilter(managersAgentUnderManager),
   EffectSchema.makeFilter(relationsThroughOneDoor),
   EffectSchema.makeFilter(relationNamedOnce),
   EffectSchema.makeFilter(relationsEachOnce),
@@ -685,6 +701,7 @@ export type DescriptionEditor = typeof descriptionEditorSchema.Type;
 export const descriptionLastEditSchema = EffectSchema.Struct({
   actor: literalsReadingUnknown(Object.values(DESCRIPTION_ACTOR), DESCRIPTION_ACTOR.EARLIER),
   by: EffectSchema.optionalKey(descriptionEditorSchema),
+  via: EffectSchema.optionalKey(writeViaSchema),
   label: EffectSchema.optionalKey(trimmedText(TASK_BOUNDS.MAX_NAME_CHARS)),
   agentId: EffectSchema.optionalKey(wireUuidSchema),
   at: countedNumber,

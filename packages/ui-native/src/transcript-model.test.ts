@@ -1,18 +1,37 @@
+import { AGENT_BRIEF } from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { type ChatThreadAsk, chatThreadAsk } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
   type ManagerChatThreadSummary,
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
+import { repliedText } from "@repo/features/time-format";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
+  deliveredMessageLink,
   managerChatItems,
   managerThreadItems,
+  NO_TOGGLES,
+  saidFileNames,
+  saidPicturesByName,
+  sentByAgentIds,
+  shownMediaIds,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
+  transcriptItems,
 } from "./transcript-model.js";
 
 const MANAGER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
@@ -137,11 +156,13 @@ describe("a Manager's chat read by its own messages", () => {
     expect(rows).toHaveLength(30);
 
     CHIEF_THREAD_REPLIES.forEach((count, at) => {
-      const thread = threadOf(rows, 400 - at * 10);
+      const seq = 400 - at * 10;
+      const thread = threadOf(rows, seq);
 
       expect(thread?.replies).toBe(count);
       expect(thread?.words).toBe(repliesSaid(count));
       expect(thread?.repliers.map(({ name }) => name)).toEqual(count === 0 ? [] : [TEAMMATE.name]);
+      expect(thread?.last).toBe(count === 0 ? undefined : repliedText(seq * 1_000 + 500, 500_000));
     });
   });
 
@@ -273,6 +294,24 @@ describe("a Manager's chat parted by day", () => {
   });
 });
 
+describe("the Slack chip on a Manager's chat message", () => {
+  it("links a message posted to Slack to its own Slack copy, and marks one written in Slack", () => {
+    const posted = "https://slack.com/archives/C0001/p1764000000000200";
+
+    const rows = rowsOf([
+      { ...said(3), slackWritten: true },
+      { ...said(2), slackMessageUrl: posted },
+      said(1),
+    ]);
+
+    expect(rows.map((row) => (row.kind === TRANSCRIPT_ITEM.SAID ? row.slack : null))).toEqual([
+      undefined,
+      { address: posted },
+      { address: undefined },
+    ]);
+  });
+});
+
 describe("a member's picture in a Manager's chat", () => {
   it("reserves its box from the size it was kept at", () => {
     const message: ManagerChatLiveMessage = {
@@ -290,6 +329,54 @@ describe("a member's picture in a Manager's chat", () => {
     const pictures = row?.kind === TRANSCRIPT_ITEM.SAID ? row.wordPictures : undefined;
 
     expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
+  });
+
+  it("keeps an inline picture as a file pill when edited and saves its marker unescaped", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(11),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "[Picture 1] Can we add this?",
+      attachments: [
+        { id: "picture-1", mediaType: "image/png", name: "Picture 1", width: 1280, height: 800 },
+      ],
+    };
+
+    const [row] = rowsOf([message]);
+
+    expect(row?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (row?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    const runs = typedPillRuns(row.words, saidFileNames(row));
+
+    expect(runs).toEqual([
+      {
+        kind: PILL_RUN.PILL,
+        pill: { kind: PILL_KIND.FILE, name: "Picture 1", markdown: "[Picture 1]" },
+      },
+      { kind: PILL_RUN.WORDS, text: " Can we add this?" },
+    ]);
+
+    const edited = typedRunsMarkdown(
+      runs.map((run) =>
+        run.kind === PILL_RUN.WORDS ? { ...run, text: " Can we add this soon?" } : run,
+      ),
+    );
+
+    expect(edited).toBe("[Picture 1] Can we add this soon?");
+
+    const [after] = rowsOf([{ ...message, text: edited, editedAt: 12_000 }]);
+
+    expect(after?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (after?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    expect(after.drawn).toBeUndefined();
+    expect(after.pictures).toEqual([]);
+    expect(after.wordPictures?.has("Picture 1")).toBe(true);
+    expect(saidPicturesByName(after).get("Picture 1")?.pictureId).toBe("picture-1");
   });
 });
 
@@ -387,5 +474,454 @@ describe("a Manager's thread on an ask a member resolved", () => {
           : [],
       ),
     ).toEqual([{ name: "Someone", sender: "Someone" }]);
+  });
+});
+
+describe("a Manager's message with words and pictures", () => {
+  it("reads every picture it places in its words", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(1),
+      text: "Before:\n\nAfter:",
+      attachments: [
+        { id: "p1", mediaType: "image/png", width: 4, height: 3, byteCount: 9, at: 7 },
+        { id: "p2", mediaType: "image/png", width: 4, height: 3, byteCount: 9 },
+      ],
+    };
+
+    expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("a message another agent sent into an agent's transcript", () => {
+  it("names the sending agent and its harness, so its row wears that agent's own face", () => {
+    const sender = "8d1f2c3b-4a5e-4f60-9a7b-1c2d3e4f5a6b";
+
+    const items = transcriptItems(
+      [
+        {
+          id: "line-1",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Arm it and let it merge on green." }],
+          sentBy: {
+            name: "Bug Fixer",
+            agent: true,
+            agentId: sender,
+            model: "anthropic/claude-opus-5.5",
+          },
+          sentAt: 1_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    );
+
+    const said = items.find((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+
+    expect(said?.kind === TRANSCRIPT_ITEM.SAID ? said.agent : undefined).toEqual({
+      agentId: sender,
+      harness: MODEL_PROVIDER.ANTHROPIC,
+    });
+    expect(sentByAgentIds(items)).toEqual([sender]);
+  });
+});
+
+describe("pending thread replies in a Manager's chat and thread", () => {
+  it("shows 1 reply on the parent message and thread rule immediately while sending, avoids double-counting once confirmed, and rolls back when refused", () => {
+    const root = said(10);
+    const pendingKey = "pending-thread-reply-1";
+
+    const sending = [
+      {
+        clientKey: pendingKey,
+        text: "On it.",
+        sentAt: 5_000,
+        threadRoot: root.id,
+        sentBy: ANSWERER.userId,
+      },
+    ];
+
+    const confirmed: ManagerChatLiveMessage = {
+      ...said(11),
+      clientKey: pendingKey,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "On it.",
+      threadRoot: root.id,
+      createdAt: 5_100,
+    };
+
+    const chatWith = (
+      messages: readonly ManagerChatLiveMessage[],
+      going:
+        | typeof sending
+        | readonly ((typeof sending)[number] & {
+            readonly refused: { readonly failure: "unanswered" };
+          })[],
+    ) => {
+      const view = managerChatView(messages, [], { running: undefined, sending: going });
+
+      return managerChatItems(view, [], {
+        writing: false,
+        readerId: ANSWERER.userId,
+        readerName: ANSWERER.name,
+        toggles: NO_TOGGLES,
+        now: 6_000,
+        pullRequests: [],
+        sending: going,
+      }).filter((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+    };
+
+    const threadRuleWith = (
+      messages: readonly ManagerChatLiveMessage[],
+      going:
+        | typeof sending
+        | readonly ((typeof sending)[number] & {
+            readonly refused: { readonly failure: "unanswered" };
+          })[],
+    ) => {
+      const view = managerChatView(messages, [], { running: undefined, sending: going });
+
+      return managerThreadItems(view, root.id, [], {
+        writing: false,
+        readerId: ANSWERER.userId,
+        readerName: ANSWERER.name,
+        toggles: NO_TOGGLES,
+        now: 6_000,
+        pullRequests: [],
+        sending: going,
+      })?.find(
+        (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.RULE }> =>
+          item.kind === TRANSCRIPT_ITEM.RULE && item.look === undefined,
+      );
+    };
+
+    const pendingMark = threadOf(chatWith([root], sending), 10);
+    expect(pendingMark?.replies).toBe(1);
+    expect(pendingMark?.words).toBe("1 reply");
+    expect(pendingMark?.repliers.map(({ userId }) => userId)).toEqual([ANSWERER.userId]);
+    expect(threadRuleWith([root], sending)?.words).toBe("1 reply");
+
+    const echoedMark = threadOf(chatWith([confirmed, root], sending), 10);
+    expect(echoedMark?.replies).toBe(1);
+    expect(echoedMark?.words).toBe("1 reply");
+    expect(threadRuleWith([confirmed, root], sending)?.words).toBe("1 reply");
+
+    const refused = sending.map((line) => ({
+      ...line,
+      refused: { failure: "unanswered" as const },
+    }));
+
+    const refusedMark = threadOf(chatWith([root], refused), 10);
+    expect(refusedMark?.replies).toBe(0);
+    expect(refusedMark?.words).toBe("");
+    expect(threadRuleWith([root], refused)).toBeUndefined();
+  });
+});
+
+describe("an agent started on its task's description", () => {
+  it("heads the reader's first line after the description's card with its own time, never joining it under the card", () => {
+    const items = transcriptItems(
+      [
+        {
+          id: "line-1",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Build teammate invitations." }],
+          sentAt: 60_000,
+        },
+        {
+          id: "line-2",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Keep the old link working." }],
+          sentAt: 120_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 180_000,
+        pullRequests: [],
+        brief: AGENT_BRIEF.DESCRIPTION,
+      },
+    );
+
+    const after = items.find(
+      (item) => item.kind === TRANSCRIPT_ITEM.SAID && item.place.row === "line-2",
+    );
+
+    expect(after?.kind === TRANSCRIPT_ITEM.SAID ? after.joinsAbove : undefined).toBe(false);
+  });
+});
+
+describe("Manager thread settled asks and quiet lines", () => {
+  it("folds a resolved-without-answer ask on the resolve line and emits quiet lines without inflating reply count", () => {
+    const root: ManagerChatLiveMessage = {
+      id: "a1b2c3d4",
+      seq: 1,
+      clientKey: "",
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: "Approve the release?",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 1_000,
+      editedAt: null,
+    };
+
+    const askId = "0b0e0f0a-0000-4000-8000-000000000051";
+
+    const resolvedAsk = {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Approve" }, { label: "Request changes" }],
+      status: INBOX_ASK_STATUS.WITHDRAWN,
+      withdrawnBy: ANSWERER.userId,
+      withdrawnAt: 2_000,
+    } as const;
+
+    const replacedAskId = "0b0e0f0a-0000-4000-8000-000000000050";
+
+    const asked = chatThreadAsk(
+      {
+        id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a99",
+        agentId: "agent-manager",
+        key: root.id,
+        revision: 1,
+        version: 1,
+        title: "Approve the release?",
+        needsReply: false,
+        status: INBOX_STATUS.CLOSED,
+        closedBy: ANSWERER,
+        settledAt: 2_000,
+        postedAt: 1_000,
+        updatedAt: 2_000,
+      },
+      [
+        {
+          id: replacedAskId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Ship now?",
+          createdAt: 1_000,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Yes" }, { label: "No" }],
+            status: INBOX_ASK_STATUS.REPLACED,
+          },
+        },
+        {
+          id: askId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Approve the release?",
+          createdAt: 1_500,
+          ask: resolvedAsk,
+        },
+      ],
+    );
+
+    const view = managerChatView([root], [], { running: undefined, sending: [] });
+
+    const items = managerThreadItems(view, root.id, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      managerName: "Release manager",
+      toggles: NO_TOGGLES,
+      now: 5_000,
+      pullRequests: [],
+      asks: [asked],
+    });
+
+    const rule = items?.find(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.RULE }> =>
+        item.kind === TRANSCRIPT_ITEM.RULE && item.look === undefined,
+    );
+
+    const said = (items ?? []).filter(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> =>
+        item.kind === TRANSCRIPT_ITEM.SAID,
+    );
+
+    expect(rule?.words).toBe("1 reply");
+    expect(said.some((item) => item.settled === SETTLED_SAID.REPLACED_BY_QUESTION)).toBe(true);
+    expect(said.find((item) => item.settled === SETTLED_SAID.RESOLVED)?.answer?.ask).toMatchObject({
+      ask: resolvedAsk,
+      folded: true,
+      title: "Approve the release?",
+    });
+  });
+
+  it("links the Manager sender to its agent page when managerAgentId is provided", () => {
+    const root: ManagerChatLiveMessage = {
+      id: "m1",
+      seq: 1,
+      clientKey: "",
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Chief of Staff",
+      text: "Ready to ship?",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 1_000,
+      editedAt: null,
+    };
+
+    const reply: ManagerChatLiveMessage = {
+      id: "m2",
+      seq: 2,
+      clientKey: "",
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "Yes, ship it.",
+      attachments: [],
+      threadRoot: root.id,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 2_000,
+      editedAt: null,
+    };
+
+    const view = managerChatView([root, reply], [], { running: undefined, sending: [] });
+    const placeAddress = (place: Parameters<typeof linkOf>[0]) => linkOf(place, "personal");
+
+    const withManager = managerThreadItems(view, root.id, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      managerName: "Chief of Staff",
+      managerAgentId: MANAGER_ID,
+      placeAddress,
+      toggles: NO_TOGGLES,
+      now: 5_000,
+      pullRequests: [],
+    });
+
+    const withoutManager = managerThreadItems(view, root.id, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      managerName: "Chief of Staff",
+      placeAddress,
+      toggles: NO_TOGGLES,
+      now: 5_000,
+      pullRequests: [],
+    });
+
+    const saidWith = (withManager ?? []).filter(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> =>
+        item.kind === TRANSCRIPT_ITEM.SAID,
+    );
+
+    const saidWithout = (withoutManager ?? []).filter(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> =>
+        item.kind === TRANSCRIPT_ITEM.SAID,
+    );
+
+    expect(saidWith.find((item) => item.place.row === root.id)?.channel?.address).toBe(
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: MANAGER_ID }, "personal"),
+    );
+    expect(saidWith.find((item) => item.place.row === reply.id)?.channel?.address).toBe(
+      linkOf({ kind: LINK_DESTINATION.PERSON, userId: ANSWERER.userId }, "personal"),
+    );
+    expect(
+      saidWithout.find((item) => item.place.row === root.id)?.channel?.address,
+    ).toBeUndefined();
+  });
+});
+
+describe("the link to a member's own Manager chat message", () => {
+  it("offers no link to a message still sending, whose row stands on its client key, and links it once delivered", () => {
+    const delivered = said(20);
+    const going = [{ clientKey: "key-still-sending", text: "Ship it.", sentAt: 7_000 }];
+    const view = managerChatView([delivered], [], { running: undefined, sending: going });
+
+    const rows = managerChatItems(view, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      toggles: NO_TOGGLES,
+      now: 8_000,
+      pullRequests: [],
+      sending: going,
+    }).flatMap((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? [item.place.row] : []));
+
+    const link = deliveredMessageLink(
+      (messageId) => `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${messageId}`,
+      new Set(going.map((line) => line.clientKey)),
+    );
+
+    expect(rows.map((row) => link?.(row))).toEqual([
+      `https://vespin.dev/stage/agent/${MANAGER_ID}/message/${delivered.id}`,
+      undefined,
+    ]);
+  });
+});
+
+describe("a persistent agent's working line", () => {
+  const sleepingTurn = [
+    {
+      id: "line-1",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Keep the release train moving." }],
+      sentAt: 60_000,
+    },
+    {
+      id: "line-2",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-clockSleep",
+          toolCallId: "call-sleep",
+          state: "input-available",
+          input: { durationMs: 600_000 },
+        },
+      ],
+      sentAt: 120_000,
+    },
+  ];
+
+  const steered = [
+    ...sleepingTurn,
+    {
+      id: "line-3",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Wake me when the queue clears." }],
+      sentAt: 150_000,
+    },
+  ];
+
+  const workingLine = (
+    persistent: { readonly startedAt: number } | undefined,
+    messages = sleepingTurn,
+  ) =>
+    transcriptItems(messages, {
+      writing: true,
+      persistent,
+      readerId: TEAMMATE.userId,
+      toggles: NO_TOGGLES,
+      now: 180_000,
+      pullRequests: [],
+    }).find((item) => item.kind === TRANSCRIPT_ITEM.WORKING);
+
+  it("reads Codex's ∞ Sleeping while the agent sleeps, and Working… for an agent not on Persistent", () => {
+    expect(workingLine({ startedAt: 60_000 })?.words).toBe("∞ Sleeping");
+    expect(workingLine(undefined)?.words).toBe("Working…");
+  });
+
+  it("still reads ∞ Sleeping once a member steers the sleeping agent", () => {
+    expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
   });
 });

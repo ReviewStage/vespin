@@ -20,22 +20,26 @@ private enum ModifierName {
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
   static let dropLink = "vespinDropLink"
+  static let dropOnRow = "vespinDropOnRow"
   static let rowMenu = RowMenuModifier.name
   static let rowSwipes = RowSwipesModifier.name
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let rowTime = RowTimeModifier.name
   static let workingBreath = WorkingBreathModifier.name
+  static let dictationWave = DictationWaveModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
-    keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
-    workingBreath,
+    keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
+    rowTime, workingBreath, dictationWave,
   ]
 }
 
 private let droppedPictureQuality: CGFloat = 0.7
 
 public final class NativeInteractionsModule: Module {
+  private var filePicker: FilePickerSession?
+
   public func definition() -> ModuleDefinition {
     Name("NativeInteractions")
 
@@ -91,6 +95,9 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.dropLink) { params, appContext, eventDispatcher in
         return try DropLinkModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
+      ViewModifierRegistry.register(ModifierName.dropOnRow) { params, appContext, eventDispatcher in
+        return try DropOnRowModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
+      }
       ViewModifierRegistry.register(ModifierName.rowMenu) { params, appContext, eventDispatcher in
         return try RowMenuModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
@@ -109,13 +116,20 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.workingBreath) { params, appContext, _ in
         return try WorkingBreathModifier(from: params, appContext: appContext)
       }
+      ViewModifierRegistry.register(ModifierName.dictationWave) { params, appContext, _ in
+        return try DictationWaveModifier(from: params, appContext: appContext)
+      }
     }
 
     OnDestroy {
       ModifierName.all.forEach { ViewModifierRegistry.unregister($0) }
     }
 
-    View(ScrollCancelsPressesView.self) {}
+    View(ScrollCancelsPressesView.self) {
+      Prop("heldForMenu") { (view: ScrollCancelsPressesView, held: Bool) in
+        view.heldForMenu = held
+      }
+    }
 
     View(ContextMenuView.self) {
       Events("onPressPlace", "onPressPreview")
@@ -137,6 +151,67 @@ public final class NativeInteractionsModule: Module {
       NSLog("[Vespin] lowerKeyboard ended editing: %@", lowered ? "yes" : "no")
       return lowered
     }.runOnQueue(.main)
+
+    AsyncFunction("pickFiles") { (allowMultiple: Bool, promise: Promise) in
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let front = scenes.filter { $0.activationState == .foregroundActive }
+      let window =
+        front.flatMap(\.windows).first(where: \.isKeyWindow)
+        ?? scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+      var presenter = window?.rootViewController
+      while let shown = presenter?.presentedViewController, !shown.isBeingDismissed {
+        presenter = shown
+      }
+      guard let presenter, presenter.viewIfLoaded?.window != nil,
+            presenter.presentedViewController == nil else {
+        promise.resolve([[String: String]]())
+        return
+      }
+      let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+      picker.allowsMultipleSelection = allowMultiple
+      let session = FilePickerSession { [weak self] picked in
+        self?.filePicker = nil
+        promise.resolve(picked)
+      }
+      self.filePicker = session
+      picker.delegate = session
+      picker.presentationController?.delegate = session
+      presenter.present(picker, animated: true)
+    }.runOnQueue(.main)
+  }
+}
+
+private final class FilePickerSession: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+  private var finish: (([[String: String]]) -> Void)?
+
+  init(finish: @escaping ([[String: String]]) -> Void) {
+    self.finish = finish
+  }
+
+  private func complete(_ urls: [URL]) {
+    guard let finish else { return }
+    self.finish = nil
+    let files: [[String: String]] = urls.map { url in
+      let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+      return [
+        "uri": url.absoluteString,
+        "name": url.lastPathComponent,
+        "mimeType": mime,
+      ]
+    }
+    finish(files)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    complete(urls)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    complete([])
+  }
+
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    complete([])
   }
 }
 
@@ -620,6 +695,12 @@ private extension UIView {
 }
 
 final class ScrollCancelsPressesView: ExpoView {
+  var heldForMenu = false {
+    didSet { guardHeld() }
+  }
+
+  private weak var guarded: UIView?
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     isUserInteractionEnabled = false
@@ -634,14 +715,35 @@ final class ScrollCancelsPressesView: ExpoView {
       if let scrollView = current as? UIScrollView { ScrollPressCanceler.watch(scrollView) }
       ancestor = current.superview
     }
+    guardHeld()
+  }
+
+  override func willMove(toSuperview newSuperview: UIView?) {
+    super.willMove(toSuperview: newSuperview)
+    if newSuperview !== guarded { releaseHeld() }
+  }
+
+  private func guardHeld() {
+    guard heldForMenu, window != nil, let hosted = superview else {
+      releaseHeld()
+      return
+    }
+    if guarded === hosted { return }
+    releaseHeld()
+    MenuHoldGuard.guarding(hosted)
+    guarded = hosted
+  }
+
+  private func releaseHeld() {
+    guard let held = guarded else { return }
+    MenuHoldGuard.release(held)
+    guarded = nil
   }
 }
 
 @MainActor
 private final class ScrollPressCanceler: NSObject {
   private static var key: UInt8 = 0
-
-  private static let touchHandlerClass: AnyClass? = NSClassFromString("RCTSurfaceTouchHandler")
 
   static func watch(_ scrollView: UIScrollView) {
     if objc_getAssociatedObject(scrollView, &key) != nil { return }
@@ -651,16 +753,8 @@ private final class ScrollPressCanceler: NSObject {
   }
 
   @objc private func panned(_ pan: UIPanGestureRecognizer) {
-    guard pan.state == .began, let handlerClass = Self.touchHandlerClass else { return }
-    var ancestor = pan.view?.superview
-    while let current = ancestor {
-      for handler in current.gestureRecognizers ?? [] where handler.isKind(of: handlerClass) {
-        guard handler.state == .began || handler.state == .changed else { continue }
-        handler.isEnabled = false
-        handler.isEnabled = true
-      }
-      ancestor = current.superview
-    }
+    guard pan.state == .began else { return }
+    cancelReactPresses(above: pan.view?.superview)
   }
 }
 
@@ -1429,5 +1523,313 @@ internal struct DropLinkModifier: ViewModifier, Record {
       }
       return true
     }
+  }
+}
+
+private let rowDropTypes: [UTType] = [.image, .url, .plainText, .data]
+
+private enum RowDropKind {
+  case picture, link, text, file
+}
+
+private func rowDropKind(of provider: NSItemProvider) -> RowDropKind? {
+  if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) { return .picture }
+  let fileLink = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+  if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier), !fileLink { return .link }
+  if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier), !fileLink, provider.suggestedName == nil {
+    return .text
+  }
+  if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) { return .file }
+  return nil
+}
+
+private final class RowDropped: @unchecked Sendable {
+  private let lock = NSLock()
+  private var pictures: [Int: String] = [:]
+  private var files: [Int: [String: String]] = [:]
+  private var texts: [Int: String] = [:]
+  private var unreadable = 0
+
+  func keepPicture(_ uri: String, at index: Int) {
+    lock.lock()
+    pictures[index] = uri
+    lock.unlock()
+  }
+
+  func keepFile(_ file: [String: String], at index: Int) {
+    lock.lock()
+    files[index] = file
+    lock.unlock()
+  }
+
+  func keepText(_ text: String, at index: Int) {
+    lock.lock()
+    texts[index] = text
+    lock.unlock()
+  }
+
+  func missed() {
+    lock.lock()
+    unreadable += 1
+    lock.unlock()
+  }
+
+  func event() -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    return [
+      "pictures": pictures.keys.sorted().compactMap { pictures[$0] },
+      "files": files.keys.sorted().compactMap { files[$0] },
+      "texts": texts.keys.sorted().compactMap { texts[$0] },
+      "unreadable": unreadable,
+    ]
+  }
+}
+
+private func keepDroppedFile(at url: URL, named name: String) -> URL? {
+  let ext = (name as NSString).pathExtension.isEmpty ? url.pathExtension : (name as NSString).pathExtension
+  var kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  if !ext.isEmpty { kept = kept.appendingPathExtension(ext) }
+  do {
+    try FileManager.default.copyItem(at: url, to: kept)
+    return kept
+  } catch {
+    return nil
+  }
+}
+
+private func droppedFileName(_ provider: NSItemProvider, _ url: URL, _ type: UTType?) -> String {
+  let suggested = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
+  let base = suggested.isEmpty ? url.deletingPathExtension().lastPathComponent : suggested
+  if !(base as NSString).pathExtension.isEmpty { return base }
+  let ext = url.pathExtension.isEmpty ? type?.preferredFilenameExtension ?? "" : url.pathExtension
+  return ext.isEmpty ? base : "\(base).\(ext)"
+}
+
+private func readRowDrop(
+  _ provider: NSItemProvider,
+  as kind: RowDropKind,
+  at index: Int,
+  into dropped: RowDropped,
+  then done: @escaping @Sendable () -> Void
+) {
+  switch kind {
+  case .picture:
+    _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+      if let url, let kept = keepPicture(at: url) {
+        dropped.keepPicture(kept.absoluteString, at: index)
+      } else {
+        dropped.missed()
+      }
+      done()
+    }
+  case .link:
+    _ = provider.loadObject(ofClass: NSURL.self) { reading, _ in
+      if let link = (reading as? NSURL)?.absoluteString, !link.isEmpty {
+        dropped.keepText(link, at: index)
+      } else {
+        dropped.missed()
+      }
+      done()
+    }
+  case .text:
+    _ = provider.loadObject(ofClass: NSString.self) { reading, _ in
+      if let text = reading as? String, !text.isEmpty {
+        dropped.keepText(text, at: index)
+      } else {
+        dropped.missed()
+      }
+      done()
+    }
+  case .file:
+    let identifier =
+      provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .data) == true }
+      ?? UTType.data.identifier
+    let type = UTType(identifier)
+    _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+      guard let url else {
+        dropped.missed()
+        done()
+        return
+      }
+      let name = droppedFileName(provider, url, type)
+      guard let kept = keepDroppedFile(at: url, named: name) else {
+        dropped.missed()
+        done()
+        return
+      }
+      let mime =
+        UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType
+        ?? type?.preferredMIMEType
+        ?? "application/octet-stream"
+      dropped.keepFile(["uri": kept.absoluteString, "name": name, "mimeType": mime], at: index)
+      done()
+    }
+  }
+}
+
+internal struct DropOnRowModifier: ViewModifier, Record {
+  @Field var fill: UIColor? = nil
+  @Field var corner: Double = 0
+  @Field var leading: Double = 0
+  @Field var trailing: Double = 0
+  @Field var vertical: Double = 0
+  var eventDispatcher: EventDispatcher?
+
+  init() {}
+
+  init(from params: Dict, appContext: AppContext, eventDispatcher: EventDispatcher) throws {
+    try self = .init(from: params, appContext: appContext)
+    self.eventDispatcher = eventDispatcher
+  }
+
+  func body(content: Content) -> some View {
+    content.modifier(
+      DropOnRow(
+        fill: fill.map { Color(uiColor: $0) } ?? Color(uiColor: .systemFill),
+        corner: corner,
+        insets: EdgeInsets(top: vertical, leading: leading, bottom: vertical, trailing: trailing),
+        dispatcher: eventDispatcher
+      )
+    )
+  }
+}
+
+private func readRowDrops(_ providers: [NSItemProvider], then dispatch: @escaping ([String: Any]) -> Void) -> Bool {
+  let read = providers.compactMap { provider in rowDropKind(of: provider).map { (provider, $0) } }
+  if read.isEmpty {
+    return false
+  }
+  let dropped = RowDropped()
+  let group = DispatchGroup()
+  for (index, (provider, kind)) in read.enumerated() {
+    group.enter()
+    readRowDrop(provider, as: kind, at: index, into: dropped) { group.leave() }
+  }
+  group.notify(queue: .main) {
+    dispatch(dropped.event())
+  }
+  return true
+}
+
+private struct DropOnRow: ViewModifier {
+  let fill: Color
+  let corner: Double
+  let insets: EdgeInsets
+  let dispatcher: EventDispatcher?
+  @State private var targeted = false
+
+  func body(content: Content) -> some View {
+    let dispatcher = dispatcher
+    return content
+      .background {
+        ZStack {
+          if targeted {
+            RoundedRectangle(cornerRadius: corner).fill(fill).padding(insets)
+          }
+          RowDropProbe(
+            onTargeted: { targeted = $0 },
+            onDrop: { event in dispatcher?([ModifierName.dropOnRow: event]) }
+          )
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+        }
+      }
+  }
+}
+
+private struct RowDropProbe: UIViewRepresentable {
+  let onTargeted: (Bool) -> Void
+  let onDrop: ([String: Any]) -> Void
+
+  func makeUIView(context: Context) -> RowDropProbeView {
+    RowDropProbeView()
+  }
+
+  func updateUIView(_ view: RowDropProbeView, context: Context) {
+    view.target.onTargeted = onTargeted
+    view.target.onDrop = onDrop
+    view.attach()
+  }
+
+  static func dismantleUIView(_ view: RowDropProbeView, coordinator: ()) {
+    view.detach()
+  }
+}
+
+private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+  var onTargeted: ((Bool) -> Void)?
+  var onDrop: (([String: Any]) -> Void)?
+  private var targeted = false
+
+  private func mark(_ now: Bool) {
+    guard now != targeted else { return }
+    targeted = now
+    onTargeted?(now)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+    session.hasItemsConforming(toTypeIdentifiers: rowDropTypes.map(\.identifier))
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+    mark(true)
+    return UIDropProposal(operation: .copy)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) {
+    mark(false)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) {
+    mark(false)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+    mark(false)
+    let handler = onDrop
+    _ = readRowDrops(session.items.map(\.itemProvider)) { event in handler?(event) }
+  }
+}
+
+private final class RowDropProbeView: UIView {
+  let target = RowDropTarget()
+  private lazy var interaction = UIDropInteraction(delegate: target)
+  private weak var host: UIView?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil {
+      detach()
+    } else {
+      attach()
+    }
+  }
+
+  func attach() {
+    guard window != nil else { return }
+    var view = superview
+    while let current = view, !(current is UICollectionViewCell) {
+      view = current.superview
+    }
+    guard let place = view ?? superview, place !== host else { return }
+    detach()
+    place.addInteraction(interaction)
+    host = place
+  }
+
+  func detach() {
+    host?.removeInteraction(interaction)
+    host = nil
   }
 }

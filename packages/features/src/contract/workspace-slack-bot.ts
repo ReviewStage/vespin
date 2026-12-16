@@ -27,14 +27,6 @@ export const workspaceSlackBotContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.WORKSPACE_SLACK_BOT }))
     .input(workspaceSlackBotQuerySchema)
     .output(EffectSchema.flip(workspaceSlackBotAnswerSchema)),
-  connect: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
-    .meta(bodyCap(BODY_BYTES))
-    .meta(
-      openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.WORKSPACE_SLACK_BOT_CONNECT }),
-    )
-    .input(exactInput(workspaceSlackBotRequestSchema))
-    .output(EffectSchema.flip(workspaceSlackBotAnswerSchema)),
   install: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
     .meta(bodyCap(BODY_BYTES))

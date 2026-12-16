@@ -82,6 +82,7 @@
           "cli",
           "automations",
           "slack",
+          "sentry",
           "voice-calls"
         ]
       },
@@ -97,6 +98,7 @@
               "cli/tasks",
               "cli/description",
               "cli/agents",
+              "cli/managers",
               "cli/pull-requests",
               "cli/inbox",
               "cli/memory",

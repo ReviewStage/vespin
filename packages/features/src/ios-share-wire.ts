@@ -1,6 +1,15 @@
+import { arrayReadingKnown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { type ClientIdentity, clientHeaders } from "./client-identity.js";
-import { managerFaceSchema } from "./manager-face.js";
+import {
+  drawableManagerFace,
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace,
+  type ManagerFaceCharacter,
+  type ManagerFaceColor,
+  managerFaceSchema,
+} from "./manager-face.js";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { TASK_STATUS } from "./task-wire.js";
 
@@ -13,7 +22,6 @@ export const SHARE_DESTINATION_KIND = {
   MANAGER: "manager",
   AGENT: "agent",
   THREAD: "thread",
-  TASK: "task",
 } as const;
 
 export type ShareDestinationKind =
@@ -22,7 +30,6 @@ export type ShareDestinationKind =
 export const SHARE_DESTINATION_BOUNDS = {
   MANAGERS: 10,
   THREADS: 15,
-  TASKS: 15,
   AGENTS: 10,
   MAX_NAME_CHARS: 120,
 } as const;
@@ -63,14 +70,9 @@ const shareDestinationSchema = EffectSchema.Union([
     holderFace: EffectSchema.optionalKey(managerFaceSchema),
     at: EffectSchema.Number,
   }),
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(SHARE_DESTINATION_KIND.TASK),
-    id: EffectSchema.String,
-    name: destinationName,
-    status: taskStatus,
-    at: EffectSchema.Number,
-  }),
 ]);
+
+const shareDestinationRowsSchema = arrayReadingKnown(shareDestinationSchema);
 
 export type ShareDestination = typeof shareDestinationSchema.Type;
 
@@ -101,12 +103,7 @@ export const SHARE_DRAFT_PICTURE_FILES = [
 
 export type ShareDraftPictureFile = (typeof SHARE_DRAFT_PICTURE_FILES)[number];
 
-const SHARE_DRAFT_MAX_DESTINATIONS =
-  SHARE_DESTINATION_BOUNDS.MANAGERS +
-  SHARE_DESTINATION_BOUNDS.THREADS +
-  SHARE_DESTINATION_BOUNDS.TASKS +
-  SHARE_DESTINATION_BOUNDS.AGENTS +
-  1;
+const SHARE_DRAFT_MAX_DESTINATIONS = 51;
 
 const shareDraftSchema = EffectSchema.Struct({
   accountId: EffectSchema.String,
@@ -156,7 +153,7 @@ const shareSnapshotReadSchema = EffectSchema.Struct({
 const shareDestinationsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.String,
   chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
-  rows: EffectSchema.Array(shareDestinationSchema),
+  rows: shareDestinationRowsSchema,
 });
 
 const decodeSnapshotRead = EffectSchema.decodeUnknownOption(
@@ -195,7 +192,7 @@ const keptDestinationsSchema = EffectSchema.Struct({
     EffectSchema.Struct({
       workspaceId: EffectSchema.String,
       chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
-      rows: EffectSchema.Array(shareDestinationSchema),
+      rows: shareDestinationRowsSchema,
     }),
   ),
 });
@@ -231,4 +228,120 @@ export function shareSnapshotOf(
     service: { origin: service.origin, headers: clientHeaders(service.client) },
     ...(destinations === undefined ? undefined : { destinations }),
   };
+}
+
+const shareSuggestionTargetSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.String.check(EffectSchema.isNonEmpty()),
+  agentId: EffectSchema.String.check(EffectSchema.isNonEmpty()),
+});
+
+export type ShareSuggestionTarget = typeof shareSuggestionTargetSchema.Type;
+
+const decodeSuggestionTarget = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(shareSuggestionTargetSchema),
+);
+
+export function shareSuggestionConversationId(target: ShareSuggestionTarget): string {
+  return JSON.stringify(EffectSchema.encodeSync(shareSuggestionTargetSchema)(target));
+}
+
+export function shareSuggestionTargetOf(conversationId: string): ShareSuggestionTarget | undefined {
+  return Option.getOrUndefined(decodeSuggestionTarget(conversationId));
+}
+
+export interface ManagerSuggestionDonation {
+  readonly conversationId: string;
+  readonly agentId: string;
+  readonly name: string;
+  readonly character: ManagerFaceCharacter;
+  readonly color: ManagerFaceColor;
+  readonly emoji?: string | undefined;
+  readonly glyph?: string | undefined;
+  readonly at?: number | undefined;
+}
+
+export const SHARE_SUGGESTION_SEED = {
+  MAX_MANAGERS: 6,
+  COOLDOWN_MS: 6 * 60 * 60 * 1000,
+} as const;
+
+export function managerSuggestionDonationOf(input: {
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly name: string;
+  readonly face?: ManagerFace | undefined;
+  readonly at?: number | undefined;
+}): ManagerSuggestionDonation {
+  const face = input.face === undefined ? undefined : drawableManagerFace(input.face);
+
+  const at =
+    input.at !== undefined && Number.isFinite(input.at) && input.at > 0 ? input.at : undefined;
+
+  return {
+    conversationId: shareSuggestionConversationId({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+    }),
+    agentId: input.agentId,
+    name: input.name,
+    character: face?.character ?? MANAGER_FACE_CHARACTER.GHOST,
+    color: face?.color ?? MANAGER_FACE_COLOR.YELLOW,
+    ...(face?.emoji === undefined ? undefined : { emoji: face.emoji }),
+    ...(face?.glyph === undefined ? undefined : { glyph: face.glyph }),
+    ...(at === undefined ? undefined : { at }),
+  };
+}
+
+export function managerSuggestionSeedsOf(
+  destinations: ShareDestinations,
+  donatedAt: ReadonlyMap<string, number>,
+  now: number,
+): readonly ManagerSuggestionDonation[] {
+  const seen = new Set<string>();
+  const managers: ShareManagerDestination[] = [];
+
+  if (destinations.chief !== undefined) {
+    seen.add(destinations.chief.id);
+    managers.push(destinations.chief);
+  }
+
+  for (const row of destinations.rows) {
+    if (managers.length >= SHARE_SUGGESTION_SEED.MAX_MANAGERS) break;
+
+    if (row.kind !== SHARE_DESTINATION_KIND.MANAGER || seen.has(row.id)) continue;
+    seen.add(row.id);
+    managers.push(row);
+  }
+
+  return managers.flatMap((manager) => {
+    const donation = managerSuggestionDonationOf({
+      workspaceId: destinations.workspaceId,
+      agentId: manager.id,
+      name: manager.name,
+      face: manager.face,
+      at: manager.at,
+    });
+
+    const last = donatedAt.get(donation.conversationId);
+
+    return last !== undefined && now - last < SHARE_SUGGESTION_SEED.COOLDOWN_MS ? [] : [donation];
+  });
+}
+
+export function suggestedSharePick(
+  conversationId: string | undefined,
+  destinations: ShareDestinations | undefined,
+): string | undefined {
+  if (conversationId === undefined || destinations === undefined) return undefined;
+  const target = shareSuggestionTargetOf(conversationId);
+
+  if (target === undefined || target.workspaceId !== destinations.workspaceId) return undefined;
+
+  const all =
+    destinations.chief === undefined
+      ? destinations.rows
+      : [destinations.chief, ...destinations.rows];
+
+  return all.find((row) => row.kind === SHARE_DESTINATION_KIND.MANAGER && row.id === target.agentId)
+    ?.id;
 }

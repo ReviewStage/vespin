@@ -30,6 +30,9 @@ export const TERM = {
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
   STEP: { one: "step", many: "steps" },
+  PICK: { one: "pick", many: "picks" },
+  OPTION: { one: "option", many: "options" },
+  FIELD: { one: "field", many: "fields" },
   THREAD: { one: "thread", many: "threads" },
   CHECK: { one: "check", many: "checks" },
   TURN: { one: "turn", many: "turns" },
@@ -147,8 +150,6 @@ export function pasteCutWords(limit: number): string {
 export function showMoreWords(count: number): string {
   return `Show ${formatCount(count)} more`;
 }
-
-export const SHELL_EXITED_WORDS = "exited";
 
 export function noSelectionWords(noun: Noun): string {
   return `No ${noun.one} selected`;

@@ -4,6 +4,8 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import { SandboxRegistry } from "@repo/sandbox";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { chooseSandboxSize, readSandboxSize } from "./workspace-sandbox-size.js";
@@ -23,12 +25,28 @@ it.layer(getTestDB())("a workspace's sandbox size", (it) => {
       const workspaceId = yield* openWorkspace(owner);
       yield* joinWorkspace(workspaceId, member, WORKSPACE_ROLE.MEMBER);
 
-      assert.deepEqual(yield* chooseSandboxSize(owner, workspaceId, 8), { vcpus: 8 });
+      assert.deepEqual(yield* chooseSandboxSize(owner, workspaceId, 8), {
+        vcpus: 8,
+        sizable: true,
+      });
       assert.deepEqual(
         yield* Effect.flip(chooseSandboxSize(member, workspaceId, 4)),
         HOSTED_REFUSAL.NOT_PERMITTED,
       );
-      assert.deepEqual(yield* readSandboxSize(member, workspaceId), { vcpus: 8 });
-    }),
+      assert.deepEqual(yield* readSandboxSize(member, workspaceId), { vcpus: 8, sizable: true });
+    }).pipe(Effect.provideService(SandboxRegistry, memorySandbox().registry)),
+  );
+
+  it.effect("is refused on a provider that places every sandbox at its plan's size", () =>
+    Effect.gen(function* () {
+      const owner = yield* signedUp;
+      const workspaceId = yield* openWorkspace(owner);
+
+      assert.deepEqual(
+        yield* Effect.flip(chooseSandboxSize(owner, workspaceId, 8)),
+        HOSTED_REFUSAL.SANDBOX_SIZE_FIXED,
+      );
+      assert.equal((yield* readSandboxSize(owner, workspaceId)).sizable, false);
+    }).pipe(Effect.provideService(SandboxRegistry, memorySandbox({ planSized: true }).registry)),
   );
 });

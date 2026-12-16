@@ -5,6 +5,7 @@ import { answeredDraft, EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft
 import { knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxAnswers,
   type InboxItem,
@@ -15,8 +16,7 @@ import {
 import { type InboxReader, inboxSendingFiles } from "./inbox-writes.js";
 import { FAILURE_CONDITION } from "./shown-failure.js";
 
-export const UNHEARD_UNDELIVERED =
-  "No answer came back, so this may not have reached the agent. Retry sends it only once.";
+export const UNHEARD_UNDELIVERED = "";
 
 export const BEHIND_UNDELIVERED = "Not sent, because the reply before it did not go.";
 
@@ -91,6 +91,19 @@ export function undeliveredFromKept({ files, ...kept }: KeptUndelivered): Undeli
   return { ...kept, files: files ?? 0, attachments: [] };
 }
 
+export function withUndeliveredFiles(
+  reply: UndeliveredReply,
+  files: readonly AgentAttachment[],
+): UndeliveredReply {
+  if (files.length === 0 || reply.attachments.length > 0) return reply;
+
+  return {
+    ...reply,
+    attachments: files,
+    files: Math.max(reply.files, files.length),
+  };
+}
+
 export function undeliveredCause(
   reply: Pick<UndeliveredReply, "failed">,
 ): UndeliveredFailure | typeof FAILURE_CONDITION.NOT_KEPT {
@@ -117,16 +130,42 @@ function threadHoldsKey(thread: readonly InboxMessage[] | undefined, key: string
   return (thread ?? []).some((message) => message.clientKey === key);
 }
 
+export function undeliveredHoldsWords(
+  reply: Pick<UndeliveredReply, "text" | "attachments" | "files">,
+): boolean {
+  return reply.text.trim() !== "" || reply.files > 0 || reply.attachments.length > 0;
+}
+
+function undeliveredAnswerSettled(
+  thread: readonly InboxMessage[] | undefined,
+  reply: Pick<UndeliveredReply, "key" | "answers" | "text" | "attachments" | "files">,
+): boolean {
+  const askId = reply.answers?.ask;
+
+  if (askId === undefined || undeliveredHoldsWords(reply)) return false;
+
+  return (thread ?? []).some(
+    (message) =>
+      (message.id === askId && message.ask?.status === INBOX_ASK_STATUS.ANSWERED) ||
+      (message.answers?.ask === askId && message.clientKey !== reply.key),
+  );
+}
+
 export function undeliveredSettled(
   all: readonly UndeliveredReply[],
   items: readonly Pick<InboxItem, "id" | "thread">[],
 ): ReadonlySet<string> {
   const byId = new Map(items.map((item) => [item.id, item]));
 
-  const went = (reply: UndeliveredReply) =>
-    reply.startsThread === true
-      ? items.some((item) => threadHoldsKey(item.thread, reply.key))
-      : threadHoldsKey(byId.get(reply.itemId)?.thread, reply.key);
+  const went = (reply: UndeliveredReply) => {
+    if (reply.startsThread === true) {
+      return items.some((item) => threadHoldsKey(item.thread, reply.key));
+    }
+
+    const thread = byId.get(reply.itemId)?.thread;
+
+    return threadHoldsKey(thread, reply.key) || undeliveredAnswerSettled(thread, reply);
+  };
 
   return new Set(all.flatMap((reply) => (went(reply) ? [reply.key] : [])));
 }
@@ -152,6 +191,35 @@ export function undeliveredDraft(
   const press = ask?.type === INBOX_ASK.DO ? picks.press : undefined;
 
   return { ...picks, press, note: reply.text, attachments: reply.attachments };
+}
+
+export interface UndeliveredAnswers {
+  readonly holdsAsk: boolean;
+  readonly compact: readonly UndeliveredReply[];
+}
+
+export function undeliveredAnswers(
+  thread: readonly InboxMessage[] | undefined,
+  lines: readonly UndeliveredReply[],
+): UndeliveredAnswers {
+  const askId = openAskOf(thread ?? [])?.message.id;
+  const holding = (line: UndeliveredReply) => askId !== undefined && line.answers?.ask === askId;
+
+  return {
+    holdsAsk: lines.some(holding),
+    compact: lines.filter((line) => line.answers !== undefined && !holding(line)),
+  };
+}
+
+export function withoutUndeliveredAnswers<Answered>(
+  answered: ReadonlyMap<string, Answered>,
+  lines: readonly Pick<UndeliveredReply, "key">[],
+): ReadonlyMap<string, Answered> {
+  if (lines.length === 0 || !lines.some((line) => answered.has(line.key))) return answered;
+
+  const held = new Set(lines.map((line) => line.key));
+
+  return new Map([...answered].filter(([id]) => !held.has(id)));
 }
 
 export function withUndelivered(

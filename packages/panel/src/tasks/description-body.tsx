@@ -1,11 +1,8 @@
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import { type DescriptionSection, descriptionSections } from "@repo/features/description-sections";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
-import {
-  type DescriptionMention,
-  type MentionPlace,
-  sectionAnchors,
-} from "@repo/features/mention-link";
+import type { DescriptionMention, MentionPlace } from "@repo/features/mention-link";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_ITEM_ANYWHERE, TASK_ITEM_OPENING } from "@repo/features/task-item-box";
 import {
@@ -16,7 +13,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
-import { countWords, TERM } from "@repo/features/words";
+import { andListParts, countWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
@@ -37,10 +34,8 @@ import {
   useKeptShown,
   useMinute,
   usePlaceKept,
-  VisuallyHidden,
   whileKeptShown,
 } from "@repo/ui";
-import { actorName } from "@repo/ui/actor-model";
 import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { type MarkdownTaskBox, TaskBox, type TaskBoxItem } from "@repo/ui/markdown";
@@ -58,7 +53,6 @@ import {
   useState,
 } from "react";
 import { KEPT, type Kept, notKept } from "../act.js";
-import { ActorStack } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import {
@@ -78,6 +72,7 @@ import {
 import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
 import { CommentsToggle, useCommentFocus, useEditorComment } from "./comment-focus.js";
@@ -98,10 +93,11 @@ import {
   descriptionEditMutation,
 } from "./description-edit-mutation.js";
 import {
+  DescriptionOutline,
   type DescriptionOutlineDoor,
-  DescriptionOutlineMargin,
   revealMargin,
   useDescriptionOutline,
+  useDescriptionOutlined,
 } from "./description-outline.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
 import {
@@ -114,7 +110,7 @@ import {
   type EditAgents,
   EditedBy,
   type EditPlace,
-  editorsOf,
+  editorEditsOf,
   type TaskReader,
   useEditReader,
 } from "./edit-ref.js";
@@ -284,6 +280,7 @@ function DescriptionByline({
     <DocumentByline
       creator={creator}
       maker={maker}
+      slack={task.fromMessage?.slackAuthor !== undefined}
       createdAt={task.createdAt}
       now={now}
       edited={
@@ -345,19 +342,23 @@ function ChangedLine({
 }): React.JSX.Element | null {
   if (looks.changed.size === 0) return null;
   const edits = [...looks.changed].flatMap((heading) => marks.edits.get(heading) ?? []);
-  const editors = editorsOf(edits, marks.place);
+  const editors = editorEditsOf(edits, marks.place);
 
   return (
-    <p className="description-changed-note -mt-ui-6 mb-ui-12 mx-0 flex h-description-changed-note items-center gap-item-gap text-caption text-muted-foreground">
+    <p className="description-changed-note -mt-ui-6 mb-ui-12 mx-0 flex min-h-description-changed-note flex-wrap items-center gap-x-item-gap gap-y-tight-gap text-caption text-muted-foreground">
       <ReplayUnmask>
-        <span className="actor-line">
+        <span className="actor-line flex-wrap gap-y-tight-gap">
           {changedLine(looks.changed.size, editors.length > 0)}
           {editors.length === 0 ? null : (
             <ReplayMask>
-              <ActorStack actors={editors} />
-              <VisuallyHidden>
-                {editors.map((actor) => actorName(actor, { sentence: true })).join(", ")}
-              </VisuallyHidden>
+              {andListParts(editors.length).map((part, index) => {
+                if ("words" in part) return <Fragment key={index}>{part.words}</Fragment>;
+                const edit = editors[part.item];
+
+                return edit === undefined ? null : (
+                  <EditedBy key={index} edit={edit} place={marks.place} sentence />
+                );
+              })}
             </ReplayMask>
           )}
         </span>
@@ -875,11 +876,13 @@ function DescriptionBodyColumn({
 export function ListedDescriptionBody({
   task,
   standing,
+  origin,
   head,
   onRetry,
 }: {
   task: TaskSummary;
   standing?: TaskStandingDoor | undefined;
+  origin?: React.ReactNode;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
@@ -896,6 +899,7 @@ export function ListedDescriptionBody({
         {standing === undefined ? null : (
           <TaskStandingChips task={task} onSet={standing.onSet} inSight={standing.inSight} />
         )}
+        {origin}
         <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
         <DocumentRule />
         {onRetry === undefined ? null : (
@@ -984,6 +988,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   reader = NO_READER,
   agents,
   standing: taskStanding,
+  origin,
   head,
   intro,
   titleActions = true,
@@ -1002,6 +1007,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   reader?: TaskReader;
   agents?: EditAgents | undefined;
   standing?: TaskStandingDoor;
+  origin?: React.ReactNode;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   intro?: React.ReactNode;
   titleActions?: boolean;
@@ -1022,9 +1028,16 @@ export const DescriptionBody = memo(function DescriptionBody({
     [agents, openAgent],
   );
 
+  const collections = useTaskListCollections();
+
   const place = useMemo<EditPlace>(
-    () => ({ reader: editReader, sections: sectionEdits, agents: steadyAgents }),
-    [editReader, sectionEdits, steadyAgents],
+    () => ({
+      reader: editReader,
+      sections: sectionEdits,
+      agents: steadyAgents,
+      workspaceAgentNow: (agentId) => collections.agents.get(agentId),
+    }),
+    [editReader, sectionEdits, steadyAgents, collections],
   );
 
   const descriptionWrites = edit ?? descriptionEditMutation(task.id, NO_EDIT);
@@ -1058,6 +1071,7 @@ export const DescriptionBody = memo(function DescriptionBody({
 
   usePlaceKept(scroller, KEPT_SCROLL.DESCRIPTION, task.id);
   useDescriptionOutline(outline, scroller, body, task.id);
+  const outlined = useDescriptionOutlined(outline);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
   useTextRoom({
@@ -1353,7 +1367,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     );
 
   const column = (
-    <DocumentScroll ref={scroller}>
+    <DocumentScroll ref={scroller} outlined={outlined}>
       <DescriptionBodyColumn ref={bodyHost}>
         <WordsDatePickerRoom>
           {taskStanding === undefined ? null : <TaskPath task={task} door={taskStanding} />}
@@ -1389,6 +1403,7 @@ export const DescriptionBody = memo(function DescriptionBody({
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
           />
+          {origin}
           <DescriptionHistoryKeys
             editable={editable}
             shown={shown}
@@ -1431,6 +1446,7 @@ export const DescriptionBody = memo(function DescriptionBody({
               text={task.description.body}
               doors={{ control: comments, agents, me: reader.readerId }}
               editor={editing.editor === undefined ? undefined : editorHandle}
+              outlined={outlined}
             />
           )}
         </WordsDatePickerRoom>
@@ -1453,9 +1469,7 @@ export const DescriptionBody = memo(function DescriptionBody({
       editable={editable}
     >
       {column}
-      {outline === undefined ? null : (
-        <DescriptionOutlineMargin key={task.id} door={outline} documentId={task.id} />
-      )}
+      {outline === undefined ? null : <DescriptionOutline key={task.id} door={outline} />}
     </DescriptionPictures>
   );
 });

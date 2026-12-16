@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
@@ -26,10 +27,15 @@ export const agentSandboxTable = pgTable(
     usedAt: timestamptz("used_at").notNull(),
     state: text("state").$type<AgentSandboxState>().notNull().default(AGENT_SANDBOX_STATE.LIVE),
     bootingSince: timestamptz("booting_since"),
+    releaseAttemptedAt: timestamptz("release_attempted_at"),
+    deletePendingSince: timestamptz("delete_pending_since"),
   },
   (table) => [
     index("agent_sandbox_agent").on(table.agentId),
     index("agent_sandbox_used").on(table.usedAt),
+    index("agent_sandbox_delete_pending")
+      .on(table.deletePendingSince)
+      .where(sql`${table.deletePendingSince} is not null`),
   ],
 );
 
@@ -46,6 +52,7 @@ export const agentSandboxTerminalTable = pgTable(
 );
 
 export const AGENT_SANDBOX_BEAT_KIND = {
+  TERMINAL: "terminal",
   FORWARD: "forward",
   VIEW: "view",
   CHAT: "chat",

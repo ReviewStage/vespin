@@ -1,4 +1,4 @@
-import { WRITING_BLOCK, WRITING_SHORTCUTS } from "@repo/settings/shortcuts";
+import { WRITING_ACTIONS, WRITING_BLOCK, WRITING_SHORTCUTS } from "@repo/settings/shortcuts";
 import { linkMarkAttributes } from "@repo/ui/link-face";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import {
@@ -9,7 +9,6 @@ import {
   type MarkdownTokenizer,
   type NodeViewRenderer,
 } from "@tiptap/core";
-import Code from "@tiptap/extension-code";
 import Heading from "@tiptap/extension-heading";
 import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import Paragraph from "@tiptap/extension-paragraph";
@@ -19,7 +18,7 @@ import { Markdown } from "@tiptap/markdown";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import { enterSends, modEnterSends } from "../enter-sends.js";
 import { bareAddresses } from "./bare-addresses.js";
 import { chipSpacing, typedAtChipSpace } from "./chip-spacing.js";
@@ -56,11 +55,13 @@ import {
   documentTook,
   type HeldSources,
   lineEndingOf,
+  RawBlock,
   rawBlockNode,
   sourcesOf,
   withLf,
   withLineEnding,
 } from "./document-source.js";
+import { InlineCode } from "./inline-code.js";
 import { historyOf, historyStepped, historyTakenUp } from "./kept-history.js";
 import { mentionNode, pastedMention } from "./mention-node.js";
 import {
@@ -76,7 +77,7 @@ import {
   removedPicture,
   settledPicture,
 } from "./picture-node.js";
-import { quoteNode } from "./quote-node.js";
+import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { SoftBreak } from "./soft-break.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { blockRulesOutOfCells, withoutTipTapChords, writingKeys } from "./writing-keys.js";
@@ -162,13 +163,9 @@ const DocumentOrderedList = OrderedList.extend({
   parseMarkdown(token, helpers) {
     const read = this.parent?.(token, helpers) ?? [];
 
-    return Array.isArray(read)
-      ? read
-      : { ...read, content: (read.content ?? []).map(withWordsLine) };
+    return Arr.isArray(read) ? read : { ...read, content: (read.content ?? []).map(withWordsLine) };
   },
 });
-
-const DocumentCode = Code.extend({ excludes: "code", priority: 99 });
 
 const EMPTY_TASK_WORDS = "&nbsp;";
 
@@ -304,16 +301,23 @@ function linkLook(namesChip: ((target: string) => boolean) | undefined) {
   });
 }
 
-function markdownExtensions(
-  drawMention?: MentionDrawer | undefined,
-  namesChip?: ((target: string) => boolean) | undefined,
-  pictures?: DescriptionEditorPictures | undefined,
-  drawTaskBox?: TaskBoxDrawer | undefined,
-  drawCodeHeader?: CodeHeaderDrawer | undefined,
-  colorCode?: CodeColorer | undefined,
-  drawDiagram?: DiagramDrawer | undefined,
-  drawRaw?: RawDrawer | undefined,
-): AnyExtension[] {
+const PROMPT_WRITING_ACTIONS = WRITING_ACTIONS.filter(
+  (action) => action !== WRITING_BLOCK.TODO_LIST,
+);
+
+function proseExtensions({
+  namesChip,
+  drawCodeHeader,
+  colorCode,
+  drawDiagram,
+  guardCells,
+}: {
+  namesChip?: ((target: string) => boolean) | undefined;
+  drawCodeHeader?: CodeHeaderDrawer | undefined;
+  colorCode?: CodeColorer | undefined;
+  drawDiagram?: DiagramDrawer | undefined;
+  guardCells: boolean;
+}): AnyExtension[] {
   const kit = StarterKit.configure({
     blockquote: false,
     code: false,
@@ -325,27 +329,62 @@ function markdownExtensions(
     link: { openOnClick: false },
   });
 
+  const guard = (extension: AnyExtension) =>
+    guardCells ? blockRulesOutOfCells(extension) : extension;
+
   return [
-    blockRulesOutOfCells(
-      withoutTipTapChords(withCodeHeaders(kit, drawCodeHeader, colorCode, drawDiagram)),
-    ),
-    withoutTipTapChords(DocumentCode),
-    blockRulesOutOfCells(quoteNode(false)),
+    guard(withoutTipTapChords(withCodeHeaders(kit, drawCodeHeader, colorCode, drawDiagram))),
+    withoutTipTapChords(InlineCode),
+    guard(quoteNode(false)),
     withoutTipTapChords(DocumentParagraph),
-    blockRulesOutOfCells(withoutTipTapChords(DocumentHeading)),
-    blockRulesOutOfCells(withoutTipTapChords(DocumentOrderedList)),
+    guard(withoutTipTapChords(DocumentHeading)),
+    guard(withoutTipTapChords(DocumentOrderedList)),
     Markdown,
+    SoftBreak,
+    linkLook(namesChip),
+    bareAddresses,
+    writingKeys.configure({ actions: guardCells ? WRITING_ACTIONS : PROMPT_WRITING_ACTIONS }),
+    dividerLines,
+  ];
+}
+
+export function promptMarkdownExtensions(
+  drawCodeHeader?: CodeHeaderDrawer | undefined,
+  colorCode?: CodeColorer | undefined,
+  drawMention?: MentionDrawer | undefined,
+  namesChip?: ((target: string) => boolean) | undefined,
+): AnyExtension[] {
+  return [
+    ...proseExtensions({ namesChip, drawCodeHeader, colorCode, guardCells: false }),
+    RawBlock,
+    mentionNode(drawMention),
+  ];
+}
+
+function markdownExtensions(
+  drawMention?: MentionDrawer | undefined,
+  namesChip?: ((target: string) => boolean) | undefined,
+  pictures?: DescriptionEditorPictures | undefined,
+  drawTaskBox?: TaskBoxDrawer | undefined,
+  drawCodeHeader?: CodeHeaderDrawer | undefined,
+  colorCode?: CodeColorer | undefined,
+  drawDiagram?: DiagramDrawer | undefined,
+  drawRaw?: RawDrawer | undefined,
+): AnyExtension[] {
+  return [
+    ...proseExtensions({
+      namesChip,
+      drawCodeHeader,
+      colorCode,
+      drawDiagram,
+      guardCells: true,
+    }),
     withoutTipTapChords(TaskList),
     drawnTaskItem(drawTaskBox),
     TableKit,
     pictureNode(pictures),
     rawBlockNode(drawRaw),
     mentionNode(drawMention),
-    SoftBreak,
-    linkLook(namesChip),
-    bareAddresses,
-    writingKeys,
-    dividerLines,
   ];
 }
 
@@ -659,6 +698,7 @@ export function mountDescriptionEditor(
         }
 
         if (sendsOnEnter && event.key === "Enter" && event.shiftKey) {
+          if (lineAboveQuote(view.state, view.dispatch)) return true;
           breaking = true;
           editor.commands.keyboardShortcut("Enter");
           breaking = false;

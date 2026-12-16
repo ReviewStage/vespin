@@ -1,9 +1,20 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxCloser } from "@repo/features/inbox-list-model";
+import type { InboxSlackAuthor } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { MessagePreview } from "@repo/features/message-preview-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { type Actor, accountActor, creatorActor, personActor } from "@repo/ui/actor-model";
+import {
+  ACTOR_KIND,
+  type Actor,
+  accountActor,
+  creatorActor,
+  personActor,
+  SOMEONE_REASON,
+  slackPersonActor,
+} from "@repo/ui/actor-model";
 import { useMutation } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "./live-reads.js";
@@ -98,16 +109,65 @@ export function useWorkspaceDirectory(
   return held ? around : own;
 }
 
+export function chatSlackAuthor(
+  message: Pick<ManagerChatLiveMessage, "authorUserId" | "authorName" | "slackAuthorPicture">,
+): InboxSlackAuthor | undefined {
+  if (message.authorUserId !== null || message.slackAuthorPicture === undefined) return undefined;
+
+  return { name: message.authorName, picture: message.slackAuthorPicture };
+}
+
+export function chatPersonSender(
+  message: Pick<ManagerChatLiveMessage, "authorUserId" | "authorName" | "slackAuthorPicture">,
+  directory: Pick<Directory, "members" | "former">,
+  readerId: string | undefined,
+): Actor {
+  const slackAuthor = chatSlackAuthor(message);
+
+  if (slackAuthor !== undefined) return slackPersonActor(slackAuthor);
+
+  return message.authorUserId === null
+    ? { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: message.authorName }
+    : personActor(
+        { userId: message.authorUserId, name: message.authorName },
+        directory.members,
+        readerId,
+        directory.former,
+      );
+}
+
+export function previewPersonActor(
+  preview: Pick<MessagePreview, "authorKind" | "authorUserId" | "authorName" | "authorPicture">,
+  directory: Pick<Directory, "members" | "former">,
+  readerId: string | undefined,
+): Actor | undefined {
+  if (preview.authorKind !== MANAGER_CHAT_AUTHOR.PERSON) return undefined;
+
+  if (preview.authorUserId === undefined) {
+    return slackPersonActor({ name: preview.authorName, picture: preview.authorPicture });
+  }
+
+  return personActor(
+    { userId: preview.authorUserId, name: preview.authorName },
+    directory.members,
+    readerId,
+    directory.former,
+  );
+}
+
 export function usePerson(
   ref: { readonly userId: string; readonly name: string } | undefined,
+  slackAuthor?: InboxSlackAuthor | undefined,
 ): Actor {
   const { members, readerId, former } = useMemberDirectory();
 
-  return personActor(ref, members, readerId, former);
+  return slackAuthor === undefined
+    ? personActor(ref, members, readerId, former)
+    : slackPersonActor(slackAuthor);
 }
 
 export function useCreator(
-  task: Pick<TaskSummary, "createdBy" | "ownerId">,
+  task: Pick<TaskSummary, "createdBy" | "ownerId" | "fromMessage">,
   readerId?: string | undefined,
 ): Actor {
   const directory = useMemberDirectory();

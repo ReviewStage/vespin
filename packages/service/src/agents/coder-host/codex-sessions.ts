@@ -2,27 +2,35 @@ import {
   CODEX_EFFORT,
   type CodexConfig,
   type CodexEffort,
+  GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import {
+  type AgentApiKey,
+  agentApiKeyOf,
+  GATEWAY_UNREACHED,
+  keyEnvironmentOn,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
+import { SUPPORTED_MODELS } from "../../providers/supported-models.js";
 import {
   LaunchRefused,
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
-import { LAUNCH_SWAP, type PlaceholderSwap } from "../sandbox-firewall.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import {
   KEY_REFUSAL,
   PLAN_REFUSAL,
@@ -31,6 +39,8 @@ import {
 } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
+  hostMeets,
+  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   subscriptionStanding,
@@ -40,6 +50,7 @@ import { codexCommandRoute } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
+  type LaunchConfig,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
@@ -50,22 +61,8 @@ const CODEX_HOME_ENV = "CODEX_HOME";
 
 export const CODEX_TOKEN_MARGIN = Duration.minutes(45);
 
-const BEARER_HEADER = "authorization";
-const BEARER_SCHEME = "Bearer ";
-
-type SwapTarget = Pick<PlaceholderSwap, "domain" | "path">;
-
-const OPENAI_API: SwapTarget = { domain: "api.openai.com" };
-
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
-  return {
-    variable: RUNNER_ENV.OPENAI_API_KEY,
-    value: key,
-    target: OPENAI_API,
-    header: BEARER_HEADER,
-    scheme: BEARER_SCHEME,
-    slot: LAUNCH_SWAP.OPENAI_KEY,
-  };
+  return { variable: RUNNER_ENV.OPENAI_API_KEY, value: key };
 }
 
 const REFUSAL_OF_ACCESS = {
@@ -77,9 +74,42 @@ const REFUSAL_OF_ACCESS = {
   [CHATGPT_ACCESS.INELIGIBLE]: PLAN_REFUSAL.INELIGIBLE,
 } as const satisfies Record<string, PlanRefusal>;
 
+const MAX_EFFORT_HOST_FLOOR = "0.26.0";
+
+const PERSISTENT_EFFORT_HOST_FLOOR = "0.26.0";
+
 function effortOf(effort: string): CodexEffort | undefined {
   return Object.values(CODEX_EFFORT).find((level) => level === effort);
 }
+
+function persistentFallbackOf(agent: Agent): CodexEffort | undefined {
+  const model = SUPPORTED_MODELS.find((each) => each.id === agent.model);
+
+  return model?.defaultEffort === undefined ? undefined : effortOf(model.defaultEffort);
+}
+
+const persistentOn = (userId: string, agent: Agent) =>
+  Effect.gen(function* () {
+    if (runsInSandbox(agent)) return CODEX_EFFORT.PERSISTENT;
+
+    const meets = yield* hostMeets(userId, agent.deviceId, PERSISTENT_EFFORT_HOST_FLOOR);
+
+    return meets ? CODEX_EFFORT.PERSISTENT : persistentFallbackOf(agent);
+  });
+
+const effortOn = (userId: string, agent: Agent) => {
+  const effort = effortOf(agent.effort);
+
+  if (effort === CODEX_EFFORT.PERSISTENT) return persistentOn(userId, agent);
+
+  if (runsInSandbox(agent)) return Effect.succeed(effort);
+
+  if (effort !== CODEX_EFFORT.MAX) return Effect.succeed(effort);
+
+  return Effect.map(hostMeets(userId, agent.deviceId, MAX_EFFORT_HOST_FLOOR), (meets) =>
+    meets ? CODEX_EFFORT.MAX : CODEX_EFFORT.XHIGH,
+  );
+};
 
 type SpeedKeys = { readonly fast: boolean; readonly ultrafast?: true };
 
@@ -99,6 +129,22 @@ function codexModelOf(agent: Agent): string | undefined {
 
 function homeOf(layout: Pick<MachineLayout, "codexHome">): Readonly<Record<string, string>> {
   return layout.codexHome === undefined ? {} : { [CODEX_HOME_ENV]: layout.codexHome };
+}
+
+function apiKeyLaunch(
+  { key, baseUrl }: AgentApiKey,
+  layout: Pick<MachineLayout, "codexHome">,
+): HarnessLaunch {
+  if (baseUrl === undefined) return { env: homeOf(layout), credentials: [apiKeyCredential(key)] };
+
+  return {
+    env: {
+      ...homeOf(layout),
+      [GATEWAY_ENV.OPENAI_BASE_URL]: baseUrl,
+      [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
+    },
+    credentials: [apiKeyCredential(key)],
+  };
 }
 
 export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
@@ -125,11 +171,18 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
-    machine: AgentMachineKind | undefined,
+    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
   ) =>
     Effect.gen(function* () {
-      const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
-      const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, environment, keyId);
+      const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
+
+      const key = yield* agentApiKeyOf(
+        userId,
+        PROVIDER_KEY_PROVIDER.OPENAI,
+        environment,
+        yield* keyReachOf(userId, agent),
+        keyId,
+      );
 
       if (key === undefined) {
         return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
@@ -142,9 +195,14 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         });
       }
 
-      const launch: HarnessLaunch = { env: homeOf(layout), credentials: [apiKeyCredential(key)] };
+      if (key === GATEWAY_UNREACHED) {
+        return yield* new LaunchRefused({
+          reason: "API key's gateway unreached",
+          keyRefusal: KEY_REFUSAL.GATEWAY_UNREACHED,
+        });
+      }
 
-      return launch;
+      return apiKeyLaunch(key, layout);
     });
 
   const planEnv = (subscriptionId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>
@@ -161,7 +219,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       }
 
       return yield* turn.payer === AGENT_PAYER.API_KEY
-        ? apiKeyEnv(turn.subscriptionId, layout, agent.machine)
+        ? apiKeyEnv(turn.subscriptionId, layout, agent)
         : planEnv(turn.subscriptionId, layout);
     });
 
@@ -183,8 +241,10 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CODEX);
 
-      const effort = effortOf(agent.effort);
+      const effort = yield* effortOn(userId, agent);
       const speed = speedKeysOf(agent);
+
+      const instructions = yield* options.instructions(agent, layout);
 
       const written: CodexConfig = {
         harness: RUNNER_HARNESS.CODEX,
@@ -194,7 +254,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         model,
         ...(effort === undefined ? undefined : { effort }),
         ...(speed.fast ? speed : undefined),
-        developerInstructions: yield* options.instructions(agent, layout),
+        developerInstructions: instructions.text,
         ...(resume === undefined ? undefined : { threadId: resume }),
         ...(rewindBefore === undefined ? undefined : { rewindBefore }),
         firstSequence,
@@ -209,23 +269,26 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         ...mode,
       };
 
-      return written;
+      const launched: LaunchConfig = { config: written, held: instructions.held };
+
+      return launched;
     });
 
-  const ahead = (agent: Agent) => {
-    const model = codexModelOf(agent);
-    const effort = effortOf(agent.effort);
+  const ahead = (agent: Agent) =>
+    Effect.gen(function* () {
+      const model = codexModelOf(agent);
+      const effort = yield* effortOn(userId, agent);
 
-    const choice: InputLine = {
-      type: INPUT_LINE.MODEL,
-      ...(model === undefined ? undefined : { model, ...speedKeysOf(agent) }),
-      ...(effort === undefined ? undefined : { effort }),
-    };
+      const choice: InputLine = {
+        type: INPUT_LINE.MODEL,
+        ...(model === undefined ? undefined : { model, ...speedKeysOf(agent) }),
+        ...(effort === undefined ? undefined : { effort }),
+      };
 
-    const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
+      yield* planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
 
-    return Effect.as(asked, { lines: [choice] });
-  };
+      return { lines: [choice] };
+    });
 
   return {
     harness: RUNNER_HARNESS.CODEX,

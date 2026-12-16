@@ -10,8 +10,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { openInSafari } from "../open-link.js";
-import { useOnTab } from "../tab-route.js";
+import { useOnTabHeld } from "../inbox/use-held-route.js";
+import { ON_TAB_ANCHORED, openInSafari } from "../open-link.js";
 import { systemActivityModule } from "./system-activity-module.js";
 
 const NONE: readonly never[] = [];
@@ -46,7 +46,7 @@ export function useScreenActivity(
 
 function useContinuedActivities(signedIn: boolean): void {
   const router = useRouter();
-  const onTab = useOnTab();
+  const onTab = useOnTabHeld();
   const [waiting, setWaiting] = useState<readonly ContinuedActivity[]>(NONE);
   useEffect(() => {
     const subscription = systemActivityModule.addListener("onContinue", (continued) =>
@@ -62,7 +62,7 @@ function useContinuedActivities(signedIn: boolean): void {
     for (const continued of waiting) {
       const route = iosContinuedRouteOf(continued);
 
-      if (route !== undefined) router.push(onTab(route));
+      if (route !== undefined) router.push(onTab(route), ON_TAB_ANCHORED);
       else if (openableLinkOf(continued.link) === OPENABLE_LINK.WEB) openInSafari(continued.link);
     }
   }, [signedIn, waiting, router, onTab]);

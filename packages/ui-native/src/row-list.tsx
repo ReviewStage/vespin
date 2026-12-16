@@ -27,15 +27,19 @@ import {
   buttonStyle,
   containerRelativeFrame,
   environment,
+  fixedSize,
   foregroundStyle,
   frame,
   imageScale,
+  labelStyle,
   lineLimit,
   listRowBackground,
   listRowInsets,
   listRowSeparator,
   listSectionSpacing,
   listStyle,
+  menuIndicator,
+  menuStyle,
   monospacedDigit,
   onAppear,
   onDisappear,
@@ -95,6 +99,7 @@ import { useRollingCount } from "./rolling-count.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
 import {
   RowChoosingContext,
+  RowGroupedContext,
   RowOpenContext,
   RowPickContext,
   RowPickedContext,
@@ -105,6 +110,7 @@ import {
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
+import { type BarMenu, BarMenuButton, BarMenuContent } from "./split-view.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -168,7 +174,7 @@ const HEADER_TYPE = {
 
 export const LIST_LOOK = {
   PLAIN: "plain",
-  DETAIL: "grouped",
+  DETAIL: "insetGrouped",
   SIDEBAR: "sidebar",
 } as const;
 
@@ -200,11 +206,12 @@ type RowListProps = {
   readonly searched?: string | undefined;
   readonly lead?: ReactNode | undefined;
   readonly scopes?: ListScopes | undefined;
+  readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
-  readonly searchStands?: boolean | undefined;
+  readonly barStands?: boolean | undefined;
   readonly newAbove?:
     | {
         readonly keys: readonly string[];
@@ -245,8 +252,8 @@ function selectedId(selection: readonly (string | number)[]): string | undefined
   return Predicate.isString(first) ? first : undefined;
 }
 
-function listGround(colors: BrandColors): readonly ModifierConfig[] {
-  return [background(colors.GROUND)];
+function listGround(colors: BrandColors, look: ListLook): readonly ModifierConfig[] {
+  return [background(look === LIST_LOOK.DETAIL ? colors.GROUPED : colors.GROUND)];
 }
 
 function EmptyRow({ children }: { readonly children: ReactNode }) {
@@ -266,18 +273,55 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function ScopeRow({ scopes }: { readonly scopes: ListScopes }) {
+export function ScopeRow({
+  scopes,
+  menu,
+}: {
+  readonly scopes: ListScopes;
+  readonly menu?: BarMenu | undefined;
+}) {
   const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
+
+  if (menu === undefined) {
+    return (
+      <HStack
+        modifiers={[
+          listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+          listRowBackground(colors.GROUND),
+          listRowSeparator("hidden"),
+        ]}
+      >
+        <ScopeControl {...scopes} />
+      </HStack>
+    );
+  }
 
   return (
     <HStack
+      spacing={SPACE.S2}
+      alignment="center"
       modifiers={[
+        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowBackground(colors.GROUND),
+        listRowBackground(grouped ? "clear" : colors.GROUND),
         listRowSeparator("hidden"),
       ]}
     >
-      <ScopeControl {...scopes} />
+      <ScopeControl {...scopes} inset={false} />
+      <BarMenuButton
+        menu={menu}
+        modifiers={[
+          menuStyle("button"),
+          buttonStyle("bordered"),
+          SwiftModifiers.buttonBorderShape("circle"),
+          tint(colors.TEXT),
+          menuIndicator("hidden"),
+          labelStyle("iconOnly"),
+          fixedSize(),
+          accessibilityLabel(menu.label),
+        ]}
+      />
     </HStack>
   );
 }
@@ -292,11 +336,12 @@ export function RowList({
   searched,
   lead,
   scopes,
+  scopesMenu,
   narrowing,
   empty,
   onChooseStart,
   holdsRows = false,
-  searchStands = false,
+  barStands = false,
   newAbove,
   children,
 }: RowListProps) {
@@ -308,6 +353,7 @@ export function RowList({
   const dragged = useRef(false);
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
+  const grouped = look === LIST_LOOK.DETAIL;
   const picked = useContext(RowPickContext);
 
   const landed = useListNewAbove(
@@ -397,15 +443,15 @@ export function RowList({
       modifiers={[
         listStyle(look),
         scrollContentBackground("hidden"),
-        ...(sidebar ? [] : listGround(colors)),
+        ...(sidebar ? [] : listGround(colors, look)),
         onGeometryChange(({ width: next }) => setWidth(next)),
         ...(sides > 0 ? [sideMargins(sides)] : []),
         ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
         scrollDismissesKeyboard("interactively"),
         floatingFieldRoom(),
-        stackScrollEdge(),
-        ...(searchStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
+        stackScrollEdge({ inline: barStands }),
+        ...(barStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
@@ -417,27 +463,29 @@ export function RowList({
       ]}
     >
       <ListLookContext value={look}>
-        <RowSystemLookContext value={sidebar}>
-          <RowOpenContext value={onSelect}>
-            <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
-              <RowSidebarPickedContext value={sidebar ? selected : undefined}>
-                {lead === undefined || choosing !== undefined ? null : lead}
-                {scopes === undefined || choosing !== undefined ? null : (
-                  <ScopeRow scopes={scopes} />
-                )}
-                {narrowing === undefined || choosing !== undefined ? null : (
-                  <ScopeRow scopes={narrowing} />
-                )}
-                <RowSearchedContext value={searchedWords}>
-                  <RowChoosingContext value={choosing !== undefined}>
-                    <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
-                  </RowChoosingContext>
-                </RowSearchedContext>
-                {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-              </RowSidebarPickedContext>
-            </RowSelectedContext>
-          </RowOpenContext>
-        </RowSystemLookContext>
+        <RowGroupedContext value={grouped}>
+          <RowSystemLookContext value={sidebar}>
+            <RowOpenContext value={onSelect}>
+              <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
+                <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                  {lead === undefined || choosing !== undefined ? null : lead}
+                  {scopes === undefined || choosing !== undefined ? null : (
+                    <ScopeRow scopes={scopes} menu={scopesMenu} />
+                  )}
+                  {narrowing === undefined || choosing !== undefined ? null : (
+                    <ScopeRow scopes={narrowing} />
+                  )}
+                  <RowSearchedContext value={searchedWords}>
+                    <RowChoosingContext value={choosing !== undefined}>
+                      <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
+                    </RowChoosingContext>
+                  </RowSearchedContext>
+                  {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+                </RowSidebarPickedContext>
+              </RowSelectedContext>
+            </RowOpenContext>
+          </RowSystemLookContext>
+        </RowGroupedContext>
       </ListLookContext>
     </List>
   );
@@ -569,6 +617,7 @@ type ListSectionProps = {
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
+  readonly options?: BarMenu | undefined;
   readonly more?: SectionWordsAct | undefined;
   readonly act?: SectionWordsAct | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
@@ -635,6 +684,7 @@ function GroupHeader({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const grouped = useContext(RowGroupedContext);
   const reduceMotion = useReduceMotion();
   const stacked = useAccessibilitySize();
   const group = look !== SECTION_LOOK.CAPTION;
@@ -697,7 +747,11 @@ function GroupHeader({
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
             ]
           : [
-              font({ textStyle, weight: HEADER_TYPE[look].weight }),
+              font({
+                textStyle,
+                weight:
+                  grouped && look === SECTION_LOOK.CAPTION ? "semibold" : HEADER_TYPE[look].weight,
+              }),
               foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
             ]
       }
@@ -847,6 +901,39 @@ function SectionAddButton({
   );
 }
 
+function SectionOptionsButton({
+  options,
+  sidebar = false,
+}: {
+  readonly options: BarMenu;
+  readonly sidebar?: boolean | undefined;
+}) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.GLYPH);
+
+  const glyph = (
+    <Image
+      {...glyphImage(options.symbol)}
+      size={size}
+      color={colors.TEXT_MUTED}
+      modifiers={[
+        frame({
+          minWidth: ADD_TARGET.WIDTH,
+          minHeight: ADD_TARGET.HEIGHT,
+          alignment: sidebar ? "center" : "trailing",
+        }),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+      ]}
+    />
+  );
+
+  return (
+    <Menu label={glyph} modifiers={[buttonStyle("borderless"), accessibilityLabel(options.label)]}>
+      <BarMenuContent menu={options} />
+    </Menu>
+  );
+}
+
 function SectionAddRoom() {
   return (
     <Spacer modifiers={[frame({ width: ADD_TARGET.WIDTH, height: 0 }), accessibilityHidden()]} />
@@ -901,6 +988,7 @@ export function SectionFooter({
 
 function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
   const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
 
   return (
     <Button
@@ -909,8 +997,8 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
     >
       <Text
         modifiers={[
-          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-          foregroundStyle(colors.TEXT),
+          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: grouped ? "semibold" : "medium" }),
+          foregroundStyle(grouped ? colors.ACCENT_TEXT : colors.TEXT),
           frame({ minHeight: ADD_TARGET.HEIGHT, alignment: "trailing" }),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
@@ -1022,6 +1110,7 @@ export function ListSection({
   footerLink,
   onDropLink,
   add,
+  options,
   more,
   act,
   menu = [],
@@ -1047,7 +1136,7 @@ export function ListSection({
 
   const shown = count === 0 ? undefined : count;
   const words = more ?? act;
-  const loneAdd = add !== undefined && words === undefined;
+  const loneAdd = add !== undefined && words === undefined && options === undefined;
 
   const label =
     title === undefined ? undefined : (
@@ -1143,9 +1232,10 @@ export function ListSection({
       <HStack spacing={0}>
         {dropped}
         {words === undefined ? null : <SectionWordsButton more={words} />}
+        {options === undefined ? null : <SectionOptionsButton options={options} sidebar />}
         {addSlot}
       </HStack>
-    ) : add === undefined && words === undefined ? (
+    ) : add === undefined && words === undefined && options === undefined ? (
       dropped
     ) : loneAdd ? (
       <Overlay alignment={stacked ? "bottomTrailing" : "trailing"}>
@@ -1160,14 +1250,12 @@ export function ListSection({
       <HStack spacing={0}>
         {dropped}
         {words === undefined ? null : <SectionWordsButton more={words} />}
+        {options === undefined ? null : <SectionOptionsButton options={options} />}
         {add === undefined ? null : <SectionAddButton add={add} />}
       </HStack>
     );
 
-  const modifiers = [
-    ...(look === LIST_LOOK.DETAIL ? [listRowBackground("clear")] : []),
-    ...(folds && !reduceMotion ? [animation(Animation.default, folded)] : []),
-  ];
+  const modifiers = [...(folds && !reduceMotion ? [animation(Animation.default, folded)] : [])];
 
   const edges = listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 });
 
@@ -1188,12 +1276,11 @@ export function ListSection({
         spacing={0}
         modifiers={[
           edges,
-          padding({ top: parted ? LAYOUT_SIZE.SECTION_PART.UNDER_ROW : 0 }),
+          padding({ top: parted ? SPACE.S4 : 0 }),
           listRowBackground("clear"),
           listRowSeparator("hidden"),
         ]}
       >
-        {parted ? <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} /> : null}
         <HStack modifiers={[frame({ minHeight: LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT }), ...padded]}>
           {header}
         </HStack>

@@ -1,4 +1,4 @@
-import { SCROLL_GUTTER, ScrollArea, TIME_LOOK, Time } from "@repo/ui";
+import { SCROLL_GUTTER, ScrollArea, SlackThreadMark, TIME_LOOK, Time } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
@@ -14,14 +14,17 @@ export function documentScrollerOf(element: Element): HTMLElement | undefined {
 
 export function DocumentScroll({
   ref,
+  outlined,
   children,
 }: {
   ref?: React.Ref<HTMLDivElement> | undefined;
+  outlined?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <ScrollArea ref={ref} gutter={SCROLL_GUTTER.STABLE}>
       <div
+        data-outlined={outlined === true ? "" : undefined}
         className={`${DOCUMENT_BODY_CLASS} py-list-inset px-ui-2 select-text [--accent:var(--voice-app)]`}
       >
         {children}
@@ -33,6 +36,7 @@ export function DocumentScroll({
 export function DocumentByline({
   creator,
   maker,
+  slack,
   createdAt,
   now,
   edited,
@@ -40,7 +44,8 @@ export function DocumentByline({
   end,
 }: {
   creator: Actor | undefined;
-  maker?: { readonly actor: Actor; readonly fromTask?: string | undefined } | undefined;
+  maker?: { readonly actor: Actor } | undefined;
+  slack?: boolean | undefined;
   createdAt: number;
   now: number;
   edited?: ReactNode;
@@ -65,17 +70,15 @@ export function DocumentByline({
               <ActorRef actor={creator} sentence />
             </ReplayMask>
           )}
+          {slack === true ? (
+            <>
+              {" "}
+              <SlackThreadMark />
+            </>
+          ) : null}
           {" · "}
           <Time at={createdAt} now={now} look={TIME_LOOK.AGO} />
         </span>
-        {maker?.fromTask === undefined ? null : (
-          <>
-            {" "}
-            <span className="actor-line description-byline-from">
-              From <ReplayMask>{maker.fromTask}</ReplayMask>
-            </span>
-          </>
-        )}
         {edited === undefined ? null : (
           <>
             {" "}

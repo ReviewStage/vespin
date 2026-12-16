@@ -18,6 +18,7 @@ import {
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
@@ -70,6 +71,7 @@ import {
   NO_KEYS_HELD,
 } from "./app-state.js";
 import type { Composer } from "./composer.js";
+import { heldComposerDrafts } from "./composer-drafts-follow.js";
 import {
   type ACCOUNT_ASK_ACTS,
   ACCOUNT_ASK_FOLLOWS,
@@ -156,8 +158,10 @@ export type AccountAsksClient = Pick<
   | "saveSlackConfigToken"
   | "removeSlackConfigToken"
   | "listSlackManagerApps"
+  | "listSent"
   | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
+  | "renameSlackManagerApp"
   | "forgetMemory"
   | "saveMemory"
   | "readSound"
@@ -169,6 +173,9 @@ export type AccountAsksClient = Pick<
   | "putLater"
   | "changeLater"
   | "removeLater"
+  | "putComposerDraft"
+  | "removeComposerDraft"
+  | "readComposerDraftFile"
   | "transcribeDictation"
   | "openVoiceSession"
   | "markActive"
@@ -238,6 +245,8 @@ interface LiveFollows {
   readonly viewChoicesHold: AccountHeld;
   readonly later: HeldSlice<string>;
   readonly laterHold: AccountHeld;
+  readonly composerDrafts: HeldSlice<string>;
+  readonly composerDraftsHold: AccountHeld;
 }
 
 interface FetchedReads {
@@ -380,6 +389,15 @@ function liveFollows(
       held: dependencies.held,
     });
 
+    const composerDrafts = yield* heldComposerDrafts({
+      seal: (userId, poll, after) =>
+        asked(client.liveRead(COMPOSER_DRAFTS_READ, { userId }, poll ? { after } : undefined)),
+      accountId,
+      gate,
+      pool,
+      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.COMPOSER_DRAFTS_FOLLOW),
+    });
+
     return {
       memories,
       memoriesMade,
@@ -393,6 +411,8 @@ function liveFollows(
       viewChoicesHold: yield* accountHeld(viewChoices, accountId),
       later,
       laterHold: yield* accountHeld(later, accountId),
+      composerDrafts,
+      composerDraftsHold: yield* accountHeld(composerDrafts, accountId),
     };
   });
 }
@@ -673,6 +693,8 @@ function actsOf(
     viewChoicesHold,
     later,
     laterHold,
+    composerDrafts,
+    composerDraftsHold,
   }: LiveFollows,
   fetched: FetchedReads,
   commandsInTurn: <A>(write: Effect.Effect<A>) => Effect.Effect<A>,
@@ -784,9 +806,11 @@ function actsOf(
     SLACK_CONFIG_TOKEN_READ: (read) => asked(client.readSlackConfigToken(read)),
     SLACK_CONFIG_TOKEN_SAVE: (save) => asked(client.saveSlackConfigToken(save)),
     SLACK_CONFIG_TOKEN_REMOVE: (removal) => asked(client.removeSlackConfigToken(removal)),
+    SENT_LIST: (read) => asked(client.listSent(read)),
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
+    SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
     SOUND_READ: (read) => asked(client.readSound(read)),
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
@@ -820,6 +844,13 @@ function actsOf(
     LATER_FOLLOW: {
       hold: () => laterHold.hold,
       retry: () => retriedFor(dependencies.accountId, later),
+    },
+    COMPOSER_DRAFT_PUT: (put) => asked(client.putComposerDraft(put)),
+    COMPOSER_DRAFT_REMOVE: (removal) => asked(client.removeComposerDraft(removal)),
+    COMPOSER_DRAFT_FILE: (read) => asked(client.readComposerDraftFile(read)),
+    COMPOSER_DRAFTS_FOLLOW: {
+      hold: () => composerDraftsHold.hold,
+      retry: () => retriedFor(dependencies.accountId, composerDrafts),
     },
     SOUND_CHOOSE: declaredWrite(
       pool,
@@ -912,6 +943,8 @@ export function composeAccountAsks(
       viewChoicesHold,
       later,
       laterHold,
+      composerDrafts,
+      composerDraftsHold,
     } = follows;
 
     const { presence, presenceHold, keys, keysHold, token, tokenHold, commands, commandsHold } =
@@ -952,6 +985,7 @@ export function composeAccountAsks(
         yield* tokenHold.open;
         yield* commandsHold.open;
         yield* laterHold.open;
+        yield* composerDraftsHold.open;
       }),
       reset: Effect.gen(function* () {
         yield* memories.end;
@@ -960,6 +994,7 @@ export function composeAccountAsks(
         yield* machineAsks.end;
         yield* viewChoices.end;
         yield* later.end;
+        yield* composerDrafts.end;
         yield* presence.end;
         yield* keys.end;
         yield* token.end;

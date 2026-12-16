@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { createAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
@@ -26,10 +26,11 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { SandboxRegistry } from "@repo/sandbox";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
-import { type Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { recordingProductAnalytics } from "../events/server-events.js";
@@ -39,7 +40,7 @@ import type { WebServices } from "../runtime.js";
 import {
   FAKE_IMAGE,
   type FakeCdpPeer,
-  fakeBridgePty,
+  fakeCdpDialer,
   fakeCdpPeer,
   fakeSandboxApi,
   noSandboxBrowserLayer,
@@ -225,17 +226,23 @@ const openedAddresses = (peer: FakeCdpPeer) =>
     pages.map((page) => page.url).filter((url) => url !== "about:blank"),
   );
 
-const runningBrowser = Effect.map(fakeCdpPeer(), (peer) => ({
-  peer,
-  layer: Layer.succeed(
-    AgentBrowser,
-    agentBrowserOver(
-      fakeSandboxApi({ status: "running", sessionId: SESSION }).api,
-      fakeBridgePty(peer),
-      FAKE_IMAGE,
+const runningBrowser = Effect.gen(function* () {
+  const peer = yield* fakeCdpPeer();
+  const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
+
+  return {
+    peer,
+    layer: Layer.succeed(
+      AgentBrowser,
+      agentBrowserOver(
+        sandbox.api,
+        fakeCdpDialer(peer),
+        FAKE_IMAGE,
+        Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
+      ),
     ),
-  ),
-}));
+  };
+});
 
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));

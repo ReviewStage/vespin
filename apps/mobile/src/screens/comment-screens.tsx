@@ -22,6 +22,7 @@ import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   AskNote,
   AttachedPictures,
+  alertFailure,
   BAR_TITLE,
   BUTTON_LOOK,
   BUZZ,
@@ -35,7 +36,6 @@ import {
   GlassDock,
   glyphSymbol,
   NO_GROUND,
-  NOTICE_KIND,
   PATH_PART,
   type PillFieldHandle,
   ROW_ACTION_TONE,
@@ -43,12 +43,11 @@ import {
   ThreadPage,
   TRY_AGAIN_WORDS,
   useColors,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
-import { type Href, Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { type Href, Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
@@ -190,7 +189,7 @@ function noAtWord(): void {}
 
 function copyThreadLink(link: string): void {
   setStringAsync(link)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The comment's link could not be copied.", cause);
       buzz(BUZZ.ERROR);
@@ -198,11 +197,13 @@ function copyThreadLink(link: string): void {
 }
 
 function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
-  if (pictures.attached.length === 0 && note === undefined) return undefined;
+  const shown = [...pictures.attached, ...pictures.pending];
+
+  if (shown.length === 0 && note === undefined) return undefined;
 
   return (
     <>
-      <AttachedPictures pictures={pictures.attached} onDetach={pictures.detach} />
+      <AttachedPictures pictures={shown} onDetach={pictures.detach} />
       {note === undefined ? null : <AskNote words={note} />}
     </>
   );
@@ -383,31 +384,30 @@ function CommentThread({
   const commentActsOf = useCommentActs(taskId, id, leave);
   const editField = useRef<PillFieldHandle | null>(null);
   const { editing } = commentActsOf;
-  const standing = useIsFocused();
 
-  useEffect(() => {
-    if (!standing) return;
+  useFocusEffect(
+    useCallback(() => {
+      const reopen = (reopening: Reopening) => {
+        const { taskId: task, ...span } = reopening;
+        router.replace({ pathname: COMMENT_ROUTE.NEW, params: { task, ...span } });
+      };
 
-    const reopen = (reopening: Reopening) => {
-      const { taskId: task, ...span } = reopening;
-      router.replace({ pathname: COMMENT_ROUTE.NEW, params: { task, ...span } });
-    };
+      standingThreads.set(id, reopen);
+      openingThreads.delete(id);
+      const early = earlyRefusals.get(id);
 
-    standingThreads.set(id, reopen);
-    openingThreads.delete(id);
-    const early = earlyRefusals.get(id);
+      if (early !== undefined) {
+        earlyRefusals.delete(id);
+        reopen(early);
+      }
 
-    if (early !== undefined) {
-      earlyRefusals.delete(id);
-      reopen(early);
-    }
+      return () => {
+        standingThreads.delete(id);
+      };
+    }, [id, router]),
+  );
 
-    return () => {
-      standingThreads.delete(id);
-    };
-  }, [standing, id, router]);
-
-  useStandingPageThread(pageId === undefined ? undefined : id, standing);
+  useStandingPageThread(pageId === undefined ? undefined : id);
 
   const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 
@@ -740,7 +740,6 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
     },
     [selected],
   );
-  const notices = useFailureNotices();
   const start = useCommentStart(overview?.task.id ?? taskId, held?.text ?? body, block);
   const task = overview?.task.id ?? taskId;
 
@@ -768,7 +767,7 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
         return;
       }
 
-      if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: refused.note });
+      if (!noticed) alertFailure({ message: refused.note });
     });
 
     if (threadId === undefined) return false;

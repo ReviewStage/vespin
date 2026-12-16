@@ -17,7 +17,20 @@ export const RUNNER_ENV = {
   OPENAI_API_KEY: "OPENAI_API_KEY",
   CURSOR_API_KEY: "CURSOR_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
+  AGY_TOKEN: "APP_RUNNER_AGY_TOKEN",
+  AGY_AUTH_STATE: "APP_RUNNER_AGY_AUTH_STATE",
   PLACE: "APP_RUNNER_PLACE",
+  LINES_URL: "APP_RUNNER_LINES_URL",
+  GATEWAY: "APP_RUNNER_GATEWAY",
+  GIT_CREDENTIAL_URL: "VESPIN_GIT_CREDENTIAL_URL",
+  GIT_CREDENTIAL_TOKEN: "VESPIN_GIT_CREDENTIAL_TOKEN",
+  SECRET_NAMES: "APP_RUNNER_SECRET_NAMES",
+} as const;
+
+export const SECRET_NAMES_SEPARATOR = ",";
+
+export const RUNNER_GATEWAY = {
+  HANDED: "handed",
 } as const;
 
 export const PROVIDER_CREDENTIALS = [
@@ -205,6 +218,8 @@ export const CODEX_EFFORT = {
   MEDIUM: "medium",
   HIGH: "high",
   XHIGH: "xhigh",
+  MAX: "max",
+  PERSISTENT: "persistent",
 } as const;
 
 export type CodexEffort = (typeof CODEX_EFFORT)[keyof typeof CODEX_EFFORT];
@@ -427,7 +442,6 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   fork: Schema.optionalKey(Schema.Boolean),
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -458,7 +472,6 @@ export const CodexConfigSchema = Schema.Struct({
   fork: Schema.optionalKey(Schema.Boolean),
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -503,7 +516,6 @@ export const CursorConfigSchema = Schema.Struct({
   instructions: Schema.String,
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -555,7 +567,6 @@ export const GeminiConfigSchema = Schema.Struct({
   instructions: Schema.String,
   firstSequence: SequenceSchema,
   eventsUrl: Schema.String,
-  linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
   mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
@@ -824,6 +835,7 @@ export const CODEX_ERROR_INFO = {
   RATE_LIMIT_EXCEEDED: "rateLimitExceeded",
   FLEX_UNAVAILABLE: "flexUnavailable",
   SERVER_OVERLOADED: "serverOverloaded",
+  MODEL_NOT_FOUND: "modelNotFound",
   CYBER_POLICY: "cyberPolicy",
   MISALIGNMENT_POLICY_VIOLATION: "misalignmentPolicyViolation",
   TOO_MANY_DENIALS: "tooManyDenials",

@@ -19,11 +19,11 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentMessageRequest,
   type AgentQueueChange,
   type AgentSummary,
   type AgentTranscriptMessage,
+  type MessageAttachment,
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
@@ -99,7 +99,7 @@ type MessageWrite = AgentMessageParams & {
 };
 
 function filesOf(
-  attachments: readonly AgentAttachment[] | undefined,
+  attachments: readonly MessageAttachment[] | undefined,
   pictures: readonly string[] | undefined,
 ): Pick<QueuedMessage, "files"> {
   if (attachments === undefined || attachments.length === 0) return {};

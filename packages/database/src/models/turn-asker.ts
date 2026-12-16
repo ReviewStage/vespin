@@ -106,6 +106,18 @@ export function turnAsker(
   );
 }
 
+export function turnMemberAsker(
+  target: ConversationTarget,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findAsker(target),
+    Option.match({
+      onNone: () => undefined,
+      onSome: ({ asker }) => asker ?? undefined,
+    }),
+  );
+}
+
 export function askAddressee(
   target: ConversationTarget,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {

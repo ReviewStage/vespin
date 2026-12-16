@@ -19,7 +19,7 @@ export const CHECKOUT_RESTORE_SCRIPT = [
   `if [ -n "$${BRANCH}" ]; then`,
   `  if [ -n "$${HEAD}" ] && ! git show-ref --verify --quiet "refs/heads/$${BRANCH}"; then git branch --quiet "$${BRANCH}" "$${HEAD}"; fi`,
   `  git symbolic-ref HEAD "refs/heads/$${BRANCH}"`,
-  `elif [ -n "$${HEAD}" ]; then`,
+  `elif [ -n "$${HEAD}" ] && git symbolic-ref --quiet HEAD >/dev/null; then`,
   `  git update-ref --no-deref HEAD "$${HEAD}"`,
   "fi",
   "git add -A -- .",

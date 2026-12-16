@@ -2,7 +2,9 @@
   "notAComponent": {
     "DisclosureFind": "A context provider: draws only its children.",
     "DisclosureScope": "A context provider: draws only its children.",
+    "FacesAtRest": "A context provider: holds the faces under it at rest and draws only its children.",
     "KeptPane": "Keeps a page mounted and hidden beside the shown one: draws its children in a pane with no look of its own.",
+    "KeptShownWithin": "Tells a kept subtree, such as a folded card's body, whether it is shown: a context provider that draws nothing of its own.",
     "PageScrollContext": "A React context a page provides its scroller in: draws nothing.",
     "PlaceholderScope": "A context provider: names the surfaces a placeholder reports to and draws only its children.",
     "ScrollPlace": "A class holding one kept scroll offset: draws nothing.",

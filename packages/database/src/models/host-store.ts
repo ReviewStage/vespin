@@ -25,6 +25,7 @@ import {
   registerDevice,
 } from "./device-store.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { markHostSandboxesOnDeviceDeleted, moveHostSandboxes } from "./host-sandboxes.js";
 
 type HostEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -339,6 +340,7 @@ const folded = (userId: string, id: string) =>
     const fold = { userId, from: removed.map((row) => row.id), to: id };
     const moved = yield* moveAgents(fold);
     yield* movePick(fold);
+    yield* moveHostSandboxes(userId, fold.from, id);
     yield* settleGoneDeviceAgentLaunches(userId, fold.from);
 
     return yield* Effect.forEach(moved, ({ conversationId }) =>
@@ -430,6 +432,7 @@ export function removeHost(userId: string, id: string): HostEffect<string | unde
 
         if (removed === undefined) return undefined;
         yield* retireRunners({ userId, deviceId: id });
+        yield* markHostSandboxesOnDeviceDeleted(userId, id);
 
         return removed.txid;
       }),

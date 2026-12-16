@@ -1,9 +1,13 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
 import { and, countDistinct, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm";
 import { Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations, turns } from "../schemas/storage.js";
+import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
@@ -17,11 +21,15 @@ const MonthSchema = Schema.Struct({
   member: Schema.NullOr(Schema.String),
 });
 
+const TOKEN_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null then ${literal(BILLING_TOKEN_SOURCE.AUTOMATION)} when ${agentTable.kind} = ${literal(AGENT_KIND.MANAGER)} then ${literal(BILLING_TOKEN_SOURCE.MANAGER)} else ${literal(BILLING_TOKEN_SOURCE.INTERACTIVE)} end`;
+
 const TokenTotalSchema = Schema.Struct({
   userId: Schema.String,
   agentId: Schema.String,
+  source: Schema.Literals(Object.values(BILLING_TOKEN_SOURCE)),
   title: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
+  payer: Schema.NullOr(Schema.String),
   day: Schema.String,
   model: Schema.NullOr(Schema.String),
   fastRefused: Schema.Boolean,
@@ -45,8 +53,10 @@ const findTokenTotals = SqlSchema.findAll({
           turnId: sql<string>`${turns.id}`.as("turn_id"),
           userId: sql<string>`${agentTable.userId}`.as("user_id"),
           agentId: sql<string>`${agentTable.id}`.as("agent_id"),
+          source: TOKEN_SOURCE_SQL.as("source"),
           title: sql<string | null>`${agentTable.title}`.as("title"),
           repository: sql<string | null>`${agentTable.repository}`.as("repository"),
+          payer: sql<string | null>`coalesce(${turns.payer}, ${agentTable.payer})`.as("payer"),
           day: sql<string>`to_char(${turns.settledAt} at time zone 'UTC', 'YYYY-MM-DD')`.as("day"),
           fastRefused: sql<boolean>`${turns.fastRefused}`.as("fast_refused"),
           share: TURN_SHARES.as("share"),
@@ -81,8 +91,10 @@ const findTokenTotals = SqlSchema.findAll({
         .select({
           userId: shares.userId,
           agentId: shares.agentId,
+          source: shares.source,
           title: shares.title,
           repository: shares.repository,
+          payer: shares.payer,
           day: shares.day,
           model,
           fastRefused: shares.fastRefused,
@@ -97,8 +109,10 @@ const findTokenTotals = SqlSchema.findAll({
         .groupBy(
           shares.userId,
           shares.agentId,
+          shares.source,
           shares.title,
           shares.repository,
+          shares.payer,
           shares.day,
           model,
           shares.fastRefused,

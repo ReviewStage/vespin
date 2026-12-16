@@ -80,14 +80,13 @@ import {
   type TitleRename,
 } from "../tasks/description-body.js";
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
-import {
-  DescriptionOutlineButton,
-  useDescriptionOutlineDoor,
-} from "../tasks/description-outline.js";
-import { useEditAgents } from "../tasks/edit-ref.js";
+import { useDescriptionOutlineDoor } from "../tasks/description-outline.js";
+import { editAgentsOf, useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
+import { MediaCommentsProvider } from "../tasks/media-comments-context.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
+import { TaskOrigin } from "../tasks/pull-request-origin.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -98,7 +97,6 @@ import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
-import { TerminalCommands } from "../tasks/terminal-commands.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
@@ -708,11 +706,11 @@ function DescriptionDocument({
     onPressTab({ kind: TAB_PRESS.PANEL, tab: turnChangesTab(agentId, messageId) });
   });
 
-  const {
-    onFork: forkDoor,
-    onContinue: continueDoor,
-    onSuggest: suggestDoor,
-  } = useAgentDraftDoors(agents, false, (draft) => openColumnTab(draftTab(draft)));
+  const { onFork: forkDoor, onContinue: continueDoor } = useAgentDraftDoors(
+    agents,
+    false,
+    (draft) => openColumnTab(draftTab(draft)),
+  );
 
   const showHistory = useSteadyDoor((save: number | undefined) => {
     if (opened !== undefined) tasks.onOpenHistory(opened.id, save);
@@ -965,12 +963,12 @@ function DescriptionDocument({
         waiting={waitingOf}
         shown={tasks.shown}
         onOpenAgent={(agentId) => openAgentTab(agentTab(agentId))}
+        onOpenArchived={openAgent}
         onOpenPullRequest={openPullRequestDoor}
         newAgent={newAgentStarts(mainTabs, agents)[0]}
         phone={
           room === SHELL_ROOM.NARROW
             ? {
-                onOpenArchived: openAgent,
                 onOpenInbox: () => {
                   if (openedId !== undefined) tasks.onShowInbox({ taskId: openedId });
                 },
@@ -1170,12 +1168,15 @@ function DescriptionDocument({
       />
     );
 
-  const terminalHere = agentOfTab(
-    sideFocused && sidePanel.tab !== undefined ? sidePanel.tab : mainTabs.tab,
-  );
-
   const overviewShown = isOverviewTab(tab);
   const detailsWide = overviewShown && !phone;
+
+  const nameOnlyBar =
+    detailsWide &&
+    runAgent === undefined &&
+    !barRename.editing &&
+    !rename.refused &&
+    !barRename.refused;
 
   const documentBody = (
     <Fill
@@ -1190,6 +1191,7 @@ function DescriptionDocument({
         <ListedDescriptionBody
           task={task}
           standing={standing}
+          origin={<TaskOrigin task={task} />}
           head={descriptionHead}
           onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
         />
@@ -1207,6 +1209,7 @@ function DescriptionDocument({
           looks={looks}
           sectionLinks={sectionLinks}
           standing={standing}
+          origin={<TaskOrigin task={read} />}
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
@@ -1305,9 +1308,6 @@ function DescriptionDocument({
       }}
       actions={
         <>
-          {pane === TASK_PANE.OVERVIEW ? (
-            <DescriptionOutlineButton key={task.id} door={outline} />
-          ) : null}
           <PlaceMore
             thing={PHONE_THING[pane]}
             shown={tasks.shown}
@@ -1319,213 +1319,211 @@ function DescriptionDocument({
     />
   ) : null;
 
+  const mediaComments =
+    taskId === undefined
+      ? undefined
+      : {
+          doors: {
+            agents: editAgentsOf(agents, (agent) => openAgentColumn(agent)),
+            me: agents.me,
+          },
+        };
+
   return (
     <LinkWorkspaceProvider value={workspace}>
-      <DescriptionCommentsProvider value={comments}>
-        <CommentFocusScope
-          taskId={inboxTaskId}
-          reveal={tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined}
-        >
-          <MemberDirectory workspace={home} readerId={tasks.me}>
-            <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
-              <TaskMentions value={mentions}>
-                <OpenAddressesHere value={openHere}>
-                  <TaskActions
-                    key={task.id}
-                    tasks={tasks}
-                    task={task}
-                    onRename={beginRename}
-                    hand={taskMenuHand}
-                  />
-                  {head}
-                  <TaskTopbarRow
-                    hidden={phone}
-                    tabbed={!phone && !detailsWide}
-                    besidePanel={
-                      sidePanel.open && !sidePanel.fullScreen && !detailsWide
-                        ? sidePanel.width
-                        : undefined
-                    }
-                  >
-                    <TaskTopbar
-                      task={listed}
-                      trail={
-                        runAgent === undefined
-                          ? undefined
-                          : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
-                      }
-                      tag={
-                        runPullRequest === undefined ? undefined : (
-                          <RunPullRequestChip url={runPullRequest} />
-                        )
-                      }
-                      detail={
-                        runPlace === undefined || runPullRequest !== undefined ? undefined : (
-                          <RunFiringWords place={runPlace} />
-                        )
-                      }
-                      details={
-                        phone ? undefined : { shown: overviewShown, onToggle: toggleDetails }
-                      }
-                      descriptionMenu={phone ? undefined : descriptionMenu}
-                      rename={phone ? undefined : barRename}
-                      shown={tasks.shown}
-                      actions={
-                        <>
-                          {rename.refused || barRename.refused ? (
-                            <ErrorState
-                              placement={ERROR_STATE_PLACEMENT.TOOLBAR}
-                              failure={failureShown({
-                                surface: FAILURE_SURFACE.TASK_RENAME,
-                                cause: FAILURE_CONDITION.REFUSED,
-                                refused: true,
-                              })}
-                            >
-                              {RENAME_FAILED_NOTE}
-                            </ErrorState>
-                          ) : null}
-                          {runPlace === undefined ? null : (
-                            <AutomationRunSteps
-                              place={runPlace}
-                              onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
-                            />
-                          )}
-                          {overviewShown ? (
-                            <DescriptionOutlineButton key={task.id} door={outline} />
-                          ) : null}
-                          <CopyChord copy={tasks.copy} />
-                          {terminalDoors.terminals ? (
-                            <TerminalCommands
-                              here={terminalHere}
-                              agents={agents}
-                              sidePanel={sidePanel}
-                              onShown={showSide}
-                            />
-                          ) : null}
-                          {tasks.history.viewing === undefined ? (
-                            <NewTabChord
-                              onNewTab={
-                                phone
-                                  ? newAgentOnPhone
-                                  : sideFocused
-                                    ? sidePanel.onNewTab
-                                    : mainTabs.onNewTab
-                              }
-                            />
-                          ) : null}
-                        </>
-                      }
+      <MediaCommentsProvider value={mediaComments}>
+        <DescriptionCommentsProvider value={comments}>
+          <CommentFocusScope
+            taskId={inboxTaskId}
+            reveal={tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined}
+          >
+            <MemberDirectory workspace={home} readerId={tasks.me}>
+              <AutomationDirectory workspace={home} wanted={run.any} onOpen={openAutomation}>
+                <TaskMentions value={mentions}>
+                  <OpenAddressesHere value={openHere}>
+                    <TaskActions
+                      key={task.id}
+                      tasks={tasks}
+                      task={task}
+                      onRename={beginRename}
+                      hand={taskMenuHand}
                     />
-                  </TaskTopbarRow>
-                  <TaskPage
-                    areaRef={setArea}
-                    columnRef={setColumn}
-                    panelOpen={sidePanel.open && !detailsWide}
-                    fullScreen={sidePanel.fullScreen}
-                    barless={detailsWide}
-                    tabs={
-                      <TaskTabsRow hidden={phone || detailsWide}>
-                        <MainTabBars
-                          task={listed}
-                          main={mainTabs}
-                          agents={agents}
-                          unread={tasks.unreadTabs}
-                          views={views}
-                          pins={{
-                            pinned: (agentId) =>
-                              pins.taskAgentPins.some((pin) => pin.agentId === agentId),
-                            onPin: pins.onPinAgent,
-                          }}
-                          keys={!phone && !sideFocused}
-                          shown={tasks.shown}
-                          onOpenTerminal={terminalDoors.onOpenTerminal}
-                          onOpenLocal={terminalDoors.onOpenLocal}
-                          onOpenBrowser={phone ? openBrowser : undefined}
-                          onShowShell={terminalDoors.onShowShell}
-                          onShown={phone ? setShownAgentTab : undefined}
-                          onOpenAgent={openAgentColumn}
-                          waiting={waitingOf}
-                        />
-                      </TaskTabsRow>
-                    }
-                    column={
-                      <>
-                        {sidePanel.fullScreen ? null : stranded.banner}
-                        {phone && runPlace !== undefined && runAgent !== undefined ? (
-                          <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
-                        ) : null}
-                        <TaskBody>
-                          <FindScope
-                            className="desktop-task-column"
-                            active={tasks.shown && !sideFocused}
-                            subject={{ task: task.id, tab: tab ?? MAIN_TAB.OVERVIEW }}
-                          >
-                            {documentBody}
-                            {tab === undefined || isOverviewTab(tab) ? (
-                              tab === undefined ? (
-                                <AgentColumn>{null}</AgentColumn>
-                              ) : null
-                            ) : (
-                              <AgentPane
-                                label={mainTabLabel(tab, tabAgentName)}
-                                tabbed
-                                tab={tab}
-                                agents={agents}
-                                shown={tasks.shown && !sidePanel.fullScreen}
-                                views={views}
-                                onOpenDelegation={openDelegationDoor}
-                                onOpenPullRequest={openPullRequestDoor}
-                                onOpenTarget={openTargetDoor}
-                                cards={cards}
-                                onFork={forkDoor}
-                                onContinue={continueDoor}
-                                onSuggest={suggestDoor}
-                                threads={threads}
-                                hidden={agentThreadsView !== undefined}
+                    {head}
+                    <TaskTopbarRow
+                      hidden={phone || nameOnlyBar}
+                      tabbed={!phone && !detailsWide}
+                      besidePanel={
+                        sidePanel.open && !sidePanel.fullScreen && !detailsWide
+                          ? sidePanel.width
+                          : undefined
+                      }
+                    >
+                      <TaskTopbar
+                        task={listed}
+                        trail={
+                          runAgent === undefined
+                            ? undefined
+                            : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
+                        }
+                        tag={
+                          runPullRequest === undefined ? undefined : (
+                            <RunPullRequestChip url={runPullRequest} />
+                          )
+                        }
+                        detail={
+                          runPlace === undefined || runPullRequest !== undefined ? undefined : (
+                            <RunFiringWords place={runPlace} />
+                          )
+                        }
+                        details={
+                          phone ? undefined : { shown: overviewShown, onToggle: toggleDetails }
+                        }
+                        descriptionMenu={phone ? undefined : descriptionMenu}
+                        rename={phone ? undefined : barRename}
+                        shown={tasks.shown}
+                        actions={
+                          <>
+                            {rename.refused || barRename.refused ? (
+                              <ErrorState
+                                placement={ERROR_STATE_PLACEMENT.TOOLBAR}
+                                failure={failureShown({
+                                  surface: FAILURE_SURFACE.TASK_RENAME,
+                                  cause: FAILURE_CONDITION.REFUSED,
+                                  refused: true,
+                                })}
+                              >
+                                {RENAME_FAILED_NOTE}
+                              </ErrorState>
+                            ) : null}
+                            {runPlace === undefined ? null : (
+                              <AutomationRunSteps
+                                place={runPlace}
+                                onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                               />
                             )}
-                            {agentThreadsView}
-                          </FindScope>
-                        </TaskBody>
-                      </>
-                    }
-                  >
-                    {drawing.panel !== undefined || sidePanel.toggleAsked ? (
-                      <Activity mode={detailsWide ? "hidden" : "visible"}>
-                        <SidePanel
-                          {...drawing}
-                          panel={drawing.panel ?? sidePanel}
-                          unread={tasks.unreadTabs}
-                          holder={SIDE_PANEL_HOLDER.TASK}
-                          taskId={task.id}
-                          workspaceId={openedWorkspace}
-                          repository={task.repository}
-                          pages={openedPagePlace}
-                          agents={agents}
-                          openAgents={mainTabs.openAgents}
-                          shownAgent={followedAgent(mainTabs.tab, {
-                            shown: tasks.shown,
-                            covered: sidePanel.fullScreen,
-                          })}
-                          views={views}
-                          shown={tasks.shown}
-                          focused={sideFocused}
-                          onOpenTarget={openTarget}
-                          banner={stranded.banner}
-                          taskOfTab={tasks}
-                          activity={phone ? { onShown: setShownTab } : undefined}
-                        />
-                      </Activity>
-                    ) : null}
-                    {stranded.dialog}
-                    {standingDoor.dialog}
-                  </TaskPage>
-                </OpenAddressesHere>
-              </TaskMentions>
-            </AutomationDirectory>
-          </MemberDirectory>
-        </CommentFocusScope>
-      </DescriptionCommentsProvider>
+                            <CopyChord copy={tasks.copy} />
+                            {tasks.history.viewing === undefined ? (
+                              <NewTabChord
+                                onNewTab={
+                                  phone
+                                    ? newAgentOnPhone
+                                    : sideFocused
+                                      ? sidePanel.onNewTab
+                                      : mainTabs.onNewTab
+                                }
+                              />
+                            ) : null}
+                          </>
+                        }
+                      />
+                    </TaskTopbarRow>
+                    <TaskPage
+                      areaRef={setArea}
+                      columnRef={setColumn}
+                      panelOpen={sidePanel.open && !detailsWide}
+                      fullScreen={sidePanel.fullScreen}
+                      barless={detailsWide}
+                      tabs={
+                        <TaskTabsRow hidden={phone || detailsWide}>
+                          <MainTabBars
+                            task={listed}
+                            main={mainTabs}
+                            agents={agents}
+                            unread={tasks.unreadTabs}
+                            views={views}
+                            pins={{
+                              pinned: (agentId) =>
+                                pins.taskAgentPins.some((pin) => pin.agentId === agentId),
+                              onPin: pins.onPinAgent,
+                            }}
+                            keys={!phone && !sideFocused}
+                            shown={tasks.shown}
+                            onOpenLocal={terminalDoors.onOpenLocal}
+                            onOpenBrowser={phone ? openBrowser : undefined}
+                            onShowShell={terminalDoors.onShowShell}
+                            onShown={phone ? setShownAgentTab : undefined}
+                            onOpenAgent={openAgentColumn}
+                            waiting={waitingOf}
+                          />
+                        </TaskTabsRow>
+                      }
+                      column={
+                        <>
+                          {sidePanel.fullScreen ? null : stranded.banner}
+                          {phone && runPlace !== undefined && runAgent !== undefined ? (
+                            <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
+                          ) : null}
+                          <TaskBody>
+                            <FindScope
+                              className="desktop-task-column"
+                              active={tasks.shown && !sideFocused}
+                              subject={{ task: task.id, tab: tab ?? MAIN_TAB.OVERVIEW }}
+                            >
+                              {documentBody}
+                              {tab === undefined || isOverviewTab(tab) ? (
+                                tab === undefined ? (
+                                  <AgentColumn>{null}</AgentColumn>
+                                ) : null
+                              ) : (
+                                <AgentPane
+                                  label={mainTabLabel(tab, tabAgentName)}
+                                  tabbed
+                                  tab={tab}
+                                  agents={agents}
+                                  shown={tasks.shown && !sidePanel.fullScreen}
+                                  views={views}
+                                  onOpenDelegation={openDelegationDoor}
+                                  onOpenPullRequest={openPullRequestDoor}
+                                  onOpenTarget={openTargetDoor}
+                                  cards={cards}
+                                  onFork={forkDoor}
+                                  onContinue={continueDoor}
+                                  threads={threads}
+                                  hidden={agentThreadsView !== undefined}
+                                />
+                              )}
+                              {agentThreadsView}
+                            </FindScope>
+                          </TaskBody>
+                        </>
+                      }
+                    >
+                      {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+                        <Activity mode={detailsWide ? "hidden" : "visible"}>
+                          <SidePanel
+                            {...drawing}
+                            panel={drawing.panel ?? sidePanel}
+                            unread={tasks.unreadTabs}
+                            holder={SIDE_PANEL_HOLDER.TASK}
+                            taskId={task.id}
+                            workspaceId={openedWorkspace}
+                            repository={task.repository}
+                            pages={openedPagePlace}
+                            agents={agents}
+                            openAgents={mainTabs.openAgents}
+                            shownAgent={followedAgent(mainTabs.tab, {
+                              shown: tasks.shown,
+                              covered: sidePanel.fullScreen,
+                            })}
+                            views={views}
+                            shown={tasks.shown}
+                            focused={sideFocused}
+                            onOpenTarget={openTarget}
+                            banner={stranded.banner}
+                            activity={phone ? { onShown: setShownTab } : undefined}
+                          />
+                        </Activity>
+                      ) : null}
+                      {stranded.dialog}
+                      {standingDoor.dialog}
+                    </TaskPage>
+                  </OpenAddressesHere>
+                </TaskMentions>
+              </AutomationDirectory>
+            </MemberDirectory>
+          </CommentFocusScope>
+        </DescriptionCommentsProvider>
+      </MediaCommentsProvider>
     </LinkWorkspaceProvider>
   );
 }

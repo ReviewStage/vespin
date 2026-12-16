@@ -8,7 +8,6 @@ env:
     arguments:
       fixture: inbox
       refuseWrites: "true"
-      holdNotices: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -24,18 +23,17 @@ env:
 - extendedWaitUntil:
     visible: "The task could not be unpinned\\..*"
     timeout: 5000
-- assertVisible:
-    id: "failure-notice-retry"
+- assertVisible: "Try again"
 - takeScreenshot: failure-notice
-- tapOn:
-    id: "failure-notice-retry"
-- assertVisible: "The task could not be unpinned\\..*"
-- assertVisible: "Pinned"
-- runFlow:
-    file: subflows/notice-away.yaml
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "The task could not be unpinned\\..*"
+    timeout: 5000
+- tapOn: "Cancel"
 - extendedWaitUntil:
     notVisible: "The task could not be unpinned\\..*"
     timeout: 3000
+- assertVisible: "Pinned"
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -49,13 +47,12 @@ env:
 - extendedWaitUntil:
     visible: "The task could not be marked done\\..*"
     timeout: 5000
-- assertVisible: "Weekly digest email"
 - takeScreenshot: failure-notice-mark-done
-- runFlow:
-    file: subflows/notice-away.yaml
+- tapOn: "Cancel"
 - extendedWaitUntil:
     notVisible: "The task could not be marked done\\..*"
     timeout: 3000
+- assertVisible: "Weekly digest email"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -75,18 +72,14 @@ env:
 - assertVisible: "Following could not be changed\\..*"
 - waitForAnimationToEnd
 - takeScreenshot: failure-notice-add-follower
+- tapOn: "Cancel"
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       refuseWrites: "true"
-      holdNotices: "true"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml

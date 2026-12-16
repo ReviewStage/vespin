@@ -9,6 +9,7 @@ import {
   IconButton,
   ONE_LINE_END,
   PaneBar,
+  PaneBarActions,
   type PaneBarMenu,
   TerminalIcon,
   Tooltip,
@@ -110,6 +111,9 @@ function PaneBars(): React.JSX.Element {
             menu={PAGE_MENU}
           />
         </div>
+      </CatalogSection>
+      <CatalogSection id="pane-bar-actions" title="Actions and ⋯ drawn in another bar's row">
+        <PaneBarActions actions={<ViewSource />} menu={PAGE_MENU} />
       </CatalogSection>
       <CatalogSection id="pane-bar-narrow" title="A narrow bar fades its title">
         <div className="catalog-narrow">

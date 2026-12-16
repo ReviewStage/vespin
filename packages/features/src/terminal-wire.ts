@@ -37,6 +37,23 @@ const terminalSummarySchema = EffectSchema.Struct({
 
 export type ShellExit = NonNullable<(typeof terminalSummarySchema.Type)["exited"]>;
 
+export const RUN_ACTION_OUTPUT = {
+  TAIL_BYTES: 256 * 1024,
+  READ_MAX_BYTES: 256 * 1024,
+} as const;
+
+export const runActionOutputAnswerSchema = EffectSchema.Struct({
+  run: EffectSchema.String,
+  data: EffectSchema.String,
+  at: EffectSchema.Int,
+  next: EffectSchema.Int,
+  more: EffectSchema.Boolean,
+  running: EffectSchema.Boolean,
+  exited: terminalSummarySchema.fields.exited,
+});
+
+export type RunActionOutputAnswer = typeof runActionOutputAnswerSchema.Type;
+
 export type TerminalSummary = typeof terminalSummarySchema.Type;
 
 export const terminalsAnswerSchema = EffectSchema.Struct({
@@ -59,8 +76,6 @@ export const terminalRenameRequestSchema = EffectSchema.Struct({ title });
 export const sandboxResumedAnswerSchema = EffectSchema.Struct({
   sandbox: literalsReadingUnknown(Object.values(SANDBOX_STATE), SANDBOX_STATE.STARTING),
 });
-
-export const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
 
 export const TERMINAL_RELAY = {
   PATH: "/api/terminal/sessions",
@@ -86,51 +101,3 @@ export const terminalRelayResizeSchema = EffectSchema.Struct({
   cols: EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum: 1_000 })),
   rows: EffectSchema.Int.check(EffectSchema.isBetween({ minimum: 1, maximum: 1_000 })),
 });
-
-/** @public */
-export const terminalRelayServiceFrameSchema = EffectSchema.Union([
-  EffectSchema.Struct({ type: EffectSchema.Literal(TERMINAL_RELAY_FRAME.ATTACHED) }),
-  EffectSchema.Struct({
-    type: EffectSchema.Literal(TERMINAL_RELAY_FRAME.EXITED),
-    code: EffectSchema.Int,
-  }),
-]);
-
-export const RELAY_SOCKET_END = {
-  STOPPED: "stopped",
-  GONE: "gone",
-  EXITED: "exited",
-  STARTING: "starting",
-  DROPPED: "dropped",
-  UNATTACHED: "unattached",
-} as const;
-
-export type RelaySocketEnd =
-  | { readonly kind: typeof RELAY_SOCKET_END.EXITED; readonly code: number | undefined }
-  | {
-      readonly kind: Exclude<
-        (typeof RELAY_SOCKET_END)[keyof typeof RELAY_SOCKET_END],
-        typeof RELAY_SOCKET_END.EXITED
-      >;
-    };
-
-const END_BY_CLOSE: ReadonlyMap<number, RelaySocketEnd["kind"]> = new Map([
-  [TERMINAL_RELAY_CLOSE.STOPPED, RELAY_SOCKET_END.STOPPED],
-  [TERMINAL_RELAY_CLOSE.GONE, RELAY_SOCKET_END.GONE],
-  [TERMINAL_RELAY_CLOSE.EXITED, RELAY_SOCKET_END.EXITED],
-  [TERMINAL_RELAY_CLOSE.STARTING, RELAY_SOCKET_END.STARTING],
-]);
-
-export function socketEnding(
-  closeCode: number | undefined,
-  exitCode: number | undefined,
-  attached: boolean,
-): RelaySocketEnd {
-  const said = closeCode === undefined ? undefined : END_BY_CLOSE.get(closeCode);
-
-  if (said === RELAY_SOCKET_END.EXITED) return { kind: said, code: exitCode };
-
-  if (said !== undefined) return { kind: said };
-
-  return { kind: attached ? RELAY_SOCKET_END.DROPPED : RELAY_SOCKET_END.UNATTACHED };
-}

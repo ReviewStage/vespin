@@ -46,11 +46,13 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type {
-  AppTranscript,
-  AppTranscriptGap,
-  AppTranscriptNewestRead,
-  AppTranscriptRead,
+import {
+  type AppTranscript,
+  type AppTranscriptGap,
+  type AppTranscriptNewestRead,
+  type AppTranscriptRead,
+  LIVE_SEAL_ERROR,
+  type LiveSealError,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
@@ -85,10 +87,32 @@ const IDLE = Duration.seconds(30);
 
 const RESEALS = 4;
 
+const SERVER_STATUS = 500;
+
 function noAnswer(facts: FailureFacts | undefined): boolean {
   if (facts === undefined) return false;
 
   return facts.fault === CALL_FAULT.NETWORK || noAnswer(facts.cause);
+}
+
+function gateShut(facts: FailureFacts | undefined): boolean {
+  if (facts === undefined) return false;
+
+  return facts._tag === FAILURE_FACT.GATE_CLOSED || gateShut(facts.cause);
+}
+
+function servedFault(facts: FailureFacts | undefined): boolean {
+  if (facts === undefined) return false;
+
+  return (facts.status ?? 0) >= SERVER_STATUS || servedFault(facts.cause);
+}
+
+function sealErrorOf(failed: Failed): LiveSealError {
+  if (gateShut(failed.cause)) return LIVE_SEAL_ERROR.CLOSED;
+
+  if (noAnswer(failed.cause)) return LIVE_SEAL_ERROR.NETWORK;
+
+  return servedFault(failed.cause) ? LIVE_SEAL_ERROR.SERVER : LIVE_SEAL_ERROR.REFUSED;
 }
 
 function resealing(): (failed: Failed) => boolean {
@@ -102,10 +126,21 @@ function resealing(): (failed: Failed) => boolean {
   };
 }
 
+interface SealTally {
+  readonly attempts: number;
+  readonly error?: LiveSealError;
+}
+
 class SealUnanswered extends Data.TaggedError("SealUnanswered")<{
   readonly failure: string;
   readonly cause?: FailureFacts;
+  readonly tally: SealTally;
 }> {}
+
+interface Sealed {
+  readonly answer: Option.Option<AgentTranscriptLiveAnswer>;
+  readonly tally: SealTally;
+}
 
 export class TranscriptKey extends Data.Class<{
   readonly agentId: string;
@@ -129,14 +164,16 @@ export type TranscriptState = LiveState<
 interface LiveTimes {
   sealedAt?: number;
   rowsAt?: number;
+  tally?: SealTally;
 }
 
 type Standing =
   | {
       readonly kind: typeof LIVE_STATE.LIVE;
       readonly state: SubscriptionRef.SubscriptionRef<TranscriptState>;
+      readonly tally?: SealTally;
     }
-  | { readonly kind: typeof LIVE_STATE.REFUSED };
+  | { readonly kind: typeof LIVE_STATE.REFUSED; readonly tally: SealTally };
 
 interface Failed {
   readonly failure: string;
@@ -172,6 +209,7 @@ function digestOf(rows: AgentTranscriptLiveRows): string {
     launch: rows.launch ?? [],
     boot: rows.boot ?? [],
     calls: rows.calls ?? [],
+    reactions: rows.reactions ?? [],
     awaiting: rows.window
       .filter((row) => row.role === MESSAGE_ROLE.USER && row.turnStatus === null)
       .map(({ id }) => ({ id })),
@@ -255,24 +293,39 @@ function sealedOf(
     after?: string,
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>,
-): Effect.Effect<Option.Option<AgentTranscriptLiveAnswer>, SealUnanswered> {
+): Effect.Effect<Sealed, SealUnanswered> {
   const again = resealing();
+  let attempts = 0;
+  let error: LiveSealError | undefined;
+  const tally = (): SealTally => (error === undefined ? { attempts } : { attempts, error });
 
-  return seal(false, undefined, AGENT_CURSOR_START).pipe(
+  const first = seal(false, undefined, AGENT_CURSOR_START);
+
+  return Effect.andThen(
+    Effect.sync(() => {
+      attempts += 1;
+    }),
+    first,
+  ).pipe(
     Effect.flatMap((answer) => {
-      if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
+      if (!("failure" in answer)) {
+        return Effect.succeed({ answer: Option.some(answer), tally: tally() });
+      }
 
       if (
         answer.failure === AGENT_CALL_FAILURE.NOT_FOUND ||
         answer.failure === LIVE_SIGNED_OUT.failure
       ) {
-        return Effect.succeed(Option.none());
+        return Effect.succeed({ answer: Option.none(), tally: tally() });
       }
 
       const { failure, cause } = answer;
+      error = sealErrorOf(answer);
 
       return Effect.fail(
-        new SealUnanswered(cause === undefined ? { failure } : { failure, cause }),
+        new SealUnanswered(
+          cause === undefined ? { failure, tally: tally() } : { failure, cause, tally: tally() },
+        ),
       );
     }),
     Effect.retry(followBackoffWhile((unsealed: SealUnanswered) => again(unsealed))),
@@ -307,9 +360,9 @@ export function transcriptFollows<Key = TranscriptKey>(
                   : Effect.void,
               );
 
-        const first = yield* sealedOf(seal);
+        const { answer: first, tally } = yield* sealedOf(seal);
 
-        if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
+        if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED, tally } as const;
 
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
         const windowMessagesOf = keptWindowMessages();
@@ -342,7 +395,7 @@ export function transcriptFollows<Key = TranscriptKey>(
           ),
         );
 
-        return { kind: LIVE_STATE.LIVE, state } as const;
+        return { kind: LIVE_STATE.LIVE, state, tally } as const;
       }),
   });
 }
@@ -391,6 +444,18 @@ function pageBehind(answer: TranscriptNowAnswer | AgentMessagesAnswerView): bool
 
 function unansweredPage(cause: FailureFacts): AgentTranscriptPage {
   return { failure: AGENT_CALL_FAILURE.UNANSWERED, cause };
+}
+
+const toldTallies = new WeakSet<SealTally>();
+
+function sealTold(
+  tally: SealTally | undefined,
+): Pick<AppTranscriptNewestRead, "liveSealAttempts" | "liveSealError"> {
+  if (tally === undefined) return {};
+
+  return tally.error === undefined
+    ? { liveSealAttempts: tally.attempts }
+    : { liveSealAttempts: tally.attempts, liveSealError: tally.error };
 }
 
 function sealFacts({ failure, cause }: SealUnanswered): FailureFacts {
@@ -762,6 +827,7 @@ export function followTranscript<Key>(
                 ? undefined
                 : { liveSealedAt: liveTimes.sealedAt }),
               ...(liveTimes.rowsAt === undefined ? undefined : { liveRowsAt: liveTimes.rowsAt }),
+              ...sealTold(liveTimes.tally),
             };
           }
 
@@ -827,6 +893,12 @@ export function followTranscript<Key>(
         Effect.gen(function* () {
           const sealed = yield* Effect.result(RcMap.get(follows, key));
           liveTimes.sealedAt = yield* Clock.currentTimeMillis;
+          const tally = Result.isSuccess(sealed) ? sealed.success.tally : sealed.failure.tally;
+
+          if (tally !== undefined && !toldTallies.has(tally)) {
+            toldTallies.add(tally);
+            liveTimes.tally = tally;
+          }
 
           if (Result.isSuccess(sealed) && sealed.success.kind === LIVE_STATE.LIVE) {
             yield* Effect.forkScoped(Effect.andThen(firstMoved(sealed.success.state), rowsLanded));

@@ -12,6 +12,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     addInteraction(UIContextMenuInteraction(delegate: self))
+    MenuHoldGuard.guarding(self)
   }
 
   func contextMenuInteraction(
@@ -20,6 +21,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   ) -> UIContextMenuConfiguration? {
     let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
     guard let built else { return nil }
+    InputWatch.menuBuilt()
     let json = menu
     let preview: UIContextMenuContentPreviewProvider? =
       treeHasPreview(json) ? { treePreviewController(json) } : nil
@@ -44,6 +46,14 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
 
   func contextMenuInteraction(
     _ interaction: UIContextMenuInteraction,
+    willDisplayMenuFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    cancelReactPresses(above: self)
+  }
+
+  func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
     willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
     animator: any UIContextMenuInteractionCommitAnimating
   ) {
@@ -55,7 +65,9 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   private func rounded() -> UITargetedPreview? {
     guard corner > 0, window != nil else { return nil }
     let parameters = UIPreviewParameters()
-    parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: corner)
+    parameters.backgroundColor = .clear
+    let shown = CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, liftRoom()))
+    parameters.visiblePath = UIBezierPath(roundedRect: shown, cornerRadius: corner)
     return UITargetedPreview(view: self, parameters: parameters)
   }
 }

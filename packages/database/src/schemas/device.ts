@@ -3,6 +3,7 @@ import type {
   DeviceCapability,
   DevicePlatform,
   DeviceSetup,
+  DeviceVmsUnavailable,
   HostUpdate,
 } from "@repo/features/device-agent-wire";
 import type { AllowedAppLook, MachineCommandMode } from "@repo/features/machine-command-wire";
@@ -34,6 +35,7 @@ export const device = pgTable(
     capabilities: text("capabilities").$type<DeviceCapability>().array().notNull().default([]),
     setup: text("setup").$type<DeviceSetup>(),
     setupFailure: text("setup_failure"),
+    vmsUnavailable: text("vms_unavailable").$type<DeviceVmsUnavailable>(),
     updatePhase: text("update_phase").$type<HostUpdate>(),
     updateFailure: text("update_failure"),
     commandMode: text("command_mode").$type<MachineCommandMode>(),

@@ -11,7 +11,12 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppInboxItems, AppInboxTaskHolding } from "@repo/host/app-state";
-import { inboxHoldingsWithOlder, selectInboxHeldBeyondFeed } from "@repo/host/app-state-reads";
+import {
+  inboxHoldingsWithOlder,
+  inboxWithOlder,
+  selectInboxHeldBeyondFeed,
+  selectInboxOlder,
+} from "@repo/host/app-state-reads";
 import { useMinute } from "@repo/ui";
 
 import { useMemo } from "react";
@@ -75,6 +80,24 @@ function openedAmong(
   return [...onTask, ...onAgent][0];
 }
 
+function holdsAny(items: AppInboxItems | undefined): items is AppInboxItems {
+  if (items === undefined) return false;
+
+  return (
+    Object.keys(items[INBOX_SCOPE_KIND.TASK]).length > 0 ||
+    Object.keys(items.agents ?? {}).length > 0
+  );
+}
+
+function olderShown(
+  paged: AppInboxItems | undefined,
+  opened: AppInboxItems | undefined,
+): AppInboxItems | undefined {
+  if (!holdsAny(paged)) return opened;
+
+  return opened === undefined ? paged : inboxWithOlder(paged, opened);
+}
+
 function onTask(listed: InboxListed<InboxAnyHolder>): InboxListed | undefined {
   const { holder, item } = listed;
 
@@ -103,13 +126,15 @@ export function useInboxListing(tasks: TasksControl) {
 
   const heldBeyond = useAppStateSlice(selectInboxHeldBeyondFeed);
   const opened = useMemo(() => openedAmong(heldBeyond, asked?.itemId), [heldBeyond, asked?.itemId]);
+  const paged = useAppStateSlice(selectInboxOlder);
+  const older = useMemo(() => olderShown(paged, opened), [paged, opened]);
 
   const {
     groups: taskless,
     listed: tasklessListed,
     listedWhole: tasklessListedWhole,
     ...tasklessFeed
-  } = useTasklessInboxGroups(tasks.workspace?.id, tasks.agentsCarried, tasks.agents.models, opened);
+  } = useTasklessInboxGroups(tasks.workspace?.id, tasks.agentsCarried, tasks.agents.models, older);
 
   const askedItemId = asked?.itemId;
 
@@ -198,13 +223,13 @@ export function useInboxListing(tasks: TasksControl) {
 
   const withOlder = useMemo(
     () =>
-      opened === undefined
+      older === undefined
         ? undefined
         : inboxHoldingsWithOlder(
             { read: held, tasks: holdings, agents: NO_AGENTS, keptHolders: NO_TASKS },
-            opened,
+            older,
           ),
-    [held, holdings, opened],
+    [held, holdings, older],
   );
 
   const workspaceId = tasks.workspace?.id;
@@ -272,7 +297,7 @@ export function useInboxListing(tasks: TasksControl) {
   return {
     named,
     marks,
-    groups: everyItem,
+    groups: everyListed,
     whole,
     chosen,
     chosenItem,

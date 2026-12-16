@@ -2,7 +2,12 @@ import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { TaskSectionIcon, TaskSectionIconColor } from "@repo/features/task-section-wire";
+import {
+  knownTaskSectionIcon,
+  type LooseTaskSectionIcon,
+  type TaskSectionIcon,
+  type TaskSectionIconColor,
+} from "@repo/features/task-section-wire";
 import {
   TASK_PRIORITY_WORDS,
   TASK_STATUS_TONE,
@@ -14,6 +19,7 @@ import {
   type Glyph,
   glyphImage,
   type MarkLayer,
+  runActionGlyph,
   sectionEmoji,
   sectionGlyph,
   UNASSIGNED_UNDER,
@@ -122,6 +128,20 @@ export function agentLead(
   return harness === undefined
     ? { symbol: GLYPH.AGENT }
     : { mark: { kind: CHOICE_MARK.HARNESS, provider: harness } };
+}
+
+export function runActionLead(icon: LooseTaskSectionIcon | undefined): MenuLead {
+  const known = icon === undefined ? undefined : knownTaskSectionIcon(icon);
+  const emoji = sectionEmoji(known);
+
+  if (emoji !== undefined) return { mark: { kind: CHOICE_MARK.EMOJI, emoji } };
+
+  const glyph = runActionGlyph(known);
+  const color = sectionGlyphColor(known);
+
+  return color === undefined
+    ? { symbol: glyph }
+    : { mark: { kind: CHOICE_MARK.SECTION_GLYPH, glyph, color } };
 }
 
 type LedItem = MenuLead & { readonly detail?: string | undefined };
@@ -433,9 +453,9 @@ function glyphIcon(glyph: Glyph, color?: string, under?: MarkLayer): MenuIcon {
 }
 
 export function saysUnder(choice: MenuLead): boolean {
-  const kind = choiceLook(choice)?.kind;
+  const look = choiceLook(choice);
 
-  return kind !== MENU_ICON.MARK && kind !== MENU_ICON.EMOJI;
+  return look?.kind !== MENU_ICON.MARK || look.sized;
 }
 
 function lookInk(

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
@@ -9,10 +9,12 @@ import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/d
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
 import {
   installedSkillContentSchema,
+  installedSkillDraftSchema,
   installedSkillInstallAnswerSchema,
   installedSkillListAnswerSchema,
   installedSkillPreviewSchema,
   installedSkillRemovedAnswerSchema,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
 } from "@repo/features/installed-skill-route-wire";
 import {
@@ -70,6 +72,7 @@ interface FakeRepository {
   readonly private: boolean;
   readonly branches: Map<string, string>;
   readonly commits: Map<string, Commit>;
+  readonly archiveServed: boolean;
 }
 
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
@@ -107,7 +110,13 @@ function tarHeader(name: string, type: string, size: number): Uint8Array {
   return header;
 }
 
+const archives = new Map<string, Uint8Array<ArrayBuffer>>();
+
 function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuffer> {
+  const key = `${repository.owner}/${repository.name}@${sha}`;
+  const made = archives.get(key);
+
+  if (made !== undefined) return made;
   const tail = ` comment=${sha}\n`;
   let length = tail.length + 1;
 
@@ -116,6 +125,7 @@ function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuf
 
   const entries: [string, string, string][] = [
     ["pax_global_header", "g", `${length}${tail}`],
+    [`${repository.name}-${sha}/`, "5", ""],
     ...Object.entries(repository.commits.get(sha) ?? {}).map(
       ([path, content]): [string, string, string] => [
         `${repository.name}-${sha}/${path}`,
@@ -135,7 +145,33 @@ function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuf
     ];
   });
 
-  return new Uint8Array(gzipSync(Buffer.concat([...blocks, new Uint8Array(1024)])));
+  const archive = new Uint8Array(
+    gzipSync(Buffer.concat([...blocks, new Uint8Array(1024)]), { level: 1 }),
+  );
+
+  archives.set(key, archive);
+
+  return archive;
+}
+
+function treeOf(repository: FakeRepository, treeSha: string): Response {
+  const [sha = "", folder = ""] = treeSha.split(":");
+  const files = Object.entries(repository.commits.get(sha) ?? {});
+
+  const tree = files.flatMap(([path, text]) =>
+    path.startsWith(`${folder}/`)
+      ? [
+          {
+            path: path.slice(folder.length + 1),
+            type: "blob",
+            mode: "100644",
+            size: Buffer.byteLength(text),
+          },
+        ]
+      : [],
+  );
+
+  return tree.length === 0 ? notFound() : Response.json({ sha, tree, truncated: false });
 }
 
 function repositoryScript(repository: FakeRepository) {
@@ -146,9 +182,11 @@ function repositoryScript(repository: FakeRepository) {
     if (url.host === "codeload.github.com" && url.pathname.startsWith(codeload)) {
       const sha = commitOf(repository, decodeURIComponent(url.pathname.slice(codeload.length)));
 
-      return !repository.private && sha !== undefined
+      if (repository.private || sha === undefined) return notFound();
+
+      return repository.archiveServed
         ? new Response(archiveOf(repository, sha))
-        : notFound();
+        : new Response(null, { status: 503 });
     }
 
     const base = `/repos/${repository.owner}/${repository.name}`;
@@ -172,17 +210,62 @@ function repositoryScript(repository: FakeRepository) {
       });
     }
 
+    const head = /^\/git\/ref\/heads\/(.+)$/u.exec(decodeURIComponent(rest));
+
+    if (head !== null) {
+      const sha = repository.branches.get(head[1] ?? "");
+
+      return sha === undefined ? notFound() : Response.json({ object: { type: "commit", sha } });
+    }
+
+    const tree = /^\/git\/trees\/(.+)$/u.exec(rest);
+
+    if (tree !== null) return treeOf(repository, decodeURIComponent(tree[1] ?? ""));
+
+    const contents = /^\/contents\/(.+)$/u.exec(rest);
+
+    if (contents !== null) {
+      const text = repository.commits.get(url.searchParams.get("ref") ?? "")?.[
+        decodeURIComponent(contents[1] ?? "")
+      ];
+
+      return text === undefined
+        ? notFound()
+        : Response.json({
+            type: "file",
+            size: Buffer.byteLength(text),
+            encoding: "base64",
+            content: Buffer.from(text).toString("base64"),
+          });
+    }
+
     const tarball = /^\/tarball\/(.+)$/u.exec(rest);
 
     const sha =
       tarball === null ? undefined : commitOf(repository, decodeURIComponent(tarball[1] ?? ""));
 
-    return sha === undefined ? notFound() : new Response(archiveOf(repository, sha));
+    if (sha === undefined) return notFound();
+
+    return repository.archiveServed
+      ? new Response(archiveOf(repository, sha))
+      : new Response(null, { status: 503 });
   };
 }
 
-function fakeRepository(owner: string, name: string, isPrivate = false): FakeRepository {
-  return { owner, name, private: isPrivate, branches: new Map(), commits: new Map() };
+function fakeRepository(
+  owner: string,
+  name: string,
+  isPrivate = false,
+  archiveServed = true,
+): FakeRepository {
+  return {
+    owner,
+    name,
+    private: isPrivate,
+    branches: new Map(),
+    commits: new Map(),
+    archiveServed,
+  };
 }
 
 let installationsMade = 0;
@@ -332,6 +415,176 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
         assert.deepEqual(
           yield* ask(`${SKILLS}/preview`, owner, preview(connected, `${paste}/tree/nowhere`)),
           { status: HOSTED_HTTP_STATUS.FORBIDDEN, body: unreached },
+        );
+      }),
+  );
+
+  it.effect(
+    "a repository whose archive passes 16 MB previews every skill in it and installs one",
+    () =>
+      Effect.gen(function* () {
+        const studio = fakeRepository("acme", "studio");
+        const motion = skillFile("motion", "Moves things on screen.");
+        commitTo(studio, "main", {
+          "assets/render.bin": randomBytes(17 * 1024 * 1024).toString("base64"),
+          "skills/motion/SKILL.md": motion,
+          "skills/motion/references/easing.md": "Ease out.",
+          "skills/figma/SKILL.md": skillFile("figma", "Reads a design."),
+        });
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const ask = yield* routes(githubReaching([], undefined, {}, repositoryScript(studio)));
+        const whole = "https://github.com/acme/studio";
+
+        const previewed = sourcePreview(
+          yield* ask(`${SKILLS}/preview`, owner, preview(workspace, whole)),
+        );
+
+        assert.deepEqual(
+          previewed.skills.map(({ name, path, fileCount, bytes }) => ({
+            name,
+            path,
+            fileCount,
+            bytes,
+          })),
+          [
+            {
+              name: "figma",
+              path: "skills/figma",
+              fileCount: 1,
+              bytes: Buffer.byteLength(skillFile("figma", "Reads a design.")),
+            },
+            {
+              name: "motion",
+              path: "skills/motion",
+              fileCount: 2,
+              bytes: Buffer.byteLength(motion) + Buffer.byteLength("Ease out."),
+            },
+          ],
+        );
+
+        const [made] = readAnswer(
+          installedSkillInstallAnswerSchema,
+          201,
+          yield* ask(
+            SKILLS,
+            owner,
+            install({
+              workspaceId: workspace,
+              scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+              text: whole,
+              skills: ["motion"],
+            }),
+          ),
+        ).skills;
+
+        assert.ok(made);
+        assert.equal(yield* storedText(owner, made.id, "SKILL.md"), motion);
+      }),
+  );
+
+  it.effect(
+    "a skill's folder previews and installs from GitHub's API alone, while a link to the whole repository still needs its archive",
+    () =>
+      Effect.gen(function* () {
+        const reel = fakeRepository("acme", "reel", false, false);
+        const motion = skillFile("motion", "Moves things on screen.");
+        commitTo(reel, "main", {
+          "skills/motion/SKILL.md": motion,
+          "skills/motion/references/easing.md": "Ease out.",
+          "skills/figma/SKILL.md": skillFile("figma", "Reads a design."),
+        });
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const ask = yield* routes(githubReaching([], undefined, {}, repositoryScript(reel)));
+        const folder = "https://github.com/acme/reel/tree/main/skills/motion";
+
+        const previewed = sourcePreview(
+          yield* ask(`${SKILLS}/preview`, owner, preview(workspace, folder)),
+        );
+
+        assert.deepEqual(
+          previewed.skills.map(({ name, path, fileCount }) => ({ name, path, fileCount })),
+          [{ name: "motion", path: "skills/motion", fileCount: 2 }],
+        );
+        assert.equal(previewed.sha, reel.branches.get("main"));
+
+        const [made] = readAnswer(
+          installedSkillInstallAnswerSchema,
+          201,
+          yield* ask(
+            SKILLS,
+            owner,
+            install({
+              workspaceId: workspace,
+              scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+              text: folder,
+              skills: ["motion"],
+            }),
+          ),
+        ).skills;
+
+        assert.ok(made);
+        assert.equal(yield* storedText(owner, made.id, "SKILL.md"), motion);
+
+        assert.deepEqual(
+          sourcePreview(
+            yield* ask(`${SKILLS}/preview`, owner, preview(workspace, "acme/reel/skills/motion")),
+          ).skills.map(({ name }) => name),
+          ["motion"],
+        );
+        assert.deepEqual(
+          (yield* ask(
+            `${SKILLS}/preview`,
+            owner,
+            preview(workspace, "https://github.com/acme/reel"),
+          )).body,
+          { error: HOSTED_API_ERROR.GITHUB_UNANSWERED },
+        );
+      }),
+  );
+
+  it.effect(
+    "a draft of a paste naming several skills offers only those to pick from, and fills the one it names that the repository holds",
+    () =>
+      Effect.gen(function* () {
+        const kit = fakeRepository("acme", "kit");
+        commitTo(kit, "main", {
+          "skills/grill-me/SKILL.md": skillFile("grill-me", "Grill me."),
+          "skills/grilling/SKILL.md": skillFile("grilling", "Grill a plan."),
+          "skills/review/SKILL.md": skillFile("review", "Review a pull request."),
+        });
+        const solo = fakeRepository("acme", "solo");
+        commitTo(solo, "main", { "SKILL.md": skillFile("solo", "The one skill.") });
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const kitScript = repositoryScript(kit);
+        const soloScript = repositoryScript(solo);
+
+        const ask = yield* routes(
+          githubReaching([], undefined, {}, (sent) => kitScript(sent) ?? soloScript(sent)),
+        );
+
+        const drafted = (text: string) =>
+          Effect.map(ask(`${SKILLS}/draft`, owner, preview(workspace, text)), (answer) =>
+            readAnswer(installedSkillDraftSchema, HOSTED_HTTP_STATUS.OK, answer),
+          );
+
+        const several = yield* drafted("npx skills add acme/kit --skill grill-me --skill grilling");
+        assert.deepEqual(
+          several.kind === SKILL_DRAFT_KIND.CHOOSE
+            ? several.skills.map(({ name }) => name)
+            : several,
+          ["grill-me", "grilling"],
+        );
+
+        const one = yield* drafted("npx skills add acme/kit --skill review --skill missing");
+        assert.deepEqual(one.kind === SKILL_DRAFT_KIND.DRAFT ? one.form.name : one, "review");
+
+        const other = yield* drafted("npx skills add acme/solo --skill missing");
+        assert.deepEqual(
+          other.kind === SKILL_DRAFT_KIND.CHOOSE ? other.skills.map(({ name }) => name) : other,
+          ["solo"],
         );
       }),
   );

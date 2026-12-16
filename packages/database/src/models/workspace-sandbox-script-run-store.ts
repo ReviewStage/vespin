@@ -23,7 +23,7 @@ export type WorkspaceScriptRunWrite = typeof RunWriteSchema.Type;
 
 const RunAgentSchema = Schema.Struct({
   id: Schema.String,
-  taskId: Schema.String,
+  taskId: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   model: Schema.String,
   automationOrigin: Schema.NullOr(Schema.Struct({ name: Schema.String })),

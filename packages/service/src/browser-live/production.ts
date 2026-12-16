@@ -6,87 +6,120 @@ import {
   renewBrowserTabTakeover,
   takeOverBrowserTab,
 } from "@repo/database/models/agent-browser-tabs";
+import {
+  handBackDesktop,
+  readVisibleDesktop,
+  renewDesktopTakeover,
+  takeOverDesktop,
+} from "@repo/database/models/agent-desktop-drivers";
 import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { standingSessionsNamed } from "@repo/database/models/recorded-session";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
-import { AgentBrowser, agentBrowserOver } from "../agents/browser/agent-browser.js";
+import { withPlacedRecordedSandbox, withRecordedSandbox } from "../agents/agent-sandbox-open.js";
+import {
+  AgentBrowser,
+  agentBrowserPlaced,
+  proxiedCdpDialer,
+} from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sandboxLetGo } from "../agents/coder-host/runner-sessions.js";
-import { sandboxPtyOf } from "../agents/sandbox-pty.js";
+import { connectDesktopLive } from "../agents/desktop/desktop-live-bridge.js";
+import { sandboxDesktopOver } from "../agents/desktop/sandbox-desktop.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
+import { desktopLiveDependencies } from "./desktop.js";
 import type { BrowserLiveDependencies } from "./relay.js";
+import type { BrowserLiveRoutes } from "./service.js";
 
-export type BrowserLiveServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
+export type BrowserLiveServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | AgentImage
+  | SandboxRegistry;
 
-export const browserLiveDependencies: Effect.Effect<
-  BrowserLiveDependencies,
-  never,
-  BrowserLiveServices
-> = Effect.gen(function* () {
-  const context = yield* Effect.context<BrowserLiveServices>();
+export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, BrowserLiveServices> =
+  Effect.gen(function* () {
+    const context = yield* Effect.context<BrowserLiveServices>();
 
-  const run = <A, E>(effect: Effect.Effect<A, E, BrowserLiveServices>) =>
-    Effect.provideContext(effect, context);
+    const run = <A, E>(effect: Effect.Effect<A, E, BrowserLiveServices>) =>
+      Effect.provideContext(effect, context);
 
-  const sandbox = yield* Sandbox;
-  const browser = agentBrowserOver(sandbox, sandboxPtyOf(sandbox), yield* AgentImage);
+    const image = yield* AgentImage;
+    const placing = yield* Effect.context<DatabaseServices | SandboxRegistry>();
+    const browser = agentBrowserPlaced(proxiedCdpDialer, image, placing);
+    const desktop = sandboxDesktopOver(image, placing);
 
-  return {
-    readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
-    sessionOf: (conversationId) =>
-      run(
-        Effect.map(standingSessionsNamed([conversationId]), ([session]) =>
-          Option.fromUndefinedOr(session?.sessionId),
+    const tab: BrowserLiveDependencies = {
+      readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
+      sessionOf: (conversationId) =>
+        run(
+          Effect.map(standingSessionsNamed([conversationId]), ([session]) =>
+            Option.fromUndefinedOr(session?.sessionId),
+          ),
         ),
-      ),
-    browser: {
-      connect: (sessionId, conversationId) =>
-        connectRestoring(sessionId, conversationId).pipe(
-          Effect.provideService(AgentBrowser, browser),
-          Effect.provide(context),
+      browser: {
+        connect: (sessionId, conversationId) =>
+          connectRestoring(sessionId, conversationId).pipe(
+            Effect.provideService(AgentBrowser, browser),
+            Effect.provide(context),
+          ),
+      },
+      takeOver: (tabId, userId, heldUntil, now) =>
+        run(takeOverBrowserTab(tabId, userId, heldUntil, now)),
+      renew: (tabId, userId, heldUntil, now) =>
+        run(renewBrowserTabTakeover(tabId, userId, heldUntil, now)),
+      handBack: (tabId, userId) => run(handBackBrowserTab(tabId, userId)),
+      letGo: () => Effect.void,
+      counted: (userId, agentId, tool) =>
+        run(
+          recordServerEventIn(
+            SERVER_EVENT.AGENT_TOOL_OPEN,
+            userId,
+            readVisibleAgentWorkspace(userId, agentId),
+            { tool },
+          ),
         ),
-    },
-    takeOver: (tabId, userId, heldUntil, now) =>
-      run(takeOverBrowserTab(tabId, userId, heldUntil, now)),
-    renew: (tabId, userId, heldUntil, now) =>
-      run(renewBrowserTabTakeover(tabId, userId, heldUntil, now)),
-    handBack: (tabId, userId) => run(handBackBrowserTab(tabId, userId)),
-    counted: (userId, agentId, tool) =>
-      run(
-        recordServerEventIn(
-          SERVER_EVENT.AGENT_TOOL_OPEN,
-          userId,
-          readVisibleAgentWorkspace(userId, agentId),
-          { tool },
+      holdSandbox: (sessionId, holder) =>
+        run(
+          Effect.asVoid(
+            withPlacedRecordedSandbox(sessionId, (sandboxName) =>
+              recordedSandboxBeat(sandboxName, { kind: AGENT_SANDBOX_BEAT_KIND.VIEW, holder }),
+            ),
+          ),
         ),
-      ),
-    holdSandbox: (sessionId, holder) =>
-      run(
-        recordedSandboxBeat(agentSandboxName(sessionId), {
-          kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-          holder,
-        }),
-      ),
-    releaseSandbox: (sessionId, holder) =>
-      run(
-        Effect.andThen(
-          recordedSandboxBeatReleased(agentSandboxName(sessionId), {
-            kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-            holder,
-          }),
-          sandboxLetGo(sessionId),
+      releaseSandbox: (sessionId, holder) =>
+        run(
+          Effect.andThen(
+            withRecordedSandbox(sessionId, (sandboxName) =>
+              recordedSandboxBeatReleased(sandboxName, {
+                kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
+                holder,
+              }),
+            ),
+            sandboxLetGo(sessionId),
+          ),
         ),
-      ),
-    notePage: (tabId, targetId, page) =>
-      run(noteBrowserTabPage(tabId, targetId, page)).pipe(
-        Effect.catch(() => Effect.logWarning("a watched tab's page was not kept")),
-        Effect.asVoid,
-      ),
-  };
-});
+      notePage: (tabId, targetId, page) =>
+        run(noteBrowserTabPage(tabId, targetId, page)).pipe(
+          Effect.catch(() => Effect.logWarning("a watched tab's page was not kept")),
+          Effect.asVoid,
+        ),
+    };
+
+    return {
+      tab,
+      desktop: desktopLiveDependencies(tab, {
+        readDesktop: (userId, agentId) => run(readVisibleDesktop(userId, agentId)),
+        connect: (sessionId) => connectDesktopLive(image, placing, desktop, sessionId),
+        takeOver: (conversationId, userId, heldUntil, now) =>
+          run(takeOverDesktop(conversationId, userId, heldUntil, now)),
+        renew: (conversationId, userId, heldUntil, now) =>
+          run(renewDesktopTakeover(conversationId, userId, heldUntil, now)),
+        handBack: (conversationId, userId) => run(handBackDesktop(conversationId, userId)),
+      }),
+    };
+  });

@@ -31,6 +31,14 @@ import {
   REVIEW_DECISION,
   REVIEW_STATE,
 } from "@repo/features/agent-wire";
+import { KEPT_IMAGE_PROVIDER_KEY } from "@repo/features/conversation-picture-wire";
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER } from "@repo/features/page-wire";
@@ -40,6 +48,7 @@ import {
   type PullRequestChaptersAnswer,
 } from "@repo/features/pull-request-chapters-wire";
 import type {
+  RepositoryEditHistoryAnswerView,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
@@ -53,29 +62,16 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
 import {
-  REPLY_BUTTON_ACTION,
-  type ReplyButtonView,
-  replyButtonLinkOf,
-} from "@repo/features/reply-button-wire";
-import {
   TASK_TREE_ENTRY,
   type TaskPullRequestLine,
   type TaskSummary,
   type TaskTreeAnswer,
   type TaskTreeEntry,
 } from "@repo/features/task-wire";
-import type { ListedTasksView } from "@repo/features/tasks-view";
-import {
-  TERMINAL_CONNECTION,
-  TERMINAL_PORT_CHANNEL,
-  TERMINAL_PORT_MESSAGE,
-  TERMINAL_REFUSAL,
-  type TerminalConnection,
-  type TerminalPortOutbound,
-} from "@repo/features/terminal-acts";
-import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
+import { COMMENT_SUBJECT, type ListedTasksView } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppDescriptionComments,
   type AppHeldById,
   type AppPages,
   type AppRepositoryFiles,
@@ -90,7 +86,7 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_PAGE } from "@repo/host/fixture-stage";
-import { agentTab, changesTab, fileTab, pageTab, terminalTab } from "@repo/ui/tab-strip-model";
+import { agentTab, changesTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
@@ -103,19 +99,7 @@ const REPOSITORY = "ada/relay";
 
 export const FIXTURE_AGENT_ID = FIXTURE_IDS.AGENT;
 
-const FIXTURE_BUTTON = {
-  EMAIL: "92f3b536-7e0a-4bc8-a3e0-fa0b1c2d3e4f",
-  DIGEST: "a304c647-8f1b-4cd9-b4f1-0b1c2d3e4f50",
-  STARTED: "b415d758-902c-4dea-85a2-1c2d3e4f5061",
-  DIGEST_AGENT: "c526e869-a13d-4efb-96b3-2d3e4f506172",
-} as const;
-
-function buttonLink(buttonId: string): string {
-  return replyButtonLinkOf({ workspace: "personal", agentId: FIXTURE_AGENT_ID, buttonId });
-}
-
 const TURN_ID = "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d";
-const SHELL_ID = "6e0a4c8d-3f5b-4a7c-9d9e-4f6a8b0c2d3e";
 
 const STARTED_AT = Date.parse("2026-10-07T16:42:00Z");
 const MINUTE = 60_000;
@@ -452,6 +436,63 @@ function followUp(input: {
   ];
 }
 
+const MEMBER_SHOT_ID = "fixture-picture-expired-page";
+
+const LONG_RUN_PICTURE = { WIDTH: 2_400, HEIGHT: 1_500 } as const;
+
+const MEMBER_SHOT_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: "c3d5e7f9-1a2b-4c3d-8e4f-5a6b7c8d9e01",
+    scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+    quote: "",
+    media: { id: MEMBER_SHOT_ID, region: { x: 0.3, y: 0.3, width: 0.35, height: 0.3 } },
+    section: "",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: "c3d5e7f9-1a2b-4c3d-8e4f-5a6b7c8d9e02",
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: {
+          actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+          by: { userId: GRACE_USER_ID, name: "Grace Hopper" },
+        },
+        words: "The button here should say when the new link expires.",
+        at: STARTED_AT + 55 * MINUTE,
+      },
+    ],
+    createdAt: STARTED_AT + 55 * MINUTE,
+    updatedAt: STARTED_AT + 55 * MINUTE,
+    revision: 1,
+  },
+];
+
+const STAGED_MEDIA_COMMENTS = new WeakMap<AppDescriptionComments, AppDescriptionComments>();
+
+function stagedMediaComments(held: AppDescriptionComments): AppDescriptionComments {
+  const kept = STAGED_MEDIA_COMMENTS.get(held);
+
+  if (kept !== undefined) return kept;
+
+  const laid = {
+    ...held,
+    [COMMENT_SUBJECT.MEDIA]: {
+      ...held[COMMENT_SUBJECT.MEDIA],
+      [MEMBER_SHOT_ID]: { rows: MEMBER_SHOT_THREADS },
+    },
+  };
+
+  STAGED_MEDIA_COMMENTS.set(held, laid);
+
+  return laid;
+}
+
+const DIGEST_AGENT = {
+  id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
+  title: "Send the weekly digest",
+};
+
+const DIGEST_MESSAGE_ID = "fixture-digest-message-line";
+
 const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
   ASK,
   WORK,
@@ -585,11 +626,45 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
         type: "text",
         text:
           `Pushed to #${PULL_REQUEST.number}. The expired page's button reads "Ask for a new invite". Two things came up while I was in there:\n\n` +
-          `- The invite email is only written to the log, never sent. [Wire up the invite email](${buttonLink(FIXTURE_BUTTON.EMAIL)})\n` +
-          `- The digest still counts a pending invite as a member. [Tell the digest agent](${buttonLink(FIXTURE_BUTTON.DIGEST)})`,
+          `- The invite email is only written to the log, never sent.\n` +
+          `- The digest still counts a pending invite as a member.`,
       },
+      toolPart(
+        "message_agent",
+        "fixture-digest-message",
+        {
+          agentId: DIGEST_AGENT.id,
+          text: "A pending invite is a `memberships` row with `state = pending`; count only `state = active` as members.",
+        },
+        {
+          status: "accepted",
+          messageId: DIGEST_MESSAGE_ID,
+          agent: { ...DIGEST_AGENT, onYourTask: false },
+        },
+      ),
     ],
   }),
+  {
+    id: "fixture-agent-member-shot",
+    role: MESSAGE_ROLE.USER,
+    parts: [
+      { type: "text", text: "This is the expired page I see on my laptop." },
+      {
+        type: "file",
+        mediaType: "image/png",
+        filename: "expired-page.png",
+        url: "",
+        providerMetadata: {
+          [KEPT_IMAGE_PROVIDER_KEY]: {
+            attachmentId: MEMBER_SHOT_ID,
+            width: LONG_RUN_PICTURE.WIDTH,
+            height: LONG_RUN_PICTURE.HEIGHT,
+          },
+        },
+      },
+    ],
+    sentAt: STARTED_AT + 50 * MINUTE,
+  },
 ];
 
 const TRANSCRIPT: AppTranscript = {
@@ -600,6 +675,16 @@ const TRANSCRIPT: AppTranscript = {
     runStartedAt: STARTED_AT,
     title: "Add teammate invitations",
     caughtUp: true,
+    reactions: [
+      {
+        messageId: DIGEST_MESSAGE_ID,
+        kind: "thumbsup",
+        emoji: "👍",
+        agentId: DIGEST_AGENT.id,
+        name: DIGEST_AGENT.title,
+        model: "anthropic/claude-opus-5.5",
+      },
+    ],
   },
   pages: 1,
 };
@@ -768,6 +853,7 @@ const STATUS_COMMENT = {
 const OVERVIEW_CONVERSATION = {
   pullRequest: {
     descriptionSubject: "PR_fixture",
+    descriptionEditedAt: STARTED_AT + 30 * MINUTE,
     reviewers: [
       { by: GRACE, state: REVIEW_STATE.APPROVED },
       { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
@@ -799,6 +885,8 @@ const OVERVIEW_CONVERSATION = {
         body: "Reusing memberships keeps removal simple. Ship it.",
         at: STARTED_AT + 21 * MINUTE,
         url: `${PULL_REQUEST.url}#pullrequestreview-2`,
+        subject: "PRR_grace",
+        editedAt: STARTED_AT + 24 * MINUTE,
       },
       {
         kind: CONVERSATION_ENTRY.COMMENT,
@@ -812,6 +900,60 @@ const OVERVIEW_CONVERSATION = {
     earlier: 0,
   },
 };
+
+const DESCRIPTION_SUMMARY =
+  "## Summary\n\nA member invites a teammate by email; the link joins the workspace.";
+
+const DESCRIPTION_TESTING =
+  "## Testing\n\n- [x] An invite is accepted once\n- [x] A link past seven days reads as no longer valid";
+
+const EDIT_HISTORY: ReadonlyMap<string, RepositoryEditHistoryAnswerView> = new Map([
+  [
+    "PR_fixture",
+    {
+      edits: [
+        {
+          text: `${DESCRIPTION_SUMMARY} An invite is a \`memberships\` row with \`state = pending\`, so removing a member covers invites too.\n\n${DESCRIPTION_TESTING}`,
+          at: STARTED_AT + 30 * MINUTE,
+          by: ADA.login,
+        },
+        {
+          text: null,
+          at: STARTED_AT + 12 * MINUTE,
+          by: STATUS_BOT.login,
+          deletedBy: ADA.login,
+        },
+        {
+          text: `${DESCRIPTION_SUMMARY}\n\n${DESCRIPTION_TESTING}`,
+          at: STARTED_AT + 8 * MINUTE,
+          by: ADA.login,
+        },
+        {
+          text: `${DESCRIPTION_SUMMARY}\n\n## Testing\n\n- [ ] An invite is accepted once`,
+          at: STARTED_AT + 6 * MINUTE,
+          by: ADA.login,
+        },
+      ],
+    },
+  ],
+  [
+    "PRR_grace",
+    {
+      edits: [
+        {
+          text: "Reusing memberships keeps removal simple. Ship it.",
+          at: STARTED_AT + 24 * MINUTE,
+          by: GRACE.login,
+        },
+        {
+          text: "Reusing memberships keeps removal simple.",
+          at: STARTED_AT + 21 * MINUTE,
+          by: GRACE.login,
+        },
+      ],
+    },
+  ],
+]);
 
 const CHANGES = {
   pullRequest: {
@@ -925,23 +1067,6 @@ function treeAt(path: string): readonly TaskTreeEntry[] {
 
 const OPENED_FILE = "src/members/invite.ts";
 
-const TERMINAL_STAGE = {
-  SANDBOX: "sandbox",
-  REFUSED: "refused",
-  HELD: "held",
-  PORT: "port",
-} as const;
-
-type TerminalStage =
-  | { readonly kind: typeof TERMINAL_STAGE.SANDBOX; readonly sandbox: SandboxState }
-  | { readonly kind: typeof TERMINAL_STAGE.REFUSED }
-  | { readonly kind: typeof TERMINAL_STAGE.HELD }
-  | {
-      readonly kind: typeof TERMINAL_STAGE.PORT;
-      readonly after?: TerminalConnection;
-      readonly code?: number;
-    };
-
 const TRANSCRIPT_LENGTH = {
   SHORT: "short",
   LONG: "long",
@@ -970,7 +1095,6 @@ type AgentStage =
     }
   | { readonly file: string }
   | { readonly page: string }
-  | { readonly terminal: TerminalStage }
   | { readonly description: true };
 
 const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage>([
@@ -990,78 +1114,9 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
   [RUN_PROFILE.AGENT_FILES, { view: PULL_REQUEST_VIEW.FILES }],
   [RUN_PROFILE.AGENT_CHAPTERS, { view: PULL_REQUEST_VIEW.CHAPTERS }],
   [RUN_PROFILE.AGENT_FILE, { file: OPENED_FILE }],
-  [RUN_PROFILE.AGENT_TERMINAL, { terminal: { kind: TERMINAL_STAGE.PORT } }],
-  [RUN_PROFILE.AGENT_TERMINAL_CONNECTING, { terminal: { kind: TERMINAL_STAGE.HELD } }],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_RECONNECTING,
-    { terminal: { kind: TERMINAL_STAGE.PORT, after: TERMINAL_CONNECTION.RECONNECTING } },
-  ],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_IDLE,
-    { terminal: { kind: TERMINAL_STAGE.PORT, after: TERMINAL_CONNECTION.IDLE } },
-  ],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_EXITED,
-    { terminal: { kind: TERMINAL_STAGE.PORT, after: TERMINAL_CONNECTION.EXITED, code: 0 } },
-  ],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_STARTING,
-    { terminal: { kind: TERMINAL_STAGE.SANDBOX, sandbox: SANDBOX_STATE.STARTING } },
-  ],
-  [RUN_PROFILE.AGENT_TERMINAL_UNREACHABLE, { terminal: { kind: TERMINAL_STAGE.REFUSED } }],
   [RUN_PROFILE.AGENT_PAGE, { page: FIXTURE_PAGE.id }],
   [RUN_PROFILE.TASKS_COMMENTS, { description: true }],
 ]);
-
-const FIXTURE_TERMINAL_TAB = "6c4f8dae-2a5b-4e9c-9d4f-6b8c0d2e4a53";
-
-const SHELL = {
-  id: SHELL_ID,
-  title: "zsh",
-  command: "zsh",
-  cwd: "/vercel/sandbox/relay",
-  running: false,
-};
-
-const SHELL_SCREEN = [
-  "ada@sandbox relay % pnpm test src/members",
-  "",
-  " ✓ src/members/invite.test.ts (1 test) 12ms",
-  "",
-  " Test Files  1 passed (1)",
-  "      Tests  1 passed (1)",
-  "",
-  "ada@sandbox relay % ",
-].join("\r\n");
-
-let heldPort: MessagePort | undefined;
-
-function closeHeldPort(): void {
-  heldPort?.close();
-  heldPort = undefined;
-}
-
-function postShellPort(stage: Extract<TerminalStage, { kind: typeof TERMINAL_STAGE.PORT }>): void {
-  closeHeldPort();
-  const channel = new MessageChannel();
-  heldPort = channel.port1;
-
-  const said: TerminalPortOutbound[] = [
-    { type: TERMINAL_PORT_MESSAGE.STATE, state: TERMINAL_CONNECTION.ATTACHED },
-    { type: TERMINAL_PORT_MESSAGE.OUTPUT, data: new TextEncoder().encode(SHELL_SCREEN) },
-  ];
-
-  if (stage.after !== undefined) {
-    said.push({ type: TERMINAL_PORT_MESSAGE.STATE, state: stage.after, code: stage.code });
-  }
-
-  for (const message of said) channel.port1.postMessage(message);
-  window.postMessage(
-    { channel: TERMINAL_PORT_CHANNEL, ticket: { agentId: FIXTURE_AGENT_ID, terminalId: SHELL_ID } },
-    "*",
-    [channel.port2],
-  );
-}
 
 function stagedTranscript(stage: AgentStage): AppTranscript {
   if (longRun(stage)) return longRunTranscript();
@@ -1093,72 +1148,11 @@ function holdsCall(stage: AgentStage): boolean {
   return "view" in stage && stage.held === true;
 }
 
-function terminalStage(stage: AgentStage): TerminalStage | undefined {
-  return "terminal" in stage ? stage.terminal : undefined;
-}
-
 type StagedShare = { shared: { readonly port: number; readonly url: string } | null };
 
 const STAGED_SHARE: StagedShare = {
   shared: null,
 };
-
-const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
-  [
-    FIXTURE_BUTTON.EMAIL,
-    {
-      id: FIXTURE_BUTTON.EMAIL,
-      agentId: FIXTURE_AGENT_ID,
-      label: "Wire up the invite email",
-      action: {
-        kind: REPLY_BUTTON_ACTION.START,
-        prompt:
-          "The invite email is only written to the log, never sent. Send it through the mail " +
-          "provider the app already uses for password resets, retry a bounce once, and add a " +
-          "test that an invitation sends exactly one email.",
-        model: "anthropic/claude-sonnet-5.5",
-        effort: "high",
-      },
-      repository: "ada/relay",
-      sendTo: null,
-      pressed: null,
-    },
-  ],
-  [
-    FIXTURE_BUTTON.DIGEST,
-    {
-      id: FIXTURE_BUTTON.DIGEST,
-      agentId: FIXTURE_AGENT_ID,
-      label: "Tell the digest agent",
-      action: {
-        kind: REPLY_BUTTON_ACTION.SEND,
-        agentId: FIXTURE_BUTTON.DIGEST_AGENT,
-        text: "Invitations now stand apart from members: count a pending invite as an invite, not a member.",
-      },
-      repository: "ada/relay",
-      sendTo: {
-        id: FIXTURE_BUTTON.DIGEST_AGENT,
-        taskId: FIXTURE_IDS.TASK,
-        title: "Send the weekly digest",
-      },
-      pressed: null,
-    },
-  ],
-]);
-
-const SENT_BUTTONS = new Map<string, ReplyButtonView>();
-
-function pressedButton(button: ReplyButtonView): ReplyButtonView {
-  const reached =
-    button.action.kind === REPLY_BUTTON_ACTION.START
-      ? { id: FIXTURE_BUTTON.STARTED, taskId: FIXTURE_IDS.TASK, title: button.label }
-      : button.sendTo;
-
-  return {
-    ...button,
-    pressed: { at: Date.now(), by: "Ada Lovelace", byReader: true, agent: reached },
-  };
-}
 
 type StagedAnswer<Kind extends PortActKind> = (
   payload: PortActPayload<Kind>,
@@ -1179,19 +1173,18 @@ const ANSWERS: StagedAnswers = {
     failure: AGENT_CALL_FAILURE.NOT_FOUND,
   }),
   [ACT_KIND.AGENTS_PICTURE]: () => longRunPicture(),
-  [ACT_KIND.AGENTS_REPLY_BUTTON]: ({ buttonId }) =>
-    SENT_BUTTONS.get(buttonId) ??
-    FIXTURE_BUTTONS.get(buttonId) ?? { failure: AGENT_CALL_FAILURE.NOT_FOUND },
-  [ACT_KIND.AGENTS_REPLY_BUTTON_PRESS]: ({ buttonId }) => {
-    const button = FIXTURE_BUTTONS.get(buttonId);
+  [ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: ({ ids }) => ({
+    counts: Object.fromEntries(
+      ids.map((id) => {
+        const threads = MEMBER_SHOT_THREADS.filter((thread) => thread.media?.id === id);
 
-    if (button === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const sent = SENT_BUTTONS.get(buttonId) ?? pressedButton(button);
-    SENT_BUTTONS.set(buttonId, sent);
-
-    return sent;
-  },
+        return [id, { open: threads.length, total: threads.length }];
+      }),
+    ),
+  }),
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
+  [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
+    EDIT_HISTORY.get(subject) ?? { edits: [] },
   [ACT_KIND.AGENTS_TURN_CHANGES]: ({ messageId }) =>
     TURN_CHANGES.get(messageId) ?? { files: INVITE_CHANGES, truncated: false },
   [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),
@@ -1208,29 +1201,6 @@ const ANSWERS: StagedAnswers = {
     return { shared: null };
   },
   [ACT_KIND.TASKS_TREE]: ({ path }) => listedAt(path, treeAt(path)),
-  [ACT_KIND.TERMINAL_CREATE]: (_payload, stage) => {
-    const terminal = terminalStage(stage);
-
-    if (terminal?.kind === TERMINAL_STAGE.REFUSED) {
-      return { failure: TERMINAL_REFUSAL.SANDBOX_UNANSWERED };
-    }
-
-    if (terminal?.kind === TERMINAL_STAGE.SANDBOX) {
-      return {
-        failure:
-          terminal.sandbox === SANDBOX_STATE.STOPPED
-            ? TERMINAL_REFUSAL.SANDBOX_STOPPED
-            : TERMINAL_REFUSAL.AGENT_NOT_READY,
-      };
-    }
-
-    return { terminal: SHELL };
-  },
-  [ACT_KIND.TERMINAL_ATTACH]: (_payload, stage) => {
-    const terminal = terminalStage(stage);
-
-    if (terminal?.kind === TERMINAL_STAGE.PORT) postShellPort(terminal);
-  },
 };
 
 export function agentTasksView(
@@ -1588,6 +1558,7 @@ export function agentAppState(
     ...state,
     ...stagedBranch(state, taskId),
     [LIVE_READ.PAGES]: staged,
+    [LIVE_READ.DESCRIPTION_COMMENTS]: stagedMediaComments(state[LIVE_READ.DESCRIPTION_COMMENTS]),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], stagedTranscript(stage)),
     [LIVE_READ.WORKSPACE_TOOLS]: stagedRunOnMac(state[LIVE_READ.WORKSPACE_TOOLS]),
     [LIVE_READ.PULL_REQUEST_PUBLISHED]: stagedPublished(state[LIVE_READ.PULL_REQUEST_PUBLISHED]),
@@ -1654,10 +1625,7 @@ export function agentSidePanel(
     return { ...panel, tab: page, pages: [page] };
   }
 
-  if ("description" in stage) return { ...panel, open: false, tab: undefined };
-  const terminal = terminalTab(FIXTURE_AGENT_ID, FIXTURE_TERMINAL_TAB, "Cloud 1");
-
-  return { ...panel, tab: terminal, terminals: [terminal] };
+  return { ...panel, open: false, tab: undefined };
 }
 
 export function agentActAnswer(

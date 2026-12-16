@@ -1,13 +1,13 @@
 import {
-  type AgentAttachment,
   type AgentQueueChange,
   hasWordsOrFiles,
+  type MessageAttachment,
   QUEUE_CHANGE,
 } from "./agent-wire.js";
 
 export interface QueueEditHeld {
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
 }
 
 export interface QueueEditStash extends QueueEditHeld {

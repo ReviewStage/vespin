@@ -4,9 +4,20 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { sendShare } from "./ios-share-extension.js";
-import { shareSendsOf } from "./ios-share-send.js";
-import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
+import { sendShare, shareKeptNote } from "./ios-share-extension.js";
+import { type ShareSend, shareSendOf } from "./ios-share-send.js";
+import {
+  managerSuggestionDonationOf,
+  managerSuggestionSeedsOf,
+  SHARE_DESTINATION_KIND,
+  SHARE_SUGGESTION_SEED,
+  type ShareDestination,
+  type ShareDestinations,
+  shareSuggestionConversationId,
+  shareSuggestionTargetOf,
+  suggestedSharePick,
+} from "./ios-share-wire.js";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT_ID = "3c9e1d2a-6b7f-4e8a-9c0d-1e2f3a4b5c6d";
@@ -35,17 +46,21 @@ const AGENT = {
   turnId: null,
 };
 
-function sendsTo(to: readonly string[]) {
-  return shareSendsOf({
+function sendTo(to: string): ShareSend {
+  const send = shareSendOf({
     to,
     rows: ROWS,
     text: "Read this",
     attachments: [],
     keyOf: (place) => `key-${place}`,
   });
+
+  if (send === undefined) throw new Error(`No share row ${to}.`);
+
+  return send;
 }
 
-it.effect("a place whose write the service refused stays to send again", () =>
+it.effect("a share the service took went, and one it refused did not", () =>
   Effect.gen(function* () {
     const api = fakeCloudApi({
       "POST /api/agents/m-chief/chat-messages": {
@@ -58,25 +73,127 @@ it.effect("a place whose write the service refused stays to send again", () =>
       },
     });
 
-    const sent = yield* Effect.provide(
-      sendShare(sendsTo(["a-fix", CHIEF]), TOKEN, SERVICE),
-      api.layer,
-    );
+    const toChief = yield* Effect.provide(sendShare(sendTo(CHIEF), TOKEN, SERVICE), api.layer);
+    const toAgent = yield* Effect.provide(sendShare(sendTo("a-fix"), TOKEN, SERVICE), api.layer);
 
-    expect(sent.failed).toEqual(["a-fix"]);
+    expect({ toChief: toChief.went, toAgent: toAgent.went }).toEqual({
+      toChief: true,
+      toAgent: false,
+    });
   }),
 );
 
-it.effect("with no token a share sends nothing and every place stays to send again", () =>
+it.effect("with no token a share sends nothing, does not go, and asks to renew the sign-in", () =>
   Effect.gen(function* () {
     const api = fakeCloudApi({});
 
-    const sent = yield* Effect.provide(
-      sendShare(sendsTo(["a-fix", CHIEF]), undefined, SERVICE),
-      api.layer,
-    );
+    const sent = yield* Effect.provide(sendShare(sendTo("a-fix"), undefined, SERVICE), api.layer);
 
-    expect(sent).toEqual({ failed: ["a-fix", CHIEF] });
+    expect(sent.went).toBe(false);
+    expect(shareKeptNote(sent)).toBe(
+      "Open Vespin to renew its sign-in, then send this from there.",
+    );
     expect(api.requests()).toEqual([]);
   }),
 );
+
+it("a manager suggestion round-trips its workspace and manager id and pre-selects only a matching manager in the active workspace", () => {
+  const donation = managerSuggestionDonationOf({
+    workspaceId: "ws-1",
+    agentId: CHIEF,
+    name: "Chief of Staff",
+    face: {
+      character: MANAGER_FACE_CHARACTER.CAT,
+      color: MANAGER_FACE_COLOR.BLUE,
+      glyph: "hard-hat",
+    },
+  });
+
+  expect(shareSuggestionTargetOf(donation.conversationId)).toEqual({
+    workspaceId: "ws-1",
+    agentId: CHIEF,
+  });
+  expect(donation).toMatchObject({
+    agentId: CHIEF,
+    name: "Chief of Staff",
+    character: MANAGER_FACE_CHARACTER.CAT,
+    color: MANAGER_FACE_COLOR.BLUE,
+    glyph: "hard-hat",
+  });
+
+  const destinations: ShareDestinations = {
+    workspaceId: "ws-1",
+    chief: { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: 3 },
+    rows: [
+      { kind: SHARE_DESTINATION_KIND.MANAGER, id: "m-ios", name: "iOS engineer", at: 2 },
+      {
+        kind: SHARE_DESTINATION_KIND.AGENT,
+        id: "a-fix",
+        name: "Refresh fix",
+        task: "Refresh",
+        at: 1,
+      },
+    ],
+  };
+
+  expect(suggestedSharePick(donation.conversationId, destinations)).toBe(CHIEF);
+  expect(
+    suggestedSharePick(
+      shareSuggestionConversationId({ workspaceId: "ws-1", agentId: "m-ios" }),
+      destinations,
+    ),
+  ).toBe("m-ios");
+  expect(
+    suggestedSharePick(
+      shareSuggestionConversationId({ workspaceId: "ws-2", agentId: CHIEF }),
+      destinations,
+    ),
+  ).toBeUndefined();
+  expect(
+    suggestedSharePick(
+      shareSuggestionConversationId({ workspaceId: "ws-1", agentId: "a-fix" }),
+      destinations,
+    ),
+  ).toBeUndefined();
+  expect(suggestedSharePick("not-json", destinations)).toBeUndefined();
+});
+
+it("manager suggestion seeding picks the chief and recent managers up to the cap and respects the cooldown", () => {
+  const now = 1_800_000_000_000;
+
+  const destinations: ShareDestinations = {
+    workspaceId: "ws-1",
+    chief: { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: now - 1 },
+    rows: [
+      { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: now - 1 },
+      { kind: SHARE_DESTINATION_KIND.AGENT, id: "a-1", name: "Worker", task: "Fix", at: now },
+      ...Array.from({ length: SHARE_SUGGESTION_SEED.MAX_MANAGERS + 2 }, (_, index) => ({
+        kind: SHARE_DESTINATION_KIND.MANAGER,
+        id: `m-${index}`,
+        name: `Manager ${index}`,
+        at: now - (index + 2) * 1000,
+      })),
+    ],
+  };
+
+  const first = managerSuggestionSeedsOf(destinations, new Map(), now);
+  expect(first.map((seed) => seed.agentId)).toEqual([CHIEF, "m-0", "m-1", "m-2", "m-3", "m-4"]);
+  expect(first[0]?.at).toBe(now - 1);
+
+  const donatedAt = new Map<string, number>([
+    [first[0]?.conversationId ?? "", now - SHARE_SUGGESTION_SEED.COOLDOWN_MS + 1],
+    [first[1]?.conversationId ?? "", now - SHARE_SUGGESTION_SEED.COOLDOWN_MS],
+  ]);
+
+  const throttled = managerSuggestionSeedsOf(destinations, donatedAt, now);
+  expect(throttled.map((seed) => seed.agentId)).toEqual(["m-0", "m-1", "m-2", "m-3", "m-4"]);
+
+  const zeroTimestamp = managerSuggestionDonationOf({
+    workspaceId: "ws-1",
+    agentId: CHIEF,
+    name: "Chief of Staff",
+    at: 0,
+  });
+
+  expect(zeroTimestamp.at).toBeUndefined();
+});

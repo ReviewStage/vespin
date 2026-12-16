@@ -53,7 +53,6 @@ import {
   SearchLine,
   SecretField,
   SettingsAttentionMark,
-  SettingsLine,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsSkeleton,
@@ -85,7 +84,7 @@ import {
   GLYPH,
   SlidersHorizontalIcon,
 } from "@repo/ui/icons";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -129,6 +128,7 @@ const isVariableName = Schema.is(workspaceVariableNameSchema);
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
+  NAMED_TWICE: "This name is used twice.",
   CAPTION: VARIABLE_WORDS.CAPTION,
   ADD: "Add variables",
   ADD_ANOTHER: "Add another",
@@ -139,7 +139,7 @@ const WORDS = {
   VIEW_OPTIONS: "View options",
   ORDER_BY: "Order by",
   NONE: VARIABLE_WORDS.NONE,
-  NO_MATCH: "No variables match.",
+  NO_MATCH: "No variables match",
   KIND: "Type",
   MAKE_SECRET: "Make secret",
   SAVED: "Saved. Agents pick it up from their next message.",
@@ -230,7 +230,7 @@ function nameProblem(name: string, others: readonly string[]): string | undefine
 
   if (!isVariableName(name)) return WORDS.NAME_SPELLING;
 
-  if (others.includes(name)) return `${name} is named twice.`;
+  if (others.includes(name)) return WORDS.NAMED_TWICE;
 
   return undefined;
 }
@@ -300,11 +300,11 @@ function ConfigValue({ name, value }: { name: string; value: string }): React.JS
   return (
     <SettingsRowValue>
       <Inline gap={GAP.ICON} wrap={false}>
-        <ReplayMask>
+        <ReplayPrivate>
           <Text as="span" font={TEXT_FONT.MONO} tone={shown ? TEXT_TONE.DEFAULT : TEXT_TONE.MUTED}>
             {shown ? value : WORDS.MASKED}
           </Text>
-        </ReplayMask>
+        </ReplayPrivate>
         <IconButton
           size={BUTTON_SIZE.COMPACT}
           icon={shown ? <GLYPH.HIDE /> : <GLYPH.SHOW />}
@@ -439,7 +439,7 @@ function VariableRow({
         actions={actions}
         row={{
           label: (
-            <ReplayMask>
+            <ReplayPrivate>
               <CopyButton
                 look={COPY_LOOK.CHIP}
                 face={COPY_CHIP_LOOK.TOOLBAR}
@@ -449,7 +449,7 @@ function VariableRow({
                 what={`name ${name}`}
                 copy={copyThroughShell}
               />
-            </ReplayMask>
+            </ReplayPrivate>
           ),
           adornment: note === undefined ? undefined : <SettingsAttentionMark note={note} />,
           description: <ChangeLine variable={variable} actor={actor} />,
@@ -470,7 +470,7 @@ function VariableRow({
               running: "Saving",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
               replayUnmasked: true,
-              titleReplayMasked: true,
+              titleReplayPrivate: true,
             }}
           />
           <ConfirmDialog
@@ -482,7 +482,7 @@ function VariableRow({
               running: "Deleting",
               loss: CONFIRM_LOSS.IRREVERSIBLE,
               replayUnmasked: true,
-              titleReplayMasked: true,
+              titleReplayPrivate: true,
             }}
           />
         </>
@@ -540,7 +540,7 @@ function useEditDialog(
       size={DIALOG_SIZE.CONFIRM}
       title={`Edit ${variable.name}`}
       replayUnmasked
-      titleReplayMasked
+      titleReplayPrivate
       initialFocus={multiline ? lines : line}
       busy={form.settling}
       refused={form.refusal !== undefined}
@@ -914,25 +914,21 @@ function VariableList({
         <ViewOptions order={order} onOrder={setOrder} />
       </SearchLine>
       <PeopleFilterChips field={WORDS.UPDATED_BY} people={people} kept={kept} onKept={setKept} />
-      <SettingsSection>
-        {listed.length === 0 ? (
-          <SettingsLine>{WORDS.NO_MATCH}</SettingsLine>
-        ) : (
-          ordered(
-            listed.map((each) => each.variable),
-            order,
-          ).map((variable) => (
-            <VariableRow
-              key={variable.name}
-              workspaceId={workspaceId}
-              variable={variable}
-              actor={byName.get(variable.name)?.actor}
-              manages={manages}
-              landed={landed.has(variable.name)}
-              onWritten={onWritten}
-            />
-          ))
-        )}
+      <SettingsSection empty={listed.length === 0 ? WORDS.NO_MATCH : undefined}>
+        {ordered(
+          listed.map((each) => each.variable),
+          order,
+        ).map((variable) => (
+          <VariableRow
+            key={variable.name}
+            workspaceId={workspaceId}
+            variable={variable}
+            actor={byName.get(variable.name)?.actor}
+            manages={manages}
+            landed={landed.has(variable.name)}
+            onWritten={onWritten}
+          />
+        ))}
       </SettingsSection>
     </Stack>
   );
@@ -1000,9 +996,7 @@ export function EnvironmentVariablesSection({
             rows={[VARIABLE_ROW_SKELETON]}
           />
         ) : variables.length === 0 ? (
-          <SettingsSection>
-            <SettingsLine>{WORDS.NONE}</SettingsLine>
-          </SettingsSection>
+          <SettingsSection empty={WORDS.NONE} />
         ) : (
           <MemberDirectory workspace={workspace} readerId={readerId}>
             <VariableList

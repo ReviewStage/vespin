@@ -23,7 +23,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-export const LATER_MENU_HEAD = { label: LATER_WORDS.LATER, symbol: GLYPH.TIME } as const;
+const LATER_MENU_HEAD = { label: LATER_WORDS.LATER, symbol: GLYPH.TIME } as const;
 
 const REMIND_REFUSED = "The reminder wasn't set.";
 
@@ -74,7 +74,10 @@ function heardLater(label: string): string {
 
 export function useLaterPick(): LaterPick {
   const [held, setHeld] = useState<Held>();
+  const [opened, setOpened] = useState(false);
   const today = useToday();
+
+  if (held !== undefined && !opened) setOpened(true);
 
   const details = useMemo(
     () =>
@@ -135,7 +138,7 @@ export function useLaterPick(): LaterPick {
   const openedAt = held?.at ?? Date.now();
   const standingAt = held?.opensAt;
 
-  const sheet = (
+  const sheet = opened ? (
     <RemindPickSheet
       presented={held !== undefined}
       pick={{
@@ -151,7 +154,7 @@ export function useLaterPick(): LaterPick {
       }}
       onDismiss={() => setHeld(undefined)}
     />
-  );
+  ) : null;
 
   return { menuOf, sheet };
 }

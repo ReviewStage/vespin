@@ -37,7 +37,6 @@ test("the authorization URL carries the native public-client contract", () => {
   assert.equal(url.searchParams.get("prompt"), "login");
 });
 
-// SAFETY: Fixture value matches the narrowed runtime shape this test exercises.
 it.effect("the code exchange sends the verifier and redirect as form fields", () =>
   Effect.gen(function* () {
     let request: Request | undefined;

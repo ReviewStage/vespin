@@ -6,33 +6,9 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
-- runFlow:
-    file: subflows/switcher-shown.yaml
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Needs you.*[1-9][0-9]*"
-      - assertVisible: "Needs you.*"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-feed
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-      visible: "Hide Sidebar"
-    commands:
-      - tapOn:
-          text: "Hide Sidebar"
-          index: -1
-      - waitForAnimationToEnd
-      - assertVisible: "Needs you.*"
 - runFlow:
     file: subflows/open-item.yaml
     env:
@@ -48,8 +24,43 @@ env:
 - tapOn: "The invite page"
 - assertVisible:
     id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
+    id: "picture-viewer-scrubber"
+- assertVisible:
+    id: "picture-viewer-scrubber-item-0"
+    selected: true
+- assertNotVisible: ".*· 1 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture
+- tapOn:
+    id: "picture-viewer-scrubber-item-1"
+- assertVisible:
+    id: "picture-viewer-scrubber-item-1"
+    selected: true
+- assertNotVisible: ".*· 2 of 2"
+- waitForAnimationToEnd
+- takeScreenshot: inbox-picture-scrubbed
+- tapOn:
+    id: "picture-viewer-image"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-share"
+- assertNotVisible:
+    id: "picture-viewer-scrubber"
+- takeScreenshot: inbox-picture-chrome-hidden
+- tapOn:
+    id: "picture-viewer-image"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
+    id: "picture-viewer-scrubber"
 - tapOn:
     id: "picture-viewer-close"
 - scrollUntilVisible:
@@ -67,7 +78,6 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "invite-test-plan.pdf, PDF.*"
-      ABOVE: composer-field
 - takeScreenshot: inbox-file
 - tapOn: "invite-test-plan.pdf, PDF.*"
 - extendedWaitUntil:

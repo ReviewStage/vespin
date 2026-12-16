@@ -1,41 +1,41 @@
-import { MANAGER_THREAD_REPLIES_SHOWN } from "@repo/features/manager-threads-live";
 import {
+  cardNewFrom,
   type NewLine,
   type NewLineMessage,
-  type NewLineThread,
   newLineAt,
 } from "@repo/features/new-line-model";
+import { plainWords } from "@repo/features/plain-words";
+import type { ShownHolds, ShownReply } from "@repo/features/shown-replies-model";
 
-export const FEED_REPLIES_SHOWN = MANAGER_THREAD_REPLIES_SHOWN;
+export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
 
-export interface FeedThread<Message extends NewLineMessage> extends NewLineThread {
-  readonly root: Message | undefined;
-  readonly replies: readonly Message[];
+export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
+
+export interface FeedFootStanding {
+  readonly seen: boolean;
+  readonly elsewhere: boolean;
 }
 
-export interface FeedCardBody<Message> {
-  readonly root: Message | undefined;
-  readonly earlier: number | undefined;
-  readonly replies: readonly Message[];
-  readonly newAt: number | undefined;
-}
-
-export function feedCardBody<Message extends NewLineMessage>(
-  thread: FeedThread<Message>,
-  line: NewLine,
-  shown: readonly Message[] = thread.replies.slice(-FEED_REPLIES_SHOWN),
-): FeedCardBody<Message> {
-  return {
-    root: thread.root,
-    earlier:
-      thread.replyCount === undefined ? undefined : Math.max(0, thread.replyCount - shown.length),
-    replies: shown,
-    newAt: newLineAt(shown, line),
-  };
+export function feedFootOf(standing: FeedFootStanding): FeedFoot {
+  return standing.seen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
 }
 
 interface KeyedRow {
   readonly key: string;
+}
+
+function landedAfter<Row extends KeyedRow>(kept: readonly Row[], next: readonly Row[]): Row[] {
+  const rows = [...kept];
+  const placed = new Set(kept.map((row) => row.key));
+
+  next.forEach((row, at) => {
+    if (placed.has(row.key)) return;
+    const before = next[at - 1]?.key;
+    rows.splice(rows.findIndex((each) => each.key === before) + 1, 0, row);
+    placed.add(row.key);
+  });
+
+  return rows;
 }
 
 export function rowsHoldingField<Row extends KeyedRow>(
@@ -43,14 +43,105 @@ export function rowsHoldingField<Row extends KeyedRow>(
   next: readonly Row[],
   holding: string | undefined,
 ): readonly Row[] {
-  if (holding === undefined || next.some((row) => row.key === holding)) return next;
-  const at = drawn.findIndex((row) => row.key === holding);
-  const held = drawn[at];
+  if (holding === undefined || !drawn.some((row) => row.key === holding)) return next;
+  const nextOf = new Map(next.map((row) => [row.key, row]));
 
-  if (held === undefined) return next;
-  const staying = new Set(next.map((row) => row.key));
-  const before = drawn.slice(0, at).findLast((row) => staying.has(row.key));
-  const place = before === undefined ? 0 : next.findIndex((row) => row.key === before.key) + 1;
+  const kept = drawn.flatMap((row) => {
+    const now = nextOf.get(row.key);
 
-  return [...next.slice(0, place), held, ...next.slice(place)];
+    if (now !== undefined) return [now];
+
+    return row.key === holding ? [row] : [];
+  });
+
+  return landedAfter(kept, next);
+}
+
+export interface FeedCardSlice<Reply extends ShownReply> {
+  readonly shown: readonly Reply[];
+  readonly skipped: number;
+  readonly newAboveRoot: boolean;
+  readonly newAt: number | undefined;
+}
+
+export function feedCardSlice<Reply extends ShownReply>({
+  key,
+  ready,
+  root,
+  replies,
+  lineOf,
+  lineNow,
+  openAskId,
+  earlierOpen,
+  holds,
+}: {
+  readonly key: string;
+  readonly ready: boolean;
+  readonly root: NewLineMessage | undefined;
+  readonly replies: readonly Reply[];
+  readonly lineOf: (reply: Reply) => NewLineMessage;
+  readonly lineNow: NewLine;
+  readonly openAskId?: string | undefined;
+  readonly earlierOpen: boolean;
+  readonly holds?: ShownHolds | undefined;
+}): FeedCardSlice<Reply> {
+  const lineReplies = replies.map(lineOf);
+  const newFrom = cardNewFrom(root, lineReplies, lineNow);
+  const from = newFrom ?? replies.length;
+  const tail = replies.slice(Math.max(0, from - 1));
+
+  const latest =
+    holds === undefined
+      ? tail
+      : holds.shown(key, ready, tail, { count: tail.length, partial: true });
+
+  const askedAt = openAskId === undefined ? -1 : replies.findIndex((each) => each.id === openAskId);
+
+  const folded = Math.max(0, replies.length - latest.length);
+  const askFloor = askedAt < 0 ? folded : askedAt;
+  const skipped = earlierOpen ? 0 : Math.min(folded, askFloor);
+  const shown = replies.slice(skipped);
+
+  const newAt =
+    newFrom === undefined || newFrom === 0 ? undefined : newLineAt(shown.map(lineOf), lineNow);
+
+  return {
+    shown,
+    skipped,
+    newAboveRoot: root !== undefined && newFrom === 0,
+    newAt,
+  };
+}
+
+const IMAGE_LINE = /^!\[[^\]]*\]\([^)]+\)$/u;
+
+const INLINE_IMAGE = /!\[[^\]]*\]\([^)]+\)/u;
+
+export function feedCardMessageHasMedia(message: {
+  readonly words: string;
+  readonly media?: readonly unknown[] | undefined;
+  readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
+  readonly drawnMedia?: boolean | undefined;
+}): boolean {
+  return (
+    (message.media !== undefined && message.media.length > 0) ||
+    message.wordPictures !== undefined ||
+    message.drawnMedia === true ||
+    INLINE_IMAGE.test(message.words)
+  );
+}
+
+export function feedCardMessageWords(words: string): string {
+  return words
+    .split(/\n{2,}/u)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .filter((line) => !IMAGE_LINE.test(line.trim()))
+        .map((line) => plainWords(line))
+        .filter((line) => line.length > 0)
+        .join("\n"),
+    )
+    .filter((paragraph) => paragraph.length > 0)
+    .join("\n\n");
 }

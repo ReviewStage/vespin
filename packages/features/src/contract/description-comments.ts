@@ -5,6 +5,8 @@ import { AGENT_BOUNDS, MAXIMUM_ATTACHMENTS_BODY_BYTES } from "../agent-wire.js";
 import {
   DESCRIPTION_COMMENT_BOUNDS,
   descriptionCommentActionRequestSchema,
+  descriptionCommentMediaCountsAnswerSchema,
+  descriptionCommentMediaIdSchema,
   descriptionCommentStartRequestSchema,
   descriptionCommentsAnswerSchema,
   descriptionCommentsCursorSchema,
@@ -50,10 +52,16 @@ export const descriptionCommentsContract = {
       EffectSchema.Struct({
         ...taskIdField,
         page: EffectSchema.optionalKey(EffectSchema.String),
+        media: EffectSchema.optionalKey(descriptionCommentMediaIdSchema),
         after: EffectSchema.optionalKey(descriptionCommentsCursorSchema),
       }),
     )
     .output(EffectSchema.flip(descriptionCommentsAnswerSchema)),
+  mediaCounts: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(openapi({ method: HTTP_METHOD.GET, path: `${COMMENTS_PATH}/media-counts` }))
+    .input(EffectSchema.Struct(taskIdField))
+    .output(EffectSchema.flip(descriptionCommentMediaCountsAnswerSchema)),
   start: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.ID_TAKEN))
     .meta(bodyCap(START_BODY_BYTES))

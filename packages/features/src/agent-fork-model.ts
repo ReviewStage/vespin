@@ -1,6 +1,6 @@
 import type { AgentPermissionMode } from "./agent-approval-wire.js";
 import type { AgentStartParams } from "./agent-view.js";
-import type { AgentAttachment, AgentRunsOnRequest, AgentSummary } from "./agent-wire.js";
+import type { AgentRunsOnRequest, AgentSummary, MessageAttachment } from "./agent-wire.js";
 import { choiceRequest } from "./model-effort.js";
 import type { ModelChoice } from "./models-wire.js";
 import { cardTitle } from "./plain-words.js";
@@ -69,7 +69,7 @@ export function forkStart(input: {
   readonly draftId: string;
   readonly fork: AgentFork;
   readonly words: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly runsOn?: AgentRunsOnRequest | undefined;

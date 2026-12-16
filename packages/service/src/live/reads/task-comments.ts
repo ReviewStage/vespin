@@ -2,12 +2,12 @@ import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement"
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { taskReachedByJoin } from "@repo/database/models/workspace-store";
-import { attachment } from "@repo/database/schemas/attachment";
-import { member, user } from "@repo/database/schemas/auth";
 import {
+  attachment,
   descriptionComment,
   descriptionCommentThread,
-} from "@repo/database/schemas/description-comment";
+} from "@repo/database/schemas/attachment";
+import { member, user } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -29,19 +29,23 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { lostTask, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
-const DESCRIPTION_THREADS = "";
+const EMPTY_SUBJECT_PARAM = "";
 
 interface TaskCommentsSubject {
   readonly taskId: string;
   readonly pageId?: string;
+  readonly mediaId?: string;
 }
 
-function ofSubject({ taskId, pageId }: TaskCommentsSubject): SQL | undefined {
+function ofSubject({ taskId, pageId, mediaId }: TaskCommentsSubject): SQL | undefined {
   return and(
     eq(descriptionCommentThread.taskId, taskId),
     pageId === undefined
       ? isNull(descriptionCommentThread.pageId)
       : eq(descriptionCommentThread.pageId, pageId),
+    mediaId === undefined
+      ? isNull(descriptionCommentThread.mediaId)
+      : eq(descriptionCommentThread.mediaId, mediaId),
   );
 }
 
@@ -52,11 +56,17 @@ function offSubject(subject: TaskCommentsSubject): SQL {
 function subjectOf({
   id,
   page,
+  media,
 }: {
   readonly id: string;
   readonly page: string;
+  readonly media: string;
 }): TaskCommentsSubject {
-  return page === DESCRIPTION_THREADS ? { taskId: id } : { taskId: id, pageId: page };
+  return {
+    taskId: id,
+    ...(page === EMPTY_SUBJECT_PARAM ? undefined : { pageId: page }),
+    ...(media === EMPTY_SUBJECT_PARAM ? undefined : { mediaId: media }),
+  };
 }
 
 function threadsStatement(userId: string, subject: TaskCommentsSubject, narrowed?: SQL) {
@@ -74,6 +84,9 @@ function threadsStatement(userId: string, subject: TaskCommentsSubject, narrowed
         pageId: descriptionCommentThread.pageId,
         pageVersion: descriptionCommentThread.pageVersion,
         pageElement: descriptionCommentThread.pageElement,
+        mediaId: descriptionCommentThread.mediaId,
+        mediaRegion: descriptionCommentThread.mediaRegion,
+        mediaTimestampMs: descriptionCommentThread.mediaTimestampMs,
         status: descriptionCommentThread.status,
         revision: descriptionCommentThread.revision,
       },
@@ -252,8 +265,10 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
       };
     },
   },
-  admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readTaskHeader(userId, id)), (task) =>
-      Option.isNone(task) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
-    ),
+  admit: ({ userId, id, page, media }) =>
+    page !== EMPTY_SUBJECT_PARAM && media !== EMPTY_SUBJECT_PARAM
+      ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
+      : Effect.flatMap(hostedStoreOrUnavailable(readTaskHeader(userId, id)), (task) =>
+          Option.isNone(task) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
+        ),
 });

@@ -1,3 +1,4 @@
+import { arrayReadingKnown } from "@repo/wire";
 import { Schema } from "effect";
 
 export const SYNC_CHANNEL = "app_sync";
@@ -25,6 +26,8 @@ export const TOPIC = {
   CONVERSATION: "conversation",
   DEVICE: "device",
   REACH: "reach",
+  ATTACHMENT: "attachment",
+  PAGE: "page",
 } as const;
 
 export type TopicKind = (typeof TOPIC)[keyof typeof TOPIC];
@@ -36,7 +39,7 @@ const SyncTopicSchema = Schema.Tuple([TopicKindSchema, Schema.String]);
 export type SyncTopic = typeof SyncTopicSchema.Type;
 
 const SyncChangeSchema = Schema.Struct({
-  t: Schema.Array(SyncTopicSchema),
+  t: arrayReadingKnown(SyncTopicSchema),
   x: Schema.String,
 });
 

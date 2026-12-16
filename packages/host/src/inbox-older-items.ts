@@ -24,8 +24,8 @@ import {
 export interface OlderInboxItems {
   readonly stand: Effect.Effect<void, never, Scope.Scope>;
   readonly took: (items: readonly PlacedInboxItem[], kept?: boolean) => void;
-  readonly carried: (ids: readonly string[]) => void;
-  readonly gone: (ids: readonly string[]) => void;
+  readonly carried: (ids: readonly string[], kept?: boolean) => void;
+  readonly gone: (ids: readonly string[], kept?: boolean) => void;
   readonly heldNow: (id: string) => PlacedInboxItem | undefined;
   readonly found: (
     place: InboxSearchPlace,
@@ -177,8 +177,10 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
       keptTold = kept;
       toldNow();
     },
-    carried: (ids) => {
+    carried: (ids, kept = keptTold) => {
       const before = held.size;
+      const keptMoved = kept !== keptTold;
+      keptTold = kept;
       let foundMoved = false;
 
       for (const id of ids) {
@@ -191,16 +193,18 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
 
       const standing = writes?.standing() ?? [];
 
-      if (held.size !== before) olderToldNow(standing);
+      if (held.size !== before || keptMoved) olderToldNow(standing);
 
       if (foundMoved) foundToldNow(standing);
     },
-    gone: (ids) => {
+    gone: (ids, kept = keptTold) => {
       const before = held.size;
+      const keptMoved = kept !== keptTold;
+      keptTold = kept;
 
       for (const id of ids) held.delete(id);
 
-      if (held.size !== before) olderToldNow(writes?.standing() ?? []);
+      if (held.size !== before || keptMoved) olderToldNow(writes?.standing() ?? []);
     },
     heldNow: (id) => held.get(id),
     found: (place, query, items) => {

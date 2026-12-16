@@ -49,7 +49,8 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
+import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
 import {
   type GestureResponderEvent,
   type HostInstance,
@@ -64,6 +65,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import type { RowDrop } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
@@ -72,6 +74,7 @@ import {
   foldActions,
   type LongPressGroup,
   LongPressMenu,
+  RailWell,
   ROW_ACTION_TONE,
   ROW_HEAD_LOOK,
   ROW_TEST_ID,
@@ -96,13 +99,15 @@ import { type PageFollowing, PageHeader, type StandingMenus } from "./page-heade
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
+import { RowGroupedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
-import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
+import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LAYOUT_SIZE,
+  LEAD_COLUMN,
   MARK_SIZE,
   PRESS_SIZE,
   RADIUS,
@@ -113,6 +118,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { ViaMark } from "./via-mark.js";
 
 const WORDS_SKELETON = {
   LINES: [
@@ -208,10 +214,16 @@ function RowLine({
   readonly past?: number | undefined;
   readonly children: ReactNode;
 }) {
+  const grouped = useContext(RowGroupedContext);
   const stacked = useAccessibilitySize();
-  const lead = useScaledSize(MARK_SIZE.LEAD);
+  const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : MARK_SIZE.LEAD);
   const dot = useScaledSize(MARK_SIZE.UNREAD);
-  const inset = padding({ leading: dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past });
+
+  const leading = grouped
+    ? lead + SPACE_OFF_GRID.S2_5 + past
+    : dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past;
+
+  const inset = padding({ leading });
 
   if (stacked) {
     return (
@@ -325,6 +337,7 @@ type AgentRowProps = {
   readonly fold?: RowFold | undefined;
   readonly started?: StartedAgentsStanding | undefined;
   readonly unread?: boolean | undefined;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
 };
 
 const AGENT_UNREAD = "Unread";
@@ -431,12 +444,13 @@ export function AgentRow(props: AgentRowProps) {
   const { id, name, harness, state, runsOn, waiting, pullRequest, task, fold, started } = props;
   const depth = props.depth ?? 0;
   const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
   const resting = state === AGENT_ROW_STATE.REST;
   const startedWorking = started?.working ?? 0;
   const startedFailed = started?.failed ?? 0;
   const told = !resting || pullRequest !== undefined || startedWorking + startedFailed > 0;
   const stacked = useAccessibilitySize();
-  const tile = useScaledSize(MARK_SIZE.LEAD);
+  const tile = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : MARK_SIZE.LEAD);
   const column = useNestColumn();
   const folding = startedFold(name);
 
@@ -547,6 +561,7 @@ export function AgentRow(props: AgentRowProps) {
       ]}
       preview={props.preview}
       question={props.question}
+      onDrop={props.onDrop}
       heard={agentHeard(props)}
     />
   );
@@ -654,18 +669,23 @@ export function LinkRow({
 }: LinkRowProps) {
   const colors = useColors();
   const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+  const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
   const ink = linkInk(colors, tone);
   const look = LINK_HEAD_LOOK[rowLook];
 
-  const dot = look === ROW_HEAD_LOOK.LIST;
+  const dot = !grouped && look === ROW_HEAD_LOOK.LIST;
 
   const placement = rowPlacement(colors, inset, {
     dot,
-    column: look.column,
-    vertical: look.vertical,
+    column: grouped ? LEAD_COLUMN.RAIL : look.column,
+    vertical: grouped ? ROW_INSET.CARD_VERTICAL : look.vertical,
+    grouped,
   });
 
   const placed = menu === undefined ? placement : [];
+
+  const leadGlyph = <LeadGlyph symbol={symbol} ink={ink} textStyle={LINK_GLYPH_STYLE[rowLook]} />;
 
   const button = (
     <SwiftUIButton
@@ -684,7 +704,15 @@ export function LinkRow({
           dot={dot}
           unread={false}
           faded={false}
-          lead={<LeadGlyph symbol={symbol} ink={ink} textStyle={LINK_GLYPH_STYLE[rowLook]} />}
+          lead={
+            grouped ? (
+              <RailWell size={railSize} fill={colors.CHIP_HOVER}>
+                {leadGlyph}
+              </RailWell>
+            ) : (
+              leadGlyph
+            )
+          }
           title={label}
           ink={ink}
           end={detail === undefined ? null : <EndWords words={detail} />}
@@ -699,6 +727,181 @@ export function LinkRow({
     <HStack modifiers={placement}>
       <LongPressMenu groups={menu}>{button}</LongPressMenu>
     </HStack>
+  );
+}
+
+type PullRequestRowProps = {
+  readonly title: string;
+  readonly number: number;
+  readonly state: PullRequestState;
+  readonly queued?: true | undefined;
+  readonly additions?: number | undefined;
+  readonly deletions?: number | undefined;
+  readonly onPress: () => void;
+};
+
+export function PullRequestRow({
+  title,
+  number,
+  state,
+  queued,
+  additions,
+  deletions,
+  onPress,
+}: PullRequestRowProps) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+  const stacked = useAccessibilitySize();
+  const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
+  const mark = { state, queued };
+  const look = PULL_REQUEST_LOOK[pullRequestMarkState(mark)];
+  const stateLabel = pullRequestMarkLabel(mark);
+
+  const hasCounts =
+    additions !== undefined && deletions !== undefined && (additions > 0 || deletions > 0);
+
+  const statusInk =
+    look.tone === STATUS_TONE.NEUTRAL ? colors.TEXT_MUTED : toneColor(colors, look.tone);
+
+  const placement = rowPlacement(colors, inset, {
+    dot: false,
+    column: grouped ? LEAD_COLUMN.RAIL : undefined,
+    vertical: grouped ? ROW_INSET.CARD_VERTICAL : ROW_INSET.VERTICAL,
+    grouped,
+  });
+
+  const heardParts = [
+    `#${number}`,
+    stateLabel,
+    ...(hasCounts ? [lineCountsHeard(additions, deletions)] : []),
+  ];
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[
+        ...placement,
+        buttonStyle("borderless"),
+        accessibilityLabel(title),
+        accessibilityValue(heardParts.join(", ")),
+      ]}
+    >
+      <VStack
+        alignment="leading"
+        spacing={SPACE_OFF_GRID.S0_5}
+        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+      >
+        <RowHead
+          dot={false}
+          unread={false}
+          faded={false}
+          lead={
+            <RailWell size={railSize} fill={toneWash(colors, look.tone)}>
+              <ToneGlyph
+                glyph={look.symbol}
+                tone={look.tone}
+                textStyle={TYPE_ROLE.ROW_LINE}
+                hidden
+              />
+            </RailWell>
+          }
+          title={title}
+          ink={colors.TEXT}
+          end={null}
+        />
+        <RowLine>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              monospacedDigit(),
+              foregroundStyle(colors.TEXT_MUTED),
+              layoutPriority(1),
+            ]}
+          >
+            {`#${number}`}
+          </Text>
+          {hasCounts ? (
+            <LineCounts
+              additions={additions}
+              deletions={deletions}
+              textStyle={TYPE_ROLE.ROW_LINE}
+            />
+          ) : null}
+          {stacked ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {LINE_PART.trim()}
+            </Text>
+          )}
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+              foregroundStyle(statusInk),
+              ...(stacked ? [] : [lineLimit(1)]),
+            ]}
+          >
+            {stateLabel}
+          </Text>
+        </RowLine>
+      </VStack>
+    </SwiftUIButton>
+  );
+}
+
+type SectionMoreRowProps = {
+  readonly label: string;
+  readonly expanded?: boolean | undefined;
+  readonly onPress: () => void;
+};
+
+export function SectionMoreRow({ label, expanded = false, onPress }: SectionMoreRowProps) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+  const railWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
+  const chevronSize = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  const placement = rowPlacement(colors, inset, {
+    dot: false,
+    column: grouped ? LEAD_COLUMN.RAIL : undefined,
+    vertical: grouped ? ROW_INSET.CARD_VERTICAL : ROW_INSET.VERTICAL,
+    grouped,
+  });
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[...placement, buttonStyle("borderless"), accessibilityLabel(label)]}
+    >
+      <HStack
+        spacing={GLYPH_GAP.COMPACT}
+        alignment="center"
+        modifiers={[
+          padding({ leading: grouped ? railWidth + SPACE_OFF_GRID.S2_5 : 0 }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      >
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            foregroundStyle(colors.ACCENT_TEXT),
+          ]}
+        >
+          {label}
+        </Text>
+        <Image
+          {...glyphImage(expanded ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
+          size={chevronSize}
+          color={colors.ACCENT_TEXT}
+        />
+        <Spacer />
+      </HStack>
+    </SwiftUIButton>
   );
 }
 
@@ -792,6 +995,7 @@ function VersionMark({ writer }: { readonly writer: VersionWriter }) {
 type VersionRowProps = {
   readonly writer: VersionWriter;
   readonly name: string;
+  readonly via?: WriteVia | undefined;
   readonly summary: string;
   readonly at: number;
   readonly current: boolean;
@@ -803,6 +1007,7 @@ type VersionRowProps = {
 export function VersionRow({
   writer,
   name,
+  via,
   summary,
   at,
   current,
@@ -826,7 +1031,7 @@ export function VersionRow({
       modifiers={[
         ...(menu === undefined ? placed : []),
         buttonStyle("borderless"),
-        accessibilityLabel(name),
+        accessibilityLabel(`${name}${writeViaWords(via)}`),
         accessibilityValue([said, sinceHeard(at, now)].join(", ")),
       ]}
     >
@@ -836,6 +1041,7 @@ export function VersionRow({
           faded={false}
           lead={<VersionMark writer={writer} />}
           title={name}
+          after={via === undefined ? undefined : <ViaMark via={via} />}
           ink={colors.TEXT}
           end={<RowTime at={at} />}
         />
@@ -872,13 +1078,14 @@ type FailedReadRowProps = {
 export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   const colors = useColors();
   const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
   const reached = useServiceReached();
 
   if (!reached) return null;
 
   return (
-    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={rowPlacement(colors, inset)}>
-      <HStack modifiers={[padding({ leading: ROW_INSET.UNREAD_LEAD })]}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={rowPlacement(colors, inset, { grouped })}>
+      <HStack modifiers={grouped ? [] : [padding({ leading: ROW_INSET.UNREAD_LEAD })]}>
         <ProblemLine text={label} />
       </HStack>
       <Spacer />
@@ -1093,6 +1300,7 @@ export function WordsRow({
 }: WordsRowProps) {
   const colors = useColors();
   const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
   const pressed = useRef<HostInstance>(null);
 
@@ -1209,7 +1417,7 @@ export function WordsRow({
                 frame({ height: FOLD_FADE }),
                 foregroundStyle({
                   type: "linearGradient",
-                  colors: ["clear", colors.GROUND],
+                  colors: ["clear", grouped ? colors.GROUPED : colors.GROUND],
                   startPoint: { x: 0.5, y: 0 },
                   endPoint: { x: 0.5, y: 1 },
                 }),

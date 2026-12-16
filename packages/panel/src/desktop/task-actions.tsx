@@ -1,7 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { repositoryLabel } from "@repo/features/task-list-model";
+import { CHOOSE_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
   DESCRIPTION_ACTOR,
@@ -37,6 +37,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import { viaMarkOf } from "../app-marks.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -61,7 +62,7 @@ import {
 import { lastEditOf } from "../tasks/description-body.js";
 import { EditedBy, type EditPlace, editAgentsOf, useEditReader } from "../tasks/edit-ref.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
-import { CHOOSE_LABEL, RepositoryMenuPanel } from "../tasks/repository-chip.js";
+import { RepositoryMenuPanel } from "../tasks/repository-chip.js";
 import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
 import { useTaskDelete } from "../tasks/task-delete.js";
 import {
@@ -457,7 +458,7 @@ function taskActionGroups(
     task === undefined
       ? change
       : {
-          label: task.repository === null ? CHOOSE_LABEL : change.label,
+          label: task.repository === null ? CHOOSE_REPOSITORY : change.label,
           icon: <GLYPH.REPOSITORY />,
           panel: ({ back, close }) => (
             <TaskRepositoryPanel task={task} writes={writes} onBack={back} onClose={close} />
@@ -553,6 +554,8 @@ function TaskMenuFooter({
                 <EditedBy edit={edit} place={place} sentence />
               </ReplayMask>
             )}
+            {edit?.via === undefined ? null : " "}
+            {viaMarkOf(edit?.via)}
             {" · "}
             <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
           </ReplayUnmask>

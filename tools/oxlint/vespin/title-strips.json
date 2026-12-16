@@ -1,0 +1,18 @@
+{
+  "packages/panel/src/styles/desktop.css": {
+    "[data-ui-profile=\"desktop\"] .window-title-bar": "The main window's title bar, drawn once above every pane and after them in DOM order; its controls are `no-drag`.",
+    "[data-ui-profile=\"desktop\"] .desktop-shell[data-room=\"wide\"] > [data-single=\"true\"] > :not(nav)::before": "The title strip of Settings and Version history shown as one column, which draw no window title bar."
+  },
+  "packages/panel/src/styles/shell.css": {
+    "[data-ui-profile=\"desktop\"] .desktop-drag-strip": "The title strip of a screen that draws no window title bar: Settings, Version history, Admin, onboarding, sign-in, and Update needed."
+  },
+  "packages/ui/src/components/call/call-card.tsx": {
+    "ui-call-card": "The call window's card, the whole of that small frameless window, which drags by its face; its buttons are `no-drag`."
+  },
+  "packages/ui/src/components/error-boundary/error-boundary.tsx": {
+    "ui-reload-state-drag": "The title strip of the window-wide error screen, which stands in place of the window title bar."
+  },
+  "packages/ui/src/components/permission-guide/permission-guide.css": {
+    ".ui-permission-guide": "The permission guide's small frameless window, which drags by its face; its close button, icon, and rows are `no-drag`."
+  }
+}

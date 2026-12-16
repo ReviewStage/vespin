@@ -13,6 +13,7 @@ import {
   taskNumberOf,
   withTaskId,
 } from "@repo/features/link-grammar";
+import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { type DescriptionMention, MENTION_KIND } from "@repo/features/mention-link";
 import type { PageLine } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -68,7 +69,8 @@ import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
-import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
+import { listedInboxChoice } from "../inbox-choice.js";
+import { keptItemHome, useInboxRoute } from "../inbox-route.js";
 import { heldTaskQuery, historyRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
@@ -104,7 +106,6 @@ import {
   type HomeRoute,
   type UnknownWorkspaceRoute,
   useBoardRoute,
-  useMachinesRoute,
   usePersonRoute,
 } from "../workspace-routes.js";
 import { inboxItemHomeQueryOptions, taskByNumberQueryOptions } from "./agent-reads.js";
@@ -117,10 +118,15 @@ import {
   withClosedTab,
   withUndrawnPassed,
 } from "./closed-tabs.js";
-import { useCloudBrowserDrafts, useCloudBrowserTabs } from "./cloud-browser-tabs.js";
+import {
+  useCloudBrowserDrafts,
+  useCloudBrowserTabs,
+  useCloudDesktops,
+} from "./cloud-browser-tabs.js";
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { MessageReveal } from "./message-links.js";
+import { askPageSection } from "./page-section-ask.js";
 import {
   stripTabClosesIdle,
   stripTabDrawsAgain,
@@ -171,7 +177,7 @@ import {
   useSidePanel,
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
-import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
+import { useEndTerminalTab } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
 import { sayRestored } from "./version-restored.js";
@@ -298,6 +304,7 @@ export interface TasksControl {
   messageReveal: MessageReveal | undefined;
   onMessageRevealed: (ask: number) => void;
   onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread?: boolean) => void;
+  onOpenThread: (agentId: string, root: string) => void;
   threadReveal: ThreadReveal | undefined;
   onThreadRevealed: (ask: number) => void;
   onRevealThread: (pullRequest: NumberedAddress, thread: ThreadAsked) => void;
@@ -367,6 +374,8 @@ const NO_PENDING_TASKS: readonly string[] = [];
 const NO_PAGES: readonly PageLine[] = [];
 
 const NO_HOLDS: TaskHolds = {};
+
+const INBOX_PANEL_STOP = "inbox";
 
 const NO_IDS: readonly string[] = [];
 
@@ -467,7 +476,6 @@ export function useTasksTab(input: {
   const routedInbox = useInboxRoute();
   const backs = useNarrowBacks(narrowRoom);
   const routedBoard = useBoardRoute();
-  const routedMachines = useMachinesRoute();
   const routedPerson = usePersonRoute();
   const pagesNow = useRef({ board: routedBoard, person: routedPerson });
   useLayoutEffect(() => {
@@ -807,6 +815,7 @@ export function useTasksTab(input: {
 
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudPlace !== undefined);
   const cloudDrafts = useCloudBrowserDrafts(cloudPlace, cloudPlace !== undefined);
+  const cloudDesktops = useCloudDesktops(cloudPlace, cloudPlace !== undefined);
 
   const cloudBrowsers = useMemo(
     () =>
@@ -814,8 +823,8 @@ export function useTasksTab(input: {
         ? NO_IDS
         : cloudListed === undefined
           ? undefined
-          : [...cloudListed.map((each) => each.id), ...cloudDrafts.map((each) => each.id)],
-    [cloudPlace, cloudListed, cloudDrafts],
+          : [...cloudListed, ...cloudDrafts, ...cloudDesktops].map((each) => each.id),
+    [cloudPlace, cloudListed, cloudDrafts, cloudDesktops],
   );
 
   const panelTaskId =
@@ -859,13 +868,14 @@ export function useTasksTab(input: {
   const cloudBrowserAgents = useMemo(
     () =>
       new Map(
-        [...(cloudListed ?? []), ...cloudDrafts].map((each) => [each.id, each.agentId] as const),
+        [...(cloudListed ?? []), ...cloudDrafts, ...cloudDesktops].map(
+          (each) => [each.id, each.agentId] as const,
+        ),
       ),
-    [cloudListed, cloudDrafts],
+    [cloudListed, cloudDrafts, cloudDesktops],
   );
 
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
-  useHeldTerminalTabs(stagedPanel?.terminals);
 
   const sidePanel = useSidePanel(
     stagedPanel,
@@ -873,14 +883,10 @@ export function useTasksTab(input: {
       ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
-            id: inboxTask,
+            id: undefined,
             holds: NO_HOLDS,
             bare: true,
-            files: panelFileReads,
-            pages: panelPages,
-            stop: inboxChosen?.itemId,
-            agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: true,
+            stop: listedWorkspace?.id ?? INBOX_PANEL_STOP,
           }
         : {
             id: viewed.activeTaskId,
@@ -980,7 +986,6 @@ export function useTasksTab(input: {
   const routedOver =
     routedAdmin.open ||
     routedBoard.open ||
-    routedMachines.open ||
     routedPerson.userId !== undefined ||
     routedAutomations.open;
 
@@ -1068,7 +1073,7 @@ export function useTasksTab(input: {
 
   const warmListed = useTaskListRowAs(listCollections.agents, warmAgent, warmableAgent);
   const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
-  useWarmAgent(warmListed || warmHeld ? warmAgent : undefined);
+  useWarmAgent(warmAgent, warmListed || warmHeld);
 
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
@@ -1468,7 +1473,6 @@ export function useTasksTab(input: {
     const step = stepOf(target);
 
     if (routedBoard.open) turnBoard(step, true);
-    else if (routedMachines.open) routedMachines.onTurn(step, true);
     else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
     else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
     else if (input.homeView.open && boundFor === undefined) turnHome(step, true);
@@ -1900,6 +1904,15 @@ export function useTasksTab(input: {
     });
   };
 
+  const openThread = (agentId: string, root: string) => {
+    managerPages.of(agentId).stand({
+      view: MANAGER_VIEW.MESSAGES,
+      threads: { agentId, itemId: root },
+    });
+    openAgentPage(agentId);
+    revealMessage({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId: root }, true);
+  };
+
   const onAgentPullRequest = (
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
@@ -2291,6 +2304,8 @@ export function useTasksTab(input: {
       case LINK_ROUTED_PLACE.PAGE: {
         if (place.kind !== LINK_DESTINATION.PAGE) return;
         const tab = pageTab(place.pageId);
+
+        if (place.anchor !== undefined) askPageSection(place.pageId, place.anchor);
 
         if ("agentId" in place) {
           openAgentsPage(place.agentId, place.pageId, workspace);
@@ -2815,6 +2830,7 @@ export function useTasksTab(input: {
     messageReveal,
     onMessageRevealed: (ask) => setMessageReveal((last) => (last?.ask === ask ? undefined : last)),
     onRevealMessage: revealMessage,
+    onOpenThread: openThread,
     threadReveal,
     onThreadRevealed: (ask) => setThreadReveal((last) => (last?.ask === ask ? undefined : last)),
     onRevealThread: revealThread,

@@ -18,9 +18,11 @@ import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, type ButtonSize } from "../button/button.js";
 import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
 import {
+  ICON_PICKER_HEIGHT,
   IconPicker,
   IconPickerChoice,
   IconPickerGroup,
+  type IconPickerHeight,
   IconPickerMenuPanel,
 } from "../icon-picker/icon-picker.js";
 import { type IconPickerColor, IconPickerColors } from "../icon-picker/icon-picker-colors.js";
@@ -386,11 +388,13 @@ export function ManagerFacePicker({
   face,
   recent: kept,
   search,
+  height = ICON_PICKER_HEIGHT.FIXED,
   onChange,
 }: {
   face: ManagerFaceValue | undefined;
   recent: ManagerFaceRecent;
   search?: RefObject<HTMLInputElement | null> | undefined;
+  height?: IconPickerHeight | undefined;
   onChange: (next: ManagerFaceValue) => void;
 }): React.JSX.Element {
   const [kind, setKind] = useState<FaceKind>(() =>
@@ -504,6 +508,7 @@ export function ManagerFacePicker({
         }
         legend={FACE_KIND_NAME[kind]}
         panel={{ id: panelId, labelledBy: tabIds[kind] }}
+        height={height}
       >
         {query.trim() !== "" ? (
           <FoundFaces {...props} query={query} colors={emojiColors} onEmoji={openEmoji} />

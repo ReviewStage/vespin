@@ -8,7 +8,7 @@ import {
   type UpdateSnapshot,
   type UpdateStatus,
 } from "@repo/settings/update";
-import { type Context, Duration, Effect, type Fiber, Schedule, Scope } from "effect";
+import { Clock, type Context, Duration, Effect, type Fiber, Schedule, Scope } from "effect";
 
 export const UPDATE_ENDPOINT = {
   UPDATE_FEED_URL: "https://github.com/ReviewStage/vespin/releases/latest/download/",
@@ -20,7 +20,31 @@ const UPDATE_CHECK_DEFAULTS = {
   INTERVAL_MS: 4 * 60 * 60 * 1000,
   JUST_UPDATED_FIRST_CHECK_DELAY_MS: 10_000,
   INSTALL_GRACE_MS: 2 * 60 * 1000,
+  IDLE_POLL_MS: 60 * 1000,
+  IDLE_AFTER_MS: 15 * 60 * 1000,
+  WAKE_CHECK_SPACING_MS: 30 * 60 * 1000,
 } as const;
+
+export const INSTALL_MODE = {
+  ASKED: "asked",
+  IDLE: "idle",
+} as const;
+
+export type InstallMode = (typeof INSTALL_MODE)[keyof typeof INSTALL_MODE];
+
+export interface IdleRestartReading {
+  readonly enabled: boolean;
+  readonly windowFocused: boolean;
+  readonly screenLocked: boolean;
+  readonly idleMs: number;
+  readonly atStake: boolean;
+}
+
+function idleRestartDue(reading: IdleRestartReading, idleAfterMs: number): boolean {
+  if (!reading.enabled || reading.windowFocused || reading.atStake) return false;
+
+  return reading.screenLocked || reading.idleMs >= idleAfterMs;
+}
 
 const SILENT_NETWORK_ERROR_PATTERNS = [
   "net::ERR_INTERNET_DISCONNECTED",
@@ -64,7 +88,10 @@ type UpdateState =
     >
   | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.CHECKING }> & { asked: boolean })
   | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.DOWNLOADING }> & { asked: boolean })
-  | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.READY }> & { installing: boolean });
+  | (Extract<UpdateSnapshot, { status: typeof UPDATE_STATUS.READY }> & {
+      installing: boolean;
+      refreshing: boolean;
+    });
 
 const UPDATE_EVENT = {
   CHECK: "check",
@@ -118,7 +145,16 @@ const UPDATE_MOVES = {
     UPDATE_EVENT.DOWNLOADED,
     UPDATE_EVENT.FAILED,
   ],
-  [UPDATE_STATUS.READY]: [UPDATE_EVENT.INSTALL, UPDATE_EVENT.INSTALL_LAPSED, UPDATE_EVENT.FAILED],
+  [UPDATE_STATUS.READY]: [
+    UPDATE_EVENT.CHECK,
+    UPDATE_EVENT.CHECKING,
+    UPDATE_EVENT.AVAILABLE,
+    UPDATE_EVENT.NOT_AVAILABLE,
+    UPDATE_EVENT.DOWNLOADED,
+    UPDATE_EVENT.FAILED,
+    UPDATE_EVENT.INSTALL,
+    UPDATE_EVENT.INSTALL_LAPSED,
+  ],
   [UPDATE_STATUS.UPDATED]: [UPDATE_EVENT.CHECK, UPDATE_EVENT.CHECKING],
   [UPDATE_STATUS.ERROR]: [
     UPDATE_EVENT.CHECK,
@@ -145,6 +181,14 @@ function askedOf(state: UpdateState): boolean {
   );
 }
 
+function readyUnchanged(previous: UpdateState, next: UpdateState): boolean {
+  return (
+    previous.status === UPDATE_STATUS.READY &&
+    next.status === UPDATE_STATUS.READY &&
+    previous.latestVersion === next.latestVersion
+  );
+}
+
 function transition(state: UpdateState, event: UpdateEvent): UpdateState | undefined {
   const moves: readonly UpdateEventKind[] = UPDATE_MOVES[state.status];
 
@@ -153,6 +197,9 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
 
   switch (event.kind) {
     case UPDATE_EVENT.CHECK:
+      if (state.status === UPDATE_STATUS.READY)
+        return state.installing || state.refreshing ? undefined : { ...state, refreshing: true };
+
       return { status: UPDATE_STATUS.CHECKING, ...standing, asked: event.asked };
     case UPDATE_EVENT.JOIN:
       return (state.status === UPDATE_STATUS.CHECKING ||
@@ -161,8 +208,12 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
         ? { ...state, asked: true }
         : undefined;
     case UPDATE_EVENT.CHECKING:
+      if (state.status === UPDATE_STATUS.READY) return state;
+
       return { status: UPDATE_STATUS.CHECKING, ...standing, asked: askedOf(state) };
     case UPDATE_EVENT.AVAILABLE:
+      if (state.status === UPDATE_STATUS.READY) return state;
+
       return {
         status: UPDATE_STATUS.DOWNLOADING,
         ...standing,
@@ -170,19 +221,28 @@ function transition(state: UpdateState, event: UpdateEvent): UpdateState | undef
         latestVersion: event.version,
       };
     case UPDATE_EVENT.NOT_AVAILABLE:
+      if (state.status === UPDATE_STATUS.READY) return { ...state, refreshing: false };
+
       return { status: UPDATE_STATUS.IDLE, ...standing, upToDate: true };
     case UPDATE_EVENT.PROGRESS:
       return state.status === UPDATE_STATUS.DOWNLOADING
         ? { ...state, progress: event.progress }
         : undefined;
     case UPDATE_EVENT.DOWNLOADED:
+      if (state.status === UPDATE_STATUS.READY)
+        return { ...state, latestVersion: event.version, refreshing: false };
+
       return {
         status: UPDATE_STATUS.READY,
         ...standing,
         latestVersion: event.version,
         installing: false,
+        refreshing: false,
       };
     case UPDATE_EVENT.FAILED: {
+      if (state.status === UPDATE_STATUS.READY && state.refreshing)
+        return { ...state, refreshing: false };
+
       if (isNetworkErrorMessage(event.message)) {
         const idle = { status: UPDATE_STATUS.IDLE, ...standing, upToDate: false };
 
@@ -227,7 +287,7 @@ function snapshotOf(state: UpdateState): UpdateSnapshot {
     }
 
     case UPDATE_STATUS.READY: {
-      const { installing: _installing, ...snapshot } = state;
+      const { installing: _installing, refreshing: _refreshing, ...snapshot } = state;
 
       return snapshot;
     }
@@ -257,7 +317,7 @@ export interface UpdaterEngineEvents {
 export interface UpdaterEngine {
   wire(events: UpdaterEngineEvents): void;
   checkForUpdates(): Promise<void>;
-  quitAndInstall(): void;
+  quitAndInstall(mode: InstallMode): void;
   clearCachedUpdate(): Promise<void>;
 }
 
@@ -281,6 +341,10 @@ interface UpdateServiceOptions {
   intervalMs?: number;
   justUpdatedFirstCheckDelayMs?: number;
   installGraceMs?: number;
+  idleRestart?: { read: () => IdleRestartReading } | undefined;
+  idlePollMs?: number;
+  idleAfterMs?: number;
+  wakeCheckSpacingMs?: number;
   report: (line: string) => void;
 }
 
@@ -301,6 +365,10 @@ export class UpdateService {
   readonly #intervalMs: number;
   readonly #justUpdatedFirstCheckDelayMs: number;
   readonly #installGraceMs: number;
+  readonly #idleRestart: { read: () => IdleRestartReading } | undefined;
+  readonly #idlePollMs: number;
+  readonly #idleAfterMs: number;
+  readonly #wakeCheckSpacingMs: number;
   readonly #report: (line: string) => void;
   readonly #services: Context.Context<never>;
   readonly #scope: Scope.Scope;
@@ -310,6 +378,9 @@ export class UpdateService {
   #repeatingCheck: Fiber.Fiber<unknown> | undefined;
   #firstCheck: Fiber.Fiber<unknown> | undefined;
   #installLapse: Fiber.Fiber<unknown> | undefined;
+  #idleWatch: Fiber.Fiber<unknown> | undefined;
+  #idleTriedVersion: string | undefined;
+  #lastCheckAt: number | undefined;
 
   private constructor(
     options: UpdateServiceOptions,
@@ -327,6 +398,11 @@ export class UpdateService {
       options.justUpdatedFirstCheckDelayMs ??
       UPDATE_CHECK_DEFAULTS.JUST_UPDATED_FIRST_CHECK_DELAY_MS;
     this.#installGraceMs = options.installGraceMs ?? UPDATE_CHECK_DEFAULTS.INSTALL_GRACE_MS;
+    this.#idleRestart = options.idleRestart;
+    this.#idlePollMs = options.idlePollMs ?? UPDATE_CHECK_DEFAULTS.IDLE_POLL_MS;
+    this.#idleAfterMs = options.idleAfterMs ?? UPDATE_CHECK_DEFAULTS.IDLE_AFTER_MS;
+    this.#wakeCheckSpacingMs =
+      options.wakeCheckSpacingMs ?? UPDATE_CHECK_DEFAULTS.WAKE_CHECK_SPACING_MS;
     this.#report = options.report;
     this.#state = idleUpdateSnapshot(this.#currentVersion, this.#engine !== undefined);
     this.#snapshot = this.#state;
@@ -352,6 +428,7 @@ export class UpdateService {
     if (asked && this.#send({ kind: UPDATE_EVENT.JOIN })) return this.#snapshot;
 
     if (!this.#send({ kind: UPDATE_EVENT.CHECK, asked })) return this.#snapshot;
+    this.#lastCheckAt = this.#now();
 
     try {
       await engine.checkForUpdates();
@@ -362,11 +439,11 @@ export class UpdateService {
     return this.#snapshot;
   }
 
-  install(): void {
+  install(mode: InstallMode = INSTALL_MODE.ASKED): void {
     const engine = this.#engine;
 
     if (!engine || !this.#send({ kind: UPDATE_EVENT.INSTALL })) return;
-    engine.quitAndInstall();
+    engine.quitAndInstall(mode);
 
     const lapse = Effect.sync(() => {
       if (!this.#send({ kind: UPDATE_EVENT.INSTALL_LAPSED })) return;
@@ -419,6 +496,63 @@ export class UpdateService {
     this.#life = SERVICE_LIFE.STOPPED;
     this.#repeatingCheck?.interruptUnsafe();
     this.#firstCheck?.interruptUnsafe();
+    this.#followIdle();
+  }
+
+  woke(): void {
+    if (this.#life !== SERVICE_LIFE.STARTED) return;
+    const last = this.#lastCheckAt;
+
+    if (last !== undefined && this.#now() - last < this.#wakeCheckSpacingMs) return;
+    void this.check();
+  }
+
+  #now(): number {
+    return Effect.runSyncWith(this.#services)(Clock.currentTimeMillis);
+  }
+
+  #idleRestartWanted(): boolean {
+    const state = this.#state;
+
+    return (
+      this.#idleRestart !== undefined &&
+      this.#life !== SERVICE_LIFE.STOPPED &&
+      state.status === UPDATE_STATUS.READY &&
+      !state.installing &&
+      state.latestVersion !== this.#idleTriedVersion
+    );
+  }
+
+  #followIdle(): void {
+    if (!this.#idleRestartWanted()) {
+      this.#idleWatch?.interruptUnsafe();
+      this.#idleWatch = undefined;
+
+      return;
+    }
+
+    if (this.#idleWatch !== undefined) return;
+    const poll = Duration.millis(this.#idlePollMs);
+    const look = Effect.sync(() => this.#lookIdle());
+    this.#idleWatch = Effect.runSyncWith(this.#services)(
+      Effect.provideService(
+        Effect.forkScoped(Effect.delay(Effect.repeat(look, Schedule.spaced(poll)), poll)),
+        Scope.Scope,
+        this.#scope,
+      ),
+    );
+  }
+
+  #lookIdle(): void {
+    const state = this.#state;
+
+    if (!this.#idleRestartWanted() || state.status !== UPDATE_STATUS.READY) return;
+    const reading = this.#idleRestart?.read();
+
+    if (reading === undefined || !idleRestartDue(reading, this.#idleAfterMs)) return;
+    this.#idleTriedVersion = state.latestVersion;
+    this.#report(`Installing ${state.latestVersion} while the Mac is idle`);
+    this.install(INSTALL_MODE.IDLE);
   }
 
   #fail(message: string): void {
@@ -440,9 +574,12 @@ export class UpdateService {
     const next = transition(this.#state, event);
 
     if (next === undefined) return false;
-    this.#state = next;
 
-    if (QUIET_EVENTS.has(event.kind)) return true;
+    const previous = this.#state;
+    this.#state = next;
+    this.#followIdle();
+
+    if (QUIET_EVENTS.has(event.kind) || readyUnchanged(previous, next)) return true;
     this.#snapshot = snapshotOf(next);
 
     try {

@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
-import { nodOnOpen } from "./inbox-list-model.js";
-import { INBOX_STATUS, type InboxItem } from "./inbox-wire.js";
+import {
+  INBOX_EVENT_WORDS,
+  inboxPreviewMarkdown,
+  inboxThreadEventsShown,
+  nodOnOpen,
+} from "./inbox-list-model.js";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  type InboxItem,
+  type InboxMessage,
+} from "./inbox-wire.js";
 
 const READER = "user-dana";
 
@@ -39,4 +51,121 @@ test("opening a notice acknowledges it once a revision, and never over words in 
 
   assert.equal(drafted.nods, false);
   assert.equal(nodOnOpen(drafted.opened, inboxRowOf(notice(4)), READER, EMPTY).nods, false);
+});
+
+test("an ask replaced from another item names that ask, at the moment it was replaced, after the replies before it", () => {
+  const replacedBy = {
+    id: "5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    key: "c41d7a30",
+    title: "Which queue, and which region?",
+  };
+
+  const item: InboxItem = {
+    ...notice(2),
+    status: INBOX_STATUS.CLOSED,
+    settledAt: 5,
+    closedReason: "Asked again later in this thread.",
+    replacedBy,
+    thread: [
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000001",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Which queue sends the invitation emails?",
+        createdAt: 1,
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.REPLACED },
+      },
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000002",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana" },
+        text: "Still checking with the team.",
+        createdAt: 3,
+      },
+    ],
+  };
+
+  const names = { agentName: "Competition", readerId: READER, memberName: () => undefined };
+
+  expect([...inboxThreadEventsShown(item, names)]).toEqual([
+    [
+      1,
+      [
+        {
+          key: "0b0e0f0a-0000-4000-8000-000000000001",
+          who: { name: "Competition", agent: true },
+          did: INBOX_EVENT_WORDS.REPLACED_BY_QUESTION,
+          at: 5,
+          replacement: replacedBy,
+        },
+      ],
+    ],
+  ]);
+});
+
+test("a preview keeps the last message's links and files for the chat's renderer to draw as chips", () => {
+  const linked = "Opened [Fix ledger rounding](https://vespin.dev/stage/task/4521) for review.";
+
+  const plan = {
+    attachmentId: "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b",
+    name: "plan.pdf",
+    mediaType: "application/pdf",
+  };
+
+  const opened = {
+    id: "0b0e0f0a-0000-4000-8000-000000000003",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: linked,
+    createdAt: 1,
+  };
+
+  const replied = (text: string): InboxItem => ({
+    ...notice(1),
+    thread: [
+      opened,
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000004",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana" },
+        text,
+        files: [plan],
+        createdAt: 2,
+      },
+    ],
+  });
+
+  const preview = (item: InboxItem) => inboxPreviewMarkdown(inboxRowOf(item), () => "Dana");
+
+  expect(preview({ ...notice(1), thread: [opened] })).toEqual({ words: linked, files: [] });
+  expect(preview(replied(""))).toEqual({ words: "Dana: [File: plan.pdf]", files: [plan] });
+  expect(preview(replied("Here's the plan")).words).toBe("Dana: [File: plan.pdf] Here's the plan");
+  expect(preview(replied("See [File: plan.pdf] first")).words).toBe(
+    "Dana: See [File: plan.pdf] first",
+  );
+});
+
+test("a member's reply an outside app sent names that app after them in the preview, and the CLI reads as CLI", () => {
+  const replied = (via: InboxMessage["via"]): InboxItem => ({
+    ...notice(1),
+    thread: [
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000005",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana" },
+        text: "Ship it",
+        createdAt: 2,
+        ...(via === undefined ? undefined : { via }),
+      },
+    ],
+  });
+
+  const preview = (item: InboxItem) => inboxPreviewMarkdown(inboxRowOf(item), () => "Dana").words;
+
+  expect(preview(replied(undefined))).toBe("Dana: Ship it");
+  expect(preview(replied({ clientId: "client-claude-code", name: "Claude Code" }))).toBe(
+    "Dana via Claude Code: Ship it",
+  );
+  expect(preview(replied({ clientId: "vespin-cli", name: "Vespin CLI" }))).toBe(
+    "Dana via CLI: Ship it",
+  );
+  expect(preview(replied({ clientId: "client-unnamed" }))).toBe("Dana via an app: Ship it");
 });

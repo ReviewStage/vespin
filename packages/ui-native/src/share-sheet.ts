@@ -6,9 +6,9 @@ export { EmptyState } from "./empty-state.js";
 
 export { GlassDock } from "./glass-bar.js";
 
-export { GLYPH, type Glyph } from "./glyph.js";
+export { GLYPH } from "./glyph.js";
 
-export { ListRow, TaskRow, THREAD_ROW_LOOK } from "./list-row.js";
+export { ListRow, THREAD_ROW_LOOK } from "./list-row.js";
 
 export type { PillFieldHandle } from "./pill-field.js";
 
@@ -16,7 +16,7 @@ export { LIST_LOOK, ListSection, RowList } from "./row-list.js";
 
 export { Screen } from "./screen.js";
 
-export { MENU_CHIP_LOOK, MenuChip } from "./start-page.js";
+export { type ChipPlace, MENU_CHIP_LOOK, MenuChip } from "./start-page.js";
 
 export { AGENT_ROW_STATE, AgentRow } from "./task-rows.js";
 

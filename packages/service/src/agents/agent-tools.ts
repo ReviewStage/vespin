@@ -34,7 +34,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
@@ -42,10 +42,12 @@ import {
   type AgentPermissionMode,
   agentPermissionModeSchema,
 } from "@repo/features/agent-approval-wire";
+import { folderFallbackWords } from "@repo/features/agent-notice-words";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import {
   harnessNameOf,
+  noticeHarnessOf,
   runtimeChoiceRefusalWords,
   runtimeModels,
   usageLimitAgentOf,
@@ -71,15 +73,20 @@ import {
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
+  MANAGER_ROLE,
   managerInstructionsSchema,
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
-import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_VMS_UNAVAILABLE_WHY,
+  deviceAgentRegisterRequestSchema,
+} from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -94,6 +101,7 @@ import {
 import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, type ProviderKeyKind } from "@repo/features/provider-key-wire";
+import { taskHoldsEachWord, taskSearchWordsOf } from "@repo/features/task-search";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   TASK_BOUNDS,
@@ -106,7 +114,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxRegistry } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -137,7 +145,6 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
-  providerModelOf,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -166,6 +173,8 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
+import { ownsOf, REUSE_FIRST_WORDS } from "./coder-host/manager-match.js";
+import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
@@ -176,13 +185,20 @@ import {
   type StartWhere,
   startAgent,
 } from "./coder-host/start.js";
-import { agentFailureOf, statusOfStanding } from "./coder-host/status.js";
+import { startedByNote } from "./coder-host/starter-note.js";
+import {
+  agentFailureOf,
+  startedBlank,
+  statusClockEdge,
+  statusOfStanding,
+} from "./coder-host/status.js";
 import {
   standingsReached,
   stoppedAgent,
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { sandboxLacks } from "./machine/in-sandbox.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -240,7 +256,8 @@ export const AGENT_TOOL_REFUSAL = {
     "Not run: a message of that agent's transcript on this page could not be read, so the " +
     "page would leave it out.",
   UNREADABLE_TASKS:
-    "Not run: narrow the tasks by words of their name, by a status " +
+    "Not run: narrow the tasks by words of their name, by a repository as owner/name, by a " +
+    "manager as a Manager's id or mention link or null, by a status " +
     `(${Object.values(TASK_STATUS).join(", ")}), and by an assignee as a member's mention link ` +
     "or null, and page them by an offset of 0 or more.",
   NO_AGENT: `Not run: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -346,10 +363,6 @@ export const START_AGENT_REFUSAL = {
     `Not started: name where the agent runs as runsOn: ${IN_THE_CLOUD_WORDS} for the cloud, or one ` +
     `of the member's own devices as ${AGENT_TOOL.LIST_MACHINES} lists it, with the runsOn to pass. ` +
     "Only a start with from may leave it out, to run where the agent it starts from runs.",
-  NO_MODEL:
-    "Not started: name the model and effort the agent runs on as model and effort, by the catalog " +
-    `id and an effort ${AGENT_TOOL.LIST_MODELS} lists for it. Only a start with from may leave ` +
-    "both out, to run on the model of the agent it starts from.",
   NO_PERMISSION_MODE:
     `Not started: name the agent's permissionMode: ${AGENT_PERMISSION_MODE.FULL_ACCESS} to run ` +
     `every tool call unasked, ${AGENT_PERMISSION_MODE.ASK} to ask a member before a file edit ` +
@@ -411,7 +424,7 @@ export const START_AGENT_REFUSAL = {
     "Not started: the API key that would pay for it is saved but cannot be read here; its starter saves it again in Settings › Agents.",
   BILLING_REQUIRED: `Not started: the workspace has used its free cloud usage for the month and has no billing set up, or its last payment failed; an owner or admin sets up or manages billing in Settings › Billing, or start it on a member's Mac.`,
   DEVICE_REMOVED: `Not started: the machine it would run on was removed. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add the machine again.`,
-  NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Machines.`,
+  NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Your machines.`,
   NO_SOURCE:
     "Not started: no agent of your workspace has that id to start from; " +
     `${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -434,6 +447,8 @@ export const START_AGENT_REFUSAL = {
     "Not started: you can't continue an agent that started you, directly or through the agents " +
     "between you, since your reports would still go to the agent the continue stops; tell its " +
     "starter, or ask a member to continue it.",
+  SOURCE_IN_HOST_VM:
+    "Not started: continuing or forking an agent that runs in a VM on a Mac isn't available yet.",
   SOURCE_RUNNING:
     "Not started: that agent is still starting or working, and a continue would take over work " +
     "it is still doing. Wait until it ends, message it, or fork it at a messageId to try another " +
@@ -470,9 +485,13 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.SETUP_FAILED]: `Not started: the device it would run on couldn't set up local agents, since its download of Claude Code, Codex, or GitHub's CLI failed. It tries again by itself, so try again in a few minutes, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN]: `Not started: the device it would run on has a vespin-host too old to work in a repository on its own GitHub sign-in. Ask the member to update that host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
-  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Your machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.VMS_UNREPORTED]: `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
-  Exclude<LocalAgentRefusal, typeof LOCAL_AGENT_REFUSAL.NOT_OWNER>,
+  Exclude<
+    LocalAgentRefusal,
+    typeof LOCAL_AGENT_REFUSAL.NOT_OWNER | typeof LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE
+  >,
   string
 >;
 
@@ -481,6 +500,17 @@ function notOwnerWords(device: RefusedDevice | undefined): string {
   const who = device?.owner ?? "its owner";
 
   return `Not started: it would run on ${where}, and ${who} cannot see where the agent would work, so it would be theirs on a task they cannot open. Ask them to join it, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+}
+
+function vmsUnavailableWords(device: RefusedDevice | undefined): string {
+  const where = device === undefined ? "the device it would run on" : device.name;
+
+  const why =
+    device?.vmsUnavailable === undefined
+      ? ""
+      : `: ${DEVICE_VMS_UNAVAILABLE_WHY[device.vmsUnavailable]}`;
+
+  return `Not started: VMs unavailable on ${where}${why}. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or on another machine.`;
 }
 
 function listedDevice(device: Pick<Device, "id" | "name" | "lastSeenAt">, now: number): string {
@@ -581,7 +611,7 @@ export type AgentToolServices =
   | HttpClient.HttpClient
   | GitHubApp
   | ModelCatalog
-  | Sandbox;
+  | SandboxRegistry;
 
 const AGENT_ID = describeWire(
   wireUuidSchema,
@@ -645,14 +675,21 @@ const CODER_READ_AGENT_INPUT = Schema.Struct({
         `said or did; as many as fit in ${AGENT_TOOL_BOUNDS.PAGE_CHARS} characters when left out.`,
     ),
   ),
+  includeInstructions: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "When true, include a Manager's resolved standing instructions as agent.instructions " +
+        "(omitted by default and for coding agents).",
+    ),
+  ),
 });
 
-export const START_PROMPT = Schema.Trim.check(
+const START_PROMPT = Schema.Trim.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(AGENT_BOUNDS.MAX_START_WORDS_CHARS),
 );
 
-export const START_TITLE = Schema.Trim.check(
+const START_TITLE = Schema.Trim.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS),
 );
@@ -767,8 +804,8 @@ const START_CHOICE_FIELDS = {
       describeWire(
         modelChoiceSchema.fields.model,
         START_MODEL_WORDS +
-          "Every start names it but one with from, which runs on the model of the agent it " +
-          "starts from unless it names another.",
+          "Leave it and effort out to run on the member's default model and effort, or with " +
+          "from on the model of the agent it starts from.",
       ),
     ),
     effort: Schema.optionalKey(
@@ -797,8 +834,8 @@ export const MEMBER_START_CHOICE_FIELDS = START_CHOICE_FIELDS.named;
 export const FROM_MESSAGE_INPUT = Schema.optionalKey(
   describeWire(
     Schema.Trim,
-    "For a Manager, the id of the member's chat message this is done for, the id after " +
-      '"message" in that line\'s heading; left out, the latest member message your turn took.',
+    "For a Manager, the id of the member's chat message or automation run this is done for, " +
+      'or "none" when acting on your own; required when your turn has several causes.',
   ),
 );
 
@@ -954,7 +991,9 @@ export const CODER_READ_AGENT_TOOL = {
   description:
     "Read one agent of your workspace by its id, on any task and started by any member: " +
     `what ${AGENT_TOOL.LIST_AGENTS} says of it, the branch it pushed and its pull request, ` +
-    `and ${TRANSCRIPT_PAGE_WORDS} Read one to learn why an agent went quiet, what it is ` +
+    `and ${TRANSCRIPT_PAGE_WORDS} Pass includeInstructions: true to also read a Manager's ` +
+    "resolved standing instructions on agent.instructions (for example, before editing them " +
+    `with ${AGENT_TOOL.UPDATE_AGENT}). Read one to learn why an agent went quiet, what it is ` +
     "stuck on, or what was said to it, before you message it or decide what comes next. " +
     "The agent is not told.",
   inputSchema: CODER_READ_AGENT_INPUT,
@@ -981,6 +1020,7 @@ export const START_AGENT_TOOL = {
     "that runs apart from yours, so its branch, pull request, and transcript stand under that task; " +
     "name another task only for work unrelated to it, or where the developer asked for that, and for " +
     `work that should stand as a task of its own, make it with ${AGENT_TOOL.CREATE_TASK} first. ` +
+    `${REUSE_FIRST_WORDS} ` +
     "This one call carries everything the agent is told as it starts, and it sets to work at once, " +
     "so never follow it with a message to the agent unless there is something new to say. " +
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
@@ -1219,7 +1259,9 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
     describeWire(
       managerInstructionsSchema,
       "A Manager's instructions, the whole text, which replaces what stands and which it " +
-        "follows from its next turn; empty clears them. Refused for a coding agent.",
+        `follows from its next turn; read what stands first with ${AGENT_TOOL.READ_AGENT} ` +
+        "(includeInstructions: true) before editing another Manager's instructions, and pass " +
+        "empty to clear them. Refused for a coding agent.",
     ),
   ),
 }).check(Schema.makeFilter(updateNamesAChange));
@@ -1233,8 +1275,9 @@ export const UPDATE_AGENT_TOOL = {
     "composer would, for the developer you work for: rename it, move it to another model, effort, " +
     "and context window from its next step, the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it, or change a Manager's face or instructions as its Settings would; the changes land " +
-    "together or not at all. Change a teammate's agent " +
+    "switched off for it, or change a Manager's face or instructions as its Settings would " +
+    `(read another Manager's standing instructions first with ${AGENT_TOOL.READ_AGENT} and ` +
+    "includeInstructions: true); the changes land together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
     "choices. Then say which agent you changed and how.",
   inputSchema: UPDATE_AGENT_INPUT,
@@ -1284,12 +1327,24 @@ const LIST_TASKS_INPUT = Schema.Struct({
   nameContains: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
-      "Only the tasks whose name holds these words, whatever their case; leave it out for all.",
+      "Only the tasks whose name or repository holds each of these words, whatever their case " +
+        "and punctuation; leave it out for all.",
     ),
   ),
-  status: Schema.optionalKey(
-    describeWire(taskStatusSchema, "Only the tasks that stand here; leave it out for all."),
+  repository: Schema.optionalKey(
+    describeWire(
+      githubRepositoryFullNameSchema,
+      "Only the tasks working in this repository, as owner/name; leave it out for all.",
+    ),
   ),
+  manager: Schema.optionalKey(
+    describeWire(
+      Schema.NullOr(Schema.String),
+      `Only the tasks under this Manager, by its id as ${AGENT_TOOL.LIST_AGENTS} answered it or ` +
+        "its agent mention link, or null for the tasks under none; leave it out for all.",
+    ),
+  ),
+  status: Schema.optionalKey(describeWire(taskStatusSchema, "Filter by status; omit for all.")),
   assignee: Schema.optionalKey(
     describeWire(
       taskAssigneeWrittenSchema,
@@ -1347,9 +1402,14 @@ function usageLimitWords(notice: UsageLimitNotice): string {
 
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
-  const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
+  const harness = noticeHarnessOf(undefined, agent.model);
 
-  return usageLimitWords({ agent: limited, resetsAt: turn.waitsUntil.getTime() });
+  if (harness === undefined) return undefined;
+
+  return usageLimitWords({
+    agent: usageLimitAgentOf(harness),
+    resetsAt: turn.waitsUntil.getTime(),
+  });
 }
 
 interface EntryWords {
@@ -1406,6 +1466,8 @@ interface AgentReading {
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
+  readonly lastActivityAt: string | null;
+  readonly owns?: string;
   readonly face?: ManagerFace;
 }
 
@@ -1438,6 +1500,14 @@ const newestJournalsOf = (agents: readonly Agent[]) =>
     CODER_TOOL_SET,
   );
 
+function lastTouchedOf(record: StoredMessageRecord): Date {
+  const times = [record.createdAt, record.placedAt, record.finishedAt].flatMap((time) =>
+    time === undefined ? [] : [time.getTime()],
+  );
+
+  return new Date(Math.max(...times));
+}
+
 const readAgentReading = (
   agent: Agent,
   task: AgentTaskReading,
@@ -1456,6 +1526,8 @@ const readAgentReading = (
           .map((entry) => cut(entry, AGENT_TOOL_BOUNDS.ACTIVITY_CHARS))
           .at(-1);
 
+  const owns = agent.kind === AGENT_KIND.MANAGER ? ownsOf(agent) : null;
+
   return {
     id: agent.id,
     ...task,
@@ -1472,6 +1544,8 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
+    lastActivityAt: newest === undefined ? null : lastTouchedOf(newest).toISOString(),
+    ...(owns === null ? undefined : { owns }),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
@@ -1558,7 +1632,7 @@ const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
     return Option.isSome(owning) && owning.value === workspace.value;
   });
 
-export const branchNeededRefusal = (
+const branchNeededRefusal = (
   caller: AgentCaller,
   taskId: string,
   branch: string | undefined,
@@ -1600,6 +1674,10 @@ function withReset(words: string, refusal: HostedRefusal): string {
 export function startRefusalWords(refusal: HostedRefusal): string {
   if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER) {
     return notOwnerWords(refusal.refusedDevice);
+  }
+
+  if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE) {
+    return vmsUnavailableWords(refusal.refusedDevice);
   }
 
   if (refusal.localAgentRefusal !== undefined) {
@@ -1679,30 +1757,10 @@ function offeredChoicesWords(offered: readonly OfferedModel[]): string {
   return `The choices are: ${choices}.`;
 }
 
-function agentIntroduction(agent: Agent): string {
-  const working = agent.repository === null ? "" : `, working in ${agent.repository}`;
-
-  return `"${agentName(agent)}" (agent id ${agent.id})${working}`;
-}
-
 function runOfCaller(calling: Agent) {
   return Effect.map(currentAutomationRun(calling.id), (current) =>
     Option.getOrElse(current, () => calling.automationRunId ?? undefined),
   );
-}
-
-function startedByNote(starter: Agent, note: string | undefined): string {
-  const lead =
-    `You were started by another agent of your workspace, ${agentIntroduction(starter)}, ` +
-    `not by the developer. Message it with ${AGENT_TOOL.MESSAGE_AGENT}, its agentId ${starter.id}, ` +
-    "when you finish, with what you did, what you published, and what you need of it, and whenever " +
-    "you need something from it; if your turn fails, it is told." +
-    (starter.kind === AGENT_KIND.MANAGER
-      ? ` It is a Manager, and you post no threads and send no Slack message: send your questions and reports to it with ${AGENT_TOOL.MESSAGE_AGENT}, and it reaches people for you. ` +
-        `To hand it a picture, show the file with ${AGENT_TOOL.SHOW_MEDIA} and put the picture ids it answers in your message, never a sandbox path.`
-      : "");
-
-  return note === undefined ? lead : `${lead}\n\n${note}`;
 }
 
 const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask: string | null) =>
@@ -1715,7 +1773,7 @@ const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask:
       model: agent.model,
       modelName: modelLabel(agent.model, offered),
       effort: agent.effort,
-      permissionMode: agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+      permissionMode: permissionModeOf(agent),
       runsOn: agentRunsOnOf(agent),
       status: standing(agent).status,
       onYourTask: agent.taskId === ownTask,
@@ -1771,12 +1829,37 @@ function readingRecord(reading: AgentReading): WireRecord {
   };
 }
 
+const listedReadings = (
+  caller: AgentCaller,
+  listed: readonly Agent[],
+  taskOf: (agent: Agent) => AgentTask | null,
+) =>
+  Effect.gen(function* () {
+    const ownTask = callerTask(caller);
+    const reach = answerReachOf(callerAgent(caller));
+    const agents = yield* answerableAgents(reach, callerUserId(caller), listed);
+    const standing = yield* standingsOf(agents);
+    const newest = yield* newestJournalsOf(agents);
+    const offered = yield* offeredModels;
+
+    return agents.map((agent) =>
+      readingRecord(
+        readAgentReading(
+          agent,
+          taskReading(taskOf(agent), ownTask),
+          standing(agent),
+          newest.get(agent.conversationId),
+          offered,
+        ),
+      ),
+    );
+  });
+
 export function runListAgents(
   call: AgentReadCall,
   input: UnparsedWireValue,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
   const { caller } = call;
-  const ownTask = callerTask(caller);
   const narrowed = listedFilter(input);
 
   if (Result.isFailure(narrowed)) return Effect.succeed(agentToolRejected(narrowed.failure));
@@ -1807,26 +1890,10 @@ export function runListAgents(
       });
 
       const { taskOf, nextOffset } = listed;
-      const reach = answerReachOf(callerAgent(caller));
-      const agents = yield* answerableAgents(reach, userId, listed.agents);
-
-      const standing = yield* standingsOf(agents);
-      const newest = yield* newestJournalsOf(agents);
-      const offered = yield* offeredModels;
-
-      const readings = agents.map((agent) =>
-        readAgentReading(
-          agent,
-          taskReading(taskOf(agent), ownTask),
-          standing(agent),
-          newest.get(agent.conversationId),
-          offered,
-        ),
-      );
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agents: readings.map(readingRecord),
+        agents: yield* listedReadings(caller, listed.agents, taskOf),
         nextOffset,
       };
     }),
@@ -2005,7 +2072,18 @@ export function queueRecord(queue: AgentQueue): WireRecord {
   };
 }
 
-const agentStandingOf = (caller: AgentCaller, agentId: string) =>
+const resolvedInstructionsOf = (agent: Agent) =>
+  Effect.gen(function* () {
+    if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF && agent.instructions === null) {
+      const names = yield* readAccountNames([agent.userId]);
+
+      return resolvedManagerInstructions(agent, names.get(agent.userId)) ?? "";
+    }
+
+    return resolvedManagerInstructions(agent) ?? "";
+  });
+
+const agentStandingOf = (caller: AgentCaller, agentId: string, includeInstructions = false) =>
   Effect.gen(function* () {
     const found = yield* answerableAgentOf(caller, agentId);
 
@@ -2022,11 +2100,19 @@ const agentStandingOf = (caller: AgentCaller, agentId: string) =>
       yield* offeredModels,
     );
 
+    const instructions =
+      includeInstructions && agent.kind === AGENT_KIND.MANAGER
+        ? yield* resolvedInstructionsOf(agent)
+        : undefined;
+
     const queue = yield* queueOnPage(agent.id);
 
     return Option.some({
       agent,
-      reading: readingRecord(reading),
+      reading: {
+        ...readingRecord(reading),
+        ...(instructions === undefined ? undefined : { instructions }),
+      },
       queue: queue.messages.length === 0 ? undefined : queueRecord(queue),
     });
   });
@@ -2044,7 +2130,11 @@ export function runReadAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const found = yield* agentStandingOf(call.caller, asked.success.agentId);
+      const found = yield* agentStandingOf(
+        call.caller,
+        asked.success.agentId,
+        asked.success.includeInstructions === true,
+      );
 
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent, reading, queue } = found.value;
@@ -2069,9 +2159,10 @@ export function runReadAgent(
 export function runReadAgentStanding(
   call: AgentReadCall,
   agentId: string,
+  includeInstructions = false,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
   return orStoreRefusal(
-    Effect.map(agentStandingOf(call.caller, agentId), (found) =>
+    Effect.map(agentStandingOf(call.caller, agentId, includeInstructions), (found) =>
       Option.match(found, {
         onNone: () => agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT),
         onSome: ({ reading, queue }) => ({
@@ -2083,6 +2174,49 @@ export function runReadAgentStanding(
     ),
   );
 }
+
+export const agentWaitStandingOf = (caller: AgentCaller, agentId: string) =>
+  Effect.gen(function* () {
+    const found = yield* answerableAgentOf(caller, agentId);
+
+    if (Option.isNone(found)) return Option.none();
+    const { agent, task } = found.value;
+
+    const standingOf = yield* standingsReached(
+      [agent.conversationId],
+      [{ id: agent.id, conversationId: agent.conversationId }],
+    );
+
+    const now = yield* Clock.currentTimeMillis;
+    const standing = standingOf(agent.conversationId);
+    const status = statusOfStanding(agent, standing, now);
+    const newest = (yield* newestJournalsOf([agent])).get(agent.conversationId);
+
+    const edge = statusClockEdge(standing.turn, {
+      createdAt: agent.createdAt,
+      now,
+      blank: startedBlank(agent),
+      boot: standing.boot,
+    });
+
+    return Option.some({
+      conversationId: agent.conversationId,
+      turnId: standing.turn?.id ?? null,
+      newestMessageId: newest?.id ?? null,
+      edge,
+      reading: readAgentReading(
+        agent,
+        task,
+        {
+          status,
+          failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
+          waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
+        },
+        newest,
+        yield* offeredModels,
+      ),
+    });
+  });
 
 interface EarlierContinuation {
   readonly id: string;
@@ -2145,6 +2279,10 @@ const sourceLanding = (
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
     }
 
+    if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+      return Result.fail(START_AGENT_REFUSAL.SOURCE_IN_HOST_VM);
+    }
+
     const place = placeOfAgent(source);
 
     if (from.messageId !== undefined) {
@@ -2202,6 +2340,7 @@ function startFromRefusalWords(refusal: HostedRefusal, from: AgentStartFrom | un
 function forwarderOf(caller: AgentCaller): ImageForwarder {
   return {
     userId: callerUserId(caller),
+    organizationId: callerWorkspaceId(caller),
     conversationId: callerAgent(caller)?.conversationId,
   };
 }
@@ -2272,7 +2411,7 @@ function startInputRefusal(
 
 interface StartValues {
   readonly choice: ModelChoice | undefined;
-  readonly permissionMode: AgentPermissionMode;
+  readonly permissionMode: AgentPermissionMode | undefined;
   readonly runsOn: typeof START_RUNS_ON.Type | undefined;
 }
 
@@ -2287,8 +2426,6 @@ function startValuesOf(
       : undefined;
 
   if (calling === undefined) {
-    if (!fromAgent && named === undefined) return Result.fail(START_AGENT_REFUSAL.NO_MODEL);
-
     if (asked.permissionMode === undefined) {
       return Result.fail(START_AGENT_REFUSAL.NO_PERMISSION_MODE);
     }
@@ -2311,7 +2448,8 @@ function startValuesOf(
   return Result.succeed({
     choice: named ?? (fromAgent ? undefined : { model: calling.model, effort: calling.effort }),
     permissionMode:
-      asked.permissionMode ?? calling.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+      asked.permissionMode ??
+      (calling.kind === AGENT_KIND.MANAGER ? undefined : permissionModeOf(calling)),
     runsOn: asked.runsOn ?? ownPlace,
   });
 }
@@ -2445,11 +2583,14 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
-      const modeRefused = startModeRefusal(
-        choice?.model ?? landing?.success.model,
-        permissionMode,
-        asked.success.permissionMode === undefined,
-      );
+      const modeRefused =
+        permissionMode === undefined
+          ? undefined
+          : startModeRefusal(
+              choice?.model ?? landing?.success.model,
+              permissionMode,
+              asked.success.permissionMode === undefined,
+            );
 
       if (modeRefused !== undefined) return agentToolRejected(modeRefused);
 
@@ -2514,10 +2655,20 @@ export function runStartAgent(
         return agentToolRejected(startFromRefusalWords(refusal, from));
       }
 
+      const { agent, folderFallback } = started.success;
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agent: yield* startedReading(started.success.agent, yield* offeredModels, ownTask),
-        ...earlierContinuations(landing?.success.continuedBy, started.success.agent.id),
+        agent: yield* startedReading(agent, yield* offeredModels, ownTask),
+        ...earlierContinuations(landing?.success.continuedBy, agent.id),
+        ...(folderFallback === undefined
+          ? undefined
+          : {
+              notice: folderFallbackWords(
+                folderFallback,
+                userId === agent.userId ? folderFallback.name : undefined,
+              ),
+            }),
       };
     }),
   );
@@ -3145,7 +3296,7 @@ export function runUpdateAgent(
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
       }
 
-      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller)));
+      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller), true));
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
       const { offered } = choices.success;
@@ -3234,6 +3385,14 @@ export function runUpdateAgent(
   );
 }
 
+const isUuid = Schema.is(wireUuidSchema);
+
+function managerFilterIdOf(asked: string): string | undefined {
+  const trimmed = asked.trim().toLowerCase();
+
+  return managerIdOf(asked.trim()) ?? (isUuid(trimmed) ? trimmed : undefined);
+}
+
 export function runListTasks(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -3245,7 +3404,21 @@ export function runListTasks(
     return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
   }
 
-  const words = asked.success.nameContains?.toLowerCase();
+  const asksWords = asked.success.nameContains;
+  const words = asksWords === undefined ? undefined : taskSearchWordsOf(asksWords);
+
+  const repository = asked.success.repository?.toLowerCase();
+  const managerAsked = asked.success.manager;
+
+  const managerId =
+    managerAsked === undefined || managerAsked === null
+      ? managerAsked
+      : managerFilterIdOf(managerAsked);
+
+  if (managerId === undefined && managerAsked !== undefined) {
+    return Effect.succeed(agentToolRejected(AGENT_TOOL_REFUSAL.UNREADABLE_TASKS));
+  }
+
   const offset = asked.success.offset ?? 0;
   const assigned = asked.success.assignee;
 
@@ -3278,7 +3451,9 @@ export function runListTasks(
       const matching = listed.filter(
         (task) =>
           answerable.has(task.id) &&
-          (words === undefined || task.name.toLowerCase().includes(words)) &&
+          (words === undefined || taskHoldsEachWord(task, words)) &&
+          (repository === undefined || task.repository?.toLowerCase() === repository) &&
+          (managerId === undefined || (task.manager?.agentId ?? null) === managerId) &&
           (asked.success.status === undefined || task.status === asked.success.status) &&
           (assigned === undefined || (task.assignee?.userId ?? null) === assigneeId),
       );
@@ -3343,9 +3518,9 @@ const contextWindowsListed = (windows: ContextWindows | undefined) =>
         },
       ];
 
-const modelsListed = (userId: string, route: NativeRoute | undefined) =>
+const modelsListed = (userId: string, route: NativeRoute | undefined, persistent = false) =>
   Effect.gen(function* () {
-    const read = yield* Effect.result(accountModelPayers(userId));
+    const read = yield* Effect.result(accountModelPayers(userId, persistent));
 
     if (Result.isFailure(read)) return agentToolRejected(LIST_MODELS_REFUSAL.UNAVAILABLE);
     const { choices, payers } = read.success;
@@ -3410,7 +3585,7 @@ export function runListModels(
         route = yield* agentRouteOf(found.value.agent);
       }
 
-      return yield* modelsListed(callerUserId(caller), route);
+      return yield* modelsListed(callerUserId(caller), route, true);
     }),
   );
 }

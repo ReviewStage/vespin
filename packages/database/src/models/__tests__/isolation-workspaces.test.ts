@@ -53,6 +53,7 @@ import {
   WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
+  automationRunPayload,
   createAutomation,
   deleteAutomation,
   integrationAutomationsOn,
@@ -278,11 +279,12 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const [acme, globex] = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
 
-          yield* recordWorkspaceDriveRepositories(acme, ["acme/relay"], new Date(1));
-          yield* forgetWorkspaceDriveRepositories(globex, ["acme/relay"]);
+          const home = { provider: "fixture-provider", namespace: "" };
+          yield* recordWorkspaceDriveRepositories(acme, home, ["acme/relay"], new Date(1));
+          yield* forgetWorkspaceDriveRepositories(globex, home, ["acme/relay"]);
 
-          assert.deepEqual(yield* workspaceDriveRepositories(globex), []);
-          assert.deepEqual(yield* workspaceDriveRepositories(acme), ["acme/relay"]);
+          assert.deepEqual(yield* workspaceDriveRepositories(globex, home), []);
+          assert.deepEqual(yield* workspaceDriveRepositories(acme, home), ["acme/relay"]);
         }),
       );
     });
@@ -381,26 +383,26 @@ it.layer(getTestDB())(
             const [ada, bob] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS);
+            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
             yield* setWorkspaceExperiment({
               organizationId: acme,
-              experiment: EXPERIMENT.REPLY_BUTTONS,
+              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
               on: true,
               by: ada,
             });
 
             const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.REPLY_BUTTONS),
+              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES),
+              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.QUIET_TASK_NUDGES),
             };
 
             yield* setWorkspaceExperiment({
               organizationId: acme,
-              experiment: EXPERIMENT.REPLY_BUTTONS,
+              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
               on: false,
               by: ada,
             });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS);
+            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
 
             assert.equal(before, false);
             assert.deepEqual(read, { ada: true, bob: false });
@@ -524,20 +526,20 @@ it.layer(getTestDB())(
       });
 
       it.effect(
-        "reads two vCPUs until set, then the size last set, and is its own workspace's alone",
+        "reads the provider's default until set, then the size last set, and is its own workspace's alone",
         () =>
           Effect.gen(function* () {
             const acme = yield* openAccountWorkspace;
             const beta = yield* openAccountWorkspace;
 
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme), 2);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 2);
 
             yield* setWorkspaceSandboxVcpus(acme, 8, AT);
             yield* setWorkspaceSandboxVcpus(acme, 4, AT);
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme), 4);
-            assert.equal(yield* readWorkspaceSandboxVcpus(beta), 2);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 4);
+            assert.equal(yield* readWorkspaceSandboxVcpus(beta, 8), 8);
 
-            const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta]);
+            const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta], 2);
             assert.deepEqual([vcpusOf(acme), vcpusOf(beta)], [4, 2]);
           }),
       );
@@ -1432,11 +1434,25 @@ it.layer(getTestDB())(
                 yield* createAutomation(owner, nightly(yield* openWorkspace(owner))),
               );
 
-              yield* recordAutomationRun(made, {
-                dedupeKey: "manual-1",
-                firing: { kind: AUTOMATION_FIRING.MANUAL },
-                firedAt: new Date(),
-              });
+              const recorded = Option.getOrThrow(
+                yield* recordAutomationRun(made, {
+                  dedupeKey: "manual-1",
+                  firing: { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 16 },
+                  payload: '{"event":"test"}',
+                  firedAt: new Date(),
+                }),
+              );
+
+              const outsider = yield* openAccount;
+
+              assert.deepEqual(
+                yield* automationRunPayload(owner, made.id, recorded.id),
+                Option.some('{"event":"test"}'),
+              );
+              assert.deepEqual(
+                yield* automationRunPayload(outsider, made.id, recorded.id),
+                Option.none(),
+              );
               yield* Database.use((db) => db.delete(member).where(eq(member.userId, owner)));
 
               assert.deepEqual(yield* listAutomations(owner), []);
@@ -1447,6 +1463,10 @@ it.layer(getTestDB())(
               );
               assert.equal(yield* deleteAutomation(owner, made.id), false);
               assert.deepEqual(yield* listAutomationRuns(owner, made.id), []);
+              assert.deepEqual(
+                yield* automationRunPayload(owner, made.id, recorded.id),
+                Option.none(),
+              );
             }),
         );
 

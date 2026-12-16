@@ -16,6 +16,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
+import { Array as Arr } from "effect";
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { replayMaskedError } from "./marks.js";
@@ -49,7 +50,7 @@ type MenuRowBody =
     };
 
 function grouped(actions: MenuRowActions): actions is readonly (readonly MenuAction[])[] {
-  return actions.every((entry) => Array.isArray(entry));
+  return actions.every((entry) => Arr.isArray(entry));
 }
 
 function groupsOf(actions: MenuRowActions): readonly (readonly MenuAction[])[] {

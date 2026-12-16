@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
+import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
+import { endTurn } from "../turn-state.js";
 import { workspaceTokenTotals } from "../workspace-token-usage.js";
 
 const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
@@ -148,5 +155,135 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
           [[grace, 7]],
         );
       }),
+  );
+
+  it.effect(
+    "classifies each agent's tokens into interactive, manager, or automation without double-counting",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, outsider] = [yield* openAccount, yield* openAccount];
+        const [acme, elsewhere] = [yield* openWorkspace(ada), yield* openWorkspace(outsider)];
+        const interactive = yield* openAgentConversation(ada, acme);
+        const manager = yield* openAgentConversation(ada, acme);
+        const automated = yield* openAgentConversation(ada, acme);
+        const otherManager = yield* openAgentConversation(outsider, elsewhere);
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.conversationId, manager));
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.conversationId, otherManager));
+
+        yield* db
+          .update(agentTable)
+          .set({
+            automationOrigin: {
+              name: "Nightly triage",
+              firing: {
+                kind: AUTOMATION_FIRING.SCHEDULE,
+                dueAt: Date.parse("2026-11-10T00:00:00Z"),
+              },
+              prompt: "Check failures",
+            },
+          })
+          .where(eq(agentTable.conversationId, automated));
+
+        yield* settledTurn(ada, interactive, OPUS, counts(500, 50), "2026-11-10T00:00:00Z");
+        yield* settledTurn(ada, manager, OPUS, counts(300, 30), "2026-11-10T00:00:00Z");
+        yield* settledTurn(ada, automated, SONNET, counts(200, 20), "2026-11-10T00:00:00Z");
+        yield* settledTurn(
+          outsider,
+          otherManager,
+          OPUS,
+          counts(9_000, 900),
+          "2026-11-10T00:00:00Z",
+        );
+
+        const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
+
+        expect(
+          new Map(totals.map((row) => [row.source, row.inputTokens + row.outputTokens])),
+        ).toEqual(
+          new Map([
+            [BILLING_TOKEN_SOURCE.INTERACTIVE, 550],
+            [BILLING_TOKEN_SOURCE.MANAGER, 330],
+            [BILLING_TOKEN_SOURCE.AUTOMATION, 220],
+          ]),
+        );
+        expect(yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, outsider)).toEqual([]);
+      }),
+  );
+  it.effect("keeps a settled turn's payer when its agent later runs on another", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const ada = yield* openAccount;
+      const acme = yield* openWorkspace(ada);
+      const adas = yield* openAgentConversation(ada, acme);
+      const worker = randomUUID();
+      const at = new Date("2026-11-10T00:00:00Z");
+
+      yield* db.insert(conversations).values({
+        id: worker,
+        userId: ada,
+        kind: CONVERSATION_KIND.AGENT,
+        parentConversationId: adas,
+      });
+
+      const ranOn = Effect.fnUntraced(function* (conversationId: string) {
+        const [open] = yield* db
+          .insert(turns)
+          .values({
+            userId: ada,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.RUNNING,
+            model: OPUS,
+            queuedAt: at,
+            startedAt: at,
+          })
+          .returning({ id: turns.id });
+
+        assert.ok(open !== undefined);
+        assert.ok(
+          yield* endTurn(
+            { userId: ada, conversationId },
+            {
+              turnId: open.id,
+              attempt: 0,
+              lapsedAt: null,
+              status: TURN_STATUS.SETTLED,
+              settledAt: at,
+              failure: null,
+              failureDetail: null,
+              usage: counts(1_000, 100),
+              responseIds: [],
+              files: null,
+            },
+          ),
+        );
+      });
+
+      yield* db
+        .update(agentTable)
+        .set({ payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION })
+        .where(eq(agentTable.conversationId, adas));
+      yield* ranOn(adas);
+      yield* ranOn(worker);
+      yield* db
+        .update(agentTable)
+        .set({ payer: AGENT_PAYER.API_KEY })
+        .where(eq(agentTable.conversationId, adas));
+
+      const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
+
+      expect(totals.map((row) => [row.payer, row.turns])).toEqual([
+        [AGENT_PAYER.CLAUDE_SUBSCRIPTION, 2],
+      ]);
+    }),
   );
 });

@@ -39,10 +39,6 @@ function cellRuns(run: MarkdownRun, link: string | undefined): readonly NativeTa
 
     case MARKDOWN_RUN.CHIP:
       return [{ text: run.chip.name, marks: [], link: addressOf(run.chip.target) ?? link }];
-    case MARKDOWN_RUN.SUGGESTION:
-      return [
-        { text: run.suggestion.words, marks: [], link: addressOf(run.suggestion.target) ?? link },
-      ];
     case MARKDOWN_RUN.PICTURE:
       return [{ text: run.name, marks: [], link }];
     case MARKDOWN_RUN.BREAK:

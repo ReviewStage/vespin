@@ -1,0 +1,17 @@
+{
+  "name": "vespin",
+  "owner": {
+    "name": "Vespin",
+    "url": "https://vespin.dev"
+  },
+  "metadata": {
+    "description": "Vespin's MCP server, and a skill that teaches its tools: work through Vespin tasks with Managers and coding agents from your own coding agent."
+  },
+  "plugins": [
+    {
+      "name": "vespin",
+      "source": "./vespin",
+      "description": "Vespin's MCP server, and a skill that teaches its tools: work through Vespin tasks with Managers and coding agents from your own coding agent."
+    }
+  ]
+}

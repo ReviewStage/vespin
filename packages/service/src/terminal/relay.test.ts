@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
   TERMINAL_RELAY_CLOSE,
 } from "@repo/features/terminal-wire";
-import { SandboxUnavailable } from "@repo/sandbox";
-import { type Cause, Clock, Deferred, Effect, Option, Queue, Redacted, Stream } from "effect";
+import { type Cause, Deferred, Effect, Option, Queue, Redacted, Stream } from "effect";
 import type { AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
 import {
   type RelayAgent,
@@ -63,12 +63,9 @@ function world(options: {
   readonly tokensRefused?: number;
   readonly tokensWait?: Deferred.Deferred<void>;
   readonly memberToken?: boolean;
-  readonly touchesUnconfirmed?: number;
 }) {
-  let touchesAsked = 0;
   let credentialAt: number | undefined;
   const policies: string[] = [];
-  const touched: { readonly sessionId: string; readonly at: number }[] = [];
   const claims: number[] = [];
 
   const asked = {
@@ -78,7 +75,6 @@ function world(options: {
     released: 0,
     claims,
     policies,
-    touched,
   };
 
   const sandbox: AgentSandboxService = {
@@ -87,12 +83,14 @@ function world(options: {
     share: () => Effect.die("the relay shares nothing"),
     unshare: () => Effect.die("the relay shares nothing"),
     preview: () => Effect.die("the relay previews nothing"),
+    revivePreview: () => Effect.die("the relay previews nothing"),
     shared: () => Effect.die("the relay shares nothing"),
     start: () => Effect.die("the relay starts nothing"),
     rename: () => Effect.die("the relay renames nothing"),
     kill: () => Effect.die("the relay kills nothing"),
     run: () => Effect.die("the relay runs no run action"),
     stop: () => Effect.die("the relay stops no run action"),
+    output: () => Effect.die("the relay reads no run action's output"),
     resume: () =>
       Effect.sync(() => {
         asked.resumed += 1;
@@ -109,7 +107,6 @@ function world(options: {
               state,
               sandboxName: "sandbox-relay",
               sandboxSessionId: SANDBOX_SESSION,
-              shell: { url: "wss://pty.test", token: Redacted.make("pty-token") },
               readOnly: options.readOnly ?? false,
             }
           : { state };
@@ -137,6 +134,7 @@ function world(options: {
     }),
     memberToken: options.memberToken ?? false,
     environment: Effect.succeed({}),
+    machine: AGENT_MACHINE.DEVICE,
   };
 
   const deps: RelayDependencies = {
@@ -160,18 +158,7 @@ function world(options: {
 
         if (credentialAt === claimedAt.getTime()) credentialAt = undefined;
       }),
-    touch: (sessionId) =>
-      Effect.suspend(() => {
-        touchesAsked += 1;
-
-        if (touchesAsked <= (options.touchesUnconfirmed ?? 0)) {
-          return Effect.fail(new SandboxUnavailable({}));
-        }
-
-        return Effect.flatMap(Clock.currentTimeMillis, (at) =>
-          Effect.sync(() => void touched.push({ sessionId, at })),
-        );
-      }),
+    holdSandbox: () => Effect.void,
   };
 
   const renewElsewhere = (at: number) =>
@@ -199,6 +186,7 @@ it.effect(
           repositoryCredential: Effect.die("no token"),
           memberToken: false,
           environment: Effect.succeed({}),
+          machine: AGENT_MACHINE.DEVICE,
         }),
         pty,
       });
@@ -210,4 +198,36 @@ it.effect(
       assert.deepEqual(starting.closed, [TERMINAL_RELAY_CLOSE.STARTING]);
       assert.equal(unreached.asked.attached + unopened.asked.attached, 0);
     }),
+);
+
+it.effect("a cloud agent's terminal is refused before it holds its sandbox or writes a token", () =>
+  Effect.gen(function* () {
+    const pty = yield* scriptedSocket;
+    const device = yield* scriptedSocket;
+    let environmentRead = false;
+
+    const cloud = world({
+      agent: Option.some({
+        userId: "user-relay",
+        conversationId: CONVERSATION,
+        sessionId: "wrun_1",
+        repositoryCredential: Effect.die("no token is minted for a cloud agent's terminal"),
+        memberToken: false,
+        environment: Effect.sync(() => {
+          environmentRead = true;
+
+          return {};
+        }),
+        machine: AGENT_MACHINE.VERCEL,
+      }),
+      pty,
+    });
+
+    yield* Effect.scoped(relayTerminal(device.socket, ASK, cloud.deps));
+
+    assert.deepEqual(device.closed, [TERMINAL_RELAY_CLOSE.UNAVAILABLE]);
+    assert.equal(cloud.asked.attached, 0);
+    assert.deepEqual(cloud.asked.policies, []);
+    assert.equal(environmentRead, false);
+  }),
 );

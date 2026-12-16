@@ -25,21 +25,29 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
+import { threadReadSync } from "@repo/database/sync/tables";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_CHAT_PINS_READ,
+  MANAGER_THREADS_CLAIMS,
   MANAGER_THREADS_READ,
   managerChatPinsOf,
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
+import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
-import { managerChatPinsRead, managerThreadsRead } from "./manager-threads.js";
+import {
+  managerChatPinsRead,
+  managerThreadRowsRead,
+  managerThreadsRead,
+} from "./manager-threads.js";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 12, minutes));
 
@@ -99,6 +107,18 @@ const say = (
     return outcome.message.id;
   });
 
+const messageRowOf = (agentId: string, chatId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [row] = yield* db
+      .select({ id: inboxMessage.id })
+      .from(inboxMessage)
+      .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, chatId)));
+
+    return row?.id ?? null;
+  });
+
 const askKeyedBy = (
   starterId: string,
   workspaceId: string,
@@ -124,6 +144,7 @@ const askKeyedBy = (
         needsReply: false,
         status: answered === undefined ? INBOX_STATUS.OPEN : INBOX_STATUS.ANSWERED,
         answeredBy: answered?.by ?? null,
+        openAskMessageId: answered === undefined ? yield* messageRowOf(agentId, messageId) : null,
         postedAt: at(30),
         updatedAt: at(30),
       })
@@ -135,10 +156,28 @@ const askKeyedBy = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
+const threadsAsked = (reader: string, claims: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      managerThreadsRead.statements({ userId: reader, before: "", claims }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
+      threads: yield* runLive(statements.threads),
+      messages: yield* runLive(statements.messages),
+    });
+
+    return { ...managerThreadsPageOf(rows), answered: rows.threads.length };
+  });
+
 const threadsOf = (reader: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
-      managerThreadsRead.statements({ userId: reader, before: "" }),
+      managerThreadsRead.statements({
+        userId: reader,
+        before: "",
+        claims: MANAGER_THREADS_CLAIMS.LOADED,
+      }),
     );
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
@@ -165,7 +204,11 @@ const pinnedOf = (reader: string, agentId: string) =>
 
 const topicsOf = (reader: string) =>
   Effect.gen(function* () {
-    const looked = managerThreadsRead.topics({ userId: reader, before: "" });
+    const looked = managerThreadsRead.topics({
+      userId: reader,
+      before: "",
+      claims: MANAGER_THREADS_CLAIMS.LOADED,
+    });
 
     return Effect.isEffect(looked) ? yield* looked : looked;
   });
@@ -347,6 +390,178 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
+    "answers a current client a first page of 25 threads and a released one the 50 it counts on to page",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const manager = yield* openManager(owner, workspace);
+
+        for (const minutes of Array.from({ length: 55 }, (_, index) => index)) {
+          const root = yield* say(owner, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, root);
+        }
+
+        const current = yield* threadsAsked(owner, MANAGER_THREADS_CLAIMS.LOADED);
+        const released = yield* threadsAsked(owner, "");
+
+        assert.equal(current.threads.length, 25);
+        assert.equal(current.before, current.threads.at(-1)?.latestSeq);
+        assert.equal(released.answered, 51);
+      }),
+  );
+
+  it.effect(
+    "loads a thread that mentions a member past the first page to a current client, and leaves it to a released one's scrolling",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+        const mentioned = yield* say(reader, manager, "Ready to ship?", 0);
+        yield* say(owner, manager, `Waiting on CI ${mention}`, 0, mentioned);
+
+        for (const minutes of Array.from({ length: 55 }, (_, index) => index + 1)) {
+          const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, root);
+        }
+
+        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
+        const released = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.UNSERVED);
+
+        assert.equal(current.threads.length, 26);
+        assert.equal(current.threads.at(-1)?.root.id, mentioned);
+        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+        assert.equal(released.answered, 51);
+        assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
+
+        const markedElsewhere: SyncMoved = {
+          keys: (table) => (table === threadReadSync ? [mentioned] : []),
+          topics: () => [],
+          named: () => [],
+        };
+
+        const { delta } = managerThreadRowsRead;
+        assert.ok(delta !== undefined, "the rows read answers deltas");
+
+        const moved = Option.getOrThrow(
+          delta.statements(
+            { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.LOADED },
+            markedElsewhere,
+          ),
+        );
+
+        const laid = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+          threads: yield* runLive(moved.threads),
+          messages: yield* runLive(moved.messages),
+          files: [],
+        });
+
+        assert.ok(laid.messages.some((message) => message.chatId === mentioned));
+      }),
+  );
+
+  it.effect(
+    "loads a thread holding a member's open ask past the first page to a client that reads ask claims, and leaves it to an older client's scrolling",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const asked = yield* say(reader, manager, "Plan the proposal cards", 0);
+        yield* say(owner, manager, "Drafting the plan", 0, asked);
+        const ask = yield* say(owner, manager, "Plan for setup cards: sign off?", 0, asked);
+        const item = yield* askKeyedBy(owner, workspace, manager, ask, reader);
+
+        for (const minutes of Array.from({ length: 30 }, (_, index) => index + 1)) {
+          const root = yield* say(reader, manager, `Thread ${minutes}`, minutes);
+          yield* say(owner, manager, "Reply", minutes, root);
+        }
+
+        const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
+        const loaded = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
+        const claiming = current.threads.find((thread) => thread.rootId === asked);
+
+        assert.equal(current.threads.length, 26);
+        assert.equal(current.threads.at(-1)?.root.id, asked);
+        assert.equal(current.before, current.threads.at(-2)?.latestSeq);
+        assert.ok(claiming?.asksReader);
+        assert.ok(claiming?.replies.some((reply) => reply.id === ask));
+        assert.equal(loaded.threads.length, 25);
+        assert.ok(!loaded.threads.some((thread) => thread.rootId === asked));
+
+        const db = yield* Database;
+        yield* db.update(inboxItem).set({ memberWroteLast: true }).where(eq(inboxItem.id, item));
+        const handedBack = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.ASKS);
+
+        assert.equal(handedBack.threads.length, 25);
+        assert.ok(!handedBack.threads.some((thread) => thread.rootId === asked));
+      }),
+  );
+
+  it.effect(
+    "sends every reply from an open ask among a thread's replies onward, and folds them again once it is answered, while a root ask or a notice keeps the fold",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const db = yield* Database;
+
+        const repliesAfter = (root: string, from: number) =>
+          Effect.forEach([0, 1, 2, 3], (step) =>
+            say(owner, manager, `Still waiting ${String(step)}`, from + step, root),
+          );
+
+        const heldOf = (root: string) =>
+          Effect.map(threadsOf(reader), (threads) => {
+            const thread = threads.find((each) => each.rootId === root);
+
+            return [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map(
+              ({ id }) => id,
+            );
+          });
+
+        const replied = yield* say(reader, manager, "Ship the fix?", 0);
+        yield* say(owner, manager, "Looking", 1, replied);
+        const asked = yield* say(owner, manager, "Which branch?", 2, replied);
+        const item = yield* askKeyedBy(owner, workspace, manager, asked, reader);
+        const afterReply = yield* repliesAfter(replied, 3);
+
+        const rooted = yield* say(owner, manager, "Cut the release tonight?", 10);
+        yield* askKeyedBy(owner, workspace, manager, rooted, reader);
+        const afterRoot = yield* repliesAfter(rooted, 11);
+
+        const noticed = yield* say(owner, manager, "Release notes drafted", 20);
+        const notice = yield* say(owner, manager, "Notes are in the doc", 21, noticed);
+        const notified = yield* askKeyedBy(owner, workspace, manager, notice, reader);
+        yield* db
+          .update(inboxItem)
+          .set({ openAskMessageId: null })
+          .where(eq(inboxItem.id, notified));
+        const afterNotice = yield* repliesAfter(noticed, 22);
+
+        assert.deepEqual(yield* heldOf(replied), [asked, ...afterReply]);
+        assert.deepEqual(yield* heldOf(rooted), afterRoot.slice(1));
+        assert.deepEqual(yield* heldOf(noticed), [notice, ...afterNotice.slice(1)]);
+
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.ANSWERED, answeredBy: reader, openAskMessageId: null })
+          .where(eq(inboxItem.id, item));
+
+        assert.deepEqual(yield* heldOf(replied), [asked, ...afterReply.slice(1)]);
+      }),
+  );
+
+  it.effect(
     "a write to the Manager's own row wakes no member's read, while its rename wakes the read and is answered in it",
     () =>
       Effect.gen(function* () {
@@ -382,6 +597,41 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           (yield* threadsOf(reader)).map((thread) => thread.managerTitle),
           ["Release manager"],
         );
+      }),
+  );
+
+  it.effect(
+    "a reply that asks reads as read once its agent withdraws the ask, and a reply after it reads as new",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const root = yield* say(reader, manager, "Ship the fix?", 0);
+        const asked = yield* say(owner, manager, "Approve the merge?", 1, root);
+        const itemId = yield* askKeyedBy(owner, workspace, manager, asked, reader);
+
+        const unreadOf = Effect.map(threadsOf(reader), (threads) =>
+          threads.map((thread) => thread.unread),
+        );
+
+        assert.deepEqual(yield* unreadOf, [true]);
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({
+            status: INBOX_STATUS.CLOSED,
+            closedReason: "Overtaken on main.",
+            settledAt: at(2),
+          })
+          .where(eq(inboxItem.id, itemId));
+        assert.deepEqual(yield* unreadOf, [false]);
+
+        yield* say(owner, manager, "It came back on the release branch.", 3, root);
+        assert.deepEqual(yield* unreadOf, [true]);
       }),
   );
 

@@ -11,26 +11,20 @@ onFlowComplete:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Weekly digest email"
     timeout: 30000
 - runFlow:
-    when:
-      visible:
-        id: "search-tab"
-    commands:
-      - tapOn:
-          id: "search-tab"
+    file: subflows/tab.yaml
+    env:
+      TAB: Search
+- assertVisible: "Search Vespin"
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true'}
+      true: ${FLOATING_TABS != 'true'}
     commands:
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Search
-- assertVisible: "Search Vespin"
+      - assertVisible: "space"
 - takeScreenshot: search-empty
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
@@ -43,7 +37,7 @@ onFlowComplete:
 - takeScreenshot: search-go-to
 - eraseText
 - inputText: "rounding"
-- assertVisible: "Ledger rounding"
+- assertVisible: "Fix ledger rounding"
 - assertNotVisible: "Weekly digest email"
 - runFlow:
     when:
@@ -52,14 +46,18 @@ onFlowComplete:
       - repeat:
           times: 10
           while:
-            notVisible: "Fix ledger rounding"
+            notVisible:
+              text: "Ledger rounding"
+              id: "task-row"
           commands:
             - swipe:
                 start: "40%, 42%"
                 end: "40%, 12%"
                 duration: 1200
 - scrollUntilVisible:
-    element: "Fix ledger rounding"
+    element:
+      text: "Ledger rounding"
+      id: "task-row"
     direction: DOWN
 - takeScreenshot: search-results
 - eraseText
@@ -79,12 +77,26 @@ onFlowComplete:
 - takeScreenshot: search-older-found
 - eraseText
 - inputText: "rounding"
-- assertVisible: "Ledger rounding"
+- assertVisible: "Fix ledger rounding"
+- pressKey: Enter
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
       id: "task-row"
-    direction: UP
+    direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      notVisible:
+        text: "Ledger rounding"
+        id: "task-row"
+        above: "rounding"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 800
 - waitForAnimationToEnd
 - tapOn:
     text: "Ledger rounding"
@@ -108,8 +120,8 @@ onFlowComplete:
               leftOf: "Created by .*"
           commands:
             - swipe:
-                start: "41%, 75%"
-                end: "41%, 45%"
+                start: "41%, 45%"
+                end: "41%, 75%"
                 duration: 1200
             - waitForAnimationToEnd
       - tapOn:
@@ -131,26 +143,21 @@ onFlowComplete:
       - tapOn: "grace"
       - eraseText
       - inputText: "rounding"
-      - assertVisible: "Ledger rounding"
-      - tapOn: "People"
+      - assertVisible: "Fix ledger rounding"
+      - swipe:
+          from:
+            id: "Agents"
+          direction: LEFT
       - waitForAnimationToEnd
-      - assertNotVisible: "Ledger rounding"
+      - tapOn:
+          id: "People"
+      - waitForAnimationToEnd
+      - assertVisible: "No results for “rounding”"
       - takeScreenshot: search-scope-people
 - runFlow:
-    when:
-      visible:
-        id: "search-tab"
-    commands:
-      - tapOn:
-          id: "search-tab"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Search
+    file: subflows/tab.yaml
+    env:
+      TAB: Search
 - runFlow:
     when:
       visible: "rounding"
@@ -177,11 +184,11 @@ onFlowComplete:
 - eraseText
 - inputText: "machine"
 - scrollUntilVisible:
-    element: "Machines"
+    element: "Your machines"
     direction: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: search-settings-found
-- tapOn: "Machines"
+- tapOn: "Your machines"
 - extendedWaitUntil:
     visible: "Ada's MacBook Pro"
     timeout: 10000

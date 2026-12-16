@@ -7,20 +7,24 @@ import {
   type SharedPicture,
   sharedField,
   sharedPicturesIn,
+  shareKeptNote,
 } from "@repo/features/ios-share-extension";
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
-import { shareSendsOf } from "@repo/features/ios-share-send";
+import { shareSendOf } from "@repo/features/ios-share-send";
 import {
+  managerSuggestionDonationOf,
+  SHARE_DESTINATION_KIND,
   SHARE_DRAFT_PICTURE_FILES,
   type ShareSnapshotRead,
   shareDraftJson,
   shareSnapshotRead,
+  suggestedSharePick,
 } from "@repo/features/ios-share-wire";
 import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
-import { sendFromExtension } from "./share-extension-send.js";
+import { extensionToken, sendFromExtension } from "./share-extension-send.js";
 import { SharePage, type SharePageBarProps } from "./share-page.js";
 
 const PAGE_PHASE = {
@@ -77,6 +81,7 @@ function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
 
 export function ShareExtensionPage() {
   const [snapshot, setSnapshot] = useState<ShareSnapshotRead | undefined>(undefined);
+  const [suggestedPick, setSuggestedPick] = useState<string | undefined>(undefined);
   const [shared, setShared] = useState<SharedField>({ words: "", pictures: [] });
   const [words, setWords] = useState("");
   const [phase, setPhase] = useState<PagePhase>(PAGE_PHASE.READING);
@@ -91,27 +96,30 @@ export function ShareExtensionPage() {
   useEffect(() => {
     let standing = true;
 
-    void Promise.all([shareExtensionModule.snapshot(), shareExtensionModule.sharedItems()]).then(
-      ([json, items]) => {
-        if (!standing) return;
-        const read = json === null ? undefined : shareSnapshotRead(json);
+    void Promise.all([
+      shareExtensionModule.snapshot(),
+      shareExtensionModule.sharedItems(),
+      shareExtensionModule.suggestedConversation(),
+    ]).then(([json, items, suggestedConversation]) => {
+      if (!standing) return;
+      const read = json === null ? undefined : shareSnapshotRead(json);
 
-        const field = sharedField({
-          texts: items.texts ?? [],
-          links: items.links ?? [],
-          title: items.title,
-          pictures: items.pictures ?? [],
-        });
+      const field = sharedField({
+        texts: items.texts ?? [],
+        links: items.links ?? [],
+        title: items.title,
+        pictures: items.pictures ?? [],
+      });
 
-        setSnapshot(read);
-        setShared(field);
-        setWords(field.words);
-        setPhase(PAGE_PHASE.READY);
+      setSnapshot(read);
+      setSuggestedPick(suggestedSharePick(suggestedConversation ?? undefined, read?.destinations));
+      setShared(field);
+      setWords(field.words);
+      setPhase(PAGE_PHASE.READY);
 
-        if (read === undefined) setNote(SHARE_EXTENSION_WORDS.SIGNED_OUT);
-        else if ((items.leftOut ?? 0) > 0) setNote(SHARE_EXTENSION_WORDS.LEFT_OUT);
-      },
-    );
+      if (read === undefined) setNote(SHARE_EXTENSION_WORDS.SIGNED_OUT);
+      else if ((items.leftOut ?? 0) > 0) setNote(SHARE_EXTENSION_WORDS.LEFT_OUT);
+    });
 
     requestAnimationFrame(() => void shareExtensionModule.drawn());
 
@@ -127,11 +135,7 @@ export function ShareExtensionPage() {
     return kept;
   };
 
-  const send = async (
-    to: readonly string[],
-    sent: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => {
+  const send = async (to: string, sent: string) => {
     if (snapshot === undefined) return;
 
     if (sent.trim() !== keyed.current.words.trim()) {
@@ -150,23 +154,52 @@ export function ShareExtensionPage() {
 
     const chief = snapshot.destinations?.chief;
     const rows = snapshot.destinations?.rows ?? [];
+    const all = chief === undefined ? rows : [chief, ...rows];
 
-    const sends = shareSendsOf({
+    const sending = shareSendOf({
       to,
-      rows: chief === undefined ? rows : [chief, ...rows],
+      rows: all,
       text: sent,
       attachments,
       keyOf,
     });
 
-    const token = (await shareExtensionModule.accessToken().catch(() => null)) ?? undefined;
+    if (sending === undefined) {
+      setPhase(PAGE_PHASE.READY);
 
-    const { failed } = await sendFromExtension(sends, token, {
+      return;
+    }
+
+    const token = await extensionToken(
+      snapshot.service.origin,
+      shareExtensionModule.accessToken(),
+    ).catch(() => undefined);
+
+    const answer = await sendFromExtension(sending, token, {
       origin: snapshot.service.origin,
       client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => ({ failed: sends.map(({ to: place }) => place) }));
+    }).catch(() => ({ went: false, noToken: false }));
 
-    if (failed.length === 0) {
+    if (answer.went) {
+      const target = all.find((row) => row.id === to);
+
+      if (
+        target !== undefined &&
+        target.kind === SHARE_DESTINATION_KIND.MANAGER &&
+        snapshot.destinations !== undefined
+      ) {
+        await shareExtensionModule
+          .donateManager(
+            managerSuggestionDonationOf({
+              workspaceId: snapshot.destinations.workspaceId,
+              agentId: target.id,
+              name: target.name,
+              face: target.face,
+            }),
+          )
+          .catch(() => undefined);
+      }
+
       await shareExtensionModule.finish();
 
       return;
@@ -180,8 +213,8 @@ export function ShareExtensionPage() {
       ...(share.pictures.length === 0
         ? undefined
         : { pictures: SHARE_DRAFT_PICTURE_FILES.slice(0, share.pictures.length) }),
-      destinations: failed,
-      keys: Object.fromEntries(failed.map((each) => [each, keyOf(each)])),
+      destinations: [to],
+      keys: { [to]: keyOf(to) },
       keptAt: Date.now(),
     });
 
@@ -190,20 +223,15 @@ export function ShareExtensionPage() {
       share.pictures.map(({ file }) => file),
     );
 
-    leftTicked(failed);
-    setNote(kept ? SHARE_EXTENSION_WORDS.kept(failed.length) : SHARE_EXTENSION_WORDS.NOT_KEPT);
+    setNote(kept ? shareKeptNote(answer) : SHARE_EXTENSION_WORDS.NOT_KEPT);
     setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
   };
 
-  const onSend = (
-    to: readonly string[],
-    sent: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => {
+  const onSend = (to: string, sent: string) => {
     if (phase !== PAGE_PHASE.READY || snapshot === undefined) return false;
     setPhase(PAGE_PHASE.SENDING);
     setNote(undefined);
-    void send(to, sent, leftTicked).catch(() => {
+    void send(to, sent).catch(() => {
       setNote(SHARE_EXTENSION_WORDS.NOT_KEPT);
       setPhase(PAGE_PHASE.READY);
     });
@@ -219,6 +247,7 @@ export function ShareExtensionPage() {
       onWords={setWords}
       pills={pills}
       holdsPictures={sharedPicturesIn(words, shared.pictures).length > 0}
+      initialPicks={suggestedPick === undefined ? undefined : [suggestedPick]}
       held={phase !== PAGE_PHASE.READY || snapshot === undefined}
       note={note}
       onSend={onSend}

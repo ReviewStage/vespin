@@ -54,7 +54,7 @@ function faceDrawing(face: ManagerFace, emojiSvg: string | undefined): ReactNode
 
     return (
       <>
-        <circle cx={BOX / 2} cy={BOX / 2} r={BOX / 2} fill={fill} />
+        <rect width={BOX} height={BOX} fill={fill} />
         <image
           x={inset}
           y={inset}

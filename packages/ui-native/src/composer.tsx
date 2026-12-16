@@ -1,22 +1,23 @@
 import {
   Button,
-  Capsule,
   Divider,
   HStack,
   Image,
   Menu,
   ProgressView,
+  Rectangle,
   Spacer,
   Toggle,
   VStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  Animation,
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  animation,
   buttonStyle,
-  clipped,
   fixedSize,
   foregroundStyle,
   frame,
@@ -45,9 +46,10 @@ import {
   useTextScale,
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
-import type { CaretAtWord } from "./caret-at-word.js";
+import type { CaretAtWord, CaretBareContext } from "./caret-at-word.js";
+import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
-import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
+import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
@@ -64,12 +66,12 @@ import {
 } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { HostedViews } from "./hosted-views.js";
-import { dropPictures } from "./interactions.js";
-import type { FieldOffer } from "./offer-tree.js";
+import { HostedRoomInset, HostedViews } from "./hosted-views.js";
+import { dictationWave, dropPictures } from "./interactions.js";
+import type { BareMentionOffer, FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
+import type { NativeBareHighlight } from "./pill-field-native.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
-import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import {
   COMPOSER_SIZE,
@@ -77,13 +79,20 @@ import {
   MARK_SIZE,
   PRESS_SIZE,
   ROUND_EDGE,
-  ROW_INSET,
   SPACE,
 } from "./tokens/space.js";
-import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
+
+const DICTATION_SWAP = Animation.smooth({ duration: 0.3 });
+
+function useDictationSwap(dictating: boolean): ModifierConfig[] {
+  const reduced = useReduceMotion();
+
+  return reduced ? [] : [animation(DICTATION_SWAP, dictating)];
+}
 
 const PRESS_FRAME = [
   frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
@@ -115,7 +124,17 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
-function DisabledSend() {
+function subtleRoundModifiers(colors: ReturnType<typeof useColors>, round: number) {
+  return [
+    buttonStyle("bordered"),
+    SwiftModifiers.buttonBorderShape("circle"),
+    tint(colors.TEXT),
+    foregroundStyle(colors.TEXT),
+    ...roundFrame(round),
+  ];
+}
+
+function DisabledSend({ testId }: { readonly testId?: string | undefined }) {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
   const sendSize = useScaledSize(MARK_SIZE.GLYPH);
@@ -130,6 +149,7 @@ function DisabledSend() {
         ...roundFrame(round),
         SwiftModifiers.disabled(true),
         accessibilityLabel("Send"),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
       <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
@@ -155,29 +175,25 @@ function RoundSpinner({ label }: { readonly label: string }) {
   );
 }
 
-const FIELD_INSET = SPACE.S2 - BAR_EDGE;
-
-const PILL_FIELD_INSET = ROW_INSET.VERTICAL;
-
 const FIELD_LEAST_PRESSES = 3;
 
 const FIELD_LEAST_WIDTH = PRESS_SIZE * FIELD_LEAST_PRESSES;
 
 const ON_PRESS_LINE = frame({ minHeight: PRESS_SIZE });
 
-const FIELD_LEADING = SPACE.S3;
-
 const FIELD_ROW_GAP = BAR_FOOT_GAP;
 
 const FIELD_TRAILING = SPACE.S1;
 
-const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
+const COMPOSER_MOTION = Animation.snappy({ duration: 0.28 });
 
-const WRAPPED_LINES = 1.5;
+function useComposerMotion(apart: boolean): ModifierConfig[] {
+  const reduceMotion = useReduceMotion();
 
-function wrapsPast(height: number, textScale: number): boolean {
-  return height > PROSE_SIZE * LINE_HEIGHT_SCALE * textScale * WRAPPED_LINES;
+  return reduceMotion ? [] : [animation(COMPOSER_MOTION, apart)];
 }
+
+const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
 const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
 
@@ -187,7 +203,7 @@ function pageFieldLines(large: boolean, short: boolean): number {
   return large ? PAGE_FIELD_LINES.LARGE : PAGE_FIELD_LINES.REGULAR;
 }
 
-export const ADD_LABEL = "Add";
+const ADD_LABEL = "Add";
 
 export type ComposerMenu = {
   readonly actions: readonly {
@@ -206,6 +222,9 @@ export function wordsHandedBack(words: string, typed: string): string {
 export interface ComposerPills {
   readonly field: RefObject<PillFieldHandle | null>;
   readonly onAtWord: (word: CaretAtWord | undefined) => void;
+  readonly onBareWord?: ((context: CaretBareContext | undefined) => void) | undefined;
+  readonly bareHighlight?: NativeBareHighlight | undefined;
+  readonly bareOffer?: BareMentionOffer | undefined;
   readonly files?: ReadonlySet<string> | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
@@ -254,31 +273,48 @@ type ComposerProps = {
   readonly trailing?: ReactNode;
   readonly dictation?: ComposerDictation | undefined;
   readonly pills?: ComposerPills | undefined;
-  readonly testIds?: { readonly field: string; readonly add: string } | undefined;
+  readonly testIds?:
+    | {
+        readonly field: string;
+        readonly add: string;
+        readonly send?: string | undefined;
+      }
+    | undefined;
 };
 
 export const DICTATION_PHASE = {
   IDLE: "idle",
   RECORDING: "recording",
   TRANSCRIBING: "transcribing",
+  SENDING: "sending",
 } as const;
 
 export type DictationPhase = (typeof DICTATION_PHASE)[keyof typeof DICTATION_PHASE];
 
 export interface ComposerDictation {
   readonly phase: DictationPhase;
-  readonly startedAt: number | undefined;
   readonly onStart: () => void;
   readonly onCancel: () => void;
   readonly onFinish: () => void;
+  readonly onSend?: ((send: ComposerSendLater) => void) | undefined;
   readonly readPower: () => number | undefined;
 }
 
 const DICTATION_WORDS = {
   DICTATE: "Dictate",
   CANCEL: "Cancel",
-  FINISH: "Done",
+  STOP: "Stop",
+  SEND: "Send",
   TRANSCRIBING: "Transcribing",
+  SENDING: "Sending",
+} as const;
+
+const DICTATION_TEST_ID = {
+  CANCEL: "dictation-cancel",
+  STOP: "dictation-stop",
+  SEND: "dictation-send",
+  TRANSCRIBING: "dictation-transcribing",
+  SENDING: "dictation-sending",
 } as const;
 
 const ROW_SIDES = padding({ horizontal: SPACE.S1 });
@@ -289,29 +325,6 @@ const WAVE_BAR_WIDTH = MARK_SIZE.WAVE_BAR;
 const WAVE_BAR_GAP = MARK_SIZE.WAVE_GAP;
 
 const WAVE_REST = 0.08;
-
-const WAVE_BEAT_MS = 100;
-
-const CLOCK_REACH_MS = 86_400_000;
-
-function DictationClock({ startedAt }: { readonly startedAt: number | undefined }) {
-  const colors = useColors();
-  const [opened] = useState(() => Date.now());
-  const lower = new Date(startedAt ?? opened);
-
-  return (
-    <Text
-      timerInterval={{ lower, upper: new Date(lower.getTime() + CLOCK_REACH_MS) }}
-      countsDown={false}
-      {...(startedAt === undefined ? { pauseTime: lower } : {})}
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.ROW_LINE }),
-        SwiftModifiers.monospacedDigit(),
-        foregroundStyle(colors.TEXT_MUTED),
-      ]}
-    />
-  );
-}
 
 function DictationPress({
   glyph,
@@ -334,134 +347,244 @@ function DictationPress({
         accessibilityIdentifier(`dictation-${label.toLowerCase()}`),
       ]}
     >
-      <Image {...glyphImage(glyph)} size={size} color={colors.TEXT_MUTED} modifiers={PRESS_FRAME} />
+      <Image {...glyphImage(glyph)} size={size} color={colors.TEXT} modifiers={PRESS_FRAME} />
     </Button>
   );
 }
 
-function DictationWave({ readPower }: { readonly readPower: () => number | undefined }) {
+function SubtleRoundButton({
+  glyph,
+  glyphSize,
+  label,
+  testId,
+  disabled = false,
+  spinning = false,
+  onPress,
+}: {
+  readonly glyph: Glyph;
+  readonly glyphSize: number;
+  readonly label: string;
+  readonly testId: string;
+  readonly disabled?: boolean | undefined;
+  readonly spinning?: boolean | undefined;
+  readonly onPress: () => void;
+}) {
+  const colors = useColors();
+  const round = useScaledSize(SEND_SIZE);
+
+  if (spinning) {
+    return (
+      <Button
+        modifiers={[
+          buttonStyle("plain"),
+          frame({ width: round, height: round }),
+          SwiftModifiers.background(colors.FILL_STRONG, SwiftModifiers.shapes.circle()),
+          ...roundFrame(round),
+          SwiftModifiers.disabled(true),
+          accessibilityLabel(label),
+          accessibilityIdentifier(testId),
+        ]}
+      >
+        <ProgressView modifiers={[...roundMark(round), tint(colors.TEXT)]} />
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      onPress={onPress}
+      modifiers={[
+        ...subtleRoundModifiers(colors, round),
+        ...(disabled ? [SwiftModifiers.disabled(true)] : []),
+        accessibilityLabel(label),
+        accessibilityIdentifier(testId),
+      ]}
+    >
+      <Image {...glyphImage(glyph)} size={glyphSize} modifiers={roundMark(round)} />
+    </Button>
+  );
+}
+
+function DictationSendButton({
+  label,
+  disabled,
+  sending,
+  onPress,
+}: {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly sending: boolean;
+  readonly onPress: (() => void) | undefined;
+}) {
+  const colors = useColors();
+  const round = useScaledSize(SEND_SIZE);
+  const sendSize = useScaledSize(MARK_SIZE.GLYPH);
+
+  if (sending) {
+    return (
+      <Button
+        modifiers={[
+          buttonStyle("plain"),
+          frame({ width: round, height: round }),
+          SwiftModifiers.background(colors.TEXT, SwiftModifiers.shapes.circle()),
+          ...roundFrame(round),
+          SwiftModifiers.disabled(true),
+          accessibilityLabel(DICTATION_WORDS.SENDING),
+          accessibilityIdentifier(DICTATION_TEST_ID.SENDING),
+        ]}
+      >
+        <ProgressView modifiers={[...roundMark(round), tint(colors.GROUND)]} />
+      </Button>
+    );
+  }
+
+  if (disabled || onPress === undefined) {
+    return (
+      <Button
+        modifiers={[
+          buttonStyle("plain"),
+          foregroundStyle(colors.TEXT_MUTED),
+          frame({ width: round, height: round }),
+          SwiftModifiers.background(colors.FILL_STRONG, SwiftModifiers.shapes.circle()),
+          ...roundFrame(round),
+          SwiftModifiers.disabled(true),
+          accessibilityLabel(label),
+          accessibilityIdentifier(DICTATION_TEST_ID.SEND),
+        ]}
+      >
+        <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      onPress={onPress}
+      modifiers={[
+        ...roundModifiers(colors, round),
+        accessibilityLabel(label),
+        accessibilityIdentifier(DICTATION_TEST_ID.SEND),
+      ]}
+    >
+      <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
+    </Button>
+  );
+}
+
+function DictationWave({
+  readPower,
+  active,
+}: {
+  readonly readPower: () => number | undefined;
+  readonly active: boolean;
+}) {
   const colors = useColors();
   const reduced = useReduceMotion();
   const height = useScaledSize(WAVE_HEIGHT);
-  const [wave, setWave] = useState<Wave>(QUIET_WAVE);
+  const [level, setLevel] = useState(0);
 
   useEffect(() => {
-    if (reduced) return;
+    if (reduced || !active) return;
 
-    const beat = setInterval(
-      () => setWave((held) => pushedWave(held, levelOfPower(readPower()))),
-      WAVE_BEAT_MS,
-    );
+    const sample = () => setLevel(levelOfPower(readPower()));
+    sample();
+    const beat = setInterval(sample, WAVE_SAMPLE_MS);
 
     return () => clearInterval(beat);
-  }, [readPower, reduced]);
+  }, [active, readPower, reduced]);
+
+  return (
+    <Rectangle
+      modifiers={[
+        dictationWave({
+          level,
+          active,
+          barWidth: WAVE_BAR_WIDTH,
+          barGap: WAVE_BAR_GAP,
+          restRatio: WAVE_REST,
+        }),
+        frame({
+          minWidth: 0,
+          maxWidth: Number.POSITIVE_INFINITY,
+          minHeight: height,
+          maxHeight: height,
+        }),
+        foregroundStyle(colors.TEXT_MUTED),
+        padding({ horizontal: SPACE.S1 }),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+function DictationStrip({
+  dictation,
+  onSend,
+  sendLabel,
+}: {
+  readonly dictation: ComposerDictation;
+  readonly onSend?: (() => void) | undefined;
+  readonly sendLabel?: string | undefined;
+}) {
+  const cancelSize = useScaledSize(MARK_SIZE.GLYPH);
+  const stopSize = useScaledSize(MARK_SIZE.INLINE_GLYPH);
+  const recording = dictation.phase === DICTATION_PHASE.RECORDING;
+  const transcribing = dictation.phase === DICTATION_PHASE.TRANSCRIBING;
+  const sending = dictation.phase === DICTATION_PHASE.SENDING;
 
   return (
     <HStack
-      spacing={WAVE_BAR_GAP}
-      modifiers={[
-        frame({
-          minWidth: 0,
-          maxWidth: Infinity,
-          minHeight: height,
-          maxHeight: height,
-          alignment: "trailing",
-        }),
-        clipped(),
-        accessibilityHidden(),
-      ]}
+      alignment="center"
+      spacing={BAR_ROW_SPACING}
+      modifiers={[frame({ minWidth: 0, maxWidth: Number.POSITIVE_INFINITY })]}
     >
-      {wave.levels.map((level, index) => (
-        <Capsule
-          key={wave.first + index}
-          modifiers={[
-            frame({
-              width: WAVE_BAR_WIDTH,
-              height: Math.max(WAVE_BAR_WIDTH, Math.max(WAVE_REST, level) * height),
-            }),
-            foregroundStyle(colors.TEXT_MUTED),
-          ]}
-        />
-      ))}
-    </HStack>
-  );
-}
-
-function DictationStrip({ dictation }: { readonly dictation: ComposerDictation }) {
-  const colors = useColors();
-
-  if (dictation.phase === DICTATION_PHASE.TRANSCRIBING) {
-    return (
-      <HStack spacing={TOOL_SPACING} modifiers={[ROW_SIDES]}>
-        <ProgressView modifiers={[...PRESS_FRAME, tint(colors.TEXT_MUTED)]} />
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {DICTATION_WORDS.TRANSCRIBING}
-        </Text>
-        <Spacer />
-      </HStack>
-    );
-  }
-
-  return (
-    <HStack spacing={TOOL_SPACING} modifiers={[ROW_SIDES]}>
-      <DictationPress
+      <SubtleRoundButton
         glyph={GLYPH.REMOVE}
+        glyphSize={cancelSize}
         label={DICTATION_WORDS.CANCEL}
+        testId={DICTATION_TEST_ID.CANCEL}
+        disabled={!recording}
         onPress={dictation.onCancel}
       />
-      <DictationClock startedAt={dictation.startedAt} />
-      <DictationWave readPower={dictation.readPower} />
-      <DictationPress
-        glyph={GLYPH.CHECK}
-        label={DICTATION_WORDS.FINISH}
+      <DictationWave readPower={dictation.readPower} active={recording} />
+      <SubtleRoundButton
+        glyph={GLYPH.STOP_TURN}
+        glyphSize={stopSize}
+        label={transcribing ? DICTATION_WORDS.TRANSCRIBING : DICTATION_WORDS.STOP}
+        testId={transcribing ? DICTATION_TEST_ID.TRANSCRIBING : DICTATION_TEST_ID.STOP}
+        disabled={!recording}
+        spinning={transcribing}
         onPress={dictation.onFinish}
+      />
+      <DictationSendButton
+        label={sendLabel ?? DICTATION_WORDS.SEND}
+        disabled={!recording}
+        sending={sending}
+        onPress={onSend}
       />
     </HStack>
   );
 }
 
-function PillDictation({ dictation }: { readonly dictation: ComposerDictation }) {
-  const colors = useColors();
+function useDictationSend(
+  dictation: ComposerDictation | undefined,
+  onSend: ComposerSendLater | undefined,
+  sendHeld: boolean | undefined,
+  saving: ComposerSaving | undefined,
+): (() => void) | undefined {
+  const saySent = useSaySent();
+  const act = saving?.onSave ?? onSend;
 
-  if (dictation.phase === DICTATION_PHASE.TRANSCRIBING) {
-    return (
-      <>
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            ON_PRESS_LINE,
-          ]}
-        >
-          {DICTATION_WORDS.TRANSCRIBING}
-        </Text>
-        <ProgressView modifiers={[...PRESS_FRAME, tint(colors.TEXT_MUTED)]} />
-      </>
-    );
-  }
+  if (dictation?.onSend === undefined || act === undefined || sendHeld === true) return undefined;
 
-  return (
-    <>
-      <DictationPress
-        glyph={GLYPH.REMOVE}
-        label={DICTATION_WORDS.CANCEL}
-        onPress={dictation.onCancel}
-      />
-      <HStack modifiers={[ON_PRESS_LINE]}>
-        <DictationClock startedAt={dictation.startedAt} />
-      </HStack>
-      <HStack modifiers={[ON_PRESS_LINE]}>
-        <DictationWave readPower={dictation.readPower} />
-      </HStack>
-      <DictationPress
-        glyph={GLYPH.CHECK}
-        label={DICTATION_WORDS.FINISH}
-        onPress={dictation.onFinish}
-      />
-    </>
-  );
+  return () =>
+    dictation.onSend?.(async (words) => {
+      const went = await act(words);
+
+      if (went) saySent?.();
+
+      return went;
+    });
 }
 
 export interface ComposerSendAs {
@@ -520,6 +643,7 @@ function SendButton({
   onStop,
   stopping,
   onTalk,
+  testId,
 }: {
   readonly empty: boolean;
   readonly typed: boolean;
@@ -530,6 +654,7 @@ function SendButton({
   readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
+  readonly testId?: string | undefined;
 }) {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
@@ -561,7 +686,7 @@ function SendButton({
     );
   }
 
-  if (empty || held) return <DisabledSend />;
+  if (empty || held) return <DisabledSend testId={testId} />;
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
@@ -573,6 +698,7 @@ function SendButton({
       modifiers={[
         ...roundModifiers(colors, round),
         accessibilityLabel(act?.label ?? sendLabel ?? "Send"),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
       <Image
@@ -584,7 +710,7 @@ function SendButton({
   );
 }
 
-export function AddMenuItems({ menu }: { readonly menu: ComposerMenu }) {
+function AddMenuItems({ menu }: { readonly menu: ComposerMenu }) {
   const submenus = menu.submenus ?? [];
   const switches = menu.switches ?? [];
 
@@ -625,7 +751,7 @@ function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testI
         <Image
           {...glyphImage(GLYPH.ADD)}
           size={addSize}
-          color={colors.TEXT_MUTED}
+          color={colors.TEXT}
           modifiers={PRESS_FRAME}
         />
       }
@@ -638,7 +764,7 @@ function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testI
 
 const ADD_TEST_ID = "composer-add";
 
-export function AddPress({
+function AddPress({
   menu,
   onAdd,
   testId = ADD_TEST_ID,
@@ -666,7 +792,7 @@ export function AddPress({
       <Image
         {...glyphImage(GLYPH.ADD)}
         size={addSize}
-        color={colors.TEXT_MUTED}
+        color={colors.TEXT}
         modifiers={PRESS_FRAME}
       />
     </Button>
@@ -705,10 +831,15 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     if (held !== undefined) shown.current = held;
   }, [held]);
 
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+  const focusedAsk = useRef(0);
   useEffect(() => {
-    if (focusAsk === undefined || focusAsk === 0) return;
-    door.current?.focus();
-  }, [focusAsk, door]);
+    if (focusAsk === undefined || focusAsk === 0 || focusAsk === focusedAsk.current) return;
+
+    if (door.current === null) return;
+    focusedAsk.current = focusAsk;
+    door.current.focus();
+  }, [focusAsk, door, dictating]);
 
   const type = (next: string) => {
     const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);
@@ -720,11 +851,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   };
 
   const empty = words.trim() === "" && !sendable;
-  const [wrapped, setWrapped] = useState(false);
-  useEffect(() => {
-    if (words === "") setWrapped(false);
-  }, [words]);
-  const textScale = useTextScale();
+  const [focused, setFocused] = useState(props.autoFocus === true);
   const large = useAccessibilitySize();
   const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
@@ -784,29 +911,32 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
-  const wraps = pill && !oneLine;
-  const apart = wraps && wrapped && words !== "";
+  const apart = pillStandsApart({ pill, oneLine, focused, words });
   const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
 
-  const heardHeight = (height: number) => {
-    if (wrapsPast(height, textScale)) setWrapped(true);
+  const focusChanged = (now: boolean) => {
+    setFocused(now);
+    pills?.onFocusChange?.(now);
   };
 
-  const room = page
-    ? padding({ all: 0 })
-    : padding({
-        top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-        bottom: pill && !apart ? PILL_FIELD_INSET : 0,
-        trailing: FIELD_TRAILING,
-        leading: leads ? 0 : FIELD_LEADING,
-      });
+  const inline = pill && !apart;
 
-  const span = frame({
-    minWidth: pill ? FIELD_LEAST_WIDTH : 0,
-    minHeight: PRESS_SIZE,
-    maxWidth: Number.POSITIVE_INFINITY,
-    alignment: "leading",
-  });
+  const room = padding(composerFieldInsets({ page, pill, apart, leads }));
+
+  const span = frame(
+    inline || page
+      ? {
+          minWidth: pill ? FIELD_LEAST_WIDTH : 0,
+          minHeight: PRESS_SIZE,
+          maxWidth: Number.POSITIVE_INFINITY,
+          alignment: inline ? "leading" : "topLeading",
+        }
+      : {
+          minWidth: pill ? FIELD_LEAST_WIDTH : 0,
+          maxWidth: Number.POSITIVE_INFINITY,
+          alignment: "topLeading",
+        },
+  );
 
   const field = (
     <VStack alignment="leading" modifiers={[room, span]}>
@@ -818,11 +948,14 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           files={pills?.files}
           thumbnails={pills?.thumbnails}
           onPicturePress={pills?.onPicturePress}
+          onPastePictures={props.onDropPictures}
           placeholder={placeholder}
           maxLines={lines}
           onAtWord={pills?.onAtWord}
-          onFocusChange={pills?.onFocusChange}
-          onHeight={wraps ? heardHeight : undefined}
+          onBareWord={pills?.onBareWord}
+          bareHighlight={pills?.bareHighlight}
+          bareOffer={pills?.bareOffer}
+          onFocusChange={focusChanged}
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
@@ -850,6 +983,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onStop={onStop}
           stopping={stopping}
           onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}
+          testId={testIds?.send}
         />
       ) : (
         <SaveButton
@@ -933,10 +1067,6 @@ function ComposerRow({
   useEffect(() => {
     setWidths((was) => (was.picked === 0 && was.end === 0 ? was : { ...was, picked: 0, end: 0 }));
   }, [scale]);
-
-  if (dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE) {
-    return <DictationStrip dictation={dictation} />;
-  }
 
   const start = (
     <HStack spacing={TOOL_SPACING}>
@@ -1044,10 +1174,6 @@ function PillEnd({
   const { trailing, dictation } = props;
   const calling = parts.call !== null;
 
-  if (dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE) {
-    return <PillDictation dictation={dictation} />;
-  }
-
   return (
     <>
       {trailing === undefined || calling || pickedApart ? null : (
@@ -1068,13 +1194,10 @@ function PillEnd({
 
 function useOneLine(props: ComposerProps): boolean {
   const { height } = useWindowDimensions();
-  const keyboard = useKeyboardHeight() > 0;
+  const box = props.look === COMPOSER_LOOK.BOX;
+  const keyboard = useKeyboardHeight(box) > 0;
 
-  return (
-    props.look === COMPOSER_LOOK.BOX &&
-    keyboard &&
-    heightClass(height) === WINDOW_SIZE_CLASS.COMPACT
-  );
+  return box && keyboard && heightClass(height) === WINDOW_SIZE_CLASS.COMPACT;
 }
 
 function FieldLine({
@@ -1091,6 +1214,7 @@ function FieldLine({
   const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
+  const motion = useComposerMotion(parts.apart);
 
   const add = pill ? (
     <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
@@ -1099,7 +1223,7 @@ function FieldLine({
   const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
 
   return (
-    <VStack alignment="trailing" spacing={TOOL_SPACING}>
+    <VStack alignment="trailing" spacing={BAR_ROW_SPACING} modifiers={motion}>
       <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
         {parts.apart ? null : add}
         {parts.field}
@@ -1126,19 +1250,39 @@ export function Composer(props: ComposerProps) {
   const oneLine = useOneLine(props);
   const standing = oneLine ? { ...props, look: COMPOSER_LOOK.PILL } : props;
   const parts = useComposerParts(standing, oneLine);
+  const motion = useComposerMotion(parts.apart);
   const above = useDockAbove(props.above);
   const box = props.look === COMPOSER_LOOK.BOX;
-  const row = oneLine ? null : <ComposerRow props={props} parts={parts} />;
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+
+  const sendDictation = useDictationSend(
+    props.dictation,
+    props.onSend,
+    props.sendHeld,
+    props.saving,
+  );
+
+  const swap = useDictationSwap(dictating);
+  const row = oneLine || dictating ? null : <ComposerRow props={props} parts={parts} />;
 
   return (
     <GlassBar
       head={props.head}
       heads={props.pills !== undefined}
-      foot={box ? row : undefined}
+      foot={box && !dictating ? row : undefined}
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
+      motion={[...swap, ...motion]}
     >
-      <FieldLine props={standing} parts={parts} oneLine={oneLine} />
+      {dictating ? (
+        <DictationStrip
+          dictation={props.dictation}
+          onSend={sendDictation}
+          sendLabel={props.sendLabel}
+        />
+      ) : (
+        <FieldLine props={standing} parts={parts} oneLine={oneLine} />
+      )}
     </GlassBar>
   );
 }
@@ -1146,36 +1290,67 @@ export function Composer(props: ComposerProps) {
 export function ComposerFoot(props: ComposerProps) {
   const above = useDockAbove(props.above);
 
-  return <GlassComposer props={props} above={above} />;
+  return <GlassComposer props={props} above={above} margin />;
+}
+
+export function ComposerInCard(props: ComposerProps) {
+  return <GlassComposer props={props} above={props.above} margin={false} />;
 }
 
 function GlassComposer({
   props,
   above,
+  margin,
 }: {
   readonly props: ComposerProps;
   readonly above: ReactNode | undefined;
+  readonly margin: boolean;
 }) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
+  const motion = useComposerMotion(parts.apart);
   const box = props.look === COMPOSER_LOOK.BOX;
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+
+  const sendDictation = useDictationSend(
+    props.dictation,
+    props.onSend,
+    props.sendHeld,
+    props.saving,
+  );
+
+  const swap = useDictationSwap(dictating);
 
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 }),
+    ...motion,
+    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.S2 })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
+    ...swap,
   ];
 
   return (
     <VStack spacing={SPACE.S2}>
       {above ?? null}
       <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
-        {props.head === undefined ? null : <BarHead inPlace>{props.head}</BarHead>}
-        <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
-          <FieldLine props={props} parts={parts} />
-          {box ? <ComposerRow props={props} parts={parts} /> : null}
-        </VStack>
+        {props.head === undefined ? null : (
+          <HostedRoomInset inset={BAR_EDGE * 2}>
+            <BarHead inPlace={margin}>{props.head}</BarHead>
+          </HostedRoomInset>
+        )}
+        {dictating ? (
+          <DictationStrip
+            dictation={props.dictation}
+            onSend={sendDictation}
+            sendLabel={props.sendLabel}
+          />
+        ) : (
+          <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
+            <FieldLine props={props} parts={parts} />
+            {box ? <ComposerRow props={props} parts={parts} /> : null}
+          </VStack>
+        )}
       </VStack>
     </VStack>
   );
@@ -1183,7 +1358,7 @@ function GlassComposer({
 
 type PageFieldProps = Pick<
   ComposerProps,
-  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk"
+  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk" | "onDropPictures"
 > & {
   readonly words: string;
   readonly onWords: (words: string) => void;
@@ -1274,47 +1449,52 @@ export function DockedTools({
   onAdd,
   tools,
   dictation,
+  onSend,
   onTalk,
   addTestId,
-}: Pick<ComposerProps, "addMenu" | "onAdd" | "tools" | "dictation"> & {
+}: Pick<ComposerProps, "addMenu" | "onAdd" | "tools" | "dictation" | "onSend"> & {
   readonly onTalk?: (() => void) | undefined;
   readonly addTestId: string;
 }) {
-  if (dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE) {
-    return (
-      <VStack
-        alignment="leading"
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          padding({ all: BAR_EDGE }),
-          ...BAR_GLASS,
-          padding({ horizontal: BAR_MARGIN }),
-        ]}
-      >
-        <DictationStrip dictation={dictation} />
-      </VStack>
-    );
-  }
+  const sendDictation = useDictationSend(dictation, onSend, undefined, undefined);
+  const dictating = dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE;
+  const swap = useDictationSwap(dictating);
 
   return (
-    <HStack
-      spacing={TOOL_SPACING}
-      modifiers={[padding({ horizontal: BAR_MARGIN, vertical: GLASS_SHADOW_ROOM })]}
-    >
-      <DockedAdd menu={addMenu} onAdd={onAdd} testId={addTestId} />
-      <CapsuleScroll onWhole={unmeasured} shadowRoom={GLASS_SHADOW_ROOM}>
-        {tools}
-      </CapsuleScroll>
-      {dictation === undefined ? null : (
-        <DockedPress
-          glyph={GLYPH.DICTATE}
-          label={DICTATION_WORDS.DICTATE}
-          onPress={dictation.onStart}
-        />
+    <VStack alignment="leading" modifiers={swap}>
+      {dictating ? (
+        <VStack
+          alignment="leading"
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ all: BAR_EDGE }),
+            ...BAR_GLASS,
+            padding({ horizontal: BAR_MARGIN }),
+          ]}
+        >
+          <DictationStrip dictation={dictation} onSend={sendDictation} />
+        </VStack>
+      ) : (
+        <HStack
+          spacing={TOOL_SPACING}
+          modifiers={[padding({ horizontal: BAR_MARGIN, vertical: GLASS_SHADOW_ROOM })]}
+        >
+          <DockedAdd menu={addMenu} onAdd={onAdd} testId={addTestId} />
+          <CapsuleScroll onWhole={unmeasured} shadowRoom={GLASS_SHADOW_ROOM}>
+            {tools}
+          </CapsuleScroll>
+          {dictation === undefined ? null : (
+            <DockedPress
+              glyph={GLYPH.DICTATE}
+              label={DICTATION_WORDS.DICTATE}
+              onPress={dictation.onStart}
+            />
+          )}
+          {onTalk === undefined ? null : (
+            <DockedPress glyph={GLYPH.TALK} label={TALK_LABEL.TALK} onPress={onTalk} />
+          )}
+        </HStack>
       )}
-      {onTalk === undefined ? null : (
-        <DockedPress glyph={GLYPH.TALK} label={TALK_LABEL.TALK} onPress={onTalk} />
-      )}
-    </HStack>
+    </VStack>
   );
 }

@@ -1,0 +1,64 @@
+diff --git a/dist/index.js b/dist/index.js
+index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..6dd8612806da5405cb4dc3aaf9664a54ac4eca51 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -112,7 +112,7 @@ async function sailboxApi(config, method, path) {
+   const body = text ? JSON.parse(text) : void 0;
+   if (!response.ok && response.status !== 404) {
+     const message = body?.error?.message ?? text;
+-    throw new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`);
++    throw Object.assign(new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`), { status: response.status, body });
+   }
+   return { status: response.status, body };
+ }
+@@ -180,6 +180,7 @@ function validateCreateOptions(options) {
+     "envs",
+     "image",
+     "memoryGib",
++    "metadata",
+     "name",
+     "provider",
+     "region",
+@@ -203,8 +204,8 @@ function validateCreateOptions(options) {
+   if (options?.size !== void 0 && options.vcpuCount !== void 0) {
+     throw new Error("Sail takes vcpuCount or the deprecated size, not both.");
+   }
+-  if (options?.snapshotId !== void 0 && (options.image !== void 0 || options.envs !== void 0 || options.volumes !== void 0 || options.size !== void 0 || options.vcpuCount !== void 0 || options.memoryGib !== void 0 || options.region !== void 0)) {
+-    throw new Error("Sail restores the checkpoint environment, resources and region; image, envs, volumes, size, vcpuCount, memoryGib, and region cannot be combined with snapshotId.");
++  if (options?.snapshotId !== void 0 && (options.image !== void 0 || options.volumes !== void 0 || options.size !== void 0 || options.vcpuCount !== void 0 || options.memoryGib !== void 0 || options.region !== void 0)) {
++    throw new Error("Sail restores the checkpoint environment, resources and region; image, volumes, size, vcpuCount, memoryGib, and region cannot be combined with snapshotId.");
+   }
+   if (options?.volumes !== void 0) {
+     if (!Array.isArray(options.volumes)) throw new Error("Sail volumes must be an array of volume mounts.");
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 2d8a1cc1611d220a676ecda28e218c18167cf770..a009b323e715075a991e616ddfb57b15bdac56bd 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -94,7 +94,7 @@ async function sailboxApi(config, method, path) {
+   const body = text ? JSON.parse(text) : void 0;
+   if (!response.ok && response.status !== 404) {
+     const message = body?.error?.message ?? text;
+-    throw new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`);
++    throw Object.assign(new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`), { status: response.status, body });
+   }
+   return { status: response.status, body };
+ }
+@@ -162,6 +162,7 @@ function validateCreateOptions(options) {
+     "envs",
+     "image",
+     "memoryGib",
++    "metadata",
+     "name",
+     "provider",
+     "region",
+@@ -185,8 +186,8 @@ function validateCreateOptions(options) {
+   if (options?.size !== void 0 && options.vcpuCount !== void 0) {
+     throw new Error("Sail takes vcpuCount or the deprecated size, not both.");
+   }
+-  if (options?.snapshotId !== void 0 && (options.image !== void 0 || options.envs !== void 0 || options.volumes !== void 0 || options.size !== void 0 || options.vcpuCount !== void 0 || options.memoryGib !== void 0 || options.region !== void 0)) {
+-    throw new Error("Sail restores the checkpoint environment, resources and region; image, envs, volumes, size, vcpuCount, memoryGib, and region cannot be combined with snapshotId.");
++  if (options?.snapshotId !== void 0 && (options.image !== void 0 || options.volumes !== void 0 || options.size !== void 0 || options.vcpuCount !== void 0 || options.memoryGib !== void 0 || options.region !== void 0)) {
++    throw new Error("Sail restores the checkpoint environment, resources and region; image, volumes, size, vcpuCount, memoryGib, and region cannot be combined with snapshotId.");
+   }
+   if (options?.volumes !== void 0) {
+     if (!Array.isArray(options.volumes)) throw new Error("Sail volumes must be an array of volume mounts.");

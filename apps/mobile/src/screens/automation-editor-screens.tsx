@@ -18,6 +18,8 @@ import {
   type GitHubTriggerSettings,
   integrationFiltersOf,
   presetDraft,
+  proposedCreateRequestOf,
+  proposedDraft,
   repositoryHeld,
   SCHEDULE_KIND,
   type ScheduleDraft,
@@ -42,6 +44,7 @@ import {
   GITHUB_SWITCH_WORDS,
   HOURLY_MINUTES,
   hourlyLabel,
+  LINEAR_EVENTS,
   NEW_SECRET_REFUSAL_WORDS,
   nextRunWords,
   PULL_REQUEST_EVENTS,
@@ -84,12 +87,13 @@ import { readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
-import { choiceAtModel } from "@repo/features/model-effort";
+import { choiceAtModel, withoutPersistent } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
+import type { AutomationProposal } from "@repo/features/setup-proposal-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
@@ -161,7 +165,9 @@ import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
 import { openInSafari } from "../open-link.js";
+import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
@@ -189,7 +195,8 @@ const NEXT_RUNS_SHOWN = 3;
 const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
-  NONE: "No MCP servers are connected. Connect one in Settings › Integrations.",
+  NONE: "No MCP servers are connected.",
+  CONNECT: "Connect one in Connected accounts",
 } as const;
 
 function switchedOffName(connection: string): string {
@@ -386,7 +393,12 @@ function ModelRows({
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const catalog = useModelCatalog()?.models;
+  const listed = useModelCatalog()?.models;
+
+  const catalog = useMemo(
+    () => (listed === undefined ? undefined : withoutPersistent(listed)),
+    [listed],
+  );
 
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;
@@ -442,9 +454,9 @@ function toggled<Value>(list: readonly Value[], value: Value, on: boolean): read
 
 function copyForSender(words: string): void {
   setStringAsync(words)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
-      console.error("The webhook's words could not be copied.", cause);
+      console.error("Failed to copy to the clipboard.", cause);
       buzz(BUZZ.ERROR);
     });
 }
@@ -724,6 +736,7 @@ function ServerSections({
   readonly disabled: readonly string[];
   readonly onDisabled: (disabled: readonly string[]) => void;
 }) {
+  const router = useRouter();
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   useLiveFollow(signedInAccountId(account), () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
@@ -753,6 +766,12 @@ function ServerSections({
     >
       {servers === undefined ? (
         <LoadingRow words={loadingWords("your MCP servers")} />
+      ) : servers.length === 0 ? (
+        <PushRow
+          label={SERVER_WORDS.CONNECT}
+          goes={PUSH_ROW_GOES.PAGE}
+          onPress={() => router.push(SETTINGS_ROUTE.CONNECTED_ACCOUNTS)}
+        />
       ) : (
         servers.map((server) => (
           <ToggleRow
@@ -878,6 +897,7 @@ function SecretScreen({
 function EditorForm({
   automation,
   preset,
+  proposed,
   workspace,
   offersOwner,
   editorParams,
@@ -887,6 +907,7 @@ function EditorForm({
   readonly picked: EditorPicked;
   readonly automation: AutomationSummary | undefined;
   readonly preset: AutomationPresetName | undefined;
+  readonly proposed?: Proposed<AutomationProposal> | undefined;
   readonly workspace: Workspace;
   readonly offersOwner: boolean;
 }) {
@@ -905,6 +926,7 @@ function EditorForm({
   }));
 
   const [start, setStart] = useState(() => {
+    if (proposed !== undefined) return proposedDraft(proposed.request, defaults);
     const blank = automationDraft(automation, defaults);
 
     return preset === undefined ? blank : presetDraft(blank, automationPreset(preset), offersOwner);
@@ -914,7 +936,9 @@ function EditorForm({
   const [shownProblems, setShownProblems] = useState(false);
 
   const [seeded, setSeeded] = useState(
-    automation !== undefined || (preset !== undefined && !automationPreset(preset).inRepository),
+    automation !== undefined ||
+      proposed !== undefined ||
+      (preset !== undefined && !automationPreset(preset).inRepository),
   );
 
   const [minted, setMinted] = useState<MintedSecret | undefined>(undefined);
@@ -981,10 +1005,14 @@ function EditorForm({
 
     const sent = () =>
       automation === undefined
-        ? acts[ACT_KIND.AUTOMATIONS_CREATE]({
-            ...createRequestOf(draft, workspace.id),
-            ...(preset === undefined ? undefined : { preset }),
-          })
+        ? acts[ACT_KIND.AUTOMATIONS_CREATE](
+            proposed === undefined
+              ? {
+                  ...createRequestOf(draft, workspace.id),
+                  ...(preset === undefined ? undefined : { preset }),
+                }
+              : proposedCreateRequestOf(draft, workspace.id, proposed),
+          )
         : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} });
 
     const mints =
@@ -1026,16 +1054,18 @@ function EditorForm({
 
   const choice = draftTriggerChoice(draft);
 
-  const triggers = AUTOMATION_TRIGGERS.filter(
-    (trigger) =>
-      trigger.value !== TRIGGER_CHOICE.SENTRY ||
-      sentry?.configured !== false ||
-      (saved !== undefined && trigger.value === draftTriggerChoice(saved)),
-  );
+  const triggers = AUTOMATION_TRIGGERS.filter((trigger) => {
+    const kept = saved !== undefined && trigger.value === draftTriggerChoice(saved);
+
+    if (trigger.value === TRIGGER_CHOICE.LINEAR) return kept;
+
+    return trigger.value !== TRIGGER_CHOICE.SENTRY || sentry?.configured !== false || kept;
+  });
 
   const integration = draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION;
   const slack = choice === TRIGGER_CHOICE.SLACK;
-  const events = slack ? SLACK_EVENTS : SENTRY_EVENTS;
+  const linear = choice === TRIGGER_CHOICE.LINEAR;
+  const events = slack ? SLACK_EVENTS : linear ? LINEAR_EVENTS : SENTRY_EVENTS;
 
   const webhook = draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK;
   const github = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
@@ -1200,7 +1230,7 @@ function EditorForm({
               problems={shown}
               onDraft={edit}
             />
-          ) : integration ? (
+          ) : integration && !linear ? (
             <SentrySections
               draft={draft}
               sentry={sentry}
@@ -1286,13 +1316,6 @@ function EditorForm({
                 />
               </>
             )}
-            {slackBot === true || automation?.slackDelivery === true ? (
-              <ToggleRow
-                label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
-                on={draft.slackDelivery}
-                onChange={(slackDelivery) => edit({ slackDelivery })}
-              />
-            ) : null}
           </ListSection>
           {draft.target === AUTOMATION_TARGET.SAME_AGENT ? null : (
             <ServerSections
@@ -1311,12 +1334,14 @@ export function AutomationEditorScreen() {
   const {
     automation: automationId,
     preset: presetParam,
+    proposal,
     workspace: workspaceParam,
     zone: pickedZone,
     agent: pickedAgent,
   } = useLocalSearchParams<{
     automation?: string;
     preset?: string;
+    proposal?: string;
     workspace?: string;
     zone?: string;
     agent?: string;
@@ -1330,6 +1355,18 @@ export function AutomationEditorScreen() {
   const leave = useCloseSheet();
   const automation = read.rows?.find((each) => each.id === automationId);
   const offersOwner = workspace !== undefined && workspaces[0]?.id !== workspace.id;
+  const picked = { zone: pickedZone, agent: pickedAgent };
+
+  if (automationId === undefined && proposal !== undefined) {
+    return (
+      <ProposedEditorForm
+        proposal={proposal}
+        workspaces={workspaces}
+        onLeave={leave}
+        picked={picked}
+      />
+    );
+  }
 
   if (workspace === undefined || (automationId !== undefined && automation === undefined)) {
     return (
@@ -1367,7 +1404,52 @@ export function AutomationEditorScreen() {
       workspace={workspace}
       offersOwner={offersOwner}
       editorParams={{ automation: automationId, preset: presetParam, workspace: workspaceParam }}
-      picked={{ zone: pickedZone, agent: pickedAgent }}
+      picked={picked}
+    />
+  );
+}
+
+function ProposedEditorForm({
+  proposal,
+  workspaces,
+  onLeave,
+  picked,
+}: {
+  readonly proposal: string;
+  readonly workspaces: readonly Workspace[];
+  readonly onLeave: () => void;
+  readonly picked: EditorPicked;
+}) {
+  const proposed = useProposedAutomation(proposal);
+  const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
+
+  if (proposed === undefined || workspace === undefined) {
+    return (
+      <>
+        <EditorBar
+          title={AUTOMATION_EDITOR_WORDS.NEW}
+          act={AUTOMATION_EDITOR_WORDS.SAVE}
+          busy
+          onAct={onLeave}
+          onCancel={onLeave}
+        />
+        <Screen ground={SCREEN_GROUND.GROUPED}>
+          <EmptyState title={loadingWords("the proposal")} symbol={GLYPH.AUTOMATION} loading />
+        </Screen>
+      </>
+    );
+  }
+
+  return (
+    <EditorForm
+      key={proposed.subject}
+      automation={undefined}
+      preset={undefined}
+      proposed={proposed}
+      workspace={workspace}
+      offersOwner={workspaces[0]?.id !== workspace.id}
+      editorParams={{ proposal }}
+      picked={picked}
     />
   );
 }
@@ -1377,11 +1459,13 @@ export function TimeZoneScreen() {
     zone = "",
     automation,
     preset,
+    proposal,
     workspace,
   } = useLocalSearchParams<{
     zone?: string;
     automation?: string;
     preset?: string;
+    proposal?: string;
     workspace?: string;
   }>();
 
@@ -1420,7 +1504,9 @@ export function TimeZoneScreen() {
                 options={found.map((each) => ({ id: each, label: zoneLabel(each) }))}
                 picked={zone}
                 onPick={(picked) =>
-                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { zone: picked }))
+                  router.dismissTo(
+                    pickedRoute({ automation, preset, proposal, workspace }, { zone: picked }),
+                  )
                 }
               />
             </ListSection>
@@ -1470,11 +1556,13 @@ export function RunsAgentScreen() {
     workspace = "",
     automation,
     preset,
+    proposal,
   } = useLocalSearchParams<{
     agent?: string;
     workspace?: string;
     automation?: string;
     preset?: string;
+    proposal?: string;
   }>();
 
   const listed = useWorkspaceAgents(workspace);
@@ -1509,7 +1597,9 @@ export function RunsAgentScreen() {
                 options={options}
                 picked={picked ?? FIRST_RUN_AGENT}
                 onPick={(id) =>
-                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { agent: id }))
+                  router.dismissTo(
+                    pickedRoute({ automation, preset, proposal, workspace }, { agent: id }),
+                  )
                 }
               />
             </ListSection>

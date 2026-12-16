@@ -30,6 +30,7 @@ import {
   sealCodexDeviceCredentials,
   verifyCodexDeviceIdToken,
 } from "./chatgpt-credentials.js";
+import { providerKeyRejected } from "./provider-key-rejected.js";
 
 const DEVICE_CODE_LIFETIME = Duration.minutes(15);
 
@@ -65,6 +66,8 @@ const ExchangeAnswerSchema = Schema.Struct({
 const DeviceCodesJson = Schema.fromJsonString(
   Schema.Struct({ deviceAuthId: Schema.String, userCode: Schema.String }),
 );
+
+type ChatGptDeviceRefused = Exclude<ChatGptDeviceSettled, typeof CHATGPT_DEVICE_LOGIN.CONNECTED>;
 
 interface ChatGptDevicePoll {
   readonly outcome: ChatGptDeviceLoginOutcome;
@@ -176,8 +179,20 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
       const answer = (outcome: ChatGptDeviceLoginOutcome, connectedNow = false) =>
         ({ outcome, connectedNow }) satisfies ChatGptDevicePoll;
 
-      const settle = (outcome: ChatGptDeviceSettled) =>
-        Effect.as(settleChatGptDeviceLogin(owner, outcome), answer(outcome));
+      const settle = Effect.fnUntraced(function* (
+        outcome: ChatGptDeviceRefused,
+        upstreamStatus?: number,
+      ) {
+        yield* settleChatGptDeviceLogin(owner, outcome);
+        yield* providerKeyRejected(owner.userId, {
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+          rejection: outcome,
+          upstreamStatus,
+        });
+
+        return answer(outcome);
+      });
 
       if (Option.isNone(locked)) return answer(CHATGPT_DEVICE_LOGIN.CANCELED);
       const row = locked.value;
@@ -218,7 +233,7 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
         ? Schema.decodeUnknownOption(CodeAnswerSchema)(body)
         : Option.none();
 
-      if (Option.isNone(code)) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED);
+      if (Option.isNone(code)) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED, status);
       const tokens = yield* exchangeCode(code.value, cache);
 
       if (tokens === undefined) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED);

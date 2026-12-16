@@ -1,8 +1,10 @@
 import { githubAccountPage } from "@repo/features/github-login";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { ACTOR_KIND, type Actor, SOMEONE_REASON } from "@repo/ui/actor-model";
 import { createContext, useContext, useEffect } from "react";
 import { appPlatform } from "./app-platform.js";
 import { useMemberDirectory } from "./member-directory.js";
+import { useOpenPlace } from "./tasks/use-open-link.js";
 
 type OpenPerson = (userId: string, name?: string, workspaceId?: string) => void;
 
@@ -28,29 +30,43 @@ export function usePreloadedPerson(userId: string): void {
 
 export function useActorDoor(actor: Actor): (() => void) | undefined {
   const openPerson = useContext(OpenPersonContext);
+  const openPlace = useOpenPlace();
   const { workspaceId } = useMemberDirectory();
-
-  if (openPerson === undefined) return undefined;
 
   switch (actor.kind) {
     case ACTOR_KIND.PERSON: {
       const { userId } = actor;
 
-      return () => openPerson(userId, undefined, workspaceId);
+      return openPerson === undefined
+        ? undefined
+        : () => openPerson(userId, undefined, workspaceId);
     }
 
     case ACTOR_KIND.SOMEONE: {
       const { userId, name } = actor;
 
-      if (actor.reason !== SOMEONE_REASON.FORMER || userId === undefined) return undefined;
+      if (openPerson === undefined || actor.reason !== SOMEONE_REASON.FORMER) return undefined;
 
-      return () => openPerson(userId, name, workspaceId);
+      return userId === undefined ? undefined : () => openPerson(userId, name, workspaceId);
+    }
+
+    case ACTOR_KIND.AGENT: {
+      const { agentId, taskId } = actor;
+
+      if (openPlace === undefined || agentId === undefined) return undefined;
+
+      return () =>
+        openPlace({
+          kind: LINK_DESTINATION.AGENT,
+          ...(taskId === undefined ? undefined : { taskId: taskId }),
+          agentId,
+        });
     }
 
     case ACTOR_KIND.GITHUB: {
       const url = githubAccountPage(actor.login, actor.bot);
 
-      return () => appPlatform().openGitHub(url);
+      return openPerson === undefined ? undefined : () => appPlatform().openGitHub(url);
     }
 
     default:

@@ -1,8 +1,8 @@
 import { MESSAGE_ROLE } from "@repo/wire";
+import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { AGENT_PART, agentParts } from "./agent-parts.js";
 import { agentAtWork } from "./agent-status.js";
 import type { AgentStatus, AgentTranscriptMessage } from "./agent-wire.js";
-import { TOOL_STATE } from "./tool-call-block.js";
 import { toolCallView } from "./tool-call-model.js";
 
 export interface CallAgentLine {
@@ -10,8 +10,8 @@ export interface CallAgentLine {
 }
 
 const UNANSWERED: ReadonlySet<string> = new Set([
-  TOOL_STATE.INPUT_STREAMING,
-  TOOL_STATE.INPUT_AVAILABLE,
+  TOOL_PART_STATE.INPUT_STREAMING,
+  TOOL_PART_STATE.INPUT_AVAILABLE,
 ]);
 
 function runningAction(messages: readonly AgentTranscriptMessage[]): string | undefined {

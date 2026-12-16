@@ -5,7 +5,7 @@ import {
   optionalReadingUnknown,
 } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { AGENT_BOUNDS, agentMessageRequestSchema } from "./agent-wire.js";
+import { AGENT_BOUNDS, agentAttachmentsSchema } from "./agent-wire.js";
 import { pageVersionNumberSchema } from "./page-wire.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { TASK_BOUNDS } from "./task-wire.js";
@@ -20,6 +20,9 @@ export const DESCRIPTION_COMMENT_BOUNDS = {
   MAX_CURSOR_CHARS: 200,
   MAX_ELEMENT_PATH_CHARS: 1_000,
   MAX_SECTION_CHARS: 200,
+  MAX_MEDIA_ID_CHARS: 200,
+  MAX_COUNTED_MEDIA: 200,
+  MAX_COUNTED_PAGES: 200,
 } as const;
 
 export const DESCRIPTION_COMMENT_SCOPE = {
@@ -27,6 +30,7 @@ export const DESCRIPTION_COMMENT_SCOPE = {
   BLOCK: "block",
   ELEMENT: "element",
   PAGE: "page",
+  MEDIA: "media",
 } as const;
 
 export type DescriptionCommentScope =
@@ -102,7 +106,7 @@ const descriptionCommentFileSchema = EffectSchema.Struct({
 
 export type DescriptionCommentFile = typeof descriptionCommentFileSchema.Type;
 
-const descriptionCommentFilesSchema = agentMessageRequestSchema.fields.attachments;
+const descriptionCommentFilesSchema = EffectSchema.optionalKey(agentAttachmentsSchema);
 
 const descriptionCommentEntrySchema = EffectSchema.Struct({
   id: wireUuidSchema,
@@ -127,6 +131,33 @@ const descriptionCommentPageSchema = EffectSchema.Struct({
   element: EffectSchema.optionalKey(EffectSchema.String),
 });
 
+const unitCoordinateSchema = EffectSchema.Finite.check(
+  EffectSchema.isBetween({ minimum: 0, maximum: 1 }),
+);
+
+export const mediaRegionSchema = EffectSchema.Struct({
+  x: unitCoordinateSchema,
+  y: unitCoordinateSchema,
+  width: unitCoordinateSchema,
+  height: unitCoordinateSchema,
+});
+
+export type MediaRegion = typeof mediaRegionSchema.Type;
+
+export const mediaTimestampMsSchema = EffectSchema.Int.check(
+  EffectSchema.isBetween({ minimum: 0, maximum: 2 ** 31 - 1 }),
+);
+
+export const descriptionCommentMediaIdSchema = filledText(
+  DESCRIPTION_COMMENT_BOUNDS.MAX_MEDIA_ID_CHARS,
+);
+
+const descriptionCommentMediaSchema = EffectSchema.Struct({
+  id: descriptionCommentMediaIdSchema,
+  region: EffectSchema.optionalKey(mediaRegionSchema),
+  timestampMs: EffectSchema.optionalKey(mediaTimestampMsSchema),
+});
+
 export const descriptionCommentThreadSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   scope: literalsReadingUnknown(
@@ -136,6 +167,7 @@ export const descriptionCommentThreadSchema = EffectSchema.Struct({
   quote: EffectSchema.String,
   anchor: EffectSchema.optionalKey(descriptionCommentSpanSchema),
   page: EffectSchema.optionalKey(descriptionCommentPageSchema),
+  media: EffectSchema.optionalKey(descriptionCommentMediaSchema),
   section: EffectSchema.String,
   status: literalsReadingUnknown(
     Object.values(DESCRIPTION_COMMENT_STATUS),
@@ -148,6 +180,33 @@ export const descriptionCommentThreadSchema = EffectSchema.Struct({
 });
 
 export type DescriptionCommentThread = typeof descriptionCommentThreadSchema.Type;
+
+const descriptionCommentMediaCountSchema = EffectSchema.Struct({
+  open: countedNumber,
+  total: countedNumber,
+});
+
+export type DescriptionCommentMediaCount = typeof descriptionCommentMediaCountSchema.Type;
+
+export const descriptionCommentMediaCountsAnswerSchema = EffectSchema.Struct({
+  counts: EffectSchema.Record(EffectSchema.String, descriptionCommentMediaCountSchema),
+});
+
+export const mediaCommentCountsRequestSchema = EffectSchema.Struct({
+  ids: EffectSchema.Array(descriptionCommentMediaIdSchema).check(
+    EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_COUNTED_MEDIA),
+  ),
+});
+
+export const pageCommentCountsRequestSchema = EffectSchema.Struct({
+  ids: EffectSchema.Array(wireUuidSchema).check(
+    EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_COUNTED_PAGES),
+  ),
+});
+
+export const mediaCommentsAnswerSchema = EffectSchema.Struct({
+  threads: EffectSchema.Array(descriptionCommentThreadSchema),
+});
 
 export const DESCRIPTION_COMMENTS_CURSOR_START = "0";
 
@@ -181,7 +240,7 @@ const reviewAlongSchema = EffectSchema.optionalKey(
   ),
 );
 
-const descriptionCommentPageStartSchema = EffectSchema.Struct({
+export const descriptionCommentPageStartSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   clientKey: descriptionCommentClientKeySchema,
   page: EffectSchema.Struct({ id: wireUuidSchema, version: pageVersionNumberSchema }),
@@ -201,13 +260,27 @@ const descriptionCommentPageStartSchema = EffectSchema.Struct({
   along: reviewAlongSchema,
 });
 
+export const descriptionCommentMediaStartSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
+  clientKey: descriptionCommentClientKeySchema,
+  media: descriptionCommentMediaSchema,
+  quote: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS)),
+  ),
+  words: descriptionCommentWordsSchema,
+  attachments: descriptionCommentFilesSchema,
+});
+
 export type DescriptionCommentStartRequest = typeof descriptionCommentDescriptionStartSchema.Type;
 
 export type DescriptionCommentPageStart = typeof descriptionCommentPageStartSchema.Type;
 
+export type DescriptionCommentMediaStart = typeof descriptionCommentMediaStartSchema.Type;
+
 export const descriptionCommentStartRequestSchema = EffectSchema.Union([
   descriptionCommentDescriptionStartSchema,
   descriptionCommentPageStartSchema,
+  descriptionCommentMediaStartSchema,
 ]);
 
 export type DescriptionCommentStart = typeof descriptionCommentStartRequestSchema.Type;

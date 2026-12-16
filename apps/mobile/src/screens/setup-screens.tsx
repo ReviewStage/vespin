@@ -73,7 +73,7 @@ const WORDS = {
   SURVEY: "Tell us about yourself",
   OTHER: "Tell us more",
   TEAM_MADE: "Your team workspace",
-  AGENT: "Connect an agent",
+  AGENT: SETUP_WORDS.AGENT,
   GITHUB: SETUP_WORDS.GITHUB,
   GITHUB_FOR: (workspace: string) => `Agents in ${workspace} reach the repositories you add.`,
   PERSONAL: "your personal workspace",
@@ -87,6 +87,7 @@ const WORDS = {
 const AUDIENCES = SETUP_AUDIENCE_CHOICES.map((choice) => ({
   id: choice.value,
   label: choice.label,
+  hint: choice.detail,
 }));
 
 interface StepPress {

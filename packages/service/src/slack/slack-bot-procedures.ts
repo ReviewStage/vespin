@@ -2,7 +2,6 @@ import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   changeSlackChannel,
-  connectSlackBot,
   disconnectSlackBot,
   installSlackBot,
   readSlackBot,
@@ -20,9 +19,6 @@ export function slackBotProcedures(seams: SlackBotProcedureSeams) {
   return {
     read: resource.read.effect(function* ({ input, context }) {
       return yield* readSlackBot(context.userId, input.workspaceId);
-    }),
-    connect: resource.connect.effect(function* ({ input, context }) {
-      return yield* connectSlackBot(context.userId, input.workspaceId);
     }),
     install: resource.install.effect(function* ({ input, context }) {
       const { origin } = new URL(context.request.url);

@@ -1,20 +1,50 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
+import {
+  actOnCommentThread,
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentOutcome,
+  readCommentThread,
+  startDescriptionCommentThread,
+  startMediaCommentThread,
+  startPageCommentThread,
+  withdrawCommentThreadAsk,
+} from "@repo/database/models/description-comments";
+import { writePage } from "@repo/database/models/task-pages";
 import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
+  getTestDB,
+  joinWorkspace,
+  openChiefOfStaff,
+  openManagerAgent,
+  openWorkspace,
+  storedAttachmentOf,
+} from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import {
+  DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_SCOPE,
+  type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
-import { unparsedWire } from "@repo/wire";
-import { Effect } from "effect";
+import { agentPageOwner, PAGE_SHOWER } from "@repo/features/page-wire";
+import { SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_PROVIDER, unparsedWire } from "@repo/wire";
+import { Effect, Layer, Option } from "effect";
+import { HttpClient } from "effect/http";
 import { ACTION_RESULT_STATUS } from "../core.js";
-import { runCommentTool } from "./comment-tools.js";
+import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import { askableAgent, commentAskMessage, reviewAskMessage } from "./comment-ask.js";
+import { memberCommentFiles } from "./comment-files.js";
+import { COMMENT_TOOL_REFUSAL, runCommentTool } from "./comment-tools.js";
+import { memberCommentAnswer } from "./description-comments-procedures.js";
 
 const DESCRIPTION_TEXT = "## Approach\n\nAdmins can withdraw an invite from the members page.\n";
 const WORDS = "withdraw an invite";
@@ -60,7 +90,186 @@ const asOwner = (owner: string, taskId: string) => ({
   writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: owner } as const,
 });
 
-it.layer(getTestDB())("the comment tools", (it) => {
+const blobs = memoryBlobStore();
+
+const UNREACHED = Layer.mergeAll(
+  blobs.layer,
+  Layer.mock(SandboxRegistry)({
+    deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+    namespace: "",
+    cloudProviders: [SANDBOX_PROVIDER.VERCEL],
+    entry: () => undefined,
+  }),
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("a test reached the network")),
+  ),
+);
+
+const PICTURE_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
+  if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
+    throw new Error(`no thread: ${JSON.stringify(outcome)}`);
+  }
+
+  return outcome.answer.thread;
+}
+
+const openManagerPictureThread = Effect.gen(function* () {
+  const owner = yield* openAccount("Dean Stratakos");
+  const teammate = yield* openAccount("Charles Pan");
+  const workspace = yield* openWorkspace(owner);
+  const elsewhere = yield* openWorkspace(owner);
+  yield* joinWorkspace(workspace, teammate);
+  const manager = yield* openManagerAgent(owner, workspace);
+  const stored = storedAttachmentOf(PICTURE_BYTES.length);
+  blobs.objects.set(stored.blobKey, {
+    bytes: PICTURE_BYTES,
+    contentType: CONVERSATION_MEDIA_TYPE.PNG,
+    etag: stored.id,
+  });
+
+  const kept = yield* keepConversationPicture(
+    { userId: owner, conversationId: manager.conversationId },
+    {
+      stored,
+      sha256: randomUUID().replaceAll("-", "").repeat(2),
+      contentType: CONVERSATION_MEDIA_TYPE.PNG,
+      width: 1200,
+      height: 720,
+    },
+  );
+
+  const picture = Option.getOrThrow(kept).id;
+
+  const thread = threadOf(
+    yield* startMediaCommentThread(
+      { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate },
+      {
+        clientKey: randomUUID(),
+        media: { id: picture, region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } },
+        words: "Can we crop the header?",
+      },
+    ),
+  );
+
+  return { owner, teammate, workspace, elsewhere, manager, picture, thread };
+});
+
+const openManagerPageThreads = Effect.gen(function* () {
+  const owner = yield* openAccount("Dean Stratakos");
+  const teammate = yield* openAccount("Charles Pan");
+  const workspace = yield* openWorkspace(owner);
+  const elsewhere = yield* openWorkspace(teammate);
+  yield* joinWorkspace(workspace, teammate);
+  const manager = yield* openManagerAgent(owner, workspace);
+
+  const written = yield* writePage(
+    owner,
+    agentPageOwner(manager.id),
+    { title: "Rollout", html: "<h1>Rollout</h1><p>Ship it in three steps.</p>" },
+    { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+  );
+
+  const page = Option.getOrThrow(written).id;
+  const member = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
+
+  const threads = yield* Effect.forEach(["Why three steps?", "Name the owner."], (words) =>
+    Effect.map(
+      startPageCommentThread(member, {
+        clientKey: randomUUID(),
+        page: { id: page, version: 1 },
+        words,
+      }),
+      threadOf,
+    ),
+  );
+
+  return { owner, teammate, workspace, elsewhere, manager, page, threads };
+});
+
+it.layer(Layer.merge(getTestDB(), UNREACHED))("the comment tools", (it) => {
+  it.effect(
+    "read_comments reads a Manager's page's threads by page with no task, for its workspace alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, elsewhere, page, threads } = yield* openManagerPageThreads;
+        const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: owner } as const;
+
+        const read = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ page, status: "open" }),
+        );
+
+        const away = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: elsewhere, writer },
+          unparsedWire({ page, status: "open" }),
+        );
+
+        const unknown = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          { workspaceId: workspace, writer },
+          unparsedWire({ page: randomUUID(), status: "open" }),
+        );
+
+        expect(read).toMatchObject({ status: ACTION_RESULT_STATUS.ACCEPTED });
+        expect(read["threads"]).toEqual(
+          expect.arrayContaining(
+            threads.map((thread) =>
+              expect.objectContaining({ thread: thread.id, page: { id: page, version: 1 } }),
+            ),
+          ),
+        );
+        expect(read["threads"]).toHaveLength(threads.length);
+        expect(away).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_PAGE,
+        });
+        expect(unknown).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_PAGE,
+        });
+      }),
+  );
+
+  it.effect(
+    "an ask and a review on a page with no task name the page and its threads and no task",
+    () =>
+      Effect.gen(function* () {
+        const { page, threads } = yield* openManagerPageThreads;
+        const shown = { title: "Rollout", newestVersion: 1 };
+        const [first] = threads;
+
+        if (first === undefined) throw new Error("no thread");
+
+        const asked = commentAskMessage({ thread: first, sender: "Charles Pan", page: shown });
+
+        const reviewed = reviewAskMessage({
+          task: undefined,
+          threads,
+          sender: "Charles Pan",
+          page: { id: page, ...shown },
+        });
+
+        expect(asked).toContain(
+          `Charles Pan sent you a comment thread on the page "Rollout" to answer (thread ${first.id}).`,
+        );
+        expect(asked).toContain(`\`reply_to_comment\` on thread "${first.id}".`);
+        expect(reviewed).toContain(
+          `Charles Pan sent you 2 comment threads on the page "Rollout" together, as one review to answer.`,
+        );
+        expect(reviewed).toContain(`on its thread. Where they ask`);
+        expect(reviewed).toContain(`and page "${page}" before you answer`);
+
+        for (const thread of threads) expect(reviewed).toContain(`Thread ${thread.id}`);
+
+        for (const text of [asked, reviewed]) expect(text).not.toMatch(/\btask\b/u);
+      }),
+  );
+
   it.effect(
     "a resolved thread takes no reply until it is reopened, and a thread of another plan reads as none",
     () =>
@@ -101,6 +310,287 @@ it.layer(getTestDB())("the comment tools", (it) => {
         assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
         assert.equal(taken.status, ACTION_RESULT_STATUS.ACCEPTED);
         assert.equal(elsewhere.status, ACTION_RESULT_STATUS.REJECTED);
+      }),
+  );
+
+  it.effect(
+    "read_comments, reply_to_comment, update_comment, and commentAskMessage handle media threads with region and video timestamp",
+    () =>
+      Effect.gen(function* () {
+        const { owner, taskId, thread: descriptionThread } = yield* openThreadedTask;
+        const writer = asOwner(owner, taskId);
+        const mediaId = `video-${randomUUID()}`;
+
+        const started = yield* startDescriptionCommentThread(writer.writer, taskId, {
+          clientKey: randomUUID(),
+          media: {
+            id: mediaId,
+            region: { x: 0.125, y: 0.25, width: 0.5, height: 0.25 },
+            timestampMs: 65_250,
+          },
+          quote: "walkthrough.mp4",
+          words: "Does the modal flicker here?",
+        });
+
+        assert.ok("answer" in started && "thread" in started.answer);
+        const mediaThread = started.answer.thread;
+
+        const descriptionRead = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          writer,
+          unparsedWire({ taskId, status: "open" }),
+        );
+
+        expect(descriptionRead).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          threads: [{ thread: descriptionThread.id }],
+        });
+
+        const mediaRead = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          writer,
+          unparsedWire({ taskId, media: mediaId, status: "open" }),
+        );
+
+        expect(mediaRead).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          threads: [
+            {
+              thread: mediaThread.id,
+              mediaId,
+              mediaRegion: { x: 0.125, y: 0.25, width: 0.5, height: 0.25 },
+              mediaTimestampMs: 65_250,
+              on: "walkthrough.mp4",
+            },
+          ],
+        });
+
+        const ambiguous = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          writer,
+          unparsedWire({ taskId, page: randomUUID(), media: mediaId, status: "open" }),
+        );
+
+        expect(ambiguous.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+
+        const replied = yield* runCommentTool(
+          AGENT_TOOL.REPLY_TO_COMMENT,
+          writer,
+          unparsedWire({ taskId, thread: mediaThread.id, words: "Fixed the transition." }),
+        );
+
+        expect(replied).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          thread: mediaThread.id,
+          mediaId,
+          mediaTimestampMs: 65_250,
+        });
+
+        const resolved = yield* runCommentTool(
+          AGENT_TOOL.UPDATE_COMMENT,
+          writer,
+          unparsedWire({ taskId, thread: mediaThread.id, resolved: true }),
+        );
+
+        expect(resolved).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          thread: mediaThread.id,
+          state: "resolved",
+        });
+
+        const askText = commentAskMessage({
+          task: { id: taskId, name: "Invites" },
+          thread: mediaThread,
+          sender: "Dean Stratakos",
+        });
+
+        expect(askText).toContain(`media "${mediaId}"`);
+        expect(askText).toContain("at 1:05.250 (65250 ms)");
+        expect(askText).toContain("normalized box (x=0.125, y=0.25, width=0.5, height=0.25)");
+        expect(askText).toContain("Does the modal flicker here?");
+      }),
+  );
+  it.effect(
+    "an agent reads, answers, and resolves a thread on its Manager chat picture with no task, and reaches none from another workspace",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspace, elsewhere, manager, picture, thread } =
+          yield* openManagerPictureThread;
+
+        const writer = {
+          actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+          userId: owner,
+          agentId: manager.id,
+        } as const;
+
+        const inWorkspace = { workspaceId: workspace, writer };
+        const outside = { workspaceId: elsewhere, writer };
+
+        const read = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          inWorkspace,
+          unparsedWire({ media: picture, status: "open" }),
+        );
+
+        const unnamed = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          inWorkspace,
+          unparsedWire({ status: "open" }),
+        );
+
+        const replied = yield* runCommentTool(
+          AGENT_TOOL.REPLY_TO_COMMENT,
+          inWorkspace,
+          unparsedWire({ thread: thread.id, words: "Cropped in the next one." }),
+        );
+
+        const resolved = yield* runCommentTool(
+          AGENT_TOOL.UPDATE_COMMENT,
+          inWorkspace,
+          unparsedWire({ thread: thread.id, resolved: true }),
+        );
+
+        const readOutside = yield* runCommentTool(
+          AGENT_TOOL.READ_COMMENTS,
+          outside,
+          unparsedWire({ media: picture, status: "resolved" }),
+        );
+
+        const repliedOutside = yield* runCommentTool(
+          AGENT_TOOL.UPDATE_COMMENT,
+          outside,
+          unparsedWire({ thread: thread.id, resolved: false }),
+        );
+
+        expect(read).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          threads: [{ thread: thread.id, mediaId: picture, comments: [{ by: "Charles Pan" }] }],
+        });
+        expect(unnamed).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_SUBJECT,
+        });
+        expect(replied).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          thread: thread.id,
+          comments: [
+            { by: "Charles Pan", words: "Can we crop the header?" },
+            { by: `agent ${manager.id}`, words: "Cropped in the next one." },
+          ],
+        });
+        expect(resolved).toMatchObject({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          state: "resolved",
+        });
+        expect(readOutside).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_MEDIA,
+        });
+        expect(repliedOutside).toEqual({
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: COMMENT_TOOL_REFUSAL.NO_THREAD_SEEN,
+        });
+      }),
+  );
+
+  it.effect(
+    "a thread on a picture with no task is asked of an agent of its workspace the asker sees, hands over the picture, names the thread alone, and withdraws on the thread",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, workspace, elsewhere, manager, picture, thread } =
+          yield* openManagerPictureThread;
+
+        const chief = yield* openChiefOfStaff(owner, workspace);
+        const away = yield* openManagerAgent(owner, elsewhere);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Logo",
+        });
+
+        const home = { taskId: null, workspaceId: workspace };
+
+        const agentOf = (agentId: string) => ({ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId });
+
+        const askable = yield* Effect.forEach([manager.id, chief.id, away.id], (agentId) =>
+          askableAgent(teammate, home, agentOf(agentId)),
+        );
+
+        const onTask = yield* askableAgent(
+          owner,
+          { taskId, workspaceId: workspace },
+          agentOf(manager.id),
+        );
+
+        expect(askable.map((agent) => agent?.id)).toEqual([manager.id, undefined, undefined]);
+        expect(onTask).toBeUndefined();
+
+        const files = yield* memberCommentFiles(teammate, home, [thread]);
+
+        expect(files).toEqual([
+          {
+            name: `media ${picture}`,
+            mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+            data: Buffer.from(PICTURE_BYTES).toString("base64"),
+          },
+        ]);
+
+        const text = commentAskMessage({ thread, sender: "Charles Pan" });
+
+        expect(text).toContain(`sent you a comment thread on media "${picture}" to answer`);
+        expect(text).toContain("normalized box (x=0.1, y=0.2, width=0.3, height=0.4)");
+        expect(text).toContain(`\`reply_to_comment\` on thread "${thread.id}".`);
+        expect(text).not.toMatch(/\btask\b/u);
+
+        const clientKey = randomUUID();
+        const member = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
+
+        const asked = threadOf(
+          yield* actOnCommentThread(member, thread.id, {
+            action: DESCRIPTION_COMMENT_ACTION.ASK,
+            clientKey,
+            to: agentOf(manager.id),
+          }),
+        );
+
+        yield* withdrawCommentThreadAsk(thread.id, clientKey);
+        const withdrawn = Option.getOrThrow(yield* readCommentThread(teammate, thread.id));
+        const kinds = (read: DescriptionCommentThread) => read.entries.map((entry) => entry.kind);
+
+        expect(kinds(asked)).toEqual([
+          DESCRIPTION_COMMENT_ENTRY.COMMENT,
+          DESCRIPTION_COMMENT_ENTRY.ASKED,
+        ]);
+        expect(kinds(withdrawn)).toEqual([DESCRIPTION_COMMENT_ENTRY.COMMENT]);
+      }),
+  );
+  it.effect(
+    "a member's mention on a thread whose home cannot be read comes back unsent rather than dropped",
+    () =>
+      Effect.gen(function* () {
+        const { teammate, elsewhere, manager, thread } = yield* openManagerPictureThread;
+        const words = `[@Manager](https://vespin.dev/stage/agent/${manager.id}) can you crop it?`;
+
+        const outcome = yield* actOnCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate },
+          thread.id,
+          { action: DESCRIPTION_COMMENT_ACTION.REPLY, clientKey: randomUUID(), words },
+        );
+
+        if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) throw new Error(outcome.status);
+
+        const answered = yield* memberCommentAnswer(outcome, {
+          userId: teammate,
+          workspaceId: elsewhere,
+          words,
+          clientKey: randomUUID(),
+          isReply: true,
+        });
+
+        expect(answered).toMatchObject({
+          thread: { id: thread.id },
+          unsent: [{ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: manager.id }],
+        });
       }),
   );
 });

@@ -4,10 +4,6 @@
       "family": "workspace",
       "state": "snapshot"
     },
-    "agentInbox": {
-      "family": "messages",
-      "state": "snapshot"
-    },
     "agentOrigins": {
       "family": "transcripts",
       "state": "fetched"
@@ -115,10 +111,6 @@
     "pullRequestChapters": {
       "family": "pullRequests",
       "state": "snapshot"
-    },
-    "replyButtons": {
-      "family": "messages",
-      "state": "fetched"
     },
     "repositoryPullRequestChapters": {
       "family": "pullRequests",

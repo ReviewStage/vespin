@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
-import { agentRowUnread, sidebarAgentList } from "./sidebar-agents-model.js";
+import {
+  agentRowUnread,
+  managerDrawnOpen,
+  shownUnderFold,
+  sidebarAgentList,
+  sidebarAgentListUnread,
+  sidebarExpandState,
+} from "./sidebar-agents-model.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
 
 const WORKSPACE_ID = "workspace-1";
@@ -125,4 +132,109 @@ it.each([
   },
 ])("an agent's row reads $reads", ({ agent, task, place, unread }) => {
   expect(agentRowUnread(agent, task, place)).toBe(unread);
+});
+
+it("reports whether every or no Manager holding nested agents is expanded", () => {
+  const byManager = new Map<string, readonly ListedAgent[]>([
+    [RELEASE.id, [listed("invites", 5, { startedByAgentId: RELEASE.id })]],
+    [DOCS.id, [listed("guide", 6, { startedByAgentId: DOCS.id })]],
+  ]);
+
+  expect(sidebarExpandState(new Map(), () => false)).toEqual({
+    holding: [],
+    everyOpen: true,
+    noneOpen: true,
+  });
+
+  expect(sidebarExpandState(byManager, () => false)).toEqual({
+    holding: [RELEASE.id, DOCS.id],
+    everyOpen: false,
+    noneOpen: true,
+  });
+
+  expect(sidebarExpandState(byManager, (id) => id === RELEASE.id)).toEqual({
+    holding: [RELEASE.id, DOCS.id],
+    everyOpen: false,
+    noneOpen: false,
+  });
+
+  expect(sidebarExpandState(byManager, () => true)).toEqual({
+    holding: [RELEASE.id, DOCS.id],
+    everyOpen: true,
+    noneOpen: false,
+  });
+});
+
+it("hands a sidebar press its shown agent only where a fold would hide the agent's row", () => {
+  const invites = listed("invites", 5, { startedByAgentId: RELEASE.id });
+  const guide = listed("guide", 6, { startedByAgentId: DOCS.id });
+
+  const byManager = new Map<string, readonly ListedAgent[]>([
+    [RELEASE.id, [invites]],
+    [DOCS.id, [guide]],
+  ]);
+
+  const opened = (id: string) => id === RELEASE.id;
+
+  const under = (shown: string | undefined, groupFolded = false) =>
+    shownUnderFold({ shown, byManager, managerOpened: opened, groupFolded });
+
+  expect(under(undefined)).toBeUndefined();
+  expect(under(RELEASE.id)).toBeUndefined();
+  expect(under(invites.id)).toBeUndefined();
+  expect(under("an-agent-of-no-manager")).toBeUndefined();
+  expect(under(guide.id)).toBe(guide.id);
+  expect(under(invites.id, true)).toBe(invites.id);
+  expect(under(RELEASE.id, true)).toBe(RELEASE.id);
+});
+
+it("narrows a sidebar list to unread agents while keeping Chief of Staff and Managers holding unread nested agents", () => {
+  const list = sidebarAgentList({
+    workspaceId: WORKSPACE_ID,
+    agents: AGENTS,
+    managers: [RELEASE, DOCS, TRIAGE],
+    chief: CHIEF,
+    pins: [{ agentId: DOCS.id, taskId: null, pinnedAt: 10 }],
+    sections: {
+      sections: [{ id: SECTION_ID, workspaceId: WORKSPACE_ID, title: "Experiments", createdAt: 1 }],
+      entries: [],
+      agentEntries: [{ agentId: TRIAGE.id, sectionId: SECTION_ID, addedAt: 2 }],
+    },
+    sort: MANAGER_SORT.CREATED,
+    taskById: new Map(),
+    readerId: READER.userId,
+  });
+
+  const unreadIds = new Set(["agent-invites", "agent-digest"]);
+  const filtered = sidebarAgentListUnread(list, (agent) => unreadIds.has(agent.id));
+
+  expect({
+    chief: filtered.chief?.title,
+    pinned: filtered.pinned.map((agent) => agent.title),
+    sections: filtered.sections.map(({ section }) => section.title),
+    managers: filtered.managers.map((agent) => agent.title),
+    underRelease: (filtered.byManager.get(RELEASE.id) ?? []).map((agent) => agent.title),
+    other: filtered.other.map((agent) => agent.title),
+  }).toEqual({
+    chief: "chief",
+    pinned: [],
+    sections: [],
+    managers: ["release"],
+    underRelease: ["invites"],
+    other: ["digest"],
+  });
+});
+
+it("opens a Manager to reveal the agent shown under it until Collapse all holds that agent's reveal back", () => {
+  const nested = [{ id: "agent-invites" }];
+
+  expect(
+    [
+      { stored: false, shown: "agent-invites", revealHeld: undefined },
+      { stored: false, shown: "agent-invites", revealHeld: "agent-invites" },
+      { stored: false, shown: "agent-other", revealHeld: "agent-invites" },
+      { stored: true, shown: "agent-invites", revealHeld: "agent-invites" },
+      { stored: false, shown: undefined, revealHeld: undefined },
+    ].map((each) => managerDrawnOpen({ ...each, nested })),
+  ).toEqual([true, false, false, true, false]);
 });

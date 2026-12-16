@@ -2,17 +2,13 @@ import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import { type ComponentProps, Fragment, type ReactElement } from "react";
 import type { Glyph } from "./glyph.js";
 import {
-  type FoldWords,
   type LongPressGroup,
   ROW_HEAD_LOOK,
   RowDisclosure,
-  type RowFold,
   TaskRowLookContext,
 } from "./list-row.js";
 import { ListSection, PartedSections, RowForEach, SECTION_LOOK } from "./row-list.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
-
-export const AGENTS_FOLD: FoldWords = { show: "Show agents", hide: "Hide agents" };
 
 export type AgentTreeTop<Agent> = {
   readonly agent: Agent;
@@ -30,11 +26,12 @@ export type AgentTreeGroup<Agent> = {
   readonly folded: boolean;
   readonly onFold: (folded: boolean) => void;
   readonly add?: ComponentProps<typeof ListSection>["add"];
+  readonly options?: ComponentProps<typeof ListSection>["options"];
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly tops: readonly AgentTreeTop<Agent>[];
 };
 
-type AgentRowDraw<Agent> = (agent: Agent, fold: RowFold | undefined) => ReactElement;
+type AgentRowDraw<Agent> = (agent: Agent) => ReactElement;
 
 function AgentTreeRows<Agent>({
   top,
@@ -45,18 +42,17 @@ function AgentTreeRows<Agent>({
   readonly keyOf: (agent: Agent) => string;
   readonly row: AgentRowDraw<Agent>;
 }) {
-  if (top.nested.length === 0) return row(top.agent, undefined);
-  const fold = { open: top.open, onToggle: () => top.onOpenChange(!top.open) };
+  if (top.nested.length === 0) return row(top.agent);
 
   return (
     <RowDisclosure
       open={top.open}
       onOpenChange={top.onOpenChange}
-      label={row(top.agent, fold)}
+      label={row(top.agent)}
       sidebarVertical={ROW_HEAD_LOOK.AGENTS.sidebarVertical}
     >
       {top.nested.map((agent) => (
-        <Fragment key={keyOf(agent)}>{row(agent, undefined)}</Fragment>
+        <Fragment key={keyOf(agent)}>{row(agent)}</Fragment>
       ))}
     </RowDisclosure>
   );
@@ -92,6 +88,7 @@ export function AgentTree<Agent>({
               folded={group.folded}
               onFold={group.onFold}
               add={group.add}
+              options={group.options}
               menu={group.menu}
             >
               <RowForEach data={group.tops} keyOf={(top) => keyOf(top.agent)}>

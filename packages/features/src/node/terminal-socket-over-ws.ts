@@ -1,4 +1,4 @@
-import { type Cause, Effect, Queue, Stream } from "effect";
+import { Array as Arr, type Cause, Effect, Queue, Stream } from "effect";
 import { type RawData, WebSocket } from "ws";
 import type {
   OpenTerminalSocket,
@@ -7,7 +7,7 @@ import type {
 } from "../relay-socket.js";
 
 function bytesOf(data: RawData): Uint8Array {
-  if (Array.isArray(data)) return new Uint8Array(Buffer.concat(data));
+  if (Arr.isArray(data)) return new Uint8Array(Buffer.concat(data));
 
   return data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data);
 }

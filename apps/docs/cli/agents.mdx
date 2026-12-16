@@ -72,7 +72,7 @@ vespin agent continue <id> --at <message-id> --follow
 
 ## vespin agent list
 
-List a task's agents, or the workspace's a page at a time, newest first
+List a task's agents, or the workspace's coding agents and Managers a page at a time, newest first, narrowed by the filters; each Manager of the workspace's list shows what it owns, the first line of its instructions
 
 ```sh
 vespin agent list [flags] [<task>]
@@ -80,8 +80,15 @@ vespin agent list [flags] [<task>]
 
 | Argument or flag | What it does |
 | --- | --- |
-| `task string` | The task, by its id, its number, or its key such as ACME-42 (optional) |
-| `--offset integer` | How many of the workspace's agents to pass over: the nextOffset an earlier list printed |
+| `task string` | The task, by its id, its number, or its key such as ACME-42 (optional); its agents come on one page, unfiltered |
+| `--kind manager\|coder` | Only the Managers, or only the coding agents |
+| `--task-status choice` | Only the agents on a task that stands here |
+| `--pr string` | Only the agents behind this pull request, as owner/name#number or its page on GitHub |
+| `--words string` | Only the agents whose title, task's name, repository, or (for a Manager) instructions hold each of these words |
+| `--repo, -R string` | Only the agents working in this repository, owner/name |
+| `--started-by string` | Only the agents this member started: me, or their email, name, or id |
+| `--archived` | Count archived agents in as well |
+| `--offset integer` | How many matching agents to pass over: the nextOffset a list printed |
 
 ```sh
 # One task's agents
@@ -89,6 +96,15 @@ vespin agent list ACME-42
 
 # The workspace's agents' ids
 vespin agent list -q
+
+# The Managers whose name or instructions mention billing
+vespin agent list --kind manager --words billing
+
+# The agents behind a pull request
+vespin agent list --pr acme/app#42
+
+# Your agents on tasks in progress
+vespin agent list --started-by me --task-status in-progress
 
 # The workspace's next page, from the nextOffset a list printed
 vespin agent list --offset 50
@@ -143,9 +159,32 @@ vespin agent logs <id> --worker <callId>
 vespin agent logs <id> --call <callId>
 ```
 
+## vespin agent chat
+
+Read a Manager's chat, the newest first, or one of its threads with --thread; a message that asks you names its Inbox thread, which `vespin inbox answer` answers
+
+```sh
+vespin agent chat [flags] <agent>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `agent string` | The agent's id |
+| `--thread string` | Read one thread, by the id of any of its messages: its root, then its replies |
+| `--cursor string` | The nextCursor a previous read printed, for the page before it |
+| `--limit integer` | How many messages, 1 to 100; 20 by default |
+
+```sh
+# The Manager's latest messages
+vespin agent chat <id>
+
+# One thread
+vespin agent chat <id> --thread <messageId>
+```
+
 ## vespin agent send
 
-Message an agent; it reads it at its next step, or starts a turn on it
+Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads; --thread replies in one of its threads
 
 ```sh
 vespin agent send [flags] <agent>
@@ -155,6 +194,7 @@ vespin agent send [flags] <agent>
 | --- | --- |
 | `agent string` | The agent's id |
 | `--file, -F string` | The message, from a file or - for stdin |
+| `--thread string` | Reply in a Manager's thread, by the id of any of its messages as `vespin agent chat` prints them. Never queued. |
 | `--queue` | Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it; a paused queue sends nothing until `vespin agent queue resume` |
 | `--message-id string` | With `--queue`, the queued message's id, a UUID you mint, so a script addresses it with `vespin agent queue` even where this send's answer was lost; sent again under the same id while that message still waits, it queues nothing more, though once it went or was deleted it queues again |
 
@@ -162,13 +202,32 @@ vespin agent send [flags] <agent>
 # A follow-up from stdin
 echo "Also update the README" | vespin agent send <id> -F -
 
+# A reply in a Manager's thread
+echo "Main." | vespin agent send <id> --thread <messageId> -F -
+
 # Queued to go once the turn under way ends
 vespin agent send <id> --queue -F next.md
 ```
 
 ## vespin agent queue
 
-List the messages queued behind an agent's turn, and resume, hold, release, edit, delete, reorder, or steer them (your own agents only)
+List the messages queued behind an agent's turn, and resume, hold, release, edit, delete, reorder, or steer them
+
+```sh
+vespin agent queue [flags] <agent>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `agent string` | The agent's id |
+
+```sh
+# Each message's id, state, and words
+vespin agent queue <id>
+
+# The message ids alone, in order
+vespin agent queue <id> -q
+```
 
 ## vespin agent queue resume
 
@@ -198,7 +257,7 @@ vespin agent queue hold [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 
 ```sh
 # Stop the queue at it
@@ -216,7 +275,7 @@ vespin agent queue release [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 
 ```sh
 # Let it go
@@ -234,7 +293,7 @@ vespin agent queue edit [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 | `--file, -F string` | The new words, from a file or - for stdin |
 
 ```sh
@@ -253,7 +312,7 @@ vespin agent queue delete [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 
 ```sh
 # Drop the message
@@ -289,7 +348,7 @@ vespin agent queue steer [flags] <agent> <message>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `message string` | The queued message's id, as `vespin agent queue &lt;id&gt;` lists it |
+| `message string` | The queued message's id, as `vespin agent queue <id>` lists it |
 | `--file, -F string` | The new words, from a file or - for stdin |
 
 ```sh
@@ -378,7 +437,7 @@ vespin agent delete [flags] <agent>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `--yes, -y` | Delete without asking; needed where there is no terminal to ask |
+| `--yes, -y` | Delete without asking; required when stdin is not a terminal |
 
 ```sh
 # Asks before it deletes
@@ -573,6 +632,22 @@ vespin agent share <id> --stop
 
 List the tabs open in an agent's cloud browser, and open, take over, or hand one back
 
+```sh
+vespin agent tabs [flags] <agent>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `agent string` | The agent's id |
+
+```sh
+# Each tab's id, driver, title, and address
+vespin agent tabs <id>
+
+# The tab ids alone
+vespin agent tabs <id> -q
+```
+
 ## vespin agent tabs open
 
 Open a tab in an agent's cloud browser, taken over for you until you hand it back
@@ -602,7 +677,7 @@ vespin agent tabs take [flags] <agent> <tab>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `tab string` | The tab's id, as `vespin agent tabs &lt;id&gt;` lists it |
+| `tab string` | The tab's id, as `vespin agent tabs <id>` lists it |
 
 ```sh
 # Take the tab over
@@ -620,7 +695,7 @@ vespin agent tabs hand-back [flags] <agent> <tab>
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `tab string` | The tab's id, as `vespin agent tabs &lt;id&gt;` lists it |
+| `tab string` | The tab's id, as `vespin agent tabs <id>` lists it |
 
 ```sh
 # Give the tab back
@@ -629,32 +704,25 @@ vespin agent tabs hand-back <id> <tab>
 
 ## vespin agent shell
 
-Open a shell in an agent's sandbox, or attach to one of its Terminal tab's shells; Ctrl-] detaches
+Follow the output of one of an agent's run actions in its sandbox until it ends; Ctrl-C stops following
 
 ```sh
-vespin agent shell [flags] <agent> [<shell>]
+vespin agent shell [flags] <agent> <shell>
 ```
 
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `shell string` | The shell's id, from vespin agent shells (default: a new shell) (optional) |
-| `--title string` | The new shell's name in the Terminal tab |
+| `shell string` | The shell's id, from vespin agent shells |
 
 ```sh
-# A new shell in the agent's sandbox
-vespin agent shell <id>
-
-# Attach to a shell that stands, from vespin agent shells
+# Follow a run action's output, from vespin agent shells
 vespin agent shell <id> <shell>
-
-# A new shell, named
-vespin agent shell <id> --title "dev server"
 ```
 
 ## vespin agent shells
 
-List an agent's shells: its Terminal tab's, oldest first
+List an agent's run action shells, oldest first
 
 ```sh
 vespin agent shells [flags] <agent>
@@ -665,7 +733,7 @@ vespin agent shells [flags] <agent>
 | `agent string` | The agent's id |
 
 ```sh
-# The shells to attach to
+# The shells to follow
 vespin agent shells <id>
 ```
 

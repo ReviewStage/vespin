@@ -18,6 +18,8 @@ import {
 import { AUTOMATION_SAVE_REFUSAL_WORDS } from "./automation-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  LINEAR_TRIGGER_EVENT,
+  type LinearTriggerEvent,
   SENTRY_LEVEL,
   SENTRY_TRIGGER_EVENT,
   type SentryLevel,
@@ -48,6 +50,31 @@ export const AUTOMATION_TRIGGERS: readonly EditorChoice<TriggerChoice>[] = [
   { value: TRIGGER_CHOICE.WEBHOOK, label: "Webhook" },
   { value: TRIGGER_CHOICE.SENTRY, label: "Sentry" },
   { value: TRIGGER_CHOICE.SLACK, label: "Slack" },
+  { value: TRIGGER_CHOICE.LINEAR, label: "Linear" },
+];
+
+export const LINEAR_EVENTS: readonly EditorChoice<LinearTriggerEvent>[] = [
+  { value: LINEAR_TRIGGER_EVENT.ISSUE_CREATED, label: "Issue created" },
+  {
+    value: LINEAR_TRIGGER_EVENT.ISSUE_ASSIGNED,
+    label: "Issue assigned",
+    detail: "Someone is newly assigned to an issue.",
+  },
+  {
+    value: LINEAR_TRIGGER_EVENT.ISSUE_LABELED,
+    label: "Label added",
+    detail: "A label is added to an issue. A label filter matches only the labels just added.",
+  },
+  {
+    value: LINEAR_TRIGGER_EVENT.ISSUE_STATUS_CHANGED,
+    label: "Status changed",
+    detail: "An issue moves to another status. A status filter matches the status it moved to.",
+  },
+  {
+    value: LINEAR_TRIGGER_EVENT.COMMENT_CREATED,
+    label: "Comment added",
+    detail: "A person comments on an issue. Comments written by apps start nothing.",
+  },
 ];
 
 export const SLACK_EVENTS: readonly EditorChoice<SlackTriggerEvent>[] = [
@@ -118,6 +145,32 @@ export const AUTOMATION_TARGETS: readonly EditorChoice<AutomationTargetKind>[] =
   { value: AUTOMATION_TARGET.SAME_AGENT, label: "Same agent" },
 ];
 
+export const AUTOMATION_RUNNERS: readonly EditorChoice<AutomationTargetKind>[] = [
+  {
+    value: AUTOMATION_TARGET.SAME_AGENT,
+    label: "Manager",
+    detail: "Keeps context across runs; uses its own model.",
+  },
+  {
+    value: AUTOMATION_TARGET.NEW_AGENT,
+    label: "New agent",
+    detail: "Fresh agent per run; best for independent events.",
+  },
+];
+
+export function automationPromptPlaceholder(
+  target: AutomationTargetKind,
+  managerName: string | undefined,
+): string {
+  if (target === AUTOMATION_TARGET.SAME_AGENT) {
+    return managerName === undefined
+      ? "Tell the Manager what to do each run"
+      : `Tell ${managerName} what to do each run`;
+  }
+
+  return "Tell the agent what to do each run";
+}
+
 export const AUTOMATION_EDITOR_WORDS = {
   NEW: "New automation",
   EDIT: "Edit automation",
@@ -143,13 +196,25 @@ export const AUTOMATION_EDITOR_WORDS = {
   NO_REPOSITORY: "None",
   TASK_REPOSITORY: "Its task's repository.",
   RUNS_LAND_IN: "Runs land in",
+  RUNNER: "Runner",
+  MANAGER: "Manager",
+  MANAGER_ROLE: "Manager",
+  CHIEF_OF_STAFF_ROLE: "Chief of Staff",
+  MANAGERS_SECTION: "Managers",
+  OTHER_AGENTS_SECTION: "Other agents",
+  CHOOSE_MANAGER: "Choose a manager",
+  SEARCH_MANAGERS: "Search managers and agents",
+  NO_MANAGERS: "No managers or agents match",
   FIRST_RUN_DETAIL: "Started by its first run. Later runs are sent to it.",
   AGENT_DETAIL: "Each run is sent to it as a message, on its own model.",
   MODEL: "Model",
   EFFORT: "Effort",
   DEFAULT_MODEL: "Your default model.",
   MARK_DONE: "Mark finished runs Done",
-  SLACK_RESULT: "Send the result to me on Slack",
+  AUTO_ARCHIVE_QUIET_RUNS: "Auto-archive quiet runs",
+  AUTO_ARCHIVE_QUIET_RUNS_DETAIL: "Archives finished runs when no ask or pull request is open.",
+  SHARING_AND_ADVANCED: "Sharing & advanced",
+  ADVANCED: "Advanced",
   SAVE: "Save",
   SAVING: "Saving",
   CREATE: "Create",
@@ -179,11 +244,29 @@ export const WEBHOOK_WORDS = {
   NEW_SECRET_BODY: `The secret your sender uses now stops working until you give it the new one, which ${PRODUCT_NAME} shows you once. ${IRREVERSIBLE_WORDS}`,
   NEW_SECRET_VERB: "Make secret",
   NEW_SECRET_RUNNING: "Making",
+  CURL_LABEL: "Example request",
+  CURL_DETAIL: "Replace <YOUR_SECRET> with the secret you copied.",
+  CURL_DETAIL_LIVE: "Includes your new secret until you press Done or leave this page.",
+  CURL_WHAT: "curl command",
+  SECRET_PLACEHOLDER: "<YOUR_SECRET>",
+  TEST_LABEL: "Test",
+  SEND_TEST: "Send test payload",
+  SEND_TEST_TITLE: "Send test payload",
+  SEND_TEST_BODY_LABEL: "Payload body",
+  SEND_TEST_BODY_HINT: "Sent as the webhook body, up to 64 KB.",
+  SEND_TEST_VERB: "Send",
+  SEND_TEST_RUNNING: "Sending",
+  SEND_TEST_TOO_LARGE: "Payload must be 64 KB or smaller.",
+  SEND_TEST_INVALID_CHAR: "Payload cannot include null bytes.",
+  REPLAY_LAST: "Replay last payload",
+  REPLAY_RUNNING: "Replaying",
+  REPLAY_PAYLOAD: "Replay payload",
 } as const;
 
 export const SENTRY_WORDS = {
   NOT_INSTALLED: "Sentry isn't installed",
   INSTALL: "Install Sentry",
+  ASK_TO_INSTALL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, which an owner or admin installs in Settings › Workspace under Workspace connections.`,
   INSTALL_DETAIL: `Its events reach ${PRODUCT_NAME} through the workspace's Sentry, installed on the workspace's Settings page on the web.`,
   WITHHELD: `${PRODUCT_NAME} cannot receive Sentry events here. Choose another trigger.`,
   PROJECTS: "Projects",
@@ -193,6 +276,20 @@ export const SENTRY_WORDS = {
   ALL: "All",
   LEVELS: "Levels",
   LEVELS_DETAIL: "None picked for every level.",
+} as const;
+
+export const LINEAR_WORDS = {
+  NOT_CONNECTED: "Linear isn't connected",
+  CONNECT: "Connect Linear",
+  NOT_CONNECTED_DETAIL: "A Linear admin installs it from Settings › Workspace.",
+  WITHHELD: `${PRODUCT_NAME} cannot receive Linear events here. Choose another trigger.`,
+  TEAMS: "Teams",
+  TEAMS_DETAIL: "Team keys or names, such as ENG, comma-separated. Leave empty for every team.",
+  LABELS: "Labels",
+  LABELS_DETAIL: "Label names, comma-separated. Leave empty for any label.",
+  STATUSES: "Statuses",
+  STATUSES_DETAIL:
+    "Status names, such as In Progress, comma-separated. Leave empty for any status.",
 } as const;
 
 export const SLACK_WORDS = {
@@ -231,8 +328,11 @@ export const HOURLY_MINUTES = [0, 15, 30, 45] as const;
 export const AUTOMATION_EDITOR_SECTION = {
   SHARING: "Sharing",
   TRIGGER: "Trigger",
+  WHEN: "When",
+  WHO_RUNS_IT: "Who runs it",
   PROMPT: "Prompt",
   WHERE_IT_RUNS: "Where it runs",
+  DELIVERY_AND_ADVANCED: "Delivery & Advanced",
 } as const;
 
 export function hourlyLabel(minute: number): string {

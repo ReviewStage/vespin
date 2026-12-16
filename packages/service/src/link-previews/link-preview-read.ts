@@ -123,16 +123,16 @@ function decoded(bytes: Uint8Array, contentType: string | undefined): string {
   }
 }
 
-function pictureAt(
-  address: string | undefined,
+function pictureRead(
+  address: string,
   maxBytes: number,
   connect: HopTransport,
 ): Effect.Effect<LinkPreviewPicture | undefined> {
-  const url = address === undefined ? undefined : webPageAddressOf(address);
+  const url = webPageAddressOf(address);
 
   if (url === undefined) return Effect.succeed(undefined);
 
-  const read = Effect.map(
+  return Effect.map(
     reached(url, ACCEPT.PICTURE, maxBytes, connect),
     (reach): LinkPreviewPicture | undefined => {
       if (reach.outcome !== READ_OUTCOME.ANSWERED || reach.answer.cut) return undefined;
@@ -146,9 +146,40 @@ function pictureAt(
         : { type, base64: Buffer.from(bytes).toString("base64") };
     },
   );
+}
 
-  return Effect.map(Effect.timeoutOption(read, LINK_PREVIEW_READ.PICTURE_DEADLINE), (picture) =>
-    Option.getOrUndefined(picture),
+const firstPictureOf = Effect.fnUntraced(function* (
+  addresses: readonly string[],
+  maxBytes: number,
+  connect: HopTransport,
+): Effect.fn.Return<LinkPreviewPicture | undefined> {
+  const attempt = Duration.divideUnsafe(
+    LINK_PREVIEW_READ.PICTURE_DEADLINE,
+    Math.max(addresses.length, 1),
+  );
+
+  for (const address of addresses) {
+    const picture = Option.getOrUndefined(
+      yield* Effect.timeoutOption(pictureRead(address, maxBytes, connect), attempt),
+    );
+
+    if (picture !== undefined) return picture;
+  }
+
+  return undefined;
+});
+
+function pictureAt(
+  addresses: readonly string[],
+  maxBytes: number,
+  connect: HopTransport,
+): Effect.Effect<LinkPreviewPicture | undefined> {
+  return Effect.map(
+    Effect.timeoutOption(
+      firstPictureOf(addresses, maxBytes, connect),
+      LINK_PREVIEW_READ.PICTURE_DEADLINE,
+    ),
+    (picture) => Option.getOrUndefined(picture),
   );
 }
 
@@ -182,8 +213,12 @@ export const readLinkPreview = /* @__PURE__ */ Effect.fn("web/linkPreview")(func
 
   const [icon, image] = yield* Effect.all(
     [
-      pictureAt(head.iconUrl, LINK_PREVIEW_BOUNDS.MAX_ICON_BYTES, connect),
-      pictureAt(head.imageUrl, LINK_PREVIEW_BOUNDS.MAX_IMAGE_BYTES, connect),
+      pictureAt(head.iconUrls, LINK_PREVIEW_BOUNDS.MAX_ICON_BYTES, connect),
+      pictureAt(
+        head.imageUrl === undefined ? [] : [head.imageUrl],
+        LINK_PREVIEW_BOUNDS.MAX_IMAGE_BYTES,
+        connect,
+      ),
     ],
     { concurrency: "unbounded" },
   );

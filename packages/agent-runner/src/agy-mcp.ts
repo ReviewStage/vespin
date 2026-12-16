@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import {
@@ -33,8 +41,6 @@ export const AGY_RELAY_LISTED_DIR = "VESPIN_AGY_MCP_LISTED_DIR";
 const LISTED_WAIT = Duration.seconds(20);
 
 const INTEGRATIONS_LISTED_WAIT = Duration.seconds(5);
-
-const LISTED_POLL = Duration.millis(250);
 
 const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
 
@@ -367,15 +373,24 @@ export function writeAgyMcpConfig(
   replaceConfig(path, { ...Object.fromEntries(kept), ...ours });
 }
 
-export function clearAgyRelayAccess(home: string): void {
-  const path = join(home, AGY_MCP_CONFIG);
-  const standing = standingServers(path);
+function listedFolderOf(entry: Schema.Json): Schema.Json | undefined {
+  const fields = Option.getOrUndefined(decodeFields(entry));
 
-  if (standing === undefined) return;
+  return Option.getOrUndefined(decodeFields(fields?.env))?.[AGY_RELAY_LISTED_DIR];
+}
+
+export function clearAgyRelayAccess(home: string, access: Pick<RelayAccess, "listed">): void {
+  const path = join(home, AGY_MCP_CONFIG);
+  const standing = Object.entries(standingServers(path) ?? {});
+
+  if (!standing.some(([, entry]) => listedFolderOf(entry) === access.listed)) return;
   replaceConfig(
     path,
     Object.fromEntries(
-      Object.entries(standing).map(([name, entry]) => [name, withoutRelayAccess(entry)]),
+      standing.map(([name, entry]) => [
+        name,
+        listedFolderOf(entry) === access.listed ? withoutRelayAccess(entry) : entry,
+      ]),
     ),
   );
 }
@@ -497,17 +512,41 @@ function listedMarkOf(folder: string, server: string): string {
   return join(folder, encodeURIComponent(server));
 }
 
+function listedChange(folder: string, done: () => boolean): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    try {
+      const watcher = watch(folder, () => settle());
+
+      const settle = () => {
+        if (!done()) return;
+
+        watcher.close();
+        resume(Effect.void);
+      };
+
+      watcher.on("error", () => undefined);
+      settle();
+
+      return Effect.sync(() => watcher.close());
+    } catch {
+      if (done()) resume(Effect.void);
+
+      return undefined;
+    }
+  });
+}
+
 export const agyServersUnlisted = Effect.fn("agent-runner/agyMcp/agyServersUnlisted")(function* (
   folder: string,
   servers: readonly string[],
-  ended: () => boolean,
+  ended: Effect.Effect<void>,
 ) {
   const unlisted = () => servers.filter((server) => !existsSync(listedMarkOf(folder, server)));
 
   const until = (done: () => boolean, bound: Duration.Duration) =>
-    Effect.gen(function* () {
-      while (!done() && !ended()) yield* Effect.sleep(LISTED_POLL);
-    }).pipe(Effect.timeoutOrElse({ duration: bound, orElse: () => Effect.void }));
+    Effect.raceFirst(listedChange(folder, done), ended).pipe(
+      Effect.timeoutOrElse({ duration: bound, orElse: () => Effect.void }),
+    );
 
   yield* until(() => !unlisted().includes(MCP_SERVER), LISTED_WAIT);
 

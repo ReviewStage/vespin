@@ -1,4 +1,5 @@
 import type { AgentInboxMessagedView, ManagerChatRefusal } from "@repo/features/agent-view";
+import type { UploadedAttachment } from "@repo/features/agent-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
@@ -67,6 +68,7 @@ import {
   type PoolThreadKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { preloadedRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
@@ -101,6 +103,7 @@ export type PooledMessage = MessageRow & {
   readonly delivered?: true | undefined;
   readonly takenAt?: number | undefined;
   readonly startedFrom?: StartedFrom | undefined;
+  readonly uploads?: readonly UploadedAttachment[] | undefined;
 };
 
 interface SentChange {
@@ -548,16 +551,8 @@ interface ReadQuery {
 }
 
 function readOnce(make: () => ReadQuery): Effect.Effect<readonly PooledMessage[]> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(Effect.sync(make), (made) =>
-        Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-
-      return query.toArray.map((row) => rowOf<PooledMessage, object>(row));
-    }),
+  return Effect.map(preloadedRows(make), (rows) =>
+    rows.map((row) => rowOf<PooledMessage, object>(row)),
   );
 }
 

@@ -358,7 +358,7 @@ struct AgentTileMark: View {
           .frame(width: size * Self.markScale, height: size * Self.markScale)
           .foregroundStyle(Color("Text"))
       } else {
-        Image("HardHat")
+        Image("Orbit")
           .font(.system(size: size * Self.glyphScale))
           .foregroundStyle(Color("Text"))
       }

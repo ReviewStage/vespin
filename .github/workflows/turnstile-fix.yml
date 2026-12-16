@@ -8,7 +8,7 @@ permissions:
   id-token: write
 jobs:
   fix:
-    uses: withturnstile/agentic-mq-fix/.github/workflows/fix.yml@v2
+    uses: withturnstile/agentic-mq-fix/.github/workflows/fix.yml@b232cb3bf572b54455bf44afc1641dda007862cf # v2
     with:
       node-version: "24"
       setup: corepack enable && ./scripts/bootstrap.sh

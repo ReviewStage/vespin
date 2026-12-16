@@ -8,11 +8,15 @@ import {
   AUTOMATIONS_READ,
 } from "../automation-live.js";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "../browser-tabs-live.js";
-import { TASK_COMMENTS_READ } from "../description-comment-live.js";
+import { COMPOSER_DRAFTS_READ } from "../composer-draft-live.js";
+import {
+  MEDIA_COMMENTS_READ,
+  PAGE_COMMENTS_READ,
+  TASK_COMMENTS_READ,
+} from "../description-comment-live.js";
 import { HOSTS_READ } from "../host-live.js";
 import {
   ACCOUNT_INBOX_READ,
-  AGENT_INBOX_READ,
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
@@ -73,6 +77,8 @@ export const liveContract = {
   [AGENT_ORIGIN_READ.name]: liveProcedure(AGENT_ORIGIN_READ),
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
+  [MEDIA_COMMENTS_READ.name]: liveProcedure(MEDIA_COMMENTS_READ),
+  [PAGE_COMMENTS_READ.name]: liveProcedure(PAGE_COMMENTS_READ),
   [MANAGER_CHAT_READ.name]: liveProcedure(MANAGER_CHAT_READ),
   [MANAGER_CHAT_THREAD_READ.name]: liveProcedure(MANAGER_CHAT_THREAD_READ),
   [MANAGER_CHAT_PINS_READ.name]: liveProcedure(MANAGER_CHAT_PINS_READ),
@@ -95,7 +101,6 @@ export const liveContract = {
   [AGENT_TRANSCRIPT_READ.name]: liveProcedure(AGENT_TRANSCRIPT_READ),
   [MACHINE_COMMANDS_READ.name]: liveProcedure(MACHINE_COMMANDS_READ),
   [TASK_INBOX_READ.name]: liveProcedure(TASK_INBOX_READ),
-  [AGENT_INBOX_READ.name]: liveProcedure(AGENT_INBOX_READ),
   [SIDEBAR_READ.name]: liveProcedure(SIDEBAR_READ),
   [WORKSPACES_READ.name]: liveProcedure(WORKSPACES_READ),
   [WORKSPACE_MEMBERS_READ.name]: liveProcedure(WORKSPACE_MEMBERS_READ),
@@ -117,4 +122,5 @@ export const liveContract = {
   [ACCOUNT_PREFERENCES_READ.name]: liveProcedure(ACCOUNT_PREFERENCES_READ),
   [VIEW_CHOICES_READ.name]: liveProcedure(VIEW_CHOICES_READ),
   [LATER_READ.name]: liveProcedure(LATER_READ),
+  [COMPOSER_DRAFTS_READ.name]: liveProcedure(COMPOSER_DRAFTS_READ),
 };

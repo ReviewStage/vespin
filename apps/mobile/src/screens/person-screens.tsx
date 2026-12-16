@@ -57,7 +57,6 @@ import {
   TRY_AGAIN_WORDS,
   useColors,
   useMinute,
-  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -107,7 +106,7 @@ function selectListStatus(state: AppStateSnapshot) {
 
 const NOBODY_LEFT: readonly FormerMember[] = [];
 
-const COPY_FAILED = "The copy did not go.";
+const COPY_FAILED = "Failed to copy.";
 
 function headLine(
   member: Pick<WorkspaceMember, "role" | "email"> | undefined,
@@ -124,7 +123,7 @@ function headLine(
 
 function copy(words: string): void {
   setStringAsync(words)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error(COPY_FAILED, cause);
       buzz(BUZZ.ERROR);
@@ -197,7 +196,7 @@ function usePersonMachines(workspaceId: string, userId: string) {
 
   const retry = () =>
     void acts[ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY]({ workspaceId, userId }).catch(
-      (cause: unknown) => console.error("Reading their machines again did not go.", cause),
+      (cause: unknown) => console.error("Failed to refetch the member's machines.", cause),
     );
 
   return {
@@ -258,7 +257,6 @@ function PersonPage({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const workspaceId = workspace.id;
-  const rail = useSideRail();
   useLiveFollow(workspaceId, (each) =>
     acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
   );
@@ -278,7 +276,7 @@ function PersonPage({
   const theirTasks = useTaskWindow({ kind: TASK_WINDOW.PERSON, workspaceId, userId });
 
   const theirAgents = useAgentWindow({
-    kind: AGENT_WINDOW.STARTED_BY_MEMBER,
+    kind: AGENT_WINDOW.WORKING_FOR_MEMBER,
     workspaceId,
     userId,
   });
@@ -306,9 +304,17 @@ function PersonPage({
 
   const listedAgents = theirAgents;
 
+  const managers = useWorkspaceManagers(workspaceId);
+
   const page = useMemo(
-    () => personPage(userId, tasks, listedAgents, workspaceId),
-    [userId, tasks, listedAgents, workspaceId],
+    () =>
+      personPage(
+        userId,
+        tasks,
+        listedAgents,
+        workspaceId === undefined ? undefined : { id: workspaceId, managers },
+      ),
+    [userId, tasks, listedAgents, workspaceId, managers],
   );
 
   const name = (member ?? personRef(userId, tasks, listedAgents) ?? left)?.name;
@@ -369,7 +375,6 @@ function PersonPage({
   const asking = useAgentRowAsk();
   const automationsRead = useWorkspaceAutomations(workspaceId);
   const automationActs = useAutomationActs();
-  const managers = useWorkspaceManagers(workspaceId);
   const [deleting, setDeleting] = useState<AutomationSummary | undefined>(undefined);
   const machinesRead = usePersonMachines(workspaceId, userId);
 
@@ -435,7 +440,7 @@ function PersonPage({
         }}
       />
       {menu === undefined || (name === undefined && membersRead) ? null : (
-        <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>
+        <Stack.Toolbar placement="right">{stackBarMenu(menu)}</Stack.Toolbar>
       )}
     </>
   );
@@ -454,7 +459,7 @@ function PersonPage({
               readFailed
               retry={() =>
                 void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
-                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                  (cause: unknown) => console.error("Failed to refetch members.", cause),
                 )
               }
             />

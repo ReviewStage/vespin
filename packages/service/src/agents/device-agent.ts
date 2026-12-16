@@ -14,6 +14,10 @@ import {
 } from "@repo/database/models/device-agent-store";
 import { beatDevice, deviceLayout } from "@repo/database/models/device-store";
 import { openMacLaunchSecrets, parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  sandboxRequestsWaiting,
+  withdrawExpiredSandboxRequests,
+} from "@repo/database/models/sandbox-request-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
@@ -27,6 +31,7 @@ import { Clock, DateTime, Duration, Effect, Option, Redacted, Result, Schema } f
 import { TURN_FAILURE, TURN_STATUS } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { heldUntil } from "../http/held-read.js";
+import { bootFailureReported } from "./coder-host/boot.js";
 import { reportedLostTurns } from "./coder-host/reconcile.js";
 import { launchStoppedDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -81,6 +86,16 @@ export function deviceAgentLinesFor(userId: string, deviceId: string) {
 
 export function deviceAgentRequestsFor(userId: string, deviceId: string) {
   return heldRead(userId, deviceId, deviceAgentRequestsWaiting(userId, deviceId));
+}
+
+export function deviceSandboxRequestsFor(userId: string, deviceId: string) {
+  return Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const before = new Date(now - Duration.toMillis(DEVICE_AGENT_SERVICE.EXPIRY));
+    yield* withdrawExpiredSandboxRequests(userId, before);
+
+    return yield* heldRead(userId, deviceId, sandboxRequestsWaiting(userId, deviceId));
+  });
 }
 
 const openedSecrets = (userId: string, agentId: string, sealed: string) =>
@@ -173,7 +188,21 @@ export function settledDeviceAgentLine(
       RUNNING_TURN_STATUSES.has(turn.status);
 
     if (held) return true;
-    yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, yield* DateTime.nowAsDate);
+    const now = yield* DateTime.nowAsDate;
+    const bootFailed = yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, now);
+
+    const turnReports =
+      turn !== undefined &&
+      turn.cancelRequestedAt === null &&
+      RUNNING_TURN_STATUSES.has(turn.status);
+
+    if (Option.isSome(bootFailed) && !turnReports) {
+      yield* bootFailureReported(agent.value, {
+        attempt: bootFailed.value.attempt,
+        failure: BOOT_FAILURE.MAC_UNSTARTED,
+      });
+    }
+
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;
     const detail = unopened ? launchStoppedDetail(newest.value.step, unstarted) : undefined;

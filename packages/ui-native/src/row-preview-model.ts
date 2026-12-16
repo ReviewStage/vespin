@@ -5,17 +5,21 @@ import {
   type AgentStatus,
   CHECK_SUMMARY,
   type CheckSummary,
+  type GitHubPerson,
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { filesWords } from "@repo/features/changed-files";
 import { markersAsNames } from "@repo/features/file-marker";
+import { githubLoginName } from "@repo/features/github-login";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
   githubPageKey,
   type LinkStanding,
+  openerOf,
   PULL_REQUEST_MOMENT,
 } from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -32,9 +36,12 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { countWords } from "@repo/features/words";
 import { identityLetter } from "@repo/features/workspace-tile";
+import { Predicate } from "effect";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
+import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { INTEGRATION_MARK_ASSET, LINK_SITE_MARK_ASSET } from "./integration-marks.js";
 import {
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
@@ -45,6 +52,7 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
+  BRAND_MARK_ASSET,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
   TILE_GLYPH_SCALE,
@@ -52,11 +60,20 @@ import {
   TILE_ROUNDING,
   WORKING_SIDE,
 } from "./mark-look.js";
+import { pullRequestChipLook } from "./pull-request-chip-model.js";
 import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import type { BrandColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  BADGE_INSET,
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  RADIUS,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
@@ -150,14 +167,15 @@ export function latestStep(items: readonly TranscriptItem[]): string | undefined
 
 const PREVIEW_WIDTH = LAYOUT_SIZE.PREVIEW_WIDTH;
 
-const PREVIEW_LINES = { PATH: 1, HEADING: 2, LINE: 2, MESSAGE: 3, STEP: 4 } as const;
+const PREVIEW_LINES = { HEADING: 2, LINE: 2, NOTE: 3 } as const;
 
 const LINE_PART = " · ";
+
+const BRANCH_ARROW = "\u2190";
 
 const PREVIEW_AGENTS = 4;
 
 const AGENTS_WORDS = {
-  HEAD: "Agents",
   MORE: (count: number) => `${count} more`,
 } as const;
 
@@ -175,7 +193,6 @@ const PULL_REQUEST_WORDS = {
   REMOVED: (count: number) => `\u2212${count}`,
   ACROSS: (files: number) => `across ${filesWords(files)}`,
   OPENED_BY: (login: string) => `Opened by ${login}`,
-  BRANCHES: (base: string, head: string) => `${base} \u2190 ${head}`,
 } as const;
 
 const PULL_REQUEST_HEARD = {
@@ -227,6 +244,7 @@ type AgentPreviewFacts = {
   readonly task?: PreviewTask | undefined;
   readonly model?: string | undefined;
   readonly runsOn: string;
+  readonly runsOnGlyph?: Glyph | undefined;
   readonly step?: string | undefined;
   readonly waiting: number;
   readonly pullRequest?:
@@ -234,6 +252,7 @@ type AgentPreviewFacts = {
         readonly number: number;
         readonly state: PullRequestState;
         readonly queued?: true | undefined;
+        readonly checks?: CheckSummary | undefined;
       }
     | undefined;
 };
@@ -261,7 +280,7 @@ type PullRequestPreviewFacts = {
   readonly checks?: CheckSummary | undefined;
   readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
   readonly files?: number | undefined;
-  readonly opener?: string | undefined;
+  readonly opener?: GitHubPerson | undefined;
   readonly openedAt?: number | undefined;
   readonly branches?: { readonly base: string; readonly head: string } | undefined;
 };
@@ -291,7 +310,16 @@ export function managerPreview(facts: ManagerPreviewFacts): RowPreview {
 
 export type SyncedPullRequest = Pick<
   AgentPullRequest,
-  "number" | "title" | "state" | "queued" | "checks" | "additions" | "deletions" | "author"
+  | "number"
+  | "title"
+  | "state"
+  | "queued"
+  | "checks"
+  | "additions"
+  | "deletions"
+  | "author"
+  | "authorAvatarUrl"
+  | "authorBot"
 > & {
   readonly url?: string | undefined;
   readonly changedFiles?: number | undefined;
@@ -311,6 +339,20 @@ export function syncedPullRequestAt<Synced extends { readonly url?: string | und
 
     return held?.number === asked.number && held.repository.toLowerCase() === repository;
   });
+}
+
+function syncedOpener(
+  synced: SyncedPullRequest | undefined,
+  read: GitHubPerson | undefined,
+): GitHubPerson | undefined {
+  const held = synced === undefined ? undefined : openerOf(synced);
+
+  if (held === undefined) return read;
+
+  if (held.avatarUrl !== undefined || read?.avatarUrl === undefined || read.login !== held.login)
+    return held;
+
+  return { ...held, avatarUrl: read.avatarUrl };
 }
 
 export function pullRequestChipPreview({
@@ -339,7 +381,7 @@ export function pullRequestChipPreview({
     checks: synced?.checks,
     lines: synced ?? read?.lines,
     files,
-    opener: synced?.author ?? standing?.opener?.login,
+    opener: syncedOpener(synced, standing?.opener),
     openedAt: when?.moment === PULL_REQUEST_MOMENT.OPENED ? when.at : undefined,
     branches: read?.branches,
   };
@@ -348,6 +390,9 @@ export function pullRequestChipPreview({
 const PREVIEW_NODE = {
   COLUMN: "column",
   ROW: "row",
+  WRAP: "wrap",
+  PILL: "pill",
+  SPACER: "spacer",
   TEXT: "text",
   GLYPH: "glyph",
   WORKING: "working",
@@ -373,11 +418,52 @@ type PreviewTextStyle = (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
 
 type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: string | undefined };
 
+const ROW_ALIGN = {
+  TOP: "top",
+  CENTER: "center",
+  BASELINE: "firstTextBaseline",
+} as const;
+
+type RowAlign = (typeof ROW_ALIGN)[keyof typeof ROW_ALIGN];
+
+const HOVER_ROW_LOOK = {
+  LINE: "line",
+  DETAIL: "detail",
+} as const;
+
+type HoverRowLook = (typeof HOVER_ROW_LOOK)[keyof typeof HOVER_ROW_LOOK];
+
 export type PreviewNode =
   | {
-      readonly kind: typeof PREVIEW_NODE.COLUMN | typeof PREVIEW_NODE.ROW;
+      readonly kind: typeof PREVIEW_NODE.COLUMN;
       readonly spacing: number;
       readonly nodes: readonly PreviewNode[];
+    }
+  | {
+      readonly kind: typeof PREVIEW_NODE.ROW;
+      readonly align?: RowAlign | undefined;
+      readonly spacing: number;
+      readonly nodes: readonly PreviewNode[];
+    }
+  | {
+      readonly kind: typeof PREVIEW_NODE.WRAP;
+      readonly spacing: number;
+      readonly runSpacing: number;
+      readonly nodes: readonly PreviewNode[];
+    }
+  | {
+      readonly kind: typeof PREVIEW_NODE.PILL;
+      readonly spacing: number;
+      readonly paddingH: number;
+      readonly paddingV: number;
+      readonly corner: number;
+      readonly fill: string;
+      readonly edge?: string | undefined;
+      readonly nodes: readonly PreviewNode[];
+    }
+  | {
+      readonly kind: typeof PREVIEW_NODE.SPACER;
+      readonly spacing?: number | undefined;
     }
   | {
       readonly kind: typeof PREVIEW_NODE.TEXT;
@@ -434,7 +520,15 @@ export type PreviewTree = {
 export type PreviewLook = {
   readonly colors: Pick<
     BrandColors,
-    "GROUND" | "TEXT" | "TEXT_BODY" | "TEXT_MUTED" | "ACCENT_TEXT" | "CHIP_EDGE" | "WELL" | "DANGER"
+    | "GROUND"
+    | "FILL_STRONG"
+    | "TEXT"
+    | "TEXT_BODY"
+    | "TEXT_MUTED"
+    | "ACCENT_TEXT"
+    | "CHIP_EDGE"
+    | "WELL"
+    | "DANGER"
   >;
   readonly tone: (tone: StatusTone) => string;
   readonly scale: number;
@@ -475,26 +569,59 @@ function column(spacing: number, nodes: readonly (PreviewNode | undefined)[]): P
   return { kind: PREVIEW_NODE.COLUMN, spacing, nodes: nodes.filter((node) => node !== undefined) };
 }
 
-function row(spacing: number, nodes: readonly (PreviewNode | undefined)[]): PreviewNode {
-  return { kind: PREVIEW_NODE.ROW, spacing, nodes: nodes.filter((node) => node !== undefined) };
+function row(
+  spacing: number,
+  nodes: readonly (PreviewNode | undefined)[],
+  align?: RowAlign,
+): PreviewNode {
+  const filled = nodes.filter((node) => node !== undefined);
+
+  if (align === undefined) return { kind: PREVIEW_NODE.ROW, spacing, nodes: filled };
+
+  return { kind: PREVIEW_NODE.ROW, align, spacing, nodes: filled };
 }
 
-function statusMark(status: TaskStatus, look: PreviewLook): PreviewNode {
+function spacer(spacing: number = SPACE.S2): PreviewNode {
+  return { kind: PREVIEW_NODE.SPACER, spacing };
+}
+
+function wrapRow(nodes: readonly (PreviewNode | undefined)[]): PreviewNode | undefined {
+  const filled = nodes.filter((node) => node !== undefined);
+
+  if (filled.length === 0) return undefined;
+
   return {
-    kind: PREVIEW_NODE.GLYPH,
-    ...previewGlyph(STATUS_MARK_SYMBOL[status]),
-    ink: look.tone(TASK_STATUS_TONE[status]),
-    size: MARK_SIZE.GLYPH * look.scale,
+    kind: PREVIEW_NODE.WRAP,
+    spacing: SPACE_OFF_GRID.S1_5,
+    runSpacing: SPACE_OFF_GRID.S1_5,
+    nodes: filled,
   };
 }
 
-function toneGlyph(
-  glyph: Glyph,
-  tone: StatusTone,
-  style: PreviewTextStyle,
-  look: PreviewLook,
-): PreviewNode {
-  return { kind: PREVIEW_NODE.GLYPH, ...previewGlyph(glyph), ink: look.tone(tone), style };
+function detailGlyph(glyph: Glyph, ink: string, look: PreviewLook): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.GLYPH,
+    ...previewGlyph(glyph),
+    ink,
+    size: MARK_SIZE.INLINE_GLYPH * look.scale,
+  };
+}
+
+function headGlyph(glyph: Glyph, ink: string): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.GLYPH,
+    ...previewGlyph(glyph),
+    ink,
+    style: TYPE_ROLE.ROW_LEAD,
+  };
+}
+
+function statusMark(status: TaskStatus, look: PreviewLook): PreviewNode {
+  return detailGlyph(STATUS_MARK_SYMBOL[status], look.tone(TASK_STATUS_TONE[status]), look);
+}
+
+function toneGlyph(glyph: Glyph, tone: StatusTone, look: PreviewLook): PreviewNode {
+  return detailGlyph(glyph, look.tone(tone), look);
 }
 
 function workingMark(look: PreviewLook): PreviewNode {
@@ -505,20 +632,161 @@ function workingMark(look: PreviewLook): PreviewNode {
   };
 }
 
-function agentStateMark(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
-  const state = agentGlyphState(status);
+function cornerText(
+  words: PreviewWords,
+  look: PreviewLook,
+  ink: string = look.colors.TEXT_MUTED,
+): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.TEXT,
+    words,
+    style: TYPE_ROLE.TIME,
+    ink,
+    lines: 1,
+    digits: true,
+    fixed: true,
+  };
+}
 
-  if (state === GLYPH_STATE.WORKING) return workingMark(look);
+function hoverHead(
+  options: {
+    readonly mark?: PreviewNode | undefined;
+    readonly glyph?: PreviewNode | undefined;
+    readonly name: string;
+    readonly sub?: PreviewWords | undefined;
+    readonly corner?: PreviewNode | undefined;
+  },
+  look: PreviewLook,
+): PreviewNode {
+  const sub =
+    options.sub === undefined || options.sub.length === 0
+      ? undefined
+      : ({
+          kind: PREVIEW_NODE.TEXT,
+          words: options.sub,
+          style: TYPE_ROLE.TIME,
+          ink: look.colors.TEXT_MUTED,
+          lines: PREVIEW_LINES.LINE,
+          digits: true,
+        } as const);
 
-  if (state === GLYPH_STATE.FAILED)
-    return {
-      kind: PREVIEW_NODE.GLYPH,
-      ...previewGlyph(GLYPH.FAILED),
-      ink: look.colors.DANGER,
+  const title = column(SPACE_OFF_GRID.S0_5, [
+    {
+      kind: PREVIEW_NODE.TEXT,
+      words: options.name,
+      style: TYPE_ROLE.ROW_LEAD,
+      weight: "semibold",
+      ink: look.colors.TEXT,
+      lines: PREVIEW_LINES.HEADING,
+    },
+    sub,
+  ]);
+
+  const head = row(
+    GLYPH_GAP.REGULAR,
+    [options.glyph, title, options.corner === undefined ? undefined : spacer(), options.corner],
+    ROW_ALIGN.TOP,
+  );
+
+  if (options.mark === undefined) return head;
+
+  return row(SPACE_OFF_GRID.S2_5, [options.mark, head], ROW_ALIGN.CENTER);
+}
+
+function hoverRow(
+  options: {
+    readonly look?: HoverRowLook | undefined;
+    readonly glyph?: PreviewNode | undefined;
+    readonly label: PreviewWords;
+    readonly end?: PreviewNode | undefined;
+    readonly ink?: string | undefined;
+    readonly digits?: boolean | undefined;
+  },
+  look: PreviewLook,
+): PreviewNode {
+  const detail = (options.look ?? HOVER_ROW_LOOK.LINE) === HOVER_ROW_LOOK.DETAIL;
+
+  return row(GLYPH_GAP.REGULAR, [
+    options.glyph,
+    {
+      kind: PREVIEW_NODE.TEXT,
+      words: options.label,
+      style: detail ? TYPE_ROLE.TIME : TYPE_ROLE.ROW_LINE,
+      ink: options.ink ?? (detail ? look.colors.TEXT_MUTED : look.colors.TEXT),
+      lines: detail ? PREVIEW_LINES.LINE : 1,
+      digits: options.digits,
+    },
+    options.end === undefined ? undefined : spacer(),
+    options.end,
+  ]);
+}
+
+function hoverFigure(
+  label: string,
+  value: string,
+  look: PreviewLook,
+  ink: string = look.colors.TEXT,
+): PreviewNode {
+  return row(SPACE.S2, [
+    {
+      kind: PREVIEW_NODE.TEXT,
+      words: label,
       style: TYPE_ROLE.TIME,
-    };
+      ink: look.colors.TEXT_MUTED,
+      lines: 1,
+    },
+    spacer(),
+    {
+      kind: PREVIEW_NODE.TEXT,
+      words: value,
+      style: TYPE_ROLE.TIME,
+      weight: "semibold",
+      ink,
+      lines: 1,
+      digits: true,
+      fixed: true,
+    },
+  ]);
+}
 
-  return undefined;
+function hoverNote(
+  words: string,
+  look: PreviewLook,
+  ink: string = look.colors.TEXT_MUTED,
+): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.TEXT,
+    words,
+    style: TYPE_ROLE.ROW_LINE,
+    ink,
+    lines: PREVIEW_LINES.NOTE,
+  };
+}
+
+function hoverRule(look: PreviewLook): PreviewNode {
+  return { kind: PREVIEW_NODE.RULE, ink: look.colors.CHIP_EDGE };
+}
+
+function branchChip(name: string, look: PreviewLook): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.PILL,
+    spacing: GLYPH_GAP.COMPACT,
+    paddingH: BADGE_INSET.HORIZONTAL,
+    paddingV: BADGE_INSET.VERTICAL,
+    corner: RADIUS.S,
+    fill: look.colors.FILL_STRONG,
+    nodes: [
+      detailGlyph(GLYPH.BRANCH, look.colors.TEXT_MUTED, look),
+      {
+        kind: PREVIEW_NODE.TEXT,
+        words: name,
+        style: TYPE_ROLE.TIME,
+        weight: "medium",
+        ink: look.colors.TEXT_BODY,
+        lines: 1,
+      },
+    ],
+  };
 }
 
 const NO_WELL = "#00000000";
@@ -580,13 +848,14 @@ function face(
   picture: string | undefined,
   size: number,
   look: PreviewLook,
+  corner: number = size / 2,
 ): PreviewNode {
   const pinned = pinnedPictureUrl(picture);
 
   return {
     kind: PREVIEW_NODE.FACE,
     size,
-    corner: size / 2,
+    corner,
     hue: tileHue(name, look.dark),
     letter: identityLetter(name),
     letterSize: size * LETTER_SCALE,
@@ -595,66 +864,69 @@ function face(
   };
 }
 
-function path(mark: PreviewNode | undefined, words: string, look: PreviewLook): PreviewNode {
-  return row(GLYPH_GAP.REGULAR, [
-    mark,
-    {
-      kind: PREVIEW_NODE.TEXT,
-      words,
-      style: TYPE_ROLE.ROW_LINE,
-      ink: look.colors.TEXT_MUTED,
-      lines: PREVIEW_LINES.PATH,
-    },
-  ]);
+function openerFace(opener: GitHubPerson, look: PreviewLook): PreviewNode {
+  const size = MARK_SIZE.INLINE_GLYPH * look.scale;
+  const corner = opener.bot ? size * TILE_ROUNDING : size / 2;
+
+  return face(githubLoginName(opener), opener.avatarUrl, size, look, corner);
 }
 
-function taskPath(task: PreviewTask | undefined, look: PreviewLook): PreviewNode | undefined {
-  if (task === undefined) return undefined;
+function agentRowEnd(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
+  const state = agentGlyphState(status);
 
-  return path(
-    task.status === undefined ? undefined : statusMark(task.status, look),
-    task.name,
+  if (state === GLYPH_STATE.WORKING) return workingMark(look);
+
+  if (state === GLYPH_STATE.FAILED) return detailGlyph(GLYPH.FAILED, look.colors.DANGER, look);
+
+  const words = agentStateWords(status);
+
+  return words === undefined ? undefined : cornerText(words, look);
+}
+
+function agentHeadCorner(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
+  const state = agentGlyphState(status);
+  const words = agentStateWords(status);
+
+  if (state === GLYPH_STATE.WORKING)
+    return row(GLYPH_GAP.COMPACT, [
+      workingMark(look),
+      words === undefined ? undefined : cornerText(words, look),
+    ]);
+
+  if (state === GLYPH_STATE.FAILED)
+    return row(GLYPH_GAP.COMPACT, [
+      detailGlyph(GLYPH.FAILED, look.colors.DANGER, look),
+      words === undefined ? undefined : cornerText(words, look, look.colors.DANGER),
+    ]);
+
+  return words === undefined ? undefined : cornerText(words, look);
+}
+
+function agentPullRequestRow(
+  pullRequest: NonNullable<AgentPreviewFacts["pullRequest"]>,
+  look: PreviewLook,
+): PreviewNode {
+  const checks = pullRequest.checks ?? CHECK_SUMMARY.NONE;
+
+  const badge = pullRequestChipLook(
+    pullRequest.queued === true
+      ? { number: pullRequest.number, state: pullRequest.state, queued: true, checks }
+      : { number: pullRequest.number, state: pullRequest.state, checks },
+  );
+
+  return hoverRow(
+    {
+      look: HOVER_ROW_LOOK.DETAIL,
+      glyph: toneGlyph(badge.glyph, badge.tone, look),
+      label: badge.words,
+      digits: true,
+      end:
+        badge.after === undefined
+          ? undefined
+          : toneGlyph(badge.after.symbol, badge.after.tone, look),
+    },
     look,
   );
-}
-
-function heading(words: string, look: PreviewLook): PreviewNode {
-  return {
-    kind: PREVIEW_NODE.TEXT,
-    words,
-    style: TYPE_ROLE.PAGE_HEADING,
-    weight: "semibold",
-    ink: look.colors.TEXT,
-    lines: PREVIEW_LINES.HEADING,
-  };
-}
-
-function line(
-  words: PreviewWords,
-  look: PreviewLook,
-  ink: string = look.colors.TEXT_MUTED,
-): PreviewNode {
-  return {
-    kind: PREVIEW_NODE.TEXT,
-    words,
-    style: TYPE_ROLE.ROW_LINE,
-    ink,
-    lines: PREVIEW_LINES.LINE,
-  };
-}
-
-function rule(look: PreviewLook): PreviewNode {
-  return { kind: PREVIEW_NODE.RULE, ink: look.colors.CHIP_EDGE };
-}
-
-function body(words: string, lines: number | undefined, look: PreviewLook): PreviewNode {
-  return {
-    kind: PREVIEW_NODE.TEXT,
-    words,
-    style: TYPE_ROLE.ROW_TITLE,
-    ink: look.colors.TEXT_BODY,
-    lines,
-  };
 }
 
 function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
@@ -666,43 +938,56 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
       {
         kind: PREVIEW_NODE.TEXT,
         words: message.writer,
-        style: TYPE_ROLE.ROW_LINE,
+        style: TYPE_ROLE.TIME,
         weight: "semibold",
         ink: look.colors.TEXT,
         lines: 1,
       },
-      {
-        kind: PREVIEW_NODE.TEXT,
-        words: [{ time: PREVIEW_TIME.SINCE, at: message.at }],
-        style: TYPE_ROLE.TIME,
-        ink: look.colors.TEXT_MUTED,
-        digits: true,
-        fixed: true,
-      },
+      spacer(),
+      cornerText([{ time: PREVIEW_TIME.SINCE, at: message.at }], look),
     ]),
-    body(message.words, PREVIEW_LINES.MESSAGE, look),
+    hoverNote(message.words, look, look.colors.TEXT_BODY),
   ]);
 }
 
 function agentNode(agent: PreviewAgent, look: PreviewLook): PreviewNode {
-  const words = agentStateWords(agent.status);
-
-  return row(GLYPH_GAP.REGULAR, [
-    agentTile(agent.harness, MARK_SIZE.WRITER, look),
-    body(agent.name, 1, look),
-    agentStateMark(agent.status, look),
-    words === undefined ? undefined : line(words, look),
-  ]);
+  return hoverRow(
+    {
+      look: HOVER_ROW_LOOK.LINE,
+      glyph: agentTile(agent.harness, MARK_SIZE.WRITER, look),
+      label: agent.name,
+      end: agentRowEnd(agent.status, look),
+    },
+    look,
+  );
 }
 
 function threadNodes(
   facts: ThreadPreviewFacts,
   look: PreviewLook,
 ): readonly (PreviewNode | undefined)[] {
+  const lastAt = facts.messages.at(-1)?.at;
+
   return [
-    taskPath(facts.task, look),
-    heading(facts.title, look),
-    facts.messages.length === 0 ? undefined : rule(look),
+    hoverHead(
+      {
+        glyph:
+          facts.task?.status === undefined
+            ? undefined
+            : headGlyph(
+                STATUS_MARK_SYMBOL[facts.task.status],
+                look.tone(TASK_STATUS_TONE[facts.task.status]),
+              ),
+        name: facts.title,
+        sub: facts.task?.name,
+        corner:
+          lastAt === undefined
+            ? undefined
+            : cornerText([{ time: PREVIEW_TIME.SINCE, at: lastAt }], look),
+      },
+      look,
+    ),
+    facts.messages.length === 0 ? undefined : hoverRule(look),
     ...facts.messages.map((message) => messageNode(message, look)),
   ];
 }
@@ -715,29 +1000,29 @@ function taskNodes(
   const more = facts.agents.length - named.length;
 
   return [
-    path(
-      statusMark(facts.status, look),
-      lineOf([TASK_STATUS_WORDS[facts.status], facts.taskKey, facts.repository]),
+    hoverHead(
+      {
+        glyph: headGlyph(
+          STATUS_MARK_SYMBOL[facts.status],
+          look.tone(TASK_STATUS_TONE[facts.status]),
+        ),
+        name: facts.name,
+        sub: lineOf([TASK_STATUS_WORDS[facts.status], facts.taskKey, facts.repository]),
+        corner:
+          facts.needsYou === 0
+            ? undefined
+            : cornerText(needsYouWords(facts.needsYou), look, look.colors.ACCENT_TEXT),
+      },
       look,
     ),
-    heading(facts.name, look),
-    facts.needsYou === 0
-      ? undefined
-      : line(needsYouWords(facts.needsYou), look, look.colors.ACCENT_TEXT),
     ...(facts.agents.length === 0
       ? []
       : [
-          rule(look),
-          {
-            kind: PREVIEW_NODE.TEXT,
-            words: `${AGENTS_WORDS.HEAD} ${facts.agents.length}`,
-            style: TYPE_ROLE.GROUP_HEADER,
-            weight: "medium",
-            ink: look.colors.TEXT_MUTED,
-            digits: true,
-          } as const,
+          hoverRule(look),
           ...named.map((agent) => agentNode(agent, look)),
-          more === 0 ? undefined : line(AGENTS_WORDS.MORE(more), look),
+          more === 0
+            ? undefined
+            : hoverRow({ look: HOVER_ROW_LOOK.DETAIL, label: AGENTS_WORDS.MORE(more) }, look),
         ]),
   ];
 }
@@ -746,31 +1031,53 @@ function agentNodes(
   facts: AgentPreviewFacts,
   look: PreviewLook,
 ): readonly (PreviewNode | undefined)[] {
-  const pull =
-    facts.pullRequest === undefined
-      ? undefined
-      : PULL_REQUEST_LOOK[pullRequestMarkState(facts.pullRequest)];
-
   return [
-    taskPath(facts.task, look),
-    row(SPACE_OFF_GRID.S2_5, [
-      agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
-      heading(facts.name, look),
-    ]),
-    row(GLYPH_GAP.COMPACT, [
-      agentStateMark(facts.status, look),
-      line(lineOf([agentStateWords(facts.status), facts.model, facts.runsOn]), look),
-    ]),
-    ...(facts.step === undefined ? [] : [rule(look), body(facts.step, PREVIEW_LINES.STEP, look)]),
-    facts.pullRequest === undefined || pull === undefined
+    hoverHead(
+      {
+        mark: agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
+        name: facts.name,
+        sub: facts.model,
+        corner: agentHeadCorner(facts.status, look),
+      },
+      look,
+    ),
+    facts.runsOn === ""
       ? undefined
-      : row(GLYPH_GAP.COMPACT, [
-          toneGlyph(pull.symbol, pull.tone, TYPE_ROLE.ROW_LINE, look),
-          line(`#${facts.pullRequest.number}`, look),
-        ]),
+      : hoverRow(
+          {
+            look: HOVER_ROW_LOOK.DETAIL,
+            glyph:
+              facts.runsOnGlyph === undefined
+                ? undefined
+                : detailGlyph(facts.runsOnGlyph, look.colors.TEXT_MUTED, look),
+            label: facts.runsOn,
+          },
+          look,
+        ),
+    facts.pullRequest === undefined ? undefined : agentPullRequestRow(facts.pullRequest, look),
+    facts.task === undefined
+      ? undefined
+      : hoverRow(
+          {
+            look: HOVER_ROW_LOOK.DETAIL,
+            glyph:
+              facts.task.status === undefined ? undefined : statusMark(facts.task.status, look),
+            label: facts.task.name,
+          },
+          look,
+        ),
     facts.waiting === 0
       ? undefined
-      : line(needsYouWords(facts.waiting), look, look.colors.ACCENT_TEXT),
+      : hoverRow(
+          {
+            look: HOVER_ROW_LOOK.DETAIL,
+            label: needsYouWords(facts.waiting),
+            ink: look.colors.ACCENT_TEXT,
+            digits: true,
+          },
+          look,
+        ),
+    ...(facts.step === undefined ? [] : [hoverRule(look), hoverNote(facts.step, look)]),
   ];
 }
 
@@ -793,22 +1100,20 @@ function managerStanding(facts: ManagerPreviewFacts): readonly PreviewPiece[] {
   return timedLineOf([said(ended), moment(PREVIEW_TIME.SINCE, facts.movedAt)]);
 }
 
-function countNode(count: ManagerCardCount, look: PreviewLook): PreviewNode {
-  const ink =
-    count.label === MANAGER_CARD_WORDS.WAITING ? look.colors.ACCENT_TEXT : look.colors.TEXT_BODY;
+function managerHeadCorner(facts: ManagerPreviewFacts, look: PreviewLook): PreviewNode {
+  const standing = managerStanding(facts);
+  const state = facts.archived ? undefined : agentGlyphState(facts.status);
 
-  return row(SPACE_OFF_GRID.S1_5, [
-    {
-      kind: PREVIEW_NODE.TEXT,
-      words: String(count.count),
-      style: TYPE_ROLE.ROW_TITLE,
-      weight: "semibold",
-      ink,
-      digits: true,
-      fixed: true,
-    },
-    { kind: PREVIEW_NODE.TEXT, words: count.label, style: TYPE_ROLE.ROW_TITLE, ink, lines: 1 },
-  ]);
+  if (state === GLYPH_STATE.WORKING)
+    return row(GLYPH_GAP.COMPACT, [workingMark(look), cornerText(standing, look)]);
+
+  if (state === GLYPH_STATE.FAILED)
+    return row(GLYPH_GAP.COMPACT, [
+      detailGlyph(GLYPH.FAILED, look.colors.DANGER, look),
+      cornerText(standing, look, look.colors.DANGER),
+    ]);
+
+  return cornerText(standing, look);
 }
 
 function managerNodes(
@@ -818,50 +1123,85 @@ function managerNodes(
   const { startedBy } = facts;
 
   return [
-    row(SPACE_OFF_GRID.S2_5, [
-      agentTile(undefined, MARK_SIZE.AVATAR, look, facts.face),
-      heading(facts.name, look),
-    ]),
-    row(SPACE_OFF_GRID.S1_5, [
-      facts.archived ? undefined : agentStateMark(facts.status, look),
-      line(timedLineOf([managerStanding(facts), said(facts.model)]), look),
-    ]),
+    hoverHead(
+      {
+        mark: agentTile(undefined, MARK_SIZE.AVATAR, look, facts.face),
+        name: facts.name,
+        sub: facts.model,
+        corner: managerHeadCorner(facts, look),
+      },
+      look,
+    ),
     startedBy === undefined
       ? undefined
-      : line(
-          timedLineOf([
-            said(MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name)),
-            moment(PREVIEW_TIME.AGO, startedBy.at),
-          ]),
+      : hoverRow(
+          {
+            look: HOVER_ROW_LOOK.DETAIL,
+            glyph: detailGlyph(GLYPH.PERSON, look.colors.TEXT_MUTED, look),
+            label: timedLineOf([
+              said(MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name)),
+              moment(PREVIEW_TIME.AGO, startedBy.at),
+            ]),
+            digits: true,
+          },
           look,
         ),
     ...(facts.counts.length === 0
       ? []
-      : [rule(look), ...facts.counts.map((each) => countNode(each, look))]),
+      : [
+          hoverRule(look),
+          column(
+            SPACE.S1,
+            facts.counts.map((each) =>
+              hoverFigure(
+                each.label,
+                String(each.count),
+                look,
+                each.label === MANAGER_CARD_WORDS.WAITING ? look.colors.ACCENT_TEXT : undefined,
+              ),
+            ),
+          ),
+        ]),
   ];
 }
 
-function changedNode(
+function branchAndLinesRow(
+  branches: PullRequestPreviewFacts["branches"],
   lines: PullRequestPreviewFacts["lines"],
   files: number | undefined,
   look: PreviewLook,
 ): PreviewNode | undefined {
-  if (lines === undefined) return files === undefined ? undefined : line(filesWords(files), look);
+  const parts: (PreviewNode | undefined)[] = [];
 
-  const count = (words: string, ink: string): PreviewNode => ({
-    kind: PREVIEW_NODE.TEXT,
-    words,
-    style: TYPE_ROLE.ROW_LINE,
-    ink,
-    digits: true,
-    fixed: true,
-  });
+  if (branches !== undefined) {
+    parts.push(
+      branchChip(branches.base, look),
+      cornerText(BRANCH_ARROW, look),
+      branchChip(branches.head, look),
+    );
+  }
 
-  return row(SPACE.S1, [
-    count(PULL_REQUEST_WORDS.ADDED(lines.additions), look.tone(STATUS_TONE.COMPLETE)),
-    count(PULL_REQUEST_WORDS.REMOVED(lines.deletions), look.tone(STATUS_TONE.DANGER)),
-    files === undefined ? undefined : line(PULL_REQUEST_WORDS.ACROSS(files), look),
-  ]);
+  if (lines !== undefined) {
+    parts.push(
+      row(SPACE.S1, [
+        cornerText(
+          PULL_REQUEST_WORDS.ADDED(lines.additions),
+          look,
+          look.tone(STATUS_TONE.COMPLETE),
+        ),
+        cornerText(
+          PULL_REQUEST_WORDS.REMOVED(lines.deletions),
+          look,
+          look.tone(STATUS_TONE.DANGER),
+        ),
+        files === undefined ? undefined : cornerText(PULL_REQUEST_WORDS.ACROSS(files), look),
+      ]),
+    );
+  } else if (files !== undefined) {
+    parts.push(cornerText(filesWords(files), look));
+  }
+
+  return wrapRow(parts);
 }
 
 function pullRequestNodes(
@@ -881,44 +1221,55 @@ function pullRequestNodes(
       ? undefined
       : CHECK_SUMMARY_LOOK[checks];
 
-  const details = [
-    checked === undefined || checks === undefined
+  const prGlyph =
+    mark === undefined
+      ? headGlyph(GLYPH.PULL_REQUEST, look.colors.TEXT_MUTED)
+      : headGlyph(mark.symbol, look.tone(mark.tone));
+
+  const sub =
+    facts.title === undefined
       ? undefined
-      : row(GLYPH_GAP.COMPACT, [
-          toneGlyph(checked.symbol, checked.tone, TYPE_ROLE.ROW_LINE, look),
-          line(PULL_REQUEST_WORDS.CHECKS(checks), look),
-        ]),
-    changedNode(facts.lines, facts.files, look),
+      : timedLineOf([said(facts.key), moment(PREVIEW_TIME.AGO, open ? facts.openedAt : undefined)]);
+
+  const corner =
+    standing === undefined || mark === undefined
+      ? undefined
+      : cornerText(pullRequestMarkLabel(standing), look, look.tone(mark.tone));
+
+  const footer =
     opener === undefined
       ? undefined
-      : line(
-          timedLineOf([
-            said(PULL_REQUEST_WORDS.OPENED_BY(opener)),
-            moment(PREVIEW_TIME.AGO, open ? facts.openedAt : undefined),
-          ]),
+      : hoverRow(
+          {
+            look: HOVER_ROW_LOOK.DETAIL,
+            glyph: openerFace(opener, look),
+            label: timedLineOf([
+              said(PULL_REQUEST_WORDS.OPENED_BY(opener.login)),
+              moment(
+                PREVIEW_TIME.AGO,
+                open && facts.title === undefined ? facts.openedAt : undefined,
+              ),
+            ]),
+            digits: true,
+          },
           look,
-        ),
-    branches === undefined
-      ? undefined
-      : line(PULL_REQUEST_WORDS.BRANCHES(branches.base, branches.head), look),
-  ].filter((node) => node !== undefined);
+        );
 
   return [
-    path(
-      mark === undefined
-        ? {
-            kind: PREVIEW_NODE.GLYPH,
-            ...previewGlyph(GLYPH.PULL_REQUEST),
-            ink: look.colors.TEXT_MUTED,
-            style: TYPE_ROLE.ROW_LINE,
-          }
-        : toneGlyph(mark.symbol, mark.tone, TYPE_ROLE.ROW_LINE, look),
-      lineOf([facts.key, standing === undefined ? undefined : pullRequestMarkLabel(standing)]),
-      look,
-    ),
-    facts.title === undefined ? undefined : heading(facts.title, look),
-    details.length === 0 ? undefined : rule(look),
-    ...details,
+    hoverHead({ glyph: prGlyph, name: facts.title ?? facts.key, sub, corner }, look),
+    checked === undefined || checks === undefined
+      ? undefined
+      : hoverRow(
+          {
+            look: HOVER_ROW_LOOK.DETAIL,
+            glyph: toneGlyph(checked.symbol, checked.tone, look),
+            label: PULL_REQUEST_WORDS.CHECKS(checks),
+          },
+          look,
+        ),
+    branchAndLinesRow(branches, facts.lines, facts.files, look),
+    footer === undefined ? undefined : hoverRule(look),
+    footer,
   ];
 }
 
@@ -959,7 +1310,7 @@ function pullRequestHeard(facts: PullRequestPreviewFacts): readonly PreviewPiece
     opener === undefined
       ? undefined
       : [
-          { words: PULL_REQUEST_HEARD.OPENED_BY(opener) },
+          { words: PULL_REQUEST_HEARD.OPENED_BY(opener.login) },
           ...(open && facts.openedAt !== undefined
             ? [{ words: " " }, { time: PREVIEW_TIME.HEARD, at: facts.openedAt }]
             : []),
@@ -994,7 +1345,7 @@ export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree
     width: PREVIEW_WIDTH,
     padding: SPACE.S4,
     ground: look.colors.GROUND,
-    root: column(SPACE_OFF_GRID.S2_5, nodes),
+    root: column(SPACE.S2, nodes),
     heard: preview.kind === ROW_PREVIEW.PULL_REQUEST ? pullRequestHeard(preview) : undefined,
   };
 }
@@ -1029,6 +1380,82 @@ export function suggestionMark(
         size,
         original: true,
       };
+    case CHIP_MARK.PROVIDER:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: INTEGRATION_MARK_ASSET[mark.provider],
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    case CHIP_MARK.SITE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: LINK_SITE_MARK_ASSET[mark.site],
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    case CHIP_MARK.BRAND:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: BRAND_MARK_ASSET,
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    case CHIP_MARK.AUTOMATION:
+      return mark.firing.kind === FIRING_MARK.PROVIDER
+        ? {
+            kind: PREVIEW_NODE.GLYPH,
+            asset: INTEGRATION_MARK_ASSET[mark.firing.provider],
+            ink: look.colors.TEXT_MUTED,
+            size,
+            original: true,
+          }
+        : {
+            kind: PREVIEW_NODE.GLYPH,
+            ...previewGlyph(firingLook(mark.firing).symbol),
+            ink: look.colors.TEXT_MUTED,
+            size,
+          };
+    case CHIP_MARK.APP_ICON:
+      if (Predicate.isString(mark.icon)) {
+        return {
+          kind: PREVIEW_NODE.FACE,
+          size,
+          corner: size * TILE_ROUNDING,
+          hue: look.colors.WELL,
+          letter: "",
+          letterSize: 0,
+          letterInk: look.colors.TEXT_MUTED,
+          picture: mark.icon,
+        };
+      }
+
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        ...previewGlyph(GLYPH.APP),
+        ink: look.colors.TEXT_MUTED,
+        size,
+      };
+    case CHIP_MARK.TILE: {
+      const pinned = pinnedPictureUrl(mark.workspace.picture);
+
+      return {
+        kind: PREVIEW_NODE.FACE,
+        size,
+        corner: size * TILE_ROUNDING,
+        hue: tileHue(mark.workspace.id, look.dark),
+        letter: identityLetter(mark.workspace.name),
+        letterSize: size * LETTER_SCALE,
+        letterInk: ON_IDENTITY,
+        picture:
+          mark.workspace.photo ??
+          (pinned === undefined ? undefined : accountPictureAt(pinned, size * look.pixelRatio)),
+      };
+    }
+
     default:
       return {
         kind: PREVIEW_NODE.GLYPH,

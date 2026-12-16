@@ -1,6 +1,7 @@
 const { readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { join } = require("node:path");
+const { SourceSkips } = require("expo/fingerprint");
 
 const NATIVE_INPUTS = [
   {
@@ -22,11 +23,13 @@ const NATIVE_INPUTS = [
   { type: "dir", filePath: "notification-service" },
   { type: "dir", filePath: "share-extension" },
   { type: "dir", filePath: "../../packages/brand/assets" },
+  { type: "dir", filePath: "../../packages/brand/src" },
   { type: "dir", filePath: "../../packages/ui-native/assets" },
   { type: "dir", filePath: "../../patches" },
 ];
 
 /** @type {import('@expo/fingerprint').Config} */
 module.exports = {
+  sourceSkips: SourceSkips.ExpoConfigAll,
   extraSources: NATIVE_INPUTS.map((source) => ({ ...source, reasons: ["vespinNativeInput"] })),
 };

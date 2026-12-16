@@ -2,6 +2,7 @@ import { isRecord, isWireString } from "@repo/wire";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
 import { chipBase64, type FileChip } from "./attachment-model.js";
 import { keptPictureIdOf, keptPictureSizeOf } from "./conversation-picture-wire.js";
+import type { RecordingComparisonWire } from "./recording-wire.js";
 
 const FILE_PART = "file";
 
@@ -9,6 +10,7 @@ export interface MessageFileChip extends FileChip {
   readonly pictureId?: string;
   readonly width?: number;
   readonly height?: number;
+  readonly wireComparison?: RecordingComparisonWire | undefined;
 }
 
 export function messageFileChips(message: AgentTranscriptMessage): MessageFileChip[] {
@@ -21,10 +23,14 @@ export function messageFileChips(message: AgentTranscriptMessage): MessageFileCh
       url: isWireString(part.url) ? part.url : "",
     };
 
-    const pictureId = chipBase64(chip) === "" ? keptPictureIdOf(part.providerMetadata) : undefined;
+    const keptId = keptPictureIdOf(part.providerMetadata);
 
-    if (pictureId === undefined) return [chip];
+    if (keptId === undefined) return [chip];
 
-    return [{ ...chip, pictureId, ...keptPictureSizeOf(part.providerMetadata) }];
+    if (chipBase64(chip) !== "") return [{ ...chip, mediaId: keptId }];
+
+    return [
+      { ...chip, pictureId: keptId, mediaId: keptId, ...keptPictureSizeOf(part.providerMetadata) },
+    ];
   });
 }

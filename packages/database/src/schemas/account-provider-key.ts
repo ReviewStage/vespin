@@ -61,6 +61,7 @@ export const accountProviderKey = pgTable(
     position: integer("position").notNull().default(0),
     label: text("label"),
     accountEmail: text("account_email"),
+    baseUrl: text("base_url"),
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [

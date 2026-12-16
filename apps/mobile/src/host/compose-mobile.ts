@@ -1,5 +1,6 @@
 import { createORPCClient } from "@orpc/client";
 import { type AccountRenewalWindow, type AuthSession, authSessionConsent } from "@repo/credentials";
+import { SHARE_TOKEN_LIFETIME_MS } from "@repo/credentials/vault-tokens";
 import { GITHUB_INSTALL_LANDING } from "@repo/features";
 import { PRODUCT_PLATFORM, type ProductLaunchedIn } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
@@ -103,8 +104,6 @@ const FLIPPED_MARKS_EVERY = "3 seconds";
 
 const FLIPPED_MARKS = 40;
 
-const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
-
 export const SERVICE_ORIGIN = process.env.EXPO_PUBLIC_SERVICE_ORIGIN ?? LINK_ORIGIN;
 
 const APP_SCREENS = Symbol("app screens");
@@ -152,9 +151,9 @@ export interface MobileHostOptions {
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
-  readonly fixtureSuggestion?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
   readonly fixtureNoChiefOfStaff?: boolean | undefined;
+  readonly fixtureTurnChanges?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
@@ -162,6 +161,9 @@ export interface MobileHostOptions {
   readonly fixtureLongLists?: boolean | undefined;
   readonly fixtureLandRows?: boolean | undefined;
   readonly fixtureFlipMarks?: boolean | undefined;
+  readonly fixtureInboxPriority?: boolean | undefined;
+  readonly fixtureQueuedAnswers?: boolean | undefined;
+  readonly fixtureUnsentSends?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
   readonly fixtureResetCredits?: boolean | undefined;
   readonly fixtureDescriptionDiagram?: boolean | undefined;
@@ -365,11 +367,14 @@ const stagedFixture = (
   landRows: boolean,
   holdTasksRead: boolean,
   descriptionDiagram: boolean,
-  suggestion: boolean,
   pullRequestChips: boolean,
   emptyTasks: boolean,
   noChiefOfStaff: boolean,
   flipMarks: boolean,
+  turnChanges: boolean,
+  inboxPriority: boolean,
+  queuedAnswers: boolean,
+  unsentSends: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -387,10 +392,13 @@ const stagedFixture = (
         dueReminder,
         longLists,
         descriptionDiagram,
-        suggestion,
         pullRequestChips,
         emptyTasks,
         noChiefOfStaff,
+        turnChanges,
+        inboxPriority,
+        queuedAnswers,
+        unsentSends,
       );
       yield* publishAppStateChanges(
         state,
@@ -608,11 +616,14 @@ export function composeMobile(
               options.fixtureLandRows === true,
               options.fixtureHoldTasksRead === true,
               options.fixtureDescriptionDiagram === true,
-              options.fixtureSuggestion === true,
               options.fixturePullRequestChips === true,
               options.fixtureEmptyTasks === true,
               options.fixtureNoChiefOfStaff === true,
               options.fixtureFlipMarks === true,
+              options.fixtureTurnChanges === true,
+              options.fixtureInboxPriority === true,
+              options.fixtureQueuedAnswers === true,
+              options.fixtureUnsentSends === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

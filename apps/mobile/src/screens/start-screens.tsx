@@ -1,17 +1,13 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
 import { runsGoal } from "@repo/features/agent-goal-model";
-import { startRefusalWords } from "@repo/features/agent-refusal-words";
-import { type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
+import { hasWordsOrFiles } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
-import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
-import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { SLASH_COMMAND } from "@repo/features/slash-command";
-import { sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
 import {
@@ -42,7 +38,6 @@ import {
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { useShownAgent } from "../agents/use-agent.js";
-import { type OpenedSuggestion, useSuggestionSender } from "../agents/use-suggestions.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask } from "../tasks/handed-task.js";
 import { useTaskRow } from "../tasks/task-windows.js";
@@ -78,11 +73,6 @@ const WORDS = {
     const of = `${FORK_WORDS.OF} ${named}`;
 
     return fork.opening === "" ? of : `${of} ${FORK_WORDS.AT} “${fork.opening}”`;
-  },
-  SUGGESTED_BY: (agent: string | undefined, label: string) => {
-    const by = agent === undefined ? "Suggested" : `Suggested by ${agent}`;
-
-    return label === "" ? by : `${by}: “${label}”`;
   },
 } as const;
 
@@ -366,7 +356,7 @@ function useClosingStart(
 
     if (refusal !== undefined) {
       setNote(refusal);
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return false;
     }
@@ -425,41 +415,25 @@ function useClosingStart(
 
 export function NewAgentScreen({
   taskId,
-  opened,
   fork,
 }: {
   readonly taskId: string;
-  readonly opened?: OpenedSuggestion | undefined;
   readonly fork?: AgentFork | undefined;
 }) {
-  const action = opened?.view.action;
-  const brief = action?.kind === REPLY_BUTTON_ACTION.START ? action.prompt : "";
-  const [prompt, setPrompt] = useState(brief);
+  const [prompt, setPrompt] = useState("");
   const dictated = useDictation(prompt, setPrompt);
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
   const handedTask = useHandedTask(taskId);
   const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
-  const pick = useModelPick(
-    taskWorkspace,
-    action !== undefined
-      ? suggestedChoice(action)
-      : source === undefined
-        ? undefined
-        : forkChoice(source),
-  );
+  const pick = useModelPick(taskWorkspace, source === undefined ? undefined : forkChoice(source));
 
   const [modelsShown, setModelsShown] = useState(false);
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
-  const sendSuggestion = useSuggestionSender();
-  const suggester = useShownAgent(opened?.suggestion.agentId ?? "");
-  const suggestedTask = suggester?.taskId;
-  const placed = opened === undefined || suggestedTask !== undefined;
-  const startsOnId = suggestedTask ?? taskId;
-  const startsOnRow = useTaskRow(startsOnId);
-  const startsOn = startsOnRow ?? (handedTask?.id === startsOnId ? handedTask : undefined);
+  const startsOnRow = useTaskRow(taskId);
+  const startsOn = startsOnRow ?? (handedTask?.id === taskId ? handedTask : undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
@@ -476,26 +450,6 @@ export function NewAgentScreen({
     commands,
   );
 
-  const startSuggested = async (
-    suggestion: OpenedSuggestion["suggestion"],
-    asked: string,
-    files: readonly AgentAttachment[],
-  ): Promise<StartAnswer> => {
-    const sent = sentOf(suggestion, asked, files, pick.picked);
-
-    const result = await sendSuggestion(
-      { agentId: suggestion.agentId, buttonId: suggestion.buttonId, sent },
-      (refused) => ({
-        reason: FAILURE_REASON.OTHER,
-        text: startRefusalWords(refused, startsOnId),
-      }),
-    );
-
-    return "reached" in result
-      ? { agentId: result.reached, taskId: suggestedTask ?? taskId }
-      : { refused: result.failure.text };
-  };
-
   const talk = useNewAgentTalk(
     () =>
       new Promise<VoiceCallInto | undefined>((called) =>
@@ -511,6 +465,8 @@ export function NewAgentScreen({
 
   const start = (typed: string): boolean => {
     if (ranTypedCommand(typed, commands)) return true;
+
+    if (starting || pictures.reading) return false;
     const asked = typed.trim();
 
     if (fork === undefined && !hasWordsOrFiles(asked, pictures.files)) return false;
@@ -523,39 +479,24 @@ export function NewAgentScreen({
       );
     }
 
-    if (opened === undefined) {
-      return closing.go(
-        () =>
-          startAgent({ prompt: asked, attachments: pictures.files, picked: pick.picked, runsOn }),
-        pictures.refusal,
-        asked,
-      );
-    }
-
     return closing.go(
-      () => startSuggested(opened.suggestion, asked, pictures.files ?? []),
+      () => startAgent({ prompt: asked, attachments: pictures.files, picked: pick.picked, runsOn }),
       pictures.refusal,
-      opened.suggestion.title ?? asked,
+      asked,
     );
   };
 
   const ready =
     (drafted || fork !== undefined) &&
-    placed &&
     !starting &&
     !pictures.reading &&
     dictationIdle(dictated.dictation);
 
-  const machine =
-    opened === undefined && fork === undefined ? runsOnMenu(pick, runsOn, setRunsOn) : undefined;
+  const machine = fork === undefined ? runsOnMenu(pick, runsOn, setRunsOn) : undefined;
 
   return (
     <>
-      <NewAgentBar
-        task={startsOn}
-        kept={kept}
-        talk={opened === undefined && fork === undefined ? talk : undefined}
-      />
+      <NewAgentBar task={startsOn} kept={kept} talk={fork === undefined ? talk : undefined} />
       <StartModelSheet
         pick={pick}
         presented={modelsShown}
@@ -563,14 +504,9 @@ export function NewAgentScreen({
       />
       <ConversationStartPage
         title={
-          fork !== undefined
-            ? WORDS.FORK_OF(source === undefined ? undefined : agentName(source), fork)
-            : opened === undefined
-              ? undefined
-              : WORDS.SUGGESTED_BY(
-                  suggester === undefined ? undefined : agentName(suggester),
-                  opened.suggestion.label,
-                )
+          fork === undefined
+            ? undefined
+            : WORDS.FORK_OF(source === undefined ? undefined : agentName(source), fork)
         }
         words={{
           placeholder: WORDS.AGENT_PLACEHOLDER,
@@ -588,11 +524,7 @@ export function NewAgentScreen({
           },
         }}
         onTalk={
-          talk === undefined ||
-          opened !== undefined ||
-          fork !== undefined ||
-          !talk.ready ||
-          starting
+          talk === undefined || fork !== undefined || !talk.ready || starting
             ? undefined
             : talk.onTalk
         }

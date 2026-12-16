@@ -9,6 +9,7 @@ import type {
   ExperimentChoices,
   PullRequestOpen,
   SoundWhen,
+  WorkingStyle,
 } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { boolean, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
@@ -25,6 +26,7 @@ export const accountPreference = pgTable("account_preference", {
   agentEnter: text("agent_enter").$type<AgentEnter>(),
   commitAuthor: text("commit_author").$type<CommitAuthor>(),
   agentPermissionMode: text("agent_permission_mode").$type<AgentPermissionMode>(),
+  workingStyle: text("working_style").$type<WorkingStyle>(),
   setupFinished: boolean("setup_finished"),
   setupPlace: text("setup_place"),
   soundWhen: text("sound_when").$type<SoundWhen>(),

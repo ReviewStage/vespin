@@ -1,9 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_PORTS_FORWARDING } from "@repo/features/contract";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
 import type { HttpClient } from "effect/http";
-import type { UserIdResolver } from "../http/http-effect.js";
+import { HOSTED_REFUSAL, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   forwardedAgentPorts,
@@ -21,7 +21,7 @@ export interface AgentPortsProcedureSeams {
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | Sandbox
+    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
   >;
 }
 
@@ -50,12 +50,20 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
     }),
     share: signedIn.share.effect(function* ({ input, context }) {
       return yield* Effect.provide(
-        shareAgentPort(context.userId, input.params.id, input.body.port),
+        shareAgentPort(context.userId, input.params.id, input.body.port).pipe(
+          Effect.catchTag("PortsUnrouted", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
+          Effect.catchTag("PreviewLinksMissing", () => Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED)),
+        ),
         seams.sandbox,
       );
     }),
     unshare: signedIn.unshare.effect(function* ({ input, context }) {
-      return yield* Effect.provide(unshareAgentPort(context.userId, input.id), seams.sandbox);
+      return yield* Effect.provide(
+        unshareAgentPort(context.userId, input.id).pipe(
+          Effect.catchTag("PortsUnrouted", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
+        ),
+        seams.sandbox,
+      );
     }),
     shared: signedIn.shared.effect(function* ({ input, context }) {
       return yield* Effect.provide(sharedAgentPort(context.userId, input.id), seams.sandbox);

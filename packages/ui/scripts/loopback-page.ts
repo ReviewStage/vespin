@@ -9,6 +9,7 @@ import {
   type AuthPageTone,
 } from "@repo/features/auth-page-document";
 import { compile, optimize } from "@tailwindcss/node";
+import { Array as Arr } from "effect";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AuthMark } from "../src/components/auth-page/auth-mark.js";
@@ -177,7 +178,7 @@ function quoted(words: string): string {
 type Member = readonly [key: string, value: string | readonly Member[]];
 
 function isNested(value: Member[1]): value is readonly Member[] {
-  return Array.isArray(value);
+  return Arr.isArray(value);
 }
 
 function membersOf(record: Readonly<Record<string, string>>): readonly Member[] {

@@ -41,7 +41,7 @@ function accountOf(connection: string) {
     ? Effect.fail(
         new CommandFailed({
           exit: CLI_EXIT.USAGE,
-          message: `${connection} is no connection name. vespin integrations list names yours, such as notion or notion-2.`,
+          message: `${connection} is not a valid connection name. vespin integrations list shows yours, such as notion or notion-2.`,
         }),
       )
     : Effect.succeed(named.provider);
@@ -109,7 +109,7 @@ const connectCommand = Command.make(
       if (connection !== undefined && (yield* accountOf(connection)) !== provider) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
-          message: `${connection} is no account at ${INTEGRATION_NAME[provider]}.`,
+          message: `${connection} is not an account at ${INTEGRATION_NAME[provider]}.`,
         });
       }
 
@@ -233,7 +233,7 @@ const disconnectCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Disconnect without asking; required where stdin is no terminal"),
+      Flag.withDescription("Disconnect without asking; required when stdin is not a terminal"),
     ),
   },
   ({ connection, yes }) =>

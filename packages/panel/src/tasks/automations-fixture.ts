@@ -292,6 +292,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
       createdAt: NOW - 9 * DAY,
       scope: AUTOMATION_SCOPE.PERSONAL,
       repositories: ["ada/relay"],
+      webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION_ID.DEPLOY}`,
       mine: true,
       creatorId: ACCOUNT_ID,
     },

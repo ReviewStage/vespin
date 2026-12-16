@@ -156,6 +156,65 @@ const findMemories = SqlSchema.findAll({
     ),
 });
 
+const MEMORY_MATCH = {
+  SHORTEST_PREFIX: 4,
+  MOST_WORDS: 64,
+} as const;
+
+const SEARCHABLE_WORD = /^[\p{L}\p{N}]+$/u;
+
+export const MEMORY_UNSEARCHABLE = {
+  NONE: "none",
+  RECENT: "recent",
+} as const;
+
+export type MemoryUnsearchable = (typeof MEMORY_UNSEARCHABLE)[keyof typeof MEMORY_UNSEARCHABLE];
+
+const findMatchingMemories = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    scope: ScopeSchema,
+    query: Schema.String,
+    limit: Schema.Number,
+    orRecent: Schema.Boolean,
+  }),
+  Result: MemoryRowSchema,
+  execute: (key) =>
+    Database.use((db) => {
+      const asked = sql`to_tsquery('english', ${key.query})`;
+      const unsearchable = sql`(${key.orRecent} and numnode(${asked}) = 0)`;
+
+      return db
+        .select(ROW_COLUMNS)
+        .from(memory)
+        .where(
+          and(
+            eq(memory.organizationId, key.organizationId),
+            inScope(key.scope),
+            or(sql`${memory.search} @@ ${asked}`, unsearchable),
+          ),
+        )
+        .orderBy(
+          desc(sql`ts_rank_cd(${memory.search}, ${asked})`),
+          desc(memory.updatedAt),
+          desc(memory.createdAt),
+        )
+        .limit(key.limit);
+    }),
+});
+
+const countScopedMemories = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, scope: ScopeSchema }),
+  Result: Schema.Struct({ count: Schema.Number }),
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({ count: count() })
+        .from(memory)
+        .where(and(eq(memory.organizationId, key.organizationId), inScope(key.scope))),
+    ),
+});
+
 const countMemories = SqlSchema.findAll({
   Request: Schema.String,
   Result: Schema.Struct({ count: Schema.Number }),
@@ -433,6 +492,42 @@ export function listMemories(
 ): MemoryStoreEffect<readonly StoredMemory[]> {
   return Effect.map(findMemories({ organizationId, scope: scopeKey(scope) }), (rows) =>
     rows.map(storedOf),
+  );
+}
+
+function searchQueryOf(words: readonly string[]): string {
+  return [...new Set(words.map((word) => word.toLowerCase()))]
+    .filter((word) => SEARCHABLE_WORD.test(word))
+    .slice(0, MEMORY_MATCH.MOST_WORDS)
+    .map((word) => (word.length >= MEMORY_MATCH.SHORTEST_PREFIX ? `${word}:*` : word))
+    .join(" | ");
+}
+
+export function matchMemories(
+  organizationId: string,
+  words: readonly string[],
+  limit: number,
+  scope: MemoryScope = WORKSPACE_MEMORIES,
+  unsearchable: MemoryUnsearchable = MEMORY_UNSEARCHABLE.NONE,
+): MemoryStoreEffect<readonly StoredMemory[]> {
+  const query = searchQueryOf(words);
+
+  if (query === "") return Effect.succeed([]);
+  const orRecent = unsearchable === MEMORY_UNSEARCHABLE.RECENT;
+
+  return Effect.map(
+    findMatchingMemories({ organizationId, scope: scopeKey(scope), query, limit, orRecent }),
+    (rows) => rows.map(storedOf),
+  );
+}
+
+export function countMemoriesIn(
+  organizationId: string,
+  scope: MemoryScope = WORKSPACE_MEMORIES,
+): MemoryStoreEffect<number> {
+  return Effect.map(
+    countScopedMemories({ organizationId, scope: scopeKey(scope) }),
+    ([held]) => held?.count ?? 0,
   );
 }
 

@@ -36,8 +36,8 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
-import { START_LINE_BRIEF } from "@repo/wire";
+import { SANDBOX_CAPABILITY, SandboxRegistry, sandboxProviderCan } from "@repo/sandbox";
+import { DEFAULT_SANDBOX_PROVIDER, START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SERVER_AGENT_START_KIND, type ServerAgentStartKind } from "../../events/server-events.js";
@@ -48,8 +48,9 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
-import { agentSandboxOf } from "../agent-sandbox-open.js";
+import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
+import { sandboxLacks } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
 import type { AccountKeyRows } from "./agent-runtime-choice.js";
@@ -128,6 +129,7 @@ export interface TakeoverRules {
   readonly kind: Takeover;
   readonly source: Agent | undefined;
   readonly choice: ModelChoice | undefined;
+  readonly choiceInherited: boolean;
   readonly attachments: readonly AgentAttachment[];
   readonly disabledServers: readonly string[] | undefined;
   readonly title: string | undefined;
@@ -232,6 +234,13 @@ export function inheritedPlaceOf(
   return { machine, deviceId: source.deviceId };
 }
 
+function forksDriveOn(place: InheritedPlace): boolean {
+  return (
+    place.machine !== AGENT_MACHINE.DEVICE &&
+    sandboxProviderCan(DEFAULT_SANDBOX_PROVIDER, SANDBOX_CAPABILITY.DRIVE_FORK)
+  );
+}
+
 export function whereOf(place: StartWhere): StartWhere {
   if (place.taskId !== null) return { taskId: place.taskId };
   const { workspaceId, repository, extraRepositories } = place;
@@ -247,6 +256,7 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
       kind: TAKEOVER.FRESH,
       source: undefined,
       choice: ask.choice,
+      choiceInherited: false,
       attachments: own,
       disabledServers: ask.disabledServers,
       title: ask.title,
@@ -272,6 +282,7 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
     kind,
     source,
     choice: ask.choice ?? from.choice,
+    choiceInherited: ask.choice === undefined,
     attachments: [...from.attachments, ...own],
     disabledServers: ask.disabledServers ?? from.disabledServers,
     title: ask.title ?? (continued ? continuedTitle(source.title) : undefined),
@@ -352,6 +363,7 @@ const sourceWorkOf = (
   repository: string | null,
   forked: boolean,
   idempotencyKey: string,
+  forksDrive: boolean,
 ) => {
   const missed: SourceWork = {
     on: TAKEN_ON.COPY,
@@ -367,17 +379,19 @@ const sourceWorkOf = (
     }
 
     const [session] =
-      source.repository?.toLowerCase() === repository?.toLowerCase()
+      forksDrive && source.repository?.toLowerCase() === repository?.toLowerCase()
         ? yield* standingSessionsOf(source.userId, [source.conversationId])
         : [];
 
-    if (session !== undefined) {
-      const sandbox = yield* Sandbox;
-      const found = yield* agentSandboxOf(sandbox, session.sessionId);
+    const saved = session === undefined ? undefined : yield* putAwaySnapshotOf(session.sessionId);
 
-      if (found?.status === SANDBOX_STATUS.STOPPED && (yield* sandbox.ownDriveStands(found.name))) {
-        return { on: TAKEN_ON.SNAPSHOT, sandbox: found.name } satisfies SourceWork;
-      }
+    if (saved !== undefined) {
+      return {
+        on: TAKEN_ON.SNAPSHOT,
+        snapshotId: saved.snapshotId,
+        provider: saved.provider,
+        namespace: (yield* SandboxRegistry).namespace,
+      } satisfies SourceWork;
     }
 
     const copy = yield* copySourceWork(userId, source, repository, forked, idempotencyKey);
@@ -403,7 +417,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   place: StartWhere,
   from: AgentStartFrom,
   noteFiles: readonly AgentAttachment[],
-  idempotencyKey: string,
+  { idempotencyKey, runsOn }: Pick<TakeoverAsk, "idempotencyKey" | "runsOn">,
 ): Effect.fn.Return<StartFrom, HostedRefusal, DatabaseServices | SourceCopyServices> {
   const [found] = yield* hostedStoreOrUnavailable(listPublishedAgentsById(userId, [from.agentId]));
 
@@ -412,6 +426,10 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const { agent: source, published } = found;
+
+  if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   const repository = yield* placeRepository(userId, place);
 
@@ -430,7 +448,8 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey);
+  const forksDrive = forksDriveOn(runsOn ?? inheritedPlaceOf(userId, source));
+  const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey, forksDrive);
   const inPullRequest = !forked && (yield* goesOnInPullRequest(userId, source, published));
   const [, ...extras] = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id));
   const edited = yield* transcript.edited;
@@ -482,13 +501,7 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isSome(other)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  const from = yield* startFromOf(
-    userId,
-    whereOf(ask),
-    asked,
-    ask.attachments ?? [],
-    ask.idempotencyKey,
-  );
+  const from = yield* startFromOf(userId, whereOf(ask), asked, ask.attachments ?? [], ask);
 
   return { made: undefined, from };
 });
@@ -766,7 +779,11 @@ export const openedTakingOver = <E, R>(
   inherited: Inherited,
   agent: Agent,
   opening: Effect.Effect<void, E, R>,
-): Effect.Effect<void, E | HostedRefusal, R | DatabaseServices | HttpClient.HttpClient | Sandbox> =>
+): Effect.Effect<
+  void,
+  E | HostedRefusal,
+  R | DatabaseServices | HttpClient.HttpClient | SandboxRegistry
+> =>
   Effect.gen(function* () {
     const { from, rules } = inherited;
 

@@ -1,3 +1,4 @@
+import { DESCRIPTION_ACTOR, type TaskCreatorActor } from "@repo/features/task-wire";
 import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -321,10 +322,18 @@ export function followStartedTask(started: {
   readonly taskId: string;
   readonly starterId: string;
   readonly assigneeId: string | null;
+  readonly creatorActor?: TaskCreatorActor;
 }): TaskFollowerEffect<void> {
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const followers = new Set([started.starterId, started.assigneeId ?? started.starterId]);
+
+    const followers = new Set<string>(
+      started.creatorActor === DESCRIPTION_ACTOR.AGENT
+        ? started.assigneeId === null
+          ? []
+          : [started.assigneeId]
+        : [started.starterId, started.assigneeId ?? started.starterId],
+    );
 
     for (const userId of followers) {
       yield* upsertFollowerMachinesOn({ taskId: started.taskId, userId, now });

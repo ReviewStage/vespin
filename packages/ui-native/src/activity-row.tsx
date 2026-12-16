@@ -12,6 +12,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { useContext } from "react";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
@@ -52,6 +53,7 @@ export type ActivityOption = ChipOption;
 type ActivityRowProps = RowActs & {
   readonly id: string;
   readonly who: string;
+  readonly via?: WriteVia | undefined;
   readonly did: string;
   readonly face: ActivityFace;
   readonly kind: InboxLineKind;
@@ -108,7 +110,7 @@ function KindFace({ face, kind, needsYou }: Pick<ActivityRowProps, "face" | "kin
 }
 
 export function ActivityRow(props: ActivityRowProps) {
-  const { id, who, did, face, kind, needsYou, task, title, aside, unread, done } = props;
+  const { id, who, via, did, face, kind, needsYou, task, title, aside, unread, done } = props;
   const { waitsOn, at, due, note } = props;
   const choosing = useContext(RowChoosingContext);
   const options = choosing ? [] : (props.options ?? []);
@@ -141,6 +143,9 @@ export function ActivityRow(props: ActivityRowProps) {
       modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(ink), lineLimit(lines)]}
     >
       <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" })]}>{who}</Text>
+      {via === undefined ? null : (
+        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{writeViaWords(via)}</Text>
+      )}
       <Text>{` ${did}`}</Text>
     </Text>
   );
@@ -212,14 +217,14 @@ export function ActivityRow(props: ActivityRowProps) {
 }
 
 function activityHeard(props: ActivityRowProps, moment: number): RowHeard {
-  const { who, did, needsYou, task, title, aside, unread, waitsOn, at, due } = props;
+  const { who, via, did, needsYou, task, title, aside, unread, waitsOn, at, due } = props;
 
   return {
     label: title,
     value: [
       unread && UNREAD_WORDS,
       needsYou && NEEDS_YOU.LABEL,
-      `${who} ${did}`,
+      `${who}${writeViaWords(via)} ${did}`,
       aside,
       task?.name,
       task === undefined ? undefined : TASK_STATUS_WORDS[task.status],

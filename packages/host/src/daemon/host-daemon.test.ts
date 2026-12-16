@@ -2,7 +2,11 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { DEVICE_BEAT } from "@repo/features/agent-wire";
-import { DEVICE_AGENT_LINE_KIND, DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_AGENT_LINE_KIND,
+  DEVICE_ARCH,
+  DEVICE_VMS_UNAVAILABLE,
+} from "@repo/features/device-agent-wire";
 import {
   HOST_PAIRING_POLL_STATUS,
   HOST_WIRE,
@@ -15,17 +19,24 @@ import {
   type RecordingHttpClient,
   recordingHttpClient,
 } from "@repo/wire/testing";
-import { ConfigProvider, Duration, Effect, Fiber, Layer, Option } from "effect";
+import { ConfigProvider, Duration, Effect, Fiber, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { Environment, reporterLayer } from "../effect/seams.js";
 import { readHostDevice, writeHostDevice } from "../host-device-record.js";
 import { fakeClis } from "../testing/fake-clis.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
-import { hostDaemon } from "./host-daemon.js";
+import {
+  ENV_KEPT_DECIDER,
+  SMOLVM_MACHINES,
+  type SmolvmAsked,
+  smolvmAnswering,
+} from "../testing/smolvm-answering.js";
+import { HOST_DAEMON_END, hostDaemon } from "./host-daemon.js";
 import { type HostOs, LINUX_HOST } from "./host-os.js";
 import { connectHostDevice, HOST_CONNECT_OUTCOME, type HostPairingCode } from "./host-pairing.js";
 import { hostPlatform } from "./host-platform.js";
+import { smolvmPlaces } from "./smolvm-serve.js";
 
 const SERVICE = "https://app.test";
 const VERSION = "0.1.0";
@@ -60,11 +71,15 @@ const HTTP = {
 
 const BARE_REFUSAL = { error: "invalid-token" } as const;
 
+const HOST_REMOVED = { ...BARE_REFUSAL, hostRemoved: true } as const;
+
 const DEVICE = {
   deviceId: DEVICE_ID,
   deviceSecret: DEVICE_SECRET,
   serviceOrigin: SERVICE,
 } as const;
+
+const ROTATED = { ...DEVICE, deviceSecret: `lkd_${"b".repeat(43)}` } as const;
 
 const FRA_01_MACHINE = { machineId: "e".repeat(64) } as const;
 
@@ -202,6 +217,11 @@ describe("a host's daemon", () => {
           device: DEVICE,
           version: VERSION,
           platform: platformOn(FRA_01, stateRoot),
+          vms: Effect.succeed({
+            unavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+            restarted: false,
+            serve: Stream.empty,
+          }),
         }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 
         yield* settled(() => spawner.spawned.some(isRunner));
@@ -214,6 +234,67 @@ describe("a host's daemon", () => {
         expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.refused).toBeUndefined();
         expect(reports.filter((line) => line.includes("refused this box's calls"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect.each([
+    {
+      case: "deletes every VM its own smolvm holds before it marks its record refused",
+      kept: DEVICE,
+      deleted: [
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
+        { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
+      ],
+      refused: true,
+    },
+    {
+      case: "deletes no VM when its record was enrolled again under a new secret",
+      kept: ROTATED,
+      deleted: [],
+      refused: undefined,
+    },
+  ])("refused as removed, $case", ({ kept, deleted, refused }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { home, stateRoot } = yield* box;
+      const reports: string[] = [];
+      const { layer } = world(home, reports);
+      const places = smolvmPlaces(stateRoot);
+      yield* fileSystem.makeDirectory(places.socketFolder, { recursive: true });
+      const asked: SmolvmAsked[] = [];
+
+      yield* smolvmAnswering(places.socket, asked);
+
+      const http = recordingHttpClient((request) =>
+        request.method === "POST" &&
+        (request.pathname === HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES ||
+          request.pathname === HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE)
+          ? jsonResponse(HOST_REMOVED, HTTP.UNAUTHORIZED)
+          : jsonResponse({ done: true }),
+      );
+
+      yield* writeHostDevice(stateRoot, kept);
+
+      const daemon = yield* hostDaemon({
+        stateRoot,
+        pid: process.pid,
+        device: DEVICE,
+        version: VERSION,
+        platform: platformOn(FRA_01, stateRoot),
+        vms: Effect.succeed({
+          socket: places.socket,
+          decider: ENV_KEPT_DECIDER,
+          seeds: places.cacheDisks,
+          restarted: false,
+          serve: Stream.empty,
+        }),
+      }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
+
+      yield* elapsed(Duration.minutes(1));
+
+      expect(yield* Fiber.join(daemon)).toBe(HOST_DAEMON_END.REMOVED);
+      expect(asked.filter((each) => each.method === "DELETE")).toEqual(deleted);
+      expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.refused).toBe(refused);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
 });
 
@@ -316,5 +397,57 @@ describe("a host's connect with a code", () => {
         });
         expect(http.requests).toHaveLength(4);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "pairs nothing and names the service it is kept for when asked to connect to another",
+    () =>
+      Effect.gen(function* () {
+        const { stateRoot } = yield* box;
+        const elsewhere = { ...DEVICE, serviceOrigin: "https://elsewhere.test" };
+        yield* writeHostDevice(stateRoot, elsewhere);
+        const http = pairingService([]);
+
+        expect(yield* connectOn(stateRoot, http, [])).toEqual({
+          outcome: HOST_CONNECT_OUTCOME.CONNECTED_ELSEWHERE,
+          serviceOrigin: "https://elsewhere.test",
+        });
+        expect(http.requests).toHaveLength(0);
+        expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))).toEqual(elsewhere);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("counts a record kept for the same service, spelled otherwise, as connected", () =>
+    Effect.gen(function* () {
+      const { stateRoot } = yield* box;
+      yield* writeHostDevice(stateRoot, { ...DEVICE, serviceOrigin: "https://APP.test:443/" });
+      const http = pairingService([]);
+
+      expect((yield* connectOn(stateRoot, http, [])).outcome).toBe(
+        HOST_CONNECT_OUTCOME.ALREADY_CONNECTED,
+      );
+      expect(http.requests).toHaveLength(0);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect("pairs afresh over a record it cannot read", () =>
+    Effect.gen(function* () {
+      const { stateRoot } = yield* box;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* fileSystem.makeDirectory(stateRoot, { recursive: true });
+      yield* fileSystem.writeFileString(`${stateRoot}/device.json`, "{not json");
+      const http = pairingService([HOST_PAIRING_POLL_STATUS.APPROVED]);
+      const shown: HostPairingCode[] = [];
+
+      const connecting = yield* Effect.forkScoped(connectOn(stateRoot, http, shown));
+      yield* settled(() => shown.length === 1);
+      yield* TestClock.adjust(Duration.seconds(5));
+
+      expect(yield* Fiber.join(connecting)).toEqual({
+        outcome: HOST_CONNECT_OUTCOME.CONNECTED,
+        deviceId: DEVICE_ID,
+      });
+      expect(Option.getOrUndefined(yield* readHostDevice(stateRoot))?.deviceId).toBe(DEVICE_ID);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
   );
 });

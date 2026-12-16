@@ -13,6 +13,8 @@ import { useNamesOf } from "./use-known-names.js";
 
 const PAGE_ID = "6e8a0c2d-4f6b-4c8d-9e0f-2a4c6e8a0b1d";
 
+const ITEM_ID = "7f9b1d3e-5a7c-4d9e-8f1a-3b5d7f9a1c2e";
+
 let root: Root | undefined;
 
 afterEach(() => {
@@ -64,4 +66,50 @@ test("a page's chip is named by its page's title as the window's state renames i
   await settleQueries();
 
   assert.equal(names.at(-1), "Alert flow");
+});
+
+function ItemName({ named }: { named: (name: string | undefined) => void }): null {
+  named(
+    useNamesOf({ kind: ENTITY_KIND.INBOX_ITEM, taskId: "alerts", itemId: ITEM_ID }).inboxItems.get(
+      ITEM_ID,
+    ),
+  );
+
+  return null;
+}
+
+test("an Inbox thread's chip names the mention its stored title opens with", async () => {
+  const names: (string | undefined)[] = [];
+  writeAppState(
+    stateWith(
+      {},
+      {
+        inbox: {
+          waiting: [
+            {
+              taskId: "alerts",
+              items: [
+                {
+                  id: ITEM_ID,
+                  agentId: "agent-alerts",
+                  title:
+                    "[@Grace Hopper](https://vespin.dev/acme/person/user-grace) approve the alert?",
+                  postedAt: 1,
+                },
+              ],
+            },
+          ],
+          tasks: [],
+          failedRuns: [],
+        },
+      },
+    ),
+  );
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(withQueryClient(createElement(ItemName, { named: (name) => names.push(name) }))),
+  );
+  await settleQueries();
+
+  assert.equal(names.at(-1), "Grace Hopper approve the alert?");
 });

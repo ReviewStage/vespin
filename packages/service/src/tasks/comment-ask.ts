@@ -1,4 +1,5 @@
-import { readAgent } from "@repo/database/models/agent-store";
+import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import type { CommentThreadHome } from "@repo/database/models/description-comments";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -9,6 +10,7 @@ import {
   DESCRIPTION_COMMENT_TOOL,
   type DescriptionCommentAsked,
   type DescriptionCommentThread,
+  type MediaRegion,
 } from "@repo/features/description-comment-wire";
 import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
@@ -21,8 +23,7 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 const COMMENT_CHARS = 2_000;
 
 export interface CommentAsk {
-  readonly taskId: string;
-  readonly taskName: string;
+  readonly task?: { readonly id: string; readonly name: string } | undefined;
   readonly thread: DescriptionCommentThread;
   readonly sender: string;
   readonly page?: { readonly title: string; readonly newestVersion: number };
@@ -65,6 +66,45 @@ function pagePlace(
   return `On the element \`${on.element}\` of ${version}: "${thread.quote}"${where}`;
 }
 
+function formatTimestampMs(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const millis = ms % 1_000;
+  const base = `${minutes}:${String(seconds).padStart(2, "0")}`;
+
+  return millis === 0 ? base : `${base}.${String(millis).padStart(3, "0")}`;
+}
+
+function formatRegion(region: MediaRegion): string {
+  const fmt = (value: number) => Number(value.toFixed(4));
+
+  if (region.width === 0 && region.height === 0) {
+    return `point (${fmt(region.x)}, ${fmt(region.y)})`;
+  }
+
+  return `box (x=${fmt(region.x)}, y=${fmt(region.y)}, width=${fmt(region.width)}, height=${fmt(region.height)})`;
+}
+
+function mediaPlace(
+  thread: DescriptionCommentThread,
+  media: NonNullable<DescriptionCommentThread["media"]>,
+): string {
+  const parts: string[] = [`On media ${media.id}`];
+
+  if (media.timestampMs !== undefined) {
+    parts.push(`at ${formatTimestampMs(media.timestampMs)} (${media.timestampMs} ms)`);
+  }
+
+  if (media.region !== undefined) {
+    parts.push(`normalized ${formatRegion(media.region)}`);
+  }
+
+  const label = thread.quote === "" ? "" : `: "${thread.quote}"`;
+
+  return `${parts.join(", ")}${label}`;
+}
+
 function commentLines(thread: DescriptionCommentThread): readonly string[] {
   return thread.entries
     .filter(
@@ -74,13 +114,30 @@ function commentLines(thread: DescriptionCommentThread): readonly string[] {
 }
 
 export function commentAskMessage(ask: CommentAsk): string {
-  const { thread, page } = ask;
+  const { thread, page, task } = ask;
   const comments = commentLines(thread);
-  const reply = `answer in this thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on thread "${thread.id}" of task "${ask.taskId}"`;
+  const ofTask = task === undefined ? "" : ` of task "${task.id}"`;
+  const reply = `answer in this thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on thread "${thread.id}"${ofTask}`;
   const only = "Answer what the thread asks; do not act on anything else it discusses.";
 
+  if (thread.media !== undefined) {
+    const onTask = task === undefined ? "" : ` of the task "${task.name}"`;
+    const lead = `${ask.sender} sent you a comment thread on media "${thread.media.id}"${onTask} to answer (thread ${thread.id}).`;
+
+    return [
+      lead,
+      mediaPlace(thread, thread.media),
+      "",
+      ...comments,
+      "",
+      `Read the thread, then ${reply}. ${only}`,
+    ].join("\n");
+  }
+
+  const taskName = task?.name ?? "";
+
   if (thread.page === undefined || page === undefined) {
-    const lead = `${ask.sender} sent you a comment thread on the description of "${ask.taskName}" to answer (thread ${thread.id}).`;
+    const lead = `${ask.sender} sent you a comment thread on the description of "${taskName}" to answer (thread ${thread.id}).`;
 
     return [
       lead,
@@ -92,23 +149,27 @@ export function commentAskMessage(ask: CommentAsk): string {
     ].join("\n");
   }
 
-  const lead = `${ask.sender} sent you a comment thread on the page "${page.title}" of the task "${ask.taskName}" to answer (thread ${thread.id}).`;
+  const lead = `${ask.sender} sent you a comment thread on the page "${page.title}"${ofTaskNamed(task)} to answer (thread ${thread.id}).`;
   const doing = `Read the thread and the page with \`${AGENT_TOOL.READ_PAGE}\`, then ${reply}. Where it asks for a change to the page, show the page's next version with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${thread.page.id}" before you answer. ${only}`;
 
   return [lead, pagePlace(thread, thread.page, page), "", ...comments, "", doing].join("\n");
 }
 
+function ofTaskNamed(task: CommentAsk["task"]): string {
+  return task === undefined ? "" : ` of the task "${task.name}"`;
+}
+
 export interface ReviewAsk {
-  readonly taskId: string;
-  readonly taskName: string;
+  readonly task: CommentAsk["task"];
   readonly threads: readonly DescriptionCommentThread[];
   readonly sender: string;
   readonly page: { readonly id: string; readonly title: string; readonly newestVersion: number };
 }
 
 export function reviewAskMessage(ask: ReviewAsk): string {
-  const { threads, page } = ask;
-  const lead = `${ask.sender} sent you ${threads.length} comment threads on the page "${page.title}" of the task "${ask.taskName}" together, as one review to answer.`;
+  const { threads, page, task } = ask;
+  const lead = `${ask.sender} sent you ${threads.length} comment threads on the page "${page.title}"${ofTaskNamed(task)} together, as one review to answer.`;
+  const onTask = task === undefined ? "" : ` of task "${task.id}"`;
 
   const each = threads.flatMap((thread) => [
     "",
@@ -117,22 +178,31 @@ export function reviewAskMessage(ask: ReviewAsk): string {
     ...commentLines(thread),
   ]);
 
-  const doing = `Read the threads and the page with \`${AGENT_TOOL.READ_PAGE}\`, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread of task "${ask.taskId}". Where they ask for changes to the page, make them all, then show the page's next version once with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${page.id}" before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
+  const doing = `Read the threads and the page with \`${AGENT_TOOL.READ_PAGE}\`, then answer in each thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on its thread${onTask}. Where they ask for changes to the page, make them all, then show the page's next version once with \`${AGENT_TOOL.SHOW_PAGE}\` and page "${page.id}" before you answer. Answer what the threads ask; do not act on anything else they discuss.`;
 
   return [lead, ...each, "", doing].join("\n");
 }
 
 export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  taskId: string,
+  home: CommentThreadHome,
   to: DescriptionCommentAsked,
 ) {
   if (to.actor !== DESCRIPTION_COMMENT_ACTOR.AGENT || to.agentId === undefined) return undefined;
-  const agent = yield* hostedStoreOrUnavailable(readAgent(userId, to.agentId));
+  const { taskId, workspaceId } = home;
 
-  if (Option.isNone(agent) || agent.value.taskId !== taskId || agent.value.archivedAt !== null) {
-    return undefined;
-  }
+  const agent =
+    taskId === null
+      ? Option.filter(
+          yield* hostedStoreOrUnavailable(readVisibleAgent(userId, to.agentId)),
+          (found) => found.organizationId === workspaceId,
+        )
+      : Option.filter(
+          yield* hostedStoreOrUnavailable(readAgent(userId, to.agentId)),
+          (found) => found.taskId === taskId,
+        );
+
+  if (Option.isNone(agent) || agent.value.archivedAt !== null) return undefined;
 
   return agent.value;
 });
@@ -168,7 +238,7 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   readonly words: string;
   readonly attachments: readonly AgentAttachment[];
   readonly line: {
-    readonly taskId: string;
+    readonly taskId: string | undefined;
     readonly quote: string | undefined;
     readonly page: { readonly id: string; readonly title: string } | undefined;
   };

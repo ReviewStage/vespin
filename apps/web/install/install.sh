@@ -25,6 +25,7 @@ MAC_MIN_VERSION="13.5"
 SYSTEMD_RUN_DIR="${APP_HOST_SYSTEMD_RUN_DIR:-/run/systemd/system}"
 MAC_STOP_WAIT_SECONDS="${APP_HOST_MAC_STOP_WAIT_SECONDS:-30}"
 ON_WSL=false
+CONNECTED_ELSEWHERE_EXIT=6
 TYPED_LINK='~/.local/bin/vespin-host'
 
 if [ -t 1 ]; then
@@ -101,6 +102,9 @@ require_own_account() {
   fi
   if [ "$(uname -s)" = "Darwin" ] && [ "$(id -u)" -eq 0 ]; then
     fail "Run it from the Mac account whose agents Vespin host should run, not as root: curl -fsSL $ORIGIN/install.sh | sh"
+  fi
+  if [ "$(id -u)" -eq 0 ]; then
+    fail "Run it as the account whose agents Vespin host should run, not as root, which runs no VMs: curl -fsSL $ORIGIN/install.sh | sh"
   fi
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || fail "This account has no home folder to install Vespin host into (HOME is ${HOME:-not set})."
 }
@@ -284,6 +288,7 @@ connect_box() {
   code=0
   "$LINK" connect --origin "$ORIGIN" || code=$?
   [ "$code" -eq 0 ] && return 0
+  [ "$code" -eq "$CONNECTED_ELSEWHERE_EXIT" ] && exit "$code"
   printf '%s This box is not connected yet. Vespin host is installed and follows it once it is. For a new code, run: %s connect --origin %s\n' "$CROSS" "$TYPED_LINK" "$ORIGIN" >&2
   exit "$code"
 }
@@ -497,7 +502,7 @@ main() {
     require_macos_version "$(sw_vers -productVersion 2>/dev/null || true)"
   fi
   if [ "$kernel" = "Darwin" ] && app_runs_host "$(id -u)"; then
-    printf 'The Vespin app runs this Mac'"'"'s host. Manage it in Vespin › Settings › Machines.\n'
+    printf 'The Vespin app runs this Mac'"'"'s host. Manage it in Vespin › Settings › Your machines.\n'
     return 0
   fi
   require_own_account
@@ -540,6 +545,7 @@ main() {
   fi
   printf 'To remove it: %s uninstall\n' "$TYPED_LINK"
   if [ "$ON_WSL" = true ]; then
+    printf 'Under WSL, %s runs agents in folders only: smolvm runs no VMs under WSL.\n' "$PRODUCT"
     printf 'Under WSL, Windows stops %s about 15 seconds after its last WSL window closes: keep one open, or set [general] instanceIdleTimeout=-1 in %%UserProfile%%\\.wslconfig (WSL 2.5 or later).\n' "$UNIT"
   fi
 }

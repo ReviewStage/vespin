@@ -3,15 +3,12 @@ import { countWords } from "@repo/features/words";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
-  Badge,
-  BUTTON_VARIANT,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_FLOW,
   Fill,
-  IconButton,
-  PaneBar,
   PlayIcon,
+  RetryIcon,
   Shortcut,
   TEXT_BUTTON_TONE,
   TEXT_ELEMENT,
@@ -24,14 +21,14 @@ import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
 import { useContext, useEffect, useMemo, useState } from "react";
 import { TERMINAL_LOAD_FAILED } from "../bundle-loader.js";
+import type { MenuAction } from "../desktop/action-menu.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { unreadShown } from "../failure-report.js";
 import { FIND_STEP, type FindSource, useFindSource } from "../find-in-tab.js";
-import { usePhoneRoom } from "../stage-room.js";
 import { TERMINAL_FIND, type TerminalFind } from "../terminal/contract.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectMirrors, useAppStateSlice } from "../use-app-state.js";
-import { AgentRef, agentSubject, NOTHING_HELD } from "./agent-ref.js";
+import { agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { type RunTabLook, useRunTabLooks } from "./run-action-shells.js";
 import { useRunActionPress } from "./run-actions-button.js";
 import { AgentGlyph } from "./tab-look.js";
@@ -78,36 +75,43 @@ function useScrollbackFind(find: TerminalFind | undefined): FindSource | undefin
   );
 }
 
-const READ_ONLY = "Read-only";
-
 const RUN_WORDS = {
   RUN: (label: string) => `Run ${label}`,
   STOP: (label: string) => `Stop ${label}`,
+  RESTART: (label: string) => `Restart ${label}`,
 } as const;
 
-function runControlOf(
+function runActionsOf(
   run: RunTabLook,
   label: string,
   press: ReturnType<typeof useRunActionPress>,
-): {
-  readonly label: string;
-  readonly icon: React.JSX.Element;
-  readonly onPress: () => void;
-  readonly held: boolean;
-} {
+): MenuAction[] {
   return run.running === true
-    ? {
-        label: RUN_WORDS.STOP(label),
-        icon: <GLYPH.STOP />,
-        onPress: () => press.stop(run.action),
-        held: press.busy,
-      }
-    : {
-        label: RUN_WORDS.RUN(label),
-        icon: <PlayIcon />,
-        onPress: () => press.run(run.action),
-        held: press.busy || !press.runnable,
-      };
+    ? [
+        {
+          label: RUN_WORDS.STOP(label),
+          icon: <GLYPH.STOP />,
+          disabled: press.busy,
+          replayMasked: true,
+          onSelect: () => press.stop(run.action),
+        },
+        {
+          label: RUN_WORDS.RESTART(label),
+          icon: <RetryIcon />,
+          disabled: press.busy || !press.runnable,
+          replayMasked: true,
+          onSelect: () => press.restart(run.action),
+        },
+      ]
+    : [
+        {
+          label: RUN_WORDS.RUN(label),
+          icon: <PlayIcon />,
+          disabled: press.busy || !press.runnable,
+          replayMasked: true,
+          onSelect: () => press.run(run.action),
+        },
+      ];
 }
 
 const OPEN_AGENT = "Open agent";
@@ -194,67 +198,22 @@ export function TerminalTab({
   useEffect(() => {
     if (ranAgain) onAction(TERMINAL_ACTION.RETRY);
   }, [ranAgain, onAction]);
-  const runControl = runLook === undefined ? undefined : runControlOf(runLook, tab.title, press);
-  const phone = usePhoneRoom();
-  const bar = look.bar ?? (phone ? look.phoneBar : undefined);
+  const { bar } = look;
+
+  const openAgent: MenuAction = {
+    label: OPEN_AGENT,
+    icon: <AgentGlyph agent={subject.agent} />,
+    detail: subject.name,
+    detailMasked: true,
+    onSelect: onOpenAgent,
+  };
+
   useTabActions(
-    phone
-      ? [
-          [
-            {
-              label: OPEN_AGENT,
-              icon: <AgentGlyph agent={subject.agent} />,
-              detail: subject.name,
-              onSelect: onOpenAgent,
-            },
-            ...(runControl === undefined
-              ? []
-              : [
-                  {
-                    label: runControl.label,
-                    icon: runControl.icon,
-                    disabled: runControl.held,
-                    onSelect: runControl.onPress,
-                  },
-                ]),
-          ],
-        ]
-      : undefined,
+    runLook === undefined ? [[openAgent]] : [runActionsOf(runLook, tab.title, press), [openAgent]],
   );
 
   return (
     <Fill className="terminal-tab file-view" data-state={session.state.kind}>
-      {phone ? null : (
-        <PaneBar
-          middle={
-            <span className="terminal-tab-title inline-flex min-w-0 items-center gap-item-gap overflow-hidden whitespace-nowrap text-muted-foreground">
-              <AgentRef
-                subject={subject}
-                models={agents.models}
-                onOpen={onOpenAgent}
-                glyph={<AgentGlyph agent={subject.agent} />}
-                label={subject.name}
-              />
-              {runLook !== undefined && session.state.kind === TERMINAL_STATE.ATTACHED ? (
-                <Badge>{READ_ONLY}</Badge>
-              ) : (
-                <span className="terminal-tab-standing flex-none">{look.words}</span>
-              )}
-            </span>
-          }
-          actions={
-            runControl === undefined ? undefined : (
-              <IconButton
-                variant={BUTTON_VARIANT.QUIET}
-                icon={runControl.icon}
-                label={runControl.label}
-                disabled={runControl.held}
-                onClick={runControl.onPress}
-              />
-            )
-          }
-        />
-      )}
       <Fill flow={FILL_FLOW.ROW} clip className={TERMINAL_BODY_CLASS}>
         <div className={TERMINAL_HOST_CLASS}>
           {bar === undefined ? null : (

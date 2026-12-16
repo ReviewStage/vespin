@@ -54,6 +54,7 @@ export const MANAGER_VIEW = {
   MESSAGES: "messages",
   INBOX: "inbox",
   CHAT_PINS: "chat-pins",
+  TRANSCRIPT: "transcript",
 } as const;
 
 export type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
@@ -64,6 +65,7 @@ export const MANAGER_VIEW_WORDS = {
   [MANAGER_VIEW.INBOX]: "Inbox",
   [MANAGER_VIEW.CHAT_PINS]: "Pinned",
   [MANAGER_VIEW.OVERVIEW]: "Overview",
+  [MANAGER_VIEW.TRANSCRIPT]: "Transcript",
 } as const;
 
 export const MANAGER_VIEW_ORDER: readonly ManagerView[] = [
@@ -71,6 +73,35 @@ export const MANAGER_VIEW_ORDER: readonly ManagerView[] = [
   MANAGER_VIEW.INBOX,
   MANAGER_VIEW.OVERVIEW,
 ];
+
+export function managerViewsShown({
+  view,
+  pinned,
+  overview,
+  developer = false,
+}: {
+  view: ManagerView;
+  pinned: boolean;
+  overview: boolean;
+  developer?: boolean | undefined;
+}): readonly ManagerView[] {
+  return [
+    MANAGER_VIEW.MESSAGES,
+    MANAGER_VIEW.INBOX,
+    ...(pinned || view === MANAGER_VIEW.CHAT_PINS ? [MANAGER_VIEW.CHAT_PINS] : []),
+    ...(overview || view === MANAGER_VIEW.OVERVIEW ? [MANAGER_VIEW.OVERVIEW] : []),
+    ...(developer ? [MANAGER_VIEW.TRANSCRIPT] : []),
+  ];
+}
+
+export function managerOverviewHolds(overview: ManagerOverview, waiting: number): boolean {
+  return (
+    waiting > 0 ||
+    [overview.agents, overview.pullRequests, overview.openTasks, overview.doneThisWeek].some(
+      (rows) => rows.length > 0,
+    )
+  );
+}
 
 export const MANAGER_OVERVIEW_SECTION = {
   WAITING: "waiting",

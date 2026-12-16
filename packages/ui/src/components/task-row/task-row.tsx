@@ -2,22 +2,30 @@ import { LIST_COLUMN, TASK_PROPERTY } from "@repo/features/tasks-page-model";
 import {
   type ComponentPropsWithRef,
   type CSSProperties,
+  createContext,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useId,
   useRef,
   useState,
 } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { FoldChevronIcon } from "../../icons/lucide-glyphs.js";
-import { ReplayMask } from "../../session-replay-marks.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import { CardPress, SELECT_BOX_PLACE } from "../card-press/card-press.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
-import { type ListRowFold, type ListRowNest, nestedItem } from "../list-row/list-row.js";
+import {
+  type ListRowDrop,
+  type ListRowFold,
+  type ListRowNest,
+  nestedItem,
+  rowDropProps,
+} from "../list-row/list-row.js";
 import type { ListRowHint } from "../list-row/list-row-hint.js";
 import { OneLine } from "../one-line/one-line.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
@@ -58,6 +66,8 @@ export const TASK_ROW_EDGES = {
 } as const;
 
 export type TaskRowEdges = (typeof TASK_ROW_EDGES)[keyof typeof TASK_ROW_EDGES];
+
+const ListEdges = createContext<TaskRowEdges>(TASK_ROW_EDGES.LIST);
 
 const TASK_ROW_CELL_ORDER: readonly TaskRowCell[] = Object.values(TASK_ROW_CELL);
 
@@ -449,7 +459,7 @@ export function TaskRow({
   note,
   menu,
   more = true,
-  edges = TASK_ROW_EDGES.LIST,
+  edges: askedEdges,
   choosable = true,
   disabled = false,
   onOpen,
@@ -464,6 +474,7 @@ export function TaskRow({
   hint,
   place,
   placeKey,
+  drop,
   children,
 }: {
   taskId: string;
@@ -491,8 +502,11 @@ export function TaskRow({
   hint?: { readonly Hint: ListRowHint; readonly label: string } | undefined;
   place?: VirtualRowPlace | undefined;
   placeKey?: string | undefined;
+  drop?: ListRowDrop | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
+  const listEdges = useContext(ListEdges);
+  const edges = askedEdges ?? listEdges;
   const own = useRef<HTMLButtonElement | null>(null);
   const press = pressRef ?? own;
   const nameId = useId();
@@ -557,7 +571,7 @@ export function TaskRow({
     >
       <span id={nameId} className={`${PRESS} ${unread ? NAME_WEIGHT.UNREAD : NAME_WEIGHT.REST}`}>
         <OneLine words={name}>
-          <ReplayMask>{name}</ReplayMask>
+          <ReplayPrivate>{name}</ReplayPrivate>
         </OneLine>
         {said}
       </span>
@@ -599,6 +613,7 @@ export function TaskRow({
       data-unread={unread ? "true" : undefined}
       data-current={current ? "true" : undefined}
       aria-current={current ? "true" : undefined}
+      {...rowDropProps(drop)}
     >
       <NameCell settled={settled} depth={depth}>
         {fold === undefined || overStatus ? (
@@ -631,15 +646,17 @@ export function TaskRowSkeleton({
   cells,
   name,
   content,
-  edges = TASK_ROW_EDGES.LIST,
+  edges,
 }: {
   cells: readonly TaskRowCell[];
   name: string;
   content: Partial<Record<TaskRowCell, ReactNode>>;
   edges?: TaskRowEdges | undefined;
 }): React.JSX.Element {
+  const listEdges = useContext(ListEdges);
+
   return (
-    <RowItem edges={edges}>
+    <RowItem edges={edges ?? listEdges}>
       <NameCell>
         <Skeleton width={name} />
       </NameCell>
@@ -680,7 +697,7 @@ export function TaskRowDraft({
       <NameCell>
         {note === undefined ? (
           <span className={`${PRESS} ${NAME_WEIGHT.REST}`}>
-            <ReplayMask>{name}</ReplayMask>
+            <ReplayPrivate>{name}</ReplayPrivate>
           </span>
         ) : (
           <span className={NOTE}>{note}</span>
@@ -727,7 +744,7 @@ export function TaskRows({
         }),
       }}
     >
-      {children}
+      <ListEdges value={edges}>{children}</ListEdges>
     </ul>
   );
 
@@ -785,21 +802,23 @@ export function VirtualTaskRows({
         }),
       }}
     >
-      <VirtualRows
-        scroller={scroller}
-        shiftedBy={shiftedBy}
-        keys={keys}
-        estimate={ROW_ESTIMATE_PX}
-        overscan={overscan}
-        anchor={VIRTUAL_ROWS_ANCHOR.START}
-        listItems
-        holdsFocus
-        className="ui-task-rows"
-        aria-label={label}
-        handle={run}
-      >
-        {children}
-      </VirtualRows>
+      <ListEdges value={edges}>
+        <VirtualRows
+          scroller={scroller}
+          shiftedBy={shiftedBy}
+          keys={keys}
+          estimate={ROW_ESTIMATE_PX}
+          overscan={overscan}
+          anchor={VIRTUAL_ROWS_ANCHOR.START}
+          listItems
+          holdsFocus
+          className="ui-task-rows"
+          aria-label={label}
+          handle={run}
+        >
+          {children}
+        </VirtualRows>
+      </ListEdges>
       {after === undefined ? null : (
         <ul className={ROWS} aria-label={after.label}>
           {after.lines}

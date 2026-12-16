@@ -6,6 +6,7 @@ import { countedNumber } from "./service-wire.js";
 export const BROWSER_LIVE = {
   PATH: "/api/browser/live",
   QUERY: { AGENT: "agent", TASK: "task", TAB: "tab" },
+  DESKTOP_TAB: "desktop",
 } as const;
 
 export const BROWSER_LIVE_CLOSE_REASON = {
@@ -39,12 +40,14 @@ export const BROWSER_LIVE_SERVER = {
   CLOSED: "closed",
   INSPECTED: "inspected",
   PICKED: "picked",
+  DESKTOP: "desktop",
 } as const;
 
 export const BROWSER_LIVE_CLIENT = {
   TAKE_OVER: "take-over",
   HAND_BACK: "hand-back",
   VIEWPORT: "viewport",
+  VIEWPORT_PRESET: "viewport-preset",
   MOUSE: "mouse",
   WHEEL: "wheel",
   KEY: "key",
@@ -55,6 +58,24 @@ export const BROWSER_LIVE_CLIENT = {
   INSPECT: "inspect",
   PICK: "pick",
 } as const;
+
+export const BROWSER_VIEWPORT_PRESET = {
+  DESKTOP: "desktop",
+  TABLET: "tablet",
+  PHONE: "phone",
+} as const;
+
+export type BrowserViewportPreset =
+  (typeof BROWSER_VIEWPORT_PRESET)[keyof typeof BROWSER_VIEWPORT_PRESET];
+
+export const BROWSER_VIEWPORT_PRESET_SIZE = {
+  [BROWSER_VIEWPORT_PRESET.DESKTOP]: { width: 1280, height: 800, mobile: false },
+  [BROWSER_VIEWPORT_PRESET.TABLET]: { width: 768, height: 1024, mobile: true },
+  [BROWSER_VIEWPORT_PRESET.PHONE]: { width: 390, height: 844, mobile: true },
+} as const satisfies Record<
+  BrowserViewportPreset,
+  { readonly width: number; readonly height: number; readonly mobile: boolean }
+>;
 
 export const BROWSER_LIVE_HISTORY = {
   BACK: "back",
@@ -193,6 +214,11 @@ const browserLivePickedSchema = EffectSchema.Struct({
   element: EffectSchema.NullOr(browserLivePickedElementSchema),
 });
 
+const browserLiveDesktopSchema = EffectSchema.Struct({
+  type: EffectSchema.Literal(BROWSER_LIVE_SERVER.DESKTOP),
+  empty: EffectSchema.Boolean,
+});
+
 /** @public */
 export const browserLiveServerMessageSchema = EffectSchema.Union([
   browserLiveFrameSchema,
@@ -202,6 +228,7 @@ export const browserLiveServerMessageSchema = EffectSchema.Union([
   browserLiveClosedSchema,
   browserLiveInspectedSchema,
   browserLivePickedSchema,
+  browserLiveDesktopSchema,
 ]);
 
 export type BrowserLiveServerMessage = typeof browserLiveServerMessageSchema.Type;
@@ -218,6 +245,11 @@ const browserLiveViewportSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.VIEWPORT),
   width: pixelsSchema,
   height: pixelsSchema,
+});
+
+const browserLiveViewportPresetSchema = EffectSchema.Struct({
+  type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.VIEWPORT_PRESET),
+  preset: EffectSchema.Literals(Object.values(BROWSER_VIEWPORT_PRESET)),
 });
 
 const browserLiveMouseSchema = EffectSchema.Struct({
@@ -289,6 +321,7 @@ export const browserLiveClientMessageSchema = EffectSchema.Union([
   browserLiveTakeOverSchema,
   browserLiveHandBackSchema,
   browserLiveViewportSchema,
+  browserLiveViewportPresetSchema,
   browserLiveMouseSchema,
   browserLiveWheelSchema,
   browserLiveKeySchema,

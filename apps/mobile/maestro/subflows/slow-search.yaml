@@ -1,11 +1,35 @@
 appId: dev.vespin.ios
+env:
+  TIMES: ${TIMES || '10'}
+  DIRECTION: ${DIRECTION || 'DOWN'}
 ---
-- repeat:
-    times: 10
-    while:
-      notVisible: "${ELEMENT}"
+- runFlow:
+    when:
+      true: ${DIRECTION != 'UP'}
     commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 35%"
-          duration: 2000
+      - repeat:
+          times: ${TIMES}
+          while:
+            notVisible: "${ELEMENT}"
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 35%"
+                duration: 2000
+            - waitForAnimationToEnd:
+                timeout: 3000
+- runFlow:
+    when:
+      true: ${DIRECTION == 'UP'}
+    commands:
+      - repeat:
+          times: ${TIMES}
+          while:
+            notVisible: "${ELEMENT}"
+          commands:
+            - swipe:
+                start: "50%, 35%"
+                end: "50%, 70%"
+                duration: 2000
+            - waitForAnimationToEnd:
+                timeout: 3000

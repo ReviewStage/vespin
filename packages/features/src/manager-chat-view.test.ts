@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
-import { chatRunOpens, inboxRunMark } from "./manager-chat-view.js";
+import { chatRunOpens, inboxRunMark, threadButtonWords } from "./manager-chat-view.js";
 
 const CHARLES = { userId: "user-charles", name: "Charles" } as const;
 
@@ -43,6 +43,25 @@ describe("chatRunOpens", () => {
     ).toEqual([true, false, true, false, true, true, true, true, true]);
   });
 
+  it("opens a run at every message carrying a Slack chip, and at the one after it", () => {
+    const fromSlack = (at: number) => ({ ...inboxRunMark(said(at, ADA)), slackWritten: true });
+
+    const postedToSlack = (at: number) => ({
+      ...inboxRunMark(said(at, ADA)),
+      slackMessageUrl: "https://slack.com/archives/C0001/p1764000000000200",
+    });
+
+    expect(
+      chatRunOpens([
+        inboxRunMark(said(0, ADA)),
+        fromSlack(MINUTE),
+        postedToSlack(2 * MINUTE),
+        inboxRunMark(said(3 * MINUTE, ADA)),
+        inboxRunMark(said(4 * MINUTE, ADA)),
+      ]),
+    ).toEqual([true, true, true, true, false]);
+  });
+
   it("never groups two messages whose sender is unknown", () => {
     const gone = (at: number): InboxMessage => ({
       id: String(at),
@@ -53,4 +72,49 @@ describe("chatRunOpens", () => {
 
     expect(chatRunOpens([gone(0), gone(MINUTE)].map(inboxRunMark))).toEqual([true, true]);
   });
+
+  it("opens a run for a Slack teammate's answer kept under the owner's account, in either order", () => {
+    const hunter: InboxMessage = {
+      ...said(MINUTE, CHARLES),
+      slackAuthor: { name: "Hunter" },
+    };
+
+    expect(chatRunOpens([said(0, CHARLES), hunter].map(inboxRunMark))).toEqual([true, true]);
+    expect(chatRunOpens([hunter, said(2 * MINUTE, CHARLES)].map(inboxRunMark))).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("opens a run when a member's messages switch between typed and an outside app, or between apps", () => {
+    const typed = (at: number) => inboxRunMark(said(at, ADA));
+    const via = (at: number, viaClientId: string) => ({ ...typed(at), viaClientId });
+
+    expect(
+      chatRunOpens([
+        typed(0),
+        via(MINUTE, "claude-code"),
+        via(2 * MINUTE, "claude-code"),
+        via(3 * MINUTE, "cursor"),
+        typed(4 * MINUTE),
+        typed(5 * MINUTE),
+      ]),
+    ).toEqual([true, true, false, true, true, false]);
+  });
+});
+
+describe("threadButtonWords", () => {
+  it.each([
+    { count: 0, drafted: false, open: false, words: "Reply in thread" },
+    { count: 2, drafted: false, open: false, words: "2 replies" },
+    { count: 0, drafted: true, open: false, words: "1 draft" },
+    { count: 2, drafted: true, open: false, words: "2 replies & 1 draft" },
+    { count: 0, drafted: true, open: true, words: "Reply in thread" },
+    { count: 2, drafted: true, open: true, words: "2 replies" },
+  ])(
+    "says $words for $count replies, drafted $drafted, open $open",
+    ({ count, drafted, open, words }) => {
+      expect(threadButtonWords(count, drafted, open)).toBe(words);
+    },
+  );
 });

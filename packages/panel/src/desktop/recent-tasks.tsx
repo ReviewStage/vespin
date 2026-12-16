@@ -116,7 +116,6 @@ const GlanceTaskRow = memo(function GlanceTaskRow({
       assigneeHeld={face && assigneeFace(task, directory) === undefined}
       chosen={undefined}
       more={more}
-      edges={TASK_ROW_EDGES.UNCHOSEN}
       unread={unread(task)}
       card={taskCardOf(tasks, task, now)}
       onOpen={() => onOpen(task.id)}
@@ -194,13 +193,7 @@ export function RecentTasksSkeleton({
         <GlanceRows label={label} cells={cellsOf(face)} joinsWalk={false}>
           {(cells) =>
             SKELETON_NAMES.map((name) => (
-              <TaskRowSkeleton
-                key={name}
-                cells={cells}
-                name={name}
-                content={blocks}
-                edges={TASK_ROW_EDGES.UNCHOSEN}
-              />
+              <TaskRowSkeleton key={name} cells={cells} name={name} content={blocks} />
             ))
           }
         </GlanceRows>

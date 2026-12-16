@@ -1,18 +1,51 @@
+import { accountPictureAt, pinnedPictureUrl, slackAvatarUrl } from "@repo/features/account-picture";
+import { emojiPresentation } from "@repo/features/emoji-wire";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import type { ModelProvider } from "@repo/features/models-wire";
+import { identityLetter } from "@repo/features/workspace-tile";
+import type { WriteVia } from "@repo/features/write-via";
+import { Image } from "expo-image";
+import { SymbolView } from "expo-symbols";
+import { type ReactNode, useState } from "react";
+import {
+  Image as Photo,
+  PixelRatio,
+  Text as RawText,
+  StyleSheet,
+  useColorScheme,
+  View,
+} from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
-import { InlineHost } from "./inline-host.js";
-import { Avatar, ManagerFace } from "./marks.js";
+import {
+  MANAGER_FACE_EDGE_WIDTH,
+  MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
+} from "./manager-face-look.js";
+import {
+  HARNESS_MARK_ASSET,
+  LETTER_SCALE,
+  TILE_GLYPH_SCALE,
+  TILE_MARK_SCALE,
+  TILE_ROUNDING,
+} from "./mark-look.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
+import { Press, RowPress } from "./press.js";
 import { type MessageReminded, messageMarkDue, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
+import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
+import { NativeViaMark } from "./via-mark.js";
+import { tileHue } from "./workspace-tile-model.js";
 
 export const MESSAGE_SEAT = SPACE.S12;
 
@@ -26,6 +59,7 @@ const HOLD_OPENS_NOTHING = () => undefined;
 
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
+  centered: { alignItems: "center", justifyContent: "center" },
   reminded: {
     marginHorizontal: -SPACE.S1,
     paddingHorizontal: SPACE.S1,
@@ -54,6 +88,110 @@ export interface MessageFaces {
   readonly picture?: ((userId: string | undefined) => string | undefined) | undefined;
 }
 
+function NativeAvatar({
+  name,
+  picture,
+  id = name,
+  size,
+}: {
+  readonly name: string;
+  readonly picture?: string | undefined;
+  readonly id?: string | undefined;
+  readonly size: number;
+}) {
+  const dark = useColorScheme() === "dark";
+  const pinned = pinnedPictureUrl(picture) ?? slackAvatarUrl(picture);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const photographed = pinned !== undefined && pinned !== failed;
+  const round = { width: size, height: size, borderRadius: size / 2, overflow: "hidden" } as const;
+
+  if (photographed) {
+    const address = accountPictureAt(pinned, size * PixelRatio.get());
+
+    return (
+      <Image
+        source={{ uri: address }}
+        cachePolicy="memory-disk"
+        recyclingKey={address}
+        contentFit="cover"
+        onError={() => setFailed(pinned)}
+        style={round}
+        accessible={false}
+      />
+    );
+  }
+
+  return (
+    <View style={[round, styles.centered, { backgroundColor: tileHue(id, dark) }]}>
+      <RawText
+        allowFontScaling={false}
+        style={{ fontSize: size * LETTER_SCALE, fontWeight: "600", color: ON_IDENTITY }}
+      >
+        {identityLetter(name)}
+      </RawText>
+    </View>
+  );
+}
+
+function NativeManagerFace({
+  face,
+  size,
+}: {
+  readonly face: ManagerFaceValue;
+  readonly size: number;
+}) {
+  const colors = useColors();
+  const dark = useColorScheme() === "dark";
+  const glyph = managerFaceGlyph(face);
+
+  if (glyph !== undefined) {
+    return (
+      <View style={[styles.centered, { width: size, height: size }]}>
+        <SymbolView
+          name={glyphSymbol(glyph)}
+          size={size * MANAGER_FACE_GLYPH_SCALE}
+          tintColor={managerFaceInk(face, dark, colors.TEXT)}
+          accessibilityElementsHidden
+        />
+      </View>
+    );
+  }
+
+  if (face.emoji !== undefined) {
+    const edge = managerFaceEdge(dark);
+
+    return (
+      <View
+        style={[
+          styles.centered,
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: managerFaceFill(face, dark),
+          },
+          edge === undefined
+            ? undefined
+            : { borderWidth: MANAGER_FACE_EDGE_WIDTH, borderColor: edge },
+        ]}
+      >
+        <RawText allowFontScaling={false} style={{ fontSize: size * MANAGER_FACE_EMOJI_SCALE }}>
+          {emojiPresentation(face.emoji)}
+        </RawText>
+      </View>
+    );
+  }
+
+  return (
+    <Photo
+      source={{ uri: managerFaceAsset(face, false) }}
+      style={{ width: size, height: size }}
+      resizeMode="contain"
+      accessibilityElementsHidden
+    />
+  );
+}
+
 export function SenderFace({
   sender,
   faces,
@@ -63,31 +201,70 @@ export function SenderFace({
   readonly faces: MessageFaces;
   readonly size: number;
 }) {
-  const face =
-    sender.manager && faces.manager !== undefined ? (
-      <ManagerFace face={faces.manager} size={size} />
-    ) : (
-      <Avatar
-        name={sender.name}
-        picture={faces.picture?.(sender.userId)}
-        id={sender.userId ?? sender.name}
-        size={size}
-      />
-    );
-
-  return <FaceHost size={size}>{face}</FaceHost>;
-}
-
-export function FaceHost({
-  size,
-  children,
-}: {
-  readonly size: number;
-  readonly children: ReactNode;
-}) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <InlineHost style={{ width: size, height: size }}>{children}</InlineHost>
+      {sender.manager && faces.manager !== undefined ? (
+        <NativeManagerFace face={faces.manager} size={size} />
+      ) : (
+        <NativeAvatar
+          name={sender.name}
+          picture={faces.picture?.(sender.userId)}
+          id={sender.userId ?? sender.name}
+          size={size}
+        />
+      )}
+    </View>
+  );
+}
+
+export function AgentFace({
+  harness,
+  face,
+  size,
+}: {
+  readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFaceValue | undefined;
+  readonly size: number;
+}) {
+  const colors = useColors();
+
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {face !== undefined ? (
+        <NativeManagerFace face={face} size={size} />
+      ) : (
+        <View
+          style={[
+            styles.centered,
+            {
+              width: size,
+              height: size,
+              borderRadius: size * TILE_ROUNDING,
+              backgroundColor: colors.WELL,
+            },
+          ]}
+        >
+          {harness === undefined ? (
+            <SymbolView
+              name={glyphSymbol(GLYPH.AGENT)}
+              size={size * TILE_GLYPH_SCALE}
+              tintColor={colors.TEXT}
+              accessibilityElementsHidden
+            />
+          ) : (
+            <Photo
+              source={{ uri: HARNESS_MARK_ASSET[harness] }}
+              style={{
+                width: size * TILE_MARK_SCALE,
+                height: size * TILE_MARK_SCALE,
+                tintColor: colors.TEXT,
+              }}
+              resizeMode="contain"
+              accessibilityElementsHidden
+            />
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -150,19 +327,23 @@ export function MessageRow({
   address,
   stamp,
   mark,
+  via,
   onOpenLink,
   reminded,
   settled,
+  onOpen,
   children,
 }: {
   readonly name: string;
   readonly face: ReactNode;
   readonly opens: boolean;
+  readonly onOpen?: (() => void) | undefined;
   readonly settled?: SettledSaid | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
+  readonly via?: WriteVia | undefined;
   readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
@@ -192,6 +373,7 @@ export function MessageRow({
                 {name}
               </Text>
             </SenderPress>
+            {via === undefined ? null : <NativeViaMark via={via} />}
             {settled === undefined ? null : (
               <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
                 {SETTLED_DID[settled]}
@@ -212,14 +394,16 @@ export function MessageRow({
 
   const due = reminded !== undefined && messageMarkDue(reminded);
 
+  const gap = {
+    paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+  } as const;
+
+  const said = onOpen === undefined ? seated : <RowPress onPress={onOpen}>{seated}</RowPress>;
+
   return (
-    <View
-      style={{
-        paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
-      }}
-    >
+    <View style={gap}>
       {reminded === undefined ? (
-        seated
+        said
       ) : (
         <View
           style={
@@ -228,7 +412,7 @@ export function MessageRow({
         >
           <ReminderLine reminded={reminded} />
           <MessageWashProvider color={due ? colors.ATTENTION_TINT : undefined}>
-            {seated}
+            {said}
           </MessageWashProvider>
         </View>
       )}

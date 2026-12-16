@@ -24,7 +24,7 @@ import {
   agentPendingApprovalSchema,
 } from "@repo/features/agent-approval-wire";
 import { CommandPrefixSchema, cutText, type WireBoundaryInput, type WireValue } from "@repo/wire";
-import { Effect, Option, Predicate, Schema } from "effect";
+import { Array as Arr, Effect, Option, Predicate, Schema } from "effect";
 
 const ANSWER_OF_DECISION = {
   [APPROVAL_DECISION.ALLOW]: APPROVAL_ANSWER.ALLOW,
@@ -82,7 +82,7 @@ function cutValue<Value>(value: Value, depth: number): WireBoundaryInput {
 
   if (depth >= MAX_INPUT_DEPTH) return null;
 
-  if (Array.isArray(value)) {
+  if (Arr.isArray(value)) {
     return value.slice(0, APPROVAL_INPUT.ITEMS_MAX).map((each) => cutValue(each, depth + 1));
   }
 
@@ -91,7 +91,7 @@ function cutValue<Value>(value: Value, depth: number): WireBoundaryInput {
   );
 }
 
-function keptApprovalInput(
+export function keptApprovalInput(
   input: (typeof RunnerApprovalRequestedSchema.Type)["input"],
 ): AgentPendingApproval["input"] {
   const cut = readInput(cutValue(input, 0));

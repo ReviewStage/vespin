@@ -7,7 +7,6 @@ import {
   StackSubtitle,
   useBarScheme,
   useColors,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -19,11 +18,11 @@ import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { useShowSidebarAct } from "./split-columns.js";
+import { deduplicatePushRouter } from "./stack-router.js";
 
 const COVERED_SCREENS_REST = 2;
 
 const SPLIT_ROOT = {
-  INBOX: "inbox/index",
   TASKS: "tasks/index",
 } as const;
 
@@ -40,8 +39,7 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 const AGENTS_ROOT = "agents/index";
 
 const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
-  [AGENTS_ROOT, IOS_PLACE_WORDS.AGENTS],
-  [TAB_ROOT.INBOX, IOS_PLACE_WORDS.INBOX],
+  [AGENTS_ROOT, IOS_PLACE_WORDS.HOME],
   [TAB_ROOT.TASKS, IOS_PLACE_WORDS.TASKS],
   [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
   [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
@@ -56,10 +54,10 @@ function rootTitle(routeName: string, regular: boolean): string {
   return columnBarTitled ? "" : (ROOT_TITLES.get(routeName) ?? "");
 }
 
-function drawsLargeTitle(routeName: string, compact: boolean): boolean {
+function drawsLargeTitle(routeName: string): boolean {
   if (!TAB_ROOTS.has(routeName)) return false;
 
-  return !APP_SIDEBAR || (routeName === TAB_ROOT.INBOX && compact);
+  return !APP_SIDEBAR;
 }
 
 function hidesTabs(routeName: string): boolean {
@@ -99,7 +97,6 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
-  const rail = useSideRail();
   const sizeClass = useWindowSizeClass();
   const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
   const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
@@ -107,6 +104,7 @@ export function TabStack() {
 
   const stack = (
     <Stack
+      UNSTABLE_router={deduplicatePushRouter}
       activityEnabled={COVERED_SCREENS_REST}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
@@ -117,7 +115,7 @@ export function TabStack() {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(drawsLargeTitle(route.name, compact) && {
+        ...(drawsLargeTitle(route.name) && {
           headerLargeTitleEnabled: true,
           headerLargeTitleStyle: { color: colors.TEXT },
           headerLargeTitleShadowVisible: false,
@@ -139,7 +137,7 @@ export function TabStack() {
       })}
     >
       {agentRouteBar(agentBarReads)}
-      {threadRouteBar(rail)}
+      {threadRouteBar()}
     </Stack>
   );
 

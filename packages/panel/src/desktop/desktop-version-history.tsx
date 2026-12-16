@@ -5,7 +5,7 @@ import { descriptionSections } from "@repo/features/description-sections";
 import { VERSION_CHANGE } from "@repo/features/description-version-change";
 import { type ChangedSection, changedSections } from "@repo/features/description-version-diff";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { sectionAnchors } from "@repo/features/mention-link";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";
@@ -16,6 +16,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
+  Badge,
   CALL_CARD_SURFACE,
   EmptyState,
   ERROR_STATE_PLACEMENT,
@@ -53,6 +54,7 @@ import {
 } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
 import { ArrowUpRightIcon, GLYPH, RotateCcwIcon } from "@repo/ui/icons";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   VIRTUAL_ROW_KEY_ATTRIBUTE,
   VIRTUAL_ROWS_ANCHOR,
@@ -64,6 +66,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, type RefObject, useEffect, useMemo, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard, LeftWords } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
+import { viaMarkOf } from "../app-marks.js";
 import { CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useListEdge, useScreenRef, useScreenSplit } from "../column-split.js";
@@ -167,6 +170,7 @@ function sourceItem(source: SourceDoor): MenuAction {
 function RevisionRow({
   line,
   author,
+  current,
   selected,
   now,
   place,
@@ -181,6 +185,7 @@ function RevisionRow({
 }: {
   line: DescriptionRevisionLine;
   author: Actor;
+  current: boolean;
   selected: boolean;
   now: number;
   place: VirtualRowPlace;
@@ -218,9 +223,17 @@ function RevisionRow({
         place={place}
         leading={<ActorMark actor={author} size={ACTOR_SIZE.ROW} />}
         title={
-          <span className={VERSION_AUTHOR} data-author={author.kind}>
-            {actorName(author)}
-            <LeftWords actor={author} />
+          <span className="inline-flex min-w-0 items-center gap-tight-gap">
+            <span className={VERSION_AUTHOR} data-author={author.kind}>
+              {actorName(author)}
+              <LeftWords actor={author} />
+            </span>
+            {viaMarkOf(lastEdit.via)}
+            {current ? (
+              <Badge>
+                <ReplayUnmask>{VERSION_HISTORY_WORDS.CURRENT}</ReplayUnmask>
+              </Badge>
+            ) : null}
           </span>
         }
         description={
@@ -536,11 +549,13 @@ function sectionsFailed(
 
 function VersionPage({
   subject,
+  author,
   restore,
   section,
   lead,
 }: {
   subject: VersionSubject;
+  author: Actor | undefined;
   restore: VersionRestore;
   section: number | undefined;
   lead: React.ReactNode;
@@ -551,6 +566,7 @@ function VersionPage({
     return (
       <VersionView
         viewing={versions.viewing}
+        author={author}
         restore={restore}
         title={subject.title}
         section={section}
@@ -899,6 +915,7 @@ function DesktopVersionHistoryBody({
                           line={line}
                           place={place}
                           author={author}
+                          current={index === 0}
                           source={sourceOf(line, author)}
                           selected={line.seq === versions.selected}
                           now={now}
@@ -991,6 +1008,11 @@ function DesktopVersionHistoryBody({
         <PageFind page={FIND_PAGE.VERSION_HISTORY} at={String(versions.selected)} active>
           <VersionPage
             subject={subject}
+            author={
+              versions.viewing === undefined
+                ? undefined
+                : revisionAuthorOf(versions.viewing.line, reader, agents)
+            }
             restore={restore}
             section={opened === undefined ? undefined : unit}
             lead={

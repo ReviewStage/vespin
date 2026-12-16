@@ -1,9 +1,11 @@
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
-import { MARK_SIZE, type MenuPhotoFile, menuPhotoFile } from "@repo/ui-native";
+import { heldPicture, MARK_SIZE, type MenuPhotoFile, menuPhotoFile } from "@repo/ui-native";
+import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, PixelRatio } from "react-native";
+import { cachedPicture } from "./cached-media.js";
 import type { PictureOf } from "./member-pictures.js";
 
 const PHOTO_LIFETIME = 24 * 60 * 60 * 1000;
@@ -13,6 +15,8 @@ const FILE_SCHEME = "file://";
 const DATA_SCHEME = "data:";
 
 const DAY_PARAMETER = "vespin-day";
+
+const DATA_PHOTO_PREFIX = "menu-photo";
 
 const RETRY_AFTER = 10 * 60 * 1000;
 
@@ -38,13 +42,18 @@ async function keptFile(key: string): Promise<string | undefined> {
   return path === null ? undefined : `${FILE_SCHEME}${path}`;
 }
 
-async function keptPhoto(address: string): Promise<HeldPhoto | undefined> {
-  if (address.startsWith(DATA_SCHEME)) {
-    await Image.writeToCacheAsync(await Image.loadAsync(address), address);
-    const uri = await keptFile(address);
+async function keptDataPhoto(address: string): Promise<HeldPhoto | undefined> {
+  const held = heldPicture(address);
 
-    return uri === undefined ? undefined : { uri, at: Date.now() };
-  }
+  if (held === undefined) return undefined;
+  const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, address);
+  const uri = await cachedPicture(DATA_PHOTO_PREFIX, digest, held.mediaType, held.base64);
+
+  return uri === undefined ? undefined : { uri, at: Date.now() };
+}
+
+async function keptPhoto(address: string): Promise<HeldPhoto | undefined> {
+  if (address.startsWith(DATA_SCHEME)) return keptDataPhoto(address);
 
   const today = dayAddress(address, 0);
   const read = await Image.prefetch([today], { cachePolicy: "disk" }).catch(() => false);

@@ -26,6 +26,7 @@ import {
   foregroundStyle,
   frame,
   id,
+  labelStyle,
   labelsHidden,
   lineLimit,
   menuIndicator,
@@ -46,10 +47,12 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { RECOMMENDED_TAG_LOOK, RecommendedTag } from "./ask-recommended-tag.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
 import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
@@ -115,6 +118,11 @@ const HAIRLINE = 0.5;
 
 const CAPSULE_PADDING = { horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 } as const;
 
+type ButtonAccent = {
+  readonly fill: string;
+  readonly ink: string;
+};
+
 type ButtonProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
@@ -124,7 +132,8 @@ type ButtonProps = {
   readonly destructive?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
-  readonly onPress: () => void;
+  readonly accent?: ButtonAccent | undefined;
+  readonly onPress?: (() => void) | undefined;
 };
 
 const FILLED_LOOKS: ReadonlySet<ButtonLook> = new Set([
@@ -148,13 +157,19 @@ function outlinedModifiers(colors: BrandColors, accent: boolean) {
   ];
 }
 
-function lookModifiers(look: ButtonLook, colors: BrandColors, accent: boolean, filled: boolean) {
+function lookModifiers(
+  look: ButtonLook,
+  colors: BrandColors,
+  accent: boolean,
+  filled: boolean,
+  custom?: ButtonAccent,
+) {
   if (look === BUTTON_LOOK.OUTLINED) return outlinedModifiers(colors, accent);
 
   return [
     buttonStyle(look),
-    ...(accent ? [tint(filled ? colors.ACCENT : colors.TEXT)] : []),
-    ...(filled ? [foregroundStyle(colors.ON_ACCENT)] : []),
+    ...(accent ? [tint(filled ? (custom?.fill ?? colors.ACCENT) : colors.TEXT)] : []),
+    ...(filled ? [foregroundStyle(custom?.ink ?? colors.ON_ACCENT)] : []),
   ];
 }
 
@@ -174,9 +189,10 @@ export function Button(props: ButtonProps) {
           }
         : actContent(label, symbol))}
       role={props.destructive === true ? "destructive" : "default"}
-      onPress={props.onPress}
+      {...(props.onPress === undefined ? {} : { onPress: props.onPress })}
       modifiers={[
-        ...lookModifiers(look, colors, accent, filled),
+        ...lookModifiers(look, colors, accent, filled, props.accent),
+        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         controlSize(size),
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
         disabledModifier(props.disabled === true),
@@ -253,6 +269,8 @@ export const CHIP_SIZE = {
 export type ChipSize = (typeof CHIP_SIZE)[keyof typeof CHIP_SIZE];
 
 const SMALL_CHIP_PADDING = { horizontal: SPACE.S3, vertical: SPACE.S1 } as const;
+
+const LABEL_PADDING = { horizontal: SPACE.S2, vertical: SPACE.S1 } as const;
 
 const OPTION_LOOKS: ReadonlySet<ChipLook> = new Set([
   CHIP_LOOK.OPTION,
@@ -384,18 +402,7 @@ function ButtonOptionFace({
       >
         {label}
       </Text>
-      {recommended ? (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.BADGE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT_MUTED),
-            lineLimit(1),
-            fixedSize(),
-          ]}
-        >
-          {RECOMMENDED}
-        </Text>
-      ) : null}
+      {recommended ? <RecommendedTag look={RECOMMENDED_TAG_LOOK.BUTTON} /> : null}
     </HStack>
   );
 }
@@ -447,6 +454,7 @@ function OptionChip({ label, symbol, onPress, look }: ChipProps) {
         buttonStyle(
           recommended ? BUTTON_LOOK.PROMINENT : quiet ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED,
         ),
+        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize(BUTTON_SIZE.REGULAR),
         tint(recommended ? colors.ACCENT : quiet ? colors.TEXT_MUTED : colors.TEXT),
@@ -485,6 +493,7 @@ export function Chip(props: ChipProps) {
       onPress={onPress}
       modifiers={[
         buttonStyle("bordered"),
+        ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize("small"),
         tint(colors.TEXT),
@@ -543,7 +552,10 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
         {scopes.map((scope) => (
           <SwiftUIButton
             key={scope.label}
-            onPress={scope.onPress}
+            onPress={() => {
+              if (!scope.selected) buzz(BUZZ.SELECTION);
+              scope.onPress();
+            }}
             modifiers={[
               id(scope.label),
               accessibilityIdentifier(scope.label),
@@ -571,7 +583,12 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   );
 }
 
-export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
+export function ScopeControl({
+  label,
+  scopes,
+  look = SCOPE_LOOK.SEGMENTED,
+  inset = true,
+}: ListScopes & { readonly inset?: boolean | undefined }) {
   const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
     scopes.find((scope) => scope.label === picked)?.onPress(),
   );
@@ -588,7 +605,7 @@ export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: Lis
         ...(look === SCOPE_LOOK.MENU
           ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
           : []),
-        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
+        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
       ]}
     >
       {scopes.map((scope) => (
@@ -714,7 +731,8 @@ export function FieldChip(props: FieldChipProps) {
     return (
       <HStack
         modifiers={[
-          ...capsuleModifiers(colors, false),
+          padding(SMALL_CHIP_PADDING),
+          background(colors.FILL_STRONG, SwiftModifiers.shapes.capsule()),
           accessibilityElement("ignore"),
           accessibilityLabel(props.heard ?? props.label),
         ]}
@@ -801,17 +819,18 @@ export function PriorityChip({
 export function LabelChip({ name, color }: { readonly name: string; readonly color: string }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const large = useAccessibilitySize();
   const inks = labelFill(color);
   const shown = inks === undefined ? undefined : dark ? inks.dark : inks.light;
 
   return (
     <HStack
       modifiers={[
+        padding(LABEL_PADDING),
+        background(shown?.fill ?? colors.FILL_STRONG, SwiftModifiers.shapes.capsule()),
         ...(shown === undefined
-          ? capsuleModifiers(colors, false)
+          ? []
           : [
-              padding(CAPSULE_PADDING),
-              background(shown.fill, SwiftModifiers.shapes.capsule()),
               strokeBorder({
                 content: shown.edge,
                 // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
@@ -823,11 +842,15 @@ export function LabelChip({ name, color }: { readonly name: string; readonly col
         accessibilityLabel(name),
       ]}
     >
-      <CapsuleWords
-        label={name}
-        ink={shown?.words ?? colors.TEXT_BODY}
-        countInk={colors.TEXT_MUTED}
-      />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.TIME, weight: "medium" }),
+          foregroundStyle(shown?.words ?? colors.TEXT_BODY),
+          ...(large ? [] : [lineLimit(1)]),
+        ]}
+      >
+        {name}
+      </Text>
     </HStack>
   );
 }

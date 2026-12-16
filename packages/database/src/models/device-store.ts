@@ -4,11 +4,13 @@ import {
   DEVICE_CAPABILITY,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
+  DEVICE_VMS_UNAVAILABLE,
   type DeviceArch,
   type DeviceCapability,
   type DeviceMachine,
   type DevicePlatform,
   type DeviceSetup,
+  type DeviceVmsUnavailable,
   deviceSetupSchema,
   HOST_UPDATE,
   type HostUpdate,
@@ -20,6 +22,7 @@ import {
   type MachineCommandMode,
   type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
+  type MachineUsage,
   machineCommandModeSchema,
 } from "@repo/features/machine-command-wire";
 import {
@@ -47,6 +50,7 @@ import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
 import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
+import { markHostSandboxesOnDeviceDeleted } from "./host-sandboxes.js";
 import { workspaceReachableBy } from "./workspace-store.js";
 
 export const MACHINE_LISTENER_FRESH_MS = 45_000;
@@ -141,6 +145,7 @@ export type DeviceRegistration = Omit<
     readonly capabilities?: readonly DeviceCapability[] | undefined;
     readonly setup?: DeviceSetup | undefined;
     readonly setupFailure?: string | undefined;
+    readonly vmsUnavailable?: DeviceVmsUnavailable | undefined;
   };
 
 const hostStandsOnline: SQL | undefined = and(
@@ -159,6 +164,7 @@ const upsertDevice = SqlSchema.findAll({
     ...MachineColumnsSchema.fields,
     setup: Schema.NullOr(deviceSetupSchema),
     setupFailure: Schema.NullOr(Schema.String),
+    vmsUnavailable: Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -181,6 +187,7 @@ const upsertDevice = SqlSchema.findAll({
     capabilities,
     setup,
     setupFailure,
+    vmsUnavailable,
     now,
   }) =>
     Database.use((db) =>
@@ -204,6 +211,7 @@ const upsertDevice = SqlSchema.findAll({
           capabilities: [...capabilities],
           setup,
           setupFailure,
+          vmsUnavailable,
           lastSeenAt: now,
           awayAt: null,
         })
@@ -225,6 +233,7 @@ const upsertDevice = SqlSchema.findAll({
             capabilities: [...capabilities],
             setup,
             setupFailure,
+            vmsUnavailable,
             lastSeenAt: now,
             awayAt: null,
           },
@@ -623,43 +632,6 @@ const stampMachineRemoved = SqlSchema.findAll({
     ),
 });
 
-const markCommandsAway = SqlSchema.findAll({
-  Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String, listenerSeenAt: Schema.Date }),
-  execute: ({ now, staleBefore }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ commandsAwayAt: now })
-        .where(
-          and(
-            isNull(device.commandsAwayAt),
-            isNull(device.removedAt),
-            exists(
-              db
-                .select({ one: sql`1` })
-                .from(machineCommandDeviceListener)
-                .where(
-                  and(
-                    eq(machineCommandDeviceListener.deviceId, device.id),
-                    lt(machineCommandDeviceListener.seenAt, staleBefore),
-                  ),
-                ),
-            ),
-          ),
-        )
-        .returning({
-          id: device.id,
-          listenerSeenAt: sql<Date>`(${queryBuilder
-            .select({ seenAt: machineCommandDeviceListener.seenAt })
-            .from(machineCommandDeviceListener)
-            .where(eq(machineCommandDeviceListener.deviceId, device.id))})`.mapWith(
-            machineCommandDeviceListener.seenAt,
-          ),
-        }),
-    ),
-});
-
 const listenerStandsOnline: SQL | undefined = and(
   isNull(device.commandsAwayAt),
   isNull(device.removedAt),
@@ -788,6 +760,8 @@ const findWorkspaceMachines = SqlSchema.findAll({
     online: Schema.Boolean,
     commandMode: Schema.NullOr(machineCommandModeSchema),
     computerUse: Schema.NullOr(Schema.Boolean),
+    cpuPercent: Schema.NullOr(Schema.Number),
+    memoryPercent: Schema.NullOr(Schema.Number),
   }),
   execute: ({ readerId, workspaceId, memberId, listenedSince }) =>
     Database.use((db) =>
@@ -800,11 +774,20 @@ const findWorkspaceMachines = SqlSchema.findAll({
           online: machineOnline(listenedSince),
           commandMode: device.commandMode,
           computerUse: device.computerUse,
+          cpuPercent: machineCommandDeviceListener.cpuPercent,
+          memoryPercent: machineCommandDeviceListener.memoryPercent,
         })
         .from(device)
         .innerJoin(
           member,
           and(eq(member.userId, device.userId), eq(member.organizationId, workspaceId)),
+        )
+        .leftJoin(
+          machineCommandDeviceListener,
+          and(
+            eq(machineCommandDeviceListener.deviceId, device.id),
+            gte(machineCommandDeviceListener.seenAt, listenedSince),
+          ),
         )
         .where(
           and(
@@ -853,6 +836,7 @@ export function registerDevice(
         setup: registered.setup ?? null,
         setupFailure:
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
+        vmsUnavailable: registered.vmsUnavailable ?? null,
         now,
       }),
       (rows) =>
@@ -1125,19 +1109,17 @@ export function changeMachine(
 }
 
 export function removeMachine(userId: string, id: string): DeviceEffect<string | undefined> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(stampMachineRemoved({ userId, id, now }), ([removed]) => removed?.txid),
-  );
-}
+  const write = Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const [removed] = yield* stampMachineRemoved({ userId, id, now });
 
-export function markCommandsAwayDevices(
-  now: number,
-  freshMs: number,
-): DeviceEffect<readonly Date[]> {
-  return Effect.map(
-    markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.map((row) => row.listenerSeenAt),
-  );
+    if (removed === undefined) return undefined;
+    yield* markHostSandboxesOnDeviceDeleted(userId, id);
+
+    return removed.txid;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
 }
 
 export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
@@ -1173,6 +1155,7 @@ export interface WorkspaceMachine {
   readonly online: boolean;
   readonly commandMode?: MachineCommandMode;
   readonly computerUse?: boolean;
+  readonly usage?: MachineUsage;
 }
 
 export function workspaceMachinesOf(
@@ -1189,10 +1172,13 @@ export function workspaceMachinesOf(
       listenedSince,
     }),
     (rows) =>
-      rows.map(({ commandMode, computerUse, ...machine }) => ({
+      rows.map(({ commandMode, computerUse, cpuPercent, memoryPercent, ...machine }) => ({
         ...machine,
         ...(commandMode === null ? undefined : { commandMode }),
         ...(computerUse === null ? undefined : { computerUse }),
+        ...(cpuPercent === null || memoryPercent === null
+          ? undefined
+          : { usage: { cpu: cpuPercent, memory: memoryPercent } }),
       })),
   );
 }

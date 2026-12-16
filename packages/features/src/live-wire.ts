@@ -126,6 +126,7 @@ export const LIVE_READ = {
   ACCOUNT_PREFERENCES: "accountPreferences",
   VIEW_CHOICES: "viewChoices",
   LATER: "later",
+  COMPOSER_DRAFTS: "composerDrafts",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
   AGENT_TURN_CHANGES: "agentTurnChanges",
@@ -147,7 +148,6 @@ export const LIVE_READ = {
   INTEGRATIONS: "integrationStatuses",
   INTEGRATION_TOOLS: "integrationTools",
   LINK_STANDINGS: "linkStandings",
-  REPLY_BUTTONS: "replyButtons",
   MEMORIES: "workspaceMemories",
   MODELS: "models",
   PAGES: "pages",
@@ -209,10 +209,16 @@ export const ACCOUNT_INBOX_ITEMS = {
   SETTLED_WINDOW_MILLIS: 30 * 24 * 60 * 60 * 1000,
 } as const;
 
+export const INBOX_RECENT = {
+  API_VERSION: 23,
+  SERVED: "1",
+  SETTLED_COUNT: 25,
+  SETTLED_FROM: "settledFrom",
+} as const;
+
 export const INBOX_THREADS = {
   QUERY: "threads",
   PAGED: "paged",
-  API_VERSION: 13,
 } as const;
 
 export function liveDigestOn(

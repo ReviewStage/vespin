@@ -2,14 +2,14 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import {
+  readAgentOriginsUngated,
   readOriginRunAutomation,
-  readSubjectOrigins,
   type SubjectOrigin,
 } from "@repo/database/models/origins";
 import { slackThreadOfChatRoot } from "@repo/database/models/slack-installation-store";
 import { readWorkspacePullRequestFooter } from "@repo/database/models/workspace-preference-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
-import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { escapePattern } from "@repo/features/text-escape";
@@ -70,14 +70,20 @@ function plainText(text: string): string {
     .replace(MARKDOWN_SPECIAL, (each) => `\\${each}`);
 }
 
-function footerLine(parts: FooterParts): string {
-  const started =
-    parts.startedFrom === undefined
+function askedPart({ startedFrom, requestedBy }: FooterParts): readonly string[] {
+  if (requestedBy === undefined) {
+    return startedFrom === undefined
       ? []
-      : [`Started from [${plainText(parts.startedFrom.label)}](${parts.startedFrom.url})`];
+      : [`Started from [${plainText(startedFrom.label)}](${startedFrom.url})`];
+  }
 
-  const requested = parts.requestedBy === undefined ? [] : [`Requested by ${parts.requestedBy}`];
-  const line = [...started, `[Agent in ${PRODUCT_NAME}](${parts.agentUrl})`, ...requested];
+  return startedFrom === undefined
+    ? [`Requested by ${requestedBy}`]
+    : [`[Requested by ${requestedBy}](${startedFrom.url})`];
+}
+
+function footerLine(parts: FooterParts): string {
+  const line = [...askedPart(parts), `[Agent in ${PRODUCT_NAME}](${parts.agentUrl})`];
 
   return [FOOTER_MARK.OPEN, `<sub>${line.join(SEPARATOR)}</sub>`, FOOTER_MARK.CLOSE].join("\n");
 }
@@ -94,12 +100,12 @@ const slackOrigin = (
     return yield* bot.permalink(channel, ts);
   });
 
-const chatLineSlackLink = (userId: string, managerId: string, root: string) =>
+const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
   Effect.gen(function* () {
     const thread = yield* slackThreadOfChatRoot(managerId, root);
 
     if (Option.isNone(thread)) return Option.none<string>();
-    const manager = yield* readAgent(userId, managerId);
+    const manager = yield* readAgent(readerId, managerId);
 
     if (Option.isNone(manager)) return Option.none<string>();
     const slack = yield* SlackBot;
@@ -108,17 +114,32 @@ const chatLineSlackLink = (userId: string, managerId: string, root: string) =>
     return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
   });
 
+const chatLineOf = (
+  readers: readonly string[],
+  source: { readonly managerId: string; readonly chatId: string },
+) =>
+  Effect.gen(function* () {
+    for (const readerId of new Set(readers)) {
+      const line = yield* readManagerChatMessage(readerId, source.managerId, source.chatId);
+
+      if (Option.isSome(line)) return Option.some({ readerId, line: line.value });
+    }
+
+    return Option.none();
+  });
+
 const chatOrigin = (
-  userId: string,
+  readers: readonly string[],
   step: string,
   source: { readonly managerId: string; readonly chatId: string },
 ): FooterEffect<OriginReading> =>
   Effect.gen(function* () {
-    const line = yield* readManagerChatMessage(userId, source.managerId, source.chatId);
+    const found = yield* chatLineOf(readers, source);
 
-    if (Option.isNone(line)) return NOTHING_READ;
-    const root = line.value.threadRoot ?? line.value.id;
-    const slack = yield* chatLineSlackLink(userId, source.managerId, root);
+    if (Option.isNone(found)) return NOTHING_READ;
+    const { readerId, line } = found.value;
+    const root = line.threadRoot ?? line.id;
+    const slack = yield* chatLineSlackLink(readerId, source.managerId, root);
 
     const startedFrom = Option.match(slack, {
       onSome: (url): StartedFrom => ({ label: STARTED_LABEL.SLACK, url }),
@@ -131,7 +152,7 @@ const chatOrigin = (
       }),
     });
 
-    return { startedFrom, requesterName: line.value.authorName };
+    return { startedFrom, requesterName: line.authorName };
   });
 
 const runOrigin = (step: string, runId: string): FooterEffect<OriginReading> =>
@@ -150,7 +171,7 @@ const runOrigin = (step: string, runId: string): FooterEffect<OriginReading> =>
   }));
 
 function readOrigin(
-  userId: string,
+  callerId: string,
   step: string,
   first: SubjectOrigin | undefined,
 ): FooterEffect<OriginReading> {
@@ -171,7 +192,11 @@ function readOrigin(
     }
 
     case ORIGIN_KIND.MEMBER_MESSAGE:
-      return chatOrigin(userId, step, first.source);
+      return chatOrigin(
+        first.requesterUserId === null ? [callerId] : [first.requesterUserId, callerId],
+        step,
+        first.source,
+      );
     case ORIGIN_KIND.AUTOMATION_RUN:
       return runOrigin(step, first.source.runId);
   }
@@ -184,7 +209,9 @@ const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
     if (requester === null) return undefined;
     const names = yield* readAccountNames([requester]);
 
-    return names.get(requester);
+    const name = names.get(requester);
+
+    return name === undefined || name.trim() === "" ? undefined : name;
   });
 
 const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined> =>
@@ -193,13 +220,9 @@ const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined
 
     const step = yield* workspaceStepOf(userId, agent.organizationId);
 
-    const [first] = yield* readSubjectOrigins(userId, {
-      kind: ORIGIN_SUBJECT.AGENT,
-      agentId: agent.id,
-    });
-
+    const [first] = yield* readAgentOriginsUngated(agent.id);
     const read = yield* readOrigin(userId, step, first);
-    const name = read.requesterName ?? (yield* requesterName(agent, first));
+    const name = (yield* requesterName(agent, first)) ?? read.requesterName;
     const requestedBy = name === undefined || name.trim() === "" ? undefined : plainText(name);
 
     return footerLine({

@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -15,7 +16,7 @@ import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
@@ -24,6 +25,7 @@ import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
+  GEMINI_SILENT_DETAIL,
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UPDATE,
   type GeminiConfig,
@@ -487,6 +489,48 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  { authState: '{"authType":"oauth-personal"}', kept: '{"authType":"oauth-personal"}' },
+  { authState: undefined, kept: undefined },
+])(
+  "writes the plan's sign-in its service handed it under its own home, private to the agent, and hands agy neither variable (auth state $kept)",
+  ({ authState, kept }) =>
+    Effect.gen(function* () {
+      const planEnv = {
+        ...sandboxEnv(),
+        [RUNNER_ENV.AGY_TOKEN]: "plan-token-fixture",
+        ...(authState === undefined ? undefined : { [RUNNER_ENV.AGY_AUTH_STATE]: authState }),
+      };
+
+      const folder = join(planEnv.HOME, ".gemini/antigravity-cli");
+      const stateFile = join(folder, AGY_PIN.LOGIN_FILES.AUTH_STATE);
+      mkdirSync(dirname(stateFile), { recursive: true });
+      writeFileSync(stateFile, "an-earlier-auth-state");
+
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      yield* ran.write({ ...CONFIG, plan: true });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+
+      const tokenFile = join(folder, AGY_PIN.LOGIN_FILES.TOKEN);
+      const spawned = ran.agy.spawned[0]?.env ?? {};
+
+      expect({
+        token: readFileSync(tokenFile, "utf8"),
+        mode: statSync(tokenFile).mode & 0o777,
+        state: existsSync(stateFile) ? readFileSync(stateFile, "utf8") : undefined,
+        stateMode: existsSync(stateFile) ? statSync(stateFile).mode & 0o777 : undefined,
+        handed: [spawned[RUNNER_ENV.AGY_TOKEN], spawned[RUNNER_ENV.AGY_AUTH_STATE]],
+      }).toEqual({
+        token: "plan-token-fixture",
+        mode: 0o600,
+        state: kept,
+        stateMode: kept === undefined ? undefined : 0o600,
+        handed: [undefined, undefined],
+      });
+    }),
+);
+
 it.effect(
   "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy reads none it can use, at its open or at a prompt",
   () =>
@@ -651,6 +695,135 @@ it.effect.each([
         spawned,
       ],
     );
+  }),
+);
+
+it.effect.each([
+  { name: "a resumed session", session: FAKE_SESSION },
+  { name: "a new session", session: undefined },
+])("Gemini answers the first prompt when its tools list after opening $name", ({ session }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const reply = {
+      sessionUpdate: GEMINI_UPDATE.AGENT_MESSAGE_CHUNK,
+      content: { type: "text", text: "I have the workspace tools." },
+    };
+
+    const { write, run } = yield* launch(
+      [
+        {
+          sessions: [FAKE_SESSION],
+          listsOnSession: true,
+          listsAfter: "3 seconds",
+          prompts: [{ updates: [reply] }],
+        },
+      ],
+      service,
+    );
+
+    yield* write(session === undefined ? CONFIG : { ...CONFIG, session });
+    yield* write(message("Still there?", LINE.FIRST));
+
+    for (let second = 0; second < 30 && run.pollUnsafe() === undefined; second += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+      yield* TestClock.adjust("1 second");
+    }
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.TURN_ENDED);
+    expect(messagesOf(service.applied)).toContainEqual({
+      jsonrpc: "2.0",
+      method: GEMINI_SESSION_UPDATE,
+      params: { sessionId: FAKE_SESSION, update: reply },
+    });
+  }),
+);
+
+it.effect("reports agy's exit without prompting if it exits while listing tools", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { agy, write, run } = yield* launch(
+      [{ lists: false, exitsOnSession: true, prompts: [] }],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Still there?", LINE.FIRST));
+
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+    expect(messagesOf(service.applied).at(-1)).toEqual({
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail: "agy exited",
+    });
+    expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual([]);
+  }),
+);
+
+const BACKGROUNDED = { ...RUN_COMMAND, title: "sleep 1500", status: "in_progress" };
+
+const WAITING = {
+  sessionUpdate: "agent_message_chunk",
+  content: { type: "text", text: "Started `sleep 1500`; waiting for it to finish." },
+};
+
+it.effect.each([
+  {
+    name: "keeps a turn under way past Gemini's silence limit while a command agy moved to the background still runs, though the model wrote after it",
+    updates: [
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: RUN_COMMAND.toolCallId,
+        kind: RUN_COMMAND.kind,
+        title: "sleep 1500",
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "in_progress",
+      },
+      WAITING,
+    ],
+    end: undefined,
+  },
+  {
+    name: "fails a turn agy holds open silently past Gemini's silence limit once its last command has answered",
+    updates: [
+      { sessionUpdate: "tool_call", ...BACKGROUNDED },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: RUN_COMMAND.toolCallId,
+        status: "completed",
+        content: [
+          { type: "content", content: { type: "text", text: "Command exited with code 0." } },
+        ],
+      },
+      WAITING,
+    ],
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_SILENT_DETAIL },
+  },
+])("$name", ({ updates, end }) =>
+  Effect.gen(function* () {
+    const service = fakeService(GEMINI_UPDATE.AGENT_MESSAGE_CHUNK);
+    const { write, run } = yield* launch([{ prompts: [{ updates, hang: true }] }], service);
+
+    yield* write(CONFIG);
+    yield* write(message("Run the job and wait for it.", LINE.FIRST));
+    yield* service.seen;
+
+    for (let minute = 0; minute <= 13 && run.pollUnsafe() === undefined; minute += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+      yield* TestClock.adjust("1 minute");
+    }
+
+    const endedSilent = run.pollUnsafe() !== undefined;
+
+    if (!endedSilent) yield* write({ type: INPUT_LINE.STOP });
+    yield* Fiber.join(run);
+    const last = messagesOf(service.applied).at(-1);
+
+    assert.deepEqual(endedSilent ? last : undefined, end);
   }),
 );
 
@@ -835,7 +1008,7 @@ it.effect.each([
     }),
 );
 
-it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
+it.effect("leaves a Gemini launch untraced where its caller's trace was not sampled", () =>
   Effect.gen(function* () {
     const sentry = yield* fakeSentry;
     const service = fakeService();
@@ -853,7 +1026,7 @@ it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
       [RUNNER_SPAN.STARTUP, RUNNER_SPAN.FIRST_CHUNK].map(
         (name) => sentSpan(sentry.spans, name)?.status,
       ),
-      ["ok", "ok"],
+      [undefined, undefined],
     );
   }),
 );

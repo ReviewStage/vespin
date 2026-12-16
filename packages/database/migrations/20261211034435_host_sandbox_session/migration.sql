@@ -1,0 +1,1 @@
+ALTER TABLE "host_sandbox" ADD COLUMN "session" text;

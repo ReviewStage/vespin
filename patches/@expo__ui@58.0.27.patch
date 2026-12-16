@@ -35,7 +35,7 @@ index bb1baea3056d9a9386911f801e3a4c6cb7d6993a..f31100dc4b67a045edfbf75dbd0d350f
  export declare function useRecycledRows<ItemT>({ componentName, Slot, data, keyExtractor, renderItem, overscanCount, estimatedItemSize, }: {
      /** Name used in error messages, for example `List.ForEach`. */
 diff --git a/build/recycling/useRecycledRows.js b/build/recycling/useRecycledRows.js
-index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..501d140b6dfd82d13cd5c000d2d9c0f11524a2b7 100644
+index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..6925f4ad9cd01af303b7669bbce5abe04d8a07c9 100644
 --- a/build/recycling/useRecycledRows.js
 +++ b/build/recycling/useRecycledRows.js
 @@ -1,12 +1,12 @@
@@ -55,7 +55,29 @@ index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..501d140b6dfd82d13cd5c000d2d9c0f1
          children: renderItem({
              item,
              index
-@@ -31,8 +31,11 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+@@ -19,20 +19,31 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+  */ export function useItemKeys(componentName, data, keyExtractor) {
+     const keyExtractorRef = useRef(keyExtractor);
+     keyExtractorRef.current = keyExtractor;
+-    return useMemo(()=>{
++    const committedKeys = useRef([]);
++    const itemKeys = useMemo(()=>{
+         const keys = data.map((item, index)=>keyExtractorRef.current(item, index));
+         if (keys.some((key)=>typeof key !== 'string') || new Set(keys).size !== keys.length) {
+             throw new Error(`${componentName} keyExtractor must return a unique string for every item.`);
+         }
+-        return keys;
++        const kept = committedKeys.current;
++        return keys.length === kept.length && keys.every((key, at)=>key === kept[at]) ? kept : keys;
+     }, [
+         data
+     ]);
++    useLayoutEffect(()=>{
++        committedKeys.current = itemKeys;
++    }, [
++        itemKeys
++    ]);
++    return itemKeys;
  }
  /**
   * Keeps a fixed pool of rows centered on the range the native list asks for.
@@ -69,7 +91,7 @@ index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..501d140b6dfd82d13cd5c000d2d9c0f1
   */ export function useRecycledRows({ componentName, Slot, data, keyExtractor, renderItem, overscanCount = 10, estimatedItemSize = 64 }) {
      if (!Number.isSafeInteger(overscanCount) || overscanCount < 0) {
          throw new Error(`${componentName} overscanCount must be a non-negative integer.`);
-@@ -76,9 +79,22 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+@@ -76,9 +87,22 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
      }, [
          current.revision
      ]);
@@ -94,7 +116,7 @@ index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..501d140b6dfd82d13cd5c000d2d9c0f1
          if (item === undefined || itemKey === undefined) {
              throw new Error(`${componentName} could not resolve the item at index ${index}.`);
          }
-@@ -87,14 +103,15 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+@@ -87,14 +111,15 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
              item: item,
              index: index,
              itemKey: itemKey,

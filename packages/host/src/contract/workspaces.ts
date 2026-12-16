@@ -13,6 +13,7 @@ import {
   githubRepositoriesAnswerSchema,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
+import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
@@ -24,6 +25,7 @@ import {
   tasksWorkspaceInvitationCancelParamsSchema,
   tasksWorkspaceInviteParamsSchema,
   tasksWorkspaceLeaveParamsSchema,
+  tasksWorkspaceLinearDisconnectParamsSchema,
   tasksWorkspaceMemberRemoveParamsSchema,
   tasksWorkspaceMemberRoleParamsSchema,
   tasksWorkspaceParamsSchema,
@@ -126,6 +128,15 @@ export const WORKSPACE_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     byHand: true,
   }),
+  WORKSPACE_LINEAR_INSTALL: hostAct({
+    input: tasksWorkspaceParamsSchema,
+    output: EffectSchema.String,
+    portOutput: EffectSchema.Void,
+    refusal: "Could not install Linear for that workspace on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    byHand: true,
+  }),
   WORKSPACE_SENTRY_INSTALL: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,
@@ -142,19 +153,19 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.REMOTE_WORK,
   }),
+  WORKSPACE_LINEAR_DISCONNECT: hostAct({
+    input: tasksWorkspaceLinearDisconnectParamsSchema,
+    output: workspaceLinearAnswerSchema,
+    refusal: "Could not disconnect Linear from that workspace on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
   WORKSPACE_SENTRY_DISCONNECT: hostAct({
     input: tasksWorkspaceSentryDisconnectParamsSchema,
     output: workspaceSentryAnswerSchema,
     refusal: "Could not disconnect Sentry from that workspace on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
-  }),
-  WORKSPACE_SLACK_BOT_CONNECT: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not connect the Slack bot to that workspace on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
   }),
   WORKSPACE_SLACK_BOT_INSTALL: hostAct({
     input: tasksWorkspaceParamsSchema,
@@ -189,7 +200,8 @@ export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_SLACK_BOT_CHANNEL: hostAct({
     input: tasksWorkspaceSlackBotChannelParamsSchema,
     output: workspaceSlackBotAnswerSchema,
-    refusal: "Could not change that Slack channel on this system.",
+    refusal:
+      "Could not change that channel. Check that the bot is still in Slack and that GitHub still reaches its repository.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),

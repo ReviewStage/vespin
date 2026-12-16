@@ -4,7 +4,7 @@ import { CommandFailed } from "./output.js";
 
 export const FILE_REFUSAL_WORDS = {
   [TASK_FILE_REFUSAL.SECRET]: "The file may hold a secret, so its contents are never read.",
-  [TASK_FILE_REFUSAL.MISSING]: "Nothing of that kind stands at that path.",
+  [TASK_FILE_REFUSAL.MISSING]: "Not found at that path.",
   [TASK_FILE_REFUSAL.NOT_TEXT]: "The file is too large, or not text.",
   [TASK_FILE_REFUSAL.NO_REPOSITORY]: "The task has no repository yet.",
   [TASK_FILE_REFUSAL.NOT_REACHABLE]:

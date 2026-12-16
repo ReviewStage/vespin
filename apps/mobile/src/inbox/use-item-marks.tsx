@@ -80,6 +80,10 @@ export function useItemReactions(itemId: string, agentId: string): ItemReactions
   const itemIds = useMemo(() => [itemId], [itemId]);
   const { marksOf, react } = useItemMarks(itemIds, agentId);
   const [picking, setPicking] = useState<string | undefined>(undefined);
+  const [opened, setOpened] = useState(false);
+  const picked = picking === undefined ? undefined : marksOf(picking);
+
+  if (picked !== undefined && !opened) setOpened(true);
 
   const offersOf = useCallback(
     (messageId: string): ItemReactionOffers => {
@@ -95,13 +99,9 @@ export function useItemReactions(itemId: string, agentId: string): ItemReactions
     [marksOf, react],
   );
 
-  const sheet = (
-    <ChatReactionPickSheet
-      picking={picking === undefined ? undefined : marksOf(picking)}
-      react={react}
-      onDone={() => setPicking(undefined)}
-    />
-  );
+  const sheet = opened ? (
+    <ChatReactionPickSheet picking={picked} react={react} onDone={() => setPicking(undefined)} />
+  ) : null;
 
   return { offersOf, sheet };
 }

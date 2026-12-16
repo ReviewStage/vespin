@@ -161,13 +161,13 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         yield* connectInstallation(acme.id, 901, GITHUB_INSTALLATION_STATUS.SUSPENDED, now);
         yield* setWorkspaceExperiment({
           organizationId: acme.id,
-          experiment: EXPERIMENT.REPLY_BUTTONS,
+          experiment: EXPERIMENT.QUIET_TASK_NUDGES,
           on: true,
           by: owner,
         });
         yield* setWorkspaceExperiment({
           organizationId: acme.id,
-          experiment: EXPERIMENT.REPLY_BUTTONS,
+          experiment: EXPERIMENT.QUIET_TASK_NUDGES,
           on: false,
           by: teammate,
         });
@@ -200,7 +200,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
               on: true,
               changedBy: undefined,
             },
-            { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" },
+            { experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: false, changedBy: "Teammate" },
           ],
         );
         yield* connectInstallation(beta.id, 903, GITHUB_INSTALLATION_STATUS.ACTIVE, now);

@@ -24,8 +24,10 @@ import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import {
+  AGENT_CHAT,
   AGENT_MACHINE,
   AGENT_PAYER,
+  type AgentChatHold,
   type AgentPayer,
   type AgentRunsOnRequest,
   LOCAL_AGENT_REFUSAL,
@@ -41,9 +43,11 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
+import { Array as Arr, Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
+import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -66,6 +70,7 @@ import {
   openGithubUser,
 } from "../../testing/github-app-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
+import { warmedAgent } from "../agent-lifecycle.js";
 import {
   type KeyRefusal,
   MACHINE_UP,
@@ -84,6 +89,7 @@ import {
   RUNNER_ANSWER,
   RUNNER_CHOICE,
   routedSessions,
+  runnerWarmed,
   TURN_HANDOVER,
   type TurnHandover,
 } from "./runtime-sessions.js";
@@ -134,7 +140,10 @@ function recording(sessionPrefix: string) {
 
         return answers.handover;
       }),
-    warm: () => Effect.void,
+    warm: (sessionId, conversationId) =>
+      Effect.sync(() => {
+        calls.push(`warm:${sessionId}:${conversationId}`);
+      }),
     boot: (conversationId) =>
       Effect.sync(() => {
         calls.push(`open:${conversationId}`);
@@ -317,6 +326,7 @@ const agentOn = (
 interface AgentPlace {
   readonly machine?: typeof AGENT_MACHINE.DEVICE;
   readonly deviceId?: string;
+  readonly sandboxProvider?: typeof SANDBOX_PROVIDER.HOST;
   readonly payer?: typeof AGENT_PAYER.GEMINI_SUBSCRIPTION;
 }
 
@@ -343,6 +353,79 @@ const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
 it.layer(Layer.merge(getTestDB(), REACHED))(
   "a coding agent's sessions answered by its runtime",
   (it) => {
+    it.effect(
+      "opening an agent's chat warms its runner in a VM on its starter's Mac as in the cloud, never in a folder there",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId } = yield* openTeam;
+          const deviceId = randomUUID();
+          yield* registerDevice(owner, {
+            id: deviceId,
+            name: "Studio",
+            ...DEVICE_LAYOUT,
+            capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+          });
+          const { claudeCode, native } = runtimes();
+
+          const warmedOn = (place: AgentPlace) =>
+            Effect.gen(function* () {
+              const agent = yield* agentOn(owner, taskId, "claude_code", place);
+              const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
+              yield* claimRuntimeSession(
+                { userId: owner, conversationId: agent.conversationId },
+                sessionId,
+                new Date(0),
+              );
+              yield* runnerWarmed(agent).pipe(Effect.provide(native));
+
+              return `warm:${sessionId}:${agent.conversationId}`;
+            });
+
+          const inVm = yield* warmedOn({
+            machine: AGENT_MACHINE.DEVICE,
+            deviceId,
+            sandboxProvider: SANDBOX_PROVIDER.HOST,
+          });
+
+          yield* warmedOn({ machine: AGENT_MACHINE.DEVICE, deviceId });
+
+          assert.deepEqual(claudeCode.calls, [inVm]);
+        }),
+    );
+
+    it.effect(
+      "a bare wake starts a cloud agent's runner, while its open chat's beat starts none",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId } = yield* openTeam;
+          const { claudeCode, native } = runtimes();
+          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: agent.conversationId },
+            sessionId,
+            new Date(0),
+          );
+
+          const unreached = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("unreached")),
+          );
+
+          const warmed = (hold?: AgentChatHold) =>
+            warmedAgent(owner, agent.id, hold).pipe(Effect.provide(Layer.merge(native, unreached)));
+
+          yield* warmed({ chat: AGENT_CHAT.SHOWN, holder: "panel" });
+          const onBeat = claudeCode.calls.length;
+          yield* warmed();
+
+          assert.deepEqual(
+            { onBeat, onWake: claudeCode.calls },
+            { onBeat: 0, onWake: [`warm:${sessionId}:${agent.conversationId}`] },
+          );
+        }),
+    );
+
     it.effect(
       "who may write to an agent its starter's plan pays for: any member, as today, its words reaching the harness acting for the starter, whose Claude plan pays",
       () =>
@@ -382,7 +465,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           );
 
           const texts = claudeCode.messages.map((sent) =>
-            Array.isArray(sent.message)
+            Arr.isArray(sent.message)
               ? sent.message.flatMap((part) => (part.type === "text" ? [part.text] : []))
               : [sent.message],
           );

@@ -2,51 +2,116 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { namespacedSandbox } from "./namespaced.js";
-import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
-import { type SandboxSession, SESSION_END } from "./vocabulary.js";
+import { SandboxUnavailable } from "./vocabulary.js";
 
-const NAME = "agent-workspace-drive-fixture";
+const LABEL = "agent-workspace-seed-fixture";
 
-const ENDED: SandboxSession = {
-  id: "sbs_fixture",
-  sandboxName: undefined,
-  ended: SESSION_END.STOPPED,
-  status: "stopped",
-  region: "iad1",
-  vcpus: 2,
-  memoryMb: 4096,
-  createdAt: 0,
-  startedAt: 0,
-  stoppedAt: 1,
-  durationMs: 1,
-  activeCpuMs: 1,
-  networkTransfer: undefined,
-};
+const NAMESPACE = "pv000000-";
+
+const previewScope = { namespace: NAMESPACE, holds: (id: string) => id.startsWith(NAMESPACE) };
+
+it.effect("a namespace labels what it creates, and later calls take the provider's id as is", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const namespaced = namespacedSandbox(memory.service, previewScope);
+
+    const created = yield* namespaced.create({
+      label: LABEL,
+      from: { blank: true },
+      tags: {},
+      env: {},
+    });
+
+    assert.equal(created.name, `${NAMESPACE}${LABEL}`);
+    assert.equal((yield* namespaced.get(created.name))?.name, created.name);
+
+    yield* namespaced.delete(created.name);
+
+    assert.deepEqual(memory.state.deleted, [created.name]);
+  }),
+);
+
+it.effect("a namespace refuses another deployment's sandbox before the provider is asked", () =>
+  Effect.gen(function* () {
+    const asked: string[] = [];
+
+    const memory = memorySandbox({
+      refuse: (_call, name) => {
+        asked.push(name);
+
+        return undefined;
+      },
+    });
+
+    const production = memory.stand({ name: "agent-sandbox-production" });
+    const drive = `${production.name}-drive`;
+    memory.state.volumes.add(drive);
+    const namespaced = namespacedSandbox(memory.service, previewScope);
+
+    const refusals = yield* Effect.all(
+      [
+        namespaced.get(production.name),
+        namespaced.snapshot(production.name),
+        namespaced.delete(production.name),
+        namespaced.run(production.name, { command: "true", args: [] }),
+        namespaced.touch(production.name),
+        namespaced.volumeStands(drive),
+        namespaced.deleteVolume(drive),
+        namespaced.getOrCreate({
+          label: LABEL,
+          from: { blank: true },
+          tags: {},
+          env: {},
+          volumes: [{ volume: drive, at: "/workspace" }],
+        }),
+      ].map(Effect.flip),
+    );
+
+    assert.deepEqual(
+      refusals.map((refusal) => [refusal._tag, "retryable" in refusal && refusal.retryable]),
+      Array.from({ length: 8 }, () => ["SandboxUnavailable", false]),
+    );
+    assert.deepEqual(yield* namespaced.volumeNames, []);
+    assert.deepEqual(asked, []);
+    assert.deepEqual(memory.state.deletedVolumes, []);
+    assert.deepEqual([...memory.state.sandboxes.keys()], [production.name]);
+    assert.deepEqual(memory.state.deleted, []);
+    assert.deepEqual(memory.state.snapshots, []);
+  }),
+);
 
 it.effect(
-  "a delete under a namespace hands on its sessions by the name their owner was kept under",
+  "a namespace that cannot record what it made deletes it rather than leave it unreachable",
   () =>
     Effect.gen(function* () {
-      const beneath: SandboxService = {
-        ...memorySandbox().service,
-        delete: (name) =>
-          Effect.gen(function* () {
-            const hand = yield* EndedSessionsOnDelete;
-            yield* hand([{ ...ENDED, sandboxName: name }]);
-          }),
-      };
+      const memory = memorySandbox();
+      const standing = memory.stand({ name: `${NAMESPACE}standing` });
 
-      const handed: (string | undefined)[] = [];
+      const unrecorded = namespacedSandbox(memory.service, {
+        ...previewScope,
+        records: {
+          holds: () => Effect.succeed(true),
+          record: () => Effect.fail(new SandboxUnavailable({ retryable: true })),
+          forget: () => Effect.void,
+        },
+      });
 
-      yield* namespacedSandbox(beneath, "pv000000-")
-        .delete(NAME)
-        .pipe(
-          Effect.provideService(EndedSessionsOnDelete, (sessions) =>
-            Effect.sync(() => handed.push(...sessions.map((session) => session.sandboxName))),
-          ),
-        );
+      const failed = [
+        yield* Effect.flip(
+          unrecorded.create({ label: LABEL, from: { blank: true }, tags: {}, env: {} }),
+        ),
+        yield* Effect.flip(unrecorded.snapshot(standing.name)),
+      ];
 
-      assert.deepEqual(handed, [NAME]);
+      assert.deepEqual(
+        failed.map((failure) => failure._tag),
+        ["SandboxUnavailable", "SandboxUnavailable"],
+      );
+      assert.deepEqual(memory.state.deleted, [`${NAMESPACE}${LABEL}`]);
+      assert.deepEqual(
+        memory.state.snapshots.map((snapshot) => memory.state.goneSnapshots.has(snapshot.id)),
+        [true],
+      );
     }),
 );

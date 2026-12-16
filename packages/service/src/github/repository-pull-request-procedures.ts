@@ -9,7 +9,7 @@ import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { markRefusedToken } from "./github-app.js";
 import { namedReviewOptions } from "./github-people.js";
-import { pullRequestReviewOptions } from "./pull-requests.js";
+import { pullRequestEditHistory, pullRequestReviewOptions } from "./pull-requests.js";
 import {
   actionOn,
   changesOf,
@@ -69,6 +69,16 @@ export function repositoryPullRequestProcedures(seams: RepositoryPullRequestProc
 
       return yield* overviewOf(reached, context.userId, (bearer, subject, pullRequest, userId) =>
         overviewConversationRead(bearer, subject, pullRequest, userId, paging),
+      );
+    }),
+    editHistory: signedIn.editHistory.effect(function* ({ input, context }) {
+      const { subject: edited, ...query } = input;
+      const { bearer, access, subject } = yield* reachedRepository(context.userId, query);
+
+      return yield* githubReadRefusal(
+        pullRequestEditHistory(bearer, subject.repository, query.number, edited).pipe(
+          markRefusedToken(access),
+        ),
       );
     }),
   };

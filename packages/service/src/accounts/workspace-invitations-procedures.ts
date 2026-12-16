@@ -1,5 +1,6 @@
 import { WORKSPACE_INVITATIONS_QUERY } from "@repo/features/workspace-invitation-wire";
-import { Clock } from "effect";
+import { Clock, Effect } from "effect";
+import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   hostedStoreOrUnavailable,
   type SessionUserIdResolver,
@@ -48,9 +49,21 @@ export function workspaceInvitationsProcedures(seams: WorkspaceInvitationsProced
     offer: session.offer.effect(function* ({ input, context }) {
       const now = yield* Clock.currentTimeMillis;
 
-      return yield* hostedStoreOrUnavailable(
+      const answered = yield* hostedStoreOrUnavailable(
         invitationOffer(context.userId, input.id, now, originOf(context.request)),
       );
+
+      if ("refused" in answered) {
+        const refusal = answered.refused;
+        yield* Effect.logWarning("an invitation offer was refused", { refusal });
+        yield* recordServerEvent(
+          SERVER_EVENT.WORKSPACE_INVITE_REFUSE,
+          { userId: context.userId },
+          { refusal },
+        );
+      }
+
+      return answered;
     }),
   };
 }

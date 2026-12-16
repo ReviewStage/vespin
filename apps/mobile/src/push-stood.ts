@@ -1,5 +1,40 @@
+import { scheduleAfterPushTransition } from "@repo/ui-native";
 import { type NativeStackNavigationProp, useNavigation } from "expo-router";
 import { useEffect, useLayoutEffect, useState } from "react";
+
+export function useAfterPushTransition(): boolean {
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
+  const [settled, setSettled] = useState(false);
+
+  useLayoutEffect(() => {
+    if (settled) return undefined;
+
+    return scheduleAfterPushTransition(
+      {
+        onStart: (listener) =>
+          navigation.addListener("transitionStart", (event) => listener(event.data.closing)),
+        onEnd: (listener) =>
+          navigation.addListener("transitionEnd", (event) => listener(event.data.closing)),
+        afterInteractions: (run) => {
+          let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(run);
+          });
+
+          return () => cancelAnimationFrame(frame);
+        },
+        setTimeout: (run, ms) => {
+          const timer = setTimeout(run, ms);
+
+          return () => clearTimeout(timer);
+        },
+      },
+      () => setSettled(true),
+      { expectTransition: navigation.canGoBack() },
+    );
+  }, [navigation, settled]);
+
+  return settled;
+}
 
 export function usePushStood(): boolean {
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();

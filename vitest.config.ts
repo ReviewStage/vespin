@@ -22,6 +22,7 @@ export default defineConfig({
       "packages/panel",
       "packages/agent-runner",
       "tools/oxlint/vespin",
+      "tools/polish",
     ],
   },
 });

@@ -1,7 +1,8 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
-import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
+import { agentAttachmentTypeOf, type MessageAttachment } from "@repo/features/agent-wire";
 import {
   addressedToOf,
+  type InboxAskStanding,
   type InboxItem,
   type InboxMessage,
   inboxFileOfRow,
@@ -54,20 +55,27 @@ export interface ThreadRows<Ask extends OlderAsk> {
 
 type OlderAsk = OlderAskNamed & { readonly before: number };
 
-export function sentAttachments(row: PooledMessage): ManagerChatSending["attachments"] {
-  const files = row.attachments.flatMap((file) => {
+export function sentAttachments(row: PooledMessage): readonly MessageAttachment[] | undefined {
+  const uploads = (row.uploads ?? []).values();
+
+  const files = row.attachments.flatMap((file): MessageAttachment[] => {
     if (!("url" in file)) return [];
     const at = file.url.indexOf(BASE64_MARK);
 
-    return at < 0
-      ? []
-      : [
-          {
-            name: file.name,
-            mediaType: agentAttachmentTypeOf(file.mediaType),
-            data: file.url.slice(at + BASE64_MARK.length),
-          },
-        ];
+    if (at >= 0) {
+      return [
+        {
+          name: file.name,
+          mediaType: agentAttachmentTypeOf(file.mediaType),
+          data: file.url.slice(at + BASE64_MARK.length),
+        },
+      ];
+    }
+
+    if (file.url !== "") return [];
+    const uploaded = uploads.next();
+
+    return uploaded.done === true ? [] : [uploaded.value];
   });
 
   return files.length === 0 ? undefined : files;
@@ -89,9 +97,7 @@ function sendingOf(row: PooledMessage): ManagerChatSending {
   };
 }
 
-type AskedItem = NonNullable<PooledMessage["item"]>;
-
-function askedMessageOf(row: PooledMessage, item: AskedItem, openAsk: string): InboxMessage {
+export function inboxMessageOfRow(row: PooledMessage, standing: InboxAskStanding): InboxMessage {
   const files = row.files.map(inboxFileOfRow);
 
   return {
@@ -102,15 +108,7 @@ function askedMessageOf(row: PooledMessage, item: AskedItem, openAsk: string): I
       : { member: { userId: row.userId, name: row.name } }),
     text: row.itemText ?? row.text,
     ...(files.length === 0 ? undefined : { files }),
-    ...(row.ask === null
-      ? undefined
-      : {
-          ask: standingAsk(row.ask, row.id, {
-            status: item.status,
-            openAskMessageId: openAsk,
-            closedReason: item.closedReason,
-          }),
-        }),
+    ...(row.ask === null ? undefined : { ask: standingAsk(row.ask, row.id, standing) }),
     ...(row.answers === null ? undefined : { answers: row.answers }),
     ...addressedToOf(row),
     ...(row.clientKey === null ? undefined : { clientKey: row.clientKey }),
@@ -130,7 +128,14 @@ function askedItemOf(agentId: string, rows: readonly PooledMessage[]): InboxItem
   const item = asking?.item;
 
   if (asking === undefined || item == null) return undefined;
-  const thread = rows.toSorted(inboxThreadOrder).map((row) => askedMessageOf(row, item, asking.id));
+
+  const standing = {
+    status: item.status,
+    openAskMessageId: asking.id,
+    closedReason: item.closedReason,
+  };
+
+  const thread = rows.toSorted(inboxThreadOrder).map((row) => inboxMessageOfRow(row, standing));
 
   return {
     id: item.id,

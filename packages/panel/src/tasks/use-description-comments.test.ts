@@ -117,6 +117,7 @@ function mountComments(applied: boolean, held: HeldComments, shownFirst: boolean
       [LIVE_READ.DESCRIPTION_COMMENTS]: {
         [COMMENT_SUBJECT.DESCRIPTION]: heldAnswer(held),
         [COMMENT_SUBJECT.PAGE]: {},
+        [COMMENT_SUBJECT.MEDIA]: {},
       },
       [LIVE_READ.POOL_ROWS]: {
         [POOL_KIND.COMMENT_THREAD]: {

@@ -25,7 +25,7 @@ import {
   refusalPasses,
 } from "./file-tab-model.js";
 import { useMentionDrop, useTaskMentions } from "./task-mentions.js";
-import type { FileReadPlace, OpenFile } from "./use-side-panel.js";
+import type { OpenFile, RepositoryFilePlace } from "./use-side-panel.js";
 import {
   WholeFile,
   type WholeFileHandle,
@@ -124,7 +124,7 @@ export function FileTab({
   file,
   onRead,
 }: {
-  place: FileReadPlace;
+  place: RepositoryFilePlace;
   repository: string | null;
   file: OpenFile;
   onRead: (read: FileRead) => void;

@@ -11,6 +11,8 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
+import type { RecordingMark } from "@repo/features/recording-wire";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import { logStoreFailureAmong } from "../../http/store-failure.js";
@@ -27,7 +29,11 @@ import {
   storeSandboxPhoneCopy,
 } from "../../storage/attachment-uploads.js";
 import { BlobStore, type BlobStoreFailure, logBlobStoreFailure } from "../../storage/blob-store.js";
-import { PHONE_COPY, type PhoneCopyKind } from "../machine/agent-machine.js";
+import {
+  PHONE_COPY,
+  type PhoneCopyKind,
+  type RenderedComparison,
+} from "../machine/agent-machine.js";
 import type { FileProbe, SandboxUpload } from "../machine/sandbox-upload.js";
 
 interface InboxSandbox {
@@ -37,6 +43,33 @@ interface InboxSandbox {
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
   readonly phoneVideo?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
   readonly phoneAudio?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
+  readonly burnedVideo?: (options: {
+    readonly path: string;
+    readonly marks: readonly RecordingMark[];
+  }) => PromiseLike<Uint8Array | null>;
+  readonly renderRecordingGif?: (options: {
+    readonly bytes: Uint8Array;
+    readonly extension: string;
+    readonly marks: readonly RecordingMark[];
+  }) => PromiseLike<Uint8Array | null>;
+  readonly burnedComparisonVideo?: (options: {
+    readonly beforePath: string;
+    readonly afterPath: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  }) => PromiseLike<Uint8Array | null>;
+  readonly renderComparison?: (options: {
+    readonly beforeBytes: Uint8Array;
+    readonly beforeExtension: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterBytes: Uint8Array;
+    readonly afterExtension: string;
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  }) => PromiseLike<RenderedComparison | null>;
   readonly writeFile?: (file: {
     readonly name: string;
     readonly contents: Uint8Array;
@@ -52,6 +85,22 @@ export interface SandboxSelfUpload {
     kind: PhoneCopyKind,
     upload: SandboxUpload,
   ) => PromiseLike<boolean>;
+  readonly uploadBurnedVideo?: (
+    path: string,
+    marks: readonly RecordingMark[],
+    upload: SandboxUpload,
+  ) => PromiseLike<boolean>;
+  readonly uploadBurnedComparisonVideo?: (
+    options: {
+      readonly beforePath: string;
+      readonly afterPath: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
+    upload: SandboxUpload,
+  ) => PromiseLike<boolean>;
 }
 
 export type InboxSandboxDoor = () => Promise<InboxSandbox>;
@@ -65,11 +114,12 @@ export interface SandboxImageRefusals {
 
 export interface SandboxImageTerms<Type extends string = InboxImageType> {
   readonly maxBytes: number;
+  readonly maxBytesOf?: (type: Type) => number;
   readonly refusals: SandboxImageRefusals;
   readonly sniff: (head: Uint8Array) => Type | undefined;
 }
 
-export interface SandboxImage<Type extends string> {
+interface SandboxImage<Type extends string> {
   readonly contentType: Type;
   readonly bytes: Uint8Array;
 }
@@ -86,14 +136,14 @@ function joined(chunks: readonly Uint8Array[], length: number): Uint8Array {
   return bytes;
 }
 
-const STREAM_REFUSAL = {
+export const STREAM_REFUSAL = {
   NOT_IMAGE: "not-image",
   TOO_LARGE: "too-large",
 } as const;
 
 type StreamRefusal = (typeof STREAM_REFUSAL)[keyof typeof STREAM_REFUSAL];
 
-const readImageStream = Effect.fnUntraced(function* <Type extends string>(
+export const readImageStream = Effect.fnUntraced(function* <Type extends string>(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   sniff: (head: Uint8Array) => Type | undefined,
@@ -145,7 +195,7 @@ function streamRefused<Type extends string>(
   );
 }
 
-export function readSandboxImage<Type extends string>(
+function readSandboxImage<Type extends string>(
   door: InboxSandboxDoor,
   path: string,
   terms: SandboxImageTerms<Type>,
@@ -182,7 +232,7 @@ function phoneCopyOfSandbox(
 function postedBytesOf(type: PostedFileType): number {
   if (type === INBOX_FILE_TYPE.PDF) return AGENT_BOUNDS.MAX_PDF_BYTES;
 
-  return isPlayedType(type) ? INBOX_BOUNDS.MAX_VIDEO_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
+  return isPlayedType(type) ? MAX_MEDIA_FILE_BYTES : INBOX_BOUNDS.MAX_IMAGE_BYTES;
 }
 
 export interface SandboxPostedFile<Type extends PostedFileType> {
@@ -226,7 +276,7 @@ function storeSandboxPosted<Type extends PostedFileType>(
   BlobStoreFailure,
   AttachmentUploads
 > {
-  const terms = { maxBytes: INBOX_BOUNDS.MAX_VIDEO_BYTES, refusals, sniff };
+  const terms = { maxBytes: MAX_MEDIA_FILE_BYTES, maxBytesOf: postedBytesOf, refusals, sniff };
 
   return Effect.gen(function* () {
     const read = yield* storeSandboxImage(door, path, terms);
@@ -297,6 +347,7 @@ function readAndPut<Type extends string>(
   door: InboxSandboxDoor,
   path: string,
   terms: SandboxImageTerms<Type>,
+  wholeBytes?: number,
 ): Effect.Effect<
   Result.Result<StoredSandboxImage<Type>, string>,
   BlobStoreFailure,
@@ -306,13 +357,25 @@ function readAndPut<Type extends string>(
     const read = yield* readSandboxImage(door, path, terms);
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
+
+    if (wholeBytes !== undefined && read.success.bytes.byteLength !== wholeBytes) {
+      return refused(terms.refusals.UNREADABLE, path);
+    }
+
+    return Result.succeed(yield* storeHeldMedia(read.success.bytes, read.success.contentType));
+  });
+}
+
+export function storeHeldMedia<Type extends string>(
+  bytes: Uint8Array,
+  contentType: Type,
+): Effect.Effect<StoredSandboxImage<Type>, BlobStoreFailure, AttachmentUploads> {
+  return Effect.gen(function* () {
     const reserved = yield* reserveAttachmentUpload;
     const store = yield* BlobStore;
-    yield* store.put(reserved.blobKey, read.success.bytes, read.success.contentType);
+    yield* store.put(reserved.blobKey, bytes, contentType);
 
-    return Result.succeed(
-      keptAs(read.success.contentType, heldLanded(read.success.bytes), reserved),
-    );
+    return keptAs(contentType, heldLanded(bytes), reserved);
   });
 }
 
@@ -341,12 +404,15 @@ function uploadedBySandbox<Type extends string>(
     const contentType = terms.sniff(probe.value.head);
 
     if (contentType === undefined) return refused(terms.refusals.NOT_IMAGE, path);
+    const maxBytes = terms.maxBytesOf?.(contentType) ?? terms.maxBytes;
+
+    if (probe.value.size > maxBytes) return refused(terms.refusals.TOO_LARGE, path);
     const reserved = yield* reserveAttachmentUpload;
     const store = yield* BlobStore;
 
     const presigned = yield* store.presignPut(reserved.blobKey, {
       contentType,
-      maxBytes: terms.maxBytes,
+      maxBytes,
       validForSeconds: SANDBOX_UPLOAD_SECONDS,
     });
 
@@ -354,17 +420,14 @@ function uploadedBySandbox<Type extends string>(
       Effect.ignore,
     );
 
-    const landed = yield* readLandedUpload(reserved.blobKey, {
-      contentType,
-      maxBytes: terms.maxBytes,
-    });
+    const landed = yield* readLandedUpload(reserved.blobKey, { contentType, maxBytes });
 
     if (Option.isNone(landed)) {
       yield* Effect.logWarning(
         "A sandbox's upload did not land in the Blob store; the service put it.",
       );
 
-      return yield* readAndPut(door, path, terms);
+      return yield* readAndPut(door, path, terms, probe.value.size);
     }
 
     if (terms.sniff(landed.value.sample.subarray(0, SIGNATURE_BYTES)) !== contentType) {

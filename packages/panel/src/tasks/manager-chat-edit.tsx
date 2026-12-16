@@ -16,6 +16,7 @@ import {
   useDraft,
   useDraftWriter,
 } from "../composer-drafts.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
 import { useHandedWords } from "./box-words.js";
@@ -74,6 +75,7 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
             });
           }
 
+          void client.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, agentId] });
           resolve();
         },
         () => resolve(),
@@ -97,7 +99,7 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
 export interface ChatEditBox {
   readonly agentId: string;
   readonly keywords?: readonly string[] | undefined;
-  readonly skills?: SkillSource | undefined;
+  readonly skills: SkillSource | undefined;
 }
 
 const noop = () => undefined;

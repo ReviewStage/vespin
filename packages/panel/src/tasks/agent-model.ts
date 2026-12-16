@@ -10,7 +10,6 @@ import {
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentArchivedBy,
-  type AgentAttachment,
   type AgentFailure,
   type AgentPayer,
   type AgentPullRequest,
@@ -23,6 +22,8 @@ import {
   type AgentTurn,
   type AgentUsage,
   CONTEXT_WINDOW,
+  isUploadedAttachment,
+  type MessageAttachment,
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
@@ -73,8 +74,6 @@ import {
 } from "@repo/ui/actor-model";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { Predicate } from "effect";
-
-const LINE_SEPARATOR = " · ";
 
 const PAYER_WORDS = {
   ...PLAN_PAYER_WORDS,
@@ -142,7 +141,18 @@ export interface PayerParts {
   readonly mark: PayerMark;
   readonly owned: boolean;
   readonly words: string;
+  readonly cost: string | undefined;
   readonly masked: boolean;
+}
+
+function costWords(payer: AgentPayer, costUsd: number | undefined): string | undefined {
+  if (costUsd === undefined) return undefined;
+
+  if (PRICED_PAYERS.has(payer)) return `${formatUsd(costUsd)} so far`;
+
+  if (!planPayer(payer) || costUsd === 0) return undefined;
+
+  return `${formatUsd(costUsd)} at API prices`;
 }
 
 export function agentPayerParts(
@@ -162,18 +172,19 @@ export function agentPayerParts(
 
   const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
 
-  const words =
-    PRICED_PAYERS.has(payer) && costUsd !== undefined
-      ? `${named}${LINE_SEPARATOR}${formatUsd(costUsd)} so far`
-      : named;
-
   const mark = planPayer(payer)
     ? PAYER_MARK.PLAN
     : payer === AGENT_PAYER.MAC_SIGN_IN
       ? PAYER_MARK.MAC
       : PAYER_MARK.KEY;
 
-  return { mark, owned: payer !== AGENT_PAYER.APP, words, masked: named !== plan };
+  return {
+    mark,
+    owned: payer !== AGENT_PAYER.APP,
+    words: named,
+    cost: costWords(payer, costUsd),
+    masked: named !== plan,
+  };
 }
 
 export function macOwnerOf(
@@ -680,7 +691,7 @@ export interface SentLine {
   readonly id: string;
   readonly clientKey: string;
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly steers: boolean;
   readonly sentAt: number;
   readonly state: SentLineState;
@@ -699,7 +710,7 @@ function sentLineMessage(line: SentLine): AgentTranscriptMessage {
     type: "file",
     mediaType: file.mediaType,
     filename: file.name,
-    url: `data:${file.mediaType};base64,${file.data}`,
+    url: isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`,
   }));
 
   return {

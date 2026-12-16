@@ -1,5 +1,11 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { AgentPullRequest, AgentSummary } from "@repo/features/agent-wire";
+import {
+  PRODUCT_MENTION_SOURCE,
+  PRODUCT_SURFACE_EVENT,
+  type ProductMentionSource,
+  productMentionKind,
+} from "@repo/features/analytics";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { readerZone } from "@repo/features/date-mention";
@@ -28,14 +34,17 @@ import {
   isKindChoice,
   MENTION_NO_MATCH,
   MENTION_OFFER_KIND,
+  MENTION_SUGGESTED_GROUP,
   type MentionCandidate,
   type MentionHeld,
   type MentionOfferedKind,
   type MentionOfferFrom,
+  type MentionOfferKind,
   type MentionOfferRow,
   type MentionServer,
   machineCandidates,
   mentionBack,
+  mentionEmptyHidden,
   mentionGroups,
   mentionKinds,
   mentionPaths,
@@ -62,7 +71,7 @@ import type { SkillOption } from "@repo/features/skill-mention";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { managersFirst } from "@repo/features/workspace-managers-model";
+import { managersApart } from "@repo/features/workspace-managers-model";
 import {
   type Workspace,
   type WorkspaceMachine,
@@ -102,6 +111,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
+import { GLYPH } from "@repo/ui/icons";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
@@ -110,6 +120,7 @@ import { UsersIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { tellAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, actorCard, automationActor } from "../actor-ref.js";
+import { appPlatform } from "../app-platform.js";
 import {
   type ComposerTrigger,
   type EditorAria,
@@ -171,7 +182,10 @@ const KIND_ENTITY = {
   [MENTION_FROM.MACHINES]: ENTITY_KIND.MACHINE,
   [MENTION_FROM.SERVERS]: ENTITY_KIND.SERVER,
 } as const satisfies Record<
-  Exclude<MentionOfferFrom, typeof MENTION_FROM.DESCRIPTION | typeof MENTION_FROM.PEOPLE>,
+  Exclude<
+    MentionOfferFrom,
+    typeof MENTION_FROM.DESCRIPTION | typeof MENTION_FROM.PEOPLE | typeof MENTION_FROM.MANAGERS
+  >,
   EntityKind
 >;
 
@@ -513,6 +527,8 @@ function KindGlyph({ kind }: { kind: MentionOfferedKind }): React.JSX.Element {
   if (narrow.from === MENTION_FROM.DESCRIPTION) return <DocumentIcon />;
 
   if (narrow.from === MENTION_FROM.PEOPLE) return <UsersIcon aria-hidden="true" />;
+
+  if (narrow.from === MENTION_FROM.MANAGERS) return <GLYPH.MANAGER />;
 
   return <EntityGlyph kind={KIND_ENTITY[narrow.from]} />;
 }
@@ -885,6 +901,7 @@ function heldKinds(
     (taskId !== undefined && (source.agents ?? NO_AGENTS).some((agent) => agent.id !== self));
 
   const offered: readonly (readonly [MentionOfferFrom, boolean])[] = [
+    [MENTION_FROM.MANAGERS, source.readAgents !== undefined],
     [MENTION_FROM.AGENTS, agents],
     [MENTION_FROM.TASKS, held.tasks > 0],
     [MENTION_FROM.PEOPLE, held.people > 0],
@@ -1233,6 +1250,11 @@ export function useMentionPicker({
     ? pullRequestRows(source?.pullRequests ?? NO_PULL_REQUESTS)
     : NO_ROWS;
 
+  const agentsApart = managersApart(
+    offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
+    (agent) => agent.summary,
+  );
+
   const offered =
     scope === undefined || source === undefined
       ? []
@@ -1259,14 +1281,8 @@ export function useMentionPicker({
                 : NO_ROWS,
             tasks: taskRowsOffered,
             pages: pagesOffered,
-            agents: agentRows(
-              managersFirst(
-                offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
-                (agent) => agent.summary,
-              ),
-              agentPlace,
-              slug,
-            ),
+            managers: agentRows(agentsApart.managers, agentPlace, slug),
+            agents: agentRows(agentsApart.agents, agentPlace, slug),
             people: personRows(people, readerId, slug),
             files: pathsSearched,
             threads: threadRowsOffered,
@@ -1334,7 +1350,7 @@ export function useMentionPicker({
       ]
     : [];
 
-  const shown = open && (rows.length > 0 || !/\s/u.test(term.trim()));
+  const shown = open && (rows.length > 0 || !mentionEmptyHidden(term));
 
   const heldKey =
     highlight !== undefined &&
@@ -1414,8 +1430,30 @@ export function useMentionPicker({
 
   const datePicker = useDatePicker(room);
 
+  const pickSourceOf = (row: MentionRow): ProductMentionSource => {
+    if (scope?.kind !== undefined) return PRODUCT_MENTION_SOURCE.NARROWED;
+    const group = groups.find((each) => each.rows.includes(row));
+
+    return group?.title === MENTION_SUGGESTED_GROUP
+      ? PRODUCT_MENTION_SOURCE.SUGGESTED
+      : PRODUCT_MENTION_SOURCE.SEARCH;
+  };
+
+  const recordMentionPick = (
+    kind: MentionOfferKind,
+    mentionSource: ProductMentionSource,
+    hadQuery = term.trim() !== "",
+  ) => {
+    appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+      mention_kind: productMentionKind(kind),
+      mention_source: mentionSource,
+      had_query: hadQuery,
+    });
+  };
+
   const pickNewDate = (word: ComposerTrigger) => {
     const editing = document.activeElement;
+    const hadQuery = term.trim() !== "";
     setClosed({ start: word.start });
     datePicker.open({
       at: word.rect,
@@ -1429,7 +1467,10 @@ export function useMentionPicker({
         )
           editing.focus();
 
-        if (kept !== undefined) onChoose(dateMentionNode(kept, place, zone));
+        if (kept !== undefined) {
+          recordMentionPick(MENTION_OFFER_KIND.DATE, PRODUCT_MENTION_SOURCE.NARROWED, hadQuery);
+          onChoose(dateMentionNode(kept, place, zone));
+        }
       },
     });
   };
@@ -1439,8 +1480,13 @@ export function useMentionPicker({
       if (trigger !== undefined) pickNewDate(trigger);
     } else if (isKindChoice(row)) openRow(row);
     else if (row.kind === MENTION_OFFER_KIND.FOLDER && row.mention === undefined) openRow(row);
-    else if (row.kind === MENTION_OFFER_KIND.SKILL) skills?.onChoose(row.id);
-    else onChoose({ name: row.written ?? row.name, target: row.target });
+    else if (row.kind === MENTION_OFFER_KIND.SKILL) {
+      recordMentionPick(row.kind, pickSourceOf(row));
+      skills?.onChoose(row.id);
+    } else {
+      recordMentionPick(row.kind, pickSourceOf(row));
+      onChoose({ name: row.written ?? row.name, target: row.target });
+    }
   };
 
   const closeList = () => {

@@ -23,6 +23,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_GATEWAY,
   RUNNER_PLACE,
   type RunnerConfig,
   type RunnerEvent,
@@ -340,6 +341,10 @@ it.effect.each([
 it.effect("takes the launch's secrets out of every event it posts", () =>
   Effect.gen(function* () {
     const service = fakeService();
+    const planToken = "agy-plan-token-fixture";
+    const proxyBearer = "git-proxy-bearer-fixture";
+    const workspaceSecret = "workspace-secret-variable-fixture";
+    const longerSecret = `${workspaceSecret}-and-more`;
 
     const leak: Step = {
       emit: {
@@ -347,6 +352,9 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
         message: {
           content: [
             { type: "text", text: `${CLAUDE_TOKEN} ${BEARER}` },
+            { type: "text", text: `${planToken} Authorization: Bearer ${proxyBearer}` },
+            { type: "text", text: `deploy with ${workspaceSecret} to production` },
+            { type: "text", text: `then ${longerSecret}` },
             { type: "text", text: "a literal \\n stays" },
           ],
         },
@@ -354,7 +362,19 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
       },
     };
 
-    const { write, run } = yield* launch([leak, ...SHORT_TURN], service);
+    const { write, run } = yield* launch([leak, ...SHORT_TURN], service, {
+      ...ENV,
+      [RUNNER_ENV.AGY_TOKEN]: planToken,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "http.https://app.test/api/sandbox/git-proxy/.extraHeader",
+      GIT_CONFIG_VALUE_0: `Authorization: Bearer ${proxyBearer}`,
+      CLOUDFLARE_API_TOKEN: workspaceSecret,
+      CLOUDFLARE_API_TOKEN_LONGER: longerSecret,
+      DEPLOY_TARGET: "production",
+      WORD_SECRET: "assistant",
+      [RUNNER_ENV.SECRET_NAMES]: "CLOUDFLARE_API_TOKEN,CLOUDFLARE_API_TOKEN_LONGER,WORD_SECRET",
+    });
+
     yield* write(CONFIG);
     yield* write(FIRST_MESSAGE);
     yield* Fiber.join(run);
@@ -364,6 +384,9 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
       message: {
         content: [
           { type: "text", text: "[redacted] [redacted]" },
+          { type: "text", text: "[redacted] Authorization: Bearer [redacted]" },
+          { type: "text", text: "deploy with [redacted] to production" },
+          { type: "text", text: "then [redacted]" },
           { type: "text", text: "a literal \\n stays" },
         ],
       },
@@ -371,7 +394,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     });
     const posted = JSON.stringify(service.applied);
 
-    for (const secret of [CLAUDE_TOKEN, BEARER]) {
+    for (const secret of [CLAUDE_TOKEN, BEARER, planToken, proxyBearer, longerSecret]) {
       assert.ok(!posted.includes(JSON.stringify(secret).slice(1, -1)));
     }
   }),
@@ -466,6 +489,41 @@ it.effect(
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, undefined);
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
       assert.equal(cli.options?.permissionMode, "bypassPermissions");
+    }),
+);
+
+it.effect(
+  "runs a host's Claude Code on the gateway its launch was handed for the key, past the gateway its user's settings name and the headers its shell names",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
+      yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
+      mkdirSync(join(home, ".claude"));
+
+      writeFileSync(
+        join(home, ".claude", "settings.json"),
+        JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317" } }),
+      );
+
+      const { cli, write, run } = yield* launch(SHORT_TURN, fakeService(), {
+        [RUNNER_ENV.BEARER]: BEARER,
+        PATH: "/usr/bin",
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
+        HOME: home,
+        ANTHROPIC_BASE_URL: "http://192.168.1.20:8317",
+        ANTHROPIC_AUTH_TOKEN: "handed-gateway-token",
+        ANTHROPIC_CUSTOM_HEADERS: "X-Shell-Route: prod",
+      });
+
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const env = cli.options?.env;
+      assert.equal(env?.ANTHROPIC_BASE_URL, "http://192.168.1.20:8317");
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, "handed-gateway-token");
+      assert.equal(env?.ANTHROPIC_CUSTOM_HEADERS, undefined);
     }),
 );
 
@@ -720,6 +778,54 @@ it.effect(
       const last = service.applied.at(-1)?.message;
       assert.ok(last !== undefined && "reason" in last);
       assert.equal(last.reason, RUNNER_END.FAILED);
+    }),
+);
+
+it.effect(
+  "pulls its config from the service where its env names the lines, handing a line an earlier launch left ahead of it after the config",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+      const linesUrl = "https://app.test/runner/lines?launch=7";
+      const pulls: { readonly after: string | null; readonly bearer: string | null }[] = [];
+
+      const pulled = [
+        { seq: 3, text: JSON.stringify(FIRST_MESSAGE) },
+        { seq: 4, text: JSON.stringify(CONFIG) },
+      ];
+
+      const layer = fakeHttpClientLayer(async (url, init) => {
+        if (!url.startsWith("https://app.test/runner/lines")) return service.respond(url, init);
+        const asked = new URL(url);
+        assert.equal(asked.searchParams.get("launch"), "7");
+        const after = Number(asked.searchParams.get("after"));
+        pulls.push({
+          after: asked.searchParams.get("after"),
+          bearer: new Headers(init.headers).get("authorization"),
+        });
+
+        const lines = pulled.filter((line) => line.seq > after);
+
+        return lines.length === 0 ? new Promise<Response>(() => {}) : Response.json({ lines });
+      });
+
+      const { cli, run } = yield* launch(
+        SHORT_TURN,
+        { ...service, layer },
+        { ...ENV, [RUNNER_ENV.LINES_URL]: linesUrl },
+      );
+
+      const exit = yield* settled(run);
+      assert.ok(Exit.isSuccess(exit));
+      assert.equal(exit.value, RUNNER_END.TURN_ENDED);
+      assert.deepEqual(
+        cli.prompts.map((prompt) => prompt.message.content),
+        [FIRST_MESSAGE.type === INPUT_LINE.MESSAGE ? FIRST_MESSAGE.content : []],
+      );
+      assert.deepEqual(pulls.slice(0, 2), [
+        { after: "0", bearer: `Bearer ${BEARER}` },
+        { after: "4", bearer: `Bearer ${BEARER}` },
+      ]);
     }),
 );
 

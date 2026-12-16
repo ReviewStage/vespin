@@ -17,12 +17,14 @@ import {
 import { hostAgentConversations, hostsOf, removeHost } from "@repo/database/models/host-store";
 import { answerMachineAsk } from "@repo/database/models/machine-command-ask-store";
 import { storeWriter } from "@repo/database/models/writer";
+import type { MachineChangeParams } from "@repo/features/agent-view";
 import { HOST_WIRE, hostUserCodeOf, hostVersionMeets } from "@repo/features/host-wire";
 import {
   lateAllowedWords,
   MACHINE_ASK_DECISION,
   type MachineAskSubject,
 } from "@repo/features/machine-ask-wire";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Clock, Effect, Option } from "effect";
 import { HOST_VERSION } from "../auth/device-secret.js";
@@ -38,6 +40,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -106,6 +109,16 @@ const toldToTryAgain = (
       metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
     });
   }).pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore);
+
+function machineSetupKeys(change: Omit<MachineChangeParams, "id">): readonly string[] {
+  return [
+    ...(change.makeDefault === true ? [SETTINGS_SEARCH_ROW.MACHINE_DEFAULT] : []),
+    ...(change.commandMode === undefined ? [] : [SETTINGS_SEARCH_ROW.MACHINE_COMMANDS]),
+    ...(change.computerUse === undefined && change.removeApp === undefined
+      ? []
+      : [SETTINGS_SEARCH_ROW.MACHINE_APPS]),
+  ];
+}
 
 const removedOrNotFound = (txid: string | undefined) =>
   txid === undefined ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.succeed({ ...DONE, txid });
@@ -176,9 +189,17 @@ export function hostsProcedures(seams: HostsProcedureSeams) {
     changeMachine: hosts.changeMachine.effect(function* ({ context, input }) {
       const { id, ...change } = input;
 
-      return yield* removedOrNotFound(
+      const changed = yield* removedOrNotFound(
         yield* hostedStoreOrUnavailable(changeMachine(context.userId, id, change)),
       );
+
+      yield* Effect.forEach(
+        machineSetupKeys(change),
+        (key) => settleSetupAsks(context.userId, key),
+        { discard: true },
+      );
+
+      return changed;
     }),
     answerMachineAsk: hosts.answerMachineAsk.effect(function* ({ context, input }) {
       const standing = yield* hostedStoreOrUnavailable(answerMachineAsk(context.userId, input));

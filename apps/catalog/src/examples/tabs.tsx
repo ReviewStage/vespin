@@ -8,7 +8,6 @@ import {
   STATUS_TONE,
   type StatusTone,
   TABS_GROUND,
-  TABS_MARK,
   Tab,
   TabCard,
   TabCards,
@@ -35,7 +34,12 @@ interface SampleTab {
 }
 
 const SAMPLE_TABS: readonly SampleTab[] = [
-  { id: "description", icon: <DocumentIcon />, label: "Description" },
+  {
+    id: "task",
+    icon: <TaskStatusMark status={TASK_STATUS.IN_PROGRESS} />,
+    label: "Refresh tokens before they expire",
+    anchored: true,
+  },
   {
     id: "inbox",
     icon: <FolderIcon />,
@@ -50,16 +54,6 @@ const SAMPLE_TABS: readonly SampleTab[] = [
   { id: "board", icon: <BoardIcon />, label: "token-refresh.ts" },
 ];
 
-const FRAME_TABS: readonly SampleTab[] = [
-  {
-    id: "task",
-    icon: <TaskStatusMark status={TASK_STATUS.IN_PROGRESS} />,
-    label: "Refresh tokens before they expire",
-    anchored: true,
-  },
-  ...SAMPLE_TABS.filter((tab) => tab.id !== "description"),
-];
-
 function movedTabs(tabs: readonly SampleTab[], from: number, to: number): SampleTab[] {
   const lead = tabs.filter((tab) => tab.anchored === true).length;
   from += lead;
@@ -72,28 +66,16 @@ function movedTabs(tabs: readonly SampleTab[], from: number, to: number): Sample
   return moved;
 }
 
-function Strip({
-  narrow = false,
-  frame = false,
-  underline = false,
-}: {
-  narrow?: boolean;
-  frame?: boolean;
-  underline?: boolean;
-}): React.JSX.Element {
-  const [tabs, setTabs] = useState<readonly SampleTab[]>(frame ? FRAME_TABS : SAMPLE_TABS);
+function Strip({ narrow = false }: { narrow?: boolean }): React.JSX.Element {
+  const [tabs, setTabs] = useState<readonly SampleTab[]>(SAMPLE_TABS);
   const [chosen, setChosen] = useState("agent");
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
 
   return (
-    <div
-      className={narrow ? "catalog-tab-row catalog-tab-row-narrow" : "catalog-tab-row"}
-      data-frame={frame}
-    >
+    <div className={narrow ? "catalog-tab-row catalog-tab-row-narrow" : "catalog-tab-row"}>
       <Tabs
-        label={narrow ? "Narrow tabs" : frame ? "Tabs on the frame" : "Tabs"}
-        ground={frame ? TABS_GROUND.FRAME : TABS_GROUND.GROUND}
-        mark={underline ? TABS_MARK.UNDERLINE : TABS_MARK.PILL}
+        label={narrow ? "Narrow tabs" : "Tabs"}
+        ground={TABS_GROUND.GROUND}
         onMove={(from, to) => setTabs((was) => movedTabs(was, from, to))}
       >
         {tabs.map((tab) => (
@@ -180,20 +162,11 @@ function Cards(): React.JSX.Element {
 function TabsExamples(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="tabs-strip" title="A strip: choose, close, drag">
+      <CatalogSection
+        id="tabs-strip"
+        title="A strip: choose, close, drag; the chosen tab underlined on the row's foot"
+      >
         <Strip />
-      </CatalogSection>
-      <CatalogSection
-        id="tabs-frame"
-        title="On the frame: the chosen tab lifted in the sheet's ground"
-      >
-        <Strip frame />
-      </CatalogSection>
-      <CatalogSection
-        id="tabs-underline"
-        title="Underlined: no tab lifted, the chosen one marked by a bar on the row's foot"
-      >
-        <Strip underline />
       </CatalogSection>
       <CatalogSection id="tabs-narrow" title="Narrow: the strip scrolls, the chosen tab pinned">
         <Strip narrow />

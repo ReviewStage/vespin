@@ -59,7 +59,6 @@ const PLACEHOLDER_STANDING: AgentStanding = {
     TOOL_GATE.UNMANAGED,
   ]),
   experiments: {
-    replyButtonsOn: false,
     inboxOn: true,
   },
 };
@@ -125,7 +124,7 @@ function serviceLimits(): AdminCatalogLimit[] {
     ),
     span(
       sandboxes,
-      "Sandbox lease, renewed by each touch",
+      "Backstop stop if the stop at turn end misses",
       "SANDBOX_LEASE_TTL",
       ms(SANDBOX_LEASE_TTL),
     ),

@@ -16,20 +16,27 @@ function chipsOf(kept: KeptImage) {
 }
 
 describe("a member's picture kept on a transcript line", () => {
-  it("is read back at the size it was kept at, and a line written before sizes were kept reads none", () => {
+  it("is read back at the size it was kept at, with its attachment as the picture comments are homed on", () => {
     assert.deepEqual(chipsOf({ id: "picture-1", width: 1280, height: 800 }), [
       {
         name: "flow.png",
         mediaType: "image/png",
         url: "",
         pictureId: "picture-1",
+        mediaId: "picture-1",
         width: 1280,
         height: 800,
       },
     ]);
 
     assert.deepEqual(chipsOf({ id: "picture-1" }), [
-      { name: "flow.png", mediaType: "image/png", url: "", pictureId: "picture-1" },
+      {
+        name: "flow.png",
+        mediaType: "image/png",
+        url: "",
+        pictureId: "picture-1",
+        mediaId: "picture-1",
+      },
     ]);
   });
 });

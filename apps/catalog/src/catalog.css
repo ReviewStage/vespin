@@ -935,10 +935,6 @@ body {
   width: 320px;
 }
 
-.catalog-tab-row[data-frame="true"] {
-  background: var(--ui-color-sidebar);
-}
-
 .catalog-end-mark {
   display: inline-flex;
   width: 14px;
@@ -1127,4 +1123,22 @@ body {
 
 .catalog-transcript-fold .ui-disclosure-summary:hover {
   color: var(--ui-color-text);
+}
+
+.catalog-docked-pane {
+  display: flex;
+  overflow: clip;
+  width: min(640px, 100%);
+  height: 560px;
+  flex-direction: column;
+  border: 1px solid var(--ui-color-border);
+}
+
+.catalog-docked-page {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-color-well);
 }

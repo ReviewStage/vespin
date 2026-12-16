@@ -24,6 +24,7 @@ import {
   background,
   buttonStyle,
   disabled,
+  fixedSize,
   foregroundStyle,
   frame,
   lineLimit,
@@ -44,7 +45,8 @@ import {
 } from "@repo/features/automation-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { ReactElement, ReactNode } from "react";
+import { Array as Arr } from "effect";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -52,13 +54,17 @@ import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
+import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { keepsPlace } from "./interactions.js";
+import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
   LongPressMenu,
+  RailWell,
   ROW_ACTION_TONE,
   type RowAction,
+  rowPlacement,
   useKeptInsetSelection,
 } from "./list-row.js";
 import {
@@ -75,6 +81,7 @@ import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
+import { RowGroupedContext } from "./row-open.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -82,6 +89,7 @@ import {
   LEAD_COLUMN,
   MARK_SIZE,
   PRESS_SIZE,
+  ROW_INSET,
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
@@ -791,7 +799,10 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
       {options.map((option) => (
         <SwiftUIButton
           key={option.id}
-          onPress={() => onPick(option.id)}
+          onPress={() => {
+            if (Arr.isArray(picked) || option.id !== picked) buzz(BUZZ.SELECTION);
+            onPick(option.id);
+          }}
           modifiers={[
             accessibilityLabel(option.label),
             ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
@@ -851,7 +862,10 @@ export function WorkspacePickRows({ options, picked, onPick }: WorkspacePickRows
       {options.map(({ workspace, line, disabled: off }) => (
         <SwiftUIButton
           key={workspace.id}
-          onPress={() => onPick(workspace.id)}
+          onPress={() => {
+            if (workspace.id !== picked) buzz(BUZZ.SELECTION);
+            onPick(workspace.id);
+          }}
           modifiers={[
             accessibilityLabel(workspace.name),
             ...(line === undefined ? [] : [accessibilityValue(line)]),
@@ -911,7 +925,10 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
       {options.map(({ id, name, picture, line, disabled: off }) => (
         <SwiftUIButton
           key={id}
-          onPress={() => onPick(id)}
+          onPress={() => {
+            buzz(BUZZ.SELECTION);
+            onPick(id);
+          }}
           modifiers={[
             accessibilityLabel(name),
             ...(line === undefined ? [] : [accessibilityValue(line)]),
@@ -984,8 +1001,70 @@ export function MemberRow({
   onOpen,
 }: MemberRowProps) {
   const colors = useColors();
-  const faceSize = useScaledSize(ROW_FACE_SIZE);
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+  const faceSize = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : ROW_FACE_SIZE);
   const selection = useKeptInsetSelection(id);
+  const showChevron = look !== MEMBER_ROW_LOOK.BESIDE && !grouped;
+
+  const content = (
+    <HStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ...(grouped ? [] : selection.fill),
+      ]}
+    >
+      <Avatar name={name} picture={picture} size={faceSize} />
+      <WordsAndEnd
+        words={
+          <VStack alignment="leading" spacing={0}>
+            <Text
+              modifiers={[
+                foregroundStyle(colors.TEXT),
+                ...(grouped ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
+              ]}
+            >
+              {name}
+            </Text>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {addressWords(line)}
+            </Text>
+          </VStack>
+        }
+        end={
+          role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
+        }
+      />
+      {showChevron ? <GoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
+    </HStack>
+  );
+
+  if (grouped) {
+    return (
+      <SwiftUIButton
+        onPress={onOpen}
+        modifiers={[
+          ...rowPlacement(colors, inset, {
+            dot: false,
+            selected: selection.selected,
+            grouped: true,
+          }),
+          buttonStyle("borderless"),
+          accessibilityLabel(name),
+          ...spokenValue(line, role),
+          ...(selection.selected ? [accessibilityAddTraits(["isSelected"])] : []),
+        ]}
+      >
+        {content}
+      </SwiftUIButton>
+    );
+  }
 
   return (
     <PressedRow
@@ -995,41 +1074,7 @@ export function MemberRow({
       clear={look !== MEMBER_ROW_LOOK.FORM}
       selected={selection.selected}
     >
-      <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
-        modifiers={[
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-          ...selection.fill,
-        ]}
-      >
-        <Avatar name={name} picture={picture} size={faceSize} />
-        <WordsAndEnd
-          words={
-            <VStack alignment="leading" spacing={0}>
-              <Text
-                modifiers={[
-                  foregroundStyle(colors.TEXT),
-                  alignmentGuide("listRowSeparatorLeading", 0),
-                ]}
-              >
-                {name}
-              </Text>
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {addressWords(line)}
-              </Text>
-            </VStack>
-          }
-          end={
-            role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
-          }
-        />
-        {look === MEMBER_ROW_LOOK.BESIDE ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
-      </HStack>
+      {content}
     </PressedRow>
   );
 }
@@ -1312,40 +1357,63 @@ type ConnectionRowProps = {
   readonly goes?: PushRowGoes | undefined;
 };
 
-export function ConnectionRow({
-  name,
-  mark,
-  lines,
-  act,
-  menu = [],
-  onOpen,
-  goes = PUSH_ROW_GOES.PAGE,
-}: ConnectionRowProps) {
+export function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }) {
   const colors = useColors();
   const markSize = useScaledSize(CONNECTION_MARK_SIZE);
-  const said = lines.map((line) => line.text).join(", ");
 
-  const drawn = (
+  return (
+    <Image
+      assetName={mark}
+      modifiers={[
+        resizable(),
+        aspectRatio({ contentMode: "fit" }),
+        frame({ width: markSize, height: markSize }),
+        foregroundStyle(colors.TEXT),
+        accessibilityHidden(),
+      ]}
+    />
+  );
+}
+
+const NAME_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
+
+export function ConnectionBody({
+  lead,
+  name,
+  lines,
+  end,
+  muted = false,
+  wrapsName = false,
+}: {
+  readonly lead: ReactNode;
+  readonly name: string;
+  readonly lines: readonly ConnectionLine[];
+  readonly end: ReactNode;
+  readonly muted?: boolean | undefined;
+  readonly wrapsName?: boolean | undefined;
+}) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const ink = foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT);
+
+  const nameLook = wrapsName
+    ? [
+        ink,
+        lineLimit(large ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
+        fixedSize({ horizontal: false, vertical: true }),
+      ]
+    : [ink];
+
+  return (
     <HStack
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
-      {mark === undefined ? null : (
-        <Image
-          assetName={mark}
-          modifiers={[
-            resizable(),
-            aspectRatio({ contentMode: "fit" }),
-            frame({ width: markSize, height: markSize }),
-            foregroundStyle(colors.TEXT),
-            accessibilityHidden(),
-          ]}
-        />
-      )}
+      {lead}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.S1}>
-            <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
+            <Text modifiers={nameLook}>{name}</Text>
             {lines.map((line) =>
               line.problem === true ? (
                 <ProblemLine key={line.text} text={line.text} />
@@ -1363,25 +1431,47 @@ export function ConnectionRow({
             )}
           </VStack>
         }
-        end={
-          onOpen !== undefined ? (
-            <GoesMark goes={goes} />
-          ) : act === undefined ? (
-            menu.length > 0 ? (
-              <RowMoreMenu acts={menu} />
-            ) : null
-          ) : (
-            <Button
-              label={act.label}
-              look={BUTTON_LOOK.BORDERED}
-              size={BUTTON_SIZE.SMALL}
-              disabled={act.disabled}
-              onPress={act.onPress}
-            />
-          )
-        }
+        end={end}
       />
     </HStack>
+  );
+}
+
+export function ConnectionRow({
+  name,
+  mark,
+  lines,
+  act,
+  menu = [],
+  onOpen,
+  goes = PUSH_ROW_GOES.PAGE,
+}: ConnectionRowProps) {
+  const colors = useColors();
+  const said = lines.map((line) => line.text).join(", ");
+
+  const drawn = (
+    <ConnectionBody
+      lead={mark === undefined ? null : <ConnectionMark mark={mark} />}
+      name={name}
+      lines={lines}
+      end={
+        onOpen !== undefined ? (
+          <GoesMark goes={goes} />
+        ) : act === undefined ? (
+          menu.length > 0 ? (
+            <RowMoreMenu acts={menu} />
+          ) : null
+        ) : (
+          <Button
+            label={act.label}
+            look={BUTTON_LOOK.BORDERED}
+            size={BUTTON_SIZE.SMALL}
+            disabled={act.disabled}
+            onPress={act.onPress}
+          />
+        )
+      }
+    />
   );
 
   if (onOpen !== undefined) {
@@ -1490,12 +1580,15 @@ export function AutomationRow({
   testId,
 }: AutomationRowProps) {
   const colors = useColors();
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
   const fills = useSystemColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
-  const leadWidth = useScaledSize(LEAD_COLUMN.FORM.width);
+  const leadWidth = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : LEAD_COLUMN.FORM.width);
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
+  const showChevron = onPress !== undefined && !grouped;
 
   const lastLine =
     manager === undefined
@@ -1518,10 +1611,16 @@ export function AutomationRow({
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ...selection.fill,
+        ...(grouped ? [] : selection.fill),
       ]}
     >
-      <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+      {grouped ? (
+        <RailWell size={leadWidth} fill={colors.CHIP_HOVER}>
+          {lead}
+        </RailWell>
+      ) : (
+        <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+      )}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.S1}>
@@ -1566,12 +1665,19 @@ export function AutomationRow({
           )
         }
       />
-      {onPress === undefined ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
+      {showChevron ? <GoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
     </HStack>
   );
 
   const placed = [
-    listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED),
+    ...(grouped
+      ? rowPlacement(colors, inset, {
+          dot: false,
+          selected: selection.selected,
+          vertical: ROW_INSET.CARD_VERTICAL,
+          grouped: true,
+        })
+      : [listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED)]),
     accessibilityElement("combine"),
     accessibilityLabel(title),
     ...selection.heard,
@@ -1580,7 +1686,13 @@ export function AutomationRow({
   ];
 
   const drawn =
-    onPress === undefined ? content : <SwiftUIButton onPress={onPress}>{content}</SwiftUIButton>;
+    onPress === undefined ? (
+      content
+    ) : (
+      <SwiftUIButton onPress={onPress} modifiers={grouped ? [buttonStyle("borderless")] : []}>
+        {content}
+      </SwiftUIButton>
+    );
 
   const groups = [acts, ...more, ...(remove === undefined ? [] : [[remove]])];
 

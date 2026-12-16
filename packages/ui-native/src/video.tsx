@@ -1,11 +1,12 @@
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
@@ -24,8 +25,21 @@ import {
 import { Press } from "./press.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, MARK_SIZE, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  CARD_SIZE,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  RADIUS,
+  RADIUS_OFF_GRID,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
+import {
+  activeNativeStepIndex,
+  groupNativeRecordingMarks,
+  nativeRecordingSteps,
+} from "./video-marks-model.js";
 
 const CANNOT_PLAY = "This video can't play here.";
 
@@ -35,7 +49,12 @@ const OPENS_IN_BROWSER = "Opens the video in the browser";
 
 const OPENS_FULL_SCREEN = "Opens the video full screen";
 
+const MS_PER_SECOND = 1_000;
+
+const TIME_UPDATE_INTERVAL_S = 0.25;
+
 const styles = StyleSheet.create({
+  stack: { width: "100%", gap: SPACE.S2 },
   frame: { width: "100%", borderRadius: RADIUS_OFF_GRID.BLOCK, overflow: "hidden" },
   unplayable: {
     alignItems: "center",
@@ -53,6 +72,37 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   grown: { aspectRatio: undefined, minHeight: LAYOUT_SIZE.MEDIA_LEAST_HEIGHT, overflow: "visible" },
+  stepList: {
+    width: "100%",
+    borderRadius: CARD_SIZE.RADIUS,
+    borderWidth: CARD_SIZE.EDGE,
+    paddingVertical: SPACE.S1,
+    paddingHorizontal: SPACE.S2,
+    gap: SPACE.S1,
+  },
+  chapterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: SPACE.S1,
+    paddingHorizontal: SPACE.S1,
+  },
+  stepRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: RADIUS.S,
+    paddingVertical: SPACE_OFF_GRID.S1_5,
+    paddingHorizontal: SPACE.S2,
+    gap: SPACE.S2,
+  },
+  stepRowStacked: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: SPACE.S1,
+  },
+  stepWords: { flex: 1, gap: SPACE_OFF_GRID.S0_5 },
+  stepTime: { fontVariant: ["tabular-nums"] },
 });
 
 function useVideoLength(player: VideoPlayer): number | undefined {
@@ -84,21 +134,200 @@ function useRefusedOnce(source: PictureSource | null | undefined, failed: boolea
 type VideoProps = {
   readonly source: PictureRef | null | undefined;
   readonly label: string;
+  readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly tileAspect?: number | undefined;
   readonly onRetry?: (() => void) | undefined;
 };
 
-export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry }: VideoProps) {
+function VideoStepList({
+  marks,
+  currentTimeMs,
+  ready,
+  onSeek,
+}: {
+  readonly marks: readonly RecordingMark[];
+  readonly currentTimeMs: number;
+  readonly ready: boolean;
+  readonly onSeek: (timeMs: number) => void;
+}) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const steps = useMemo(() => nativeRecordingSteps(marks), [marks]);
+  const groups = useMemo(() => groupNativeRecordingMarks(marks), [marks]);
+  const active = activeNativeStepIndex(steps, currentTimeMs);
+  const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
+
+  const toggleChapter = (key: string) => {
+    setClosedChapters((was) => {
+      const next = new Set(was);
+
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+
+      return next;
+    });
+  };
+
+  return (
+    <View
+      style={[styles.stepList, { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE }]}
+    >
+      {groups.map((group) => {
+        const { chapter } = group;
+        const hasSteps = group.steps.length > 0;
+        const collapsed = chapter !== undefined && hasSteps && closedChapters.has(group.key);
+
+        return (
+          <View key={group.key}>
+            {chapter === undefined ? null : hasSteps ? (
+              <Press
+                onPress={() => toggleChapter(group.key)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !collapsed }}
+              >
+                <View style={styles.chapterRow}>
+                  <Text
+                    style={{
+                      fontSize: ROLE_SIZE.TIME,
+                      fontWeight: "600",
+                      color: colors.TEXT_MUTED,
+                    }}
+                  >
+                    {chapter.text}
+                  </Text>
+                </View>
+              </Press>
+            ) : (
+              <Press
+                disabled={!ready}
+                onPress={() => onSeek(chapter.timeMs)}
+                accessibilityRole="button"
+                accessibilityLabel={`${chapter.text}, ${playheadText(chapter.timeMs)}`}
+                accessibilityState={{ disabled: !ready }}
+              >
+                <View style={styles.chapterRow}>
+                  <Text
+                    style={{
+                      fontSize: ROLE_SIZE.TIME,
+                      fontWeight: "600",
+                      color: colors.TEXT_BODY,
+                    }}
+                  >
+                    {chapter.text}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.stepTime,
+                      {
+                        fontSize: ROLE_SIZE.TIME,
+                        color: colors.TEXT_MUTED,
+                      },
+                    ]}
+                  >
+                    {playheadText(chapter.timeMs)}
+                  </Text>
+                </View>
+              </Press>
+            )}
+            {collapsed
+              ? null
+              : group.steps.map(({ index, step }) => {
+                  const current = index === active;
+                  const time = playheadText(step.timeMs);
+                  const hasNote = step.note !== undefined && step.note !== "";
+
+                  return (
+                    <Press
+                      key={`${String(index)}-${String(step.timeMs)}-${step.text}`}
+                      disabled={!ready}
+                      onPress={() => onSeek(step.timeMs)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        hasNote ? `${step.text}, ${step.note}, ${time}` : `${step.text}, ${time}`
+                      }
+                      accessibilityState={{ selected: current, disabled: !ready }}
+                    >
+                      <View
+                        style={[
+                          styles.stepRow,
+                          large ? styles.stepRowStacked : undefined,
+                          current ? { backgroundColor: colors.WELL } : undefined,
+                        ]}
+                      >
+                        <View style={styles.stepWords}>
+                          <Text
+                            style={{
+                              fontSize: ROLE_SIZE.ROW_LINE,
+                              fontWeight: current ? "600" : "400",
+                              color: colors.TEXT_BODY,
+                            }}
+                          >
+                            {step.text}
+                          </Text>
+                          {step.note === undefined || step.note === "" ? null : (
+                            <Text
+                              style={{
+                                fontSize: ROLE_SIZE.TIME,
+                                color: colors.TEXT_MUTED,
+                              }}
+                            >
+                              {step.note}
+                            </Text>
+                          )}
+                        </View>
+                        <Text
+                          style={[
+                            styles.stepTime,
+                            {
+                              fontSize: ROLE_SIZE.TIME,
+                              color: colors.TEXT_MUTED,
+                            },
+                          ]}
+                        >
+                          {time}
+                        </Text>
+                      </View>
+                    </Press>
+                  );
+                })}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Video({
+  source: ref,
+  label,
+  marks,
+  onOpenElsewhere,
+  tileAspect,
+  onRetry,
+}: VideoProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const source = usePictureRef(ref);
-  const player = useVideoPlayer(playerSource(source));
+  const hasMarks = marks !== undefined && marks.length > 0;
+
+  const player = useVideoPlayer(playerSource(source), (made) => {
+    if (hasMarks) made.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_S;
+  });
+
   const view = useRef<VideoView>(null);
   const [full, setFull] = useState(false);
   const floating = useRef(false);
   const { status } = useEvent(player, "statusChange", { status: player.status });
   const { videoTrack } = useEvent(player, "videoTrackChange", { videoTrack: player.videoTrack });
+
+  const { currentTime } = useEvent(player, "timeUpdate", {
+    currentTime: player.currentTime,
+    currentLiveTimestamp: null,
+    currentOffsetFromLive: null,
+    bufferedPosition: 0,
+  });
+
   const natural = videoTrack?.size;
   const failed = status === "error";
   useRefusedOnce(source, failed);
@@ -194,43 +423,68 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
     player.play();
   };
 
+  const ready = status === "readyToPlay";
+
+  const seekTo = (timeMs: number) => {
+    if (!ready) return;
+    player.currentTime = timeMs / MS_PER_SECOND;
+    player.play();
+    void view.current?.enterFullscreen();
+  };
+
+  const playerBlock = (
+    <HeldMenu acts={acts}>
+      <Press onPress={open} accessible={false}>
+        <View
+          style={[styles.frame, tiled]}
+          accessible
+          accessibilityLabel={runs === undefined ? label : `${label}, ${runs}`}
+          accessibilityHint={OPENS_FULL_SCREEN}
+          onAccessibilityTap={open}
+          testID={status === "readyToPlay" ? VIDEO_PLAYER_ID : undefined}
+        >
+          <VideoView
+            ref={view}
+            player={player}
+            nativeControls={full}
+            onFullscreenEnter={() => setFull(true)}
+            onFullscreenExit={closeFullScreen}
+            onPictureInPictureStart={startFloating}
+            onPictureInPictureStop={() => {
+              floating.current = false;
+            }}
+            contentFit="contain"
+            fullscreenOptions={{ enable: true }}
+            allowsPictureInPicture
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.WELL }]}
+          />
+          <View style={styles.playMark} pointerEvents="none">
+            <SymbolView
+              name={glyphSymbol(GLYPH.VIDEO_PLAY)}
+              size={MARK_SIZE.VIDEO_PLAY}
+              tintColor={BRAND_COLOR.LIGHT.ON_ACCENT}
+            />
+          </View>
+        </View>
+      </Press>
+    </HeldMenu>
+  );
+
+  if (!hasMarks) {
+    return <MediaBox frame={frame}>{playerBlock}</MediaBox>;
+  }
+
   return (
     <MediaBox frame={frame}>
-      <HeldMenu acts={acts}>
-        <Press onPress={open} accessible={false}>
-          <View
-            style={[styles.frame, tiled]}
-            accessible
-            accessibilityLabel={runs === undefined ? label : `${label}, ${runs}`}
-            accessibilityHint={OPENS_FULL_SCREEN}
-            onAccessibilityTap={open}
-            testID={status === "readyToPlay" ? VIDEO_PLAYER_ID : undefined}
-          >
-            <VideoView
-              ref={view}
-              player={player}
-              nativeControls={full}
-              onFullscreenEnter={() => setFull(true)}
-              onFullscreenExit={closeFullScreen}
-              onPictureInPictureStart={startFloating}
-              onPictureInPictureStop={() => {
-                floating.current = false;
-              }}
-              contentFit="contain"
-              fullscreenOptions={{ enable: true }}
-              allowsPictureInPicture
-              style={[StyleSheet.absoluteFill, { backgroundColor: colors.WELL }]}
-            />
-            <View style={styles.playMark} pointerEvents="none">
-              <SymbolView
-                name={glyphSymbol(GLYPH.VIDEO_PLAY)}
-                size={MARK_SIZE.VIDEO_PLAY}
-                tintColor={BRAND_COLOR.LIGHT.ON_ACCENT}
-              />
-            </View>
-          </View>
-        </Press>
-      </HeldMenu>
+      <View style={styles.stack}>
+        {playerBlock}
+        <VideoStepList
+          marks={marks}
+          currentTimeMs={currentTime * MS_PER_SECOND}
+          ready={ready}
+          onSeek={seekTo}
+        />
+      </View>
     </MediaBox>
   );
 }

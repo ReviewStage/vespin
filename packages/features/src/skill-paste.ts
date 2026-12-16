@@ -51,8 +51,16 @@ function skillsOf(words: readonly string[]): readonly string[] {
   let naming = false;
 
   for (const word of words) {
+    const equals = word.indexOf("=");
+    const flag = equals === -1 ? word : word.slice(0, equals);
+    const named = equals === -1 ? "" : word.slice(equals + 1);
+
     if (SKILL_FLAGS.has(word)) naming = true;
-    else if (word.startsWith("-") || word.includes("/")) naming = false;
+    else if (SKILL_FLAGS.has(flag)) {
+      naming = false;
+
+      if (named !== "") skills.push(named);
+    } else if (word.startsWith("-") || word.includes("/")) naming = false;
     else if (naming) skills.push(word);
   }
 

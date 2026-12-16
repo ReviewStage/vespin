@@ -4,6 +4,7 @@ import {
   automationCreateRequestSchema,
   automationDeletedAnswerSchema,
   automationRunAnswerSchema,
+  webhookPayloadSchema,
 } from "./automation-wire.js";
 import { automationsContract } from "./contract/automations.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
@@ -47,7 +48,13 @@ export type AutomationIdParams = typeof automationIdParamsSchema.Type;
 export const automationRunParamsSchema = EffectSchema.Struct({
   automationId: wireUuidSchema,
   idempotencyKey: wireUuidSchema,
-});
+  payload: EffectSchema.optionalKey(webhookPayloadSchema),
+  replayRunId: EffectSchema.optionalKey(wireUuidSchema),
+}).check(
+  EffectSchema.makeFilter(
+    ({ payload, replayRunId }) => payload === undefined || replayRunId === undefined,
+  ),
+);
 
 export type AutomationRunParams = typeof automationRunParamsSchema.Type;
 

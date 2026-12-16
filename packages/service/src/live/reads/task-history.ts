@@ -3,7 +3,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { member, user } from "@repo/database/schemas/auth";
+import { member, oauthClient, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -51,6 +51,10 @@ function revisionsStatement(userId: string, taskId: string, narrowed?: SQL) {
         callId: sql<string | null>`null::text`,
         changes: descriptionRevision.changes,
         restoredFrom: descriptionRevision.restoredFrom,
+        viaClientId: descriptionRevision.viaClientId,
+        viaName: sql<
+          string | null
+        >`(select ${oauthClient.name} from ${oauthClient} where ${oauthClient.clientId} = ${descriptionRevision.viaClientId})`,
       },
       instants: {
         at: descriptionRevision.at,

@@ -1,3 +1,4 @@
+import { EDIT_HISTORY_READ } from "@repo/features/manager-chat-view";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import {
@@ -12,6 +13,7 @@ import {
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
+  SlackThreadMark,
   StandingMark,
   TEXT_BUTTON_TONE,
   Text,
@@ -178,6 +180,30 @@ function FeedCards(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="feed-card-slack"
+        title="A Manager's thread that is also in Slack: the Slack chip after its title, opening the Slack thread"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Release manager"
+            title="Cut the release?"
+            onOpenPlace={() => {}}
+            unread
+            need="Asked you"
+            mark={<SlackThreadMark href="https://slack.com/archives/C0123/p1700000000000100" />}
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Cut the release tonight, or wait for the invitations fix?</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="feed-card-reminder"
         title="A card a reminder brought back: the clock, Reminder, and when it was for after its place in the attention ink, and the message it was set on tinted and marked with the same time"
       >
@@ -300,6 +326,42 @@ function FeedCards(): React.JSX.Element {
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-edited"
+        title="An edited message: its (edited) mark lists every version, newest first, and a version opens its word diff against the one before it"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Release manager"
+            onOpenPlace={() => {}}
+            actions={<Actions unread={false} />}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              edited
+              history={{
+                by: "Ada Lovelace",
+                current: {
+                  text: "Wait for the fix; it lands tonight, then ship.",
+                  writtenAt: SENT_AT + 120_000,
+                },
+                onOpen: () => {},
+                read: {
+                  state: EDIT_HISTORY_READ.READ,
+                  versions: [
+                    { text: "Wait for the fix; it lands tonight.", writtenAt: SENT_AT + 60_000 },
+                    { text: "Wait for the fix.", writtenAt: SENT_AT },
+                  ],
+                },
+              }}
+            >
+              <Text>Wait for the fix; it lands within the hour.</Text>
             </ChannelMessage>
           </FeedCard>
         </div>

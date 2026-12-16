@@ -17,6 +17,7 @@ export type AutomationsPlace =
       readonly kind: typeof AUTOMATIONS_PAGE.NEW;
       readonly preset?: AutomationPresetName;
       readonly target?: string;
+      readonly proposal?: string;
     }
   | {
       readonly kind: typeof AUTOMATIONS_PAGE.EDIT;

@@ -4,6 +4,8 @@ import { RECORDING_CURSOR_FONT } from "./recording-cursor-font.js";
 
 const POINTER = { LIGHT: BRAND_PALETTE.LIGHT.ACCENT, DARK: BRAND_PALETTE.DARK.ACCENT } as const;
 
+export const RECORDING_ACTIVITY_BINDING = "__vespinRecordingActivity";
+
 function rgba(hex: string, alpha: string): string {
   const value = Number.parseInt(hex.slice(1), 16);
 
@@ -75,6 +77,14 @@ export const RECORDING_CURSOR_SOURCE = `(function draw() {
   let at = { x: -1, y: -1 };
   let movedAt = 0;
   let pressedAt = 0;
+  let reportedAt = 0;
+  const reportActivity = () => {
+    const now = Date.now();
+    if (now - reportedAt < 200) return;
+    reportedAt = now;
+    const notify = window[${JSON.stringify(RECORDING_ACTIVITY_BINDING)}];
+    if (typeof notify === "function") notify("");
+  };
   let bob;
   let bobEnd;
   let keysEnd;
@@ -109,6 +119,7 @@ export const RECORDING_CURSOR_SOURCE = `(function draw() {
     return false;
   };
   const moveTo = (x, y) => {
+    reportActivity();
     if (!host.isConnected && document.documentElement) document.documentElement.append(host);
     if (x !== at.x || y !== at.y) movedAt = Date.now();
     at = { x, y };
@@ -122,6 +133,7 @@ export const RECORDING_CURSOR_SOURCE = `(function draw() {
   const arrival = () => Math.max(0, movedAt + GLIDE - Date.now());
   // The ripple marks the press where and when the page heard it, and the arrow presses once it arrives.
   const pressAt = (x, y) => {
+    reportActivity();
     if (!animates) return;
     icon.animate([{ transform: "scale(1)" }, { transform: "scale(.82)", offset: 0.45 }, { transform: "scale(1)" }], { duration: GLIDE, delay: arrival(), easing: EXIT });
     const ring = document.createElement("div");
@@ -134,6 +146,7 @@ export const RECORDING_CURSOR_SOURCE = `(function draw() {
   };
   // Typing bobs the arrow over its glow until the keys have stopped for a beat.
   const bobOnce = () => {
+    reportActivity();
     arrow.classList.add("t");
     if (animates && !bob) bob = icon.animate([{ translate: "0 0" }, { translate: "0 -2px" }, { translate: "0 0" }], { duration: 600, iterations: Infinity, easing: "ease-in-out" });
     clearTimeout(bobEnd);
@@ -168,6 +181,7 @@ export const RECORDING_CURSOR_SOURCE = `(function draw() {
   };
   // The last three keys stand on the pill, which fades a beat after the last.
   const showKeys = (event) => {
+    reportActivity();
     const caps = capsOf(event);
     if (caps === undefined) return;
     if (!host.isConnected && document.documentElement) document.documentElement.append(host);

@@ -1,7 +1,10 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
+import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { ANSWER_IN_THREAD, askSummaryWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
-import { type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
+import type { ImageDimensions } from "@repo/features/image-signature";
+import { ANSWER_IN_THREAD, askSummaryWords } from "@repo/features/inbox-ask-words";
+import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
+import { type InboxRow, inboxDigestThread, inboxRowThread } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
@@ -16,22 +19,53 @@ import {
   feedEntryTitle,
   feedReminderMark,
   INBOX_FEED_WORDS,
+  inboxLineMessage,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
+  holderRepository,
+  holderTask,
+  holderWorkspaceId,
+  INBOX_MEDIA,
   INBOX_READ_MARK,
   type InboxAnyHolder,
-  type InboxDecideAsk,
-  inboxActivity,
+  type InboxKnownAsk,
+  type InboxThreadMessage,
   inboxThreadMessages,
+  isUnread,
   knownAsk,
   readersItem,
+  SETTLED_SAID,
 } from "@repo/features/inbox-list-model";
-import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
+import { threadResolvedAsk } from "@repo/features/inbox-settled-asks";
+import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
-import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
-import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
+import {
+  CHAT_THREAD_LINE,
+  type ChatAnswerShown,
+  type ChatAskResolve,
+  chatAnswerShown,
+  chatAskMessage,
+  chatLineAnswer,
+  chatLineSettled,
+  chatResolveShown,
+  chatThreadAsk,
+  feedThreadLines,
+  inboxNoteSaid,
+  mergedChatThreadAsks,
+} from "@repo/features/manager-chat-ask";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  sendingChatAttachments,
+} from "@repo/features/manager-chat-live";
+import {
+  cardThreadOf,
+  threadMessagesOf,
+  withThreadReplies,
+} from "@repo/features/manager-chat-thread-read";
+import { chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
 import {
   type ManagerThreadMessage,
@@ -40,47 +74,120 @@ import {
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { cardTitle } from "@repo/features/plain-words";
+import {
+  cardNewFrom,
+  cardNewLineOf,
+  type NewLineHolds,
+  type NewLineMessage,
+  type NewLineThread,
+  newLineAt,
+  newLineHolds,
+  splittingReadThrough,
+  threadWroteThrough,
+  wroteThroughOf,
+} from "@repo/features/new-line-model";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { storedTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
+import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
+import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectManagerChat, selectManagerChatThread } from "@repo/host/app-state-reads";
+import {
+  selectInboxHoldings,
+  selectManagerChat,
+  selectManagerChatThread,
+} from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ASK_GLYPH,
+  type ChatCardPicture,
+  chatAnswerParts,
   chatCardPictures,
+  FEED_FOOT,
   FeedAskFoot,
   FeedCard,
+  type FeedCardEarlier,
+  type FeedCardMessage,
   type FeedCardStanding,
-  type FeedLatest,
+  type FeedCatchUp,
   FeedList,
   type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
+  FeedReplyPress,
   type FeedSwipes,
+  feedCardSlice,
+  feedFootOf,
   GLYPH,
   type LaterKnownSubject,
+  type ListScopes,
+  type MarkdownVideo,
+  type MarkdownWordPicture,
   type MessageReminded,
+  type OptionMediaDoors,
+  type PictureRef,
   ROW_ACTION_TONE,
   type RowAction,
+  THREAD_MEDIA,
+  type ThreadMedia,
+  type ThreadMessage,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { useShownAgent } from "../agents/use-agent.js";
+import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
+import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
+import {
+  useManagerChatThread,
+  useManagerChatThreadRetry,
+  useShownAgent,
+} from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useRowLinkNames } from "../inbox/preview-link-names.js";
+import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
+import { useThreadMessages, useThreadsMessages } from "../inbox/inbox-rows.js";
+import {
+  carriedSize,
+  messageFiles,
+  messagesMedia,
+  useOpenOptionPage,
+  useOpenThreadOnWeb,
+} from "../inbox/message-files.js";
+import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
+import { SetupAskCard } from "../inbox/setup-cards.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
-import { useInboxActs } from "../inbox/use-inbox.js";
+import {
+  type ThreadFiles,
+  useInboxActs,
+  useInboxThread,
+  useThreadMedia,
+  useThreadsMedia,
+} from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
-import { useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { pendingThreadFile, useThreadAnswer } from "../inbox/use-thread-answer.js";
+import { useThreadOlder } from "../inbox/use-thread-older.js";
+import { useWriterOpen } from "../inbox/writer-open.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
+import { lowerKeyboard } from "../native-interactions-module.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
+import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
+import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import {
+  answeredParts,
+  askCardMedia,
+  REPLY_WORDS,
+  type RowMessageLinks,
+  rowItem,
+  rowMessageParts,
+} from "./inbox-ask.js";
+import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
+import { ChatThreadBox } from "./manager-thread-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
@@ -94,18 +201,19 @@ const DONE_REFUSED = "The thread wasn't marked done.";
 
 const INBOX_FEED_ID = "inbox-feed";
 
+const PLAYED_LABEL = {
+  [INBOX_MEDIA.VIDEO]: "Video",
+  [INBOX_MEDIA.AUDIO]: "Sound clip",
+} as const;
+
 type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
 
-function FeedDecideFoot({
-  decide,
+function FeedSetupFoot({
   asking,
   readerId,
-  onOpenThread,
 }: {
-  readonly decide: InboxDecideAsk;
   readonly asking: FeedAsking;
   readonly readerId: string | undefined;
-  readonly onOpenThread: () => void;
 }) {
   const { item, holder } = asking;
 
@@ -119,59 +227,17 @@ function FeedDecideFoot({
     };
   }, [item, holder]);
 
-  const answer = useThreadAnswer(listed, readerId);
-  const { draft } = useThreadDraft(answer);
-  const recommended = recommendedLabels(decide);
-  const picked = decide.options.find(({ label }) => draft.choices.includes(label))?.label;
-
-  const options = decide.options.map((option) => ({
-    label: option.label,
-    recommended: recommended.includes(option.label),
-    picked: option.label === picked,
-    onPress: () =>
-      answer.onDraft((now) => ({
-        ...now,
-        choices: now.choices.includes(option.label) ? [] : [option.label],
-      })),
-  }));
-
-  return (
-    <FeedAskFoot
-      words={askSummaryWords(decide)}
-      glyph={ASK_GLYPH[decide.type]}
-      act={ANSWER_IN_THREAD}
-      options={options}
-      send={
-        picked === undefined
-          ? undefined
-          : {
-              label: INBOX_BOX_WORDS.SEND,
-              onPress: () => {
-                if (answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [picked] }))
-                  answer.onDraft((now) => ({ ...now, choices: [] }));
-              },
-            }
-      }
-      note={answer.note}
-      onOpen={onOpenThread}
-    />
-  );
+  return <SetupAskCard item={listed.item} answer={useThreadAnswer(listed, readerId)} />;
 }
 
-function FeedAskSlot({
-  asking,
+function FeedAskSummary({
   ask,
-  readerId,
   onOpenThread,
 }: {
-  readonly asking: FeedAsking;
-  readonly ask: InboxAsk;
-  readonly readerId: string | undefined;
+  readonly ask: InboxKnownAsk;
   readonly onOpenThread: () => void;
 }) {
-  const { decide } = inboxActivity(asking.item, readerId);
-
-  return decide === undefined ? (
+  return (
     <FeedAskFoot
       words={askSummaryWords(ask)}
       glyph={ASK_GLYPH[ask.type]}
@@ -180,32 +246,85 @@ function FeedAskSlot({
       note={undefined}
       onOpen={onOpenThread}
     />
-  ) : (
-    <FeedDecideFoot
-      key={asking.item.id}
-      decide={decide}
-      asking={asking}
+  );
+}
+
+function FeedFootSlot({
+  seen,
+  asking,
+  readerId,
+  elsewhere = false,
+  onOpenThread,
+  box,
+}: {
+  readonly seen: boolean;
+  readonly asking: FeedAsking | undefined;
+  readonly readerId: string | undefined;
+  readonly elsewhere?: boolean | undefined;
+  readonly onOpenThread: () => void;
+  readonly box: (press: ReactNode, asked: FeedAsking | undefined) => ReactNode;
+}) {
+  const ask = asking === undefined ? undefined : rowAsk(asking.item, readerId);
+  const asked = ask === undefined ? undefined : asking;
+
+  if (asked !== undefined && ask?.type === INBOX_ASK.SETUP)
+    return <FeedSetupFoot key={asked.item.id} asking={asked} readerId={readerId} />;
+
+  const press =
+    ask === undefined ? (
+      <FeedReplyPress words={REPLY_WORDS} onPress={onOpenThread} />
+    ) : (
+      <FeedAskSummary ask={ask} onOpenThread={onOpenThread} />
+    );
+
+  return feedFootOf({ seen, elsewhere }) === FEED_FOOT.BOX ? box(press, asked) : press;
+}
+
+function ItemCardBox({
+  itemId,
+  agentName,
+  asked,
+  press,
+}: {
+  readonly itemId: string;
+  readonly agentName: string;
+  readonly asked: boolean;
+  readonly press: ReactNode;
+}) {
+  const { listed, readerId } = useInboxThread(itemId);
+
+  if (listed === undefined) return press;
+
+  return (
+    <InboxItemBox
+      listed={listed}
       readerId={readerId}
-      onOpenThread={onOpenThread}
+      agentName={agentName}
+      askInThread={!asked}
+      inCard
     />
   );
 }
 
-function askFoot(
-  asking: FeedAsking | undefined,
-  readerId: string | undefined,
-  onOpenThread: () => void,
-): (() => ReactNode) | undefined {
-  const ask = asking === undefined ? undefined : rowAsk(asking.item, readerId);
+function ManagerAskBox({
+  agentId,
+  root,
+  itemId,
+  agentName,
+  press,
+}: {
+  readonly agentId: string;
+  readonly root: string;
+  readonly itemId: string;
+  readonly agentName: string;
+  readonly press: ReactNode;
+}) {
+  useThreadBoxCarry(agentId, root, { box: THREAD_BOX.INBOX, itemId }, undefined);
 
-  if (asking === undefined || ask === undefined) return undefined;
-
-  return () => (
-    <FeedAskSlot asking={asking} ask={ask} readerId={readerId} onOpenThread={onOpenThread} />
-  );
+  return <ItemCardBox itemId={itemId} agentName={agentName} asked press={press} />;
 }
 
-function rowAsk(item: InboxRow, readerId: string | undefined): InboxAsk | undefined {
+function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
   const asking = openAskOf(item.digest.openAsks);
 
   if (asking === undefined || !knownAsk(asking.ask) || !readersItem(item, readerId))
@@ -233,11 +352,15 @@ interface FeedDoors {
   readonly readerId: string | undefined;
   readonly pictureOf: PictureOf;
   readonly onOpenItem: (id: string) => void;
+  readonly onOpenLink: (address: string) => void;
   readonly inView: (key: string) => (inView: boolean) => void;
   readonly opened: (key: string) => void;
   readonly remind: Pick<ReturnType<typeof useRemind>, "removeDue">;
   readonly reminders: HeldReminders;
   readonly settle: FeedSettleAction;
+  readonly newLines: NewLineHolds;
+  readonly shownReplies: ShownHolds;
+  readonly earlierOpened: Set<string>;
 }
 
 type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
@@ -284,22 +407,32 @@ interface FeedAgentWriter {
   readonly face?: ManagerFace | null | undefined;
 }
 
-function itemLatest(
-  item: InboxRow,
-  agent: FeedAgentWriter,
+function threadLineMessage(
+  message: ManagerThreadMessage,
   readerId: string | undefined,
-  pictureOf: PictureOf,
-): FeedLatest | undefined {
-  const newest = inboxThreadMessages(
-    { ...item, thread: item.digest.tail },
-    agent.name,
-    readerId,
-  ).at(-1);
+): NewLineMessage {
+  return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
+}
 
-  if (newest === undefined) return undefined;
-  const { writer } = newest;
+type FeedCardAnswer = Pick<FeedCardMessage, "stamp" | "answered" | "values">;
+
+function itemCardMessage(
+  shown: InboxThreadMessage,
+  agentId: string,
+  agent: FeedAgentWriter,
+  pictureOf: PictureOf,
+  writerOpen: ReturnType<typeof useWriterOpen>,
+  continues: boolean,
+  files: ThreadFiles,
+  openElsewhere: () => void,
+  answer: FeedCardAnswer | undefined,
+  settles?: FeedCardMessage["settles"],
+): FeedCardMessage {
+  const { writer } = shown;
+  const onOpen = writerOpen(agentId, writer);
 
   return {
+    id: shown.id,
     writer: writer.agent
       ? {
           name: writer.name,
@@ -309,11 +442,26 @@ function itemLatest(
             agent.face === undefined || agent.face === null
               ? undefined
               : { face: agent.face, working: false },
+          onOpen,
         }
-      : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
-    at: newest.at,
-    words: newest.words.trim().length === 0 ? (newest.stamp?.words ?? "") : newest.words,
-    files: newest.media.length + newest.drawn.length,
+      : {
+          name: writer.name,
+          agent: false,
+          id: writer.userId,
+          picture: writer.slackPicture ?? pictureOf(writer.userId),
+          via: writer.via,
+          onOpen,
+        },
+    at: shown.at,
+    words: shown.words,
+    typed: shown.typed,
+    ...messageFiles(shown, files, openElsewhere),
+    drawnMedia: shown.drawn.length > 0,
+    stamp: answer?.stamp,
+    answered: answer?.answered,
+    values: answer?.values,
+    settles,
+    continues,
   };
 }
 
@@ -325,18 +473,406 @@ function TaskThreadCard({
   readonly doors: FeedDoors;
 }) {
   const { holder, item } = entry;
+  const writerOpen = useWriterOpen();
   const agent = useShownAgent(item.agentId);
   const agentName = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
-  const { readerId, pictureOf, onOpenItem, opened } = doors;
+  const { readerId, pictureOf, onOpenItem, onOpenLink, opened } = doors;
   const links = useRowLinkNames(item);
+  const elsewhere = useThreadBoxClaimed(item.agentId, item.id);
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const stored = told?.stored === true;
+  const storedMessages = useThreadMessages(stored ? item.id : undefined);
+  const wholeMessages = useChosenInboxItemThread(stored ? undefined : item.id);
+
+  const baseThread = useMemo(
+    () => inboxRowThread(item.digest, stored ? storedMessages : wholeMessages),
+    [item.digest, stored, storedMessages, wholeMessages],
+  );
+
+  const [earlierOpen, setEarlierOpen] = useState(() => doors.earlierOpened.has(entry.key));
+
+  const older = useThreadOlder(
+    item.id,
+    earlierOpen ? holderWorkspaceId(holder) : undefined,
+    baseThread,
+  );
+
+  const thread = useMemo(
+    () => inboxThreadWithOlder(baseThread, older.messages),
+    [baseThread, older.messages],
+  );
 
   const managerFace = "agent" in holder ? holder.agent.face : undefined;
+  const ready = !stored || storedMessages !== undefined;
+  const [rootMessage, ...replyMessages] = thread;
+  const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
+  const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
 
-  const latest = useMemo(
-    () => itemLatest(item, { name: agentName, harness, face: managerFace }, readerId, pictureOf),
-    [item, agentName, harness, managerFace, readerId, pictureOf],
+  const lineThread: NewLineThread = {
+    root: lineRoot,
+    replies: lineReplies,
+    unread: isUnread(item),
+    readThrough:
+      item.readThrough === undefined
+        ? null
+        : splittingReadThrough(
+            lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+            item.readThrough,
+          ),
+  };
+
+  const lineNow = doors.newLines.line(
+    entry.key,
+    ready,
+    cardNewLineOf(lineThread),
+    threadWroteThrough(lineThread),
   );
+
+  const openAskId = openAskOf(thread)?.message.id;
+
+  const slice = feedCardSlice({
+    key: entry.key,
+    ready,
+    root: lineRoot,
+    replies: replyMessages,
+    lineOf: (each) => inboxLineMessage(each, readerId),
+    lineNow,
+    openAskId,
+    earlierOpen,
+    holds: doors.shownReplies,
+  });
+
+  const formatted = useMemo(
+    () => inboxThreadMessages({ ...item, thread }, agentName, readerId),
+    [item, thread, agentName, readerId],
+  );
+
+  const shownMessages = useMemo(() => {
+    const byId = new Map(formatted.map((each) => [each.id, each] as const));
+    const rootShown = rootMessage === undefined ? undefined : byId.get(rootMessage.id);
+
+    return [
+      ...(rootShown === undefined ? [] : [rootShown]),
+      ...slice.shown.flatMap((each) => {
+        const found = byId.get(each.id);
+
+        return found === undefined ? [] : [found];
+      }),
+    ];
+  }, [formatted, rootMessage, slice.shown]);
+
+  const media = useMemo(
+    () => [...messagesMedia(shownMessages), ...askCardMedia({ ...item, thread })],
+    [shownMessages, item, thread],
+  );
+
+  const pending = useCallback(
+    (itemId: string, attachmentId: string) => pendingThreadFile(itemId, attachmentId, thread),
+    [thread],
+  );
+
+  const threadFiles = useThreadMedia(media.length === 0 ? undefined : item.id, media, pending);
+  const { pictureSizes, sourceOf, retry } = threadFiles;
+
+  const drawnPlayed = useMemo(
+    () =>
+      new Map(
+        shownMessages.flatMap((message) =>
+          message.drawn.flatMap(({ kind, attachmentId, marks }) =>
+            kind === INBOX_MEDIA.VIDEO || kind === INBOX_MEDIA.AUDIO
+              ? [[attachmentId, { kind, marks }] as const]
+              : [],
+          ),
+        ),
+      ),
+    [shownMessages],
+  );
+
+  const drawnSizes = useMemo(
+    () =>
+      new Map(
+        shownMessages.flatMap((message) =>
+          message.drawn.flatMap((each) => {
+            const size = carriedSize(each);
+
+            return each.kind === INBOX_MEDIA.PICTURE && size !== undefined
+              ? [[each.attachmentId, size] as const]
+              : [];
+          }),
+        ),
+      ),
+    [shownMessages],
+  );
+
+  const openThreadOnWeb = useOpenThreadOnWeb(holderWorkspaceId(holder));
+
+  const openOnWeb = useCallback(
+    () => openThreadOnWeb({ taskId: holderTask(holder)?.id, itemId: item.id }),
+    [openThreadOnWeb, holder, item.id],
+  );
+
+  const openOptionPage = useOpenOptionPage(holderWorkspaceId(holder), onOpenLink);
+  const memberOf = useMemberFaces(holderWorkspaceId(holder));
+
+  const itemWithThread = useMemo(() => rowItem(item, thread), [item, thread]);
+
+  const resolves = useMemo(
+    () => chatThreadAsk(itemWithThread, thread).resolves,
+    [itemWithThread, thread],
+  );
+
+  const noteSaid = useMemo(() => inboxNoteSaid(itemWithThread), [itemWithThread]);
+
+  const answerLinks = useMemo(
+    () => ({ repository: holderRepository(holder), openLink: onOpenLink }),
+    [holder, onOpenLink],
+  );
+
+  const answerDoors = useMemo<OptionMediaDoors>(
+    () => ({
+      source: sourceOf,
+      retry,
+      openPage: openOptionPage,
+      openLink: onOpenLink,
+      openVideoElsewhere: openOnWeb,
+      repository: holderRepository(holder),
+    }),
+    [sourceOf, retry, openOptionPage, onOpenLink, openOnWeb, holder],
+  );
+
+  const answers = useMemo(
+    () =>
+      new Map(
+        rowMessageParts(
+          item,
+          shownMessages,
+          answerLinks,
+          { files: threadFiles, openElsewhere: openOnWeb, openPage: openOptionPage },
+          thread,
+        ).map(({ message, parts }) => [message.id, parts] as const),
+      ),
+    [item, shownMessages, answerLinks, threadFiles, openOnWeb, openOptionPage, thread],
+  );
+
+  const pictureSource = useCallback(
+    (written: string): PictureRef | null | undefined => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+      return named === undefined || named.itemId !== item.id
+        ? written
+        : sourceOf(named.attachmentId);
+    },
+    [item.id, sourceOf],
+  );
+
+  const pictureSize = useCallback(
+    (written: string): ImageDimensions | undefined => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+      return named === undefined || named.itemId !== item.id
+        ? undefined
+        : (pictureSizes.get(named.attachmentId) ?? drawnSizes.get(named.attachmentId));
+    },
+    [item.id, pictureSizes, drawnSizes],
+  );
+
+  const retryPicture = useCallback(
+    (written: string) => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+      if (named !== undefined && named.itemId === item.id) retry(named.attachmentId);
+    },
+    [item.id, retry],
+  );
+
+  const videoAt = useCallback(
+    (written: string): MarkdownVideo | undefined => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+      const played = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
+
+      if (named === undefined || played === undefined) return undefined;
+
+      return {
+        source: sourceOf(named.attachmentId),
+        label: PLAYED_LABEL[played.kind],
+        audio: played.kind === INBOX_MEDIA.AUDIO,
+        ...(played.marks === undefined ? undefined : { marks: played.marks }),
+        onOpenElsewhere: openOnWeb,
+        onRetry: () => retry(named.attachmentId),
+      };
+    },
+    [item.id, drawnPlayed, sourceOf, openOnWeb, retry],
+  );
+
+  const drawn = useMemo(() => {
+    const byId = new Map(formatted.map((each) => [each.id, each] as const));
+    const writer: FeedAgentWriter = { name: agentName, harness, face: managerFace };
+    const newAtId = slice.newAt === undefined ? undefined : slice.shown[slice.newAt]?.id;
+
+    const bareResolvesAfter = new Map<string, ChatAskResolve[]>();
+
+    for (const resolve of resolves) {
+      if (resolve.note !== undefined) continue;
+      const stands = thread.findLast((each) => each.createdAt <= resolve.at) ?? thread[0];
+
+      if (stands !== undefined) {
+        bareResolvesAfter.set(stands.id, [...(bareResolvesAfter.get(stands.id) ?? []), resolve]);
+      }
+    }
+
+    const resolveRow = (resolve: ChatAskResolve): FeedCardMessage => {
+      const userId = resolve.closer?.userId;
+      const resolvedAsk = threadResolvedAsk(thread, resolve.key);
+
+      return {
+        id: resolve.id,
+        writer: {
+          name: chatResolveShown(resolve, {
+            agentName,
+            readerId,
+            memberName: (id) => memberOf(id)?.name,
+          }).who.name,
+          agent: false,
+          id: userId,
+          picture: pictureOf(userId),
+          onOpen: writerOpen(item.agentId, { agent: false, userId }),
+        },
+        at: resolve.at,
+        words: "",
+        ...answeredParts(
+          { stamp: undefined, values: undefined },
+          resolvedAsk === undefined
+            ? undefined
+            : { ask: resolvedAsk, draft: EMPTY_INBOX_DRAFT, folded: true },
+          { title: storedTitle(item.title), links: answerLinks, doors: answerDoors },
+        ),
+        settles: SETTLED_SAID.RESOLVED,
+      };
+    };
+
+    const hasEarlier =
+      slice.skipped > 0 ||
+      (earlierOpen && (older.load !== undefined || older.loading || older.failed));
+
+    const run = [
+      ...(rootMessage === undefined
+        ? []
+        : [{ key: rootMessage.id, mark: inboxRunMark(rootMessage) }]),
+      ...(hasEarlier ? [undefined] : []),
+      ...slice.shown.flatMap((each, at) => [
+        ...(at === slice.newAt ? [undefined] : []),
+        ...(noteSaid.has(each.id)
+          ? [undefined, { key: each.id, mark: inboxRunMark(each) }, undefined]
+          : [{ key: each.id, mark: inboxRunMark(each) }]),
+        ...((bareResolvesAfter.get(each.id)?.length ?? 0) > 0 ? [undefined] : []),
+      ]),
+    ];
+
+    const opens = chatRunOpens(run.map((each) => each?.mark));
+
+    const continuing = new Set(
+      run.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
+    );
+
+    const rootShown = rootMessage === undefined ? undefined : byId.get(rootMessage.id);
+
+    const rootResolves =
+      rootMessage === undefined
+        ? []
+        : (bareResolvesAfter.get(rootMessage.id) ?? []).map(resolveRow);
+
+    const replies: FeedCardMessage[] = [
+      ...(hasEarlier ? [] : rootResolves),
+      ...slice.shown.flatMap((each): FeedCardMessage[] => {
+        const shown = byId.get(each.id);
+        const after = (bareResolvesAfter.get(each.id) ?? []).map(resolveRow);
+
+        return shown === undefined
+          ? after
+          : [
+              itemCardMessage(
+                shown,
+                item.agentId,
+                writer,
+                pictureOf,
+                writerOpen,
+                continuing.has(each.id),
+                threadFiles,
+                openOnWeb,
+                answers.get(shown.id),
+                noteSaid.get(shown.id),
+              ),
+              ...after,
+            ];
+      }),
+    ];
+
+    const at = newAtId === undefined ? -1 : replies.findIndex((each) => each.id === newAtId);
+
+    return {
+      root:
+        rootShown === undefined
+          ? undefined
+          : itemCardMessage(
+              rootShown,
+              item.agentId,
+              writer,
+              pictureOf,
+              writerOpen,
+              false,
+              threadFiles,
+              openOnWeb,
+              answers.get(rootShown.id),
+              noteSaid.get(rootShown.id),
+            ),
+      replies,
+      newAt: at < 0 ? undefined : at,
+    };
+  }, [
+    formatted,
+    item.agentId,
+    item.title,
+    agentName,
+    readerId,
+    memberOf,
+    harness,
+    managerFace,
+    pictureOf,
+    writerOpen,
+    rootMessage,
+    slice,
+    resolves,
+    noteSaid,
+    thread,
+    answerLinks,
+    answerDoors,
+    earlierOpen,
+    older.load,
+    older.loading,
+    older.failed,
+    threadFiles,
+    openOnWeb,
+    answers,
+  ]);
+
+  const earlier: FeedCardEarlier | undefined =
+    slice.skipped > 0
+      ? {
+          count: slice.skipped,
+          onOpen: () => {
+            doors.earlierOpened.add(entry.key);
+            setEarlierOpen(true);
+          },
+        }
+      : earlierOpen && (older.load !== undefined || older.loading || older.failed)
+        ? {
+            count: 1,
+            busy: older.loading,
+            failed: older.failed,
+            onOpen: older.failed ? older.retry : (older.load ?? (() => undefined)),
+          }
+        : undefined;
 
   const open = useCallback(() => {
     opened(entry.key);
@@ -354,19 +890,53 @@ function TaskThreadCard({
   const reminder = feedReminderMark(entry, removeDue?.onPress);
 
   return (
-    <FeedCard
-      title={cardTitle(item.title, links)}
-      place={holderName(holder)}
-      mark={holderMark(holder)}
-      standing={feedStanding(entry, doors)}
-      unread={entry.unread}
-      need={needWords(entry, reminder)}
-      reminder={reminder}
-      latest={latest}
-      onInView={doors.inView(entry.key)}
-      onOpenThread={open}
-      foot={askFoot(entry, readerId, open)}
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.INBOX}
+      ownerId={item.id}
+      kind={PRODUCT_PICTURE_KIND.INBOX}
+    >
+      <FeedCard
+        title={storedTitle(item.title, links)}
+        place={holderName(holder)}
+        mark={holderMark(holder)}
+        standing={feedStanding(entry, doors)}
+        unread={entry.unread}
+        need={needWords(entry, reminder)}
+        reminder={reminder}
+        at={entry.activityAt}
+        root={drawn.root}
+        replies={drawn.replies}
+        newAboveRoot={slice.newAboveRoot}
+        newAt={drawn.newAt}
+        earlier={earlier}
+        repository={holderRepository(holder)}
+        onOpenLink={onOpenLink}
+        pictureSource={pictureSource}
+        pictureSize={pictureSize}
+        onRetryPicture={retryPicture}
+        videoAt={videoAt}
+        onInView={doors.inView(entry.key)}
+        onOpenThread={open}
+        foot={(seen) => (
+          <FeedFootSlot
+            seen={seen}
+            asking={entry}
+            readerId={readerId}
+            elsewhere={elsewhere}
+            onOpenThread={open}
+            box={(press, asked) => (
+              <ItemCardBox
+                key={item.id}
+                itemId={item.id}
+                agentName={agentName}
+                asked={asked !== undefined}
+                press={press}
+              />
+            )}
+          />
+        )}
+      />
+    </PicturesProvider>
   );
 }
 
@@ -399,32 +969,154 @@ function sendingMessage(
   };
 }
 
-function outranks(said: FeedLatest, newest: FeedLatest): boolean {
-  if (said.at !== newest.at) return said.at > newest.at;
+function chatPictureMedia(
+  picture: ChatCardPicture,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Extract<ThreadMedia, { readonly kind: typeof THREAD_MEDIA.PICTURE }> {
+  const { key, source, alt, size } = picture;
+  const { pictureId } = source;
 
-  return newest.words.trim().length === 0 && said.words.trim().length > 0;
+  return pictureId === undefined
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, size }
+    : {
+        kind: THREAD_MEDIA.PICTURE,
+        key,
+        source: refOf(pictureId),
+        onRetry: () => retry(pictureId),
+        alt,
+        size,
+      };
 }
 
-function chatLatest(
-  message: ManagerThreadMessage,
-  manager: { readonly name: string; readonly face: ManagerThreadView["managerFace"] },
-  pictureOf: PictureOf,
-): FeedLatest {
-  const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
-  const userId = message.authorUserId ?? undefined;
+function chatPictures(
+  placed: ReturnType<typeof chatCardPictures>,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture"> {
+  const { wordPictures } = placed;
+
+  const wordPicture = (name: string): MarkdownWordPicture | undefined => {
+    const picture = wordPictures?.get(name);
+
+    if (picture === undefined) return undefined;
+    const { source, onRetry } = chatPictureMedia(picture, refOf, retry);
+
+    return { source, onRetry };
+  };
 
   return {
+    media: placed.pictures.map((picture) => chatPictureMedia(picture, refOf, retry)),
+    wordPictures,
+    wordPicture,
+  };
+}
+
+function chatCardMessage(
+  message: ManagerThreadMessage,
+  agentId: string,
+  manager: { readonly name: string; readonly face: ManagerThreadView["managerFace"] },
+  pictureOf: PictureOf,
+  writerOpen: ReturnType<typeof useWriterOpen>,
+  continues: boolean,
+  placed: ReturnType<typeof chatCardPictures>,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+  answered: ChatCardAnswer,
+): FeedCardMessage {
+  const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+  const userId = message.authorUserId ?? undefined;
+  const onOpen = writerOpen(agentId, { agent, userId });
+  const renderedPictures = placed.pictures.length + (placed.wordPictures?.size ?? 0);
+  const remainingFiles = Math.max(0, message.attachments.length - renderedPictures);
+
+  return {
+    id: message.id,
     writer: agent
       ? {
           name: manager.name,
           agent: true,
           manager: manager.face === null ? undefined : { face: manager.face, working: false },
+          onOpen,
         }
-      : { name: message.authorName, agent: false, id: userId, picture: pictureOf(userId) },
+      : {
+          name: message.authorName,
+          agent: false,
+          id: userId,
+          picture: pictureOf(userId),
+          via: writeViaOf(message),
+          onOpen,
+        },
     at: message.createdAt,
-    words: chatCardPictures(message).words,
-    files: message.attachments.length,
+    words: placed.words,
+    typed: !agent,
+    ...chatPictures(placed, refOf, retry),
+    files: remainingFiles === 0 ? undefined : remainingFiles,
+    ...answered.parts,
+    settles: answered.settles,
+    continues,
   };
+}
+
+interface ChatCardAnswer {
+  readonly parts: FeedCardAnswer;
+  readonly settles: FeedCardMessage["settles"];
+}
+
+interface ChatCardAskMedia {
+  readonly doors: OptionMediaDoors;
+  readonly scope: (drawn: ReactNode) => ReactNode;
+}
+
+const NO_CHAT_ANSWER: ChatCardAnswer = { parts: {}, settles: undefined };
+
+interface ChatShownAnswer {
+  readonly answer: ChatAnswerShown | undefined;
+  readonly settles: FeedCardMessage["settles"];
+}
+
+function chatCardAnswer(
+  shown: ChatShownAnswer,
+  links: RowMessageLinks,
+  media: (itemId: string) => ChatCardAskMedia,
+): ChatCardAnswer {
+  const { answer, settles } = shown;
+
+  if (answer === undefined) return { parts: {}, settles };
+  const itemId = answer.ask?.itemId;
+  const held = itemId === undefined ? undefined : media(itemId);
+  const parts = chatAnswerParts(answer, links, held?.doors);
+
+  return {
+    parts: {
+      ...parts,
+      answered:
+        held === undefined || parts.answered === undefined
+          ? parts.answered
+          : held.scope(parts.answered),
+    },
+    settles,
+  };
+}
+
+function openedEarlierOf(
+  held: readonly ManagerChatLiveMessage[],
+  thread: ManagerThreadView,
+  recent: readonly ManagerThreadMessage[],
+  latest: readonly ManagerThreadMessage[],
+): readonly ManagerThreadMessage[] {
+  const drawn = new Set(latest.map((reply) => reply.id));
+
+  const oldest =
+    recent.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...recent.map((reply) => reply.seq));
+
+  return held
+    .filter(
+      (message) =>
+        message.threadRoot === thread.rootId && message.seq < oldest && !drawn.has(message.id),
+    )
+    .toSorted((one, other) => one.seq - other.seq)
+    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
 }
 
 function ManagerThreadCard({
@@ -435,51 +1127,508 @@ function ManagerThreadCard({
   readonly doors: FeedDoors;
 }) {
   const { asks } = entry;
+  const writerOpen = useWriterOpen();
+  const links = useTitleLinkNames(asks[0]?.item.title ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const { readerId, pictureOf } = doors;
+  const hostActs = useHostActs();
+  const { readerId, pictureOf, onOpenLink } = doors;
   const { agentId, rootId } = entry.thread;
   const manager = useAgentRow(agentId);
   const memberOf = useMemberFaces(manager?.workspaceId);
   const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
   const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
+  const [earlierOpen, setEarlierOpen] = useState(() => doors.earlierOpened.has(entry.key));
+  const threadHeld = useManagerChatThread(agentId, earlierOpen ? rootId : undefined);
+  const retryThread = useManagerChatThreadRetry(agentId, rootId);
   const threadSelect = useMemo(() => selectManagerChatThread(agentId, rootId), [agentId, rootId]);
-  const threadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
+  const cachedThreadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
+  const threadRead = heldValue(threadHeld) ?? cachedThreadRead;
+  const [olderBusy, setOlderBusy] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
 
-  const thread = useMemo(
+  const read = useMemo(
     () => cardThreadOf(entry.thread, chat?.messages, threadRead, readerId),
     [entry.thread, chat?.messages, threadRead, readerId],
   );
 
-  const name = thread.managerTitle ?? UNNAMED_MANAGER;
+  const name = read.managerTitle ?? UNNAMED_MANAGER;
 
-  const latest = useMemo(() => {
-    const landed = threadClientKeys(thread);
+  const held = useMemo(
+    () => [...read.askedEarlier, ...read.replies].toSorted((one, other) => one.seq - other.seq),
+    [read.askedEarlier, read.replies],
+  );
 
-    const going = (chat?.sending ?? []).filter(
-      (sent) => goingIn(sent, rootId) && !landed.has(sent.clientKey),
+  const askingIds = useMemo(() => {
+    const askMessages = new Set(
+      asks.flatMap(({ item }) => {
+        if (rowAsk(item, readerId) === undefined) return [];
+        const messageId = chatAskMessage(item);
+
+        return messageId === undefined ? [] : [messageId];
+      }),
     );
 
-    const sent = going.at(-1);
-    const writer = { name, face: thread.managerFace };
-    const landedNewest = chatLatest(thread.replies.at(-1) ?? thread.root, writer, pictureOf);
+    const first = held.findIndex((reply) => askMessages.has(reply.id));
 
-    const pending =
-      sent === undefined
-        ? undefined
-        : chatLatest(sendingMessage(sent, agentId, readerId, memberOf), writer, pictureOf);
+    return new Set(first < 0 ? [] : held.slice(first).map((reply) => reply.id));
+  }, [asks, held, readerId]);
 
-    const fromChat =
-      pending === undefined || pending.at <= landedNewest.at ? landedNewest : pending;
+  const drawable = useMemo(
+    () => held.filter((reply) => askingIds.has(reply.id) || read.replies.includes(reply)),
+    [held, askingIds, read.replies],
+  );
 
-    return asks
-      .flatMap(({ item }) => {
-        const said = itemLatest(item, { name, face: thread.managerFace }, readerId, pictureOf);
+  const lineThread: NewLineThread = {
+    root: threadLineMessage(read.root, readerId),
+    replies: drawable.map((each) => threadLineMessage(each, readerId)),
+    replyCount: read.replyCount,
+    unread: read.unread,
+    readThrough: read.readThrough,
+    wroteAt: wroteThroughOf([
+      ...held.map((each) => threadLineMessage(each, readerId)),
+      ...asks.flatMap(({ item }) =>
+        item.digest.tail.map((each) => inboxLineMessage(each, readerId)),
+      ),
+    ]),
+  };
 
-        return said === undefined ? [] : [said];
-      })
-      .reduce((newest, said) => (outranks(said, newest) ? said : newest), fromChat);
-  }, [thread, chat?.sending, rootId, agentId, readerId, memberOf, name, pictureOf, asks]);
+  const lineNow = doors.newLines.line(
+    entry.key,
+    true,
+    cardNewLineOf(lineThread),
+    threadWroteThrough(lineThread),
+  );
+
+  const newFrom = cardNewFrom(
+    read.root,
+    read.replies.map((each) => threadLineMessage(each, readerId)),
+    lineNow,
+  );
+
+  const from = newFrom ?? read.replies.length;
+  const tail = read.replies.slice(Math.max(0, from - 1));
+
+  const kept = doors.shownReplies.shown(entry.key, true, tail, {
+    count: tail.length,
+    partial: true,
+  });
+
+  const { shown, pending } = useMemo(() => {
+    const newest = new Map(held.map((reply) => [reply.id, reply]));
+    const keptIds = new Set(kept.map((reply) => reply.id));
+
+    const latest = [
+      ...held.filter((reply) => askingIds.has(reply.id) && !keptIds.has(reply.id)),
+      ...kept.map((reply) => newest.get(reply.id) ?? reply),
+    ].toSorted((one, other) => one.seq - other.seq);
+
+    const replies = earlierOpen
+      ? [
+          ...openedEarlierOf(
+            withThreadReplies(
+              withThreadReplies(chat?.messages, threadMessagesOf(threadRead)),
+              held,
+            ),
+            read,
+            kept,
+            latest,
+          ),
+          ...latest,
+        ].toSorted((one, other) => one.seq - other.seq)
+      : latest;
+
+    const landed = threadClientKeys(read);
+
+    const going = (chat?.sending ?? [])
+      .filter((sent) => goingIn(sent, rootId) && !landed.has(sent.clientKey))
+      .map((sent) => sendingMessage(sent, agentId, readerId, memberOf));
+
+    return { shown: replies, pending: going };
+  }, [
+    held,
+    kept,
+    askingIds,
+    earlierOpen,
+    chat?.messages,
+    chat?.sending,
+    threadRead,
+    read,
+    rootId,
+    agentId,
+    readerId,
+    memberOf,
+  ]);
+
+  const newAboveRoot = newFrom === 0;
+
+  const newAt =
+    newFrom === undefined || newFrom === 0
+      ? undefined
+      : newLineAt(
+          shown.map((each) => threadLineMessage(each, readerId)),
+          lineNow,
+        );
+
+  const earlierCount = Math.max(0, read.replyCount - shown.length);
+  const earlierBefore = threadRead?.gaps?.[0]?.above ?? threadRead?.before;
+  const earlierFailed = earlierOpen && threadHeld.standing === HELD_STANDING.NEVER_FAILED;
+
+  const earlierReading =
+    earlierOpen && earlierCount > 0 && threadRead === undefined && !earlierFailed;
+
+  const earlierFolded =
+    earlierOpen && threadRead !== undefined && earlierBefore === undefined ? 0 : earlierCount;
+
+  const readEarlier = useCallback(() => {
+    if (!earlierOpen) {
+      doors.earlierOpened.add(entry.key);
+      setEarlierOpen(true);
+
+      return;
+    }
+
+    if (earlierFailed) {
+      retryThread();
+
+      return;
+    }
+
+    if (earlierBefore === undefined || olderBusy) return;
+    setOlderBusy(true);
+    setOlderFailed(false);
+    hostActs[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({
+      agentId,
+      root: rootId,
+      before: earlierBefore,
+    }).then(
+      (answer) => {
+        setOlderBusy(false);
+
+        if ("failure" in answer) setOlderFailed(true);
+      },
+      () => {
+        setOlderBusy(false);
+        setOlderFailed(true);
+      },
+    );
+  }, [
+    earlierOpen,
+    doors.earlierOpened,
+    entry.key,
+    earlierFailed,
+    retryThread,
+    earlierBefore,
+    olderBusy,
+    hostActs,
+    agentId,
+    rootId,
+  ]);
+
+  const earlier: FeedCardEarlier | undefined =
+    earlierFolded > 0 || earlierReading || olderBusy || earlierFailed || olderFailed
+      ? {
+          count: earlierFolded,
+          busy: earlierReading || olderBusy,
+          failed: earlierFailed || olderFailed,
+          onOpen: readEarlier,
+        }
+      : undefined;
+
+  const allReplies = useMemo(() => [...shown, ...pending], [shown, pending]);
+
+  const pictured = useMemo(
+    () =>
+      new Map([read.root, ...allReplies].map((message) => [message.id, chatCardPictures(message)])),
+    [read.root, allReplies],
+  );
+
+  const pictureIds = useMemo(
+    () =>
+      [...pictured.values()].flatMap(({ pictures, wordPictures }) =>
+        [...pictures, ...(wordPictures?.values() ?? [])].flatMap(({ source }) =>
+          source.pictureId === undefined ? [] : [source.pictureId],
+        ),
+      ),
+    [pictured],
+  );
+
+  const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
+
+  const entryAskRows = useMemo(
+    () =>
+      new Map(
+        asks.flatMap(({ item }) => {
+          const messageId = chatAskMessage(item);
+
+          return messageId === undefined ? [] : [[messageId, item] as const];
+        }),
+      ),
+    [asks],
+  );
+
+  const askIds = useMemo(() => [...entryAskRows.values()].map(({ id }) => id), [entryAskRows]);
+  const askKept = useThreadsMessages(askIds);
+
+  const askThreads = useMemo(
+    () =>
+      mergedChatThreadAsks(entryAskRows, threadRead?.asks, agentId, (itemId) =>
+        askKept.get(itemId),
+      ).map(({ row: item, messages: thread }) => ({
+        item,
+        thread,
+        shown: inboxThreadMessages({ ...item, thread }, name, readerId),
+      })),
+    [entryAskRows, threadRead?.asks, agentId, askKept, name, readerId],
+  );
+
+  const askMedia = useMemo(
+    () =>
+      askThreads.map(({ item, thread, shown }) => ({
+        itemId: item.id,
+        media: [...messagesMedia(shown), ...askCardMedia({ ...item, thread })],
+      })),
+    [askThreads],
+  );
+
+  const askFiles = useThreadsMedia(askMedia);
+  const openAskOnWeb = useOpenThreadOnWeb(manager?.workspaceId);
+  const openAskPage = useOpenOptionPage(manager?.workspaceId, onOpenLink);
+
+  const askLinks = useMemo(
+    () => ({ repository: manager?.repository, openLink: onOpenLink }),
+    [manager?.repository, onOpenLink],
+  );
+
+  const askScope = useCallback(
+    (itemId: string): ChatCardAskMedia => {
+      const files = askFiles(itemId);
+
+      return {
+        doors: {
+          source: files.sourceOf,
+          retry: files.retry,
+          openPage: openAskPage,
+          openLink: onOpenLink,
+          openVideoElsewhere: () => openAskOnWeb({ taskId: undefined, itemId }),
+          repository: manager?.repository,
+        },
+        scope: (drawn) => (
+          <PicturesProvider
+            owner={PICTURE_OWNER.INBOX}
+            ownerId={itemId}
+            kind={PRODUCT_PICTURE_KIND.INBOX}
+          >
+            {drawn}
+          </PicturesProvider>
+        ),
+      };
+    },
+    [askFiles, openAskPage, onOpenLink, openAskOnWeb, manager?.repository],
+  );
+
+  const inboxReplies = useMemo(
+    () =>
+      new Map(
+        askThreads.flatMap(({ item, thread, shown }) =>
+          rowMessageParts(
+            item,
+            shown,
+            askLinks,
+            {
+              files: askFiles(item.id),
+              openElsewhere: () => openAskOnWeb({ taskId: undefined, itemId: item.id }),
+              openPage: openAskPage,
+              scope: askScope(item.id).scope,
+            },
+            thread,
+          ).map(({ message, parts }) => [message.id, { item, shown: message, parts }] as const),
+        ),
+      ),
+    [askThreads, askLinks, askFiles, openAskOnWeb, openAskPage, askScope],
+  );
+
+  const lines = useMemo(
+    () =>
+      feedThreadLines(
+        { root: read.root, replies: allReplies, replyCount: read.replyCount + pending.length },
+        [read.root, ...held, ...pending],
+        askThreads.map(({ item, thread }) => chatThreadAsk(item, thread)),
+      ),
+    [read.root, allReplies, read.replyCount, pending, held, askThreads],
+  );
+
+  const drawn = useMemo(() => {
+    const writer = { name, face: read.managerFace };
+    const agentWriter: FeedAgentWriter = writer;
+    const newAtId = newAt === undefined ? undefined : allReplies[newAt]?.id;
+
+    const replyLines = lines.flatMap((line) =>
+      line.kind === CHAT_THREAD_LINE.QUIET ||
+      (line.kind === CHAT_THREAD_LINE.CHAT && line.message.id === read.root.id)
+        ? []
+        : [line],
+    );
+
+    const lineKey = (line: (typeof replyLines)[number]) =>
+      line.kind === CHAT_THREAD_LINE.RESOLVED ? line.resolve.id : line.message.id;
+
+    const run = [
+      { key: read.root.id, mark: read.root },
+      ...(earlier !== undefined ? [undefined] : []),
+      ...replyLines.flatMap((line) => {
+        const key = lineKey(line);
+        const ruled = key === newAtId ? [undefined] : [];
+
+        if (line.kind !== CHAT_THREAD_LINE.CHAT) return [...ruled, undefined];
+
+        return chatLineSettled(line) === undefined
+          ? [...ruled, { key, mark: line.message }]
+          : [...ruled, undefined, { key, mark: line.message }, undefined];
+      }),
+    ];
+
+    const opens = chatRunOpens(run.map((each) => each?.mark));
+
+    const continuing = new Set(
+      run.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
+    );
+
+    const chatMessage = (
+      message: ManagerThreadMessage,
+      answered: ChatCardAnswer,
+    ): FeedCardMessage =>
+      chatCardMessage(
+        message,
+        agentId,
+        writer,
+        pictureOf,
+        writerOpen,
+        continuing.has(message.id),
+        pictured.get(message.id) ?? chatCardPictures(message),
+        refOf,
+        retry,
+        answered,
+      );
+
+    const inboxMessage = (
+      messageId: string,
+      settles: FeedCardMessage["settles"],
+    ): readonly FeedCardMessage[] => {
+      const reply = inboxReplies.get(messageId);
+
+      if (reply === undefined) return [];
+      const { item, shown, parts } = reply;
+
+      return [
+        {
+          ...itemCardMessage(
+            shown,
+            item.agentId,
+            agentWriter,
+            pictureOf,
+            writerOpen,
+            false,
+            askFiles(item.id),
+            () => openAskOnWeb({ taskId: undefined, itemId: item.id }),
+            {
+              ...parts,
+              answered:
+                parts.answered === undefined ? undefined : askScope(item.id).scope(parts.answered),
+            },
+          ),
+          settles,
+        },
+      ];
+    };
+
+    const replies = replyLines.flatMap((line): readonly FeedCardMessage[] => {
+      if (line.kind === CHAT_THREAD_LINE.CHAT) {
+        return [
+          chatMessage(
+            line.message,
+            chatCardAnswer(
+              {
+                answer: chatAnswerShown({ ...chatLineAnswer(line), message: line.message }),
+                settles: chatLineSettled(line),
+              },
+              askLinks,
+              askScope,
+            ),
+          ),
+        ];
+      }
+
+      if (line.kind === CHAT_THREAD_LINE.INBOX) return inboxMessage(line.message.id, undefined);
+
+      const { resolve } = line;
+
+      if (resolve.note !== undefined) return inboxMessage(resolve.note.id, SETTLED_SAID.RESOLVED);
+
+      const userId = resolve.closer?.userId;
+
+      return [
+        {
+          id: resolve.id,
+          writer: {
+            name: chatResolveShown(resolve, {
+              agentName: name,
+              readerId,
+              memberName: () => undefined,
+            }).who.name,
+            agent: false,
+            id: userId,
+            picture: pictureOf(userId),
+            onOpen: writerOpen(agentId, { agent: false, userId }),
+          },
+          at: resolve.at,
+          words: "",
+          ...chatCardAnswer(
+            {
+              answer: chatAnswerShown({
+                askItem: line.item,
+                askThread: line.thread,
+                resolve,
+                message: {},
+              }),
+              settles: SETTLED_SAID.RESOLVED,
+            },
+            askLinks,
+            askScope,
+          ).parts,
+          settles: SETTLED_SAID.RESOLVED,
+        },
+      ];
+    });
+
+    const at = newAtId === undefined ? -1 : replies.findIndex((each) => each.id === newAtId);
+
+    return {
+      root: chatMessage(read.root, NO_CHAT_ANSWER),
+      replies,
+      newAt: at < 0 ? undefined : at,
+    };
+  }, [
+    lines,
+    allReplies,
+    agentId,
+    name,
+    readerId,
+    read.managerFace,
+    read.root,
+    earlier,
+    newAt,
+    pictureOf,
+    writerOpen,
+    pictured,
+    refOf,
+    retry,
+    inboxReplies,
+    askFiles,
+    askLinks,
+    askScope,
+    openAskOnWeb,
+  ]);
 
   const open = () => {
     doors.opened(entry.key);
@@ -495,7 +1644,7 @@ function ManagerThreadCard({
         entry.key,
         doors.remind.removeDue({
           itemIds: dueItemIds(entry),
-          thread: threadReminderDue(thread, Date.now())
+          thread: threadReminderDue(read, Date.now())
             ? { agentId, rootId, remindAt: entry.remindAt, asks: asks.map(({ item }) => item) }
             : undefined,
         }),
@@ -505,21 +1654,59 @@ function ManagerThreadCard({
   const reminder = feedReminderMark(entry, removeDue?.onPress);
 
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
+  const chatElsewhere = useThreadBoxClaimed(agentId, rootId);
+  const askElsewhere = useThreadBoxClaimed(asking?.item.agentId ?? agentId, asking?.item.id ?? "");
+  const elsewhere = chatElsewhere || askElsewhere;
 
   return (
-    <FeedCard
-      title={feedEntryTitle(entry) ?? name}
-      place={name}
-      mark={{ face: thread.managerFace ?? undefined }}
-      standing={feedStanding(entry, doors)}
-      unread={entry.unread}
-      need={needWords(entry, reminder)}
-      reminder={reminder}
-      latest={latest}
-      onInView={doors.inView(entry.key)}
-      onOpenThread={open}
-      foot={askFoot(asking, readerId, open)}
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.AGENT}
+      ownerId={agentId}
+      kind={PRODUCT_PICTURE_KIND.AGENT}
+    >
+      <FeedCard
+        title={feedEntryTitle(entry, links) ?? name}
+        place={name}
+        mark={{ face: read.managerFace ?? undefined }}
+        standing={feedStanding(entry, doors)}
+        unread={entry.unread}
+        need={needWords(entry, reminder)}
+        reminder={reminder}
+        at={entry.activityAt}
+        root={drawn.root}
+        replies={drawn.replies}
+        newAboveRoot={newAboveRoot}
+        newAt={drawn.newAt}
+        earlier={earlier}
+        repository={manager?.repository}
+        onOpenLink={onOpenLink}
+        onInView={doors.inView(entry.key)}
+        onOpenThread={open}
+        foot={(seen) => (
+          <FeedFootSlot
+            seen={seen}
+            asking={asking}
+            readerId={readerId}
+            elsewhere={elsewhere}
+            onOpenThread={open}
+            box={(press, asked) =>
+              asked === undefined ? (
+                <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
+              ) : (
+                <ManagerAskBox
+                  key={asked.item.id}
+                  agentId={agentId}
+                  root={rootId}
+                  itemId={asked.item.id}
+                  agentName={name}
+                  press={press}
+                />
+              )
+            }
+          />
+        )}
+      />
+    </PicturesProvider>
   );
 }
 
@@ -610,6 +1797,8 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
         return {
           ...action,
           onPress: () => {
+            lowerKeyboard();
+
             if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
             void write(send, {
               refused: (answer) => ("failure" in answer ? DONE_REFUSED : undefined),
@@ -625,8 +1814,12 @@ function useFeedSettle(readerId: string | undefined): FeedSettleAction {
 
       return {
         ...action,
-        onPress: () =>
-          items.length === 1 && only !== undefined ? acts.resolve(only) : acts.resolveMany(items),
+        onPress: () => {
+          lowerKeyboard();
+
+          if (items.length === 1 && only !== undefined) acts.resolve(only);
+          else acts.resolveMany(items);
+        },
       };
     },
     [readerId, acts, hostActs, write, markAgent],
@@ -691,7 +1884,7 @@ function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => Fee
   );
 }
 
-function FeedEntryCard({
+const FeedEntryCard = memo(function FeedEntryCard({
   entry,
   doors,
 }: {
@@ -704,7 +1897,7 @@ function FeedEntryCard({
     return <ManagerThreadCard entry={entry} doors={doors} />;
 
   return <AgentFailedCard entry={entry} doors={doors} />;
-}
+});
 
 function laterRemoveDue(
   removeDue: ReturnType<typeof useRemind>["removeDue"],
@@ -738,10 +1931,17 @@ export function InboxFeedList({
   empty,
   later,
   removeDue,
+  catchUp,
   failure,
   onAtEnd,
+  scopes,
+  order,
+  notice,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
+  readonly scopes?: ListScopes | undefined;
+  readonly order?: ListScopes | undefined;
+  readonly notice?: ReactNode | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -749,14 +1949,27 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly later: Pick<Later, "clearDue">;
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly catchUp?: FeedCatchUp | undefined;
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const pictureOf = useMemberPictures();
+  const onOpenLink = useOpenLink(workspaceId);
+  const [newLines] = useState(newLineHolds);
+  const [shownReplies] = useState(shownHolds);
+  const [earlierOpened] = useState(() => new Set<string>());
   const settle = useFeedSettle(readerId);
   const swipesOf = useFeedSwipes(settle);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
-  const { inView, opened } = useFeedViewReads(entries);
+  const { inView, opened: read } = useFeedViewReads(entries);
+
+  const opened = useCallback(
+    (key: string) => {
+      lowerKeyboard();
+      read(key);
+    },
+    [read],
+  );
 
   const remind = useMemo(
     () => ({ removeDue: laterRemoveDue(removeDue, later) }),
@@ -764,30 +1977,55 @@ export function InboxFeedList({
   );
 
   const [reminders, setReminders] = useState(heldReminders);
+  const left = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      setReminders(heldReminders());
+      if (left.current) {
+        left.current = false;
+        setReminders(heldReminders());
+      }
+
+      return () => {
+        left.current = true;
+      };
     }, []),
   );
 
+  const doors = useMemo<FeedDoors>(
+    () => ({
+      readerId,
+      pictureOf,
+      onOpenItem,
+      onOpenLink,
+      inView,
+      opened,
+      remind,
+      reminders,
+      settle,
+      newLines,
+      shownReplies,
+      earlierOpened,
+    }),
+    [
+      readerId,
+      pictureOf,
+      onOpenItem,
+      onOpenLink,
+      inView,
+      opened,
+      remind,
+      reminders,
+      settle,
+      newLines,
+      shownReplies,
+      earlierOpened,
+    ],
+  );
+
   const card = useCallback(
-    (entry: PhoneFeedEntry) => (
-      <FeedEntryCard
-        entry={entry}
-        doors={{
-          readerId,
-          pictureOf,
-          onOpenItem,
-          inView,
-          opened,
-          remind,
-          reminders,
-          settle,
-        }}
-      />
-    ),
-    [readerId, pictureOf, onOpenItem, inView, opened, remind, reminders, settle],
+    (entry: PhoneFeedEntry) => <FeedEntryCard entry={entry} doors={doors} />,
+    [doors],
   );
 
   const asked = useNotificationAsked();
@@ -802,9 +2040,13 @@ export function InboxFeedList({
       empty={empty}
       lead={<NotificationAskCard asked={asked} />}
       leadShown={asked !== undefined}
+      catchUp={catchUp}
       failure={failure}
       onAtEnd={onAtEnd}
       scope={workspaceId}
+      scopes={scopes}
+      order={order}
+      notice={notice}
       testId={INBOX_FEED_ID}
     />
   );

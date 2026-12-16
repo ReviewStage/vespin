@@ -1,3 +1,4 @@
+import type { UploadedAttachment } from "@repo/features/agent-wire";
 import {
   PICTURE_STATE,
   type PictureAnswer,
@@ -8,6 +9,8 @@ import {
 } from "@repo/ui/picture-read";
 import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
 import { QUERY_ROOT } from "./query-keys.js";
+
+const heldUploads = new Map<string, Map<string, UploadedAttachment>>();
 
 export type PictureReader = (owner: string, id: string) => Promise<PictureAnswer>;
 
@@ -42,6 +45,18 @@ export function keepPictureRead(client: QueryClient, owner: string, id: string, 
   client.setQueryData(pictureQuery(owner, id).queryKey, read);
 }
 
+export function keepHeldUpload(owner: string, id: string, upload: UploadedAttachment): void {
+  const owned = heldUploads.get(owner) ?? new Map<string, UploadedAttachment>();
+  owned.set(id, upload);
+  heldUploads.set(owner, owned);
+}
+
+export function heldUploadNow(owner: string, id: string): UploadedAttachment | undefined {
+  return heldUploads.get(owner)?.get(id);
+}
+
 export function forgetPictures(client: QueryClient): Promise<void> {
+  heldUploads.clear();
+
   return client.resetQueries({ queryKey: [QUERY_ROOT.PICTURE] });
 }

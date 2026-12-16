@@ -200,6 +200,10 @@
 }
 
 [data-ui-profile] {
+  --ui-color-selection: light-dark(#b3d7ff, #354c6a);
+}
+
+[data-ui-profile] {
   --ui-color-frame: light-dark(
     color-mix(in srgb, var(--ui-color-text) 8%, var(--ui-color-sidebar)),
     var(--ui-color-sidebar)

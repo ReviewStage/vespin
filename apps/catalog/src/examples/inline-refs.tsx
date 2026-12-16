@@ -11,8 +11,11 @@ import {
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
   INLINE_REF_TONE,
+  InlineCode,
   InlineRef,
   InlineRefFitScope,
+  InlineRefStillScope,
+  OneLine,
   SubjectLine,
   TEXT_VARIANT,
   Text,
@@ -160,6 +163,21 @@ function InlineRefs(): React.JSX.Element {
           on the developer's Mac.
         </Text>
       </CatalogSection>
+      <CatalogSection
+        id="inline-ref-code"
+        title="Inline code beside a pill, both filled to the line when a selection holds them"
+      >
+        <Text>
+          <InlineRef
+            look={INLINE_REF_LOOK.PILL}
+            glyph={<DocumentIcon />}
+            label="Teammate invitations"
+            onPress={press}
+          />{" "}
+          calls <InlineCode>resendInvite(member)</InlineCode> from{" "}
+          <InlineCode>src/members/invite.ts</InlineCode> once the old link expires.
+        </Text>
+      </CatalogSection>
       <CatalogSection id="inline-ref-narrow" title="Long names in a narrow column">
         <div className="catalog-column">
           <Text>
@@ -224,6 +242,44 @@ function InlineRefs(): React.JSX.Element {
             </Text>
           </div>
         </InlineRefFitScope>
+      </CatalogSection>
+      <CatalogSection id="inline-ref-title" title="Names in a one-line title">
+        <Text>
+          <OneLine>
+            Ask{" "}
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<UserIcon />}
+              kind="person"
+              label="Grace Hopper"
+              onPress={press}
+              hint={false}
+            />{" "}
+            about{" "}
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<DocumentIcon />}
+              kind="task"
+              label="Teammate invitations"
+              state="Open"
+              onPress={press}
+            />{" "}
+            before it ships
+          </OneLine>
+        </Text>
+      </CatalogSection>
+      <CatalogSection id="inline-ref-still" title="Inside another press">
+        <InlineRefStillScope>
+          <Text>
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<UserIcon />}
+              label="Grace Hopper"
+              onPress={press}
+            />{" "}
+            what should the expired invite page say?
+          </Text>
+        </InlineRefStillScope>
       </CatalogSection>
       <CatalogSection id="inline-ref-subject" title="The subject of a line">
         <div className="catalog-column">

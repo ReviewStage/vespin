@@ -14,8 +14,14 @@ const HOLDER_ID = /^[A-Za-z0-9_-]{1,200}$/u;
 
 const MAX_ADDRESS_CHARS = 1_024;
 
-export const INBOX_PICTURE_IN_WORDS =
-  /(?<!\\)!\[((?:\\.|[^[\]\\\n]){0,1000})\]\([ \t]*(<[^<>\n]{1,1024}>|[^\s()<>]{1,1024})/gu;
+const ALT_CHAR = String.raw`\\.|[^[\]\\\n]`;
+
+const ALT_BRACKETS = String.raw`(?<!!)\[(?:${ALT_CHAR}|(?<!!)\[(?:${ALT_CHAR}){0,1000}\]){0,1000}\]`;
+
+export const INBOX_PICTURE_IN_WORDS = new RegExp(
+  String.raw`(?<!\\)!\[((?:${ALT_CHAR}|${ALT_BRACKETS}){0,1000})\]\([ \t]*(<[^<>\n]{1,1024}>|[^\s()<>]{1,1024})`,
+  "gu",
+);
 
 const SCHEMED = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 
@@ -108,7 +114,13 @@ export function inboxSandboxPicturePaths(text: string): readonly string[] {
   return [...paths];
 }
 
-export function withoutPictures(text: string, cut: (destination: string) => boolean): string {
+export interface PicturesCut {
+  readonly text: string;
+  readonly places: ReadonlyMap<string, number>;
+}
+
+function picturesCut(text: string, cut: (destination: string) => boolean): PicturesCut {
+  const places = new Map<string, number>();
   let kept = "";
   let at = 0;
 
@@ -121,12 +133,32 @@ export function withoutPictures(text: string, cut: (destination: string) => bool
     if (insideCode(text, match.index) || closed === undefined || !cut(destination)) continue;
 
     kept += text.slice(at, match.index);
+
+    if (!places.has(destination)) places.set(destination, kept.length);
     at = closed;
   }
 
-  return kept + text.slice(at);
+  return { text: kept + text.slice(at), places };
+}
+
+export function trimmedWithoutPictures(
+  text: string,
+  cut: (destination: string) => boolean,
+): PicturesCut {
+  const whole = picturesCut(text, cut);
+  const trimmed = whole.text.trim();
+  const lead = whole.text.length - whole.text.trimStart().length;
+
+  const places = new Map(
+    [...whole.places].map(([destination, at]) => [
+      destination,
+      Math.min(Math.max(at - lead, 0), trimmed.length),
+    ]),
+  );
+
+  return { text: trimmed, places };
 }
 
 export function withoutSandboxPictures(text: string, cut: (path: string) => boolean): string {
-  return withoutPictures(text, (destination) => !SCHEMED.test(destination) && cut(destination));
+  return picturesCut(text, (destination) => !SCHEMED.test(destination) && cut(destination)).text;
 }

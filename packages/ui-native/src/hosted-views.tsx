@@ -6,15 +6,25 @@ import { StyleSheet, View, type ViewStyle } from "react-native";
 const MODULE = "NativeInteractions";
 const VIEW = "ScrollCancelsPressesView";
 
-const ScrollCancelsPresses: ComponentType<{ readonly style: ViewStyle }> = requireNativeView<{
+interface ScrollCancelsPressesProps {
   readonly style: ViewStyle;
-}>(MODULE, VIEW);
+  readonly heldForMenu: boolean;
+}
+
+const ScrollCancelsPresses: ComponentType<ScrollCancelsPressesProps> =
+  requireNativeView<ScrollCancelsPressesProps>(MODULE, VIEW);
 
 const styles = StyleSheet.create({
   watch: { position: "absolute", width: 0, height: 0 },
 });
 
 const HostedRoomContext = createContext<number | undefined>(undefined);
+
+const HeldForMenuContext = createContext(false);
+
+export function HeldForMenu({ children }: { readonly children: ReactNode }) {
+  return <HeldForMenuContext.Provider value>{children}</HeldForMenuContext.Provider>;
+}
 
 export function HostedRoom({
   width,
@@ -40,6 +50,7 @@ export function HostedRoomInset({
 
 export function HostedViews({ children, ...props }: RNHostViewProps) {
   const room = useContext(HostedRoomContext);
+  const heldForMenu = useContext(HeldForMenuContext);
 
   const firstMeasure = useMemo(
     () => (room === undefined ? undefined : { maxWidth: Math.max(0, room) }),
@@ -50,7 +61,7 @@ export function HostedViews({ children, ...props }: RNHostViewProps) {
     <RNHostView {...props}>
       <View collapsable={false} style={firstMeasure}>
         <HostedRoom width={undefined}>{children}</HostedRoom>
-        <ScrollCancelsPresses style={styles.watch} />
+        <ScrollCancelsPresses style={styles.watch} heldForMenu={heldForMenu} />
       </View>
     </RNHostView>
   );

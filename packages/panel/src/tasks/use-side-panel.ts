@@ -47,7 +47,6 @@ import {
   stripTabPin,
   stripTabReopens,
   TAB_PIN,
-  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,
@@ -77,9 +76,20 @@ export type SidePanelTab =
 
 export type ChangesKindTab = ChangesStripTab | TurnChangesStripTab;
 
-export type FileReadPlace =
+export type RepositoryFilePlace =
   | { readonly taskId: string }
   | { readonly workspaceId: string; readonly repository: string };
+
+export interface SkillFilePlace {
+  readonly workspaceId: string;
+  readonly skillId: string;
+}
+
+export type FileReadPlace = RepositoryFilePlace | SkillFilePlace;
+
+export function isSkillFilePlace(place: FileReadPlace): place is SkillFilePlace {
+  return "skillId" in place;
+}
 
 export interface FileReads {
   readonly place: FileReadPlace;
@@ -225,6 +235,7 @@ const fileVisitFields = {
       place: Schema.Union([
         Schema.Struct({ taskId: Schema.String }),
         Schema.Struct({ workspaceId: Schema.String, repository: Schema.String }),
+        Schema.Struct({ workspaceId: Schema.String, skillId: Schema.String }),
       ]),
       repository: Schema.NullOr(Schema.String),
     }),
@@ -376,7 +387,6 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
   readonly terminals: readonly TerminalStripTab[];
   readonly locals: readonly LocalStripTab[];
   readonly openedCloudBrowsers: readonly string[];
-  readonly lastTerminals: Readonly<Record<string, string>>;
   readonly pullRequestViews: ByPullRequest<PullRequestView>;
   readonly tasks: Readonly<Record<string, TaskTabs>>;
   readonly pins: readonly PinnedTab[];
@@ -418,7 +428,6 @@ export interface SidePanelControl {
   pages: readonly OpenPage[];
   terminals: readonly TerminalStripTab[];
   locals: readonly LocalStripTab[];
-  lastTerminal: string | undefined;
   pullRequestViews: ByPullRequest<PullRequestView>;
   onPullRequestView: (tab: ChangesStripTab, view: PullRequestView) => void;
   strip: readonly SidePanelTab[];
@@ -746,20 +755,10 @@ function withTabHeld(
       return held.inboxThreads.some((each) => sameTab(each, tab))
         ? held
         : { ...held, inboxThreads: [...held.inboxThreads, tab] };
-    case STRIP_TAB_KIND.TERMINAL: {
-      const terminals = held.terminals.some((each) => sameTab(each, tab))
-        ? held.terminals
-        : [...held.terminals, tab];
-
-      const lastTerminals =
-        taskId !== undefined && held.lastTerminals[taskId] !== tab.terminal
-          ? { ...held.lastTerminals, [taskId]: tab.terminal }
-          : held.lastTerminals;
-
-      return terminals === held.terminals && lastTerminals === held.lastTerminals
+    case STRIP_TAB_KIND.TERMINAL:
+      return held.terminals.some((each) => sameTab(each, tab))
         ? held
-        : { ...held, terminals, lastTerminals };
-    }
+        : { ...held, terminals: [...held.terminals, tab] };
 
     case STRIP_TAB_KIND.LOCAL:
       return held.locals.some((each) => sameTab(each, tab))
@@ -907,6 +906,20 @@ function withFileOpened(
   return { ...held, files, tab: fileTab(ref.path), open: true };
 }
 
+function skillOf(reads: FileReads | undefined): SkillFilePlace | undefined {
+  return reads !== undefined && isSkillFilePlace(reads.place) ? reads.place : undefined;
+}
+
+function readsAnotherSkill(held: FileReads | undefined, asked: FileReads | undefined): boolean {
+  if (asked === undefined) return false;
+  const was = skillOf(held);
+  const now = skillOf(asked);
+
+  if (was === undefined || now === undefined) return was !== now;
+
+  return was.workspaceId !== now.workspaceId || was.skillId !== now.skillId;
+}
+
 function withOpenFileChosen(
   held: HeldState,
   open: OpenFile,
@@ -916,14 +929,15 @@ function withOpenFileChosen(
 ): HeldState {
   const tab: SidePanelTab = fileTab(open.path);
 
-  const drawnHere = drawn.files.includes(open.path)
-    ? held
-    : {
-        ...held,
-        files: held.files.map((each) =>
-          each === open ? { ...each, browsedOn: taskId, reads } : each,
-        ),
-      };
+  const drawnHere =
+    drawn.files.includes(open.path) && !readsAnotherSkill(open.reads, reads)
+      ? held
+      : {
+          ...held,
+          files: held.files.map((each) =>
+            each === open ? { ...each, browsedOn: taskId, reads } : each,
+          ),
+        };
 
   const chosen = withTabLast(withChosenViewed(drawnHere, tab, drawn), tab, drawn);
 
@@ -1472,7 +1486,6 @@ function settled(state: SessionSidePanel): HeldState {
     terminals: [],
     locals: [],
     openedCloudBrowsers: state.openedCloudBrowsers ?? [],
-    lastTerminals: {},
     pullRequestViews: NO_PULL_REQUESTS_KEPT,
     tasks: currentTasks(state.tasks),
     pins: pins.flatMap(heldPin).toSorted((a, b) => b.at - a.at),
@@ -2288,12 +2301,13 @@ export function useSidePanel(
 
         if (standing === undefined) return held;
         const ways = step === FILE_HISTORY_STEP.BACK ? standing.back : standing.forward;
-        const to = ways?.at(-1)?.path;
+        const visit = ways?.at(-1);
+        const to = visit?.path;
 
         if (to === undefined) return held;
         const open = held.files.find((each) => each.path === to);
 
-        if (open !== undefined) return withOpenFileChosen(held, open, drawn, place, standing.reads);
+        if (open !== undefined) return withOpenFileChosen(held, open, drawn, place, visit?.reads);
 
         const stepped = withFileStepped(
           withChosenViewed(held, fileTab(to), drawn),
@@ -2393,7 +2407,6 @@ export function useSidePanel(
     pages: state.pages,
     terminals: heldTerminals,
     locals: heldLocals,
-    lastTerminal: place === undefined ? undefined : state.lastTerminals[place],
     pullRequestViews: state.pullRequestViews,
     onPullRequestView,
     files: filesHere,

@@ -20,6 +20,7 @@ import {
   DROPDOWN_MENU_ITEM,
   DROPDOWN_MENU_ITEM_LIT,
   DROPDOWN_MENU_RULE,
+  DROPDOWN_MENU_TEXT,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -36,6 +37,7 @@ import {
   POPOVER_WIDTH,
   type PopoverWidth,
 } from "../anchored-popover/anchored-popover.js";
+import { CountFigure } from "../count-figure/count-figure.js";
 import { iconPickerChoiceOf } from "../icon-picker/icon-picker.js";
 import { OneLine } from "../one-line/one-line.js";
 import { ROVING_STOP, rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
@@ -84,6 +86,13 @@ export const MENU_DETAIL = {
 
 export type MenuDetailPlace = (typeof MENU_DETAIL)[keyof typeof MENU_DETAIL];
 
+export const MENU_HINT_SHOWN = {
+  ALWAYS: "always",
+  ON_HOVER: "on-hover",
+} as const;
+
+export type MenuHintShown = (typeof MENU_HINT_SHOWN)[keyof typeof MENU_HINT_SHOWN];
+
 export const MENU_DROP = 4;
 
 const MENU_ITEM =
@@ -117,11 +126,15 @@ export interface MenuAction {
   onPoint?: (() => void) | undefined;
   danger?: boolean;
   hint?: React.ReactNode;
+  hintShown?: MenuHintShown | undefined;
   markWords?: string | undefined;
   busy?: string | undefined;
   pressedBy?: MenuKeyMatch | undefined;
   disabled?: boolean;
   checked?: boolean | undefined;
+  current?: boolean | undefined;
+  count?: number | undefined;
+  countWords?: string | undefined;
   mark?: MenuItemMark | undefined;
   opens?: boolean | undefined;
   stays?: boolean | undefined;
@@ -160,6 +173,7 @@ export interface MenuPanel {
   replayMasked?: boolean | undefined;
   icon?: React.JSX.Element;
   hint?: React.ReactNode;
+  pressedBy?: MenuKeyMatch | undefined;
   width?: number | PopoverWidth | undefined;
   panel: (doors: MenuPanelDoors) => React.ReactNode;
 }
@@ -473,7 +487,7 @@ function keyedEntryOf(
   groups: readonly (readonly MenuEntry[])[],
   event: React.KeyboardEvent,
   menu: HTMLElement | null,
-): MenuAction | MenuSubmenu | undefined {
+): FloatingEntry | undefined {
   const target = event.target instanceof Element ? event.target : null;
 
   if (menu === null || target?.closest('[role="menu"]') !== menu) return undefined;
@@ -481,8 +495,7 @@ function keyedEntryOf(
   return groups
     .flat()
     .find(
-      (entry): entry is MenuAction | MenuSubmenu =>
-        !isPanel(entry) &&
+      (entry): entry is FloatingEntry =>
         !isPage(entry) &&
         !("disabled" in entry && entry.disabled === true) &&
         entry.pressedBy?.(event) === true,
@@ -514,9 +527,35 @@ function endSlot(afterHint: boolean, setting: boolean): string {
   );
 }
 
+function countOf(action: MenuAction): React.ReactNode {
+  if (action.count === undefined || action.count <= 0) return undefined;
+
+  return (
+    <span className="ui-menu-item-count">
+      <CountFigure value={action.count} />
+    </span>
+  );
+}
+
+function itemHint(action: MenuAction): React.JSX.Element | null {
+  const count = countOf(action);
+
+  if (action.hint !== undefined && action.hintShown === MENU_HINT_SHOWN.ON_HOVER) {
+    return (
+      <span className="ui-menu-item-hint" data-shown={MENU_HINT_SHOWN.ON_HOVER}>
+        {count === undefined ? null : <span className="ui-menu-item-hint-rest">{count}</span>}
+        <span className="ui-menu-item-hint-hover">{action.hint}</span>
+      </span>
+    );
+  }
+
+  const shown = action.hint ?? count;
+
+  return shown === undefined ? null : <span className="ui-menu-item-hint">{shown}</span>;
+}
+
 function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
-  const hint =
-    action.hint === undefined ? null : <span className="ui-menu-item-hint">{action.hint}</span>;
+  const hint = itemHint(action);
 
   if (action.busy !== undefined) {
     return (
@@ -566,10 +605,17 @@ function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
 }
 
 function heardOf(action: MenuAction): string | undefined {
-  if (action.detail === undefined && action.markWords === undefined && action.busy === undefined)
+  const counted = action.count !== undefined && action.count > 0 ? action.countWords : undefined;
+
+  if (
+    action.detail === undefined &&
+    action.markWords === undefined &&
+    action.busy === undefined &&
+    counted === undefined
+  )
     return undefined;
 
-  const after = [action.tagWords, action.detail, action.markWords, action.busy].filter(
+  const after = [action.tagWords, action.detail, counted, action.markWords, action.busy].filter(
     (words) => words !== undefined,
   );
 
@@ -736,13 +782,19 @@ function ActionRow({
     <div
       role="group"
       aria-label={row}
-      className="ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-row-inset"
+      className={cn(
+        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-row-inset",
+        DROPDOWN_MENU_TEXT,
+      )}
     >
       <span
-        className="ui-menu-row-name min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_left,transparent,#000_var(--ui-label-fade))]"
+        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-icon-gap pe-ui-8"
         aria-hidden="true"
       >
-        <ItemWords>{row}</ItemWords>
+        <MenuGlyph>{null}</MenuGlyph>
+        <OneLine className="ui-menu-item-label min-w-0 flex-1" words={row}>
+          <ItemWords>{row}</ItemWords>
+        </OneLine>
       </span>
       {actions.map(item)}
     </div>
@@ -795,6 +847,8 @@ export function MenuItem({
     className: "ui-menu-item",
     "aria-disabled": action.disabled === true ? true : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
+    "data-current": action.current === true ? "true" : undefined,
+    "aria-current": action.current === true ? ("page" as const) : undefined,
     onPointerEnter: action.onPoint,
     closeOnClick: false,
     onClick: (event: BaseUIEvent<React.MouseEvent<HTMLElement>>) => {
@@ -866,6 +920,8 @@ function SteeredItem({
     "data-variant": action.danger ? "destructive" : undefined,
     "data-danger": action.danger ? "true" : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
+    "data-current": action.current === true ? "true" : undefined,
+    "aria-current": action.current === true ? ("page" as const) : undefined,
     onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
     onMouseMove: off ? undefined : steered.onHover,
     onClick: off ? undefined : onChoose,
@@ -1480,7 +1536,8 @@ function FloatingMenu({
       event.stopPropagation();
       event.preventBaseUIHandler();
 
-      if ("items" in keyed)
+      if (isPanel(keyed)) namedItemOf(element.current, PANEL_ATTRIBUTE, keyed.label)?.click();
+      else if ("items" in keyed)
         namedItemOf(element.current, SUBMENU_ITEM_ATTRIBUTE, keyed.label)?.click();
       else choose(keyed);
 
@@ -1684,6 +1741,8 @@ function SheetItem({
     "data-variant": action.danger ? "destructive" : undefined,
     "data-danger": action.danger ? "true" : undefined,
     "data-detail": secondLine(action) ? "true" : undefined,
+    "data-current": action.current === true ? "true" : undefined,
+    "aria-current": action.current === true ? ("page" as const) : undefined,
     [SUBMENU_ATTRIBUTE]: submenu,
     ...rovingItem(),
     onClick: onChoose,

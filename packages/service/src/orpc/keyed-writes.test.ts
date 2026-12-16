@@ -5,6 +5,7 @@ import { type AnyContractRouter, ProcedureContract } from "@orpc/contract";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT as STORED_SUBJECT } from "@repo/database/later-vocabulary";
 import { readAgent } from "@repo/database/models/agent-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import { DESCRIPTION_REVISION, listRevisions } from "@repo/database/models/description-revisions";
 import { listLaterItems, putLaterItem } from "@repo/database/models/later-items";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
@@ -13,6 +14,7 @@ import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask } from "@repo/database/models/task-store";
 import { readThreadMarks, type ThreadReadMark } from "@repo/database/models/thread-reads";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   fakeWorkspaceSeams,
   getTestDB,
@@ -24,8 +26,14 @@ import {
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, IDEMPOTENCY_KEY } from "@repo/features";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { hostedContract } from "@repo/features/contract";
-import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import {
+  INBOX_REPLY,
+  INBOX_SETTLED_REASON,
+  INBOX_STATUS,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -54,8 +62,10 @@ import type { WebServices } from "../runtime.js";
 import { saveNotes } from "../tasks/description-notes.js";
 import { taskSectionsProcedures } from "../tasks/task-sections-procedures.js";
 import { tasksProcedures } from "../tasks/tasks-procedures.js";
+import { fakeAgentSessions } from "../testing/agents-app-support.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { harnessFor, scriptedHarnessLayer } from "../testing/native-harness-fake.js";
 import { RIG_ENVIRONMENT } from "../testing/runner-rig.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { added } from "../testing/task-contents.js";
@@ -63,6 +73,7 @@ import { added } from "../testing/task-contents.js";
 const ORIGIN = "https://app.test";
 const BEARER = "Bearer member";
 const ANALYTICS = recordingProductAnalytics();
+const SESSIONS = fakeAgentSessions();
 
 interface Answer {
   readonly status: number;
@@ -85,6 +96,13 @@ type KeyedRow = (
 ) => Effect.Effect<KeyedCall, unknown, Database | SqlClient.SqlClient>;
 
 const DEVELOPER = { actor: DESCRIPTION_ACTOR.DEVELOPER } as const;
+
+const CHIEF_OF_STAFF_CHOICE = {
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+  permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+};
 
 const describedTwice = (userId: string) =>
   Effect.gen(function* () {
@@ -172,7 +190,7 @@ const posted = (userId: string) =>
         Option.exists(read, (stored) => holds(stored.item)),
       );
 
-    return { id, agentId, path: `/api/inbox/${id}`, stands };
+    return { id, agentId, workspaceId, path: `/api/inbox/${id}`, stands };
   });
 
 const reminded = (userId: string, step: string) =>
@@ -301,6 +319,20 @@ const COVERED = {
             body: { revision: 1, clientKey: randomUUID() },
           },
           landed: stands((item) => item.status === INBOX_STATUS.CLOSED),
+        };
+      }),
+    handOff: (userId) =>
+      Effect.gen(function* () {
+        const { workspaceId, path, stands } = yield* posted(userId);
+        yield* ensureChiefOfStaff({ userId, workspaceId }, CHIEF_OF_STAFF_CHOICE);
+
+        return {
+          asked: {
+            method: "POST",
+            path: `${path}/hand-off`,
+            body: { revision: 1, clientKey: randomUUID() },
+          },
+          landed: stands((item) => item.closedReason === INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF),
         };
       }),
     takeBack: (userId) =>
@@ -457,6 +489,7 @@ const sending = (userId: string) =>
           github.layer,
           ANALYTICS.layer,
           Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
+          scriptedHarnessLayer((account) => SESSIONS.agentSessions(harnessFor(account))),
         ),
       ),
     );

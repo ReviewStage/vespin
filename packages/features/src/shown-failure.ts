@@ -1,4 +1,4 @@
-import { cutText } from "@repo/wire";
+import { cutText, HTTP_STATUS } from "@repo/wire";
 import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
@@ -84,6 +84,7 @@ export const FAILURE_SURFACE = {
   HOST_PAIRING_READ: "host_pairing.read",
   HOST_REMOVE: "host.remove",
   INBOX_ANSWER: "inbox.answer",
+  INBOX_HAND_OFF: "inbox.hand_off",
   MACHINE_CHANGE: "machine.change",
   MACHINE_REMOVE: "machine.remove",
   MACHINES_READ: "machines.read",
@@ -95,6 +96,7 @@ export const FAILURE_SURFACE = {
   INBOX_FILES_READ: "inbox_files.read",
   INBOX_ITEM_READ: "inbox_item.read",
   INBOX_MARK: "inbox.mark",
+  INBOX_RANK: "inbox.rank",
   INBOX_READ: "inbox.read",
   INTEGRATIONS_READ: "integrations.read",
   CUSTOM_MCP_SERVERS_READ: "custom_mcp_servers.read",
@@ -121,6 +123,9 @@ export const FAILURE_SURFACE = {
   PERSON_MACHINES_READ: "person_machines.read",
   PERSON_READ: "person.read",
   PERSON_TASKS_READ: "person_tasks.read",
+  SENT_READ: "sent.read",
+  DRAFT_DELETE: "draft.delete",
+  DRAFT_SEND: "draft.send",
   PICTURE_KEEP: "picture.keep",
   PICTURE_READ: "picture.read",
   PIN_MOVE: "pin.move",
@@ -172,7 +177,6 @@ export const FAILURE_SURFACE = {
   TASK_SETTLE: "task.settle",
   TASK_STANDING: "task.standing",
   TASK_START: "task.start",
-  TERMINAL_CREATE: "terminal.create",
   TERMINAL_SHELLS_READ: "terminal_shells.read",
   TERMINAL_STOP: "terminal.stop",
   THIS_MAC_SET: "this_mac.set",
@@ -188,8 +192,6 @@ export const FAILURE_SURFACE = {
   WORKSPACE_GITHUB: "workspace.github",
   WORKSPACE_GITHUB_DISCONNECT: "workspace_github.disconnect",
   WORKSPACE_INVITATIONS_READ: "workspace_invitations.read",
-  WORKSPACE_MACHINE_REMOVE: "workspace_machine.remove",
-  WORKSPACE_MACHINE_RENAME: "workspace_machine.rename",
   WORKSPACE_MACHINES_READ: "workspace_machines.read",
   WORKSPACE_INVITATION_CANCEL: "workspace_invitation.cancel",
   WORKSPACE_INVITE: "workspace.invite",
@@ -204,6 +206,9 @@ export const FAILURE_SURFACE = {
   WORKSPACE_BILLING: "workspace.billing",
   WORKSPACE_BILLING_READ: "workspace_billing.read",
   WORKSPACE_SANDBOX_SIZE_READ: "workspace_sandbox_size.read",
+  WORKSPACE_LINEAR: "workspace.linear",
+  WORKSPACE_LINEAR_DISCONNECT: "workspace_linear.disconnect",
+  WORKSPACE_LINEAR_READ: "workspace_linear.read",
   WORKSPACE_SENTRY: "workspace.sentry",
   WORKSPACE_SENTRY_DISCONNECT: "workspace_sentry.disconnect",
   WORKSPACE_SENTRY_READ: "workspace_sentry.read",
@@ -268,6 +273,7 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.PERSON_MACHINES_READ,
   FAILURE_SURFACE.PERSON_READ,
   FAILURE_SURFACE.PERSON_TASKS_READ,
+  FAILURE_SURFACE.SENT_READ,
   FAILURE_SURFACE.PICTURE_READ,
   FAILURE_SURFACE.DESCRIPTION_COMMENTS_READ,
   FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ,
@@ -291,6 +297,7 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ,
   FAILURE_SURFACE.WORKSPACE_BILLING_READ,
   FAILURE_SURFACE.WORKSPACE_SANDBOX_SIZE_READ,
+  FAILURE_SURFACE.WORKSPACE_LINEAR_READ,
   FAILURE_SURFACE.WORKSPACE_SENTRY_READ,
   FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ,
 ]);
@@ -321,6 +328,10 @@ export interface FailureAbout {
   readonly inboxItemId?: string | undefined;
   readonly automationId?: string | undefined;
   readonly pullRequest?: number | undefined;
+  readonly provider?: string | undefined;
+  readonly credentialKind?: string | undefined;
+  readonly rejectionStage?: string | undefined;
+  readonly rejectionReason?: string | undefined;
 }
 
 interface FailureState {
@@ -342,6 +353,18 @@ export interface ShownFailureReport {
 type FailureAttributes = Record<string, string | number | boolean>;
 
 const ISSUE_LEVEL = "error";
+
+const ACCOUNT_UNREAD = "unread";
+
+export interface WriteFailure {
+  readonly cause: unknown;
+  readonly kind: FailureKind;
+}
+
+interface WriteFailureState {
+  readonly network: { readonly online: boolean; readonly updateNeeded?: boolean | undefined };
+  readonly account: { readonly status: string };
+}
 
 interface ShownFailureHint {
   readonly mechanism: { readonly type: string; readonly handled: boolean };
@@ -399,6 +422,10 @@ const ABOUT_ATTRIBUTE = {
   inboxItemId: "inbox_item.id",
   automationId: "automation.id",
   pullRequest: "pull_request.number",
+  provider: "provider",
+  credentialKind: "credential.kind",
+  rejectionStage: "rejection.stage",
+  rejectionReason: "rejection.reason",
 } as const satisfies { readonly [Key in keyof Required<FailureAbout>]: string };
 
 const ERROR_ATTRIBUTE = {
@@ -627,6 +654,10 @@ function unansweredOf(chain: readonly CauseFacts[]): boolean {
   );
 }
 
+function updateRefusedOf(chain: readonly CauseFacts[]): boolean {
+  return chain.some((facts) => facts.status === HTTP_STATUS.UPGRADE_REQUIRED);
+}
+
 function readReport(report: ShownFailureReport) {
   const chain = chainOf(report.cause);
   const facts = chain.map(factsOf);
@@ -634,6 +665,32 @@ function readReport(report: ShownFailureReport) {
   const trace = hostedTraceOf(chain);
 
   return { chain, facts, code, trace, attributes: attributesOf(report, facts, code, trace) };
+}
+
+export function refusedAnswer<Answer>(answer: Answer): WriteFailure {
+  const failure = Predicate.hasProperty(answer, "failure") ? answer.failure : undefined;
+
+  return {
+    cause: Predicate.isString(failure) ? { failure } : FAILURE_CONDITION.REFUSED,
+    kind: FAILURE_KIND.REFUSED,
+  };
+}
+
+export function writeFailureReport(
+  failure: WriteFailure,
+  state: WriteFailureState | undefined,
+): ShownFailureReport {
+  return {
+    surface: FAILURE_SURFACE.ACT,
+    kind: failure.kind,
+    cause: failure.cause,
+    about: {},
+    state: {
+      online: state?.network.online ?? true,
+      account: state?.account.status ?? ACCOUNT_UNREAD,
+      updateNeeded: state?.network.updateNeeded === true,
+    },
+  };
 }
 
 export function failureAboutOf<Payload>(payload: Payload): FailureAbout {
@@ -664,6 +721,7 @@ export function sendShownFailure(
     report.kind !== FAILURE_KIND.UNEXPECTED ||
     !report.state.online ||
     report.state.updateNeeded === true ||
+    updateRefusedOf(facts) ||
     unansweredOf(facts)
   ) {
     sentry.logger.warn(line, attributes);

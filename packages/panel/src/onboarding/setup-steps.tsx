@@ -32,10 +32,6 @@ import {
   ConfirmDialog,
   MacDownloadLink,
   ProductMark,
-  Stack,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   useConfirmDialog,
 } from "@repo/ui";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
@@ -83,9 +79,6 @@ const TEAM_DELETE_WORDS = {
 
 const MAC_APP_WORDS = {
   TITLE: `Download ${PRODUCT_NAME} for Mac`,
-  PURPOSE:
-    "Agents can then run commands, use apps, and start Claude Code or Codex on your Mac, but only as you allow. Without it, agents still run in the cloud.",
-  REQUIRES: "Apple silicon, macOS 14 or later. Open it and sign in with this account.",
 } as const;
 
 const NAMES_LISTED = new Intl.ListFormat("en", { type: "conjunction" });
@@ -483,7 +476,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
-        title="Connect an agent"
+        title={SETUP_WORDS.AGENT}
+        description={SETUP_WORDS.AGENT_DETAIL}
         foot={foot(agent, last ? "Finish" : "Continue")}
       >
         <AgentConnectSection onConnected={onConnected} />
@@ -522,16 +516,10 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       <AuthPage
         mark={<ProductMark />}
         title={MAC_APP_WORDS.TITLE}
-        description={MAC_APP_WORDS.PURPOSE}
         foot={foot(!leftUnread, finishLabel)}
         exit={exit}
       >
-        <Stack>
-          <MacDownloadLink />
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {MAC_APP_WORDS.REQUIRES}
-          </Text>
-        </Stack>
+        <MacDownloadLink />
       </AuthPage>
     );
 

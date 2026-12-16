@@ -352,4 +352,27 @@ it.layer(getTestDB())("the GitHub token procedures", (it) => {
         );
       }),
   );
+  it.effect.each([
+    { path: "fine-grained", token: TOKEN.FINE_GRAINED, rejection: "fine_grained" },
+    { path: "invalid by GitHub", token: TOKEN.REFUSED, rejection: "invalid" },
+  ] as const)(
+    "a token rejected as $path is logged and counted by its rejection alone",
+    ({ token, rejection }) =>
+      Effect.gen(function* () {
+        const { owner, ask, logged } = yield* openMembers;
+
+        const answered = answerOf(yield* ask(owner, "PUT", { token }));
+
+        assert.equal(answered.rejected, rejection);
+        assert.deepEqual(countedFor(owner), [
+          { name: SERVER_EVENT.GITHUB_TOKEN_REJECT, userId: owner, properties: { rejection } },
+        ]);
+        assert.ok(
+          logged.some((line) =>
+            line.startsWith(JSON.stringify(["a GitHub token was rejected", { rejection }])),
+          ),
+        );
+        assert.ok(logged.every((line) => !line.includes(token)));
+      }),
+  );
 });

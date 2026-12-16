@@ -19,7 +19,6 @@ export const WHOLE_REASON = {
   TOO_FAR_BEHIND: "too_far_behind",
   ADMISSION_MOVED: "admission_moved",
   MOVED: "moved",
-  FIRST_PAGE_HELD: "first_page_held",
   WITHHELD_HELD: "withheld_held",
 } as const;
 

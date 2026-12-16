@@ -1,5 +1,6 @@
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind, PortActPayload } from "@repo/host/contract";
+import { applyFixtureStage } from "@repo/host/fixture-stage";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { fixtureMoved } from "./fixture-moves.js";
@@ -82,9 +83,12 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
           kind === ACT_KIND.AGENTS_CHAT_EDIT ||
           kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE ||
           kind === ACT_KIND.AGENTS_INBOX_SEARCH ||
+          kind === ACT_KIND.AGENTS_INBOX_RANK_NOW ||
           kind === ACT_KIND.LATER_PUT ||
           kind === ACT_KIND.LATER_CHANGE ||
-          kind === ACT_KIND.LATER_REMOVE)
+          kind === ACT_KIND.LATER_REMOVE ||
+          kind === ACT_KIND.TASKS_COMMENT_START ||
+          kind === ACT_KIND.TASKS_COMMENT_ACT)
       ) {
         fixtureMoved();
       }
@@ -92,9 +96,11 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       return staged ?? tasks.fixtureActAnswer(run, kind, payload);
     },
     fixtureAppState: (state) =>
-      inbox.inboxReadMarksAppState(
-        inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
-        readMarks,
+      applyFixtureStage(
+        inbox.inboxReadMarksAppState(
+          inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+          readMarks,
+        ),
       ),
     fixtureReader: (run) => inbox.inboxReader(run.profile),
   };

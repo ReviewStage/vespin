@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "description": "The Inbox item's id, as list_open_asks answered it."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "now",
+              "next",
+              "later"
+            ],
+            "description": "now: the member should act on it first. next: after those. later: it can wait."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "Why it sits where it does, in a few words the member reads on the item, such as Unblocks release."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "One sentence on why now, shown when the member opens the item."
+          },
+          "bundle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "A short key shared by items the member can settle together, such as release-approvals; items with the same key draw as one card."
+          }
+        },
+        "required": [
+          "itemId",
+          "tier",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 200,
+      "description": "The whole ranking, most pressing first: array order is the rank."
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false
+}

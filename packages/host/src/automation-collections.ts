@@ -67,8 +67,7 @@ export function writtenFields(
   automation: AutomationSummary,
 ): Pick<AutomationRow, "name" | "enabled" | "trigger" | "action" | "nextRunAt"> &
   Partial<AutomationRow> {
-  const { guards, scope, repositories, target, archiveSuccessful, slackDelivery, preset } =
-    automation;
+  const { guards, scope, repositories, target, archiveSuccessful, preset } = automation;
 
   return {
     name: automation.name,
@@ -81,7 +80,6 @@ export function writtenFields(
     ...(repositories === undefined ? undefined : { repositories }),
     ...(target === undefined ? undefined : targetFields(target)),
     ...(archiveSuccessful === undefined ? undefined : { archiveSuccessful }),
-    ...(slackDelivery === undefined ? undefined : { slackDelivery }),
     ...(preset === undefined ? undefined : { preset }),
   };
 }
@@ -132,7 +130,6 @@ export function askedRow(
     taskRepository: null,
     ...targetFields(made.target ?? { kind: AUTOMATION_TARGET.NEW_AGENT }),
     archiveSuccessful: made.archiveSuccessful ?? true,
-    slackDelivery: made.slackDelivery ?? false,
     preset: made.preset ?? null,
     createdAt: maker.at,
     mine: true,
@@ -155,7 +152,6 @@ export function answeredRow(automation: AutomationSummary): AutomationRow {
     targetKind: AUTOMATION_TARGET.NEW_AGENT,
     targetAgentId: null,
     archiveSuccessful: false,
-    slackDelivery: false,
     preset: null,
     ...writtenFields(automation),
   };

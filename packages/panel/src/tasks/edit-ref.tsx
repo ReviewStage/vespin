@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import {
   type ConflictWords,
   namedConflict,
@@ -6,6 +6,7 @@ import {
   UNNAMED_CONFLICT,
 } from "@repo/features/description-edit-words";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionLastEdit,
@@ -33,6 +34,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName, providerOf } from "./agent-model.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { agentsNow, type HeldAgents } from "./use-agents.js";
+import { useOpenPlace } from "./use-open-link.js";
 
 const ACTOR_OF_GLYPH = {
   [GLYPH_STATE.WORKING]: ACTOR_STATE.WORKING,
@@ -123,21 +125,26 @@ export interface EditPlace {
   readonly reader: EditReader;
   readonly sections: readonly DescriptionSectionEdit[];
   readonly agents: EditAgents | undefined;
+  readonly workspaceAgentNow?: ((agentId: string) => ListedAgent | undefined) | undefined;
 }
 
 function agentOf(
   edit: DescriptionLastEdit,
-  agents: EditAgents | undefined,
+  place: Pick<EditPlace, "agents" | "workspaceAgentNow">,
 ): AgentSummary | undefined {
   const { agentId } = edit;
 
-  if (agentId === undefined || agents === undefined) return undefined;
+  if (agentId === undefined) return undefined;
 
-  return agents.agentNow(agentId);
+  return place.agents?.agentNow(agentId) ?? place.workspaceAgentNow?.(agentId);
 }
 
-function writerOf(edit: DescriptionLastEdit, place: EditPlace): Actor | undefined {
-  const agent = agentOf(edit, place.agents);
+function writerOf(
+  edit: DescriptionLastEdit,
+  place: EditPlace,
+  resolved?: AgentSummary | undefined,
+): Actor | undefined {
+  const agent = resolved ?? agentOf(edit, place);
 
   const found: EditAgent | undefined =
     agent === undefined
@@ -160,7 +167,7 @@ export function conflictWords(
   if (writer === undefined || edit === undefined) return UNNAMED_CONFLICT;
 
   if (writer.kind === ACTOR_KIND.PERSON && writer.you) return OWN_CONFLICT;
-  const agent = agentOf(edit, place.agents);
+  const agent = agentOf(edit, place);
 
   const named =
     agent === undefined || writer.kind !== ACTOR_KIND.AGENT
@@ -210,12 +217,11 @@ function WriterRef({
   sentence: boolean;
   faceOnly: boolean;
 }): React.JSX.Element | null {
-  useTaskListRow(
-    useTaskListCollections().agents,
-    place.agents?.followsRows === true ? edit.agentId : undefined,
-  );
-  const agent = agentOf(edit, place.agents);
-  const actor = writerOf(edit, place);
+  const listed = useTaskListRow(useTaskListCollections().agents, edit.agentId);
+  const openPlace = useOpenPlace();
+  const local = edit.agentId === undefined ? undefined : place.agents?.agentNow(edit.agentId);
+  const agent = local ?? listed;
+  const actor = writerOf(edit, place, agent);
 
   if (actor === undefined) return null;
 
@@ -223,21 +229,37 @@ function WriterRef({
     return <PersonRef actor={actor} place={place} sentence={sentence} faceOnly={faceOnly} />;
   }
 
-  if (agent === undefined || place.agents === undefined) {
+  if (agent === undefined) {
     return <ActorRef actor={actor} faceOnly={faceOnly} />;
   }
 
-  const { onOpen, models } = place.agents;
-  const subject = agentSubject(place.agents.listedNow(), agent.id, NOTHING_HELD, false);
+  if (local !== undefined && place.agents !== undefined) {
+    const { onOpen, models } = place.agents;
+    const subject = agentSubject(place.agents.listedNow(), local.id, NOTHING_HELD, false);
 
-  return (
-    <ActorRef
-      actor={{ ...actor, name: subject.name }}
-      card={<AgentCard subject={subject} models={models} />}
-      onOpen={onOpen === undefined ? undefined : () => onOpen(agent.id)}
-      faceOnly={faceOnly}
-    />
-  );
+    return (
+      <ActorRef
+        actor={{ ...actor, name: subject.name }}
+        card={<AgentCard subject={subject} models={models} />}
+        onOpen={onOpen === undefined ? undefined : () => onOpen(local.id)}
+        faceOnly={faceOnly}
+      />
+    );
+  }
+
+  const namedActor = { ...actor, name: agentName(agent, place.agents?.models) };
+
+  const open =
+    openPlace === undefined
+      ? undefined
+      : () =>
+          openPlace({
+            kind: LINK_DESTINATION.AGENT,
+            ...(agent.taskId === null ? undefined : { taskId: agent.taskId }),
+            agentId: agent.id,
+          });
+
+  return <ActorRef actor={namedActor} onOpen={open} faceOnly={faceOnly} />;
 }
 
 export function useEditReader(reader: TaskReader): EditReader {
@@ -247,11 +269,19 @@ export function useEditReader(reader: TaskReader): EditReader {
   return useMemo(() => ({ readerId, members, former }), [readerId, members, former]);
 }
 
-export function editorsOf(
+export function editorEditsOf(
   edits: readonly DescriptionLastEdit[],
   place: EditPlace,
-): readonly Actor[] {
-  return distinctActors(edits.flatMap((edit) => writerOf(edit, place) ?? []));
+): readonly DescriptionLastEdit[] {
+  const pairs = edits.flatMap((edit) => {
+    const actor = writerOf(edit, place);
+
+    return actor === undefined ? [] : [{ edit, actor }];
+  });
+
+  const kept = new Set(distinctActors(pairs.map((pair) => pair.actor)));
+
+  return pairs.flatMap(({ edit, actor }) => (kept.has(actor) ? [edit] : []));
 }
 
 export function EditedBy({

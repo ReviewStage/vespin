@@ -1,0 +1,99 @@
+.ui-media-comment-surface {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ui-media-comment-capture {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.ui-media-comment-box {
+  position: absolute;
+  pointer-events: auto;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--ui-color-accent);
+  border-radius: var(--ui-radius-6);
+  background: color-mix(in srgb, var(--ui-color-accent) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-color-surface) 75%, transparent);
+  cursor: var(--ui-cursor-press);
+  transition:
+    background-color var(--ui-duration-hover) var(--ui-motion-exit),
+    opacity var(--ui-duration-hover) var(--ui-motion-exit),
+    box-shadow var(--ui-duration-hover) var(--ui-motion-exit);
+}
+
+.ui-media-comment-box:hover,
+.ui-media-comment-box[data-pointed="true"],
+.ui-media-comment-box[data-open="true"] {
+  background: color-mix(in srgb, var(--ui-color-accent) 20%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ui-color-surface) 90%, transparent),
+    var(--ui-shadow-menu);
+}
+
+.ui-media-comment-box[data-dimmed="true"] {
+  opacity: 0.45;
+}
+
+.ui-media-comment-box[data-dimmed="true"]:hover,
+.ui-media-comment-box[data-dimmed="true"][data-pointed="true"] {
+  opacity: 0.9;
+}
+
+.ui-media-comment-box:focus-visible {
+  outline: 2px solid var(--ui-color-accent);
+  outline-offset: 2px;
+}
+
+.ui-media-comment-box-draft,
+.ui-media-comment-box-pending {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--ui-color-accent);
+  border-radius: var(--ui-radius-6);
+  background: color-mix(in srgb, var(--ui-color-accent) 16%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-color-surface) 80%, transparent);
+}
+
+.ui-media-comment-box-draft {
+  border-style: dashed;
+}
+
+.ui-media-comment-pin-slot {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: auto;
+  z-index: 3;
+}
+
+.ui-media-comment-pin-slot[data-dimmed="true"] {
+  opacity: 0.55;
+}
+
+.ui-media-comment-pin-slot[data-dimmed="true"]:hover {
+  opacity: 1;
+}
+
+.ui-media-comment-pending-dot {
+  position: absolute;
+  pointer-events: none;
+  width: var(--ui-space-12);
+  height: var(--ui-space-12);
+  border-radius: var(--ui-radius-full);
+  border: 2px solid var(--ui-color-surface);
+  background: var(--ui-color-accent);
+  box-shadow: var(--ui-shadow-menu);
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}

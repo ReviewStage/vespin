@@ -1,4 +1,6 @@
+import { SETTINGS_PAGE } from "@repo/settings";
 import type { UserIdResolver } from "../http/http-effect.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import {
   addCustomMcpServer,
@@ -22,7 +24,11 @@ export function customMcpProcedures(seams: CustomMcpProcedureSeams) {
     }),
 
     add: keyed.add.effect(function* ({ input, context: { userId, ring, request } }) {
-      return yield* onPublicFetch(addCustomMcpServer(ring, userId, input, request.url));
+      const answer = yield* onPublicFetch(addCustomMcpServer(ring, userId, input, request.url));
+
+      if (answer.added) yield* settleSetupAsks(userId, SETTINGS_PAGE.CONNECTED_ACCOUNTS);
+
+      return answer;
     }),
 
     delete: signedIn.delete.effect(function* ({ input, context: { userId } }) {

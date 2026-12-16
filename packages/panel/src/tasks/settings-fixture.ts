@@ -6,11 +6,12 @@ import type {
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
-import type {
-  BillingActivityAnswer,
-  BillingDailyUsageAnswer,
-  BillingStatusAnswer,
-  BillingTokensAnswer,
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingDailyUsageAnswer,
+  type BillingStatusAnswer,
+  type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
@@ -32,8 +33,11 @@ import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   type InstalledSkillDraft,
+  type InstalledSkillPreview,
   type InstalledSkillSummary,
   SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -48,14 +52,18 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
-import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
+import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
+import { SENT_PLACE } from "@repo/features/sent-wire";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
@@ -130,11 +138,72 @@ const ACCOUNT: AccountSnapshot = {
 
 const ADMIN_ACCESS = { admin: true } as const;
 
-const STAGED_SLACK_MANAGERS = [
+const STAGED_SENT = [
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a01",
+    place: SENT_PLACE.TRANSCRIPT,
+    text: "Run the rounding test a hundred times with the seed printed, then tell me which seeds fail.",
+    sentAt: NOW - 4 * MINUTE,
+    agentId: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
+    agentTitle: "Find why the rounding test flakes",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a02",
+    place: SENT_PLACE.ITEM,
+    text: "Grace can review it once the audit log line lands.",
+    sentAt: NOW - 52 * MINUTE,
+    agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+    agentTitle: "Release manager",
+    taskId: null,
+    taskName: null,
+    itemId: "81e2a425-6d9f-4ab7-92df-00000000003f",
+    itemTitle: "Who reviews #128?",
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a03",
+    place: SENT_PLACE.CHAT,
+    text: "Can you summarize what changed in the sync engine this week?",
+    sentAt: NOW - 3 * HOUR,
+    agentId: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+    agentTitle: "Chief of Staff",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-1",
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a04",
+    place: SENT_PLACE.CHAT,
+    text: "Which pull request is it?",
+    sentAt: NOW - 26 * HOUR,
+    agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+    agentTitle: "Release manager",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-2",
+    threadRoot: "7b2d40e8",
+  },
+] as const;
+
+let stagedSlackManagers: readonly SlackManagerAppRow[] = [
   {
     agentId: FIXTURE_MANAGER_ID.RELEASE,
     title: "Release manager",
     state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+    handle: "Release manager",
+    slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE1&team=T0FIXTURE1",
   },
   {
     agentId: FIXTURE_MANAGER_ID.REVIEW,
@@ -180,7 +249,7 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_AGENTS, { page: SETTINGS_VIEW.AGENTS }],
   [RUN_PROFILE.SETTINGS_HOSTS, { page: SETTINGS_VIEW.HOSTS }],
   [RUN_PROFILE.SETTINGS_THIS_MAC, { page: SETTINGS_VIEW.THIS_MAC }],
-  [RUN_PROFILE.SETTINGS_INTEGRATIONS, { page: SETTINGS_VIEW.INTEGRATIONS }],
+  [RUN_PROFILE.SETTINGS_INTEGRATIONS, { page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }],
   [RUN_PROFILE.SETTINGS_MCP, { page: SETTINGS_VIEW.MCP }],
   [RUN_PROFILE.SETTINGS_SKILLS, { page: SETTINGS_VIEW.SKILLS, workspaceId: WORKSPACE.ACME }],
   [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.ACME }],
@@ -199,8 +268,11 @@ const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
   ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
 ]);
 
+const EVERY_PROFILE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([ACT_KIND.SENT_LIST]);
+
 function answersAct(profile: string, kind: PortActKind): boolean {
   return (
+    EVERY_PROFILE_KINDS.has(kind) ||
     SIGNED_IN_PROFILES.has(profile) ||
     (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
   );
@@ -458,15 +530,26 @@ const SOURCE_SKILLS = [
 ] as const;
 
 function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
-  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
-  const found = SOURCE_SKILLS.find((each) => each.name === named);
+  const paste = parseSkillPaste(text);
+  const asked = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste.skills : [];
+  const named = SOURCE_SKILLS.filter((each) => asked.includes(each.name));
+  const offered = named.length === 0 ? SOURCE_SKILLS : named;
+
+  const unasked = named.length === 0 && asked.length > 0;
+
+  const found =
+    chosen === undefined
+      ? offered.length === 1 && !unasked
+        ? offered[0]
+        : undefined
+      : SOURCE_SKILLS.find((each) => each.name === chosen);
 
   if (found === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
       owner: "acme",
       repo: "agent-skills",
-      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({ name, description, path })),
+      skills: offered.map(({ name, description, path }) => ({ name, description, path })),
     };
   }
 
@@ -479,6 +562,30 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
       instructions: found.instructions,
     },
     leftOut: found.leftOut,
+  };
+}
+
+function skillPreview(text: string): InstalledSkillPreview {
+  const paste = parseSkillPaste(text);
+
+  if (paste.kind !== SKILL_PASTE_KIND.SOURCE) return UNSUPPORTED_PREVIEW;
+
+  return {
+    kind: SKILL_PASTE_KIND.SOURCE,
+    owner: "acme",
+    repo: "agent-skills",
+    ref: "main",
+    sha: "4f1c9e2b7d3a8f6e5c4b3a29180716253443e2d1",
+    skills: SOURCE_SKILLS.map(({ name, description, path, leftOut }) => ({
+      name,
+      description,
+      path,
+      bytes: 2048,
+      selected: paste.skills.includes(name),
+      fileCount: leftOut + 1,
+      problems: [],
+    })),
+    missing: [],
   };
 }
 
@@ -863,6 +970,18 @@ const STAGED_TOKEN_REPOSITORY_SHARES = [
   { repository: null, share: 0.01 },
 ] as const;
 
+const STAGED_TOKEN_SOURCE_SHARES = [
+  { source: BILLING_TOKEN_SOURCE.INTERACTIVE, share: 0.64, agents: 24 },
+  { source: BILLING_TOKEN_SOURCE.MANAGER, share: 0.24, agents: 3 },
+  { source: BILLING_TOKEN_SOURCE.AUTOMATION, share: 0.12, agents: 11 },
+] as const;
+
+const STAGED_SANDBOX_MINUTES = [
+  { userId: FIXTURE_PERSON.MAYA.userId, minutes: 1_380 },
+  { userId: FIXTURE_PERSON.ADA.userId, minutes: 810 },
+  { userId: FIXTURE_PERSON.THEO.userId, minutes: 300 },
+] as const;
+
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
@@ -940,11 +1059,41 @@ function stagedTokenDays(days: readonly string[], rows: typeof STAGED_TOKEN_ROWS
   });
 }
 
-function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
+function stagedSandboxDays(
+  days: readonly string[],
+  scale: number,
+  member: string | undefined,
+): NonNullable<BillingTokensAnswer["sandboxDays"]> {
+  if (days.length === 0) return [];
+
+  const rows =
+    member === undefined
+      ? STAGED_SANDBOX_MINUTES
+      : STAGED_SANDBOX_MINUTES.filter((row) => row.userId === member);
+
+  return rows.flatMap(({ userId, minutes }) => {
+    const weights = STAGED_USAGE_SHARES.find((share) => share.userId === userId)?.weights ?? [1];
+    const total = Math.round(minutes * scale);
+
+    if (total === 0) return [];
+
+    return STAGED_TOKEN_SOURCE_SHARES.flatMap(({ source, share }) =>
+      spread(Math.round(total * share), weights, days.length).flatMap((billedMinutes, at) =>
+        billedMinutes === 0 ? [] : [{ day: days[at] ?? "", userId, source, billedMinutes }],
+      ),
+    );
+  });
+}
+
+function stagedTokensAnswer(
+  range: DayRange,
+  member: string | undefined,
+  provider: ModelProvider | undefined,
+): BillingTokensAnswer {
   const days = rangeDays(range);
   const scale = rangeScale(days);
 
-  const rows = STAGED_TOKEN_ROWS.map((row) => ({
+  const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
     ...scaledCounts(row, scale),
     turns: Math.round(row.turns * scale),
@@ -952,11 +1101,29 @@ function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
       row.listPriceMicroUsd === null ? null : Math.round(row.listPriceMicroUsd * scale),
   }));
 
-  const total = {
-    inputTokens: rows.reduce((sum, row) => sum + row.inputTokens, 0),
-    outputTokens: rows.reduce((sum, row) => sum + row.outputTokens, 0),
-    cachedInputTokens: rows.reduce((sum, row) => sum + row.cachedInputTokens, 0),
-  };
+  const rows = allRows.filter(
+    (row) =>
+      (member === undefined || row.userId === member) &&
+      (provider === undefined || providerOf(catalogIdOf(row.model)) === provider),
+  );
+
+  const sumRows = (list: typeof allRows) => ({
+    inputTokens: list.reduce((sum, row) => sum + row.inputTokens, 0),
+    outputTokens: list.reduce((sum, row) => sum + row.outputTokens, 0),
+    cachedInputTokens: list.reduce((sum, row) => sum + row.cachedInputTokens, 0),
+  });
+
+  const allTotal = sumRows(allRows);
+  const total = sumRows(rows);
+  const hasTokens = total.inputTokens + total.outputTokens > 0;
+  const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
+  const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
+
+  const filterShare =
+    member === undefined && provider === undefined ? 1 : totalTurns / Math.max(1, allTurns);
+
+  const activeUsers = new Set(rows.map((row) => row.userId));
+  const agentBase = provider === undefined ? allTotal : total;
 
   return {
     month: range.to.slice(0, 7),
@@ -965,17 +1132,36 @@ function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
     months: STAGED_USAGE_MONTHS,
     generatedAt: NOW,
     days: stagedTokenDays(days, rows),
-    repositories: STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
-      repository,
-      ...scaledCounts(total, share),
-    })),
-    agents: STAGED_TOKEN_AGENTS.map(({ title, repository, person, share }, index) => ({
-      agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-      title,
-      repository,
-      userId: person.userId,
-      ...scaledCounts(total, share),
-    })),
+    sandboxDays: stagedSandboxDays(days, scale, member),
+    repositories: hasTokens
+      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
+          repository,
+          ...scaledCounts(total, share),
+        }))
+      : [],
+    sources: hasTokens
+      ? STAGED_TOKEN_SOURCE_SHARES.map(({ source, share, agents }) => ({
+          source,
+          agents: Math.max(1, Math.round(agents * scale * filterShare)),
+          turns: Math.max(1, Math.round(totalTurns * share)),
+          ...scaledCounts(total, share),
+        }))
+      : [],
+    agents: !hasTokens
+      ? []
+      : STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+          (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
+            ? []
+            : [
+                {
+                  agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+                  title,
+                  repository,
+                  userId: person.userId,
+                  ...scaledCounts(agentBase, share),
+                },
+              ],
+        ),
     rows,
   };
 }
@@ -1019,7 +1205,22 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
 
   const at = members.findIndex((each) => each.userId === member);
   const theirs = members[at];
-  const shown = theirs ?? counts(38, 21);
+  const allCounts = counts(38, 21);
+
+  const shown =
+    member === undefined ? allCounts : (theirs ?? { agentsStarted: 0, pullRequestsMerged: 0 });
+
+  const repoScale =
+    member === undefined
+      ? 1
+      : theirs === undefined
+        ? 0
+        : theirs.agentsStarted / Math.max(1, allCounts.agentsStarted);
+
+  const repoCounts = (agentsStarted: number, pullRequestsMerged: number) => ({
+    agentsStarted: Math.round(scaled(agentsStarted) * repoScale),
+    pullRequestsMerged: Math.round(scaled(pullRequestsMerged) * repoScale),
+  });
 
   return {
     month: range.to.slice(0, 7),
@@ -1028,14 +1229,20 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
     agentsStarted: shown.agentsStarted,
     pullRequestsMerged: shown.pullRequestsMerged,
     generatedAt: NOW,
-    calendar: stagedCalendar(at + 1),
-    members: theirs === undefined ? members : [theirs],
-    repositories: [
-      { repository: "acme/relay", ...counts(19, 12) },
-      { repository: "acme/web", ...counts(11, 6) },
-      { repository: "acme/api", ...counts(7, 3) },
-      { repository: null, ...counts(1, 0) },
-    ],
+    calendar:
+      member !== undefined && theirs === undefined
+        ? stagedCalendar(0).map((each) => ({ ...each, agentsStarted: 0 }))
+        : stagedCalendar(at + 1),
+    members: member === undefined ? members : theirs === undefined ? [] : [theirs],
+    repositories:
+      repoScale === 0
+        ? []
+        : [
+            { repository: "acme/relay", ...repoCounts(19, 12) },
+            { repository: "acme/web", ...repoCounts(11, 6) },
+            { repository: "acme/api", ...repoCounts(7, 3) },
+            { repository: null, ...repoCounts(1, 0) },
+          ],
   };
 }
 
@@ -1292,12 +1499,20 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+  [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
-    managers: STAGED_SLACK_MANAGERS,
+    managers: stagedSlackManagers,
     channelNames: ["general", "releases", "review-manager"],
   }),
-  [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
-    app: null,
+  [ACT_KIND.SLACK_MANAGER_APP_RENAME]: ({ agentId, handle }) => {
+    stagedSlackManagers = stagedSlackManagers.map((manager) =>
+      manager.agentId === agentId ? { ...manager, handle } : manager,
+    );
+
+    return { handle };
+  },
+  [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => ({
+    url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
   [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
@@ -1390,7 +1605,8 @@ const ANSWERS: StagedAnswers = {
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
     ],
   }),
-  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) => stagedTokensAnswer(stagedRange(asked)),
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
+    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
@@ -1407,6 +1623,16 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreview(text),
+  [ACT_KIND.INSTALLED_SKILLS_INSTALL]: ({ skills: named = [], scope }) => ({
+    skills: SOURCE_SKILLS.flatMap((found, at) => {
+      const written = named.includes(found.name)
+        ? writtenSkill(skillId(20 + at), found.name, found.description, scope)
+        : undefined;
+
+      return written === undefined || !("skill" in written) ? [] : [written.skill];
+    }),
+  }),
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
     writtenSkill(skillId(9), form.name, form.description, scope),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>
@@ -1759,6 +1985,10 @@ const STAGED_SKILLS: AppInstalledSkills = { [WORKSPACE.ACME]: { rows: skills(WOR
 const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   [WORKSPACE.ACME]: {
     rows: {
+      linear: {
+        configured: true,
+        organizations: [{ organizationId: "linear-acme", name: "Acme" }],
+      },
       sentry: {
         configured: true,
         installations: [{ installationId: "sentry-acme", account: "acme" }],
@@ -1779,6 +2009,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   },
   [WORKSPACE.PERSONAL]: {
     rows: {
+      linear: { configured: true, organizations: [] },
       sentry: { configured: true, installations: [] },
       slack: { configured: true, channelRepositories: {} },
     },

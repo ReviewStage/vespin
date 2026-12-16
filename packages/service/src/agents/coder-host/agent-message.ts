@@ -12,6 +12,7 @@ import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
+import { sentLineId } from "@repo/wire/host-ids";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import {
   ACTION_RESULT_STATUS,
@@ -196,9 +197,10 @@ export const MESSAGE_AGENT_TOOL = {
     "only the two of you see it: a running agent reads it at its next step, and an idle one starts a turn on it; " +
     `an archived agent is refused: bring it back with ${AGENT_TOOL.UNARCHIVE_AGENT} first. An agent whose task is done or canceled is refused, since a tool never ` +
     `reopens a task: move the task with ${AGENT_TOOL.UPDATE_TASK} first. Hand it pictures by images: a picture ` +
-    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered; ` +
-    `pass a member's picture this way rather than calling ${AGENT_TOOL.SHOW_MEDIA}, which posts it into their chat. ` +
-    "The call answers once its session took it, without waiting for a reply.",
+    `a member put in your chat, by the attachment id its line names, or one ${AGENT_TOOL.SHOW_MEDIA} answered. ` +
+    "The call answers once its session took it, without waiting for a reply. " +
+    `Every message wakes its receiver, so never send one that only acknowledges, such as "On it", "Got it", or "Thanks": ` +
+    `react 👍 to the message with ${AGENT_TOOL.REACT_TO_AGENT} instead, which wakes no one.`,
   inputSchema: MESSAGE_AGENT_INPUT,
 } as const;
 
@@ -362,7 +364,7 @@ export function runMessageAgent(
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
 
       const attachments = yield* forwardedImages(
-        { userId, conversationId: sender.conversationId },
+        { userId, organizationId: workspace.value, conversationId: sender.conversationId },
         images,
       );
 
@@ -384,6 +386,7 @@ export function runMessageAgent(
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         delivery: sent.success,
+        messageId: sentLineId(call.clientKey),
         agent: {
           id: target.id,
           title: agentName(target),

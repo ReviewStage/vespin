@@ -51,6 +51,13 @@ export const GROUP_ROW_LEAD = {
 
 export type GroupRowLead = (typeof GROUP_ROW_LEAD)[keyof typeof GROUP_ROW_LEAD];
 
+export const GROUP_CHEVRON = {
+  START: "start",
+  END: "end",
+} as const;
+
+export type GroupChevron = (typeof GROUP_CHEVRON)[keyof typeof GROUP_CHEVRON];
+
 const ALIGNED_GLYPH_WIDTH = {
   [GROUP_ROW_LEAD.GLYPH]: "min-w-control-icon",
   [GROUP_ROW_LEAD.AVATAR]: "min-w-avatar-row",
@@ -174,6 +181,7 @@ function Count({ count }: { count: NavCount }): React.JSX.Element {
 function Lead({
   glyph,
   folds,
+  chevron,
   look,
   rowLead,
   label,
@@ -182,6 +190,7 @@ function Lead({
 }: {
   glyph: ReactNode;
   folds: boolean;
+  chevron: GroupChevron;
   look: GroupLook;
   rowLead: GroupRowLead;
   label: ReactNode;
@@ -191,21 +200,23 @@ function Lead({
   const aligned = look === GROUP_LOOK.ALIGNED;
   const heading = look === GROUP_LOOK.HEADING || aligned;
   const section = look === GROUP_LOOK.SECTION;
-  const swaps = said(glyph) && folds && !section;
-  const brought = swaps || (heading && folds);
-  const keepsCell = heading || section;
+  const endChevron = chevron === GROUP_CHEVRON.END && folds;
+  const startFolds = folds && !endChevron;
+  const swaps = said(glyph) && startFolds && !section;
+  const brought = swaps || (heading && startFolds);
+  const keepsCell = (heading || section) && !endChevron;
 
   return (
     <>
-      {said(glyph) || folds || keepsCell ? (
+      {said(glyph) || startFolds || keepsCell ? (
         <span
           className={`${PART.GLYPH} ${aligned ? ALIGNED_GLYPH_WIDTH[rowLead] : "min-w-control-icon"}`}
           aria-hidden="true"
         >
-          {said(glyph) && !(section && folds) ? (
+          {said(glyph) && !(section && startFolds) ? (
             <span className={`${PART.ICON} ${swaps ? GIVES_WAY : ""}`}>{glyph}</span>
           ) : null}
-          {folds ? (
+          {startFolds ? (
             <span className={`${PART.CHEVRON} ${brought ? BROUGHT : ""}`}>
               <DisclosureChevron />
             </span>
@@ -217,6 +228,11 @@ function Lead({
       </Text>
       {said(mark) ? <span className={PART.MARK}>{mark}</span> : null}
       {count === undefined ? null : <Count count={count} />}
+      {endChevron ? (
+        <span className={`${PART.CHEVRON} ml-auto`} aria-hidden="true">
+          <DisclosureChevron />
+        </span>
+      ) : null}
     </>
   );
 }
@@ -344,6 +360,7 @@ export function GroupHeader({
   actions,
   actionsShown = GROUP_ACTIONS.ON_HOVER,
   fold,
+  chevron = GROUP_CHEVRON.START,
   look = GROUP_LOOK.ROW,
   rowLead = GROUP_ROW_LEAD.GLYPH,
   standing,
@@ -365,6 +382,7 @@ export function GroupHeader({
   actions?: ReactNode;
   actionsShown?: GroupActions;
   fold?: GroupFold | undefined;
+  chevron?: GroupChevron;
   look?: GroupLook;
   rowLead?: GroupRowLead;
   standing?: ReactNode;
@@ -408,6 +426,7 @@ export function GroupHeader({
     <Lead
       glyph={glyph}
       folds={folds}
+      chevron={chevron}
       look={look}
       rowLead={rowLead}
       label={label}

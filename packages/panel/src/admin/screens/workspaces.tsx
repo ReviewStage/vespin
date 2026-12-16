@@ -280,15 +280,15 @@ export function WorkspacesScreen({
     onOpenWorkspace: (id: string) => void;
   }): React.JSX.Element {
   const { reads, gate, address } = useAdminDoors();
-  const [query, setQuery] = useState(address.search);
+  const [query, setQuery] = useState(() => address?.search() ?? "");
 
   const changeQuery = (typed: string) => {
     const next = typed.slice(0, ADMIN_USERS_SEARCH_MAX_LENGTH);
     setQuery(next);
-    address.keepSearch(next.trim());
+    address?.keepSearch(next.trim());
   };
 
-  useEffect(() => address.onSearchMoved(() => setQuery(address.search())), [address]);
+  useEffect(() => address?.onSearchMoved(() => setQuery(address.search())), [address]);
 
   const [sharedOnly, setSharedOnly] = useState(WORKSPACES_SHARED_ONLY.read);
 
@@ -298,7 +298,7 @@ export function WorkspacesScreen({
   };
 
   const asked = workspacesReadQuery(hideAdmins, sharedOnly, useSettledSearch(searchTerm(query)));
-  const read = useQuery({ ...adminWorkspacesQuery(reads, asked), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminWorkspacesQuery(reads, asked), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

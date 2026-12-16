@@ -1,8 +1,8 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { TOOL_STATE, type ToolState } from "@repo/features/tool-call-block";
 import { isMachineShellAsk, type MachineCommandAsk } from "@repo/host/app-state";
 import { TIME_LOOK, Time } from "@repo/ui";
 import { isRecord, type UnparsedWireValue } from "@repo/wire";
+import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 
 import { useContext } from "react";
 import { selectMachineCommands, useAppStateSlice } from "../use-app-state.js";
@@ -26,12 +26,12 @@ function holds(
 
 export function useMachineAskHeld(call: {
   readonly tool: string;
-  readonly state: ToolState;
+  readonly state: ToolPartState;
   readonly input: UnparsedWireValue | undefined;
 }): HeldCall | undefined {
   const asks = useAppStateSlice(selectMachineCommands)?.asks;
   const agentId = useContext(TranscriptAgent);
-  const running = call.state === TOOL_STATE.INPUT_AVAILABLE;
+  const running = call.state === TOOL_PART_STATE.INPUT_AVAILABLE;
 
   const ask = running
     ? asks?.find((each) => holds(each, call.tool, call.input, agentId))

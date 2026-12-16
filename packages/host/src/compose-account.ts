@@ -122,6 +122,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
   const accessReads = yield* FiberSet.make();
 
   const answeredPictures = new Map<string, string>();
+  let answeredHeader: string | undefined;
 
   const onAccountChange = /* @__PURE__ */ Effect.fnUntraced(function* (
     next: AccountSnapshot,
@@ -144,7 +145,10 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
 
     previousAccount = next;
 
-    if (!signedIn) answeredPictures.clear();
+    if (!signedIn) {
+      answeredPictures.clear();
+      answeredHeader = undefined;
+    }
 
     if (previousAccountKey !== nextAccountKey) settings.forgetAccountPreferenceHydration();
 
@@ -240,7 +244,11 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       const read = current.authorization ?? (() => Effect.succeed(undefined));
       const uri = `${serviceOrigin}${picturePathOf(picture)}`;
       const standing = yield* read();
-      const refused = picture.renew === true ? (answeredPictures.get(uri) ?? standing) : undefined;
+
+      const refused =
+        picture.renew === true
+          ? (answeredPictures.get(uri) ?? answeredHeader ?? standing)
+          : undefined;
 
       if (refused !== undefined) yield* Effect.ignore(current.renew?.() ?? Effect.void);
       const authorization = refused === undefined ? standing : yield* read();
@@ -261,6 +269,7 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     const authorization = yield* (current.authorization ?? (() => Effect.succeed(undefined)))();
 
     if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
+    answeredHeader = authorization;
 
     return { origin: serviceOrigin, headers: { authorization, accept: MP4_TYPE } };
   });

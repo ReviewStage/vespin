@@ -114,6 +114,7 @@ function mediaLine(piece: InboxOptionMedia, at: number): string {
     }
 
     case INBOX_OPTION_MEDIA.PAGE:
+    case INBOX_OPTION_MEDIA.AGENT_PAGE:
       return `      ${MEDIA_WORD.PAGE}: ${piece.title} (page ${piece.pageId})`;
     case INBOX_OPTION_MEDIA.LINK:
       return `      ${MEDIA_WORD.LINK}: ${piece.label === undefined ? "" : `${piece.label} `}${piece.url}`;
@@ -170,6 +171,8 @@ function askLines(read: InboxReadAsk, thread: string): readonly string[] {
         ),
         `Answer: vespin inbox answer ${thread} -F values.json, with {"<field>": <value>, ...}`,
       ];
+    case INBOX_ASK.SETUP:
+      return [`Set up: ${ask.title}`, "Answer it on its card in the app."];
   }
 }
 

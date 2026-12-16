@@ -17,10 +17,16 @@ import {
   CompactedNoticeSchema,
   type ConnectionLostNotice,
   ConnectionLostNoticeSchema,
+  FOLDER_FALLBACK_PART,
+  type FolderFallbackNotice,
+  FolderFallbackNoticeSchema,
   GOAL_PART,
   type GoalNotice,
   GoalNoticeSchema,
+  isToolPartState,
   SESSION_CLEARED_PART,
+  TOOL_PART_STATE,
+  type ToolPartState,
   USAGE_LIMIT_PART,
   UsageLimitAnswerSchema,
   type UsageLimitNotice,
@@ -49,7 +55,6 @@ import { drawnCall } from "./native-tool-calls.js";
 import { formatBytes } from "./number-format.js";
 import { type OutOfMemory, outOfMemoryOf } from "./out-of-memory-wire.js";
 import { cardTitle } from "./plain-words.js";
-import { TOOL_STATE, type ToolState } from "./tool-call-block.js";
 import {
   type CallMachine,
   callMachineOf,
@@ -71,6 +76,7 @@ export const AGENT_PART = {
   SESSION_CLEARED: SESSION_CLEARED_PART,
   AGENT_MOVED: AGENT_MOVED_PART,
   GOAL: GOAL_PART,
+  FOLDER_FALLBACK: FOLDER_FALLBACK_PART,
   TEXT: "text",
   REASONING: "reasoning",
   TOOL: "tool",
@@ -80,8 +86,6 @@ export const AGENT_PART = {
 } as const;
 
 const TOOL_PART_TYPE_PREFIX = "tool-";
-
-const isToolState = Schema.is(Schema.Literals(Object.values(TOOL_STATE)));
 
 export type AgentPartCut = Omit<PartCut, "field"> & { readonly messageId: string };
 
@@ -130,6 +134,7 @@ export type AgentPart =
   | { readonly kind: typeof AGENT_PART.SESSION_CLEARED }
   | { readonly kind: typeof AGENT_PART.AGENT_MOVED; readonly mark: AgentMovedMark }
   | { readonly kind: typeof AGENT_PART.GOAL; readonly notice: GoalNotice }
+  | { readonly kind: typeof AGENT_PART.FOLDER_FALLBACK; readonly notice: FolderFallbackNotice }
   | { readonly kind: typeof AGENT_PART.TEXT; readonly text: string }
   | {
       readonly kind: typeof AGENT_PART.REASONING;
@@ -140,7 +145,7 @@ export type AgentPart =
       readonly kind: typeof AGENT_PART.TOOL;
       readonly tool: string;
       readonly callId: string;
-      readonly state: ToolState;
+      readonly state: ToolPartState;
       readonly input: WireValue | undefined;
       readonly output: WireValue | undefined;
       readonly errorText: string | undefined;
@@ -152,12 +157,12 @@ export type AgentPart =
   | { readonly kind: typeof AGENT_PART.OTHER }
   | { readonly kind: typeof AGENT_PART.ARRIVED; readonly line: AgentTranscriptMessage };
 
-function toolState(value: WireValue | undefined, errorText: WireValue | undefined): ToolState {
-  if (isToolState(value)) return value;
+function toolState(value: WireValue | undefined, errorText: WireValue | undefined): ToolPartState {
+  if (!isWireString(value)) return TOOL_PART_STATE.INPUT_AVAILABLE;
 
-  if (!isWireString(value)) return TOOL_STATE.INPUT_AVAILABLE;
+  if (isToolPartState(value)) return value;
 
-  return isWireString(errorText) ? TOOL_STATE.OUTPUT_ERROR : TOOL_STATE.OUTPUT_AVAILABLE;
+  return isWireString(errorText) ? TOOL_PART_STATE.OUTPUT_ERROR : TOOL_PART_STATE.OUTPUT_AVAILABLE;
 }
 
 export function agentPart(part: WireValue): AgentPart {
@@ -208,6 +213,14 @@ export function agentPart(part: WireValue): AgentPart {
 
     return Option.isSome(notice)
       ? { kind: AGENT_PART.GOAL, notice: notice.value }
+      : { kind: AGENT_PART.OTHER };
+  }
+
+  if (part.type === AGENT_PART.FOLDER_FALLBACK) {
+    const notice = Schema.decodeUnknownOption(FolderFallbackNoticeSchema)(part.data);
+
+    return Option.isSome(notice)
+      ? { kind: AGENT_PART.FOLDER_FALLBACK, notice: notice.value }
       : { kind: AGENT_PART.OTHER };
   }
 
@@ -274,6 +287,20 @@ export function agentParts(message: AgentTranscriptMessage): readonly AgentPart[
   partsRead.set(message, parts);
 
   return parts;
+}
+
+export function sleepsNow(messages: readonly AgentTranscriptMessage[]): boolean {
+  const last = messages.findLast((message) => message.role !== MESSAGE_ROLE.USER);
+
+  if (last === undefined) return false;
+  const call = agentParts(last).findLast((part) => part.kind === AGENT_PART.TOOL);
+
+  return (
+    call?.kind === AGENT_PART.TOOL &&
+    call.tool === AGENT_TOOL.SLEEP &&
+    (call.state === TOOL_PART_STATE.INPUT_AVAILABLE ||
+      call.state === TOOL_PART_STATE.INPUT_STREAMING)
+  );
 }
 
 export interface ComputerApp {
@@ -524,23 +551,23 @@ export function nativeSubagent(
   return part.tool === CLAUDE_CODE_TOOL.AGENT;
 }
 
-export function workerToolState(status: AgentStatus): ToolState {
+export function workerToolState(status: AgentStatus): ToolPartState {
   switch (status) {
     case AGENT_STATUS.STARTING:
     case AGENT_STATUS.RUNNING:
-      return TOOL_STATE.INPUT_AVAILABLE;
+      return TOOL_PART_STATE.INPUT_AVAILABLE;
     case AGENT_STATUS.FAILED:
-      return TOOL_STATE.OUTPUT_ERROR;
+      return TOOL_PART_STATE.OUTPUT_ERROR;
     case AGENT_STATUS.COMPLETED:
     case AGENT_STATUS.CANCELED:
-      return TOOL_STATE.OUTPUT_AVAILABLE;
+      return TOOL_PART_STATE.OUTPUT_AVAILABLE;
   }
 }
 
-export function workerStatusOf(state: ToolState): AgentStatus {
-  if (state === TOOL_STATE.OUTPUT_AVAILABLE) return AGENT_STATUS.COMPLETED;
+export function workerStatusOf(state: ToolPartState): AgentStatus {
+  if (state === TOOL_PART_STATE.OUTPUT_AVAILABLE) return AGENT_STATUS.COMPLETED;
 
-  return state === TOOL_STATE.OUTPUT_ERROR ? AGENT_STATUS.FAILED : AGENT_STATUS.RUNNING;
+  return state === TOOL_PART_STATE.OUTPUT_ERROR ? AGENT_STATUS.FAILED : AGENT_STATUS.RUNNING;
 }
 
 export function callUsageLimit(
@@ -589,7 +616,8 @@ const AGENT_READING: RowReading<AgentPart> = {
       part.kind === AGENT_PART.COMPACTED ||
       part.kind === AGENT_PART.SESSION_CLEARED ||
       part.kind === AGENT_PART.AGENT_MOVED ||
-      part.kind === AGENT_PART.GOAL
+      part.kind === AGENT_PART.GOAL ||
+      part.kind === AGENT_PART.FOLDER_FALLBACK
     ) {
       return ROW_PART.NOTICE;
     }
@@ -610,13 +638,14 @@ const AGENT_READING: RowReading<AgentPart> = {
   },
   running: (part) =>
     part.kind === AGENT_PART.TOOL &&
-    (part.state === TOOL_STATE.INPUT_STREAMING || part.state === TOOL_STATE.INPUT_AVAILABLE),
+    (part.state === TOOL_PART_STATE.INPUT_STREAMING ||
+      part.state === TOOL_PART_STATE.INPUT_AVAILABLE),
 };
 
-const NO_WORKERS: ReadonlyMap<string, ToolState> = new Map();
+const NO_WORKERS: ReadonlyMap<string, ToolPartState> = new Map();
 
 interface AgentTurnPlace {
-  readonly workers?: ReadonlyMap<string, ToolState>;
+  readonly workers?: ReadonlyMap<string, ToolPartState>;
   readonly arrived?: readonly AgentTranscriptMessage[];
   readonly delegated?: boolean;
 }
@@ -638,7 +667,7 @@ export function isShownSet(part: AgentPart): part is ToolPart {
   return (
     part.kind === AGENT_PART.TOOL &&
     isShowMediaTool(part.tool) &&
-    part.state === TOOL_STATE.OUTPUT_AVAILABLE &&
+    part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
     isRecord(part.output) &&
     part.output.status === ACTION_RESULT_STATUS.ACCEPTED
   );
@@ -655,13 +684,13 @@ function keptRecording(part: AgentPart): boolean {
 function refusedSet(part: AgentPart): ToolPart | undefined {
   if (part.kind !== AGENT_PART.TOOL || !isShowMediaTool(part.tool)) return undefined;
 
-  if (part.state !== TOOL_STATE.OUTPUT_AVAILABLE || !isRecord(part.output)) return undefined;
+  if (part.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE || !isRecord(part.output)) return undefined;
   const reason = part.output.reason;
 
   if (part.output.status !== ACTION_RESULT_STATUS.REJECTED || !isWireString(reason))
     return undefined;
 
-  return { ...part, state: TOOL_STATE.OUTPUT_ERROR, errorText: reason };
+  return { ...part, state: TOOL_PART_STATE.OUTPUT_ERROR, errorText: reason };
 }
 
 function listOf(value: UnparsedWireValue, key: string): readonly WireValue[] {
@@ -672,12 +701,22 @@ function listOf(value: UnparsedWireValue, key: string): readonly WireValue[] {
 }
 
 function joinedSets(first: ToolPart, second: ToolPart): ToolPart {
+  const firstImages = listOf(first.input, "images");
+  const secondImages = listOf(second.input, "images");
+  const firstPictures = listOf(first.output, "pictures");
+  const secondPictures = listOf(second.output, "pictures");
+
   return {
     ...first,
-    input: { images: [...listOf(first.input, "images"), ...listOf(second.input, "images")] },
+    input: { images: [...firstImages, ...secondImages] },
     output: {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      pictures: [...listOf(first.output, "pictures"), ...listOf(second.output, "pictures")],
+      pictures: [
+        ...firstPictures.slice(0, firstImages.length),
+        ...secondPictures.slice(0, secondImages.length),
+        ...firstPictures.slice(firstImages.length),
+        ...secondPictures.slice(secondImages.length),
+      ],
     },
   };
 }
@@ -699,7 +738,7 @@ function drawnOf(parts: readonly AgentPart[]): readonly AgentPart[] {
     if (
       part.kind === AGENT_PART.TOOL &&
       part.tool === CONNECTION_TOOL.EXECUTE &&
-      part.state !== TOOL_STATE.OUTPUT_ERROR &&
+      part.state !== TOOL_PART_STATE.OUTPUT_ERROR &&
       ran.has(part.callId)
     ) {
       continue;
@@ -767,7 +806,7 @@ export function endTurnSummary(parts: readonly AgentPart[]): string | undefined 
 
   if (
     ended?.kind !== AGENT_PART.TOOL ||
-    ended.state !== TOOL_STATE.OUTPUT_AVAILABLE ||
+    ended.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE ||
     !isRecord(ended.output) ||
     ended.output.status !== ACTION_RESULT_STATUS.ACCEPTED ||
     !isRecord(ended.input)
@@ -801,7 +840,8 @@ export function agentRows(
         : AGENT_READING.part(part),
     running: (part) =>
       AGENT_READING.running(part) ||
-      (part.kind === AGENT_PART.TOOL && workers.get(part.callId) === TOOL_STATE.INPUT_AVAILABLE),
+      (part.kind === AGENT_PART.TOOL &&
+        workers.get(part.callId) === TOOL_PART_STATE.INPUT_AVAILABLE),
   };
 
   return turnRows(parts, reading, { moving, delegated });

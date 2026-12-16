@@ -2,6 +2,8 @@ import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/featu
 import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_PAUSED_REASON,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
@@ -26,6 +28,7 @@ import {
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
+import { TURN_STATUS } from "@repo/wire";
 import {
   and,
   asc,
@@ -50,7 +53,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, turns } from "../schemas/storage.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -74,7 +77,6 @@ const AutomationRowSchema = Schema.Struct({
   targetKind: automationTargetKindSchema,
   targetAgentId: Schema.NullOr(Schema.String),
   archiveSuccessful: Schema.Boolean,
-  slackDelivery: Schema.Boolean,
   preset: Schema.NullOr(Schema.String),
   runsOnMachine: Schema.NullOr(Schema.String),
   runsOnDeviceId: Schema.NullOr(Schema.String),
@@ -99,7 +101,6 @@ export const AUTOMATION_COLUMNS = {
   targetKind: automation.targetKind,
   targetAgentId: automation.targetAgentId,
   archiveSuccessful: automation.archiveSuccessful,
-  slackDelivery: automation.slackDelivery,
   preset: automation.preset,
   runsOnMachine: automation.runsOnMachine,
   runsOnDeviceId: automation.runsOnDeviceId,
@@ -138,7 +139,6 @@ export interface NewAutomation {
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly slackDelivery?: boolean;
   readonly preset?: AutomationPresetName | null;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
@@ -156,7 +156,6 @@ export interface AutomationChanges {
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly slackDelivery?: boolean;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
@@ -187,17 +186,23 @@ const RUN_COLUMNS = {
 const QueuedRunSchema = Schema.Struct({
   ...RunRowSchema.fields,
   payload: Schema.NullOr(Schema.String),
+  retryOf: Schema.NullOr(Schema.String),
 });
 
 export type QueuedRun = typeof QueuedRunSchema.Type;
 
-const QUEUED_RUN_COLUMNS = { ...RUN_COLUMNS, payload: automationRun.payload };
+const QUEUED_RUN_COLUMNS = {
+  ...RUN_COLUMNS,
+  payload: automationRun.payload,
+  retryOf: automationRun.retryOf,
+};
 
 export interface NewAutomationRun {
   readonly dedupeKey: string;
   readonly firing: AutomationFiring;
   readonly firedAt: Date;
   readonly payload?: string;
+  readonly retryOf?: string;
 }
 
 export type AutomationRunOutcome =
@@ -306,7 +311,6 @@ const insertAutomation = SqlSchema.findAll({
     targetKind: automationTargetKindSchema,
     targetAgentId: Schema.NullOr(Schema.String),
     archiveSuccessful: Schema.Boolean,
-    slackDelivery: Schema.Boolean,
     preset: Schema.NullOr(Schema.String),
     runsOnMachine: Schema.NullOr(Schema.Literals(Object.values(AGENT_MACHINE))),
     runsOnDeviceId: Schema.NullOr(Schema.String),
@@ -326,7 +330,6 @@ const insertAutomation = SqlSchema.findAll({
           targetKind: row.targetKind,
           targetAgentId: row.targetAgentId,
           archiveSuccessful: row.archiveSuccessful,
-          slackDelivery: row.slackDelivery,
           preset: row.preset,
           runsOnMachine: row.runsOnMachine,
           runsOnDeviceId: row.runsOnDeviceId,
@@ -392,7 +395,6 @@ const writeAutomation = SqlSchema.findAll({
     targetKind: Schema.optionalKey(automationTargetKindSchema),
     targetAgentId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     archiveSuccessful: Schema.optionalKey(Schema.Boolean),
-    slackDelivery: Schema.optionalKey(Schema.Boolean),
     runsOnMachine: Schema.optionalKey(Schema.NullOr(Schema.Literals(Object.values(AGENT_MACHINE)))),
     runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     now: Schema.Date,
@@ -404,6 +406,7 @@ const writeAutomation = SqlSchema.findAll({
         .update(automation)
         .set({
           ...changes,
+          ...(changes.enabled === true ? { pausedFor: null } : undefined),
           ...(nextRunAt === undefined ? undefined : { nextRunAt }),
           ...(webhookSecretHash === undefined ? undefined : { webhookSecretHash }),
           ...(trigger === undefined
@@ -455,6 +458,7 @@ const insertRun = SqlSchema.findAll({
     firing: automationFiringSchema,
     payload: Schema.NullOr(Schema.String),
     firedAt: Schema.Date,
+    retryOf: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ ...QueuedRunSchema.fields, txid: Schema.String }),
   execute: (row) =>
@@ -622,6 +626,32 @@ const findRunByKey = SqlSchema.findOneOption({
         .from(automationRun)
         .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
         .where(and(historyOf(userId, automationId), eq(automationRun.dedupeKey, dedupeKey))),
+    ),
+});
+
+const RunPayloadRowSchema = Schema.Struct({
+  payload: Schema.NullOr(Schema.String),
+});
+
+const findRunPayload = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    automationId: Schema.String,
+    runId: Schema.String,
+  }),
+  Result: RunPayloadRowSchema,
+  execute: ({ userId, automationId, runId }) =>
+    Database.use((db) =>
+      db
+        .select({ payload: automationRun.payload })
+        .from(automationRun)
+        .where(
+          and(
+            historyOf(userId, automationId),
+            eq(automationRun.id, runId),
+            sql`${automationRun.firing}->>'kind' = ${AUTOMATION_FIRING.WEBHOOK}`,
+          ),
+        ),
     ),
 });
 
@@ -1068,7 +1098,6 @@ export function createAutomationCommitted(
       targetKind: made.targetKind ?? AUTOMATION_TARGET.NEW_AGENT,
       targetAgentId: made.targetAgentId ?? null,
       archiveSuccessful: made.archiveSuccessful ?? true,
-      slackDelivery: made.slackDelivery ?? false,
       preset: made.preset ?? null,
       ...runsOnColumns(runsOn ?? null),
       now,
@@ -1186,6 +1215,7 @@ export function recordAutomationRun(
     firing: run.firing,
     payload: run.payload ?? null,
     firedAt: run.firedAt,
+    retryOf: run.retryOf ?? null,
     automationId: owner.id,
     userId: owner.userId,
   };
@@ -1256,6 +1286,16 @@ export function automationRunByKey(
   return findRunByKey({ userId, automationId, dedupeKey });
 }
 
+export function automationRunPayload(
+  userId: string,
+  automationId: string,
+  runId: string,
+): TaskStoreEffect<Option.Option<string | null>> {
+  return Effect.map(findRunPayload({ userId, automationId, runId }), (found) =>
+    Option.map(found, ({ payload }) => payload),
+  );
+}
+
 export type OwnFailedRun = typeof FailedRunRowSchema.Type;
 
 export function ownFailedAutomationRuns(
@@ -1317,71 +1357,6 @@ const writeArchiveSettled = SqlSchema.void({
 
 export function settleRunArchive(runId: string): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeArchiveSettled({ runId, now }));
-}
-
-const SlackDeliverySchema = Schema.Struct({
-  runId: Schema.String,
-  automationId: Schema.String,
-  automationName: Schema.String,
-  userId: Schema.String,
-  organizationId: Schema.String,
-});
-
-export type RunSlackDelivery = typeof SlackDeliverySchema.Type;
-
-const findUndeliveredRun = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  Result: SlackDeliverySchema,
-  execute: ({ agentId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          runId: automationRun.id,
-          automationId: automation.id,
-          automationName: automation.name,
-          userId: automation.userId,
-          organizationId: automation.organizationId,
-        })
-        .from(automationRun)
-        .innerJoin(automation, eq(automation.id, automationRun.automationId))
-        .where(
-          and(
-            eq(automationRun.agentId, agentId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-            isNull(automationRun.slackDeliveredAt),
-            eq(automation.slackDelivery, true),
-          ),
-        )
-        .orderBy(desc(automationRun.firedAt))
-        .limit(1),
-    ),
-});
-
-const writeSlackDelivered = SqlSchema.findAll({
-  Request: Schema.Struct({ runId: Schema.String, now: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ runId, now }) =>
-    Database.use((db) =>
-      db
-        .update(automationRun)
-        .set({ slackDeliveredAt: now })
-        .where(and(eq(automationRun.id, runId), isNull(automationRun.slackDeliveredAt)))
-        .returning({ id: automationRun.id }),
-    ),
-});
-
-export function claimRunSlackDelivery(
-  agentId: string,
-): TaskStoreEffect<Option.Option<RunSlackDelivery>> {
-  return Effect.gen(function* () {
-    const found = yield* findUndeliveredRun({ agentId });
-
-    if (Option.isNone(found)) return found;
-    const now = yield* DateTime.nowAsDate;
-    const claimed = yield* writeSlackDelivered({ runId: found.value.runId, now });
-
-    return claimed.length === 0 ? Option.none() : found;
-  });
 }
 
 const findCreatorMembership = SqlSchema.findAll({
@@ -1553,4 +1528,188 @@ export function accountScheduledAutomations(
   userId: string,
 ): TaskStoreEffect<readonly (typeof ScheduledAutomationNameSchema.Type)[]> {
   return findAccountScheduledAutomations(userId);
+}
+
+const writeStartedRunFailed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    agentId: Schema.String,
+    reason: automationRunReasonSchema,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, agentId, reason, now }) =>
+    Database.use((db) =>
+      db
+        .update(automationRun)
+        .set({ status: AUTOMATION_RUN_STATUS.FAILED, reason, settledAt: now })
+        .where(
+          and(
+            eq(automationRun.id, id),
+            eq(automationRun.agentId, agentId),
+            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+            isNull(automationRun.claimedAt),
+          ),
+        )
+        .returning({ id: automationRun.id }),
+    ),
+});
+
+export function failStartedRun(
+  runId: string,
+  agentId: string,
+  reason: AutomationRunReason,
+): TaskStoreEffect<boolean> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(
+      writeStartedRunFailed({ id: runId, agentId, reason, now }),
+      (rows) => rows.length > 0,
+    ),
+  );
+}
+
+const StartedRunSchema = Schema.Struct({ id: Schema.String, firedAt: InstantColumnSchema });
+
+export type StartedRun = typeof StartedRunSchema.Type;
+
+const findStartedRunNeverCompleted = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: StartedRunSchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ id: automationRun.id, firedAt: automationRun.firedAt })
+        .from(automationRun)
+        .innerJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .where(
+          and(
+            eq(automationRun.agentId, agentId),
+            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+            isNull(automationRun.claimedAt),
+            not(
+              exists(
+                queryBuilder
+                  .select({ id: turns.id })
+                  .from(turns)
+                  .where(
+                    and(
+                      eq(turns.conversationId, agentTable.conversationId),
+                      eq(turns.status, TURN_STATUS.SETTLED),
+                      gte(turns.settledAt, automationRun.settledAt),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(automationRun.settledAt))
+        .limit(1),
+    ),
+});
+
+export function startedRunNeverCompleted(
+  agentId: string,
+): TaskStoreEffect<Option.Option<StartedRun>> {
+  return findStartedRunNeverCompleted(agentId);
+}
+
+const FailedRunToRetrySchema = Schema.Struct({
+  id: Schema.String,
+  automationId: Schema.String,
+  firing: automationFiringSchema,
+  payload: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(automationRunReasonSchema),
+  retryOf: Schema.NullOr(Schema.String),
+});
+
+export type FailedRunToRetry = typeof FailedRunToRetrySchema.Type;
+
+const findFailedRun = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: FailedRunToRetrySchema,
+  execute: (id) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: automationRun.id,
+          automationId: automationRun.automationId,
+          firing: automationRun.firing,
+          payload: automationRun.payload,
+          reason: automationRun.reason,
+          retryOf: automationRun.retryOf,
+        })
+        .from(automationRun)
+        .where(
+          and(eq(automationRun.id, id), eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED)),
+        ),
+    ),
+});
+
+export function failedAutomationRun(
+  runId: string,
+): TaskStoreEffect<Option.Option<FailedRunToRetry>> {
+  return findFailedRun(runId);
+}
+
+const retriedRun = alias(automationRun, "retried_run");
+
+const writeFailingPaused = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, streak: Schema.Int, now: Schema.Date }),
+  Result: AutomationRowSchema,
+  execute: ({ id, streak, now }) =>
+    Database.use((db) => {
+      const latest = queryBuilder
+        .select({ status: automationRun.status })
+        .from(automationRun)
+        .where(
+          and(
+            eq(automationRun.automationId, id),
+            inArray(automationRun.status, [
+              AUTOMATION_RUN_STATUS.STARTED,
+              AUTOMATION_RUN_STATUS.FAILED,
+            ]),
+            isNull(automationRun.claimedAt),
+            gte(automationRun.settledAt, automation.updatedAt),
+            not(
+              exists(
+                queryBuilder
+                  .select({ id: retriedRun.id })
+                  .from(retriedRun)
+                  .where(eq(retriedRun.retryOf, automationRun.id)),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(automationRun.settledAt))
+        .limit(streak)
+        .as("latest");
+
+      const failedInARow = queryBuilder
+        .select({ count: sql<number>`count(*)` })
+        .from(latest)
+        .where(eq(latest.status, AUTOMATION_RUN_STATUS.FAILED));
+
+      return db
+        .update(automation)
+        .set({ enabled: false, pausedFor: AUTOMATION_PAUSED_REASON.FAILURES, updatedAt: now })
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.enabled, true),
+            sql`(${failedInARow}) >= ${streak}`,
+          ),
+        )
+        .returning(AUTOMATION_COLUMNS);
+    }),
+});
+
+export function pauseFailingAutomation(
+  automationId: string,
+  streak: number,
+): TaskStoreEffect<Option.Option<Automation>> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeFailingPaused({ id: automationId, streak, now }), (rows) =>
+      Option.fromUndefinedOr(rows[0]),
+    ),
+  );
 }

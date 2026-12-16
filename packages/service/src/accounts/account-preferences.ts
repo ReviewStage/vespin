@@ -9,6 +9,7 @@ import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
+import { withoutPersistent } from "@repo/features/model-effort";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
@@ -19,7 +20,6 @@ import {
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
-  isOlderOnboardingSurveyJson,
   NO_EXPERIMENTS,
   type OnboardingSurvey,
   onboardingSurveyFrom,
@@ -27,6 +27,7 @@ import {
   onboardingSurveyStored,
   ownPreferenceFromWire,
 } from "@repo/settings";
+import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
 import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
@@ -39,6 +40,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import {
   type AccountFastOffer,
@@ -117,7 +119,10 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorModels = cursorPicked ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const listed = withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels);
+  const listed = withoutPersistent(
+    withCursorModels(offeredToAccount(catalog, fastOffer), cursorModels),
+  );
+
   const offered = yield* hostedStoreOrUnavailable(markedRunnable(userId, listed));
   const validated = validateModelChoice(offered, currentChoiceOf(listed, read.success));
 
@@ -165,6 +170,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     body.agentEnter === undefined &&
     body.commitAuthor === undefined &&
     body.agentPermissionMode === undefined &&
+    body.workingStyle === undefined &&
     body.setupFinished === undefined &&
     body.setupPlace === undefined &&
     body.soundWhen === undefined &&
@@ -237,6 +243,16 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     write.agentPermissionMode = agentPermissionMode;
+  }
+
+  if (body.workingStyle !== undefined) {
+    const workingStyle = ownPreferenceFromWire("workingStyle", body.workingStyle);
+
+    if (workingStyle === undefined) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+
+    write.workingStyle = workingStyle;
   }
 
   if (body.setupFinished !== undefined) {
@@ -376,16 +392,13 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const keptBefore = onboardingSurveyFrom(answeredBefore);
 
-  if (
-    keptBefore !== undefined &&
-    onboardingSurveyHasAnswer(keptBefore) &&
-    isOlderOnboardingSurveyJson(body.onboardingSurvey)
-  ) {
-    write.onboardingSurvey = onboardingSurveyStored(keptBefore);
-  }
-
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
+  yield* Effect.forEach(
+    Object.keys(write).filter(isPreferenceSettingKey),
+    (key) => settleSetupAsks(userId, key),
+    { discard: true },
+  );
 
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));

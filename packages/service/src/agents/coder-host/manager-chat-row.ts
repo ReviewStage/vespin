@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import { type Agent, RUNNING_TURN_STATUSES } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -10,7 +11,11 @@ import {
 import { latestTurnsOf } from "@repo/database/models/message-reads";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatAttachment,
+  type ManagerChatIntent,
+} from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -20,6 +25,7 @@ export interface ManagerChatSaid {
   readonly text: string;
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo?: string | undefined;
+  readonly intent?: ManagerChatIntent | undefined;
 }
 
 export const MANAGER_SAID = {
@@ -40,7 +46,7 @@ export type ManagerSaid =
 
 const TURN_MESSAGES = 100;
 
-export const runningTurnOf = (manager: Agent) =>
+export const runningTurnOf = (manager: Pick<Agent, "userId" | "conversationId">) =>
   Effect.map(latestTurnsOf(manager.userId, [manager.conversationId]), (turns) => {
     const turn = turns.get(manager.conversationId);
 
@@ -67,13 +73,22 @@ export function writeManagerSaid(
         attachments: said.attachments,
         inReplyTo: said.inReplyTo ?? null,
         broadcast: false,
+        intent: said.intent ?? null,
         turnId,
         lineId: null,
         now,
       });
 
       if (outcome.status === MANAGER_CHAT_OUTCOME.DONE) {
-        const { id, threadRoot } = outcome.message;
+        const { id, threadRoot, createdAt } = outcome.message;
+
+        const saidAt =
+          outcome.repeated === true ? createdAt : new Date(yield* Clock.currentTimeMillis);
+
+        yield* stampAgentSaid(manager.id, saidAt).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        );
 
         return {
           kind: MANAGER_SAID.KEPT,

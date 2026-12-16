@@ -6,9 +6,15 @@ import { installAppPlatform } from "../app-platform.js";
 
 export const QUIET_PANEL: Pick<
   AppPlatform,
-  "onMenuCommand" | "recordSurfaceEvent" | "assetBase" | "adminDashboard" | "pageFrameUrl"
+  | "onMenuCommand"
+  | "onSwipeCommand"
+  | "recordSurfaceEvent"
+  | "assetBase"
+  | "adminDashboard"
+  | "pageFrameUrl"
 > = {
   onMenuCommand: () => () => undefined,
+  onSwipeCommand: () => () => undefined,
   recordSurfaceEvent: () => undefined,
   assetBase: () => new URL(".", document.baseURI).href,
   adminDashboard: () => ({ open: () => undefined }),

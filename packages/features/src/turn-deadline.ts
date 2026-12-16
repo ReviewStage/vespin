@@ -4,4 +4,6 @@ export const TURN_DEADLINE = {
   RENEW_AFTER_MS: 2 * 60 * 1000,
   STOP_MS: 5 * 60 * 1000,
   CAP_MS: 24 * 60 * 60 * 1000,
+  PERSISTENT_QUIET_MS: (12 * 60 + 15) * 60 * 1000,
+  SANDBOX_CEILING_MARGIN_MS: 10 * 60 * 1000,
 } as const;

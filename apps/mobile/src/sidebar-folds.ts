@@ -9,4 +9,5 @@ export const SIDEBAR_FOLD = {
   SECTIONS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_SECTIONS, "sidebarFoldedSections"),
   GROUPS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, "sidebarFoldedGroups"),
   OPENED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS, "sidebarOpenedTasks"),
+  OPENED_MANAGERS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS, "sidebarOpenedManagers"),
 } as const;

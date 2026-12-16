@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
@@ -10,9 +10,14 @@ import { createTask, saveDescriptionText } from "@repo/database/models/task-stor
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, leaveWorkspace, openWorkspace } from "@repo/database/testing";
 import {
+  DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
+  type DescriptionCommentActionRequest,
+  type DescriptionCommentStart,
+  descriptionCommentMediaCountsAnswerSchema,
   descriptionCommentsAnswerSchema,
+  descriptionCommentThreadAnswerSchema,
 } from "@repo/features/description-comment-wire";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -111,11 +116,20 @@ const onHub = Effect.gen(function* () {
     }),
   });
 
-  const read = (userId: string, taskId: string, after?: string) =>
+  const read = (
+    userId: string,
+    taskId: string,
+    after?: string,
+    query?: { readonly page?: string; readonly media?: string },
+  ) =>
     Effect.gen(function* () {
       const url = new URL(`/api/tasks/${taskId}/comments`, ORIGIN);
 
       if (after !== undefined) url.searchParams.set("after", after);
+
+      if (query?.page !== undefined) url.searchParams.set("page", query.page);
+
+      if (query?.media !== undefined) url.searchParams.set("media", query.media);
 
       const response = yield* Effect.promise(() =>
         handle(new Request(url, { headers: { authorization: `Bearer ${userId}` } }), context),
@@ -124,7 +138,43 @@ const onHub = Effect.gen(function* () {
       return { status: response.status, body: yield* Effect.promise(() => response.text()) };
     });
 
-  return { read, asleep, looking: Queue.asDequeue(looking) };
+  const mediaCounts = (userId: string, taskId: string) =>
+    Effect.gen(function* () {
+      const url = new URL(`/api/tasks/${taskId}/comments/media-counts`, ORIGIN);
+
+      const response = yield* Effect.promise(() =>
+        handle(new Request(url, { headers: { authorization: `Bearer ${userId}` } }), context),
+      );
+
+      return { status: response.status, body: yield* Effect.promise(() => response.text()) };
+    });
+
+  const post = (
+    userId: string,
+    path: string,
+    body: DescriptionCommentStart | DescriptionCommentActionRequest,
+  ) =>
+    Effect.gen(function* () {
+      const url = new URL(path, ORIGIN);
+
+      const response = yield* Effect.promise(() =>
+        handle(
+          new Request(url, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${userId}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify(body),
+          }),
+          context,
+        ),
+      );
+
+      return { status: response.status, body: yield* Effect.promise(() => response.text()) };
+    });
+
+  return { read, mediaCounts, post, asleep, looking: Queue.asDequeue(looking) };
 });
 
 function readIn(answered: { readonly body: string }) {
@@ -179,6 +229,100 @@ it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) 
           );
 
           assert.equal(left.answered.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+        }),
+      ),
+  );
+
+  it.effect(
+    "media comment procedures start, list, count, act, reject ambiguous subject queries, and isolate workspaces",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const hub = yield* onHub;
+          const { owner, teammate, taskId } = yield* openSharedDescription;
+          const outsider = yield* openAccount;
+          yield* started(owner, taskId);
+          const mediaId = `media-${randomUUID()}`;
+
+          const created = yield* hub.post(teammate, `/api/tasks/${taskId}/comments`, {
+            clientKey: randomUUID(),
+            media: {
+              id: mediaId,
+              region: { x: 0.2, y: 0.3, width: 0.4, height: 0.1 },
+              timestampMs: 2_500,
+            },
+            quote: "clip.mp4",
+            words: "Check this frame.",
+          });
+
+          expect(created.status).toBe(HOSTED_HTTP_STATUS.CREATED);
+
+          const createdAnswer = readEither(descriptionCommentThreadAnswerSchema)(
+            unparsedWire(JSON.parse(created.body)),
+          );
+
+          expect(Result.isSuccess(createdAnswer)).toBe(true);
+
+          if (Result.isFailure(createdAnswer) || !("thread" in createdAnswer.success)) {
+            return assert.fail("expected thread answer");
+          }
+
+          const mediaThreadId = createdAnswer.success.thread.id;
+
+          const descriptionRead = readIn(yield* hub.read(owner, taskId));
+          expect(descriptionRead.threads).toHaveLength(1);
+          expect(descriptionRead.threads[0]?.media).toBeUndefined();
+
+          const mediaRead = readIn(yield* hub.read(owner, taskId, undefined, { media: mediaId }));
+          expect(mediaRead.threads).toHaveLength(1);
+          expect(mediaRead.threads[0]?.id).toBe(mediaThreadId);
+          expect(mediaRead.threads[0]?.media).toEqual({
+            id: mediaId,
+            region: { x: 0.2, y: 0.3, width: 0.4, height: 0.1 },
+            timestampMs: 2_500,
+          });
+
+          const ambiguous = yield* hub.read(owner, taskId, undefined, {
+            page: randomUUID(),
+            media: mediaId,
+          });
+
+          expect(ambiguous.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+          const counts = yield* hub.mediaCounts(owner, taskId);
+          expect(counts.status).toBe(HOSTED_HTTP_STATUS.OK);
+
+          const countsParsed = readEither(descriptionCommentMediaCountsAnswerSchema)(
+            unparsedWire(JSON.parse(counts.body)),
+          );
+
+          expect(Result.isSuccess(countsParsed) && countsParsed.success).toEqual({
+            counts: { [mediaId]: { open: 1, total: 1 } },
+          });
+
+          const resolved = yield* hub.post(
+            owner,
+            `/api/tasks/${taskId}/comments/${mediaThreadId}`,
+            { action: DESCRIPTION_COMMENT_ACTION.RESOLVE },
+          );
+
+          expect(resolved.status).toBe(HOSTED_HTTP_STATUS.OK);
+
+          const countsAfterResolve = yield* hub.mediaCounts(owner, taskId);
+
+          const parsedAfter = readEither(descriptionCommentMediaCountsAnswerSchema)(
+            unparsedWire(JSON.parse(countsAfterResolve.body)),
+          );
+
+          expect(Result.isSuccess(parsedAfter) && parsedAfter.success).toEqual({
+            counts: { [mediaId]: { open: 0, total: 1 } },
+          });
+
+          const outsiderRead = yield* hub.read(outsider, taskId, undefined, { media: mediaId });
+          expect(outsiderRead.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+          const outsiderCounts = yield* hub.mediaCounts(outsider, taskId);
+          expect(outsiderCounts.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
         }),
       ),
   );

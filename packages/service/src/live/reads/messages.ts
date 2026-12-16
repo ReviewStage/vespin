@@ -5,7 +5,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
@@ -57,6 +57,7 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   itemWindowMessages,
+  NOT_A_PAIRED_BEFORE,
   readInboxItemHome,
   WAITS_ON,
   WAITS_ON_NAME,
@@ -67,6 +68,9 @@ import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   replierNameOf,
+  replierPictureOf,
+  SHOWN_AUTHOR_USER_ID,
+  SLACK_AUTHOR_NAME,
   SLACK_THREAD_COLUMNS,
   settlesAsk,
 } from "../manager-chat-rows.js";
@@ -198,7 +202,7 @@ const THREAD = sql<HeldThread>`(
     'lastAt', floor(extract(epoch from (((${SUMMARY}.${HELD} ->> 'lastAt')::timestamptz) at time zone 'UTC')) * 1000)::float8,
     'repliers', coalesce((
       select jsonb_agg(
-        replier.value || jsonb_build_object('name', ${replierNameOf(sql`replier.value`)})
+        replier.value || jsonb_strip_nulls(jsonb_build_object('picture', ${replierPictureOf(sql`replier.value`)})) || jsonb_build_object('name', ${replierNameOf(sql`replier.value`)})
         order by replier.place
       )
       from jsonb_array_elements(${SUMMARY}.${HELD} -> 'repliers') with ordinality as replier(value, place)
@@ -272,10 +276,12 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
           string | null
         >`case when ${inboxMessage.agentId} is not null or ${inboxMessage.userId} = ${userId} then ${inboxMessage.clientKey} end`,
         author: inboxMessage.author,
-        userId: inboxMessage.userId,
+        userId: SHOWN_AUTHOR_USER_ID,
         name: sql<
           string | null
-        >`coalesce(${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
+        >`coalesce(${SLACK_AUTHOR_NAME}, ${inboxMessage.authorName}, ${nameOf(inboxMessage.userId)})`,
+        viaClientId: chatColumns.viaClientId,
+        viaName: chatColumns.viaName,
         text: inboxMessage.text,
         itemText: inboxMessage.itemText,
         ask: inboxMessage.ask,
@@ -285,6 +291,7 @@ export function messagesStatement(userId: string, where: SQL, item = NO_ITEM) {
         attachments: inboxMessage.attachments,
         threadRoot: inboxMessage.threadRoot,
         broadcast: inboxMessage.broadcast,
+        intent: chatColumns.intent,
         turnId: columnAs<string | null>(inboxMessage.turnId),
         lineId: columnAs<string | null>(inboxMessage.lineId),
         growing: inboxMessage.growing,
@@ -324,6 +331,8 @@ export function filesStatement(where: SQL, moved?: SQL) {
         mediaType: attachment.contentType,
         width: attachment.width,
         height: attachment.height,
+        marks: attachment.marks,
+        comparison: attachment.comparison,
         position: attachment.position,
       },
     },
@@ -337,6 +346,7 @@ export function filesStatement(where: SQL, moved?: SQL) {
               attachment.inboxMessageId,
               queryBuilder.select({ id: inboxMessage.id }).from(inboxMessage).where(where),
             ),
+            NOT_A_PAIRED_BEFORE,
             moved,
           ),
         ),

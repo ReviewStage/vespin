@@ -21,11 +21,11 @@ import {
   MENTION_KIND,
   type Mention,
   type MentionPlace,
-  sectionAnchors,
 } from "./mention-link.js";
 import { PAGE_OWNER, type PagePlace } from "./page-wire.js";
 import { LOOSE_FROM, type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
+import { sectionAnchors } from "./section-anchor.js";
 import { skillWord } from "./skill-word.js";
 import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";
@@ -34,6 +34,7 @@ import { namesTaskKey } from "./workspace-key.js";
 const MENTION_OFFER_GROUP = {
   SUGGESTED: "Suggested",
   DATES: "Dates",
+  MANAGERS: "Managers",
   AGENTS: "Agents",
   TASKS: "Tasks",
   PEOPLE: "People",
@@ -48,6 +49,8 @@ const MENTION_OFFER_GROUP = {
   APPS: "Apps",
   SERVERS: MCP_SERVER_LABEL.many,
 } as const;
+
+export const MENTION_SUGGESTED_GROUP = MENTION_OFFER_GROUP.SUGGESTED;
 
 export const MENTION_OFFER_KIND = {
   AGENT: "agent",
@@ -76,15 +79,16 @@ const PER_GROUP = 4;
 const PER_KIND = 50;
 
 const OFFERED_FROM = [
+  MENTION_FROM.MANAGERS,
   MENTION_FROM.AGENTS,
   MENTION_FROM.TASKS,
   MENTION_FROM.PEOPLE,
-  MENTION_FROM.DESCRIPTION,
-  MENTION_FROM.PAGES,
+  MENTION_FROM.PULL_REQUESTS,
   MENTION_FROM.FILES,
+  MENTION_FROM.PAGES,
   MENTION_FROM.THREADS,
   MENTION_FROM.AUTOMATIONS,
-  MENTION_FROM.PULL_REQUESTS,
+  MENTION_FROM.DESCRIPTION,
   MENTION_FROM.SKILLS,
   MENTION_FROM.DATES,
   MENTION_FROM.MACHINES,
@@ -95,6 +99,7 @@ const OFFERED_FROM = [
 export type MentionOfferFrom = (typeof OFFERED_FROM)[number];
 
 const FROM_GROUP = {
+  [MENTION_FROM.MANAGERS]: MENTION_OFFER_GROUP.MANAGERS,
   [MENTION_FROM.AGENTS]: MENTION_OFFER_GROUP.AGENTS,
   [MENTION_FROM.TASKS]: MENTION_OFFER_GROUP.TASKS,
   [MENTION_FROM.PEOPLE]: MENTION_OFFER_GROUP.PEOPLE,
@@ -112,6 +117,7 @@ const FROM_GROUP = {
 } as const satisfies Record<MentionOfferFrom, string>;
 
 const FROM_LIST = {
+  [MENTION_FROM.MANAGERS]: "managers",
   [MENTION_FROM.AGENTS]: "agents",
   [MENTION_FROM.TASKS]: "tasks",
   [MENTION_FROM.PEOPLE]: "people",
@@ -205,10 +211,12 @@ export interface MentionOffered {
     | {
         readonly from: MentionOfferFrom;
         readonly name: string;
+        readonly provider?: IntegrationProvider | undefined;
         readonly back?: string | undefined;
       }
     | undefined;
   readonly groups: readonly MentionGroup[];
+  readonly term: string;
 }
 
 export interface MentionPaths<Row extends MentionCandidate = MentionCandidate> {
@@ -218,6 +226,7 @@ export interface MentionPaths<Row extends MentionCandidate = MentionCandidate> {
 
 export interface MentionSources<Row extends MentionCandidate = MentionCandidate> {
   readonly suggested: readonly Row[];
+  readonly managers: readonly Row[];
   readonly agents: readonly Row[];
   readonly tasks: readonly Row[];
   readonly people: readonly Row[];
@@ -1295,12 +1304,16 @@ export function mentionGroups<Row extends MentionCandidate>(
   const keyedGroup = [description, tasks].find((each) => each.rows.some((row) => keyed(row, term)));
 
   const ranked = [
+    listed(MENTION_FROM.MANAGERS),
     listed(MENTION_FROM.AGENTS),
     tasks,
     listed(MENTION_FROM.PEOPLE),
-    description,
-    listed(MENTION_FROM.PAGES),
+    listed(MENTION_FROM.PULL_REQUESTS),
     group(MENTION_FROM.FILES, sources.files.found(term)),
+    listed(MENTION_FROM.PAGES),
+    listed(MENTION_FROM.THREADS),
+    listed(MENTION_FROM.AUTOMATIONS),
+    description,
   ].filter((each) => each !== keyedGroup);
 
   return shown([
@@ -1308,9 +1321,6 @@ export function mentionGroups<Row extends MentionCandidate>(
     { title: MENTION_OFFER_GROUP.DATES, rows: sources.dates(term) },
     ...(keyedGroup === undefined ? [] : [keyedGroup]),
     ...ranked,
-    listed(MENTION_FROM.THREADS),
-    listed(MENTION_FROM.AUTOMATIONS),
-    listed(MENTION_FROM.PULL_REQUESTS),
     listed(MENTION_FROM.SKILLS),
     listed(MENTION_FROM.MACHINES),
     listed(MENTION_FROM.APPS),
@@ -1332,6 +1342,10 @@ function heldKinds(sources: MentionSources): ReadonlySet<MentionOfferFrom> {
   );
 }
 
+export function mentionEmptyHidden(term: string): boolean {
+  return /\s/u.test(term.trim());
+}
+
 function walkedByWords(
   files: MentionPaths,
   scope: MentionScope,
@@ -1339,8 +1353,12 @@ function walkedByWords(
 ): { readonly scope: MentionScope; readonly name: string; readonly back: string } | undefined {
   const term = scope.term.trim();
 
-  if (scope.kind?.narrow.from !== MENTION_FROM.FILES || !term.endsWith("/")) return undefined;
-  const path = term.slice(0, -1);
+  if (scope.kind?.narrow.from !== MENTION_FROM.FILES) return undefined;
+  const slash = term.lastIndexOf("/");
+
+  if (slash <= 0) return undefined;
+  const path = term.slice(0, slash);
+  const rest = term.slice(slash + 1);
 
   const folder = files.rows.find(
     (row) => row.kind === MENTION_OFFER_KIND.FOLDER && row.id === path,
@@ -1350,7 +1368,11 @@ function walkedByWords(
   const up = parentOf(path);
 
   return {
-    scope: { ...scope, walked: [{ path, entry: query }], term: "" },
+    scope: {
+      ...scope,
+      walked: [{ path, entry: query.slice(0, query.length - rest.length) }],
+      term: rest,
+    },
     name: folder.name,
     back: narrowingQuery(MENTION_FROM.FILES, up === "" ? "" : `${up}/`),
   };
@@ -1367,14 +1389,28 @@ export function mentionOffer(sources: MentionSources, query: string): MentionOff
 
   const scope = mentionScope({ start: 0, query }, undefined, kinds);
   const walked = walkedByWords(sources.files, scope, query);
-  const groups = mentionGroups(sources, walked?.scope ?? scope, kinds);
-  const from = scope.kind === undefined ? undefined : ownFrom(scope.kind);
+  const active = walked?.scope ?? scope;
+  const groups = mentionGroups(sources, active, kinds);
+
+  const narrowed =
+    scope.kind === undefined
+      ? undefined
+      : scope.kind.narrow.from === MENTION_FROM.SERVER
+        ? {
+            from: MENTION_FROM.SERVERS,
+            name: scope.kind.name,
+            provider: scope.kind.narrow.provider,
+            back: undefined,
+          }
+        : {
+            from: scope.kind.narrow.from,
+            name: walked?.name ?? scope.kind.name,
+            back: walked?.back,
+          };
 
   return {
-    narrowed:
-      scope.kind === undefined || from === undefined
-        ? undefined
-        : { from, name: walked?.name ?? scope.kind.name, back: walked?.back },
+    narrowed,
     groups,
+    term: active.term,
   };
 }

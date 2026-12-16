@@ -23,7 +23,10 @@ const NESTED_CODE = path.join(
 );
 
 test("a Developer ID release signs the app bundle, and nothing nested in it, with a requirement accepting either team", () => {
-  const options = electronBuilderSignOptions(HANDED_OVER, ["AAAA111111", "BBBB222222"]);
+  const options = electronBuilderSignOptions(HANDED_OVER, {
+    appId: "dev.vespin.app",
+    teamIds: ["AAAA111111", "BBBB222222"],
+  });
 
   expect(options.optionsForFile(APP_PATH)).toEqual({
     entitlements: "/tmp/entitlements.plist",
@@ -63,5 +66,24 @@ test("a release refuses a zip blockmap that does not map the zip beside it", asy
   writeBlockMap([100, 200]);
   await expect(finalizeElectronBuilderArtifacts(buildResult)).resolves.toContain(
     `${zipPath}.sha256`,
+  );
+});
+
+test("the bundled smolvm is signed with the hypervisor entitlement, and its disk data is left unsigned", () => {
+  const options = electronBuilderSignOptions(HANDED_OVER, {
+    appId: "dev.vespin.app",
+    teamIds: ["AAAA111111"],
+  });
+
+  const smolvm = path.join(APP_PATH, "Contents/Resources/host/smolvm");
+
+  expect(options.optionsForFile(path.join(smolvm, "smolvm-bin")).entitlements).toContain(
+    "com.apple.security.hypervisor",
+  );
+  expect(options.ignore.some((ignored) => ignored(path.join(smolvm, "agent-rootfs.tar")))).toBe(
+    true,
+  );
+  expect(options.ignore.some((ignored) => ignored(path.join(smolvm, "lib", "libkrun.dylib")))).toBe(
+    false,
   );
 });

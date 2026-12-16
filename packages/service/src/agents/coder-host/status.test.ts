@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { CODER_REFUSAL } from "./bounds.js";
-import { agentFailureOf, failureWordOf, hostAwayDetail } from "./status.js";
+import { agentFailureOf, failureWordOf, HOST_VM_AWAY_DETAIL, hostAwayDetail } from "./status.js";
 
 type Turn = Pick<AgentLatestTurn, "status" | "failure" | "failureDetail">;
 
@@ -43,6 +43,16 @@ const CASES: readonly (readonly [string, Turn | undefined, AgentFailure | undefi
     AGENT_FAILURE.CONTEXT_OVERFLOW,
   ],
   ["a host that went away", modelFailed(hostAwayDetail("This Mac")), AGENT_FAILURE.OTHER],
+  ["a host VM agent's Mac that lapsed", modelFailed(HOST_VM_AWAY_DETAIL), AGENT_FAILURE.SANDBOX],
+  [
+    "a launch the runner lost to a full disk",
+    {
+      status: TURN_STATUS.FAILED,
+      failure: TURN_FAILURE.RUNNER_LOST,
+      failureDetail: "failed agy's settings could not be written: ENOSPC: no space left on device",
+    },
+    AGENT_FAILURE.DISK_FULL,
+  ],
   [
     "two refusals, the earlier listed winning",
     modelFailed(`${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${CODER_REFUSAL.NOT_REACHABLE}`),

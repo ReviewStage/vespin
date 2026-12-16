@@ -20,6 +20,7 @@ import type { TasksEditAnswer } from "@repo/features/tasks-view";
 import { ACT_UNREACHED_WORDS, loadingWords, readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  alertFailure,
   askToChoose,
   BAR_TITLE,
   BUTTON_LOOK,
@@ -31,10 +32,8 @@ import {
   EmptyState,
   GLYPH,
   glyphSymbol,
-  NOTICE_KIND,
   TRY_AGAIN_WORDS,
   useColors,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -142,7 +141,7 @@ function EditorBar({
 
 export function copyMine(words: string): void {
   setStringAsync(words)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The description's words could not be copied.", cause);
       buzz(BUZZ.ERROR);
@@ -159,7 +158,6 @@ function DescriptionEditor({
   const { task } = overview;
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
   const [editor, setEditor] = useState(() => editorOpened(body));
   const live = useRef(editor);
   const standing = useRef(true);
@@ -293,9 +291,8 @@ function DescriptionEditor({
       }
 
       if (settled.state.kind !== DOCUMENT_EDITOR_STATE.FAILED || noticed) return;
-      notices.say({
-        kind: NOTICE_KIND.REFUSED,
-        words: refusal ?? settled.state.note,
+      alertFailure({
+        message: refusal ?? settled.state.note,
         retry: () => {
           if (standing.current) save();
         },

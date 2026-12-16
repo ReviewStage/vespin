@@ -29,11 +29,11 @@ type CommentMember = NonNullable<DescriptionCommentWriter["by"]>;
 
 export interface DescriptionCommentWritesDependencies {
   readonly start: (
-    taskId: string,
+    taskId: string | undefined,
     start: DescriptionCommentStart,
   ) => Effect.Effect<TasksCommentAnswer>;
   readonly act: (
-    taskId: string,
+    taskId: string | undefined,
     threadId: string,
     action: DescriptionCommentActionRequest,
   ) => Effect.Effect<TasksCommentAnswer>;
@@ -60,6 +60,15 @@ function drawnComment(
 }
 
 function placed(start: DescriptionCommentStart) {
+  if ("media" in start) {
+    return {
+      scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+      quote: start.quote ?? "",
+      media: start.media,
+      section: "",
+    };
+  }
+
   if (!("page" in start)) {
     return {
       scope: start.scope,
@@ -92,7 +101,7 @@ function drawnThread(
 ): CommentThreadRow {
   return {
     id: start.id ?? "",
-    taskId: taskId,
+    ...(taskId === undefined ? undefined : { taskId }),
     ...placed(start),
     status: DESCRIPTION_COMMENT_STATUS.OPEN,
     entries: [drawnComment(member, start.clientKey, start.words, at)],
@@ -166,7 +175,7 @@ function actChange(
 }
 
 function writtenOf(
-  taskId: string,
+  taskId: string | undefined,
   answer: TasksCommentAnswer,
   made: boolean,
 ): Written<FieldChange<CommentThreadRow>, TasksCommentAnswer> | Refused<TasksCommentAnswer> {
@@ -180,7 +189,7 @@ function writtenOf(
   return {
     answer,
     txid: answer.txid,
-    taken: made ? { made: { ...thread, taskId: taskId } } : () => thread,
+    taken: made ? { made: taskId === undefined ? thread : { ...thread, taskId } } : () => thread,
   };
 }
 

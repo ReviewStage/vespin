@@ -1,0 +1,49 @@
+@layer components {
+  .ui-docked-tray {
+    z-index: 1;
+    border-top: 1px solid var(--ui-color-border);
+    background: var(--ui-color-ground);
+    box-shadow: 0 calc(-1 * var(--ui-space-8)) var(--ui-space-24) calc(-1 * var(--ui-space-12))
+      var(--ui-color-shadow-soft);
+  }
+
+  .ui-docked-tray[data-open] {
+    height: var(--docked-tray-height);
+    max-height: 75%;
+  }
+
+  .ui-docked-tray > .ui-resize-edge::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--ui-space-32);
+    height: var(--ui-space-4);
+    border-radius: var(--ui-space-2);
+    background: var(--ui-color-border-strong);
+    content: "";
+    opacity: 0;
+    transform: translate(-50%, -50%);
+    transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
+  }
+
+  .ui-docked-tray > .ui-resize-edge:is(:hover, :active, :focus-visible)::after {
+    opacity: 1;
+  }
+
+  .ui-docked-tray-head {
+    background: var(--ui-color-fill-hover);
+  }
+
+  .ui-docked-tray[data-open] .ui-docked-tray-head {
+    border-bottom: 1px solid var(--ui-color-card-edge);
+  }
+
+  .ui-docked-tray-context-words[data-folded="true"] {
+    max-height: var(--ui-space-96);
+    overflow: hidden;
+  }
+
+  .ui-docked-tray-context-words[data-cut="true"] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--ui-space-24)), transparent);
+  }
+}

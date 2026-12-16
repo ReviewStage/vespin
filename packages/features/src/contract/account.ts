@@ -323,7 +323,13 @@ export const accountContract = {
     .input(exactInput(chatGptDeviceLoginRequestSchema))
     .output(EffectSchema.flip(chatGptDevicePollAnswerSchema)),
   startGeminiPlanLogin: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED, HOSTED_API_ERROR.UPSTREAM_ERROR))
+    .errors(
+      refuses(
+        HOSTED_API_ERROR.QUOTA_EXHAUSTED,
+        HOSTED_API_ERROR.UPSTREAM_ERROR,
+        HOSTED_API_ERROR.SANDBOX_UNSUPPORTED,
+      ),
+    )
     .meta(bodyCap(GEMINI_PLAN_LOGIN_BODY_BYTES))
     .meta(
       openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_GEMINI_PLAN_LOGIN }),

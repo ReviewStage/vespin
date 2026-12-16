@@ -7,6 +7,7 @@ import {
 import { TASK_TREE_ENTRY, type TaskTreeAnswer } from "@repo/features/task-wire";
 import type { RepositoryReadPlace } from "@repo/host/app-state";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { Array as Arr } from "effect";
 import { useMemo } from "react";
 import {
   repositoryListsQuery,
@@ -98,6 +99,10 @@ function pathsReads(
   return key === undefined ? [] : [{ repository, place: repositoryReadPlace(key, repository) }];
 }
 
+function isRepositoryPaths(answer: PathsAnswer | undefined): answer is readonly RepositoryPath[] {
+  return Arr.isArray(answer);
+}
+
 function rowsOf(
   place: Pick<MentionPathsPlace, "workspace" | "repository">,
   every: boolean,
@@ -107,7 +112,7 @@ function rowsOf(
   const pathsAt = (at: number): readonly RepositoryPath[] | undefined => {
     const answer = answers[at];
 
-    return Array.isArray(answer) ? answer : undefined;
+    return isRepositoryPaths(answer) ? answer : undefined;
   };
 
   if (every) {

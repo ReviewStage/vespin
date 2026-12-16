@@ -1,14 +1,9 @@
 import { CLOUD_SCRIPT_WORDS, scriptLastRunWords } from "@repo/features/cloud-environment-words";
-import {
-  CLOUD_SETUP_ASK,
-  CLOUD_SETUP_ASK_WORDS,
-  cloudSetupAskOf,
-} from "@repo/features/cloud-setup-brief";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
 import { momentText } from "@repo/features/time-format";
-import { loadingWords } from "@repo/features/words";
+import { loadingWords, noneYetWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   type CloudSetupScriptRun,
@@ -31,6 +26,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   CONFIRM_LOSS,
   CodeEditor,
   CodePreview,
@@ -45,13 +41,13 @@ import {
   PlayIcon,
   PlusIcon,
   POPOVER_ALIGN,
+  type PopoverAlign,
   RenamableName,
   RepositoryPicture,
   SETTINGS_ORDER_HANDLE,
   SETTINGS_ROW_CONTROLS,
   SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
-  SettingsLine,
   SettingsOrderedRows,
   SettingsRowControlHold,
   SettingsRowMark,
@@ -88,6 +84,7 @@ import type { SettingsSearchInput } from "../settings-search.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { CLOUD_SETUP_ASK, CLOUD_SETUP_ASK_WORDS, cloudSetupAskOf } from "./cloud-setup-brief.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
@@ -227,11 +224,11 @@ function LastRun({
               openPlace === undefined
                 ? undefined
                 : () =>
-                    openPlace({
-                      kind: LINK_DESTINATION.AGENT,
-                      taskId: agent.taskId,
-                      agentId: agent.id,
-                    })
+                    openPlace(
+                      agent.taskId === null
+                        ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
+                        : { kind: LINK_DESTINATION.AGENT, taskId: agent.taskId, agentId: agent.id },
+                    )
             }
           />
         </ReplayMask>
@@ -279,7 +276,7 @@ function ScriptRow({
       answered: () => ACCEPTED,
       failed: rejected,
     },
-    { answered: () => ACCEPTED, said: saidUnderTheRow },
+    { answered: () => ACCEPTED },
   );
 
   const removal = useConfirmDialog(
@@ -399,11 +396,11 @@ function AddRepositoryButton({
 }: {
   workspaceId: string;
   label: string;
-  variant?: (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+  variant?: ButtonVariant;
   icon?: React.JSX.Element | null;
   taken: readonly string[];
   disabled?: boolean;
-  align?: (typeof POPOVER_ALIGN)[keyof typeof POPOVER_ALIGN];
+  align?: PopoverAlign;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);
@@ -476,6 +473,7 @@ function RepositoryScriptsSection({
     <SettingsSection
       {...settingsSectionHead(SECTION.ENVIRONMENT_SETUP)}
       caption={CLOUD_SCRIPT_WORDS.SETUP_CAPTION}
+      empty={read === undefined && rows.length === 0 ? CLOUD_SCRIPT_WORDS.SETUP_NONE : undefined}
       action={
         manages ? (
           <AddRepositoryButton
@@ -487,24 +485,20 @@ function RepositoryScriptsSection({
         ) : undefined
       }
     >
-      {read ?? (
-        <>
-          {rows.length === 0 ? <SettingsLine>{CLOUD_SCRIPT_WORDS.SETUP_NONE}</SettingsLine> : null}
-          {rows.map((each) => (
-            <ScriptRow
-              key={each.repository.toLowerCase()}
-              workspaceId={workspaceId}
-              name={each.repository}
-              target={{ repository: each.repository }}
-              script={each.script}
-              manages={manages}
-              pictures={pictures}
-              added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
-              saved={"added" in each ? undefined : each}
-            />
-          ))}
-        </>
-      )}
+      {read ??
+        rows.map((each) => (
+          <ScriptRow
+            key={each.repository.toLowerCase()}
+            workspaceId={workspaceId}
+            name={each.repository}
+            target={{ repository: each.repository }}
+            script={each.script}
+            manages={manages}
+            pictures={pictures}
+            added={"added" in each ? { onCancel: () => letGo(each.repository) } : undefined}
+            saved={"added" in each ? undefined : each}
+          />
+        ))}
     </SettingsSection>
   );
 }
@@ -542,8 +536,6 @@ interface RunActionWritten {
   readonly isDefault: boolean;
   readonly availableIn: RunActionAvailability;
 }
-
-function saidUnderTheRow(): void {}
 
 function writtenOf(action: RunAction): RunActionWritten {
   return {
@@ -801,7 +793,7 @@ function RunActionRow({
       answered: () => ACCEPTED,
       failed: rejected,
     },
-    { answered: () => ACCEPTED, said: saidUnderTheRow },
+    { answered: () => ACCEPTED },
   );
 
   const removal = useConfirmDialog(
@@ -1110,8 +1102,14 @@ function RunActionsSection({
       frame={SETTINGS_SECTION_FRAME.NONE}
     >
       {read !== undefined || repositories.length === 0 ? (
-        <SettingsSection>
-          {read ?? <SettingsLine>No run actions yet.</SettingsLine>}
+        <SettingsSection
+          empty={
+            read === undefined
+              ? noneYetWords({ one: "run action", many: "run actions" })
+              : undefined
+          }
+        >
+          {read}
         </SettingsSection>
       ) : (
         <Stack gap={GAP.SECTION}>
@@ -1333,16 +1331,17 @@ export function CloudSetupSections({
     <SettingsRowsSkeleton label={loadingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />
   ) : undefined;
 
+  const uninstalled = read === undefined && answer?.install == null && !manages;
+
   return (
     <>
       <SettingsSection
         {...settingsSectionHead(SECTION.ENVIRONMENT_INSTALL)}
         caption={CLOUD_SCRIPT_WORDS.INSTALL_CAPTION}
+        empty={uninstalled ? CLOUD_SCRIPT_WORDS.INSTALL_NONE : undefined}
       >
         {read ??
-          (answer?.install == null && !manages ? (
-            <SettingsLine>{CLOUD_SCRIPT_WORDS.INSTALL_NONE}</SettingsLine>
-          ) : (
+          (uninstalled ? null : (
             <ScriptRow
               workspaceId={workspace.id}
               name={CLOUD_SCRIPT_WORDS.INSTALL_NAME}

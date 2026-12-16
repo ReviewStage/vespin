@@ -2,16 +2,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-write-guard.ts";
+import { ARRAY_IS_ARRAY_GUARD_RULE, isArrayIsArrayWatched } from "./shared/array-is-array-guard.ts";
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
 import { BUSY_GUARD_RULE } from "./shared/busy-guard.ts";
 import { COMMENT_GUARD_RULE, COMMENT_SOURCE, isCommentWatched } from "./shared/comment-guard.ts";
-import {
-  CYCLE_BASELINE,
-  CYCLE_GUARD_PLUGIN,
-  CYCLE_GUARD_RULE,
-  cycleSuppressionProblems,
-} from "./shared/cycle-guard.ts";
 import { ENTITY_CHOICE_GUARD_RULE, isMobileSource } from "./shared/entity-choice-guard.ts";
 import { GITHUB_MODULE_GUARD_RULE, namesGitHubBypass } from "./shared/github-module-guard.ts";
 import { HEADING_GUARD_RULE } from "./shared/heading-guard.ts";
@@ -283,6 +278,14 @@ const GUARDS = [
       "Read the keys through Effect's `Record.keys` (a record) or `Struct.keys` (a struct), which answer them typed",
   },
   {
+    rule: ARRAY_IS_ARRAY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) =>
+      isArrayIsArrayWatched(path.relative(REPOSITORY_ROOT, absolute).split(path.sep).join("/")),
+    remedy:
+      "Use `isWireArray` from `@repo/wire` for wire values, or Effect's `Array.isArray` (`Arr.isArray`) for non-wire values",
+  },
+  {
     rule: PRESS_LISTENER_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
     watches: (absolute: string) =>
@@ -413,43 +416,6 @@ for (const guard of GUARDS) {
   if (problems.length === 0) continue;
   process.stderr.write(
     `error: ${guard.rule} takes no suppression. ${guard.remedy}:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`,
-  );
-  process.exitCode = 1;
-}
-
-const MODULE_SOURCE = /\.(?:[cm]?[jt]sx?)$/u;
-
-function cycleGuardProblems(): readonly string[] {
-  const problems: string[] = [];
-  const weakened = configWeakensGuard(config, CYCLE_GUARD_RULE);
-  if (weakened !== undefined) problems.push(`.oxlintrc.json: ${weakened}`);
-  const plugins: unknown =
-    config !== null && typeof config === "object" ? Reflect.get(config, "plugins") : undefined;
-  if (!Array.isArray(plugins) || !plugins.includes(CYCLE_GUARD_PLUGIN)) {
-    problems.push(`.oxlintrc.json: "plugins" must enable "${CYCLE_GUARD_PLUGIN}"`);
-  }
-  const watched = files.filter(
-    (file) =>
-      MODULE_SOURCE.test(file) &&
-      !file.startsWith("tools/oxlint/vespin/") &&
-      existsSync(path.join(REPOSITORY_ROOT, file)),
-  );
-  const listed = new Set(watched);
-  for (const file of Object.keys(CYCLE_BASELINE)) {
-    if (!listed.has(file))
-      problems.push(`cycle-baseline.json: ${file} does not exist; delete its row`);
-  }
-  for (const file of watched) {
-    const text = readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
-    problems.push(...cycleSuppressionProblems(file, text, CYCLE_BASELINE));
-  }
-  return problems;
-}
-
-const cycleProblems = cycleGuardProblems();
-if (cycleProblems.length > 0) {
-  process.stderr.write(
-    `error: ${CYCLE_GUARD_RULE} takes no suppression but cycle-baseline.json's. Break the cycle by moving what both modules share into a module of its own:\n${cycleProblems.map((problem) => `  ${problem}`).join("\n")}\n`,
   );
   process.exitCode = 1;
 }

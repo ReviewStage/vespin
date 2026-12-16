@@ -1,7 +1,7 @@
 import { RPCLink } from "@orpc/client/message-port";
 import type { RPCHandlerOptions } from "@orpc/server/message-port";
 import type { WireBoundaryInput } from "@repo/wire";
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 
 export const ACT_PORT_CROSSING = {
   TEXT: "text",
@@ -88,8 +88,12 @@ function sameProcessTransfer(): object[] {
   return [];
 }
 
+function isBoundaryList(value: WireBoundaryInput): value is readonly WireBoundaryInput[] {
+  return Arr.isArray(value);
+}
+
 function plainOf(value: WireBoundaryInput): WireBoundaryInput {
-  if (Array.isArray(value)) return value.map(plainOf);
+  if (isBoundaryList(value)) return value.map(plainOf);
 
   if (value === null || !Predicate.isObject(value)) return value;
   const prototype: object | null = Object.getPrototypeOf(value);

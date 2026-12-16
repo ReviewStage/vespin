@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { writeAccountTimeZone } from "@repo/database/models/account-time-zone";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -7,8 +7,9 @@ import { listAutomations } from "@repo/database/models/automation-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
 import { getTestDB, openAccount, openWorkspace } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
-import { AUTOMATION_TARGET } from "@repo/features/automation-wire";
+import { AUTOMATION_ACTION, AUTOMATION_TARGET } from "@repo/features/automation-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -25,7 +26,7 @@ import {
 } from "../automations/automation-cadence.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
-import { chiefOfStaffEnsured } from "./chief-of-staff.js";
+import { chiefOfStaffEnsured, resolvedChiefOfStaffCheckInPrompt } from "./chief-of-staff.js";
 
 const REFUSING_CADENCE = {
   keep: () => Effect.fail(new AutomationCadenceUnavailable({ operation: "keep", code: "refused" })),
@@ -163,4 +164,69 @@ it.layer(services)("a new Chief of Staff", (it) => {
         });
       }),
   );
+
+  it.effect("teaches its weekday check-in to learn working style from approvals and reverts", () =>
+    Effect.gen(function* () {
+      const { userId, workspaceId } = yield* madeChief;
+
+      yield* chiefOfStaffEnsured({ userId, workspaceId });
+
+      const [checkIn] = yield* listAutomations(userId, { organizationId: workspaceId });
+      expect(checkIn).toBeDefined();
+      const prompt = checkIn?.action.prompt ?? "";
+
+      expect(prompt).toContain(`${AGENT_TOOL.SETTINGS}({ action: "get", key: "workingStyle" })`);
+      expect(prompt).toContain("last two weeks");
+      expect(prompt).toContain("last 6 invisible pull requests");
+      expect(prompt).toContain("merge those on green from now on?");
+      expect(prompt).toContain("6 small visible fixes");
+      expect(prompt).toContain("30 days");
+      expect(prompt).toContain("reverted");
+      expect(prompt).toContain("Undo card");
+    }),
+  );
+});
+
+it("serves the live weekday check-in prompt to existing Chiefs of Staff while keeping custom prompts", () => {
+  const original = [
+    "It's your weekday check-in.",
+    `Look over your tasks and agents (\`${AGENT_TOOL.LIST_TASKS}\`, \`${AGENT_TOOL.LIST_AGENTS}\`): what finished, what is stuck or failed, and what waits on the person you serve.`,
+    "Message them in your chat only when something changed since your last check-in or needs their call. When nothing did, send nothing.",
+  ].join("\n");
+
+  const withRanking = [
+    original,
+    `Then, if their open asks changed since your last ranking, rank their Inbox: read them with \`${AGENT_TOOL.LIST_OPEN_ASKS}\` and pass the whole order with \`${AGENT_TOOL.RANK_INBOX}\`.`,
+  ].join("\n");
+
+  const fromOriginal = resolvedChiefOfStaffCheckInPrompt(
+    { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: original } },
+    { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+  );
+
+  const fromRanking = resolvedChiefOfStaffCheckInPrompt(
+    { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking } },
+    { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+  );
+
+  expect(fromOriginal).toBe(fromRanking);
+  expect(fromOriginal).toContain("workingStyle");
+  expect(fromOriginal).toContain("last 6 invisible pull requests");
+  expect(fromOriginal).toContain("Undo card");
+
+  const custom = "Check on my releases every morning.";
+
+  expect(
+    resolvedChiefOfStaffCheckInPrompt(
+      { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: custom } },
+      { managerRole: MANAGER_ROLE.CHIEF_OF_STAFF },
+    ),
+  ).toBe(custom);
+
+  expect(
+    resolvedChiefOfStaffCheckInPrompt(
+      { name: "Weekday check-in", action: { kind: AUTOMATION_ACTION.AGENT, prompt: withRanking } },
+      { managerRole: null },
+    ),
+  ).toBe(withRanking);
 });

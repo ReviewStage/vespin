@@ -1,4 +1,4 @@
-import { List, ListRow, ShowMoreRow } from "@repo/ui";
+import { List, ListRow, ShowMoreRow, Text, WordsFold } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -30,6 +30,24 @@ function CappedTasks({ tasks }: { tasks: readonly string[] }): React.JSX.Element
   );
 }
 
+const FOLDED_WORDS =
+  "The release notes are long enough to fold: they name every fix, every screen it touched, and every check it ran before it shipped.";
+
+function FoldedWords(): React.JSX.Element {
+  const [folded, setFolded] = useState(true);
+
+  return (
+    <div className="catalog-column">
+      <Text id="catalog-folded-words">{folded ? FOLDED_WORDS.slice(0, 48) : FOLDED_WORDS}</Text>
+      <WordsFold
+        folded={folded}
+        controls="catalog-folded-words"
+        onToggle={() => setFolded(!folded)}
+      />
+    </div>
+  );
+}
+
 function ShowMoreRows(): React.JSX.Element {
   return (
     <>
@@ -38,6 +56,9 @@ function ShowMoreRows(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="show-more-row-fits" title="Every row fits, so no foot">
         <CappedTasks tasks={TASKS.slice(0, CAP)} />
+      </CatalogSection>
+      <CatalogSection id="words-fold" title="Words folded behind Show more">
+        <FoldedWords />
       </CatalogSection>
     </>
   );

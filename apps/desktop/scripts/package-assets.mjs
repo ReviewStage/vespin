@@ -20,7 +20,15 @@ export function packageAssetPaths({ appRoot }) {
     release: hostRelease,
     node: path.join(hostRelease, "node", "bin", "node"),
     lib: path.join(hostRelease, "lib"),
-    plist: path.join(hostRoot, path.basename(BUNDLED_HOST.plistPath)),
+    smolvm: path.join(hostRelease, path.basename(BUNDLED_HOST.smolvm.path)),
+    plist: path.join(hostRoot, BUNDLED_HOST.stagedPlist),
+    smolvmLauncher: path.join(
+      appRoot,
+      ".build",
+      "native",
+      BUNDLED_HOST.smolvmService.launcher.binary,
+    ),
+    smolvmPlist: path.join(hostRoot, BUNDLED_HOST.smolvmService.stagedPlist),
   };
 
   const iconPath = path.join(BRAND_ASSETS_DIRECTORY, "ios", "Vespin.icon");
@@ -48,9 +56,9 @@ export function packageAssetPaths({ appRoot }) {
 }
 
 export function preparePackageAssets({ repoRoot, paths }) {
-  const { launcher, node, lib, plist } = paths.host;
+  const { launcher, node, lib, smolvm, plist } = paths.host;
 
-  for (const helperPath of [...paths.helperPaths, launcher, node, lib, plist]) {
+  for (const helperPath of [...paths.helperPaths, launcher, node, lib, smolvm, plist]) {
     if (!fs.existsSync(helperPath)) {
       throw new Error(`macOS helper is missing: ${helperPath}`);
     }

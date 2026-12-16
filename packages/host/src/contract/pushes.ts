@@ -16,6 +16,7 @@ import { actProcedure } from "./base.js";
 export const PUSH = {
   APP_STATE: "app:state",
   MENU_COMMAND: "app:menu-command",
+  SWIPE_COMMAND: "app:swipe-command",
   SHOW_LINK: "app:show-link",
   CHIME: "app:chime",
   VOICE_CALL_PRESS: "app:voice-call-press",
@@ -28,6 +29,7 @@ export type EventPushName = Exclude<PushName, typeof PUSH.APP_STATE>;
 export const PUSH_GUARD = {
   [PUSH.APP_STATE]: result<AppStateDelivery>(isAppStateDelivery),
   [PUSH.MENU_COMMAND]: result<AppCommand>(isAppCommand),
+  [PUSH.SWIPE_COMMAND]: result<AppCommand>(isAppCommand),
   [PUSH.SHOW_LINK]: result<ShownLink>(
     (value) =>
       isRecord(value) &&
@@ -49,6 +51,7 @@ export type PushEvent = {
 export const PUSH_METHOD = {
   onAppState: PUSH.APP_STATE,
   onMenuCommand: PUSH.MENU_COMMAND,
+  onSwipeCommand: PUSH.SWIPE_COMMAND,
   onShowLink: PUSH.SHOW_LINK,
   onChime: PUSH.CHIME,
   onVoiceCallPress: PUSH.VOICE_CALL_PRESS,

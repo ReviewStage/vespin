@@ -92,7 +92,7 @@ export function adminReadsAnswering(
 }
 
 interface AdminGate {
-  readonly heldAtGate: () => boolean;
+  readonly heldAtGate?: () => boolean;
   readonly signedOut: () => React.JSX.Element;
   readonly forbidden: (props: {
     email: string | undefined;
@@ -111,7 +111,7 @@ interface AdminAddress {
 export interface AdminDoors {
   readonly reads: AdminReads;
   readonly gate: AdminGate;
-  readonly address: AdminAddress;
+  readonly address?: AdminAddress;
   readonly impersonate?: (userId: string) => Promise<string | undefined>;
   readonly openLink?: (href: string) => void;
 }

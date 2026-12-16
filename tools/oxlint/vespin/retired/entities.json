@@ -10,7 +10,6 @@
         "packages/ui/src/marks/"
       ],
       "baseline": {
-        "packages/panel/src/settings/mcp-clients-section.tsx": 1,
         "packages/panel/src/settings/pages.tsx": 1,
         "packages/panel/src/tasks/pull-request-check-rows.tsx": 1
       }
@@ -133,7 +132,7 @@
       }
     },
     {
-      "glyph": "HardHat",
+      "glyph": "Orbit",
       "allow": [
         "packages/panel/src/entities/",
         "packages/ui/src/icons/",
@@ -238,7 +237,7 @@
         "packages/panel/src/actor-ref.tsx": 1,
         "packages/panel/src/desktop/agent-list-row.tsx": 2,
         "packages/panel/src/desktop/main-tabs.tsx": 1,
-        "packages/panel/src/desktop/side-panel.tsx": 3,
+        "packages/panel/src/desktop/side-panel.tsx": 2,
         "packages/panel/src/desktop/tab-switcher.tsx": 1,
         "packages/panel/src/desktop/task-card.tsx": 2,
         "packages/panel/src/tasks/agent-menu-row.tsx": 1,

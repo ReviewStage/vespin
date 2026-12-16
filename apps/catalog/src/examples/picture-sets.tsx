@@ -1,5 +1,6 @@
 import {
   PICTURE_SET_SHOWN,
+  PictureCommentCount,
   PictureSet,
   PictureSetTile,
   PictureStandIn,
@@ -23,8 +24,22 @@ const WIDE = { width: 1200, height: 720 } as const;
 const TALL = { width: 390, height: 700 } as const;
 
 const FEW = [
-  { words: "Members page", caption: "Members page", size: WIDE, from: "#7aa7f4", to: "#3d5ac8" },
-  { words: "On a phone", caption: "On a phone", size: TALL, from: "#7af4b3", to: "#3dc87e" },
+  {
+    words: "Members page",
+    caption: "Members page",
+    size: WIDE,
+    from: "#7aa7f4",
+    to: "#3d5ac8",
+    openComments: 2,
+  },
+  {
+    words: "On a phone",
+    caption: "On a phone",
+    size: TALL,
+    from: "#7af4b3",
+    to: "#3dc87e",
+    openComments: 0,
+  },
 ] as const;
 
 const MANY = Array.from({ length: 9 }, (_, at) => ({
@@ -59,6 +74,7 @@ function PictureSets(): React.JSX.Element {
                 height={each.size.height}
                 words={each.words}
                 caption={each.caption}
+                openComments={each.openComments}
                 onOpen={open}
               />
             ))}
@@ -142,6 +158,11 @@ function PictureSets(): React.JSX.Element {
           </PictureSet>
           <OpenedLine opened={opened} />
         </div>
+      </CatalogSection>
+      <CatalogSection id="picture-sets-comments" title="One picture with its open comments counted">
+        <PictureCommentCount count={3}>
+          <PictureStandIn state={PICTURE_STATE.READING} words="Invite dialog" />
+        </PictureCommentCount>
       </CatalogSection>
       <CatalogSection
         id="picture-sets-stand-in"

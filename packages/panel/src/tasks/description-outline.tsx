@@ -1,31 +1,15 @@
-import {
-  cssCustomProperties,
-  DocumentOutline,
-  DocumentOutlineButton,
-  KEPT_SCROLL,
-  motionHeld,
-  type OutlineHeading,
-  usePlaceKept,
-} from "@repo/ui";
+import { cssCustomProperties, DocumentOutline, motionHeld, type OutlineHeading } from "@repo/ui";
 import { land } from "@repo/ui/landed";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import { NO_OUTLINE_HEADING, outlineCurrentAt } from "@repo/ui/outline-current";
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { keptFlag, keptKey, useKept } from "../use-kept.js";
-
-const OUTLINE_ROOM = {
-  NONE: "none",
-  MARGIN: "margin",
-  BUTTON: "button",
-} as const;
-
-type OutlineRoom = (typeof OUTLINE_ROOM)[keyof typeof OUTLINE_ROOM];
+import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
+import { outlineEdge } from "./outline-edge.js";
 
 interface OutlineState {
   readonly headings: readonly OutlineHeading[];
   readonly current: string | undefined;
-  readonly room: OutlineRoom;
-  readonly width: number;
+  readonly shown: boolean;
+  readonly edge: number;
 }
 
 export interface DescriptionOutlineDoor {
@@ -36,25 +20,16 @@ export interface DescriptionOutlineDoor {
   readonly answer: (jump: ((key: string) => void) | undefined) => void;
 }
 
-const OUTLINE_LABEL = "Sections";
+const OUTLINE_LABEL = "Outline";
 
 const NO_OUTLINE: OutlineState = {
   headings: [],
   current: undefined,
-  room: OUTLINE_ROOM.NONE,
-  width: 0,
+  shown: false,
+  edge: 0,
 };
 
 const HEADING_SELECTOR = `:is(.description-unit, .description-document-text) > .${MARKDOWN_CLASS.HEADING}`;
-
-const OUTLINE_FOLDED = keptKey("app.descriptionOutlineFolded", keptFlag);
-
-const OUTLINE_SPACE = {
-  INSET: 16,
-  GAP: 24,
-  LEAST: 120,
-  MOST: 240,
-} as const;
 
 const CURRENT_LINE = 0.3;
 
@@ -105,8 +80,8 @@ function sameHeadings(left: readonly OutlineHeading[], right: readonly OutlineHe
 function sameState(left: OutlineState, right: OutlineState): boolean {
   return (
     left.current === right.current &&
-    left.room === right.room &&
-    left.width === right.width &&
+    left.shown === right.shown &&
+    left.edge === right.edge &&
     sameHeadings(left.headings, right.headings)
   );
 }
@@ -123,17 +98,6 @@ function headingsOf(elements: readonly HTMLElement[]): readonly OutlineHeading[]
     words: element.textContent?.trim() ?? "",
     level: Number(element.dataset.level),
   }));
-}
-
-function roomOf(scroller: HTMLElement, column: HTMLElement): Pick<OutlineState, "room" | "width"> {
-  const margin = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
-  const width = Math.min(OUTLINE_SPACE.MOST, margin - OUTLINE_SPACE.INSET - OUTLINE_SPACE.GAP);
-
-  if (scroller.clientWidth === 0) return { room: OUTLINE_ROOM.NONE, width: 0 };
-
-  return width >= OUTLINE_SPACE.LEAST
-    ? { room: OUTLINE_ROOM.MARGIN, width: Math.floor(width) }
-    : { room: OUTLINE_ROOM.BUTTON, width: 0 };
 }
 
 function currentOf(scroller: HTMLElement, elements: readonly HTMLElement[]): number {
@@ -220,7 +184,8 @@ export function useDescriptionOutline(
       door.set({
         headings: headingsOf(elements),
         current: at === NO_OUTLINE_HEADING ? undefined : String(at),
-        ...roomOf(box, body),
+        shown: box.clientWidth > 0,
+        edge: box.offsetWidth - box.clientWidth,
       });
     };
 
@@ -289,69 +254,41 @@ function useOutlineState(door: DescriptionOutlineDoor): OutlineState {
   return useSyncExternalStore(door.listen, door.state, door.state);
 }
 
-function OutlineMarginScroll({
-  documentId,
-  width,
-  children,
+const NO_DOOR_LISTEN = () => () => undefined;
+
+const NOT_OUTLINED = () => false;
+
+function outlinedOf(state: OutlineState): boolean {
+  return state.shown && state.headings.length > 0;
+}
+
+export function useDescriptionOutlined(door: DescriptionOutlineDoor | undefined): boolean {
+  const outlined = door === undefined ? NOT_OUTLINED : () => outlinedOf(door.state());
+
+  return useSyncExternalStore(door?.listen ?? NO_DOOR_LISTEN, outlined, outlined);
+}
+
+export function DescriptionOutline({
+  door,
 }: {
-  documentId: string;
-  width: number;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  const scroller = useRef<HTMLDivElement>(null);
-  usePlaceKept(scroller, KEPT_SCROLL.OUTLINE, documentId);
+  door: DescriptionOutlineDoor;
+}): React.JSX.Element | null {
+  const state = useOutlineState(door);
+  const { headings, current } = state;
+
+  if (!outlinedOf(state)) return null;
 
   return (
     <div
-      ref={scroller}
       className="description-outline"
-      style={cssCustomProperties({ "--description-outline-width": `${width}px` })}
+      style={cssCustomProperties({ "--description-outline-edge": outlineEdge(state.edge) })}
     >
-      {children}
-    </div>
-  );
-}
-
-export function DescriptionOutlineMargin({
-  door,
-  documentId,
-}: {
-  door: DescriptionOutlineDoor;
-  documentId: string;
-}): React.JSX.Element | null {
-  const { headings, current, room, width } = useOutlineState(door);
-  const [folded, fold] = useKept(OUTLINE_FOLDED, false);
-
-  if (room !== OUTLINE_ROOM.MARGIN || headings.length === 0) return null;
-
-  return (
-    <OutlineMarginScroll documentId={documentId} width={width}>
       <DocumentOutline
         headings={headings}
         current={current}
         label={OUTLINE_LABEL}
-        fold={{ open: !folded, onOpenChange: (open) => fold(!open) }}
         onJump={door.jump}
       />
-    </OutlineMarginScroll>
-  );
-}
-
-export function DescriptionOutlineButton({
-  door,
-}: {
-  door: DescriptionOutlineDoor;
-}): React.JSX.Element | null {
-  const { headings, current, room } = useOutlineState(door);
-
-  if (room !== OUTLINE_ROOM.BUTTON || headings.length === 0) return null;
-
-  return (
-    <DocumentOutlineButton
-      headings={headings}
-      current={current}
-      label={OUTLINE_LABEL}
-      onJump={door.jump}
-    />
+    </div>
   );
 }

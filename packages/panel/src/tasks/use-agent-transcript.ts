@@ -22,6 +22,7 @@ import {
   type AgentSwitchReach,
   type AgentTranscriptMessage,
   type AgentUsage,
+  type HostAsleep,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
@@ -52,9 +53,10 @@ import {
 } from "../live-reads.js";
 import {
   jsonBytes,
+  LIVE_SEAL_ERROR_ATTRIBUTE,
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
-  type PanelSpanAttribute,
+  type PanelSpanAttributes,
   recordPanelSpan,
   TRANSCRIPT_PATH,
   TRANSCRIPT_PATH_ATTRIBUTE,
@@ -64,6 +66,7 @@ import { usePoolRows, usePoolTurnsRows } from "../pool-rows.js";
 import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
 import type { AgentRun } from "./agent-model.js";
+import { type MessageReactions, messageReactionsOf } from "./message-reactions.js";
 
 export type TranscriptOlderReader = (
   params: AgentTranscriptOlderParams,
@@ -86,6 +89,7 @@ export interface AgentTranscriptControl {
   messages: readonly AgentTranscriptMessage[];
   failure: AgentFailure | undefined;
   hostLost: { readonly host: string } | undefined;
+  hostAsleep: HostAsleep | undefined;
   usage: AgentUsage | undefined;
   payer: AgentPayer | undefined;
   payerSubscriptionId: string | undefined;
@@ -107,6 +111,7 @@ export interface AgentTranscriptControl {
   delegations: ReadonlyMap<string, number>;
   subagents: ReadonlyMap<string, AgentSubagentStanding>;
   calls: readonly AgentStandingCall[];
+  reactions: MessageReactions;
   queue: AgentQueue | undefined;
   sending: readonly SendingMessage[];
   boot: AgentBoot | undefined;
@@ -276,8 +281,8 @@ function liveSpent(
   newest: AppTranscriptNewestRead,
   followedAt: number,
   startedAt: number,
-): Partial<Record<PanelSpanAttribute, number>> {
-  const { liveSealedAt, liveRowsAt } = newest;
+): PanelSpanAttributes {
+  const { liveSealedAt, liveRowsAt, liveSealAttempts, liveSealError } = newest;
 
   if (liveSealedAt === undefined || liveSealedAt < startedAt) return {};
 
@@ -286,6 +291,10 @@ function liveSpent(
     ...(liveRowsAt === undefined
       ? undefined
       : { [PANEL_SPAN_ATTRIBUTE.LIVE_ROWS]: Math.max(0, liveRowsAt - liveSealedAt) }),
+    ...(liveSealAttempts === undefined
+      ? undefined
+      : { [PANEL_SPAN_ATTRIBUTE.LIVE_SEAL_ATTEMPTS]: liveSealAttempts }),
+    ...(liveSealError === undefined ? undefined : { [LIVE_SEAL_ERROR_ATTRIBUTE]: liveSealError }),
   };
 }
 
@@ -293,7 +302,7 @@ function readSpent(
   read: AppTranscriptRead | undefined,
   startedAt: number,
   endedAt: number,
-): Partial<Record<PanelSpanAttribute, number>> {
+): PanelSpanAttributes {
   if (read === undefined || read.askedAt < startedAt) return {};
   const newest = read.newest;
 
@@ -532,6 +541,7 @@ export function useAgentTranscript(input: {
   );
 
   const subagents = useKeyed(word?.subagents, (standing) => [standing.callId, standing] as const);
+  const reactions = useMemo(() => messageReactionsOf(word?.reactions), [word?.reactions]);
   const messages = (fromDevice ? turns.messages : held?.messages) ?? NO_MESSAGES;
   const pages = fromDevice ? Number(turns.messages !== undefined) : (held?.pages ?? 0);
   const neverRead = read.standing === HELD_STANDING.NEVER_FAILED;
@@ -543,6 +553,7 @@ export function useAgentTranscript(input: {
     messages,
     failure: word?.failureReason,
     hostLost: word?.hostLost,
+    hostAsleep: word?.hostAsleep,
     usage: word?.usage,
     payer: word?.payer,
     payerSubscriptionId: word?.payerSubscriptionId,
@@ -564,6 +575,7 @@ export function useAgentTranscript(input: {
     delegations,
     subagents,
     calls: word?.calls ?? NO_CALLS,
+    reactions,
     queue: word?.queue,
     sending: held?.sending ?? NO_SENDING,
     boot: word?.boot,

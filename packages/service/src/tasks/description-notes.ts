@@ -33,6 +33,7 @@ import {
 } from "@repo/features/task-wire";
 import { Clock, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { viaClientOf } from "../auth/caller-connection.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
 
@@ -178,6 +179,7 @@ function savedUnderLock<T extends TextTaken, F>(
         savedBefore: stored.value.saved
           ? Option.some(new Date(stored.value.task.updatedAt))
           : Option.none(),
+        viaClientId: yield* viaClientOf(binding.userId),
       });
     }
 

@@ -3,6 +3,7 @@ import {
   AGENT_BOUNDS,
   type AgentAttachment,
   base64Bytes,
+  inlineAttachmentsOf,
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
@@ -26,6 +27,7 @@ import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
+import { playheadText } from "@repo/features/time-format";
 import { countWords, IRREVERSIBLE_WORDS, loadingWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -48,6 +50,7 @@ import {
   CHOICE_BAR_SIZE,
   ChoiceBar,
   COMMENT_PIN_LOOK,
+  COMMENT_PIN_STANDS,
   CONFIRM_LOSS,
   Comment,
   type CommentAuthor,
@@ -68,8 +71,12 @@ import {
   HoverCard,
   HoverCardScroll,
   IconButton,
+  isBoxRegion,
   MENU_SURFACE_FLOW,
+  MediaCommentSurface,
+  type MediaRegionBox,
   MenuSurface,
+  mediaRegionViewportBox,
   PaneBar,
   PlaceholderScope,
   POPOVER_SIDE,
@@ -131,6 +138,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { ActorMark, ActorRef, commentAuthor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { coarsePointerNow, FINGER_SELECTION_GAP } from "../coarse-pointer.js";
@@ -184,6 +192,7 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
+import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import {
   type HeldComment,
   PAGE_REVIEW_WORDS,
@@ -320,6 +329,8 @@ function MarginSlot({
 }
 
 const MARGIN_ROOM = 48 + 288;
+
+const OUTLINE_ROOM = 32;
 
 const READING_WIDTH = 720;
 
@@ -556,7 +567,7 @@ function CommentEntry({
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-    taskId: doors.control.taskId,
+    taskId: commentsHome(doors.control),
     on: { threadId: thread.id, entryId: entry.id },
   });
 
@@ -580,11 +591,15 @@ function CommentEntry({
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DELETE),
   );
 
-  const copies = useLinkItems()({
-    kind: LINK_DESTINATION.COMMENT,
-    taskId: doors.control.taskId,
-    threadId: thread.id,
-  });
+  const linkItems = useLinkItems();
+  const linkedTaskId = doors.control.taskId;
+
+  const copies =
+    linkedTaskId === undefined
+      ? []
+      : keyedLinks(
+          linkItems({ kind: LINK_DESTINATION.COMMENT, taskId: linkedTaskId, threadId: thread.id }),
+        );
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");
@@ -595,6 +610,7 @@ function CommentEntry({
           label: COMMENT_WORDS.EDIT,
           icon: <GLYPH.RENAME />,
           onSelect: () => setEditing(edited.draft.text === "" ? shown : edited.draft.text),
+          chord: MESSAGE_MENU_CHORD.EDIT,
         },
       ]
     : [];
@@ -607,6 +623,7 @@ function CommentEntry({
             icon: <TrashIcon />,
             danger: true,
             onSelect: deleting.ask,
+            chord: MESSAGE_MENU_CHORD.DELETE,
           },
         ]
       : []),
@@ -617,6 +634,7 @@ function CommentEntry({
             icon: <TrashIcon />,
             danger: true,
             onSelect: deleting.ask,
+            chord: MESSAGE_MENU_CHORD.DELETE,
           },
         ]
       : []),
@@ -693,10 +711,16 @@ function CommentEntry({
   };
 
   const editFiles: EditFilesHolder = {
-    files: { dropped: edited.draft.dropped ?? [], attachments: edited.draft.attachments },
+    files: {
+      dropped: edited.draft.dropped ?? [],
+      attachments: inlineAttachmentsOf(edited.draft.attachments),
+    },
     update: (next) =>
       edited.update((was) => {
-        const files = next({ dropped: was.dropped ?? [], attachments: was.attachments });
+        const files = next({
+          dropped: was.dropped ?? [],
+          attachments: inlineAttachmentsOf(was.attachments),
+        });
 
         return { ...was, dropped: files.dropped, attachments: files.attachments };
       }),
@@ -772,7 +796,9 @@ function CommentEditField({
   onSave,
   onCancel,
 }: {
-  kept: { readonly taskId: string; readonly files: readonly DescriptionCommentFile[] } | undefined;
+  kept:
+    | { readonly taskId: string | undefined; readonly files: readonly DescriptionCommentFile[] }
+    | undefined;
   attached?: readonly AgentAttachment[];
   changes?: EditFilesHolder | undefined;
   value: string;
@@ -783,7 +809,7 @@ function CommentEditField({
   const [own, setOwn] = useState<EditFiles>({ dropped: [], attachments: attached });
   const changes = handed ?? { files: own, update: setOwn };
   const files = kept?.files ?? NO_FILES;
-  const { entries, idOf } = useCommentFileEntries(kept?.taskId ?? "", files);
+  const { entries, idOf } = useCommentFileEntries(kept?.taskId, files);
 
   const held = (edit: EditFiles) => [
     ...entries.filter((entry) => !edit.dropped.includes(idOf(entry) ?? "")),
@@ -973,13 +999,17 @@ function CommentBody({
   );
 }
 
+function commentsHome(control: DescriptionCommentsControl): string {
+  return control.taskId ?? control.mediaId ?? "";
+}
+
 function PostedComment({
   taskId,
   files,
   words,
   folded,
 }: {
-  taskId: string;
+  taskId: string | undefined;
   files: readonly DescriptionCommentFile[];
   words: string;
   folded?: boolean | undefined;
@@ -1384,7 +1414,10 @@ function ThreadCard({
   );
 
   const [first] = comments;
-  const gone = thread.anchor === undefined && thread.page === undefined;
+
+  const gone =
+    thread.anchor === undefined && thread.page === undefined && thread.media === undefined;
+
   const note = doors.control.notes.get(thread.id);
   const { review } = doors;
   const heldReplies = review?.held.filter((comment) => comment.reply?.threadId === thread.id) ?? [];
@@ -1393,8 +1426,17 @@ function ThreadCard({
     if (!open) setPressed(false);
   }, [open]);
 
+  const timestampMs = thread.media?.timestampMs;
+
+  const mediaHead =
+    timestampMs === undefined ? undefined : (
+      <MediaTimestampHead timestampMs={timestampMs} onJump={onShowWords} />
+    );
+
   const head = gone ? (
     <GoneQuote thread={thread} onShowWords={onShowWords} />
+  ) : mediaHead !== undefined ? (
+    mediaHead
   ) : quote ? (
     <ThreadQuote thread={thread} onShowWords={onShowWords} />
   ) : undefined;
@@ -1496,7 +1538,7 @@ function ThreadCard({
           label={COMMENT_WORDS.REPLY}
           place={{
             kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-            taskId: doors.control.taskId,
+            taskId: commentsHome(doors.control),
             on: { threadId: thread.id },
           }}
           autoFocus={pressed}
@@ -1625,7 +1667,7 @@ function PendingCard({
 }): React.JSX.Element {
   return (
     <NewCommentCard
-      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: doors.control.taskId, on }}
+      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: commentsHome(doors.control), on }}
       place={place}
       head={head}
       files={files}
@@ -1841,6 +1883,7 @@ export function DescriptionCommentLayer({
   text,
   doors,
   editor,
+  outlined = false,
 }: {
   body: RefObject<HTMLDivElement | null>;
   scroller: RefObject<HTMLDivElement | null>;
@@ -1850,6 +1893,7 @@ export function DescriptionCommentLayer({
   text: string;
   doors: ThreadDoors;
   editor: RefObject<DescriptionEditorHandle | undefined> | undefined;
+  outlined?: boolean | undefined;
 }): React.JSX.Element | null {
   const { active, onActive, pending, revealed, listing, onListing } = useCommentFocus();
   const setPending = useContext(PendingSetter);
@@ -1912,7 +1956,9 @@ export function DescriptionCommentLayer({
     if (element === null) return;
 
     const measure = () => {
-      setWide(element.clientWidth >= READING_WIDTH + 2 * MARGIN_ROOM);
+      setWide(
+        element.clientWidth >= READING_WIDTH + 2 * MARGIN_ROOM + (outlined ? OUTLINE_ROOM : 0),
+      );
       setCardRoom(Math.max(0, element.clientHeight - 2 * VIEW_EDGE));
       setResized((count) => count + 1);
     };
@@ -1922,7 +1968,7 @@ export function DescriptionCommentLayer({
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [scroller]);
+  }, [scroller, outlined]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -3360,6 +3406,7 @@ export function PendingPageComment({
               label: COMMENT_WORDS.EDIT,
               icon: <GLYPH.RENAME />,
               onSelect: () => setEditing(words),
+              chord: MESSAGE_MENU_CHORD.EDIT,
             },
           ],
           [
@@ -3367,6 +3414,7 @@ export function PendingPageComment({
               label: COMMENT_WORDS.DELETE,
               icon: <TrashIcon />,
               onSelect: () => review.remove(clientKey),
+              chord: MESSAGE_MENU_CHORD.DELETE,
             },
           ],
         ];
@@ -3885,5 +3933,331 @@ function SelectedReply({
       place={pressPlace(box, roomAround(room.current))}
       onReply={() => onReply(selected)}
     />
+  );
+}
+
+const VIDEO_TIMESTAMP_WINDOW_MS = 1_500;
+
+const MEDIA_COMMENT_WORDS = {
+  PICKING_IMAGE: "Click or drag on the image to comment",
+  PICKING_VIDEO: "Click or drag on the video to comment",
+  EMPTY_OPEN: "No open comments on this media.",
+  EMPTY_RESOLVED: "No resolved comments on this media.",
+  JUMP_TIMESTAMP: "Jump to timestamp",
+} as const;
+
+const NO_MEDIA_COMMENTS: Record<
+  CommentsFilter,
+  { readonly title: string; readonly line: string | undefined }
+> = {
+  [COMMENTS_FILTER.OPEN]: { title: MEDIA_COMMENT_WORDS.EMPTY_OPEN, line: undefined },
+  [COMMENTS_FILTER.RESOLVED]: { title: MEDIA_COMMENT_WORDS.EMPTY_RESOLVED, line: undefined },
+};
+
+export interface PendingMediaComment {
+  readonly region: MediaRegionBox;
+  readonly timestampMs?: number | undefined;
+}
+
+function MediaTimestampHead({
+  timestampMs,
+  onJump,
+}: {
+  timestampMs: number;
+  onJump?: (() => void) | undefined;
+}): React.JSX.Element {
+  const label = playheadText(timestampMs);
+
+  if (onJump === undefined) {
+    return (
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+        <span className="tabular-nums">{label}</span>
+      </Text>
+    );
+  }
+
+  return (
+    <Tooltip label={MEDIA_COMMENT_WORDS.JUMP_TIMESTAMP}>
+      <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={onJump}>
+        <span className="tabular-nums">{label}</span>
+      </TextButton>
+    </Tooltip>
+  );
+}
+
+export function MediaComments({
+  control,
+  doors,
+  open,
+  filter,
+  onFilter,
+  onOpen,
+  onSeek,
+}: {
+  control: DescriptionCommentsControl;
+  doors: Omit<ThreadDoors, "control" | "review">;
+  open: string | undefined;
+  filter: CommentsFilter;
+  onFilter: (filter: CommentsFilter) => void;
+  onOpen: (thread: DescriptionCommentThread | undefined) => void;
+  onSeek?: ((timeMs: number) => void) | undefined;
+}): React.JSX.Element {
+  const list = useRef<HTMLDivElement>(null);
+  const run = useRef<VirtualRowsHandle>(null);
+  const opened = control.threads.find((thread) => thread.id === open);
+
+  const openedFilter =
+    opened === undefined
+      ? undefined
+      : openThread(opened)
+        ? COMMENTS_FILTER.OPEN
+        : COMMENTS_FILTER.RESOLVED;
+
+  useEffect(() => {
+    if (openedFilter !== undefined) onFilter(openedFilter);
+  }, [open, openedFilter, onFilter]);
+  useLayoutEffect(() => {
+    if (open === undefined || list.current === null) return;
+    const card = list.current.querySelector<HTMLElement>(`.comment-card[data-thread="${open}"]`);
+
+    if (card === null) run.current?.bringIn(open);
+    else centerWithin(list.current, card);
+  }, [open, filter]);
+
+  return (
+    <ThreadsPane
+      control={control}
+      doors={{ ...doors, control }}
+      filter={filter}
+      onFilter={onFilter}
+      empty={NO_MEDIA_COMMENTS}
+      list={list}
+      run={run}
+      className="page-comments relative h-full"
+      onShowWords={(thread) => () => {
+        onOpen(thread);
+
+        if (thread.media?.timestampMs !== undefined) onSeek?.(thread.media.timestampMs);
+      }}
+    />
+  );
+}
+
+function mediaDraftOn(mediaId: string) {
+  return { quote: mediaId, scope: DESCRIPTION_COMMENT_SCOPE.MEDIA } as const;
+}
+
+export function MediaCommentLayer({
+  control,
+  doors,
+  media,
+  floatRoom,
+  mediaId,
+  fileName,
+  video = false,
+  videoTimeMs,
+  layoutKey,
+  picking,
+  pending,
+  open,
+  floats,
+  onBeforePick,
+  onPick,
+  onOpen,
+  onStopPick,
+  onStarted,
+  onCancel,
+  onSeek,
+}: {
+  control: DescriptionCommentsControl;
+  doors: Omit<ThreadDoors, "control" | "review">;
+  media: HTMLImageElement | HTMLVideoElement | null;
+  floatRoom: HTMLElement | null;
+  mediaId: string;
+  fileName: string;
+  video?: boolean | undefined;
+  videoTimeMs?: number | undefined;
+  layoutKey?: string | undefined;
+  picking: boolean;
+  pending: PendingMediaComment | undefined;
+  open: string | undefined;
+  floats: boolean;
+  onBeforePick?: (() => void) | undefined;
+  onPick: (region: MediaRegionBox) => void;
+  onOpen: (threadId: string | undefined) => void;
+  onStopPick: () => void;
+  onStarted: (threadId: string) => void;
+  onCancel: () => void;
+  onSeek?: ((timeMs: number) => void) | undefined;
+}): React.JSX.Element {
+  const full = { ...doors, control };
+  const starting = useRef<HTMLDivElement>(null);
+  const [pointed, setPointed] = useState<string | undefined>(undefined);
+  const pins = useRef(new Map<string, HTMLElement>());
+
+  const regionAnchor = (threadId: string, region: MediaRegionBox) =>
+    (isBoxRegion(region) ? undefined : pinBox(pins.current, threadId)) ??
+    mediaRegionViewportBox(media, region);
+
+  const openThreads = control.threads.filter((thread) => openThread(thread));
+  const opened = control.threads.find((thread) => thread.id === open);
+
+  const openThreadById = (thread: DescriptionCommentThread) => {
+    const next = open === thread.id ? undefined : thread.id;
+    onOpen(next);
+
+    if (next !== undefined && thread.media?.timestampMs !== undefined) {
+      onSeek?.(thread.media.timestampMs);
+    }
+  };
+
+  const regions = openThreads.flatMap((thread) => {
+    const region = thread.media?.region;
+
+    if (region === undefined) return [];
+    const isOpen = open === thread.id;
+    const isPointed = pointed === thread.id;
+
+    const dimmed =
+      video &&
+      videoTimeMs !== undefined &&
+      thread.media?.timestampMs !== undefined &&
+      !isOpen &&
+      !isPointed &&
+      Math.abs(thread.media.timestampMs - videoTimeMs) > VIDEO_TIMESTAMP_WINDOW_MS;
+
+    return [
+      {
+        id: thread.id,
+        region,
+        open: isOpen,
+        pointed: isPointed,
+        dimmed,
+        label: COMMENT_WORDS.OPEN_THREAD,
+        pin: (
+          <span
+            ref={keptPin(pins.current, thread.id)}
+            className="page-comment-pin"
+            data-stands={COMMENT_PIN_STANDS.INSIDE}
+          >
+            <PagePin
+              threads={[thread]}
+              doors={doors}
+              open={isOpen}
+              stands={COMMENT_PIN_STANDS.INSIDE}
+              onOpen={() => openThreadById(thread)}
+              onHint={(over) => setPointed(over ? thread.id : undefined)}
+              cardAt={() => regionAnchor(thread.id, region)}
+            />
+          </span>
+        ),
+      },
+    ];
+  });
+
+  const floatsNode = (
+    <>
+      <RectFloat
+        open={floats && opened !== undefined}
+        anchor={() =>
+          opened?.media?.region === undefined
+            ? mediaRegionViewportBox(media, undefined)
+            : regionAnchor(opened.id, opened.media.region)
+        }
+        side={POPOVER_SIDE.BELOW}
+        least={COMMENT_CARD_LEAST}
+        onPressAway={() => onOpen(undefined)}
+        holds={keepsPageCardOpen}
+      >
+        {opened === undefined ? null : (
+          <div className="page-comment-float page-comment-threads">
+            <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
+              <div className="comment-float-cards">
+                <ThreadCard
+                  key={opened.id}
+                  thread={opened}
+                  open
+                  place={THREAD_PLACE.FLOAT}
+                  doors={full}
+                  onClose={() => onOpen(undefined)}
+                  onShowWords={
+                    opened.media?.timestampMs === undefined || onSeek === undefined
+                      ? undefined
+                      : () => onSeek(opened.media?.timestampMs ?? 0)
+                  }
+                />
+              </div>
+            </ScrollArea>
+          </div>
+        )}
+      </RectFloat>
+      <RectFloat
+        open={pending !== undefined}
+        anchor={() => mediaRegionViewportBox(media, pending?.region)}
+        side={POPOVER_SIDE.BELOW}
+        least={COMMENT_CARD_LEAST}
+        onPressAway={() => {
+          if (!holdsFiles(starting)) onCancel();
+        }}
+        holds={keepsPageCardOpen}
+      >
+        {pending === undefined ? null : (
+          <div ref={starting} className="page-comment-float">
+            <PendingCard
+              on={mediaDraftOn(mediaId)}
+              place={THREAD_PLACE.FLOAT}
+              head={
+                pending.timestampMs === undefined ? undefined : (
+                  <MediaTimestampHead timestampMs={pending.timestampMs} />
+                )
+              }
+              doors={full}
+              begin={(first) => ({
+                ...first,
+                media: {
+                  id: mediaId,
+                  region: pending.region,
+                  ...(pending.timestampMs === undefined
+                    ? undefined
+                    : { timestampMs: pending.timestampMs }),
+                },
+                quote: fileName,
+              })}
+              onStarted={onStarted}
+              onCancel={onCancel}
+            />
+          </div>
+        )}
+      </RectFloat>
+      {picking ? (
+        <MenuSurface flow={MENU_SURFACE_FLOW.TOOLBAR} className="page-comment-hint">
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+            {video ? MEDIA_COMMENT_WORDS.PICKING_VIDEO : MEDIA_COMMENT_WORDS.PICKING_IMAGE}
+          </Text>
+          <Button onClick={onStopPick}>{COMMENT_WORDS.CANCEL}</Button>
+        </MenuSurface>
+      ) : null}
+    </>
+  );
+
+  return (
+    <>
+      <MediaCommentSurface
+        media={media}
+        layoutKey={layoutKey}
+        picking={picking}
+        pending={pending?.region}
+        regions={regions}
+        onBeforePick={onBeforePick}
+        onPick={onPick}
+        onRegionPress={(id) => {
+          const found = openThreads.find((each) => each.id === id);
+
+          if (found !== undefined) openThreadById(found);
+        }}
+        onRegionHover={setPointed}
+      />
+      {floatRoom === null ? floatsNode : createPortal(floatsNode, floatRoom)}
+    </>
   );
 }

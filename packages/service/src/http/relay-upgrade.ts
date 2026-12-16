@@ -71,11 +71,15 @@ export interface RelayServer {
   readonly serve: (handle: UpgradeHandler | undefined) => void;
 }
 
+export function relayRequestUrl(url: string | undefined): URL | null {
+  return URL.parse(url ?? "/", "http://localhost");
+}
+
 export function relayServer(path: string): RelayServer {
   let handle: UpgradeHandler | undefined;
 
   const server = http.createServer((request, response) => {
-    const asked = new URL(request.url ?? "/", "http://localhost").pathname;
+    const asked = relayRequestUrl(request.url)?.pathname;
     response.writeHead(asked === path ? UPGRADE_REQUIRED : RELAY_UPGRADE_STATUS.NOT_FOUND).end();
   });
 
@@ -101,7 +105,7 @@ export function relayServer(path: string): RelayServer {
 
 export interface RelayOptions<Asked, Admitted> {
   readonly server: RelayServer;
-  readonly sockets: { readonly maxPayload: number; readonly perMessageDeflate?: false };
+  readonly sockets: { readonly maxPayload: number; readonly perMessageDeflate?: boolean };
   readonly admit: (request: IncomingMessage) => { readonly status: number } | Asked;
   readonly accept: (asked: Asked) => Effect.Effect<{ readonly status: number } | Admitted>;
   readonly relay: (

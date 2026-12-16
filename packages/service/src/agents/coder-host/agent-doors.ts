@@ -7,7 +7,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
@@ -61,7 +60,8 @@ import {
   postPullRequestEvidence,
 } from "./pull-request-evidence.js";
 import type { SummaryModelOf } from "./replay-summary.js";
-import { runShowMedia, type ShowMediaChat } from "./show-media.js";
+import { repositoryReachOf } from "./repository-media.js";
+import { runShowMedia } from "./show-media.js";
 
 export interface AgentDoorSeams {
   readonly writer: () => Effect.Effect<StoreWriter>;
@@ -240,6 +240,7 @@ export function runAgentOpenPullRequest(
 export function runAgentPostPullRequestEvidence(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
+  sandbox?: InboxSandboxDoor,
 ): Effect.Effect<EvidenceToolResult, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
   return Effect.gen(function* () {
     const found = yield* agentOfConversation(admitted);
@@ -248,7 +249,7 @@ export function runAgentPostPullRequestEvidence(
 
     if (!hasRepository(found.success)) return evidenceRejected(CODER_REFUSAL.NO_REPOSITORY);
 
-    return yield* postPullRequestEvidence(admitted.target, found.success, input);
+    return yield* postPullRequestEvidence(admitted.target, found.success, input, sandbox);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE))),
@@ -264,25 +265,29 @@ export function runAgentComment(
     const found = yield* agentOfConversation(admitted);
 
     if (Result.isFailure(found)) return commentToolRejected(found.failure);
-    const taskId = commentedTaskOf(input);
+    const named = commentedTaskOf(input);
 
-    if (taskId === undefined) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK_NAMED);
+    if (Result.isFailure(named)) return commentToolRejected(named.failure);
 
-    const task = yield* agentTaskOf(admitted, found.success, taskId, {
+    const writer = {
+      actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
+      userId: admitted.caller,
+      agentId: found.success.id,
+    } as const;
+
+    const workspaceId = found.success.organizationId;
+
+    if (named.success === undefined)
+      return yield* runCommentTool(name, { workspaceId, writer }, input);
+
+    const task = yield* agentTaskOf(admitted, found.success, named.success, {
       opening: "Not run",
       noTask: COMMENT_TOOL_REFUSAL.NO_TASK,
     });
 
     if (Result.isFailure(task)) return commentToolRejected(task.failure);
-    const agentId = found.success.id;
 
-    const writer = {
-      actor: DESCRIPTION_COMMENT_ACTOR.AGENT,
-      userId: admitted.caller,
-      agentId,
-    } as const;
-
-    return yield* runCommentTool(name, { taskId: task.success, writer }, input);
+    return yield* runCommentTool(name, { taskId: task.success, workspaceId, writer }, input);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(commentToolRejected(COMMENT_TOOL_REFUSAL.UNAVAILABLE))),
@@ -293,7 +298,6 @@ export function runAgentShowPage(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-  shower: { readonly agent: Option.Option<Agent>; readonly callKey: ShowMediaChat["clientKey"] },
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
     const found = yield* agentHeaderOfConversation(admitted);
@@ -301,21 +305,7 @@ export function runAgentShowPage(
     if (Result.isFailure(found)) return showPageRejected(found.failure);
     const { id: agentId, taskId } = found.success;
     const home = taskId === null ? agentPageOwner(agentId) : taskPageOwner(taskId);
-
-    const ownChat = Option.filter(
-      shower.agent,
-      (agent) =>
-        agent.kind === AGENT_KIND.MANAGER &&
-        agent.id === agentId &&
-        agent.conversationId === admitted.target.conversationId,
-    );
-
-    const chat = Option.match(ownChat, {
-      onNone: () => undefined,
-      onSome: (agent) => ({ manager: agent, clientKey: shower.callKey }),
-    });
-
-    const binding = { userId: admitted.target.userId, home, sandbox, chat };
+    const binding = { userId: admitted.target.userId, home, sandbox };
 
     return yield* runShowPage(binding, input, {
       kind: PAGE_SHOWER.AGENT,
@@ -331,20 +321,8 @@ export function runAgentShowMedia(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-  shower?: { readonly agent: Option.Option<Agent>; readonly callKey: ShowMediaChat["clientKey"] },
-): Effect.Effect<WireRecord, never, DatabaseServices> {
-  if (shower === undefined) return runShowMedia({ target: admitted.target, sandbox }, input);
+): Effect.Effect<WireRecord, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
+  const repositories = (named: string) => repositoryReachOf(admitted.target, named);
 
-  const manager = Option.filter(
-    shower.agent,
-    (agent) =>
-      agent.kind === AGENT_KIND.MANAGER && agent.conversationId === admitted.target.conversationId,
-  );
-
-  const chat = Option.match(manager, {
-    onNone: () => undefined,
-    onSome: (agent) => ({ manager: agent, clientKey: shower.callKey }),
-  });
-
-  return runShowMedia({ target: admitted.target, sandbox, chat }, input);
+  return runShowMedia({ target: admitted.target, sandbox, repositories }, input);
 }

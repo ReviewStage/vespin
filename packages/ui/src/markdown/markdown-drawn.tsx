@@ -1,6 +1,7 @@
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import type { Element, ElementContent, Root } from "hast";
 import type { Root as MarkdownRoot, PhrasingContent, RootContent } from "mdast";
+import { newlineToBreak } from "mdast-util-newline-to-break";
 import { type ReactNode, useMemo, useRef } from "react";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -25,6 +26,7 @@ import {
 } from "./markdown.js";
 import { alertKindOf, alertQuotes, MarkdownAlert } from "./markdown-alerts.js";
 import { MARKDOWN_CLASS, markdownClass } from "./markdown-class.js";
+import { keptLineIndents } from "./markdown-indents.js";
 import {
   type MarkdownTaskBox,
   type MarkdownTaskTick,
@@ -65,7 +67,19 @@ function hardenStep(): MarkdownStep {
   return [harden, { ...options, linkBlockPolicy: REFUSED_LINK_LOOK.TEXT_ONLY }] as MarkdownStep;
 }
 
-const TRANSCRIPT_REMARK_STEPS: MarkdownSteps = Object.values(defaultRemarkPlugins);
+function quoteLinesBroken(node: MarkdownRoot | RootContent): void {
+  if (node.type === "blockquote") newlineToBreak(node);
+  else if ("children" in node) for (const child of node.children) quoteLinesBroken(child);
+}
+
+const quoteLineBreaks = () => (tree: MarkdownRoot) => {
+  quoteLinesBroken(tree);
+};
+
+const TRANSCRIPT_REMARK_STEPS: MarkdownSteps = [
+  ...Object.values(defaultRemarkPlugins),
+  quoteLineBreaks,
+];
 
 interface MarkdownHtmlSteps {
   readonly PARSE: MarkdownStep;
@@ -359,7 +373,7 @@ function ParsedMarkdown({
     const root = line ? cn(className, "whitespace-nowrap") : cn(MARKDOWN_CLASS.FLOW, className);
 
     return (
-      <InlineRefFitScope fit={line ? INLINE_REF_FIT.LINE : INLINE_REF_FIT.FLOW}>
+      <InlineRefFitScope fit={line ? INLINE_REF_FIT.LINE : INLINE_REF_FIT.FLOW} words>
         <Streamdown
           mode={streaming ? "streaming" : "static"}
           className={root}
@@ -408,7 +422,7 @@ const RESOLVED_STEP: ReadonlyMap<MarkdownStep, MarkdownSteps> = new Map<
   MarkdownSteps
 >([
   [MARKDOWN_STEP.TRANSCRIPT_REMARK, TRANSCRIPT_REMARK_STEPS],
-  [MARKDOWN_STEP.LINE_BREAKS, [remarkBreaks]],
+  [MARKDOWN_STEP.LINE_BREAKS, [keptLineIndents, remarkBreaks]],
   [MARKDOWN_STEP.HTML_PARSE, [HTML_STEP.PARSE]],
   [MARKDOWN_STEP.HTML_SANITIZE, [HTML_STEP.SANITIZE]],
   [MARKDOWN_STEP.HTML_HARDEN, [HTML_STEP.HARDEN]],

@@ -8,13 +8,13 @@ import {
   isBarMenu,
   type ListScopes,
   PATH_PART,
-  StackBarMenu,
   useColors,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
+import { stackBarMenu } from "./stack-bar-menu.js";
 
-export function stackAct(act: BarAction, tint: string): ReactElement {
+function stackAct(act: BarAction, tint: string): ReactElement {
   return (
     <Stack.Toolbar.Button
       key={act.label}
@@ -30,13 +30,7 @@ export function stackAct(act: BarAction, tint: string): ReactElement {
 }
 
 function stackItem(item: BarFootItem, tint: string): ReactElement {
-  return isBarMenu(item) ? (
-    <Stack.Toolbar.View key={item.label}>
-      <StackBarMenu menu={item} />
-    </Stack.Toolbar.View>
-  ) : (
-    stackAct(item, tint)
-  );
+  return isBarMenu(item) ? stackBarMenu(item, item.label) : stackAct(item, tint);
 }
 
 export function StackBarLead({ lead }: { readonly lead: readonly BarAction[] }) {
@@ -75,11 +69,7 @@ export function StackColumnBar({
       />
       <StackBarLead lead={bar.lead ?? []} />
       <Stack.Toolbar placement="right">
-        {bar.menu === undefined ? null : (
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={bar.menu} />
-          </Stack.Toolbar.View>
-        )}
+        {bar.menu === undefined ? null : stackBarMenu(bar.menu)}
         {bar.action === undefined ? null : stackAct(bar.action, colors.TEXT)}
         {trailing.map((item) => stackItem(item, colors.TEXT))}
         {scopes === undefined ? null : (

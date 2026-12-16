@@ -39,6 +39,10 @@ function selfUploadDoor(
     probe: async (path, headBytes) => (await run(selfUpload.probe(path, headBytes))) ?? null,
     upload: (path, upload) => run(selfUpload.upload(path, upload)),
     uploadPhoneCopy: (path, kind, upload) => run(selfUpload.uploadPhoneCopy(path, kind, upload)),
+    uploadBurnedVideo: (path, marks, upload) =>
+      run(selfUpload.uploadBurnedVideo(path, marks, upload)),
+    uploadBurnedComparisonVideo: (options, upload) =>
+      run(selfUpload.uploadBurnedComparisonVideo(options, upload)),
   };
 }
 
@@ -68,6 +72,14 @@ export function agentSandboxDoors<R>(
           (await ask((each) => each.phoneVideo(sessionId, path))) ?? null,
         phoneAudio: async ({ path }: { readonly path: string }) =>
           (await ask((each) => each.phoneAudio(sessionId, path))) ?? null,
+        burnedVideo: async ({ path, marks }) =>
+          (await ask((each) => each.burnedVideo(sessionId, path, marks))) ?? null,
+        renderRecordingGif: async (options) =>
+          (await ask((each) => each.renderRecordingGif(sessionId, options))) ?? null,
+        burnedComparisonVideo: async (options) =>
+          (await ask((each) => each.burnedComparisonVideo(sessionId, options))) ?? null,
+        renderComparison: async (options) =>
+          (await ask((each) => each.renderComparison(sessionId, options))) ?? null,
         writeFile: (file: { readonly name: string; readonly contents: Uint8Array }) =>
           ask((each) => each.writeFile(sessionId, file)),
       }),

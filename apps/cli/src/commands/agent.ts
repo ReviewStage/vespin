@@ -35,9 +35,10 @@ import { checkoutFromOrigin, originHasBranch, originRepository, treeIsClean } fr
 import { answer, CommandFailed, columns, note, readInput, streamLines } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
-import { resolveWorkspace } from "../workspace.js";
+import { chatCommand } from "./agent-chat.js";
 import { forwardCommand } from "./agent-forward.js";
 import { deleteCommand, rewindCommand, wakeCommand } from "./agent-lifecycle.js";
+import { listCommand } from "./agent-list.js";
 import { diffCommand, prCommand } from "./agent-pull-request.js";
 import { runCommand } from "./agent-run-action.js";
 import { shellCommand, shellsCommand } from "./agent-shell.js";
@@ -86,7 +87,7 @@ export function startAgent(taskId: string, choice: AgentStartChoice) {
   return Effect.gen(function* () {
     const body = yield* admittedStart(
       choice,
-      "The prompt is empty or too long, the model and effort do not read, or the branch is no name git takes.",
+      "The prompt is empty or too long, the model or effort is not valid, or the branch is not a valid branch name.",
     );
 
     const { hosted } = yield* session;
@@ -105,7 +106,7 @@ function continueAgent(choice: AgentContinueChoice) {
   return Effect.gen(function* () {
     const body = yield* admittedStart(
       choice,
-      "The agent or message id is no id, the note is empty or too long, or the model and effort do not read.",
+      "The agent or message id is not valid, the note is empty or too long, or the model or effort is not valid.",
     );
 
     const { hosted } = yield* session;
@@ -120,7 +121,7 @@ function continueAgent(choice: AgentContinueChoice) {
   });
 }
 
-function runsOnOf(cloud: boolean, on: Option.Option<string>) {
+export function runsOnOf(cloud: boolean, on: Option.Option<string>) {
   return Effect.gen(function* () {
     if (cloud && Option.isSome(on)) {
       return yield* new CommandFailed({
@@ -375,12 +376,12 @@ const effortFlag = Flag.String("effort").pipe(
   Flag.withDescription("The reasoning effort, with --model"),
 );
 
-const cloudFlag = Flag.Boolean("cloud").pipe(
+export const cloudFlag = Flag.Boolean("cloud").pipe(
   Flag.withDefault(false),
   Flag.withDescription("Run in the cloud"),
 );
 
-const onFlag = Flag.String("on").pipe(
+export const onFlag = Flag.String("on").pipe(
   Flag.optional,
   Flag.withDescription("Run on one of your devices, by its name or id"),
 );
@@ -568,73 +569,6 @@ const continueCommand = Command.make(
   ]),
 );
 
-const listCommand = Command.make(
-  "list",
-  {
-    task: taskArgument.pipe(Argument.optional),
-    offset: Flag.Int("offset").pipe(
-      Flag.filter(
-        (offset) => offset >= 0,
-        () => "--offset is a whole number from 0",
-      ),
-      Flag.optional,
-      Flag.withDescription(
-        "How many of the workspace's agents to pass over: the nextOffset an earlier list printed",
-      ),
-    ),
-  },
-  ({ task, offset }) =>
-    Effect.gen(function* () {
-      if (Option.isSome(task) && Option.isSome(offset)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "A task's agents come on one page; --offset pages the workspace's.",
-        });
-      }
-
-      const { hosted } = yield* session;
-      const workspace = Option.isSome(task) ? undefined : (yield* resolveWorkspace).workspace;
-
-      const listed: { agents: readonly AgentSummary[]; nextOffset?: number } =
-        workspace === undefined
-          ? yield* askService(hosted.agents.listOfTask, {
-              id: yield* resolveTaskId(Option.getOrThrow(task)),
-            })
-          : yield* askService(hosted.agents.listOfWorkspace, {
-              workspaceId: workspace.id,
-              ...(Option.isSome(offset) ? { offset: String(offset.value) } : undefined),
-            });
-
-      const { agents } = listed;
-      const nextOffset = listed.nextOffset ?? null;
-      yield* answer({
-        json: { agents, nextOffset },
-        lines: [
-          ...(agents.length === 0 ? ["No agents."] : agentLines(agents)),
-          ...(nextOffset === null
-            ? []
-            : [
-                "",
-                `More agents stand: vespin agent list -w ${workspace?.slug ?? workspace?.id} --offset ${nextOffset}`,
-              ]),
-        ],
-        ids: agents.map((agent) => agent.id),
-      });
-    }),
-).pipe(
-  Command.withDescription(
-    "List a task's agents, or the workspace's a page at a time, newest first",
-  ),
-  Command.withExamples([
-    { command: "vespin agent list ACME-42", description: "One task's agents" },
-    { command: "vespin agent list -q", description: "The workspace's agents' ids" },
-    {
-      command: "vespin agent list --offset 50",
-      description: "The workspace's next page, from the nextOffset a list printed",
-    },
-  ]),
-);
-
 const viewCommand = Command.make("view", { agent: agentArgument }, ({ agent: id }) =>
   Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -777,6 +711,13 @@ const QUEUE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "That agent's queue is full.",
 };
 
+const THREAD_REPLY_REFUSAL_WORDS = {
+  [HOSTED_API_ERROR.NOT_FOUND]:
+    "No Manager you can see has that id; --thread replies in a Manager's thread.",
+  [HOSTED_API_ERROR.INVALID_REQUEST]:
+    "That Manager's chat holds no message of that --thread id (`vespin agent chat` names its messages), or its queue is full.",
+};
+
 const sendCommand = Command.make(
   "send",
   {
@@ -784,6 +725,12 @@ const sendCommand = Command.make(
     file: Flag.String("file").pipe(
       Flag.withAlias("F"),
       Flag.withDescription("The message, from a file or - for stdin"),
+    ),
+    thread: Flag.String("thread").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Reply in a Manager's thread, by the id of any of its messages as `vespin agent chat` prints them. Never queued.",
+      ),
     ),
     queue: Flag.Boolean("queue").pipe(
       Flag.withDefault(false),
@@ -798,8 +745,14 @@ const sendCommand = Command.make(
       ),
     ),
   },
-  ({ agent: id, file, queue, messageId: namedId }) =>
+  ({ agent: id, file, thread, queue, messageId: namedId }) =>
     Effect.gen(function* () {
+      if (Option.isSome(thread) && queue) {
+        return yield* usage(
+          "A reply in a thread is never queued, so --thread goes without --queue.",
+        );
+      }
+
       if (Option.isSome(namedId) && !queue) {
         return yield* usage("--message-id names a queued message, so it goes with --queue.");
       }
@@ -847,6 +800,36 @@ const sendCommand = Command.make(
         return;
       }
 
+      if (Option.isSome(thread)) {
+        const replied = yield* askService(
+          hosted.messages.chatSend,
+          {
+            params: { id },
+            body: { text, clientKey: crypto.randomUUID(), threadRoot: thread.value },
+          },
+          HOSTED_DEADLINE.STEER,
+          THREAD_REPLY_REFUSAL_WORDS,
+        );
+
+        const held = replied.queued !== undefined;
+
+        yield* answer({
+          json: {
+            ...replied.agent,
+            messageId: replied.messageId,
+            ...(replied.queued === undefined ? undefined : { queued: replied.queued }),
+          },
+          lines: [
+            held
+              ? `Held in Manager ${replied.agent.id}'s queue, to go in its thread as message ${replied.messageId} once it can take it.`
+              : `Replied in Manager ${replied.agent.id}'s thread, as message ${replied.messageId}.`,
+          ],
+          ids: [replied.agent.id],
+        });
+
+        return;
+      }
+
       const { agent } = yield* askService(
         hosted.messages.send,
         { params: { id }, body: { text, clientKey: crypto.randomUUID() } },
@@ -856,11 +839,17 @@ const sendCommand = Command.make(
       yield* answer({ json: agent, lines: [`Sent to agent ${agent.id}.`], ids: [agent.id] });
     }),
 ).pipe(
-  Command.withDescription("Message an agent; it reads it at its next step, or starts a turn on it"),
+  Command.withDescription(
+    "Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads; --thread replies in one of its threads",
+  ),
   Command.withExamples([
     {
       command: 'echo "Also update the README" | vespin agent send <id> -F -',
       description: "A follow-up from stdin",
+    },
+    {
+      command: 'echo "Main." | vespin agent send <id> --thread <messageId> -F -',
+      description: "A reply in a Manager's thread",
     },
     {
       command: "vespin agent send <id> --queue -F next.md",
@@ -894,7 +883,7 @@ const queueAnswer = (id: string, queue: AgentQueue) =>
 
 const QUEUE_CHANGE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]:
-    "No agent of yours has that id, or its queue holds no message of that id, which may have gone already; `vespin agent queue <id>` lists the queue.",
+    "No agent of yours has that id, or its queue has no message with that id, which may already have been sent; `vespin agent queue <id>` lists the queue.",
   [HOSTED_API_ERROR.INVALID_REQUEST]:
     "Name every message the queue holds, each once, in the order they are to go; `vespin agent queue <id>` lists them.",
 };
@@ -1570,7 +1559,7 @@ const updateCommand = Command.make(
 
 export const agentCommand = Command.make("agent").pipe(
   Command.withDescription(
-    `Start, continue, follow, message, change, stop, rewind, delete, and wake ${PRODUCT_NAME}'s coding agents`,
+    `Start, continue, follow, message, change, stop, rewind, delete, and wake ${PRODUCT_NAME}'s coding agents; find, message, and read the chat of its Managers`,
   ),
   Command.withSubcommands([
     startCommand,
@@ -1578,6 +1567,7 @@ export const agentCommand = Command.make("agent").pipe(
     listCommand,
     viewCommand,
     logsCommand,
+    chatCommand,
     sendCommand,
     queueCommand,
     stopCommand,

@@ -5,7 +5,10 @@ import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
-import { conversationMediaTypeSchema } from "@repo/features/conversation-picture-wire";
+import {
+  conversationMediaTypeSchema,
+  isPlayedType,
+} from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   inboxSandboxPicturePaths,
@@ -24,6 +27,7 @@ import {
   INBOX_TOOL,
   type InboxAnswers,
   type InboxAskInput,
+  type InboxAskPosted,
   type InboxItem,
   type InboxMessage,
   type InboxOptionMedia,
@@ -46,8 +50,11 @@ import {
   mentionLinksIn,
   placeholderLinksIn,
 } from "@repo/features/mention-link";
+import { textLinksPage } from "@repo/features/page-ask";
+import { PAGE_OWNER } from "@repo/features/page-wire";
 import { cutLine } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -61,6 +68,7 @@ import {
 } from "../../core.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { inboxRerankArmed } from "../../inbox/inbox-rerank.js";
 import {
   agentInboxItemOfKey,
   agentInboxItems,
@@ -82,29 +90,26 @@ import {
   storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
+import { refreshLiveActivitiesAfterResponse } from "../../push/live-activities.js";
 import { redrawChatAskInSlack } from "../../slack/slack-chat-mirror.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
+import type { WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import {
-  KEPT_PICTURE_REFUSAL,
-  keptAddressesIn,
-  readKeptPicture,
-  readOwnPicture,
-} from "./inbox-kept-picture.js";
+import { KEPT_PICTURE_REFUSAL, keptAddressesIn, readNamedPicture } from "./inbox-kept-picture.js";
 import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
-const MAX_VIDEO_MB = (INBOX_BOUNDS.MAX_VIDEO_BYTES / 1_000_000).toFixed(1);
+const MAX_VIDEO_MB = MAX_MEDIA_FILE_BYTES / 1_000_000;
 
 const MAX_PDF_MB = (AGENT_BOUNDS.MAX_PDF_BYTES / 1_000_000).toFixed(1);
 
@@ -121,36 +126,30 @@ function threadReachWords(slackOn: boolean): string {
 
 export function askWords(words: string): string {
   return (
-    "ask ends the message with what it asks: " +
-    `decide (two to ${INBOX_BOUNDS.MAX_OPTIONS} options, each a short label and an optional detail, and the label you recommend; multiple lets them pick several, and recommended then takes a list; ` +
-    `between designs or variants, give each option its own media, at most ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}, ` +
-    "as {path, caption} for a file in your sandbox, {page, version} for a page you showed with show_page, or {url, label} for an https address such as a preview, " +
-    `at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} across the options with the ${words}'s pictures; ` +
-    `an option's media shows that option alone and is never drawn in ${words} as well, so name a page that compares them all in ${words} by its mention; ` +
-    `options with media also offer "${NONE_OF_THESE}", which you never offer yourself, and that answer reaches you as "Chose ${NONE_OF_THESE.toLowerCase()}."; ` +
-    "for a go-ahead on one step, two short options such as Approve and Request changes), " +
-    "do (a to-do only they can do by hand, such as changing a GitHub setting, adding a secret, or testing what you could not; " +
-    "its steps say exactly what to do, a command in a fenced block after the words saying where to run it), " +
-    "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean, each by its label and required where it must be filled, " +
-    "or none for an answer in their own words; a text field takes one exact value, such as an ID, a name, or a price, never an opinion or a pick, " +
-    `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
-    "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. " +
-    "A reply under an ask from the member it waits on answers and closes it, a pick or not, and words without a pick reach you as " +
-    '"Answered in their own words." with their words: where those words ask you something instead, answer it and ask again. ' +
-    "A thread holds one open ask: an ask beside one still open there is refused with that ask's words, " +
-    "so ask again with one ask carrying every question still needed, the open one's and the new, and replaces naming the open ask's key, which closes it. "
+    "ask types: " +
+    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label, optional detail, and recommended label; multiple allows multi-pick with recommended as a list; ` +
+    `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
+    `as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page; a page on no task also needs its link in ${words}), or {url, label} (https preview); ` +
+    `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
+    `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
+    "for a single-step go-ahead use two options like Approve / Request changes), " +
+    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; steps give exact instructions with fenced commands after stating where to run them), " +
+    "or answer (typed fields by label with required if mandatory — text for one exact value like an ID/name/price, never an opinion/pick; number; " +
+    "select with concrete action options like Count it / Set it aside, not Yes/No, plus recommended; " +
+    "boolean for true yes/no only, never named alternatives which belong in select, with recommended Yes/No — " +
+    `or omit fields for free text; every ask already has a reply box, and >${INBOX_BOUNDS.MAX_OPTIONS} choices use free-text answer). ` +
+    "Never request credentials/secrets in a form (answers enter your transcript); use do. " +
+    'Any reply from the addressee closes the ask (free text arrives as "Answered in their own words."; if they asked a question instead, answer and re-ask). ' +
+    "One open ask per thread: another is refused with the open ask's text, so combine all remaining questions into one ask with replaces set to the open ask's key. "
   );
 }
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Draw a picture as ![alt](<path> "caption"), its path in your sandbox, relative to the checkout or absolute: ` +
-    `a PNG, JPEG, or WebP of at most ${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_VIDEO_MB} MB, which plays there` +
-    (kept.pdf ? `, or a PDF of at most ${MAX_PDF_MB} MB, kept as a file of the message` : "") +
-    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message, ` +
-    "and pictures written next to each other stand side by side. " +
-    `In place of a path, draw a picture, recording, or clip an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA} by the id that call answered, ` +
-    `or a task's picture by the address ${AGENT_TOOL.READ_TASK} writes it at: either is copied into the message. `
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id, the attachment id of a picture in your own conversation (such as one handed to you with ${AGENT_TOOL.MESSAGE_AGENT} images), or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
+    (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
+    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). `
   );
 }
 
@@ -339,7 +338,7 @@ export const INBOX_REFUSAL = {
     `body is Markdown of at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters; title is one line of at most ${INBOX_BOUNDS.MAX_TITLE_CHARS}; ` +
     `ask is decide with two to ${INBOX_BOUNDS.MAX_OPTIONS} options, do with at most ${INBOX_BOUNDS.MAX_STEPS} steps, ` +
     `or answer with one to ${INBOX_BOUNDS.MAX_FIELDS} fields or none, each {type, label, required} with type text, number, select, or boolean, ` +
-    `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, and no other type taking options or recommended; ` +
+    `a select also naming two to ${INBOX_BOUNDS.MAX_OPTIONS} options and perhaps the one it recommends, a boolean perhaps recommending Yes or No, and no other type taking options or recommended; ` +
     "an option's media is {path, caption}, {page, version} with the version show_page answered, or {url, label}.",
   NO_TITLE:
     "Not posted: you have no thread under that key, and the first post under a key names its title.",
@@ -350,7 +349,7 @@ export const INBOX_REFUSAL = {
   NO_PAGE:
     "Not posted: an option names a page or a version your workspace has none of; name a page by the id and version show_page answered.",
   TASKLESS_PAGE:
-    "Not posted: an option names a page shown on no task, which an option cannot carry yet; write the page's link in the body instead.",
+    "Not posted: an option names a page shown on no task; write that page's link in the body too, which earlier apps show in place of its card.",
   UNKNOWN_RECOMMENDATION: "Not posted: recommended names a label no option has.",
   SEVERAL_RECOMMENDED:
     "Not posted: recommended names each label once, and several only where multiple lets them pick several.",
@@ -437,6 +436,13 @@ const PICTURE_REFUSALS: SandboxImageRefusals = {
   TOO_LARGE: `Not posted: a picture names a file larger than ${MAX_PICTURE_MB} MB, a video or a sound clip larger than ${MAX_VIDEO_MB} MB, or a PDF larger than ${MAX_PDF_MB} MB; render it smaller, or record a shorter flow or clip:`,
   UNREADABLE: "Not posted: a picture's file could not be read from your sandbox:",
 };
+
+const KEPT_TOO_LARGE = `names a picture by id larger than ${MAX_PDF_MB} MB, or a video or a sound clip larger than ${MAX_VIDEO_MB} MB, the most a post holds; render it smaller, or record a shorter flow or clip:`;
+
+const KEPT_SIZE_REFUSAL = {
+  BODY: `Not posted: a picture ${KEPT_TOO_LARGE}`,
+  OPTION: `Not posted: an option's media ${KEPT_TOO_LARGE}`,
+} as const;
 
 const OPTION_FILE_REFUSALS: SandboxImageRefusals = {
   NO_FILE: "Not posted: an option's media names no file in your sandbox:",
@@ -703,7 +709,7 @@ function strayChoiceField(input: UnparsedWireValue): WireRecord | undefined {
     );
 }
 
-function askRefusal(ask: InboxAskInput | undefined): string | undefined {
+function askRefusal(ask: InboxAskPosted | undefined): string | undefined {
   switch (ask?.type) {
     case INBOX_ASK.DECIDE: {
       const labels = ask.options.map((option) => option.label);
@@ -750,6 +756,13 @@ interface BodyFiles {
   readonly files: readonly InboxBodyPicture[];
 }
 
+function overPostedBytes(file: InboxBodyPicture): boolean {
+  if ("landed" in file) return false;
+  const max = isPlayedType(file.contentType) ? MAX_MEDIA_FILE_BYTES : AGENT_BOUNDS.MAX_PDF_BYTES;
+
+  return file.bytes.byteLength > max;
+}
+
 function bodyFile(
   poster: ThreadPoster,
   path: string,
@@ -759,13 +772,21 @@ function bodyFile(
   StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
-  return Effect.flatMap(readKeptPicture(poster, path), (kept) =>
-    kept !== undefined
-      ? Effect.succeed(kept)
-      : Effect.map(
-          storeSandboxBodyFile(sandbox, path, PICTURE_REFUSALS),
-          Result.map((file) => ({ ...file, path, name: posix.basename(path) || path })),
-        ),
+  return Effect.flatMap(
+    readNamedPicture(poster, path),
+    (
+      kept,
+    ): Effect.Effect<
+      Result.Result<InboxBodyPicture, string>,
+      BlobStoreFailure,
+      AttachmentUploads
+    > =>
+      kept !== undefined
+        ? Effect.succeed(kept)
+        : Effect.map(
+            storeSandboxBodyFile(sandbox, path, PICTURE_REFUSALS),
+            Result.map((file) => ({ ...file, path, name: posix.basename(path) || path })),
+          ),
   );
 }
 
@@ -791,6 +812,8 @@ function bodyFiles(
       const file = yield* bodyFile(poster, path, sandbox);
 
       if (Result.isFailure(file)) return Result.fail(file.failure);
+
+      if (overPostedBytes(file.success)) return Result.fail(`${KEPT_SIZE_REFUSAL.BODY} ${path}`);
       read.push(file.success);
     }
 
@@ -822,8 +845,7 @@ export function readableBodyFiles(
     const read: InboxBodyPicture[] = [];
 
     for (const path of paths) {
-      const own = yield* readOwnPicture(poster, path);
-      const file = own === undefined ? yield* bodyFile(poster, path, sandbox) : Result.succeed(own);
+      const file = yield* bodyFile(poster, path, sandbox);
 
       if (Result.isSuccess(file)) read.push(file.success);
     }
@@ -859,7 +881,7 @@ function keptOptionUrl(
   if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
 
   return Effect.gen(function* () {
-    const read = yield* readKeptPicture(agent, url);
+    const read = yield* readNamedPicture(agent, url);
 
     if (read === undefined) return link;
 
@@ -867,22 +889,56 @@ function keptOptionUrl(
       return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF) ? link : Result.fail(read.failure);
     }
 
-    const picture = read.success;
-    const { contentType } = picture;
+    return (yield* pictureOption(read.success, label)) ?? link;
+  });
+}
 
-    if (!isConversationMediaType(contentType)) return link;
-    const stored = yield* storedOf(picture);
+function pictureOption(
+  picture: InboxBodyPicture,
+  caption: string | undefined,
+): Effect.Effect<KeptOptionPiece | undefined, BlobStoreFailure, AttachmentUploads> {
+  const { contentType } = picture;
+
+  if (!isConversationMediaType(contentType)) return Effect.succeed(undefined);
+
+  return Effect.map(storedOf(picture), (stored) => {
     const file: PostPicture = { ...picture, contentType, stored };
-    const caption = label === undefined ? {} : { caption: label };
 
     const media = {
       type: INBOX_OPTION_MEDIA.FILE,
       attachmentId: stored.id,
       mediaType: contentType,
-      ...caption,
+      ...(caption === undefined ? undefined : { caption }),
     };
 
     return Result.succeed({ media, file });
+  });
+}
+
+function namedOptionPicture(
+  agent: ThreadPoster,
+  path: string,
+  caption: string | undefined,
+): Effect.Effect<
+  KeptOptionPiece | undefined,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  return Effect.gen(function* () {
+    const read = yield* readNamedPicture(agent, path);
+
+    if (read === undefined) return undefined;
+
+    if (Result.isFailure(read)) return Result.fail(read.failure);
+
+    if (overPostedBytes(read.success)) {
+      return Result.fail(`${KEPT_SIZE_REFUSAL.OPTION} ${path}`);
+    }
+
+    return (
+      (yield* pictureOption(read.success, caption)) ??
+      Result.fail(`${KEPT_PICTURE_REFUSAL.PDF} ${path}`)
+    );
   });
 }
 
@@ -890,6 +946,7 @@ function keptOptionMedia(
   agent: ThreadPoster,
   posted: InboxPostOptionMedia,
   sandbox: InboxSandboxDoor,
+  body: string,
 ): Effect.Effect<
   KeptOptionPiece,
   StoreFailure | BlobStoreFailure,
@@ -897,31 +954,49 @@ function keptOptionMedia(
 > {
   if ("url" in posted) return keptOptionUrl(agent, posted.url, posted.label);
 
-  if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version);
+  if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version, body);
   const { path } = posted;
 
-  return Effect.map(
-    storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
-    Result.map((read) => {
-      const file = { ...read, name: posix.basename(path) || path };
-      const caption = posted.caption === undefined ? {} : { caption: posted.caption };
+  const fromSandbox: Effect.Effect<KeptOptionPiece, BlobStoreFailure, AttachmentUploads> =
+    Effect.map(
+      storeSandboxMedia(sandbox, path, OPTION_FILE_REFUSALS),
+      Result.map((read) => {
+        const file = { ...read, name: posix.basename(path) || path };
+        const caption = posted.caption === undefined ? {} : { caption: posted.caption };
 
-      const media = {
-        type: INBOX_OPTION_MEDIA.FILE,
-        attachmentId: file.stored.id,
-        mediaType: file.contentType,
-        ...caption,
-      };
+        const media = {
+          type: INBOX_OPTION_MEDIA.FILE,
+          attachmentId: file.stored.id,
+          mediaType: file.contentType,
+          ...caption,
+        };
 
-      return { media, file };
-    }),
-  );
+        return { media, file };
+      }),
+    );
+
+  return Effect.flatMap(namedOptionPicture(agent, path, posted.caption), (named) => {
+    if (named === undefined) return fromSandbox;
+
+    if (Result.isSuccess(named) || !named.failure.startsWith(KEPT_PICTURE_REFUSAL.UNREACHED)) {
+      return Effect.succeed(named);
+    }
+
+    return Effect.map(
+      fromSandbox,
+      (read): KeptOptionPiece =>
+        Result.isFailure(read) && read.failure.startsWith(OPTION_FILE_REFUSALS.NO_FILE)
+          ? named
+          : read,
+    );
+  });
 }
 
 function keptOptionPage(
   agent: ThreadPoster,
   pageId: string,
   version: number,
+  body: string,
 ): Effect.Effect<
   Result.Result<{ readonly media: InboxOptionMedia }, string>,
   never,
@@ -930,21 +1005,25 @@ function keptOptionPage(
   return readPageById(agent.userId, pageId, version).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
-      const { workspaceId, taskId, page } = found.value;
+      const { workspaceId, home, page } = found.value;
 
-      if (workspaceId !== agent.organizationId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      if (workspaceId !== agent.organizationId || home === null) {
+        return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      }
 
-      if (taskId === null) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
+      const shown = { pageId: page.id, version: page.version, title: page.title };
 
-      return Result.succeed({
-        media: {
-          type: INBOX_OPTION_MEDIA.PAGE,
-          pageId: page.id,
-          version: page.version,
-          title: page.title,
-          place: { taskId },
-        },
-      });
+      if (home.kind === PAGE_OWNER.TASK) {
+        return Result.succeed({
+          media: { type: INBOX_OPTION_MEDIA.PAGE, ...shown, place: { taskId: home.taskId } },
+        });
+      }
+
+      const place = { agentId: home.agentId };
+
+      if (!textLinksPage(body, page.id, place)) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
+
+      return Result.succeed({ media: { type: INBOX_OPTION_MEDIA.AGENT_PAGE, ...shown, place } });
     }),
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(Result.fail(INBOX_REFUSAL.UNAVAILABLE))),
@@ -953,7 +1032,8 @@ function keptOptionPage(
 
 function optionMedia(
   agent: ThreadPoster,
-  ask: InboxAskInput | undefined,
+  ask: InboxAskPosted | undefined,
+  body: string,
   bodyPictures: number,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
@@ -977,7 +1057,7 @@ function optionMedia(
       const own: InboxOptionMedia[] = [];
 
       for (const piece of pieces) {
-        const read = yield* keptOptionMedia(agent, piece, sandbox);
+        const read = yield* keptOptionMedia(agent, piece, sandbox, body);
 
         if (Result.isFailure(read)) return Result.fail(read.failure);
         own.push(read.success.media);
@@ -996,7 +1076,11 @@ interface ThreadPlace {
   readonly addresseeId?: string;
 }
 
-function threadPost(post: InboxThreadPostInput, place: ThreadPlace, options: KeptOptionMedia) {
+function threadPost(
+  post: UnkeyedPost & Pick<InboxThreadPostInput, "key">,
+  place: ThreadPlace,
+  options: KeptOptionMedia,
+) {
   const { ask, to: _to, replaces: _replaces, ...written } = post;
 
   if (ask === undefined) return { ...written, ...place };
@@ -1076,7 +1160,9 @@ function placeNamed(
   );
 }
 
-type UnkeyedPost = Omit<InboxThreadPostInput, "key">;
+type UnkeyedPost = Omit<InboxThreadPostInput, "key" | "ask"> & {
+  readonly ask?: InboxAskPosted | undefined;
+};
 
 function postRefusal(input: UnparsedWireValue, post: UnkeyedPost): string | undefined {
   if (post.body.trim() === "") return INBOX_REFUSAL.UNREADABLE_POST;
@@ -1127,7 +1213,7 @@ function readyPost(
 
     if (Result.isFailure(named)) return Result.fail(named.failure);
     const { body, files } = named.success;
-    const options = yield* optionMedia(agent, post.ask, files.length, sandbox);
+    const options = yield* optionMedia(agent, post.ask, body, files.length, sandbox);
 
     if (Result.isFailure(options)) return Result.fail(options.failure);
 
@@ -1145,11 +1231,13 @@ function postReady(
   key: string,
   ready: ReadyPost,
   onChatRow = false,
+  cause?: WorkCause,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
       onChatRow,
+      ...(cause === undefined ? undefined : { cause }),
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1160,8 +1248,13 @@ function postReady(
     );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
-    const { item, replaced } = posted.success;
+    const { item, replaced, waitedOn } = posted.success;
     const { taskId } = agent;
+
+    if (waitedOn !== null && waitedOn !== item.waitsOn?.userId) {
+      yield* refreshLiveActivitiesAfterResponse([waitedOn]);
+    }
+
     yield* afterResponse(
       "a thread's push",
       pushThreadPost({
@@ -1171,6 +1264,15 @@ function postReady(
         workspaceId: agent.organizationId,
       }),
     );
+
+    const waitsOn = item.waitsOn?.userId;
+
+    if (waitsOn !== undefined && item.status === INBOX_STATUS.OPEN) {
+      yield* afterResponse(
+        "a member's Inbox re-rank",
+        inboxRerankArmed({ userId: waitsOn, workspaceId: agent.organizationId }),
+      );
+    }
 
     yield* Effect.forEach(
       replaced,
@@ -1224,11 +1326,16 @@ export function readyChatAsk(
   return readyPost(agent, input, post, undefined, sandbox);
 }
 
-export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
+export function postChatAsk(
+  agent: ThreadPoster,
+  messageId: string,
+  ready: ReadyPost,
+  cause?: WorkCause,
+) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true),
+      : postReady(agent, messageId, ready, true, cause),
   );
 }
 

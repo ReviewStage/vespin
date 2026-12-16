@@ -5,8 +5,8 @@ import {
   SWITCHER_LOOK,
   WorkspaceSwitcherItem,
 } from "@repo/ui-native";
-import { useIsFocused } from "expo-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useFocusEffect, useNavigation } from "expo-router";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
@@ -39,27 +39,38 @@ export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
 }
 
 export function useSplitBuild(): number {
-  const focused = useIsFocused();
+  const navigation = useNavigation();
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const [build, setBuild] = useState(0);
-  const stale = useRef(!focused);
+  const stale = useRef(!navigation.isFocused());
   const builtLandscape = useRef(landscape);
+  const landscapeRef = useRef(landscape);
 
   useEffect(() => {
-    if (!focused) stale.current = true;
-  }, [focused]);
+    landscapeRef.current = landscape;
 
-  useEffect(() => {
-    if (!focused || builtLandscape.current === landscape) return;
+    if (navigation.isFocused()) builtLandscape.current = landscape;
+  }, [landscape, navigation]);
 
-    builtLandscape.current = landscape;
+  useFocusEffect(
+    useCallback(() => {
+      if (builtLandscape.current !== landscapeRef.current) {
+        builtLandscape.current = landscapeRef.current;
 
-    if (!stale.current) return;
+        if (stale.current) {
+          stale.current = false;
+          setBuild((last) => last + 1);
+        }
+      } else {
+        stale.current = false;
+      }
 
-    stale.current = false;
-    setBuild((last) => last + 1);
-  }, [focused, landscape]);
+      return () => {
+        stale.current = true;
+      };
+    }, []),
+  );
 
   return build;
 }
@@ -68,12 +79,14 @@ export function useListColumn(list: ListColumn): FirstColumn {
   const account = useSettingsAccount();
   const switcher = useWorkspaceSwitcher();
   const { shown, setShown } = useSidebarShown();
-  const focused = useIsFocused();
+  const navigation = useNavigation();
   const [kept, keep] = useState(shown);
 
-  useEffect(() => {
-    if (focused) keep(shown);
-  }, [focused, shown]);
+  useFocusEffect(
+    useCallback(() => {
+      keep(shown);
+    }, [shown]),
+  );
 
   const leading =
     switcher !== undefined ? (
@@ -92,9 +105,9 @@ export function useListColumn(list: ListColumn): FirstColumn {
       ...list.bar,
       leading: APP_SIDEBAR || (list.bar.lead ?? []).length > 0 ? undefined : leading,
     },
-    sidebarShown: !list.chosen || (focused ? shown : kept),
+    sidebarShown: !list.chosen || (navigation.isFocused() ? shown : kept),
     onSidebarShownChange: (next) => {
-      if (focused && list.chosen) setShown(next);
+      if (navigation.isFocused() && list.chosen) setShown(next);
     },
   };
 }

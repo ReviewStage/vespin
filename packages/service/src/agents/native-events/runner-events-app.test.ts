@@ -15,6 +15,7 @@ import {
   recordAgentPayer,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
+import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import {
   listProviderKeyRows,
   saveProviderKey,
@@ -31,20 +32,26 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { noNetwork } from "@repo/wire/testing";
 import type { StoredUIMessage } from "@repo/wire/ui-messages";
 import { asc, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, ErrorReporter, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { DUE_CHECK_ACTED } from "../../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
 import {
   recordingProductAnalytics,
   SERVER_EVENT,
@@ -400,7 +407,7 @@ it.layer(SUITE)("the runner events route", (it) => {
   );
 
   it.effect(
-    "a wrong bearer, none, a post naming no launch, a launch a newer one replaced under the bearer its sandbox's firewall now swaps in, and one retired from the conversation are refused",
+    "a wrong bearer, none, a post naming no launch, a launch a newer one replaced under the newer launch's bearer, and one retired from the conversation are refused",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -653,6 +660,60 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
     );
 
   it.effect(
+    "a model the starter's ChatGPT plan leaves out fails its turn and opens no issue, where a model OpenAI cannot find opens one",
+    () =>
+      Effect.gen(function* () {
+        const reported: unknown[] = [];
+
+        const reporting = ErrorReporter.layer([
+          ErrorReporter.make(({ attributes }) => {
+            reported.push(attributes.agentId);
+          }),
+        ]);
+
+        const post = yield* standingWith({}, reporting);
+        const leftOut = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
+        yield* signedIn(leftOut.userId);
+        yield* post(
+          leftOut.bearer,
+          refusedLaunch(leftOut.lineId, 0, {
+            message:
+              "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.",
+            codexErrorInfo: "modelNotFound",
+            additionalDetails: null,
+          }),
+        );
+
+        const unknown = yield* agentOn(HARNESS.CODEX, ["Keep requests clean."]);
+        yield* signedIn(unknown.userId);
+        yield* post(
+          unknown.bearer,
+          refusedLaunch(unknown.lineId, 0, {
+            message: "The model 'gpt-6.1-sol' does not exist or you do not have access to it.",
+            codexErrorInfo: "modelNotFound",
+            additionalDetails: null,
+          }),
+        );
+
+        const turnsOf = yield* Effect.forEach([leftOut, unknown], (agent) =>
+          transcriptOf(agent.target.conversationId),
+        );
+
+        const rows = yield* listProviderKeyRows(leftOut.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
+
+        assert.deepEqual(
+          turnsOf.map((each) => each.turns.map((turn) => turn.status)),
+          [[TURN_STATUS.FAILED], [TURN_STATUS.FAILED]],
+        );
+        assert.deepEqual(
+          rows.map((row) => row.status),
+          [PROVIDER_KEY_STATUS.UNVERIFIED],
+        );
+        assert.deepEqual(reported, [unknown.agentId]);
+      }),
+  );
+
+  it.effect(
     "a limit a Codex turn reaches is written to the subscription its agent runs on, and the account's first stands",
     () =>
       Effect.gen(function* () {
@@ -819,6 +880,64 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
           [[PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt, windows]],
         );
+      }),
+  );
+});
+
+it.layer(SUITE)("the runner events route, on a persistent Codex turn", (it) => {
+  it.effect(
+    "a persistent turn whose command never returns fails once its model has been quiet past the cap, though the command keeps printing",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CODEX, ["Run the server."]);
+        let sequence = 0;
+
+        const posted = (messages: readonly WireValue[]) =>
+          post(
+            agent.bearer,
+            messages.map(
+              // SAFETY: each message is one app-server or the runner emits, written in its JSON shape.
+              (message) => ({ sequence: sequence++, message }) as RunnerEvent,
+            ),
+          );
+
+        yield* posted([
+          { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+          notification("turn/started", { turn: { id: "turn-1" } }),
+          notification("item/started", {
+            item: { type: "commandExecution", id: "cmd-1", command: "serve", status: "inProgress" },
+          }),
+        ]);
+
+        const db = yield* Database;
+
+        const [opened] = yield* db
+          .update(turns)
+          .set({ reasoningEffort: PERSISTENT_EFFORT.EFFORT })
+          .where(eq(turns.conversationId, agent.target.conversationId))
+          .returning({ id: turns.id });
+
+        const turnId = opened?.id ?? "";
+        const end = (yield* Clock.currentTimeMillis) + TURN_DEADLINE.PERSISTENT_QUIET_MS;
+
+        while ((yield* Clock.currentTimeMillis) <= end) {
+          yield* TestClock.adjust(Duration.minutes(10));
+          yield* posted([
+            notification("item/commandExecution/outputDelta", { itemId: "cmd-1", delta: "ok\n" }),
+          ]);
+        }
+
+        const handled = yield* DUE_CHECK_HANDLERS[DUE_CHECK_KIND.TURN_DEADLINE]
+          .handle(turnId, yield* Clock.currentTimeMillis)
+          .pipe(Effect.provide(noNetwork));
+
+        const [row] = yield* db
+          .select({ status: turns.status })
+          .from(turns)
+          .where(eq(turns.id, turnId));
+
+        assert.deepEqual([handled, row?.status], [DUE_CHECK_ACTED, TURN_STATUS.FAILED]);
       }),
   );
 });

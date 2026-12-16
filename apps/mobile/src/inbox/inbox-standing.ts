@@ -18,8 +18,11 @@ export function useInboxStanding(read: boolean): HeldStanding {
   });
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const [drawn, setDrawn] = useState<Drawn | undefined>(undefined);
   const now = standingHolds(told) && !read ? HELD_STANDING.NEVER : told;
+
+  const [drawn, setDrawn] = useState<Drawn | undefined>(() =>
+    standingHolds(now) ? { readerId, standing: now } : undefined,
+  );
 
   if (standingHolds(now) && (drawn?.standing !== now || drawn.readerId !== readerId))
     setDrawn({ readerId, standing: now });

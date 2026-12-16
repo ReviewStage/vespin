@@ -16,6 +16,7 @@ import {
 import {
   ACTION_RESULT_STATUS,
   isRecord,
+  isWireArray,
   isWireString,
   type UnparsedWireValue,
   valueFromJsonText,
@@ -61,7 +62,7 @@ function storableText(text: string): string {
 export function storableValue(value: WireValue): WireValue {
   if (isWireString(value)) return storableText(value);
 
-  if (Array.isArray(value)) return value.map(storableValue);
+  if (isWireArray(value)) return value.map(storableValue);
 
   if (!isRecord(value)) return value;
 

@@ -17,9 +17,15 @@ import {
   newLineAt,
   newLineHolds,
   paneNewLineOf,
+  wroteThroughOf,
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
-import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
+import {
+  openedChatStay,
+  readMarkStay,
+  returnedChatStay,
+  unreadChatStay,
+} from "@repo/features/read-mark-stay";
 import {
   chiefOfStaffOf,
   sortedManagers,
@@ -42,6 +48,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf } from "../tasks/use-start.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
@@ -51,7 +58,7 @@ const NO_MANAGERS: readonly ListedAgent[] = [];
 const NO_REPLIES: readonly ManagerChatLine[] = [];
 
 function lookRefused(cause: unknown): void {
-  console.error("The look at a Manager's chat did not go.", cause);
+  console.error("Failed to mark the Manager's chat as read.", cause);
 }
 
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
@@ -153,12 +160,30 @@ export function useManagerChatLooks(
     [acts],
   );
 
-  useEffect(() => {
-    if (agentId === undefined) return;
-    looks.open(agentId);
+  const onScreen = useOnScreen();
+  const latest = useRef(agent);
+  const left = useRef<{ agentId: string; at: number } | undefined>(undefined);
+  const visit = useRef(0);
 
-    return () => looks.seen(agentId);
-  }, [looks, agentId]);
+  useEffect(() => {
+    latest.current = agent;
+  });
+
+  useEffect(() => {
+    if (agentId === undefined || !onScreen) return undefined;
+    visit.current += 1;
+    const was = left.current;
+
+    if (was?.agentId === agentId) setStay(returnedChatStay(agentId, latest.current, was.at));
+    looks.open(agentId);
+    looks.moved(agentId, latest.current?.saidAt);
+
+    return () => {
+      visit.current += 1;
+      left.current = { agentId, at: Date.now() };
+      looks.left();
+    };
+  }, [looks, agentId, onScreen]);
 
   useEffect(() => {
     if (agentId !== undefined) looks.moved(agentId, saidAt);
@@ -168,6 +193,7 @@ export function useManagerChatLooks(
     (messageId: string, sentAt: number) => {
       if (agentId === undefined) return;
       const before = stay;
+      const during = visit.current;
       const letGo = looks.holdUnread(agentId);
       setStay(unreadChatStay(agentId, sentAt));
 
@@ -185,7 +211,7 @@ export function useManagerChatLooks(
           subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
         },
       ).then((went) => {
-        if (went) return;
+        if (went || visit.current !== during) return;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
         letGo();
       });
@@ -234,6 +260,8 @@ export function useThreadNewLine(
     threadLineMessage(reply, readerId),
   );
 
+  const wrote = wroteThroughOf([...lines, ...delivered]);
+
   const fresh: NewLine = ready
     ? paneNewLineOf([lines, delivered], {
         unread: thread?.unread ?? false,
@@ -241,22 +269,30 @@ export function useThreadNewLine(
       })
     : null;
 
-  const latest = useRef({ ready, fresh });
+  const latest = useRef({ ready, fresh, wrote });
   const [holds, setHolds] = useState(newLineHolds);
+  const left = useRef(false);
 
   useEffect(() => {
-    latest.current = { ready, fresh };
+    latest.current = { ready, fresh, wrote };
   });
 
   useFocusEffect(
     useCallback(() => {
-      const fronted = newLineHolds();
-      fronted.line(root, latest.current.ready, latest.current.fresh);
-      setHolds(fronted);
+      if (left.current) {
+        left.current = false;
+        const fronted = newLineHolds();
+        fronted.line(root, latest.current.ready, latest.current.fresh, latest.current.wrote);
+        setHolds(fronted);
+      }
+
+      return () => {
+        left.current = true;
+      };
     }, [root]),
   );
 
-  const at = newLineAt(lines, holds.line(root, ready, fresh));
+  const at = newLineAt(lines, holds.line(root, ready, fresh, wrote));
 
   return at === undefined ? undefined : replies[at]?.message.id;
 }
@@ -267,38 +303,35 @@ export function useManagerThreadLooks(
   newestAt: number | undefined,
 ): void {
   const acts = useHostActs();
-  const focused = useRef(false);
+  const onScreen = useOnScreen();
 
-  useFocusEffect(
-    useCallback(() => {
-      if (agentId === undefined) return undefined;
-
-      focused.current = true;
-      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: root }).catch(
-        lookRefused,
-      );
-
-      return () => {
-        focused.current = false;
-      };
-    }, [acts, agentId, root]),
+  const looks = useMemo(
+    () =>
+      agentId === undefined
+        ? undefined
+        : readMarkStay((thread, readMark) => {
+            acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark, thread }).catch(lookRefused);
+          }),
+    [acts, agentId],
   );
 
-  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+  const latest = useRef(newestAt);
 
   useEffect(() => {
-    const was = seen.current;
-    seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
+    latest.current = newestAt;
+  });
 
-    if (!focused.current || agentId === undefined || was === undefined) return;
+  useEffect(() => {
+    if (looks === undefined || !onScreen) return undefined;
+    looks.open(root);
+    looks.moved(root, latest.current);
 
-    if (was.agentId !== agentId || was.root !== root) return;
+    return () => looks.left();
+  }, [looks, root, onScreen]);
 
-    if (was.newestAt === undefined || was.newestAt === newestAt) return;
-    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
-      lookRefused,
-    );
-  }, [acts, agentId, root, newestAt]);
+  useEffect(() => {
+    looks?.moved(root, newestAt);
+  }, [looks, root, newestAt]);
 }
 
 export interface ManagerAsk {
@@ -307,6 +340,8 @@ export interface ManagerAsk {
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;
+  readonly instructions?: string | undefined;
+  readonly proposal?: string | undefined;
 }
 
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
@@ -320,6 +355,8 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     one.choice.model === other.choice.model &&
     one.choice.effort === other.choice.effort &&
     sameManagerFace(one.face, other.face) &&
+    one.instructions === other.instructions &&
+    one.proposal === other.proposal &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );
@@ -355,11 +392,13 @@ export function useCreateManager(
       model: ask.choice.model,
       effort: ask.choice.effort,
       ...(ask.face === undefined ? undefined : { face: ask.face }),
+      ...(ask.instructions === undefined ? undefined : { instructions: ask.instructions }),
+      ...(ask.proposal === undefined ? undefined : { proposal: ask.proposal }),
     };
 
     const create = () =>
       acts[ACT_KIND.AGENTS_CREATE_MANAGER](request).catch((cause: unknown) => {
-        console.error("The Manager's Create did not go.", cause);
+        console.error("Failed to create the Manager.", cause);
 
         return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
       });

@@ -4,6 +4,8 @@ import {
   DELETE_FAILED,
   PIN_FAILED,
   RENAME_FAILED,
+  STOP_FAILED,
+  STOP_NOTHING_YET,
   UNARCHIVE_FAILED,
 } from "@repo/features/agent-refusal-words";
 import { agentAtWork } from "@repo/features/agent-status";
@@ -20,6 +22,7 @@ import {
 } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz } from "@repo/ui-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,12 +31,13 @@ import { heldNote } from "../refusal-place.js";
 import { useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
-import { useFollowedAgent, useReadAgent } from "./use-agent.js";
+import { AGENT_INSTRUCTIONS_QUERY, useFollowedAgent, useReadAgent } from "./use-agent.js";
 
 const ACT_FAILED = {
   RENAME: RENAME_FAILED,
   ARCHIVE: ARCHIVE_FAILED,
   COPY: "The link could not be copied.",
+  INSTRUCTIONS: "The instructions were not saved.",
 } as const;
 
 const ARCHIVE_AT_REST = { title: archiveStopWords(false).title, act: "Archive agent" } as const;
@@ -150,7 +154,10 @@ export interface AgentActions {
   readonly copyLink: () => void;
   readonly rename: (title: string) => void;
   readonly changeFace: (face: ManagerFace) => void;
+  readonly changeInstructions: (instructions: string) => void;
   readonly pin: () => void;
+  readonly stop: () => void;
+  readonly stopping: boolean;
   readonly archiveAsk: ArchiveAsk;
   readonly archive: (onArchived: () => void) => void;
   readonly unarchive: () => Promise<boolean>;
@@ -165,12 +172,19 @@ export interface AgentActions {
 export function useAgentActions(agentId: string, address: string | undefined): AgentActions {
   const acts = useHostActs();
   const write = useWrite();
+  const queryClient = useQueryClient();
   const agent = useFollowedAgent(agentId);
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
+  const [stopping, setStopping] = useState(false);
   const [broughtBack, setBroughtBack] = useState(false);
   const unarchiving = useRef<Promise<boolean> | undefined>(undefined);
   const listedBack = agent !== undefined && agent.archivedAt === undefined;
+  const writing = agent !== undefined && agentAtWork(agent.status);
+
+  useEffect(() => {
+    if (!writing) setStopping(false);
+  }, [writing]);
 
   useEffect(() => {
     if (broughtBack && listedBack) setBroughtBack(false);
@@ -209,7 +223,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
 
       if (address === undefined) return;
       setStringAsync(address)
-        .then(() => buzz(BUZZ.SUCCESS))
+        .then(() => buzz(BUZZ.LIGHT))
         .catch((cause: unknown) => {
           console.error(ACT_FAILED.COPY, cause);
           setNote(ACT_FAILED.COPY);
@@ -223,11 +237,42 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       if (sameManagerFace(agent?.face, face)) return;
       send(() => acts[ACT_KIND.AGENTS_FACE]({ agentId, face }), MANAGER_FACE_FAILED);
     },
+    changeInstructions: (instructions) =>
+      send(
+        () => acts[ACT_KIND.AGENTS_INSTRUCTIONS]({ agentId, instructions }),
+        ACT_FAILED.INSTRUCTIONS,
+        () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
+      ),
     pin: () =>
       send(
         () => sendAgentPin(acts, agentId, agent?.taskId ?? null, !pinned),
         pinned ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
       ),
+    stop: () => {
+      setStopping(true);
+      setNote(undefined);
+      write(
+        () =>
+          acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
+            if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
+              setStopping(false);
+              setNote(STOP_NOTHING_YET);
+            }
+
+            return answer;
+          }),
+        {
+          refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
+          unanswered: STOP_FAILED,
+          inPlace: (words) => {
+            setStopping(false);
+            setNote(words);
+          },
+          went: BUZZ.MEDIUM,
+        },
+      );
+    },
+    stopping,
     archiveAsk,
     archive: (onArchived) => {
       setNote(undefined);

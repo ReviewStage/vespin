@@ -8,6 +8,17 @@ import {
   hostShownName,
 } from "@repo/features/host-connect-words";
 import {
+  failedStanding,
+  PAIRING_ANSWER,
+  PAIRING_SENDING,
+  PAIRING_STANDING,
+  PAIRING_UNANSWERED,
+  type PairingAnswer,
+  type PairingSending,
+  type PairingStanding,
+  readStanding,
+} from "@repo/features/host-pairing-standing";
+import {
   HOST_PAIRING_CALL_FAILURE,
   type HostPairingFailed,
 } from "@repo/features/host-pairing-view";
@@ -30,7 +41,7 @@ import {
   Screen,
   SettingsForm,
 } from "@repo/ui-native";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -54,63 +65,7 @@ const TEST_IDS = {
   CODE: "machine-connect-code",
 } as const;
 
-const STANDING = {
-  READING: "reading",
-  UNREAD: "unread",
-  ASKING: "asking",
-  CONNECTED: "connected",
-  DENIED: "denied",
-  REFUSED: "refused",
-} as const;
-
-const ANSWER = {
-  CONNECT: "connect",
-  DENY: "deny",
-} as const;
-
-type Answer = (typeof ANSWER)[keyof typeof ANSWER];
-
-const SENDING = {
-  ...ANSWER,
-  UNANSWERED: "unanswered",
-} as const;
-
-type Sending = (typeof SENDING)[keyof typeof SENDING];
-
-type Standing =
-  | { readonly kind: typeof STANDING.READING | typeof STANDING.UNREAD }
-  | {
-      readonly kind: typeof STANDING.ASKING;
-      readonly box: HostPairingAnswer;
-      readonly sending?: Sending;
-    }
-  | {
-      readonly kind: typeof STANDING.CONNECTED | typeof STANDING.DENIED;
-      readonly box: HostPairingAnswer;
-    }
-  | { readonly kind: typeof STANDING.REFUSED; readonly refusal: HostPairingFailed };
-
-const UNANSWERED: HostPairingFailed = { failure: HOST_PAIRING_CALL_FAILURE.UNANSWERED };
-
 const NOT_FOUND: HostPairingFailed = { failure: HOST_PAIRING_CALL_FAILURE.NOT_FOUND };
-
-function failedStanding(failed: HostPairingFailed, unanswered: Standing): Standing {
-  return failed.failure === HOST_PAIRING_CALL_FAILURE.UNANSWERED
-    ? unanswered
-    : { kind: STANDING.REFUSED, refusal: failed };
-}
-
-function readStanding(pairing: UseQueryResult<HostPairingAnswer | HostPairingFailed>): Standing {
-  if (pairing.isPending || (pairing.isError && pairing.isFetching))
-    return { kind: STANDING.READING };
-
-  if (pairing.isError) return failedStanding(UNANSWERED, { kind: STANDING.UNREAD });
-  const answer = pairing.data;
-
-  return "failure" in answer
-    ? failedStanding(answer, { kind: STANDING.UNREAD })
-    : { kind: STANDING.ASKING, box: answer };
-}
 
 export default function MachineConnectScreen() {
   const { code: named } = useLocalSearchParams<{ code?: string }>();
@@ -151,25 +106,30 @@ function Pairing({ code }: { readonly code: string }) {
     retry: false,
   });
 
-  const [afterPress, setAfterPress] = useState<Standing | undefined>(undefined);
+  const [afterPress, setAfterPress] = useState<PairingStanding | undefined>(undefined);
   const out = useRef(false);
   const now = afterPress ?? readStanding(pairing);
 
-  const answer = (box: HostPairingAnswer, pressed: Answer) => {
+  const answer = (box: HostPairingAnswer, pressed: PairingAnswer) => {
     if (out.current) return;
     out.current = true;
-    setAfterPress({ kind: STANDING.ASKING, box, sending: pressed });
+    setAfterPress({ kind: PAIRING_STANDING.ASKING, box, sending: pressed });
 
     const sent =
-      pressed === ANSWER.CONNECT
+      pressed === PAIRING_ANSWER.CONNECT
         ? acts[ACT_KIND.HOSTS_PAIRING_APPROVE]({ code })
         : acts[ACT_KIND.HOSTS_PAIRING_DENY]({ code });
 
     void sent
-      .catch((): HostPairingFailed => UNANSWERED)
+      .catch((): HostPairingFailed => PAIRING_UNANSWERED)
       .then((answered) => {
         out.current = false;
-        const unanswered = { kind: STANDING.ASKING, box, sending: SENDING.UNANSWERED } as const;
+
+        const unanswered = {
+          kind: PAIRING_STANDING.ASKING,
+          box,
+          sending: PAIRING_SENDING.UNANSWERED,
+        } as const;
 
         if ("failure" in answered) {
           buzz(BUZZ.ERROR);
@@ -180,31 +140,31 @@ function Pairing({ code }: { readonly code: string }) {
 
         buzz(BUZZ.SUCCESS);
 
-        if (pressed === ANSWER.DENY) {
-          setAfterPress({ kind: STANDING.DENIED, box });
+        if (pressed === PAIRING_ANSWER.DENY) {
+          setAfterPress({ kind: PAIRING_STANDING.DENIED, box });
 
           return;
         }
 
-        setAfterPress({ kind: STANDING.CONNECTED, box });
+        setAfterPress({ kind: PAIRING_STANDING.CONNECTED, box });
 
         if (standing.current && navigation.isFocused()) router.replace(SETTINGS_ROUTE.MACHINES);
       });
   };
 
   switch (now.kind) {
-    case STANDING.ASKING:
-    case STANDING.CONNECTED:
+    case PAIRING_STANDING.ASKING:
+    case PAIRING_STANDING.CONNECTED:
       return (
         <Ask
           code={code}
           box={now.box}
-          sending={now.kind === STANDING.ASKING ? now.sending : undefined}
-          connected={now.kind === STANDING.CONNECTED}
+          sending={now.kind === PAIRING_STANDING.ASKING ? now.sending : undefined}
+          connected={now.kind === PAIRING_STANDING.CONNECTED}
           onAnswer={(pressed) => answer(now.box, pressed)}
         />
       );
-    case STANDING.DENIED:
+    case PAIRING_STANDING.DENIED:
       return (
         <>
           <Stack.Screen options={SETTLED_OPTIONS} />
@@ -217,14 +177,14 @@ function Pairing({ code }: { readonly code: string }) {
           </Screen>
         </>
       );
-    case STANDING.REFUSED:
+    case PAIRING_STANDING.REFUSED:
       return <Refused refusal={now.refusal} />;
     default:
       return (
         <>
           <Stack.Screen options={SETTLED_OPTIONS} />
           <Screen ground={SCREEN_GROUND.GROUPED}>
-            {now.kind === STANDING.UNREAD ? (
+            {now.kind === PAIRING_STANDING.UNREAD ? (
               <EmptyState
                 title={HOST_CONNECT_WORDS.UNREAD}
                 symbol={GLYPH.FAILED}
@@ -249,12 +209,12 @@ function Ask({
 }: {
   readonly code: string;
   readonly box: HostPairingAnswer;
-  readonly sending: Sending | undefined;
+  readonly sending: PairingSending | undefined;
   readonly connected: boolean;
-  readonly onAnswer: (answer: Answer) => void;
+  readonly onAnswer: (answer: PairingAnswer) => void;
 }) {
   const navigation = useNavigation();
-  const inFlight = sending === SENDING.CONNECT || sending === SENDING.DENY;
+  const inFlight = sending === PAIRING_SENDING.CONNECT || sending === PAIRING_SENDING.DENY;
   const settled = inFlight || connected;
   useEffect(() => {
     const sheet = navigation.getParent();
@@ -287,23 +247,27 @@ function Ask({
             <CodeRow code={shownHostUserCode(code)} testId={TEST_IDS.CODE} />
           </ListSection>
           <ListSection
-            footer={sending === SENDING.UNANSWERED ? HOST_CONNECT_WORDS.UNANSWERED : undefined}
+            footer={
+              sending === PAIRING_SENDING.UNANSWERED ? HOST_CONNECT_WORDS.UNANSWERED : undefined
+            }
           >
             <ActionRow
               label={
-                sending === SENDING.CONNECT
+                sending === PAIRING_SENDING.CONNECT
                   ? HOST_CONNECT_WORDS.CONNECTING
                   : HOST_CONNECT_WORDS.CONNECT
               }
               disabled={settled}
-              onPress={() => onAnswer(ANSWER.CONNECT)}
+              onPress={() => onAnswer(PAIRING_ANSWER.CONNECT)}
             />
             <ActionRow
               label={
-                sending === SENDING.DENY ? HOST_CONNECT_WORDS.DENYING : HOST_CONNECT_WORDS.DENY
+                sending === PAIRING_SENDING.DENY
+                  ? HOST_CONNECT_WORDS.DENYING
+                  : HOST_CONNECT_WORDS.DENY
               }
               disabled={settled}
-              onPress={() => onAnswer(ANSWER.DENY)}
+              onPress={() => onAnswer(PAIRING_ANSWER.DENY)}
             />
           </ListSection>
         </SettingsForm>

@@ -26,7 +26,6 @@ import {
   NO_TASK_SECTIONS,
   newSectionWrites,
   placeWrites,
-  SECTION_DELETED,
   SECTION_WRITE_FAILED_NOTE,
   sectionOfTask,
   sectionOrder,
@@ -103,11 +102,10 @@ import {
   type Buzz,
   heldValue,
   type MenuPhotoFile,
-  NOTICE_KIND,
   QUIET_ROW_QUESTION,
   type RowAsker,
   type RowQuestion,
-  useFailureNotices,
+  SHAKE_UNDO_ACTION,
   useHeldValue,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -120,6 +118,8 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
+import { registerShakeUndo } from "../shake-undo/shake-undo.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   sendRepositoryPin,
@@ -147,7 +147,7 @@ import { useWorkspaceRepositories } from "./use-start.js";
 const NO_TASK_IDS: readonly string[] = [];
 
 function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not go.`, error);
+  return (error) => console.error(`${what} failed.`, error);
 }
 
 export function useTasksWorkspace(): Workspace | undefined {
@@ -291,7 +291,7 @@ export function useTaskWrites(): TaskWrites {
           refused: (landed) => (landed ? undefined : DELETE_FAILED_NOTE),
           unanswered: DELETE_FAILED_NOTE,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.WARNING,
         });
       },
       setPriority: (taskId, priority) => {
@@ -353,7 +353,6 @@ export interface TaskPlacing {
 export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
 
   const { data: readSections = NO_TASK_SECTIONS } = useQuery({
     ...appStateQuery,
@@ -375,7 +374,11 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   }, [state]);
 
   return useMemo(() => {
-    const sendSections = (writes: readonly TaskSectionWrite[], id: string) => {
+    const sendSections = (
+      writes: readonly TaskSectionWrite[],
+      id: string,
+      went: Buzz = BUZZ.SUCCESS,
+    ) => {
       const [first, ...rest] = writes;
 
       if (first === undefined) return Promise.resolve(false);
@@ -383,7 +386,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       return write(() => sendSectionWrites(acts, [first, ...rest]), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id },
-        went: BUZZ.SUCCESS,
+        went,
       });
     };
 
@@ -430,29 +433,24 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
               : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
         retry: true,
         subject: { kind: WRITE_SUBJECT.REPOSITORY_PIN, id: repository },
-        went: BUZZ.SUCCESS,
+        went: BUZZ.LIGHT,
       });
     };
 
     const deleteSection = (section: TaskSection) => {
       const before = current.current;
 
-      const withdraw = notices.say({
-        kind: NOTICE_KIND.DONE,
-        words: SECTION_DELETED,
-        undo: () => {
-          void sendSections(
-            undeleteWrites(before, current.current, section, Date.now()),
-            section.id,
-          );
-        },
+      const withdraw = registerShakeUndo(SHAKE_UNDO_ACTION.DELETE_SECTION, () => {
+        void sendSections(undeleteWrites(before, current.current, section, Date.now()), section.id);
       });
 
-      void sendSections([{ kind: TASK_SECTION_WRITE.DELETE, id: section.id }], section.id).then(
-        (landed) => {
-          if (!landed) withdraw();
-        },
-      );
+      void sendSections(
+        [{ kind: TASK_SECTION_WRITE.DELETE, id: section.id }],
+        section.id,
+        BUZZ.WARNING,
+      ).then((landed) => {
+        if (!landed) withdraw();
+      });
     };
 
     const move = (taskId: string, sectionId: string | null, went: Buzz | undefined) => {
@@ -501,7 +499,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       pinnedRepositories,
       pinRepository,
     };
-  }, [acts, write, notices, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
+  }, [acts, write, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
 }
 
 export interface TasksListing {
@@ -676,7 +674,7 @@ function reached(
 }
 
 function useSameIds(ids: readonly string[]): readonly string[] {
-  const [held, hold] = useState<readonly string[]>(NO_TASK_IDS);
+  const [held, hold] = useState<readonly string[]>(ids);
   const same = ids.length === held.length && ids.every((id, at) => id === held[at]);
 
   if (!same) hold(ids);
@@ -772,7 +770,7 @@ export function useTaskRowWrites(): TaskRowWrites {
           landed ? undefined : MARK_FAILED_NOTES[pinned ? TASK_MARK.PIN : TASK_MARK.UNPIN],
         retry: true,
         subject: { kind: WRITE_SUBJECT.TASK_PIN, id: taskId },
-        went: BUZZ.SELECTION,
+        went: BUZZ.LIGHT,
       });
     };
 
@@ -1023,7 +1021,7 @@ export interface TaskOverview {
 }
 
 function documentRetryLost(cause: unknown): void {
-  console.error("Reading the description again did not go.", cause);
+  console.error("Failed to refetch the description.", cause);
 }
 
 const listedOnce = new Set<string>();
@@ -1234,12 +1232,20 @@ export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | und
     [acts],
   );
 
-  useEffect(() => {
-    if (taskId === undefined) return;
-    looks.open(taskId);
+  const onScreen = useOnScreen();
+  const latest = useRef(activityAt);
 
-    return () => looks.seen(taskId);
-  }, [looks, taskId]);
+  useEffect(() => {
+    latest.current = activityAt;
+  });
+
+  useEffect(() => {
+    if (taskId === undefined || !onScreen) return undefined;
+    looks.open(taskId);
+    looks.moved(taskId, latest.current);
+
+    return () => looks.left();
+  }, [looks, taskId, onScreen]);
 
   useEffect(() => {
     if (taskId !== undefined) looks.moved(taskId, activityAt);

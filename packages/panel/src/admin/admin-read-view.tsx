@@ -56,7 +56,7 @@ export function adminReadView<T>(arms: AdminReadArms<T>): React.JSX.Element {
   const { data, error, isFetching, refetch } = arms.read;
   const reload = () => void refetch();
 
-  if (arms.gate.heldAtGate()) return arms.gate.signedOut();
+  if (arms.gate.heldAtGate?.()) return arms.gate.signedOut();
   const refused = error instanceof AdminReadRefused ? error.refused : undefined;
 
   if (refused === ADMIN_REFUSED.SIGNED_OUT) return arms.gate.signedOut();

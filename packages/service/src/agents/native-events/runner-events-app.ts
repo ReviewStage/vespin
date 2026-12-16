@@ -13,7 +13,6 @@ import {
   recordAgentCompaction,
   recordAgentNativeSession,
   recordAgentStep,
-  recordNativeHanded,
   takeAgentMentionedServers,
 } from "@repo/database/models/agent-store";
 import { markSessionBroken } from "@repo/database/models/claude-session-entries";
@@ -41,12 +40,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import {
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type AgentMachineKind,
-  type AgentPayer,
-} from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentMachineKind, type AgentPayer } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -55,8 +49,16 @@ import {
   type ProviderKeyKind,
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
-import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type Sandbox } from "@repo/sandbox";
-import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type SandboxRegistry } from "@repo/sandbox";
+import {
+  CARRY_ON_REASON,
+  HTTP_METHOD,
+  isRecord,
+  isWireArray,
+  type SandboxProviderKey,
+  type UnparsedWireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   Cause,
   Clock,
@@ -98,7 +100,7 @@ import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
+import { withPlacedRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
   machineRoomAfterLimit,
@@ -112,10 +114,12 @@ import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
-import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
+import { compactNativeTurnHanded, landNativeTurnHandedValue } from "../coder-host/turn-message.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
+  heardFromModel,
   limitResetAt,
   NATIVE_MOMENT,
   type NativeHeld,
@@ -180,6 +184,7 @@ interface Applying {
   readonly target: ConversationTarget;
   readonly agentId: string;
   readonly model: string;
+  readonly harness: PostingHarness;
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
@@ -187,6 +192,7 @@ interface Applying {
   readonly subscriptionId: string | undefined;
   readonly brief: string;
   readonly machine: AgentMachineKind | undefined;
+  readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
 }
 
@@ -247,28 +253,41 @@ export interface RunnerEnded {
 
 export interface RunnerEventsOptions<R = never> {
   readonly read?: NativeReader;
-  readonly ended?: (ended: RunnerEnded) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
-  readonly idled?: (idled: RunnerEnded) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
-  readonly alive?: (alive: RunnerAlive) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
+  readonly ended?: (
+    ended: RunnerEnded,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
+  readonly idled?: (
+    idled: RunnerEnded,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
+  readonly alive?: (
+    alive: RunnerAlive,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry>;
   readonly title?: (
     target: ConversationTarget,
     agent: Agent,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
+  readonly turnStarted?: (
+    agent: Agent,
+  ) => Effect.Effect<void, never, DatabaseServices | SandboxRegistry | HttpClient.HttpClient | R>;
 }
 
 export function sandboxTouched(
   alive: RunnerAlive,
-): Effect.Effect<void, never, Sandbox | DatabaseServices> {
+): Effect.Effect<void, never, SandboxRegistry | DatabaseServices> {
   const { sessionId } = alive;
 
   if (sessionId === undefined) return Effect.void;
 
-  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target);
+  return Effect.asVoid(
+    withPlacedRecordedSandbox(sessionId, (sandboxName) =>
+      touchRunningTurnSandbox(sandboxName, alive.target),
+    ),
+  );
 }
 
 export function sandboxAtRunnerEnd(
   ended: RunnerEnded,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> {
   const { sessionId } = ended;
 
   if (sessionId === undefined) return Effect.void;
@@ -295,7 +314,7 @@ export function sandboxAtRunnerEnd(
 
 export function sandboxAtRunnerIdle(
   idled: RunnerEnded,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> {
   const { sessionId } = idled;
 
   if (sessionId === undefined) return Effect.void;
@@ -457,7 +476,7 @@ function landWrite(
           Effect.flatMap(
             acceptRunnerLine(target.userId, applying.agentId, write.clientId),
             (handed) =>
-              Option.isSome(handed) ? recordNativeHanded(target, handed.value) : Effect.void,
+              Option.isSome(handed) ? landNativeTurnHandedValue(target, handed.value) : Effect.void,
           ),
           writer.takeAwaitingLine(target, {
             clientId: write.clientId,
@@ -673,7 +692,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     if (provider === undefined || applying.payer === undefined) return {};
 
-    if (applying.machine === AGENT_MACHINE.DEVICE) {
+    if (!runsInSandbox(applying)) {
       const { payer, subscriptionId } = applying;
       const cutShort = { payer, subscriptionId };
 
@@ -736,6 +755,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     const reports: string[] = [];
     let afterLimit: AfterLimit | undefined;
     let opening: Readonly<Record<string, string>> | undefined;
+    let heard = false;
 
     for (const { sequence, message } of events) {
       const held: NativeHeld = {
@@ -755,6 +775,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       const accounts = state.turn === undefined ? (opening ?? {}) : (state.turn.accounts ?? {});
 
       const moments = withCallAccounts(state, applying.read(message, held), accounts);
+      heard ||= heardFromModel(moments);
 
       if (afterLimit === undefined && endsOnLimit(state, moments)) {
         afterLimit = yield* roomAfterLimitOf(applying, limitResetOf(state, moments, now));
@@ -767,6 +788,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         attempt: launch,
         queuedTurnId,
         model: applying.model,
+        harness: applying.harness,
         ownKey: applying.payer === AGENT_PAYER.API_KEY,
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
@@ -808,7 +830,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     const ends = runnerEndsOf(batch, held.sequence);
 
     if (ends.length === 0 && turnProgressed(events.length, state)) {
-      yield* progressTurns(conversationId, launch, now);
+      yield* progressTurns(conversationId, launch, now, heard);
     }
 
     const idle =
@@ -1043,9 +1065,9 @@ function landBatch(
 }
 
 function eventCountOf(parsed: UnparsedWireValue): number | undefined {
-  if (!Predicate.isObject(parsed) || !("events" in parsed)) return undefined;
+  if (!isRecord(parsed)) return undefined;
 
-  return Array.isArray(parsed.events) ? parsed.events.length : undefined;
+  return isWireArray(parsed.events) ? parsed.events.length : undefined;
 }
 
 const batchRefused = (
@@ -1070,12 +1092,12 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   | HttpServerRequest.HttpServerRequest
   | DatabaseServices
   | Scope.Scope
-  | Sandbox
+  | SandboxRegistry
   | GitHubApp
   | HttpClient.HttpClient
   | R
 > {
-  const { read, ended, idled, alive, title } = options;
+  const { read, ended, idled, alive, title, turnStarted } = options;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
 
   if (incoming.method !== HTTP_METHOD.POST) {
@@ -1126,6 +1148,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     target,
     agentId: agent.value.id,
     model: agent.value.model,
+    harness,
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
@@ -1133,6 +1156,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     subscriptionId: Option.getOrUndefined(routing)?.subscriptionId ?? undefined,
     brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
     machine: agent.value.machine,
+    sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
   };
 
@@ -1148,6 +1172,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   if (Option.isSome(starting)) {
     yield* Effect.forEach(started, starting.value.heard, { discard: true });
   }
+
+  if (started.length > 0 && turnStarted !== undefined) yield* turnStarted(agent.value);
 
   const listener = yield* Effect.serviceOption(SettledTurnListener);
 
@@ -1254,7 +1280,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
 
 export function runnerEventsApp<R = never>(
   options: RunnerEventsOptions<R> = {},
-): WebRoutes<DatabaseServices | Sandbox | GitHubApp | HttpClient.HttpClient | R> {
+): WebRoutes<DatabaseServices | SandboxRegistry | GitHubApp | HttpClient.HttpClient | R> {
   const endpoint = runnerEventsEndpoint(options);
 
   return Layer.mergeAll(

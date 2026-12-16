@@ -18,6 +18,7 @@ import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { modelChoiceSchema } from "./models-wire.js";
 import { chosenIdSchema, countedNumber, wireUuidSchema } from "./service-wire.js";
 import {
+  LINEAR_TRIGGER_EVENT,
   SENTRY_LEVEL,
   SENTRY_TRIGGER_EVENT,
   SLACK_TRIGGER_EVENT,
@@ -185,6 +186,19 @@ export const slackTriggerSchema = EffectSchema.Struct({
   filters: EffectSchema.optionalKey(slackTriggerFiltersSchema),
 });
 
+const linearTriggerFiltersSchema = EffectSchema.Struct({
+  team: EffectSchema.optionalKey(filterValuesSchema),
+  label: EffectSchema.optionalKey(filterValuesSchema),
+  status: EffectSchema.optionalKey(filterValuesSchema),
+});
+
+const linearTriggerSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(AUTOMATION_TRIGGER.INTEGRATION),
+  provider: EffectSchema.Literal(TRIGGER_PROVIDER.LINEAR),
+  event: EffectSchema.Literals(Object.values(LINEAR_TRIGGER_EVENT)),
+  filters: EffectSchema.optionalKey(linearTriggerFiltersSchema),
+});
+
 const LEGACY_APP_AGENTS = "luke-agents";
 
 const storedGithubTriggerSchema = EffectSchema.Struct({
@@ -206,6 +220,7 @@ export const automationTriggerSchema = EffectSchema.Union([
   webhookTriggerSchema,
   sentryTriggerSchema,
   slackTriggerSchema,
+  linearTriggerSchema,
 ]);
 
 export type AutomationTrigger = typeof automationTriggerSchema.Type;
@@ -241,6 +256,12 @@ const slackTriggerReadSchema = EffectSchema.Struct({
   event: itemKind(slackTriggerSchema.fields.event),
 });
 
+const linearTriggerReadSchema = EffectSchema.Struct({
+  ...linearTriggerSchema.fields,
+  provider: itemKind(linearTriggerSchema.fields.provider),
+  event: itemKind(linearTriggerSchema.fields.event),
+});
+
 export const automationTriggerReadSchema = readingUnknownAs(
   EffectSchema.Union([
     EffectSchema.Struct({
@@ -255,6 +276,7 @@ export const automationTriggerReadSchema = readingUnknownAs(
     webhookTriggerSchema,
     sentryTriggerReadSchema,
     slackTriggerReadSchema,
+    linearTriggerReadSchema,
   ]),
   { kind: AUTOMATION_TRIGGER.WEBHOOK },
 );
@@ -265,7 +287,8 @@ export type IntegrationTrigger = Extract<
 >;
 
 export type IntegrationTriggerFilters = typeof sentryTriggerFiltersSchema.Type &
-  typeof slackTriggerFiltersSchema.Type;
+  typeof slackTriggerFiltersSchema.Type &
+  typeof linearTriggerFiltersSchema.Type;
 
 const agentActionSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(AUTOMATION_ACTION.AGENT),
@@ -455,6 +478,13 @@ export const AUTOMATION_RUN_REASON = {
 export type AutomationRunReason =
   (typeof AUTOMATION_RUN_REASON)[keyof typeof AUTOMATION_RUN_REASON];
 
+export const AUTOMATION_PAUSED_REASON = {
+  FAILURES: "failures",
+} as const;
+
+export type AutomationPausedReason =
+  (typeof AUTOMATION_PAUSED_REASON)[keyof typeof AUTOMATION_PAUSED_REASON];
+
 export const automationRunStatusSchema = EffectSchema.Literals(
   Object.values(AUTOMATION_RUN_STATUS),
 );
@@ -514,7 +544,6 @@ const automationSummarySchema = EffectSchema.Struct({
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   target: optionalReadingUnknown(automationTargetSchema),
   archiveSuccessful: EffectSchema.optionalKey(EffectSchema.Boolean),
-  slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOn: optionalReadingUnknown(EffectSchema.NullOr(agentRunsOnRequestSchema)),
   webhookUrl: EffectSchema.optionalKey(EffectSchema.String),
@@ -558,6 +587,7 @@ export const automationCreateRequestSchema = EffectSchema.Struct({
   archiveSuccessful: EffectSchema.optionalKey(EffectSchema.Boolean),
   slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.optionalKey(automationPresetSchema),
+  proposal: EffectSchema.optionalKey(wireUuidSchema),
 });
 
 export const AUTOMATION_WEBHOOK = {
@@ -582,9 +612,25 @@ export const automationChangeRequestSchema = EffectSchema.Struct({
   slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
+const UTF8_ENCODER = new TextEncoder();
+
+export const webhookPayloadSchema = EffectSchema.String.check(
+  EffectSchema.makeFilter(
+    (payload) =>
+      !payload.includes(String.fromCharCode(0)) &&
+      UTF8_ENCODER.encode(payload).byteLength <= AUTOMATION_WEBHOOK.MAX_BODY_BYTES,
+  ),
+);
+
 export const automationRunRequestSchema = EffectSchema.Struct({
   idempotencyKey: wireUuidSchema,
-});
+  payload: EffectSchema.optionalKey(webhookPayloadSchema),
+  replayRunId: EffectSchema.optionalKey(wireUuidSchema),
+}).check(
+  EffectSchema.makeFilter(
+    ({ payload, replayRunId }) => payload === undefined || replayRunId === undefined,
+  ),
+);
 
 export const automationRunAnswerSchema = EffectSchema.Struct({
   run: automationRunSummarySchema,

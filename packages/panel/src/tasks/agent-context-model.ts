@@ -21,8 +21,6 @@ export type ContextPart = (typeof CONTEXT_PART)[keyof typeof CONTEXT_PART];
 
 const NEAR_SHARE = 0.1;
 
-const ESTIMATE_MARK = "~";
-
 const BRIEF_LABEL = {
   [AGENT_BRIEF.DESCRIPTION]: "Description",
   [AGENT_BRIEF.PROMPT]: "Prompt",
@@ -33,7 +31,6 @@ export interface ContextRow {
   readonly part: ContextPart;
   readonly label: string;
   readonly tokens: number;
-  readonly estimated: boolean;
 }
 
 export interface ContextStat {
@@ -72,7 +69,7 @@ export function contextFullLine(context: AgentContext): string {
 }
 
 export function contextTotalLine(context: AgentContext): string {
-  return `${ESTIMATE_MARK}${formatCompact(context.inputTokens)} / ${formatCompact(context.windowTokens)} tokens`;
+  return `${formatCompact(context.inputTokens)} / ${formatCompact(context.windowTokens)} tokens`;
 }
 
 export function contextRows(context: AgentContext, brief: AgentBrief | undefined): ContextRow[] {
@@ -83,22 +80,19 @@ export function contextRows(context: AgentContext, brief: AgentBrief | undefined
       part: CONTEXT_PART.SYSTEM_PROMPT,
       label: "System prompt",
       tokens: systemPromptTokens,
-      estimated: true,
     },
     {
       part: CONTEXT_PART.TOOL_DEFINITIONS,
       label: "Tool definitions",
       tokens: toolDefinitionTokens,
-      estimated: true,
     },
-  ];
+  ].filter((row) => row.tokens > 0);
 
   if (briefTokens !== undefined) {
     rows.push({
       part: CONTEXT_PART.BRIEF,
       label: BRIEF_LABEL[brief ?? AGENT_BRIEF.DESCRIPTION],
       tokens: briefTokens,
-      estimated: true,
     });
   }
 
@@ -110,14 +104,13 @@ export function contextRows(context: AgentContext, brief: AgentBrief | undefined
     part: CONTEXT_PART.CONVERSATION,
     label: "Conversation",
     tokens: Math.max(0, left),
-    estimated: true,
   });
 
   return fitted;
 }
 
 export function rowCount(row: ContextRow): string {
-  return row.estimated ? `${ESTIMATE_MARK}${formatCompact(row.tokens)}` : formatCompact(row.tokens);
+  return formatCompact(row.tokens);
 }
 
 export function rowWidth(row: ContextRow, context: AgentContext): number {

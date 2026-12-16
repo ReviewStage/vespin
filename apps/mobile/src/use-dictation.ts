@@ -6,18 +6,33 @@ import {
   BUZZ,
   buzz,
   type ComposerDictation,
+  combinedDictationWords,
   DICTATION_PHASE,
   type DictationPhase,
+  wordsHandedBack,
 } from "@repo/ui-native";
 import {
+  getRecordingPermissionsAsync,
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
+  setIsAudioActiveAsync,
   useAudioRecorder,
 } from "expo-audio";
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createDictationAudioCoordinator,
+  createDictationPermissionCache,
+  createDictationSession,
+  DICTATION_BUZZ,
+  DICTATION_SESSION_PHASE,
+  type DictationAudioSeam,
+  type DictationBuzz,
+  type DictationSession,
+  type DictationSessionPhase,
+} from "./dictation-audio.js";
 import { useHostActs } from "./host/host-provider.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
 
@@ -51,13 +66,36 @@ function dropClip(uri: string | null): void {
   try {
     new File(uri).delete();
   } catch (cause) {
-    logged("A dictated clip could not be deleted")(cause);
+    logged("Failed to delete the dictation clip")(cause);
   }
 }
 
-function releaseMicrophone(): void {
-  setAudioModeAsync({ allowsRecording: false }).catch(logged("The microphone was not let go"));
-}
+const DICTATION_AUDIO_SEAM: DictationAudioSeam = {
+  setAudioMode: setAudioModeAsync,
+  setAudioActive: setIsAudioActiveAsync,
+  onError: (what, cause) => logged(what)(cause),
+};
+
+const dictationAudio = createDictationAudioCoordinator(DICTATION_AUDIO_SEAM);
+
+const dictationPermission = createDictationPermissionCache({
+  getPermission: getRecordingPermissionsAsync,
+  requestPermission: requestRecordingPermissionsAsync,
+});
+
+const PHASE_MAP: Record<DictationSessionPhase, DictationPhase> = {
+  [DICTATION_SESSION_PHASE.IDLE]: DICTATION_PHASE.IDLE,
+  [DICTATION_SESSION_PHASE.RECORDING]: DICTATION_PHASE.RECORDING,
+  [DICTATION_SESSION_PHASE.TRANSCRIBING]: DICTATION_PHASE.TRANSCRIBING,
+  [DICTATION_SESSION_PHASE.SENDING]: DICTATION_PHASE.SENDING,
+};
+
+const BUZZ_MAP: Record<DictationBuzz, (typeof BUZZ)[keyof typeof BUZZ]> = {
+  [DICTATION_BUZZ.MEDIUM]: BUZZ.MEDIUM,
+  [DICTATION_BUZZ.LIGHT]: BUZZ.LIGHT,
+  [DICTATION_BUZZ.SUCCESS]: BUZZ.SUCCESS,
+  [DICTATION_BUZZ.ERROR]: BUZZ.ERROR,
+};
 
 export interface Dictation {
   readonly dictation: ComposerDictation;
@@ -68,200 +106,111 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const acts = useHostActs();
   const recorder = useAudioRecorder(RECORDING);
 
+  const sessionRef = useRef<DictationSession | null>(null);
+
   const readPower = useCallback(
-    () => (rigDictationPower === undefined ? recorder.getStatus().metering : rigDictationPower()),
+    () =>
+      rigDictationPower === undefined
+        ? sessionRef.current?.isRecorderActive()
+          ? recorder.getStatus().metering
+          : undefined
+        : rigDictationPower(),
     [recorder],
   );
 
   const [phase, setPhase] = useState<DictationPhase>(DICTATION_PHASE.IDLE);
-  const [startedAt, setStartedAt] = useState<number | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
+
   const held = useRef(words);
+  const onWordsRef = useRef(onWords);
+  const actsRef = useRef(acts);
   useEffect(() => {
     held.current = words;
-  }, [words]);
-  const recording = useRef(0);
-  const standing = useRef(true);
-  const busy = useRef(false);
+    onWordsRef.current = onWords;
+    actsRef.current = acts;
+  }, [acts, onWords, words]);
 
-  useEffect(
-    () => () => {
-      standing.current = false;
-      recording.current += 1;
+  useEffect(() => {
+    void dictationPermission.warm();
+  }, []);
 
-      if (recorder.isRecording) {
-        recorder
-          .stop()
-          .then(() => dropClip(recorder.uri))
-          .catch(logged("A recording was not stopped"));
-        releaseMicrophone();
-      }
-    },
-    [recorder],
-  );
+  useEffect(() => {
+    const session = createDictationSession({
+      audio: dictationAudio,
+      permission: dictationPermission,
+      recorder,
+      maxDurationMs: DICTATION_BOUNDS.MAX_DURATION_MS,
+      autoStopMs: AUTO_STOP_MS,
+      notes: {
+        denied: DICTATION_NOTE.MICROPHONE_DENIED,
+        micFailed: DICTATION_NOTE.MICROPHONE_FAILED,
+        noWords: DICTATION_NOTE.NO_WORDS,
+        failed: DICTATION_NOTE.FAILED,
+        keyMissing: DICTATION_NOTE.OPENAI_KEY_MISSING,
+      },
+      isKeyMissing: (failure) => failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING,
+      dropClip,
+      transcribe: async (uri, durationMs) => {
+        const audio = await new File(uri).base64();
 
-  const cancelRef = useRef<() => void>(() => undefined);
-  const unfocused = useRef(0);
+        return actsRef.current[ACT_KIND.DICTATION_TRANSCRIBE]({
+          audio,
+          audioType: DICTATION_AUDIO.MP4,
+          durationMs,
+          keywords: [],
+        });
+      },
+      readDraft: () => held.current,
+      combineWords: combinedDictationWords,
+      setWords: (next) => onWordsRef.current(next),
+      restoreWords: (combined) => onWordsRef.current(wordsHandedBack(combined, held.current)),
+      onPhase: (next) => setPhase(PHASE_MAP[next]),
+      onWords: (heard) => onWordsRef.current(combinedDictationWords(held.current, heard)),
+      onNote: setNote,
+      onBuzz: (kind) => buzz(BUZZ_MAP[kind]),
+      onError: (what, cause) => logged(what)(cause),
+    });
+
+    sessionRef.current = session;
+
+    return () => {
+      if (sessionRef.current === session) sessionRef.current = null;
+      session.dispose();
+    };
+  }, [recorder]);
+
   useFocusEffect(
     useCallback(
       () => () => {
-        unfocused.current += 1;
-
-        if (recorder.isRecording) cancelRef.current();
+        sessionRef.current?.blur();
       },
-      [recorder],
+      [],
     ),
   );
 
-  const fail = (said: string) => {
-    busy.current = false;
+  const onStart = useCallback(() => {
+    void sessionRef.current?.start();
+  }, []);
 
-    if (!standing.current) return;
-    buzz(BUZZ.ERROR);
-    setNote(said);
-    setPhase(DICTATION_PHASE.IDLE);
-    setStartedAt(undefined);
-  };
+  const onCancel = useCallback(() => {
+    sessionRef.current?.cancel();
+  }, []);
 
-  const finish = async (which: number, began: number) => {
-    if (recording.current !== which) return;
-    recording.current += 1;
-    setPhase(DICTATION_PHASE.TRANSCRIBING);
+  const onFinish = useCallback(() => {
+    void sessionRef.current?.finish();
+  }, []);
 
-    try {
-      await recorder.stop();
-    } catch (cause) {
-      logged("A recording was not stopped")(cause);
-      releaseMicrophone();
-      dropClip(recorder.uri);
-      fail(DICTATION_NOTE.FAILED);
-
-      return;
-    }
-
-    releaseMicrophone();
-    const uri = recorder.uri;
-
-    try {
-      if (uri === null) throw new Error("The recorder kept no file.");
-
-      const audio = await new File(uri).base64();
-
-      const answer = await acts[ACT_KIND.DICTATION_TRANSCRIBE]({
-        audio,
-        audioType: DICTATION_AUDIO.MP4,
-        durationMs: Math.min(Date.now() - began, DICTATION_BOUNDS.MAX_DURATION_MS),
-        keywords: [],
-      });
-
-      if ("failure" in answer) {
-        fail(
-          answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
-            ? DICTATION_NOTE.OPENAI_KEY_MISSING
-            : DICTATION_NOTE.FAILED,
-        );
-
-        return;
-      }
-
-      const heard = answer.text.trim();
-
-      if (heard === "") {
-        fail(DICTATION_NOTE.NO_WORDS);
-
-        return;
-      }
-
-      busy.current = false;
-
-      if (!standing.current) return;
-      const before = held.current.trimEnd();
-      onWords(before === "" ? heard : `${before} ${heard}`);
-      setPhase(DICTATION_PHASE.IDLE);
-      setStartedAt(undefined);
-      buzz(BUZZ.SUCCESS);
-    } catch (cause) {
-      logged("A dictated clip was not transcribed")(cause);
-      fail(DICTATION_NOTE.FAILED);
-    } finally {
-      dropClip(uri);
-    }
-  };
-
-  const start = async () => {
-    if (busy.current) return;
-    busy.current = true;
-    setNote(undefined);
-    const focus = unfocused.current;
-    const left = () => unfocused.current !== focus || !standing.current;
-    const permission = await requestRecordingPermissionsAsync();
-
-    if (left()) {
-      busy.current = false;
-
-      return;
-    }
-
-    if (!permission.granted) {
-      fail(DICTATION_NOTE.MICROPHONE_DENIED);
-
-      return;
-    }
-
-    try {
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
-
-      if (left()) {
-        releaseMicrophone();
-        busy.current = false;
-
-        return;
-      }
-
-      recorder.record();
-    } catch (cause) {
-      logged("The microphone could not be opened")(cause);
-      releaseMicrophone();
-      fail(DICTATION_NOTE.MICROPHONE_FAILED);
-
-      return;
-    }
-
-    recording.current += 1;
-    const which = recording.current;
-    const began = Date.now();
-    setStartedAt(began);
-    setPhase(DICTATION_PHASE.RECORDING);
-    buzz(BUZZ.SELECTION);
-    setTimeout(() => void finish(which, began), AUTO_STOP_MS);
-  };
-
-  const cancel = () => {
-    busy.current = false;
-    recording.current += 1;
-    setPhase(DICTATION_PHASE.IDLE);
-    setStartedAt(undefined);
-    recorder
-      .stop()
-      .then(() => dropClip(recorder.uri))
-      .catch(logged("A recording was not stopped"))
-      .finally(releaseMicrophone);
-  };
-
-  useEffect(() => {
-    cancelRef.current = cancel;
-  });
+  const onSend = useCallback((send: (words: string) => boolean | Promise<boolean>) => {
+    void sessionRef.current?.send(send);
+  }, []);
 
   return {
     dictation: {
       phase,
-      startedAt,
-      onStart: () => void start(),
-      onCancel: cancel,
-      onFinish: () => {
-        if (startedAt !== undefined) void finish(recording.current, startedAt);
-      },
+      onStart,
+      onCancel,
+      onFinish,
+      onSend,
       readPower,
     },
     note,

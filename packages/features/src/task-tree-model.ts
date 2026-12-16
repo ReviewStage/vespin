@@ -136,6 +136,10 @@ function viewGroups(
     : [{ repository: null, tasks: grouped.tasks }];
 }
 
+export function pinnedTreeGroup(rows: readonly DrawnTaskRow[]): TaskTreeGroup {
+  return { kind: TASK_TREE_GROUP.PINNED, key: TASK_TREE_GROUP.PINNED, title: PINNED_HEAD, rows };
+}
+
 export function taskTree(input: TaskTreeInput): TaskTree {
   const { view, workspaceId, readerId, treeView } = input;
   const listed = workspaceTasks(view.tasks, workspaceId);
@@ -181,15 +185,7 @@ export function taskTree(input: TaskTreeInput): TaskTree {
     treeView.grouping === TASK_GROUPING.REPOSITORY && repositoryHeadingsDrawn(homedGroups);
 
   return {
-    pinned:
-      pinned.length === 0
-        ? undefined
-        : {
-            kind: TASK_TREE_GROUP.PINNED,
-            key: TASK_TREE_GROUP.PINNED,
-            title: PINNED_HEAD,
-            rows: drawn(0),
-          },
+    pinned: pinned.length === 0 ? undefined : pinnedTreeGroup(drawn(0)),
     following:
       followingRows.length === 0
         ? undefined

@@ -1,0 +1,3 @@
+-- Every row standing was held to the tighter bound this replaces, so the looser check is not validated over them: a validation would read the whole table under the lock that holds back every attachment written meanwhile, since every pending migration runs in one transaction.
+ALTER TABLE "attachment" DROP CONSTRAINT "attachment_phone_copy";--> statement-breakpoint
+ALTER TABLE "attachment" ADD CONSTRAINT "attachment_phone_copy" CHECK (("phone_blob_key" is null and "phone_byte_count" is null) or ("content_type" in ('video/webm', 'audio/ogg') and "phone_byte_count" <= 100000000)) NOT VALID;

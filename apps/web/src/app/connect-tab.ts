@@ -75,6 +75,7 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
     const integration = client[INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT];
     const github = client[WORKSPACE_ACT_KIND.WORKSPACE_GITHUB_CONNECT];
     const slack = client[WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL];
+    const linear = client[WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL];
     const managerSlack = client[ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL];
     const billingSetup = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_SETUP];
     const billingPortal = client[WORKSPACE_ACT_KIND.WORKSPACE_BILLING_PORTAL];
@@ -96,6 +97,8 @@ export function connectTabs(browser: ConnectBrowser): ConnectTabs {
         press(() => github(...args)),
       [WORKSPACE_ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL]: (...args: Parameters<typeof slack>) =>
         press(() => slack(...args)),
+      [WORKSPACE_ACT_KIND.WORKSPACE_LINEAR_INSTALL]: (...args: Parameters<typeof linear>) =>
+        press(() => linear(...args)),
       [ACCOUNT_ASK_ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: (
         ...args: Parameters<typeof managerSlack>
       ) => press(() => managerSlack(...args)),

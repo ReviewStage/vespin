@@ -77,6 +77,7 @@ import {
   checksCount,
   DETAIL_PAGE_INSET,
   DetailPage,
+  EditedMark,
   EmptyState,
   ErrorState,
   Fill,
@@ -111,6 +112,7 @@ import {
   Stack,
   TEXT_ELEMENT,
   TEXT_FONT,
+  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TIME_LOOK,
@@ -162,9 +164,11 @@ import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { PanelHeadRoomContext } from "../desktop/panel-head-room.js";
 import {
   type HandTabActions,
   HandTabActionsContext,
+  handedBarMenu,
   type TabActionGroups,
   useHandedTabActions,
 } from "../desktop/strip-tabs.js";
@@ -221,6 +225,7 @@ import {
 import { DiffListTopRoomContext } from "./diff-list.js";
 import { PierreDiff, useDiffLook } from "./file-diff.js";
 import type { TreeShown } from "./file-view.js";
+import { type EditedGitHubBody, useGitHubEditHistory } from "./github-edit-history.js";
 import { MergeControl, MergeStatus } from "./merge-box.js";
 import { OpenOnGitHubButton } from "./open-on-github-button.js";
 import {
@@ -245,6 +250,7 @@ import {
 } from "./pull-request-comment-box.js";
 import { PullRequestDescription } from "./pull-request-description.js";
 import { PullRequestLabels } from "./pull-request-labels.js";
+import { PullRequestOrigin } from "./pull-request-origin.js";
 import { HeaderReviewers, OpenedLine, ReviewStanding, useNamer } from "./pull-request-people.js";
 import {
   LabelPicker,
@@ -774,6 +780,8 @@ function ThreadMenu({
   );
 }
 
+const FILES_MENU_THING = "Files changed";
+
 const ENTRY_THING = { COMMENT: "Comment", REVIEW: "Review" } as const;
 
 type EntryThing = (typeof ENTRY_THING)[keyof typeof ENTRY_THING];
@@ -984,6 +992,7 @@ function ThreadComment({
   const acts = start ?? own;
   const writer = useNamer()(comment.by);
   const words = <EntryWords entry={comment} picture={picture} subject={comment.subject} />;
+  const edited = editedBodyOf(comment, actorName(writer), comment.subject, comment.editedAt);
 
   const reply: AnnotationReply | undefined = first
     ? undefined
@@ -993,6 +1002,7 @@ function ThreadComment({
         at: comment.at,
         now,
         status: draft === undefined ? undefined : <PendingWords />,
+        edited: <GitHubEdited body={edited} />,
         trailing: draft === undefined ? undefined : <CommentTools>{acts.menu}</CommentTools>,
       };
 
@@ -1001,6 +1011,7 @@ function ThreadComment({
       {draft === undefined ? (
         <>
           {words}
+          {first ? <GitHubEditedLine body={edited} /> : null}
           <Reactions reactions={comment.reactions} subject={comment.subject} />
         </>
       ) : (
@@ -1040,6 +1051,33 @@ function PendingDraft({
       />
     </>
   );
+}
+
+function GitHubEdited({ body }: { body: EditedGitHubBody }): React.JSX.Element | null {
+  const history = useGitHubEditHistory(body);
+
+  if (body.editedAt === undefined) return null;
+
+  return <EditedMark history={history} />;
+}
+
+function GitHubEditedLine({ body }: { body: EditedGitHubBody }): React.JSX.Element | null {
+  if (body.editedAt === undefined) return null;
+
+  return (
+    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.P}>
+      <GitHubEdited body={body} />
+    </Text>
+  );
+}
+
+function editedBodyOf(
+  words: { readonly body: string; readonly markdown?: string | undefined },
+  by: string,
+  subject: string | undefined,
+  editedAt: number | undefined,
+): EditedGitHubBody {
+  return { subject, by, text: words.markdown ?? words.body, editedAt };
 }
 
 function OnGitHubLink({ href, children }: { href: string; children: string }): React.JSX.Element {
@@ -1304,6 +1342,11 @@ function EntryCard({
         nameRef={<ActorRef actor={writer} nameOnly />}
         at={entry.at}
         now={now}
+        edited={
+          <GitHubEdited
+            body={editedBodyOf(entry, actorName(writer), entry.subject, entry.editedAt)}
+          />
+        }
         trailing={
           <>
             {entry.state === undefined ? null : <ReviewStanding state={entry.state} />}
@@ -1753,11 +1796,27 @@ function DescriptionRawBlock({
   return <GitHubWords source={{ markdown: source }} picture={rendered} />;
 }
 
+function DescriptionEdited({
+  pullRequest,
+  subject,
+  editedAt,
+}: {
+  pullRequest: AgentOverviewPullRequest;
+  subject: string | undefined;
+  editedAt: number | undefined;
+}): React.JSX.Element | null {
+  const name = useNamer();
+  const by = pullRequest.author === undefined ? "" : actorName(name(pullRequest.author));
+
+  return <GitHubEditedLine body={{ subject, by, text: pullRequest.body ?? "", editedAt }} />;
+}
+
 function DescriptionPart({
   part,
   onRead,
   reactions,
   subject,
+  editedAt,
   picture,
   fold,
 }: {
@@ -1765,6 +1824,7 @@ function DescriptionPart({
   onRead: ReadAgain;
   reactions: readonly ReactionGroup[] | undefined;
   subject: string | undefined;
+  editedAt: number | undefined;
   picture: GitHubPictureDrawer;
   fold: SectionFold;
 }): React.JSX.Element | null {
@@ -1804,6 +1864,9 @@ function DescriptionPart({
             {PULL_REQUEST_WORDS.NO_DESCRIPTION}
           </p>
         ))
+      )}
+      {part.kind === PART.PENDING ? null : (
+        <DescriptionEdited pullRequest={part.value} subject={subject} editedAt={editedAt} />
       )}
       {part.kind === PART.PENDING ? null : <Reactions reactions={reactions} subject={subject} />}
     </Section>
@@ -2223,7 +2286,12 @@ function ConversationView({
   kept,
   landing,
   shown: viewShown,
+  origin,
 }: {
+  origin: {
+    readonly pullRequest: RepositoryPullRequestParams;
+    readonly openerId: string | undefined;
+  };
   pictures: GitHubPictureScope;
   parts: OverviewParts;
   url: string | undefined;
@@ -2291,11 +2359,17 @@ function ConversationView({
       gutter={SCROLL_GUTTER.STABLE}
     >
       <div className="pull-request-page px-pull-request-page pt-section-gap text-body text-foreground wrap-anywhere [--pull-request-page-measure:var(--ui-page-measure)]">
+        <PullRequestOrigin
+          pullRequest={origin.pullRequest}
+          openerId={origin.openerId}
+          openedAt={landed(parts.pullRequest)?.createdAt}
+        />
         <DescriptionPart
           part={parts.pullRequest}
           onRead={parts.ask.pullRequest}
           reactions={landed(parts.conversation)?.descriptionReactions}
           subject={landed(parts.conversation)?.descriptionSubject}
+          editedAt={landed(parts.conversation)?.descriptionEditedAt}
           picture={picture}
           fold={{
             open: filters.descriptionOpen,
@@ -2531,9 +2605,9 @@ export function PullRequestTab({
   taskId,
   ...props
 }: PullRequestTabProps): React.JSX.Element {
-  const published = useMemo(
+  const opened = useMemo(
     () =>
-      [...control.pullRequests.values()].find((each) => {
+      [...control.pullRequests].find(([, each]) => {
         const address = pullRequestAddressOf(each.url);
 
         return address !== undefined && samePullRequestAddress(address, pullRequest);
@@ -2541,12 +2615,14 @@ export function PullRequestTab({
     [control.pullRequests, pullRequest],
   );
 
+  const published = opened?.[1];
+
   const source = usePullRequestSourceOf(pullRequest, { taskId }, published);
 
   return (
     <PullRequestSourceProvider value={source}>
       <WritePlaceProvider value={source.place}>
-        <PullRequestTabBody {...props} source={source} />
+        <PullRequestTabBody {...props} source={source} openerId={opened?.[0]} />
       </WritePlaceProvider>
     </PullRequestSourceProvider>
   );
@@ -2726,8 +2802,10 @@ function PullRequestTabBody({
   view,
   onView,
   onActions,
+  openerId,
 }: Omit<PullRequestTabProps, "control" | "pullRequest" | "taskId"> & {
   source: PullRequestSource;
+  openerId: string | undefined;
 }): React.JSX.Element {
   const id = useId();
 
@@ -2949,6 +3027,8 @@ function PullRequestTabBody({
   );
 
   const fold = useHeaderFold(phone);
+  const claimHeadRoom = useContext(PanelHeadRoomContext);
+  const headRoom = phone ? undefined : claimHeadRoom;
   const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
 
   const page = (
@@ -2982,8 +3062,18 @@ function PullRequestTabBody({
                   ref={fold.header}
                   className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset"
                 >
-                  <div className="pull-request-title-row">
-                    <HeaderTitle title={title} writes={writes} />
+                  <div
+                    className="pull-request-title-row"
+                    data-docked={headRoom === undefined ? undefined : ""}
+                  >
+                    {headRoom === undefined ? (
+                      <HeaderTitle title={title} writes={writes} />
+                    ) : (
+                      <div className="pull-request-title-line">
+                        <HeaderTitle title={title} writes={writes} />
+                        <div ref={headRoom} className="pull-request-head-room" />
+                      </div>
+                    )}
                     {held === undefined ? null : (
                       <div className="pull-request-state">
                         <PullRequestStateMenu
@@ -3038,10 +3128,15 @@ function PullRequestTabBody({
                       items={tabsOf(parts, published, held, changes, chapters)}
                       value={view}
                       onChange={onView}
-                      look={CHOICE_BAR_LOOK.FILL}
+                      look={CHOICE_BAR_LOOK.UNDERLINE}
                       fold={tabsFold}
                       panels={ids}
                     />
+                  }
+                  menu={
+                    phone || view !== PULL_REQUEST_VIEW.FILES || viewActions.held?.view !== view
+                      ? undefined
+                      : handedBarMenu(FILES_MENU_THING, viewActions.held.actions)
                   }
                   actions={
                     reviewable ? (
@@ -3071,6 +3166,7 @@ function PullRequestTabBody({
                     kept={kept}
                     landing={threadJumps.conversationLanding ?? anchors.landing}
                     shown={view === PULL_REQUEST_VIEW.CONVERSATION}
+                    origin={{ pullRequest, openerId }}
                   />
                 </Fill>
                 <Fill
@@ -3143,6 +3239,7 @@ function PullRequestTabBody({
                       lineComments={{ pending: pendingReview, onWritten: written }}
                       reads={changes}
                       reveal={threadJumps.filesReveal}
+                      fileCount={published?.changedFiles}
                     />
                   </HandTabActionsContext>
                 </PendingSurfaceProvider>

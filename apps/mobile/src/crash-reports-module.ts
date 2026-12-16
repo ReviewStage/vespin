@@ -3,6 +3,7 @@ import { type NativeModule, requireNativeModule } from "expo";
 declare class CrashReportsModule extends NativeModule {
   sharesUsageData(): boolean;
   keepSharesUsageData(shares: boolean): void;
+  installedBuildNumber(): string | null;
   processStartedAt(): number | null;
   nextFrameShownAt(): Promise<number>;
 }

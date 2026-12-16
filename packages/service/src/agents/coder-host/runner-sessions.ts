@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type AgyToolListing,
   type ContentBlock,
+  GATEWAY_ENV,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
   type InputLine,
@@ -10,14 +11,23 @@ import {
   type LaunchPath,
   RUNNER_END,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
+  RUNNER_HARNESS,
+  RUNNER_LINES,
   type RunnerConfig,
   type RunnerEnd,
   type RunnerTrace,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
-import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
+import {
+  agentSandboxBeatsOf,
+  agentSandboxHeld,
+  agentSandboxHolds,
+  WORK_BEATS,
+} from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
+import { sessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
 import {
   type Agent,
   hasRepository,
@@ -34,6 +44,7 @@ import {
   restoreAgentRunnerToken,
   runnerLaunchOf,
 } from "@repo/database/models/agent-store";
+import { tombstoneUnwrittenUploads } from "@repo/database/models/attachment-blob-tombstones";
 import { holdsSession, markSessionBroken } from "@repo/database/models/claude-session-entries";
 import {
   clearNativeRewindHanded,
@@ -48,22 +59,32 @@ import {
 import {
   ANY_LAUNCH,
   clearRunnerLines,
+  firstWaitingRunnerLine,
   holdingAgentLines,
+  notedRunnerLine,
   queueRunnerLine,
+  RUNNER_RETIRE_HOLD,
   requeueRunnerLine,
+  retireIdleRunner,
   runnerLineWaitingSince,
+  swapWaitingRunnerWords,
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
-import { turnAwaitedByLine } from "@repo/database/models/turn-state";
+import { hasOpenTurn, turnAwaitedByLine } from "@repo/database/models/turn-state";
 import { listWorkspaceVariables } from "@repo/database/models/workspace-environment-store";
 import {
   readInstallScript,
   readRepositorySetup,
 } from "@repo/database/models/workspace-sandbox-script-store";
-import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
-import type { AgentSandboxBeatKind } from "@repo/database/schemas/agent-sandbox";
-import type { RunnerLineFile } from "@repo/database/schemas/runner-line";
+import { readAccountNames } from "@repo/database/models/workspace-store";
+import { type ConversationTarget, NOTE_STANDING, storeWriter } from "@repo/database/models/writer";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  type AgentSandboxBeatKind,
+} from "@repo/database/schemas/agent-sandbox";
+import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPermissionMode,
@@ -71,26 +92,30 @@ import {
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { leadingCommand } from "@repo/features/slash-command";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
+  ENDED_STATUSES,
+  isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
-  SANDBOX_STATUS,
-  Sandbox,
   type SandboxError,
   type SandboxFile,
   SandboxGone,
+  type SandboxRegistry,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { TURN_STATUS, type WireValue } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -101,10 +126,10 @@ import {
   Duration,
   Effect,
   Exit,
-  Match,
   Option,
   Predicate,
   Redacted,
+  Ref,
   Result,
   Schedule,
   Schema,
@@ -119,16 +144,27 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
-import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
-import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
-import { writtenFileLine, writtenTextLine } from "../attached-files.js";
+import {
+  BLOB_STORE_FAILURE,
+  BlobStore,
+  BlobStoreFailure,
+  logBlobStoreFailure,
+} from "../../storage/blob-store.js";
+import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
+import {
+  type FileWordsSwap,
+  missedFileSwap,
+  type StoredFileBody,
+  storedFileOf,
+  unreachedFileLine,
+  writtenFileLine,
+  writtenTextLine,
+} from "../attached-files.js";
 import {
   AgentMachine,
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
-  type DeliveredCredentials,
   type FoundPlace,
-  type HomeFile,
   LaunchRefused,
   type MachineLayout,
   type MachineLifecycle,
@@ -142,8 +178,15 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
+import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
+import { isBlobStoreUnconfigured, withStagedFiles } from "../machine/stored-file-fetch.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
-import { LAUNCH_SWAP } from "../sandbox-firewall.js";
+import {
+  agentPlacedSandbox,
+  onSessionSandbox,
+  sessionPlacedSandbox,
+} from "../sandbox-placement.js";
 import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -159,17 +202,17 @@ import {
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
-import { BEARER_PREFIX, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
 import { CODER, CODER_REFUSAL } from "./bounds.js";
 import {
   type AgentRepositoryRead,
-  agentFirewallSources,
+  agentGitHubCredential,
   agentRepositoryRead,
   CheckoutRefused,
   type CheckoutServices,
-  launchFirewallSources,
+  launchGitHubCredential,
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
@@ -178,6 +221,7 @@ import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-c
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
+import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
@@ -187,14 +231,22 @@ import {
   type NativeSessions,
   RUNNER_ANSWER,
   RUNNER_CHOICE,
+  refusedLineEnd,
   TURN_HANDOVER,
   type TurnHandover,
 } from "./runtime-sessions.js";
 import { nativeSkills } from "./skills.js";
+import {
+  carriesSourceWork,
+  SOURCE_MISSED_METADATA,
+  SOURCE_MISSED_NOTE,
+  sourceMissedKey,
+} from "./source-missed.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 import {
   type AgentSwitched,
   handedToFreshSession,
+  type PromptHeld,
   type SandboxResized,
   switchedWords,
   type TurnHanded,
@@ -204,8 +256,10 @@ import {
   coderTurnMessage,
   handedValue,
   heldNativeTurnHanded,
+  landNativeTurnHanded,
   readNativeTurnHanded,
   readPendingTurnHanded,
+  recordNativePromptHeld,
   recordNativeTurnHanded,
 } from "./turn-message.js";
 
@@ -214,7 +268,7 @@ export type RunnerServices =
   | AgentMachine
   | AgentImage
   | HostedEnvironment
-  | Sandbox;
+  | SandboxRegistry;
 
 export interface RunnerSessionsOptions {
   readonly userId: string;
@@ -233,16 +287,25 @@ export interface RunnerSessionsOptions {
   readonly instructions: (
     agent: Agent,
     place: Pick<MachineLayout, "checkoutPath" | "sharedFiles">,
-  ) => Effect.Effect<string>;
+  ) => Effect.Effect<LaunchInstructions>;
   readonly nextSequence: (
     conversationId: string,
   ) => Effect.Effect<number, { readonly _tag: string }>;
 }
 
+export interface LaunchInstructions {
+  readonly text: string;
+  readonly held: PromptHeld;
+}
+
+export interface LaunchConfig {
+  readonly config: RunnerConfig;
+  readonly held: PromptHeld;
+}
+
 export interface HarnessLaunch {
   readonly env: Readonly<Record<string, string>>;
   readonly credentials?: readonly RunnerCredential[];
-  readonly homeFiles?: readonly HomeFile[];
 }
 
 export interface HarnessAhead {
@@ -250,6 +313,19 @@ export interface HarnessAhead {
 }
 
 const FINGERPRINT_CHARS = 32;
+
+const GATEWAY_URLS: ReadonlySet<string> = new Set([
+  GATEWAY_ENV.ANTHROPIC_BASE_URL,
+  GATEWAY_ENV.OPENAI_BASE_URL,
+]);
+
+const besideHandedGateway = (
+  environment: Readonly<Record<string, string>>,
+  handed: Readonly<Record<string, string>>,
+) =>
+  handed[RUNNER_ENV.GATEWAY] === RUNNER_GATEWAY.HANDED
+    ? Object.fromEntries(Object.entries(environment).filter(([name]) => !GATEWAY_URLS.has(name)))
+    : environment;
 
 const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
 
@@ -263,17 +339,8 @@ function sessionIdOf(prefix: string, mintedAt: number): string {
 
 const BEARER_BYTES = 32;
 
-const BEARER_HEADER = "authorization";
-
-function runnerBearer(bearer: string, host: string): RunnerCredential {
-  return {
-    variable: RUNNER_ENV.BEARER,
-    value: Redacted.make(bearer),
-    target: { domain: host },
-    header: BEARER_HEADER,
-    scheme: BEARER_PREFIX,
-    slot: LAUNCH_SWAP.RUNNER,
-  };
+function credentialEnv(credentials: readonly RunnerCredential[]): Record<string, string> {
+  return Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)]));
 }
 
 const ATTACHMENT_NAME_CHARS = 80;
@@ -282,9 +349,12 @@ type MessageLine = Extract<InputLine, { readonly type: typeof INPUT_LINE.MESSAGE
   readonly uuid: string;
 };
 
+type RunnerFile = SandboxFile | StoredRunnerLineFile;
+
 interface RunnerMessage {
   readonly line: MessageLine;
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
+  readonly fetches: boolean;
   readonly attachments: string;
   readonly turn: SessionTurn;
   readonly spoken: boolean;
@@ -343,11 +413,11 @@ interface OpenedLine {
   readonly line: InputLine;
   readonly handed: Option.Option<WireValue>;
   readonly taken: Effect.Effect<void, never, DatabaseServices>;
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
 }
 
 interface CarriedLine {
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
   readonly handed: Option.Option<WireValue>;
 }
 
@@ -366,22 +436,57 @@ function attachmentFileName(name: string, at: number): string {
 
 type RunnerContentResult = {
   readonly content: readonly ContentBlock[];
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
 };
 
-function runnerContent(
-  message: string | UserContent,
-  harness: string,
-  lineId: string,
-  attachments: string,
-): RunnerContentResult {
-  if (Predicate.isString(message)) return { content: [{ type: "text", text: message }], files: [] };
-  const files: SandboxFile[] = [];
+interface RunnerFiles {
+  readonly harness: string;
+  readonly lineId: string;
+  readonly attachments: string;
+  readonly fetches: boolean;
+}
 
-  const content = message.flatMap((part, at): ContentBlock[] => {
+function storedFileBlock(
+  part: Extract<UserContent[number], { readonly type: "file" }>,
+  path: string,
+  stored: StoredFileBody,
+  fetches: boolean,
+): ContentBlock {
+  const name = part.filename ?? "a file";
+
+  return {
+    type: "text" as const,
+    text:
+      fetches || stored.byteCount <= AGENT_BOUNDS.MAX_FILE_BYTES
+        ? writtenFileLine(name, part.mediaType, path, stored.byteCount)
+        : unreachedFileLine(name, part.mediaType, stored.byteCount),
+  };
+}
+
+function runnerContent(message: string | UserContent, at: RunnerFiles): RunnerContentResult {
+  if (Predicate.isString(message)) {
+    return { content: [{ type: "text", text: message }], files: [] };
+  }
+
+  const files: RunnerFile[] = [];
+
+  const content = message.flatMap((part, index): ContentBlock[] => {
     if (part.type === "text") return [{ type: "text" as const, text: part.text }];
 
     if (part.type !== "file" && part.type !== "image") return [];
+    const kept = part.type === "file" ? storedFileOf(part.providerOptions) : undefined;
+
+    if (part.type === "file" && kept !== undefined) {
+      const path = `${at.attachments}/${at.lineId}/${attachmentFileName(part.filename ?? "", index)}`;
+      const block = storedFileBlock(part, path, kept, at.fetches);
+
+      if (at.fetches || kept.byteCount <= AGENT_BOUNDS.MAX_FILE_BYTES) {
+        files.push({ path, mode: ATTACHMENT_FILE_MODE, ...kept });
+      }
+
+      return [block];
+    }
+
     const mediaType = part.type === "file" ? part.mediaType : (part.mediaType ?? "");
     const data = part.type === "file" ? part.data : part.image;
     const base64 = base64Of(data);
@@ -405,12 +510,12 @@ function runnerContent(
       return [
         {
           type: "text" as const,
-          text: `[${name} (${mediaType}) was attached but cannot be passed to ${harness}]`,
+          text: `[${name} (${mediaType}) was attached but cannot be passed to ${at.harness}]`,
         },
       ];
     }
 
-    const path = `${attachments}/${lineId}/${attachmentFileName(name, at)}`;
+    const path = `${at.attachments}/${at.lineId}/${attachmentFileName(name, index)}`;
     const contents = new Uint8Array(Buffer.from(base64, "base64"));
     files.push({ path, contents, mode: ATTACHMENT_FILE_MODE });
 
@@ -420,7 +525,7 @@ function runnerContent(
         text:
           mediaType === AGENT_ATTACHMENT_TYPE.TEXT
             ? writtenTextLine(name, path, contents)
-            : writtenFileLine(name, mediaType, path, contents),
+            : writtenFileLine(name, mediaType, path, contents.byteLength),
       },
     ];
   });
@@ -455,6 +560,13 @@ function line(value: RunnerConfig | InputLine): string {
   return `${JSON.stringify(value)}\n`;
 }
 
+function pulledFrom(url: string, launch: number): string {
+  const pull = new URL(url);
+  pull.searchParams.set(RUNNER_LINES.QUERY.LAUNCH, String(launch));
+
+  return pull.href;
+}
+
 function stdinText(lines: readonly InputLine[]): string {
   return lines.map(line).join("");
 }
@@ -463,59 +575,43 @@ function stopLine(launch: number): InputLine {
   return { type: INPUT_LINE.STOP, launch };
 }
 
+function resolvedInstructionsOf(agent: Agent) {
+  if (
+    agent.kind === AGENT_KIND.MANAGER &&
+    agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+    agent.instructions === null
+  ) {
+    return readAccountNames([agent.userId]).pipe(
+      Effect.map((names) => resolvedManagerInstructions(agent, names.get(agent.userId))),
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => resolvedManagerInstructions(agent)),
+    );
+  }
+
+  return Effect.succeed(resolvedManagerInstructions(agent));
+}
+
 function launchFingerprint(
   credential: HarnessLaunch,
-  delivered: DeliveredCredentials,
   integrations: readonly IntegrationServer[],
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
   instructions: string | null | undefined,
 ): string {
-  const declared = credential.credentials ?? [];
-  const isHeld = (each: RunnerCredential) => delivered.swaps.has(each.slot);
-
-  const handed = declared.flatMap((each) => {
-    const value = delivered.env[each.variable];
-
-    return isHeld(each) || value === undefined ? [] : [[each.variable, value] as const];
-  });
-
-  const env = [...Object.entries(credential.env), ...handed].sort(([one], [other]) =>
-    one.localeCompare(other),
-  );
+  const env = Object.entries({
+    ...credential.env,
+    ...credentialEnv(credential.credentials ?? []),
+  }).sort(([one], [other]) => one.localeCompare(other));
 
   const names = integrations.map((each) => each.name).sort();
-
-  const slots = declared.filter(isHeld).map((each) => ({
-    slot: each.slot,
-    credential: Redacted.value(each.value),
-  }));
-
-  const swapped = Match.value(slots.length).pipe(
-    Match.when(0, () => undefined),
-    Match.when(1, () => slots[0]),
-    Match.orElse(() => slots),
-  );
 
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
   const stamps = variables.length === 0 ? undefined : variables;
   const told = instructions === null || instructions === "" ? undefined : instructions;
 
-  const homeFiles = credential.homeFiles ?? [];
-
-  const signIn =
-    homeFiles.length === 0
-      ? undefined
-      : homeFiles.map((file) => [
-          file.path,
-          file.contents === undefined ? null : Redacted.value(file.contents),
-        ]);
-
   return createHash("sha256")
-    .update(
-      JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told, signIn }),
-    )
+    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -547,7 +643,7 @@ type VariableStamp = readonly [name: string, setAt: number];
 
 function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return [];
+    if (!takesWorkspaceSetup(agent, machine)) return [];
     const listed = yield* listWorkspaceVariables(agent.organizationId);
 
     return listed.map((each): VariableStamp => [each.name, each.updatedAt.getTime()]);
@@ -556,7 +652,7 @@ function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
 
 function sandboxSetupOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL || agent.repository === null) return undefined;
+    if (!takesWorkspaceSetup(agent, machine) || agent.repository === null) return undefined;
 
     const [install, repository] = yield* Effect.all(
       [
@@ -612,7 +708,13 @@ const RESUME_WHILE_ENDING = {
   while: sandboxEnding,
 };
 
-function carriedFile(file: SandboxFile): RunnerLineFile {
+function isStoredRunnerFile(file: RunnerFile | RunnerLineFile): file is StoredRunnerLineFile {
+  return "blobKey" in file;
+}
+
+function carriedFile(file: RunnerFile): RunnerLineFile {
+  if (isStoredRunnerFile(file)) return file;
+
   return {
     path: file.path,
     contents: Buffer.from(file.contents).toString("base64"),
@@ -620,16 +722,58 @@ function carriedFile(file: SandboxFile): RunnerLineFile {
   };
 }
 
-const writtenFile = (file: RunnerLineFile) =>
-  Effect.gen(function* () {
-    if ("contents" in file) {
-      return Option.some<SandboxFile>({
-        path: file.path,
-        contents: new Uint8Array(Buffer.from(file.contents, "base64")),
-        mode: file.mode,
-      });
-    }
+function wordsMissed(words: string, missed: readonly string[]): string {
+  return missed.reduce((text, path) => {
+    const swap = missedFileSwap(path);
 
+    return text.replaceAll(swap.written, swap.missed);
+  }, words);
+}
+
+function contentMissed(
+  content: readonly ContentBlock[],
+  missed: readonly string[],
+): ContentBlock[] {
+  return content.map((block) =>
+    block.type === "text" ? { ...block, text: wordsMissed(block.text, missed) } : block,
+  );
+}
+
+function lineMissed(line: InputLine, missed: readonly string[]): InputLine {
+  if (missed.length === 0 || line.type !== INPUT_LINE.MESSAGE) return line;
+
+  return { ...line, content: contentMissed(line.content, missed) };
+}
+
+function messageMissed(message: RunnerMessage, missed: readonly string[]): RunnerMessage {
+  if (missed.length === 0) return message;
+
+  return {
+    ...message,
+    line: { ...message.line, content: contentMissed(message.line.content, missed) },
+  };
+}
+
+function jsonWords(words: string): string {
+  return JSON.stringify(words).slice(1, -1);
+}
+
+function jsonSwap(swap: FileWordsSwap): FileWordsSwap {
+  return { written: jsonWords(swap.written), missed: jsonWords(swap.missed) };
+}
+
+function waitingFileOf(file: RunnerLineFile): RunnerFile {
+  if (isStoredRunnerFile(file)) return file;
+
+  return {
+    path: file.path,
+    contents: new Uint8Array(Buffer.from(file.contents, "base64")),
+    mode: file.mode,
+  };
+}
+
+const readBack = (file: StoredRunnerLineFile) =>
+  Effect.gen(function* () {
     const store = yield* BlobStore;
     const bytes = yield* store.get(file.blobKey);
 
@@ -703,7 +847,9 @@ function failedStatus(failure: { readonly _tag: string }): number {
       : FAILED_STATUS.REFUSED;
   }
 
-  if (failure instanceof AgentImageMissing) return FAILED_STATUS.REFUSED;
+  if (failure instanceof AgentImageMissing || isRefusedForGood(failure)) {
+    return FAILED_STATUS.REFUSED;
+  }
 
   return FAILED_STATUS.UNAVAILABLE;
 }
@@ -711,7 +857,14 @@ function failedStatus(failure: { readonly _tag: string }): number {
 function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   if (failure instanceof CheckoutRefused) return BOOT_FAILURE.CHECKOUT_FAILED;
 
-  if (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) {
+  if (failure instanceof AgentImageMissing || isRefusedForGood(failure)) {
+    return BOOT_FAILURE.SANDBOX_REFUSED;
+  }
+
+  if (
+    (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) ||
+    (failure instanceof SandboxUnavailable && (failure.hostOffline || failure.hostRemoved))
+  ) {
     return BOOT_FAILURE.MAC_AWAY;
   }
 
@@ -731,6 +884,12 @@ function failureWords(failure: { readonly _tag: string }): string {
 function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
 
+  if (isRefusedForGood(failure)) return true;
+
+  if (failure instanceof SandboxUnavailable) {
+    return failure.hostOffline === true || failure.hostRemoved === true;
+  }
+
   return (
     failure instanceof LaunchRefused &&
     (failure.planRefusal !== undefined ||
@@ -740,6 +899,36 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
       failure.modesUnsupported === true ||
       failure.modeRefused === true)
   );
+}
+
+function launchRefusalsOf(failure: { readonly _tag: string }) {
+  if (failure instanceof SandboxUnavailable) {
+    return {
+      ...(failure.hostRemoved === true
+        ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
+        : failure.hostOffline === true
+          ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY }
+          : undefined),
+    };
+  }
+
+  if (!(failure instanceof LaunchRefused)) return {};
+
+  return {
+    ...(failure.planRefusal !== undefined ? { planRefusal: failure.planRefusal } : undefined),
+    ...(failure.planResetsAt !== undefined ? { planResetsAt: failure.planResetsAt } : undefined),
+    ...(failure.keyRefusal !== undefined ? { keyRefusal: failure.keyRefusal } : undefined),
+    ...(failure.deviceRemoved === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
+      : undefined),
+    ...(failure.deviceAway === true ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY } : undefined),
+    ...(failure.modesUnsupported === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
+      : undefined),
+    ...(failure.modeRefused === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
+      : undefined),
+  };
 }
 
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
@@ -764,7 +953,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const context = yield* Effect.context<RunnerServices>();
     const machine: AgentMachineService = yield* AgentMachine;
     const { userId } = options;
-    const serviceHost = new URL(options.eventsUrl).hostname;
 
     const agentOf = (conversationId: string) =>
       Effect.flatMap(readAgentOfConversation(userId, conversationId), (agent) =>
@@ -778,11 +966,18 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         ? Effect.succeed(false)
         : Effect.map(readAgent(userId, found.agentId), Option.isSome);
 
+    const signInRenewed = (agent: Agent, place: MachinePlace) =>
+      Effect.gen(function* () {
+        if (harness.signInFiles === undefined || place.machine === AGENT_MACHINE.DEVICE) return;
+        const files = yield* harness.signInFiles(agent);
+
+        if (files.length > 0) yield* machine.writeHomeFiles(place, files);
+      });
+
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
         if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
-        const sources = yield* agentFirewallSources(target, agent);
-        yield* machine.firewall.write(place, agent.userId, sources);
+        yield* machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
       });
 
     const installedSkillFiles = (
@@ -798,7 +993,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     };
 
     const writeInstalledSkills = (place: MachinePlace, files: readonly SandboxFile[]) =>
-      (files.length === 0 ? Effect.void : machine.writeFiles(place, files)).pipe(
+      (files.length === 0
+        ? Effect.void
+        : machine.writeFiles(place, files).pipe(launchStepTimed(LAUNCH_STEP.SKILLS_UPLOAD))
+      ).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(
             `The installed skills of a ${HARNESS_SPEC[harness.harness].name} agent were not written: ${keptFailureWords(failureWords(failure))}`,
@@ -832,9 +1030,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         const bearer = randomBytes(BEARER_BYTES).toString("base64url");
 
-        const delivered = machine.deliverCredentials(agent, [
+        const handed = credentialEnv([
           ...(credential.credentials ?? []),
-          runnerBearer(bearer, serviceHost),
+          { variable: RUNNER_ENV.BEARER, value: Redacted.make(bearer) },
         ]);
 
         const target: ConversationTarget = { userId, conversationId: agent.conversationId };
@@ -865,14 +1063,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
             const rewindBefore = resumed.resume === undefined ? undefined : (resumed.cut ?? rewind);
 
-            const config = yield* harness
+            const { config, held } = yield* harness
               .config(agent, layout, resumed.resume, firstSequence, rewindBefore)
               .pipe(Effect.withSpan("web/runnerConfig"));
 
-            const warmForMs =
-              kind === AGENT_MACHINE.DEVICE
-                ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
-                : undefined;
+            yield* recordNativePromptHeld(target, held, resumed.resume === undefined);
+
+            const warmForMs = !runsInSandbox(agent)
+              ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
+              : undefined;
 
             return {
               config: {
@@ -880,7 +1079,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 eventsUrl: named(config.eventsUrl),
                 picturesUrl: named(options.picturesUrl),
                 ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
-                ...(layout.linesRead ? { linesUrl: named(options.linesUrl) } : undefined),
                 ...(resumed.fromDisk !== true && harness.sessionsInPlace !== true
                   ? { transcriptsUrl: named(options.transcriptsUrl) }
                   : undefined),
@@ -889,8 +1087,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 ...(warmForMs === undefined ? undefined : { warmForMs }),
               },
               rewind,
+              held,
             };
           });
+
+          const readOnce = yield* Effect.cached(read);
 
           const opened =
             first === undefined
@@ -903,48 +1104,58 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                     first,
                     resumed.resume === undefined,
                     resumed.replay === true,
+                    Effect.option(Effect.map(readOnce, (made) => made.held)),
                   );
 
-          const [config, opening] = yield* Effect.all([read, opened], {
+          const [{ config, rewind }, opening] = yield* Effect.all([readOnce, opened], {
             concurrency: "unbounded",
           });
 
-          return { firstSequence, ...config, opening };
+          const pull = layout.linesRead
+            ? { [RUNNER_ENV.LINES_URL]: pulledFrom(named(options.linesUrl), firstSequence) }
+            : undefined;
+
+          return { firstSequence, config, rewind, opening, pull };
         });
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
 
-        const [launch, sources, environment, integrations] = yield* Effect.all(
-          [
-            made,
-            delivered.swaps.size === 0
+        const githubMinting = yield* Effect.cached(
+          Effect.exit(
+            !runsInSandbox(agent)
               ? Effect.succeed(undefined)
               : repositoryToken === undefined
-                ? launchFirewallSources(target, agent)
+                ? launchGitHubCredential(target, agent)
                 : Effect.flatMap(repositoryToken, (read) =>
                     read === undefined
-                      ? launchFirewallSources(target, agent)
-                      : Effect.succeed({ github: repositoryCredentialOf(read) }),
+                      ? launchGitHubCredential(target, agent)
+                      : Effect.succeed(repositoryCredentialOf(read)),
                   ),
-            workspaceEnvironmentOf(agent, kind),
-            options.integrations(agent),
-          ],
+          ),
+        );
+
+        const github = Effect.flatMap(githubMinting, (minted) => minted);
+
+        const [launch, environment, integrations] = yield* Effect.all(
+          [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],
           { concurrency: "unbounded" },
         );
 
         return {
           ...launch,
-          delivered,
-          sources,
-          homeFiles: credential.homeFiles ?? [],
-          env: { ...environment, ...credential.env, ...delivered.env },
+          github,
+          env: {
+            ...besideHandedGateway(environment, credential.env),
+            ...credential.env,
+            ...handed,
+            ...launch.pull,
+          },
           fingerprint: launchFingerprint(
             credential,
-            delivered,
             integrations,
             permissionModeOf(agent),
             variables,
-            agent.instructions,
+            yield* resolvedInstructionsOf(agent),
           ),
         };
       }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -975,15 +1186,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             ? undefined
             : { ...traced, ...(path === undefined ? undefined : { path }) };
 
-        const { swaps } = made.delivered;
-
-        if (swaps.size > 0) {
-          yield* machine.firewall.keepLaunch(place.running, agent.userId, {
-            agentId: agent.id,
-            swaps,
-          });
-        }
-
         const recorded = {
           machine: place.running.machine,
           session: place.running.session,
@@ -1003,19 +1205,22 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           discard: true,
         }).pipe(Effect.withSpan("web/runnerStartReady"));
 
+        const missedFiles = yield* Ref.make<readonly string[]>([]);
+
         const ready = Effect.all(
           [
             first === undefined
               ? Effect.void
-              : filesWritten(place.running, first, made.opening?.files),
-            layout.linesRead ? waitingFilesWritten(agent, place.running) : Effect.void,
+              : Effect.flatMap(filesWritten(place.running, first, made.opening?.files), (missed) =>
+                  Ref.set(missedFiles, missed),
+                ),
+            layout.linesRead
+              ? waitingFilesWritten(agent, place.running, layout.fetchesFiles)
+              : Effect.void,
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
-            made.homeFiles.length === 0
-              ? Effect.void
-              : machine.writeHomeFiles(place.running, made.homeFiles),
-            made.sources === undefined
-              ? Effect.void
-              : machine.firewall.write(place.running, agent.userId, made.sources),
+            machine
+              .writeGitHubCredential(place.running, made.github)
+              .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
           ],
           { concurrency: "unbounded", discard: true },
         ).pipe(Effect.withSpan("web/runnerLaunchReady"));
@@ -1027,28 +1232,40 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           name: place.name,
           started,
           ready,
+          mark: {
+            firstSequence: made.firstSequence,
+            fingerprint: made.fingerprint,
+            permissionMode: permissionModeOf(agent),
+            ...(layout.linesRead ? { linesRead: true } : undefined),
+          },
           firstLines: () =>
             Effect.gen(function* () {
-              const mark: RunnerMark = {
-                firstSequence: made.firstSequence,
-                fingerprint: made.fingerprint,
-                permissionMode: permissionModeOf(agent),
-                ...(layout.linesRead ? { linesRead: true } : undefined),
-              };
-
               const config = { ...made.config, ...(trace === undefined ? undefined : { trace }) };
-              const opened = made.opening === undefined ? [] : [made.opening.line];
+              const missed = yield* Ref.get(missedFiles);
+
+              const opened =
+                made.opening === undefined ? [] : [lineMissed(made.opening.line, missed)];
 
               if (layout.linesRead) {
+                const configQueued = yield* queueRunnerLine(userId, {
+                  agentId: agent.id,
+                  launch: made.firstSequence,
+                  text: JSON.stringify(config),
+                });
+
+                if (Option.isNone(configQueued)) {
+                  return yield* new LaunchRefused({ reason: "no agent" });
+                }
+
                 yield* queued(agent, made.firstSequence, opened, {
                   files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
                   handed: made.opening?.handed ?? Option.none(),
                 });
 
-                return { lines: line(config), mark };
+                return undefined;
               }
 
-              return { lines: [config, ...opened].map(line).join(""), mark };
+              return [config, ...opened].map(line).join("");
             }),
           abandon: () =>
             Effect.andThen(
@@ -1121,16 +1338,17 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const messageLine = (message: SessionMessage<Turn>, layout: MachineLayout): RunnerMessage => {
       const uuid = message.lineId ?? randomUUID();
 
-      const { content, files } = runnerContent(
-        message.message,
-        HARNESS_SPEC[harness.harness].name,
-        uuid,
-        layout.attachments,
-      );
+      const { content, files } = runnerContent(message.message, {
+        harness: HARNESS_SPEC[harness.harness].name,
+        lineId: uuid,
+        attachments: layout.attachments,
+        fetches: layout.fetchesFiles,
+      });
 
       return {
         line: { type: INPUT_LINE.MESSAGE, uuid, content },
         files,
+        fetches: layout.fetchesFiles,
         attachments: layout.attachments,
         turn: message.turn,
         spoken: message.spoken === true,
@@ -1157,13 +1375,100 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       return replaying ? routeBesideReplay(routed) : routed;
     };
 
-    const openedLine = (
+    const sourceMissedNoted = (agent: Agent, sessionId: string, awaited: Option.Option<string>) =>
+      Effect.gen(function* () {
+        if (!carriesSourceWork(agent.startedFrom)) return undefined;
+
+        if (!(yield* sessionSourceMissed(sessionId))) return undefined;
+
+        if (Option.isNone(awaited)) return undefined;
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        const noted = yield* writer.noteTurn(
+          { userId, conversationId: agent.conversationId },
+          {
+            clientKey: sourceMissedKey(agent.id),
+            text: SOURCE_MISSED_NOTE,
+            sender: { kind: MESSAGE_SENDER.APP },
+            metadata: SOURCE_MISSED_METADATA,
+            turnId: awaited.value,
+          },
+        );
+
+        if (Result.isFailure(noted) || noted.success === NOTE_STANDING.REACHED) return undefined;
+
+        yield* Effect.logInfo("a fork whose source's work was missing was told so");
+
+        return SOURCE_MISSED_NOTE;
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.as(
+            Effect.logWarning(`a fork's missing-work note was not written: ${causeKind(cause)}`),
+            undefined,
+          ),
+        ),
+      );
+
+    const isNoteBlock = (note: string) => (block: ContentBlock) =>
+      block.type === "text" && block.text === note;
+
+    const awaitedBy = (agent: Agent, lineId: string) =>
+      turnAwaitedByLine(agent.conversationId, lineId).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed(() => Option.none<string>()),
+      );
+
+    const waitingNoted = (agent: Agent, sessionId: string) =>
+      Effect.gen(function* () {
+        const waiting = yield* firstWaitingRunnerLine(userId, agent.id);
+
+        if (Option.isNone(waiting)) return;
+        const lineId = waiting.value;
+        const note = yield* sourceMissedNoted(agent, sessionId, yield* awaitedBy(agent, lineId));
+
+        if (note !== undefined) yield* notedRunnerLine(userId, agent.id, { lineId, note });
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`a fork's missing-work note was not queued: ${causeKind(cause)}`),
+        ),
+      );
+
+    const noteFolded = (
+      agent: Agent,
+      sessionId: string,
+      made: PreparedLaunch,
+      sourceMissed: boolean | undefined,
+    ) =>
+      Effect.gen(function* () {
+        const { opening } = made;
+
+        if (sourceMissed !== true) return made;
+
+        if (opening === undefined) {
+          yield* waitingNoted(agent, sessionId);
+
+          return made;
+        }
+
+        const { line } = opening;
+
+        if (line.type !== INPUT_LINE.MESSAGE || line.uuid === undefined) return made;
+        const note = yield* sourceMissedNoted(agent, sessionId, yield* awaitedBy(agent, line.uuid));
+
+        if (note === undefined || line.content.some(isNoteBlock(note))) return made;
+        const content: readonly ContentBlock[] = [{ type: "text", text: note }, ...line.content];
+
+        return { ...made, opening: { ...opening, line: { ...line, content } } };
+      });
+
+    const openedLine = <R = never>(
       agent: Agent,
       sessionId: string,
       sent: RunnerMessage,
       fresh: boolean,
       replayed = false,
-    ): Effect.Effect<OpenedLine, StoreFailure, DatabaseServices> =>
+      prompt: Effect.Effect<Option.Option<PromptHeld>, never, R> = Effect.succeedNone,
+    ): Effect.Effect<OpenedLine, StoreFailure, DatabaseServices | R> =>
       Effect.gen(function* () {
         const target: ConversationTarget = { userId, conversationId: agent.conversationId };
         const pending = yield* readPendingTurnHanded(target, agent.id);
@@ -1195,10 +1500,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           turnId: Option.getOrUndefined(awaited),
           spoken: sent.spoken,
           words: textOf(content),
+          fresh: fresh && Option.isNone(pending),
         };
 
         const [opened, experiments] = yield* Effect.all(
-          [coderTurnMessage(admitted, agent, turn, handed, now), experimentsOnIn(agent)],
+          [coderTurnMessage(admitted, agent, turn, handed, now, prompt), experimentsOnIn(agent)],
           { concurrency: "unbounded" },
         );
 
@@ -1212,10 +1518,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               ? yield* restartReplay(agent, beside, sent.line.uuid)
               : undefined;
 
+        const note = yield* sourceMissedNoted(agent, sessionId, awaited);
         const words = [replay, opened.text].filter((part) => part !== undefined);
 
-        const ahead: readonly ContentBlock[] =
-          words.length === 0 ? [] : [{ type: "text", text: words.join("\n\n") }];
+        const ahead: readonly ContentBlock[] = [
+          ...(note === undefined ? [] : [{ type: "text" as const, text: note }]),
+          ...(words.length === 0 ? [] : [{ type: "text" as const, text: words.join("\n\n") }]),
+        ];
 
         const route = commandRouteOf(content, replay !== undefined);
 
@@ -1235,7 +1544,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return {
           line: { ...sent.line, ...routedContent(route, ahead, content) },
           handed: handedValue(next),
-          taken: recordNativeTurnHanded(target, next),
+          taken: landNativeTurnHanded(target, next),
           files: [],
         };
       });
@@ -1291,7 +1600,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         return (
           opened.descriptionsOn === false ||
           opened.turnEndOn === true ||
-          (opened.replyButtonsOn ?? false) !== standing.replyButtonsOn ||
+          opened.replyButtonsOn === true ||
           (opened.inboxOn ?? true) !== standing.inboxOn
         );
       });
@@ -1307,25 +1616,78 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (own !== undefined) yield* markSessionBroken(userId, agent.conversationId, own);
       });
 
+    const runnerFilesWritten = (
+      place: MachinePlace,
+      files: readonly RunnerFile[],
+      fetches: boolean,
+    ) =>
+      Effect.gen(function* () {
+        const stored = files.filter(isStoredRunnerFile);
+        const inline = files.filter((file): file is SandboxFile => !isStoredRunnerFile(file));
+
+        if (!fetches) {
+          const readBacks = yield* Effect.forEach(stored, readBack, { concurrency: "unbounded" });
+
+          const unread = stored.filter((_, index) =>
+            Option.isNone(readBacks[index] ?? Option.none()),
+          );
+
+          const written = [...inline, ...Arr.getSomes(readBacks)];
+
+          if (written.length > 0) yield* machine.writeFiles(place, written);
+
+          return unread.map((file) => file.path);
+        }
+
+        if (inline.length === 0) {
+          return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
+        }
+
+        const staged = yield* withStagedFiles(
+          inline,
+          (stagedFiles) => machine.fetchFiles(place, [...stored, ...stagedFiles]),
+          (keys, ttlSeconds) =>
+            tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
+              Effect.as(true),
+              Effect.tapError(logStoreFailure),
+              Effect.orElseSucceed(() => false),
+            ),
+        ).pipe(
+          Effect.catchIf(
+            (failure): failure is BlobStoreFailure =>
+              Predicate.isTagged(failure, "BlobStoreFailure"),
+            (failure) =>
+              Effect.andThen(
+                isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+                Effect.succeedNone,
+              ),
+          ),
+        );
+
+        if (Option.isSome(staged)) return staged.value;
+        yield* machine.writeFiles(place, inline);
+
+        return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
+      });
+
     const filesWritten = (
       place: MachinePlace,
       message: RunnerMessage,
-      named: readonly SandboxFile[] = [],
-    ) => {
-      const files = [...message.files, ...named];
+      named: readonly RunnerFile[] = [],
+    ) => runnerFilesWritten(place, [...message.files, ...named], message.fetches);
 
-      return files.length === 0 ? Effect.void : machine.writeFiles(place, files);
-    };
-
-    const waitingFilesWritten = (agent: Agent, place: MachinePlace) =>
+    const waitingFilesWritten = (agent: Agent, place: MachinePlace, fetches: boolean) =>
       Effect.gen(function* () {
         const kept = yield* waitingRunnerFiles(userId, agent.id);
 
         if (kept.length === 0) return;
-        const read = yield* Effect.forEach(kept, writtenFile, { concurrency: "unbounded" });
-        const files = Arr.getSomes(read);
+        const missed = yield* runnerFilesWritten(place, kept.map(waitingFileOf), fetches);
 
-        if (files.length > 0) yield* machine.writeFiles(place, files);
+        yield* Effect.forEach(
+          missed,
+          (path) => swapWaitingRunnerWords(userId, agent.id, jsonSwap(missedFileSwap(path))),
+          { discard: true },
+        );
       });
 
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
@@ -1338,27 +1700,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         {
           outcome: SESSION_SEND_OUTCOME.FAILED,
           status: failedStatus(failure),
-          ...(failure instanceof LaunchRefused && failure.planRefusal !== undefined
-            ? { planRefusal: failure.planRefusal }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.planResetsAt !== undefined
-            ? { planResetsAt: failure.planResetsAt }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.keyRefusal !== undefined
-            ? { keyRefusal: failure.keyRefusal }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.deviceRemoved === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.deviceAway === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.modesUnsupported === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.modeRefused === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
-            : undefined),
+          ...launchRefusalsOf(failure),
         } as const,
       );
 
@@ -1458,72 +1800,83 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       sandboxOpened: Effect.Effect<void> = Effect.void,
       path?: LaunchPath,
     ) =>
-      Effect.gen(function* () {
-        const target: ConversationTarget = { userId, conversationId: agent.conversationId };
-        const kind = agent.machine ?? AGENT_MACHINE.VERCEL;
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target: ConversationTarget = { userId, conversationId: agent.conversationId };
+          const kind = agent.machine ?? AGENT_MACHINE.VERCEL;
 
-        const services = yield* Effect.context<
-          DatabaseServices | HostedEnvironment | CheckoutServices
-        >();
+          const services = yield* Effect.context<
+            DatabaseServices | HostedEnvironment | CheckoutServices
+          >();
 
-        const repositoryToken = yield* Effect.cached(
-          Effect.provideContext(
-            hasRepository(agent) ? agentRepositoryRead(target, agent) : Effect.succeed(undefined),
-            services,
-          ),
-        );
-
-        yield* machine.open(
-          {
-            session: sessionId,
-            target,
-            agent,
-            harness: HARNESS_SPEC[harness.harness].name,
-            repositoryToken,
-            setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
-            beside: Effect.all(
-              [
-                installedSkillFiles(target, agent, layout),
-                Effect.exit(
-                  prepared(
-                    agent,
-                    sessionId,
-                    kind,
-                    layout,
-                    first,
-                    credential,
-                    resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
-                    queuedFirst,
-                    repositoryToken,
-                  ),
-                ),
-              ],
-              { concurrency: "unbounded" },
+          const repositoryToken = yield* Effect.cached(
+            Effect.provideContext(
+              hasRepository(agent) ? agentRepositoryRead(target, agent) : Effect.succeed(undefined),
+              services,
             ),
-          },
-          (opened, [skills, made]) =>
-            Effect.andThen(
-              Effect.andThen(
-                Effect.logInfo(`A ${HARNESS_SPEC[harness.harness].name} launch opened its sandbox`),
-                sandboxOpened,
+          );
+
+          yield* machine.open(
+            {
+              session: sessionId,
+              target,
+              agent,
+              harness: HARNESS_SPEC[harness.harness].name,
+              repositoryToken,
+              setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
+              beside: Effect.all(
+                [
+                  installedSkillFiles(target, agent, layout),
+                  Effect.exit(
+                    prepared(
+                      agent,
+                      sessionId,
+                      kind,
+                      layout,
+                      first,
+                      credential,
+                      resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
+                      queuedFirst,
+                      repositoryToken,
+                    ),
+                  ),
+                ],
+                { concurrency: "unbounded" },
               ),
-              Effect.flatMap(made, (ready) =>
-                launch(
-                  agent,
-                  { name: opened.name, running: opened.place, session: sessionId },
-                  layout,
-                  first,
-                  ready,
-                  Effect.all([opened.finishCheckout, writeInstalledSkills(opened.place, skills)], {
-                    concurrency: "unbounded",
-                    discard: true,
-                  }),
-                  path ?? opened.path,
+            },
+            (opened, [skills, made]) =>
+              Effect.andThen(
+                Effect.andThen(
+                  Effect.logInfo(
+                    `A ${HARNESS_SPEC[harness.harness].name} launch opened its sandbox`,
+                  ),
+                  sandboxOpened,
                 ),
-              ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId))),
-            ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
-        );
-      });
+                Effect.flatMap(
+                  Effect.flatMap(made, (ready) =>
+                    noteFolded(agent, sessionId, ready, opened.sourceMissed),
+                  ),
+                  (ready) =>
+                    launch(
+                      agent,
+                      { name: opened.name, running: opened.place, session: sessionId },
+                      layout,
+                      first,
+                      ready,
+                      Effect.all(
+                        [opened.finishCheckout, writeInstalledSkills(opened.place, skills)],
+                        {
+                          concurrency: "unbounded",
+                          discard: true,
+                        },
+                      ),
+                      path ?? opened.path,
+                    ),
+                ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId))),
+              ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
+          );
+        }),
+      );
 
     const relaunched = <PE, PR>(
       agent: Agent,
@@ -1540,72 +1893,76 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       queuedFirst?: OpenedLine,
       replayed = false,
     ) =>
-      Effect.gen(function* () {
-        const target = { userId, conversationId: agent.conversationId };
-        const created = yield* Deferred.make<boolean>();
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = { userId, conversationId: agent.conversationId };
+          const created = yield* Deferred.make<boolean>();
 
-        const [place, made] = yield* Effect.all(
-          [
-            placed.pipe(
-              Effect.tap((place) =>
-                Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
-              ),
-            ),
-            Effect.exit(
-              Effect.flatMap(harness.launch(agent, layout), (credential) =>
-                prepared(
-                  agent,
-                  sessionId,
-                  kind,
-                  layout,
-                  sent,
-                  credential,
-                  replayed
-                    ? Effect.succeed({ replay: true } satisfies ResumedSession)
-                    : resumedSessionWhen(agent, layout, Deferred.await(created)),
-                  queuedFirst,
+          const [place, made] = yield* Effect.all(
+            [
+              placed.pipe(
+                Effect.tap((place) =>
+                  Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
                 ),
               ),
-            ),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        const running = place.place;
-
-        if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
-          yield* afterResponse(
-            "An agent's kept run actions on wake",
-            Effect.flatMap(Sandbox, (api) => rerunKeptActions(api, running, agent)),
+              Effect.exit(
+                Effect.flatMap(harness.launch(agent, layout), (credential) =>
+                  prepared(
+                    agent,
+                    sessionId,
+                    kind,
+                    layout,
+                    sent,
+                    credential,
+                    replayed
+                      ? Effect.succeed({ replay: true } satisfies ResumedSession)
+                      : resumedSessionWhen(agent, layout, Deferred.await(created)),
+                    queuedFirst,
+                  ),
+                ),
+              ),
+            ],
+            { concurrency: "unbounded" },
           );
-        }
 
-        yield* Effect.flatMap(made, (ready) =>
-          launch(
-            agent,
-            { name: running.name, running, session: sessionId },
-            layout,
-            sent,
-            ready,
-            Effect.all(
-              [
-                Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
-                  machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
-                ),
-                place.created
-                  ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
-                      writeInstalledSkills(running, files),
-                    )
-                  : Effect.void,
-              ],
-              { concurrency: "unbounded", discard: true },
+          const running = place.place;
+
+          if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
+            yield* afterResponse(
+              "An agent's kept run actions on wake",
+              Effect.flatMap(agentPlacedSandbox(agent.id), (api) =>
+                rerunKeptActions(api, running, agent),
+              ),
+            );
+          }
+
+          yield* Effect.flatMap(made, (ready) =>
+            launch(
+              agent,
+              { name: running.name, running, session: sessionId },
+              layout,
+              sent,
+              ready,
+              Effect.all(
+                [
+                  Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
+                    machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
+                  ),
+                  place.created
+                    ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
+                        writeInstalledSkills(running, files),
+                      )
+                    : Effect.void,
+                ],
+                { concurrency: "unbounded", discard: true },
+              ),
+              resumedPath(place.created, wasUp),
             ),
-            resumedPath(place.created, wasUp),
-          ),
-        ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
+          ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
 
-        return place;
-      });
+          return place;
+        }),
+      );
 
     const staleWarm = (
       agent: Agent,
@@ -1617,15 +1974,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         if (runner.fingerprint === undefined || turnRunning) return false;
         const credential = yield* harness.launch(agent, layout);
-        const delivered = machine.deliverCredentials(agent, credential.credentials ?? []);
 
         const now = launchFingerprint(
           credential,
-          delivered,
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),
-          agent.instructions,
+          yield* resolvedInstructionsOf(agent),
         );
 
         return now !== runner.fingerprint;
@@ -1761,16 +2116,34 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
           const reads = running.mark.linesRead === true;
 
-          const [ahead, opened, uploaded] = yield* Effect.all(
+          const [ahead, landed] = yield* Effect.all(
             [
               harness.ahead(agent),
-              openedLine(agent, sessionId, sent, false),
               filesWritten(runnerPlace, sent).pipe(
-                Effect.as(true),
-                Effect.catchIf(sandboxEnding, () => Effect.succeed(false)),
+                Effect.map(Option.some),
+                Effect.catchIf(sandboxEnding, () => Effect.succeedNone),
+              ),
+              signInRenewed(agent, runnerPlace).pipe(
+                Effect.catch((failure) =>
+                  Effect.logWarning(
+                    `A ${HARNESS_SPEC[harness.harness].name} runner's sign-in was not renewed: ${keptFailureWords(failureWords(failure))}`,
+                  ),
+                ),
               ),
             ],
             { concurrency: "unbounded" },
+          );
+
+          const uploaded = Option.isSome(landed);
+
+          const opened = yield* openedLine(
+            agent,
+            sessionId,
+            messageMissed(
+              sent,
+              Option.getOrElse(landed, () => []),
+            ),
+            false,
           );
 
           const lines = [...ahead.lines, opened.line];
@@ -1963,9 +2336,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         );
       });
 
-    const launchedWithoutMessage = (sessionId: string, agent: Agent) =>
+    const launchedWithoutMessage = (
+      sessionId: string,
+      agent: Agent,
+      standing?: Option.Option<FoundPlace>,
+    ) =>
       Effect.gen(function* () {
-        const found = yield* machine.findPlace(userId, sessionId);
+        const found = standing ?? (yield* machine.findPlace(userId, sessionId));
 
         if (Option.isNone(found) || found.value.agentId !== agent.id) return undefined;
 
@@ -1994,7 +2371,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         const layout = yield* machine.layout(agent);
 
-        if (!layout.linesRead) return;
+        if (!layout.linesRead) return false;
         yield* openedPlace(
           agent,
           sessionId,
@@ -2002,7 +2379,29 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           undefined,
           yield* harness.launch(agent, layout),
         );
+
+        return true;
       });
+
+    const revokeBeforePickupRetry = (agent: Agent) =>
+      holdingAgentLines(
+        agent.id,
+        Effect.gen(function* () {
+          const routing = yield* readAgentRouting(userId, agent.id);
+          const bearer = Option.isSome(routing) ? routing.value.runnerTokenHash : null;
+          yield* recordAgentRunnerToken(userId, agent.id, null);
+
+          const waiting = yield* runnerLineWaitingSince(userId, agent.id);
+
+          if (Option.isSome(waiting) && !(yield* turnRunningIn(agent.conversationId))) {
+            return Option.some(bearer);
+          }
+
+          if (bearer !== null) yield* restoreAgentRunnerToken(userId, agent.id, bearer);
+
+          return Option.none();
+        }),
+      );
 
     const deliveredHolding = (sessionId: string, delivered: Agent) =>
       Effect.gen(function* () {
@@ -2015,8 +2414,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const agent = read.value;
         const found = yield* machine.findPlace(userId, sessionId);
 
+        const checkPickup =
+          harness.harness === RUNNER_HARNESS.GEMINI && agent.machine === AGENT_MACHINE.VERCEL;
+
         if (Option.isNone(found)) {
-          yield* openedForWaiting(sessionId, agent);
+          const opened = yield* openedForWaiting(sessionId, agent);
+
+          if (opened && checkPickup) return TURN_HANDOVER.AWAITED;
 
           return yield* launchedHandover(agent);
         }
@@ -2024,24 +2428,46 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const runner = found.value.agentId === agent.id ? found.value.runner : undefined;
 
         if (runner !== undefined) {
-          if (onAnotherMode(runner.mark, agent)) {
+          const changedMode = onAnotherMode(runner.mark, agent);
+
+          if (changedMode) {
             if (yield* turnRunningIn(agent.conversationId)) return TURN_HANDOVER.AWAITED;
           } else {
             const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
             if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
-            yield* Effect.logWarning(
-              `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace, and was launched again`,
-            );
           }
 
-          yield* letGo(found.value, agent.id, runner.handle);
+          const retired =
+            checkPickup && !changedMode ? yield* revokeBeforePickupRetry(agent) : Option.some(null);
+
+          if (Option.isNone(retired)) return TURN_HANDOVER.AWAITED;
+          const bearer = retired.value;
+
+          yield* letGo(found.value, agent.id, runner.handle).pipe(
+            Effect.onError(() =>
+              bearer === null
+                ? Effect.void
+                : restoreAgentRunnerToken(userId, agent.id, bearer).pipe(
+                    Effect.tapError(logStoreFailure),
+                    Effect.ignore,
+                  ),
+            ),
+          );
+
+          if (!changedMode) {
+            yield* Effect.logWarning(
+              `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace and was stopped`,
+            );
+          }
         }
 
         const path = yield* launchedWithoutMessage(sessionId, agent);
 
         if (path !== undefined) {
           yield* handoffCounted(agent, path, false, null, yield* Clock.currentTimeMillis);
+
+          if (checkPickup && runner === undefined) return TURN_HANDOVER.AWAITED;
         }
 
         return yield* launchedHandover(agent);
@@ -2065,7 +2491,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(found) || found.value.agentId !== agent.id) return;
 
         if (found.value.machine === AGENT_MACHINE.VERCEL && found.value.running !== undefined) {
-          yield* touchAgentSandbox(found.value.name);
+          yield* onSessionSandbox(sessionId, touchAgentSandbox(found.value.name));
         }
 
         const live = found.value.runner;
@@ -2075,33 +2501,52 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         }
 
         if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
-        yield* launchedWithoutMessage(sessionId, agent);
+        yield* launchedWithoutMessage(sessionId, agent, found);
       });
 
     const launchFailed =
       (agent: Agent, sessionId: string) => (failure: { readonly _tag: string }) =>
         Effect.gen(function* () {
           const words = keptFailureWords(failureWords(failure));
+
+          const refused = refusedLineEnd({
+            status: failedStatus(failure),
+            ...launchRefusalsOf(failure),
+          })?.refused;
+
+          const turnFailure =
+            refused?.failure === TURN_FAILURE.PLAN_LIMIT
+              ? TURN_FAILURE.PLAN_LIMIT
+              : isSandboxError(failure)
+                ? TURN_FAILURE.SANDBOX
+                : TURN_FAILURE.MODEL;
+
           yield* agentFailureSaid(
             `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
             failureKind(failure),
             !namedOutcome(failure),
-            TURN_FAILURE.MODEL,
+            turnFailure,
           );
           const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
           const detail =
-            failure instanceof CheckoutRefused
-              ? words
-              : failure instanceof LaunchRefused
-                ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
-                : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
+            refused !== undefined
+              ? refused.failureDetail
+              : failure instanceof CheckoutRefused
+                ? words
+                : failure instanceof LaunchRefused
+                  ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
+                  : isRefusedForGood(failure)
+                    ? `${REPOSITORY_REFUSAL.SANDBOX_REFUSED} ${words}`
+                    : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
 
           yield* settleRunnerLostTurns(
             writer,
             agent.conversationId,
             yield* Clock.currentTimeMillis,
             detail,
+            undefined,
+            turnFailure,
           );
         }).pipe(
           Effect.catchCause((cause) =>
@@ -2118,8 +2563,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(waiting)) return true;
         const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
-        return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
+        const retriesFor = runsOnHostVm(agent)
+          ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR
+          : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
+
+        return waited < Duration.toMillis(retriesFor);
       }).pipe(Effect.orElseSucceed(() => true));
+
+    const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
+      agent.machine !== AGENT_MACHINE.DEVICE
+        ? Effect.fail(failure)
+        : Effect.flatMap(reconciledBeforeWrite(agent), (settled) =>
+            settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
+          );
 
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
@@ -2136,6 +2592,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const held = yield* writer.holdQueuedTurns(
           { userId, conversationId: agent.conversationId },
           new Date(failure.planResetsAt),
+          Duration.toMillis(TURN_DELIVERY.WAITED_PICKUP_WITHIN),
         );
 
         return Result.isSuccess(held) && held.success.length > 0;
@@ -2147,7 +2604,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const sent = messageLine(message, layout);
         const handsOn = layout.linesRead;
 
-        const handed = yield* handsOn && sent.files.length === 0
+        const handed = yield* handsOn
           ? holdingRunnerIfFree(agent.id, sendHolding(sessionId, message, layout, sent, handsOn))
           : Effect.map(
               holdingRunner(
@@ -2167,7 +2624,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const recorded = Option.isSome(found) ? found.value.runner : undefined;
 
-        if (recorded !== undefined && onAnotherMode(recorded.mark, agent)) {
+        const waitsForFiles =
+          sent.files.length > 0 &&
+          (recorded !== undefined ||
+            Option.exists(
+              yield* readAgentRouting(userId, agent.id),
+              (routing) => routing.runnerTokenHash !== null,
+            ));
+
+        if ((recorded !== undefined && onAnotherMode(recorded.mark, agent)) || waitsForFiles) {
           return yield* holdingRunner(
             agent.id,
             sendHolding(sessionId, message, layout, sent, handsOn),
@@ -2190,7 +2655,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           from?.replay === true,
         );
 
-        const carried = { files: opened.files, handed: opened.handed };
+        const carried = { files: [...sent.files, ...opened.files], handed: opened.handed };
         yield* recorded === undefined
           ? queued(agent, ANY_LAUNCH, [opened.line], carried)
           : queued(agent, recorded.mark.firstSequence, [...ahead.lines, opened.line], carried);
@@ -2471,6 +2936,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
+            Effect.catch((failure) => settledIfDeviceAway(agent.value, failure)),
             Effect.catch((failure) =>
               Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
                 left
@@ -2565,10 +3031,15 @@ export interface RunnerEnding {
 }
 
 const runnerMayBeAtWork = (agentId: string) =>
-  Effect.map(
-    readNativeRunStanding(agentId),
-    (standing) => Option.isSome(standing) && standing.value.endedAt === null,
-  );
+  Effect.gen(function* () {
+    const standing = yield* readNativeRunStanding(agentId);
+
+    if (Option.isNone(standing)) return false;
+
+    if (standing.value.endedAt === null) return true;
+
+    return yield* hasOpenTurn(standing.value.conversationId);
+  });
 
 interface WarmRunner {
   readonly sessionId: string;
@@ -2611,19 +3082,69 @@ export interface UnheldSandbox {
   readonly sessionId: string;
 }
 
-const runnerRetiredIfIdle = (userId: string, agentId: string) =>
-  holdingAgentLines(
-    agentId,
-    Effect.gen(function* () {
-      if (yield* runnerMayBeAtWork(agentId)) return Option.none();
+const STOP_HELD_BY = {
+  ...AGENT_SANDBOX_BEAT_KIND,
+  ...RUNNER_RETIRE_HOLD,
+} as const;
 
-      if (Option.isSome(yield* runnerLineWaitingSince(userId, agentId))) return Option.none();
-      const routing = yield* readAgentRouting(userId, agentId);
-      yield* recordAgentRunnerToken(userId, agentId, null);
+type StopHeldBy = (typeof STOP_HELD_BY)[keyof typeof STOP_HELD_BY];
 
-      return Option.some(Option.isSome(routing) ? routing.value.runnerTokenHash : null);
-    }),
+const stopDeclined = (sandboxName: string, heldBy: readonly StopHeldBy[]) =>
+  Effect.logInfo(`a sandbox stop was declined: held by ${heldBy.join(", ")}`).pipe(
+    Effect.annotateLogs({ sandbox: sandboxName }),
   );
+
+const runnerRetiredIfIdle = (
+  userId: string,
+  agentId: string,
+  declined: (heldBy: readonly StopHeldBy[]) => Effect.Effect<void>,
+) =>
+  Effect.gen(function* () {
+    const retirement = yield* retireIdleRunner(userId, agentId);
+
+    if (!retirement.retired) {
+      yield* declined([retirement.heldBy]);
+
+      return Option.none<string | null>();
+    }
+
+    return Option.some(retirement.bearer);
+  });
+
+const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
+  agentSandboxBeatsOf(sandboxName).pipe(
+    Effect.flatMap((stored) => {
+      const beatAgesMs: Partial<Record<AgentSandboxBeatKind, number>> = {};
+
+      for (const each of stored) {
+        const age = now.getTime() - each.beatAt.getTime();
+        beatAgesMs[each.kind] = Math.min(beatAgesMs[each.kind] ?? age, age);
+      }
+
+      const ages = Object.entries(beatAgesMs)
+        .map(([kind, age]) => `${kind} ${age} ms`)
+        .join(", ");
+
+      return Effect.logInfo(
+        `a put-away's beats ${held ? "hold its sandbox up" : "hold nothing"}: newest beats ${ages || "none"}`,
+      ).pipe(Effect.annotateLogs({ sandboxName, held, beatAgesMs }));
+    }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a put-away's beats were not read: ${failure._tag}`),
+    ),
+  );
+
+const keptForChat = (machine: MachineLifecycle, unheld: UnheldSandbox, sandboxName: string) =>
+  Effect.gen(function* () {
+    const now = new Date(yield* Clock.currentTimeMillis);
+
+    if (!(yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]))) return false;
+    const after = yield* machine.findPlace(unheld.userId, unheld.sessionId);
+
+    return (
+      Option.isSome(after) && after.value.name === sandboxName && after.value.running !== undefined
+    );
+  }).pipe(Effect.orElseSucceed(() => false));
 
 const stoppedHolding = (
   machine: MachineLifecycle,
@@ -2638,20 +3159,50 @@ const stoppedHolding = (
     const { running, launch, runner } = found.value;
 
     if (running === undefined) return false;
-    const sandboxName = agentSandboxName(sessionId);
+    const sandboxName = found.value.name;
+    const recorded = yield* recordedSandboxName(sessionId);
+    const now = new Date(yield* Clock.currentTimeMillis);
 
-    if (yield* agentSandboxHeld(sandboxName, new Date(yield* Clock.currentTimeMillis), beats)) {
-      return false;
+    const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
+    const holding = beats ?? (onHostVm ? undefined : WORK_BEATS);
+
+    for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
+      const holds = yield* agentSandboxHeld(held, now, holding);
+      yield* putAwayHoldLogged(held, now, holds);
+
+      if (holds) {
+        if (onHostVm) {
+          yield* stopDeclined(sandboxName, yield* agentSandboxHolds(held, now, holding));
+        }
+
+        return false;
+      }
     }
 
     const place = recordOf(found.value, userId, agentId);
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
-        const retired = yield* runnerRetiredIfIdle(userId, agentId);
+        const retired = yield* runnerRetiredIfIdle(userId, agentId, (heldBy) =>
+          stopDeclined(sandboxName, heldBy),
+        );
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;
+
+        const runnerRestored = Effect.andThen(
+          runner === undefined
+            ? Effect.void
+            : machine
+                .recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner })
+                .pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore),
+          bearer === null
+            ? Effect.void
+            : restoreAgentRunnerToken(userId, agentId, bearer).pipe(
+                Effect.tapError(logStoreFailure),
+                Effect.ignore,
+              ),
+        );
 
         yield* interruptible(
           Effect.andThen(
@@ -2663,25 +3214,12 @@ const stoppedHolding = (
             ),
             machine.stop(running),
           ),
-        ).pipe(
-          Effect.onError(() =>
-            Effect.andThen(
-              runner === undefined
-                ? Effect.void
-                : machine
-                    .recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner })
-                    .pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore),
-              bearer === null
-                ? Effect.void
-                : restoreAgentRunnerToken(userId, agentId, bearer).pipe(
-                    Effect.tapError(logStoreFailure),
-                    Effect.ignore,
-                  ),
-            ),
-          ),
-        );
+        ).pipe(Effect.onError(() => runnerRestored));
 
-        return true;
+        if (!onHostVm || !(yield* keptForChat(machine, unheld, sandboxName))) return true;
+        yield* runnerRestored;
+
+        return false;
       }),
     );
 
@@ -2699,11 +3237,19 @@ export const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(fu
   return yield* holdingRunner(unheld.agentId, stoppedHolding(machine, unheld));
 });
 
+export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(function* (
+  unheld: UnheldSandbox,
+) {
+  const machine = yield* deploymentLifecycle;
+
+  return yield* stoppedHolding(machine, unheld);
+});
+
 const settledStopped = (sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* agentSandboxOf(yield* Sandbox, sessionId);
+    const standing = yield* agentSandboxOf(yield* sessionPlacedSandbox(sessionId), sessionId);
 
-    return standing?.status === SANDBOX_STATUS.STOPPED;
+    return ENDED_STATUSES.has(standing?.status);
   }).pipe(
     Effect.repeat({
       schedule: Schedule.spaced(CODER.RESUME_WHILE_ENDING.SPACING),
@@ -2747,7 +3293,10 @@ export const sandboxLetGo = (sessionId: string) =>
   afterResponse(
     "a sandbox let go",
     Effect.gen(function* () {
-      const row = yield* agentSandboxRelease(agentSandboxName(sessionId));
+      const sandboxName = yield* recordedSandboxName(sessionId);
+
+      if (sandboxName === undefined) return;
+      const row = yield* agentSandboxRelease(sandboxName);
 
       if (Option.isNone(row)) return;
       const { userId, agentId } = row.value;

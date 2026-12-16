@@ -8,7 +8,7 @@ import {
   type InboxSearch,
 } from "./inbox-list-model.js";
 import { agentName } from "./model-label.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
@@ -19,51 +19,53 @@ import { taskKey } from "./workspace-key.js";
 import type { WorkspaceMember } from "./workspace-wire.js";
 
 export const SEARCH_FOUND_KIND = {
-  TASKS: "tasks",
-  INBOX: "inbox",
   AGENTS: "agents",
+  INBOX: "inbox",
+  TASKS: "tasks",
 } as const;
 
 export type SearchFoundKind = (typeof SEARCH_FOUND_KIND)[keyof typeof SEARCH_FOUND_KIND];
 
 export const SEARCH_SECTION = {
-  ...SEARCH_FOUND_KIND,
-  PEOPLE: "people",
-  AUTOMATIONS: "automations",
+  AGENTS: SEARCH_FOUND_KIND.AGENTS,
+  INBOX: SEARCH_FOUND_KIND.INBOX,
   SETTINGS: "settings",
+  AUTOMATIONS: "automations",
+  TASKS: SEARCH_FOUND_KIND.TASKS,
+  PEOPLE: "people",
 } as const;
 
 export type SearchSection = (typeof SEARCH_SECTION)[keyof typeof SEARCH_SECTION];
 
 export const SEARCH_FOUND_TITLE = {
-  [SEARCH_SECTION.TASKS]: "Tasks",
-  [SEARCH_SECTION.INBOX]: "Inbox",
   [SEARCH_SECTION.AGENTS]: "Agents",
-  [SEARCH_SECTION.PEOPLE]: "People",
-  [SEARCH_SECTION.AUTOMATIONS]: "Automations",
+  [SEARCH_SECTION.INBOX]: "Activity",
   [SEARCH_SECTION.SETTINGS]: "Settings",
+  [SEARCH_SECTION.AUTOMATIONS]: "Automations",
+  [SEARCH_SECTION.TASKS]: "Tasks",
+  [SEARCH_SECTION.PEOPLE]: "People",
 } as const satisfies Record<SearchSection, string>;
 
 export const SEARCH_SCOPE = {
   ALL: "all",
-  TASKS: SEARCH_SECTION.TASKS,
   AGENTS: SEARCH_SECTION.AGENTS,
   INBOX: SEARCH_SECTION.INBOX,
-  PEOPLE: SEARCH_SECTION.PEOPLE,
-  AUTOMATIONS: SEARCH_SECTION.AUTOMATIONS,
   SETTINGS: SEARCH_SECTION.SETTINGS,
+  AUTOMATIONS: SEARCH_SECTION.AUTOMATIONS,
+  TASKS: SEARCH_SECTION.TASKS,
+  PEOPLE: SEARCH_SECTION.PEOPLE,
 } as const;
 
 export type SearchScope = (typeof SEARCH_SCOPE)[keyof typeof SEARCH_SCOPE];
 
 export const SEARCH_SCOPE_TITLE = {
   [SEARCH_SCOPE.ALL]: "All",
-  [SEARCH_SCOPE.TASKS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.TASKS],
   [SEARCH_SCOPE.AGENTS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AGENTS],
   [SEARCH_SCOPE.INBOX]: SEARCH_FOUND_TITLE[SEARCH_SECTION.INBOX],
-  [SEARCH_SCOPE.PEOPLE]: SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE],
-  [SEARCH_SCOPE.AUTOMATIONS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS],
   [SEARCH_SCOPE.SETTINGS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS],
+  [SEARCH_SCOPE.AUTOMATIONS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS],
+  [SEARCH_SCOPE.TASKS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.TASKS],
+  [SEARCH_SCOPE.PEOPLE]: SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE],
 } as const satisfies Record<SearchScope, string>;
 
 export function sectionScope(section: SearchSection): SearchScope | undefined {
@@ -88,8 +90,8 @@ export const SHOW_ALL = "Show all";
 const SEARCH_FOUND_NOUN = {
   [SEARCH_SECTION.TASKS]: TERM.TASK,
   [SEARCH_SECTION.INBOX]: {
-    one: `Inbox ${TERM.INBOX_ITEM.one}`,
-    many: `Inbox ${TERM.INBOX_ITEM.many}`,
+    one: `Activity ${TERM.INBOX_ITEM.one}`,
+    many: `Activity ${TERM.INBOX_ITEM.many}`,
   },
   [SEARCH_SECTION.AGENTS]: TERM.AGENT,
   [SEARCH_SECTION.PEOPLE]: TERM.MEMBER,
@@ -196,7 +198,7 @@ export function inboxSearchSubject(
   wordsOf: InboxSearch["wordsOf"],
 ): SearchSubject {
   return {
-    label: cardTitle(item.title),
+    label: storedTitle(item.title),
     lines: [holderName(holder)],
     keywords: wordsOf(item),
   };

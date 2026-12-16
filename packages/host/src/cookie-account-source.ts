@@ -93,7 +93,7 @@ export interface CookieSessionDoor {
   readonly revisits: Stream.Stream<void>;
 }
 
-export class CookieSessionFailed extends Data.TaggedError("CookieSessionFailed")<{
+class CookieSessionFailed extends Data.TaggedError("CookieSessionFailed")<{
   readonly message: string;
 }> {}
 

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -155,6 +156,7 @@ export function useNewAbove({
   const stood = useRef<KeptPlace | undefined>(undefined);
   const seeking = useRef(false);
   const seekEnd = useRef<number | undefined>(undefined);
+  const wrote = useRef<number | undefined>(undefined);
   const onKeep = useRef(keeping?.onKeep);
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
   const from = keeping?.from;
@@ -167,11 +169,12 @@ export function useNewAbove({
     const box = scroller.current;
     const at = held.current;
 
-    if (box === null || at === undefined || holding?.current === true) return;
+    if (box === null || holding?.current === true) return;
 
-    const place = placesIn(box).find((each) => placeKeyOf(each) === at.key);
+    const place =
+      at === undefined ? undefined : placesIn(box).find((each) => placeKeyOf(each) === at.key);
 
-    if (place === undefined) {
+    if (at === undefined || place === undefined) {
       held.current = heldAt(box);
 
       return;
@@ -185,7 +188,11 @@ export function useNewAbove({
         ? place.getBoundingClientRect().top - top - at.offset
         : part.getBoundingClientRect().top - top - at.part.offset;
 
-    if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
+    if (Math.abs(drift) < DRIFT) return;
+    const stood = box.scrollTop;
+    box.scrollTop += drift;
+
+    if (box.scrollTop !== stood) wrote.current = box.scrollTop;
   }, [scroller, holding]);
 
   const holds = anchor === SCROLL_ANCHOR.HELD;
@@ -228,12 +235,11 @@ export function useNewAbove({
         return;
       }
 
-      if (box.scrollTop < AT_TOP) {
-        held.current = undefined;
-        setCounted((was) => (was.size === 0 ? was : new Set()));
-      } else {
-        held.current = heldAt(box);
-      }
+      if (box.scrollTop < AT_TOP) setCounted((was) => (was.size === 0 ? was : new Set()));
+      const ours = wrote.current === box.scrollTop;
+      wrote.current = undefined;
+
+      if (!ours) held.current = heldAt(box);
 
       if (box.getClientRects().length > 0) {
         onKeep.current?.({ held: held.current, top: box.scrollTop });
@@ -272,13 +278,16 @@ export function useNewAbove({
     const was = before.current;
     before.current = { keys, narrowing };
 
-    if (was.keys === keys && was.narrowing === narrowing) return;
+    if (sameKeys(was.keys, keys) && was.narrowing === narrowing) return;
 
     const at = held.current;
     const listed = new Set(keys);
+    const box = scroller.current;
 
     if (was.narrowing !== narrowing) {
       setCounted((count) => (count.size === 0 ? count : new Set()));
+
+      if (box !== null && box.scrollTop < AT_TOP) held.current = undefined;
     } else if (at !== undefined) {
       const named = was.keys.includes(at.key) || keys.includes(at.key);
       const stood = new Set(named ? keysBefore(was.keys, at.key) : was.keys);
@@ -295,10 +304,11 @@ export function useNewAbove({
 
     followSizes();
 
-    const box = scroller.current;
+    if (box === null) return;
 
-    if (box !== null)
-      for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
+    if (box.scrollTop < AT_TOP) setCounted((count) => (count.size === 0 ? count : new Set()));
+
+    for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
   }, [keys, narrowing, followSizes, scroller]);
 
   useLayoutEffect(() => {
@@ -370,13 +380,26 @@ function showDelta(box: HTMLElement, place: HTMLElement): number {
   return line - head < frame.height - SEEN_INSET * 2 ? Math.min(head, middle) : middle;
 }
 
+function inOrder(
+  keys: readonly { key: string; at: number }[],
+  indexOf: ReadonlyMap<string, number> | undefined,
+  toward: 1 | -1,
+): string[] {
+  const rank = (each: { key: string; at: number }) =>
+    indexOf === undefined ? each.at : (indexOf.get(each.key) ?? each.at);
+
+  return keys.toSorted((a, b) => toward * (rank(a) - rank(b))).map((each) => each.key);
+}
+
 export function useChangedAround({
   scroller,
   changed,
+  order,
   onSeen,
 }: {
   scroller: RefObject<HTMLElement | null>;
   changed: readonly string[];
+  order?: readonly string[] | undefined;
   onSeen: (key: string) => void;
 }): ChangedAround {
   const [around, setAround] = useState<{
@@ -391,19 +414,31 @@ export function useChangedAround({
     seen.current = onSeen;
   });
 
+  const indexOf = useMemo(
+    () => (order === undefined ? undefined : new Map(order.map((key, index) => [key, index]))),
+    [order],
+  );
+
   const measure = useCallback(() => {
     const box = scroller.current;
 
     if (box === null) return;
     const { top, bottom } = box.getBoundingClientRect();
     const roof = box.scrollTop < AT_TOP ? Number.NEGATIVE_INFINITY : top + SEEN_INSET;
+    const drawn = new Map(placesIn(box).map((place) => [placeKeyOf(place), place]));
     const above: { key: string; at: number }[] = [];
     const below: { key: string; at: number }[] = [];
+    const undrawn: string[] = [];
 
     for (const key of changed) {
-      const place = placeOf(box, key);
+      const place = drawn.get(key);
 
-      if (place === undefined) continue;
+      if (place === undefined) {
+        undrawn.push(key);
+
+        continue;
+      }
+
       const at = markOf(place);
 
       if (at < roof) above.push({ key, at });
@@ -411,15 +446,24 @@ export function useChangedAround({
       else seen.current(key);
     }
 
-    const next = {
-      above: above.toSorted((a, b) => b.at - a.at).map((each) => each.key),
-      below: below.toSorted((a, b) => a.at - b.at).map((each) => each.key),
-    };
+    if (indexOf !== undefined && undrawn.length > 0) {
+      const standing = box.scrollTop < AT_TOP ? undefined : heldAt(box)?.key;
+      const at = (standing === undefined ? undefined : indexOf.get(standing)) ?? -1;
+
+      for (const key of undrawn) {
+        const index = indexOf.get(key) ?? -1;
+
+        if (index < at) above.push({ key, at: index });
+        else below.push({ key, at: index });
+      }
+    }
+
+    const next = { above: inOrder(above, indexOf, -1), below: inOrder(below, indexOf, 1) };
 
     setAround((was) =>
       sameKeys(was.above, next.above) && sameKeys(was.below, next.below) ? was : next,
     );
-  }, [scroller, changed]);
+  }, [scroller, changed, indexOf]);
 
   useLayoutEffect(measure);
 

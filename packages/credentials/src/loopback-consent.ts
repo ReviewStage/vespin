@@ -4,7 +4,17 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SIGN_IN_FAILURE } from "@repo/features/words";
-import { Deferred, Duration, Effect, Exit, Option, Result, type Scope, Semaphore } from "effect";
+import {
+  Array as Arr,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Result,
+  type Scope,
+  Semaphore,
+} from "effect";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -94,7 +104,7 @@ function parameter(
 ): string | undefined {
   const value = parameters[name];
 
-  return Array.isArray(value) ? value[0] : value;
+  return Arr.isArray(value) ? value[0] : value;
 }
 
 const serveConsent = /* @__PURE__ */ Effect.fnUntraced(function* (

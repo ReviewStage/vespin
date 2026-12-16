@@ -137,6 +137,26 @@ export function useAppCommand(
   }, [command, offered, shown]);
 }
 
+const swipeHolds = new Set<{ current: () => boolean }>();
+
+function swipeHeld(): boolean {
+  return [...swipeHolds].some((hold) => hold.current());
+}
+
+export function useSwipeHold(holds: () => boolean): void {
+  const latest = useRef(holds);
+  useLayoutEffect(() => {
+    latest.current = holds;
+  });
+  useEffect(() => {
+    swipeHolds.add(latest);
+
+    return () => {
+      swipeHolds.delete(latest);
+    };
+  }, []);
+}
+
 export function useOverlayHold(standing: boolean): void {
   useEffect(() => {
     if (!standing) return;
@@ -211,9 +231,21 @@ export function useMenuCommands(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
 
-    return appPlatform().onMenuCommand((command) => {
+    const platform = appPlatform();
+
+    const menu = platform.onMenuCommand((command) => {
       if (HELD_UNDER_OVERLAY.has(command) && overlayHoldsKeyboard()) return;
       runAppCommand(command);
     });
+
+    const swipes = platform.onSwipeCommand((command) => {
+      if ((HELD_UNDER_OVERLAY.has(command) && overlayHoldsKeyboard()) || swipeHeld()) return;
+      runAppCommand(command);
+    });
+
+    return () => {
+      menu();
+      swipes();
+    };
   }, [enabled]);
 }

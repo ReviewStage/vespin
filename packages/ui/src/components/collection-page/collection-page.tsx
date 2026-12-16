@@ -122,9 +122,11 @@ export function CollectionPage({
   const width = heading.width ?? PAGE_WIDTH.MEASURE;
   const sized = WIDTH_CLASS[width];
 
+  const filterGap = underToolbar ? "pt-0" : "pt-section-gap";
+
   const filterLine = said(filters) ? (
     <div
-      className={`ui-collection-page-filters ${COLUMN_CLASS} ${sized.measure} flex-wrap items-center gap-control-gap pt-section-gap`}
+      className={`ui-collection-page-filters ${COLUMN_CLASS} ${sized.measure} flex-wrap items-center gap-control-gap ${filterGap}`}
     >
       {filters}
     </div>

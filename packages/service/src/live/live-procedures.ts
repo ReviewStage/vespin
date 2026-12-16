@@ -61,7 +61,7 @@ import {
 } from "../sync/tail.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
-import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
+import { pageParents, pageTokenOf } from "./live-pages.js";
 import {
   type BoundLiveRead,
   type PartOf,
@@ -80,6 +80,7 @@ import {
   automationWorkspaceRunsRead,
 } from "./reads/automations.js";
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "./reads/browser-tabs.js";
+import { composerDraftsRead } from "./reads/composer-drafts.js";
 import { hostsRead } from "./reads/hosts.js";
 import { inboxItemsRead } from "./reads/inbox-items.js";
 import { inboxOlderRead } from "./reads/inbox-older.js";
@@ -98,14 +99,16 @@ import {
   managerThreadRowsRead,
   managerThreadsRead,
 } from "./reads/manager-threads.js";
+import { mediaCommentsRead } from "./reads/media-comments.js";
 import { messagesRead } from "./reads/messages.js";
+import { pageCommentsRead } from "./reads/page-comments.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
   pullRequestChaptersRead,
   repositoryPullRequestChaptersRead,
 } from "./reads/pull-request-chapters.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
-import { agentInboxRead, taskInboxRead } from "./reads/scope-inbox.js";
+import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
 import { taskCommentsRead } from "./reads/task-comments.js";
 import { taskHistoryRead } from "./reads/task-history.js";
@@ -476,7 +479,6 @@ function wholeBecause(standing: {
   readonly rows: number;
   readonly admissionMoved: boolean;
   readonly moved: boolean;
-  readonly firstPageHeld: boolean;
   readonly withheldHealedAt: number | undefined;
 }): WholeReason | undefined {
   if (standing.from === undefined) return WHOLE_REASON.NO_SYNC;
@@ -491,7 +493,6 @@ function wholeBecause(standing: {
 
   if (standing.moved) return WHOLE_REASON.MOVED;
 
-  if (standing.firstPageHeld) return WHOLE_REASON.FIRST_PAGE_HELD;
   const healedAt = standing.withheldHealedAt;
 
   return healedAt !== undefined && standing.from < healedAt && healedAt <= standing.settled
@@ -632,8 +633,6 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   const reached = delta.reach === undefined ? topics : yield* topicsNamed(delta.reach(params));
   const accounts = new Set(reached.flatMap(([kind, id]) => (kind === TOPIC.ACCOUNT ? [id] : [])));
   const whole = new Set(delta.whole.map((table) => table.name));
-  const healedAt = yield* FirstPagesHealedAt;
-  const firstPageHeld = past !== undefined && delta.page !== undefined && past < healedAt;
   const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
   let from = past;
   const passed = new Set<string>();
@@ -689,7 +688,6 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         rows: window.rows.length,
         admissionMoved,
         moved: delta.wholeOnMove && window.rows.some((row) => row.reached),
-        firstPageHeld,
         withheldHealedAt,
       });
 
@@ -1018,6 +1016,8 @@ export function liveProcedures(
     agentOrigin: signedIn.agentOrigin.effect(answerBoundRead(agentOriginRead)),
     taskHistory: signedIn.taskHistory.effect(answerBoundRead(taskHistoryRead)),
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
+    mediaComments: signedIn.mediaComments.effect(answerBoundRead(mediaCommentsRead)),
+    pageComments: signedIn.pageComments.effect(answerBoundRead(pageCommentsRead)),
     managerChat: signedIn.managerChat.effect(answerBoundRead(managerChatRead)),
     managerChatThread: signedIn.managerChatThread.effect(answerBoundRead(managerChatThreadRead)),
     managerChatPins: signedIn.managerChatPins.effect(answerBoundRead(managerChatPinsRead)),
@@ -1031,7 +1031,6 @@ export function liveProcedures(
     macCommands: signedIn.macCommands.effect(answerBoundRead(machineCommandsRead)),
     agentTranscript: signedIn.agentTranscript.effect(answerBoundRead(agentTranscriptRead)),
     taskInbox: signedIn.taskInbox.effect(answerBoundRead(taskInboxRead)),
-    agentInbox: signedIn.agentInbox.effect(answerBoundRead(agentInboxRead)),
     sidebar: signedIn.sidebar.effect(answerBoundRead(sidebarRead)),
 
     workspaces: signedIn.workspaces.effect(function* (asked) {
@@ -1058,6 +1057,7 @@ export function liveProcedures(
     machineAsks: signedIn.machineAsks.effect(answerBoundRead(machineAsksRead)),
     viewChoices: signedIn.viewChoices.effect(answerBoundRead(viewChoicesRead)),
     later: signedIn.later.effect(answerBoundRead(laterRead)),
+    composerDrafts: signedIn.composerDrafts.effect(answerBoundRead(composerDraftsRead)),
     workspaceMemories: signedIn.workspaceMemories.effect(answerBoundRead(workspaceMemoriesRead)),
     installedSkills: signedIn.installedSkills.effect(answerBoundRead(installedSkillsRead)),
 

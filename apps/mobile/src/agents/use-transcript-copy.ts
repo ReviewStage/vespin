@@ -6,7 +6,7 @@ import {
   transcriptMarkdown,
 } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUZZ, buzz, shareWords } from "@repo/ui-native";
+import { BUZZ, buzz } from "@repo/ui-native";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -16,7 +16,6 @@ const TRANSCRIPT_UNREAD = "The transcript could not be copied. Try again.";
 
 export interface TranscriptCopying {
   readonly copy: (way: TranscriptCopy) => void;
-  readonly share: (way: TranscriptCopy) => void;
   readonly note: string | undefined;
 }
 
@@ -35,7 +34,7 @@ export function useTranscriptCopy(
 
   useFocusEffect(useCallback(() => cancel, [cancel]));
 
-  const press = (way: TranscriptCopy, land: (words: string) => Promise<void> | void) => {
+  const copy = (way: TranscriptCopy) => {
     latest.current += 1;
     const pressed = latest.current;
     const stands = () => pressed === latest.current;
@@ -57,18 +56,14 @@ export function useTranscriptCopy(
           return;
         }
 
-        await land(transcriptMarkdown(agentTranscript({ title, messages, brief }), way));
+        await setStringAsync(transcriptMarkdown(agentTranscript({ title, messages, brief }), way));
+        buzz(BUZZ.LIGHT);
       })
       .catch(failed);
   };
 
   return {
-    copy: (way) =>
-      press(way, async (words) => {
-        await setStringAsync(words);
-        buzz(BUZZ.SUCCESS);
-      }),
-    share: (way) => press(way, shareWords),
+    copy,
     note,
   };
 }

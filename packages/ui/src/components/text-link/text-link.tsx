@@ -2,6 +2,7 @@ import { Predicate } from "effect";
 import type { FocusEventHandler, MouseEvent, PointerEventHandler, ReactNode } from "react";
 import { ArrowUpRightIcon } from "../../icons/lucide-glyphs.js";
 import { middlePressOf } from "../../middle-press.js";
+import { useInlineRefStill } from "../inline-ref/inline-ref-fit.js";
 import { TEXT_FONT, type TextFont } from "../text/text.js";
 import { TEXT_ROLE_CLASS, TEXT_VARIANT, type TextVariant } from "../text/text-role.js";
 import { TEXT_LINK_LOOK, type TextLinkLook } from "./text-link-look.js";
@@ -159,7 +160,9 @@ export function TextLink({
     "data-height": height,
   };
 
-  if (href === undefined) {
+  const still = useInlineRefStill();
+
+  if (href === undefined || still) {
     return (
       <span className={linkClass(look, variant, font, height, false)} {...face} {...hint}>
         {words}

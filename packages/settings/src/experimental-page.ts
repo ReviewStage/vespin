@@ -24,16 +24,16 @@ export const EXPERIMENTAL_WORDS = {
 } as const;
 
 const FLIP_WORDS = {
-  [EXPERIMENT.REPLY_BUTTONS]: {
-    on: (workspace: string) =>
-      `Lets agents in ${workspace} put suggestions in their replies, each of a new agent or a message to a running one, which someone opens filled in, edits, and sends.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
-  },
   [EXPERIMENT.QUIET_TASK_NUDGES]: {
     on: (workspace: string) =>
       `Asks the Manager or agent of an In progress task in ${workspace} to move it on once it has been quiet for 30 minutes, and tells the Chief of Staff if it is still quiet 4 hours later.`,
     off: (workspace: string) => `Stops nudging quiet tasks in ${workspace}.`,
+  },
+  [EXPERIMENT.SANDBOX_INSTABOX]: {
+    on: (workspace: string) =>
+      `Starts new cloud agents in ${workspace} on Instabox sandboxes. Agents already placed stay where they are.`,
+    off: (workspace: string) =>
+      `Starts new cloud agents in ${workspace} on the default sandboxes again. Agents already on Instabox stay there.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,

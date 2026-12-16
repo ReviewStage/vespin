@@ -9,7 +9,18 @@ import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, eq, exists, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import {
+  and,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -20,7 +31,12 @@ import {
 } from "../later/later-reminders.js";
 import { outerJoined } from "../live/live-read-binding.js";
 import { settlesAsk } from "../live/manager-chat-rows.js";
-import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
+import {
+  askedOrAnsweredBy,
+  type InboxStoreEffect,
+  markInboxRead,
+  waitingOnReader,
+} from "./inbox-store.js";
 
 const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
 
@@ -41,6 +57,7 @@ const REPLIES_FIELD = {
   MEMBER_IN: "member_in",
   UNREAD: "unread",
   MENTIONS_UNREAD: "mentions_unread",
+  ASKS_READER: "asks_reader",
 } as const;
 
 type RepliesField = (typeof REPLIES_FIELD)[keyof typeof REPLIES_FIELD];
@@ -76,6 +93,16 @@ function askOf(userId: string, messageId: SQLWrapper): SQL {
   return askKeyedBy(messageId, askedOrAnsweredBy(userId));
 }
 
+function openAskOn(userId: string, messageId: SQLWrapper): SQL {
+  return askKeyedBy(messageId, waitingOnReader(userId));
+}
+
+const CLOSED_BY_AGENT = and(
+  eq(inboxItem.status, INBOX_STATUS.CLOSED),
+  isNull(inboxItem.closedBy),
+  isNotNull(inboxItem.closedReason),
+);
+
 const IS_THREAD = sql`(coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
 
 function mentionOf(userId: string): string {
@@ -85,7 +112,7 @@ function mentionOf(userId: string): string {
 function repliesOf(userId: string) {
   const mention = mentionOf(userId);
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
-  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}`;
+  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
 
   return queryBuilder
@@ -101,6 +128,9 @@ function repliesOf(userId: string) {
       unread: sql<boolean>`bool_or(${fromOthers})`.as(REPLIES_FIELD.UNREAD),
       mentionsUnread: sql<boolean>`bool_or(${fromOthers} and ${mentioned})`.as(
         REPLIES_FIELD.MENTIONS_UNREAD,
+      ),
+      asksReader: sql<boolean>`bool_or(${openAskOn(userId, THREAD_REPLY.id)})`.as(
+        REPLIES_FIELD.ASKS_READER,
       ),
     })
     .from(THREAD_REPLY_TABLE)
@@ -129,6 +159,10 @@ export const THREAD_UNREAD = sql<boolean>`(
 )`;
 
 export const THREAD_MENTIONS_UNREAD = sql<boolean>`coalesce(${repliesField(REPLIES_FIELD.MENTIONS_UNREAD)}, false)`;
+
+export function threadAsksReader(userId: string): SQL<boolean> {
+  return sql<boolean>`(coalesce(${repliesField(REPLIES_FIELD.ASKS_READER)}, false) or ${openAskOn(userId, THREAD_ROOT.id)})`;
+}
 
 const OF_THREAD: ThreadMessages = (message) =>
   and(

@@ -1,15 +1,22 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import {
+  FAILURE_CONDITION,
+  FAILURE_KIND,
+  type ShownFailureReport,
+} from "@repo/features/shown-failure";
 import type { Task } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { installShownFailureReporter } from "../failure-report.js";
 import { fakeActPort } from "../testing/app-bridge.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { standingToastWords } from "../testing/toast.js";
-import { forgetToasts, ToastHost } from "../toast.js";
+import { forgetToasts } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { useTaskLooks } from "./use-task-looks.js";
 
 const REFUSED = "Couldn't mark this task as read.";
@@ -67,4 +74,27 @@ test("a service that refuses read marks stands one toast however many tasks are 
   await opened(BILLING);
 
   assert.deepEqual(standingToastWords(), [REFUSED]);
+});
+
+test("a refused read mark is reported as a refusal rather than an unexpected unnamed error", async () => {
+  const reports: ShownFailureReport[] = [];
+
+  const uninstall = installShownFailureReporter((report) => {
+    reports.push(report);
+
+    return undefined;
+  }, testQueryClientNow());
+
+  try {
+    fakeActPort({ [ACT_KIND.TASKS_MARK_READ]: () => Promise.resolve(false) });
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    await opened(INVITES);
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.kind).toBe(FAILURE_KIND.REFUSED);
+    expect(reports[0]?.cause).toBe(FAILURE_CONDITION.REFUSED);
+  } finally {
+    uninstall();
+  }
 });

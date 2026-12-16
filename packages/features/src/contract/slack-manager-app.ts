@@ -9,7 +9,8 @@ import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppInstallUrlAnswerSchema,
   slackManagerAppListAnswerSchema,
-  slackManagerAppRequestSchema,
+  slackManagerAppRenameAnswerSchema,
+  slackManagerAppRenameRequestSchema,
 } from "../slack-manager-app-wire.js";
 import { workspaceIdSchema } from "../task-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
@@ -41,6 +42,12 @@ export const slackManagerAppContract = {
         path: HOSTED_SERVICE_PATH.SLACK_MANAGER_APP_INSTALL_URL,
       }),
     )
-    .input(exactInput(slackManagerAppRequestSchema))
+    .input(exactInput(slackManagerAppCreateRequestSchema))
     .output(EffectSchema.flip(slackManagerAppInstallUrlAnswerSchema)),
+  rename: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(bodyCap(BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.SLACK_MANAGER_APP_RENAME }))
+    .input(exactInput(slackManagerAppRenameRequestSchema))
+    .output(EffectSchema.flip(slackManagerAppRenameAnswerSchema)),
 };

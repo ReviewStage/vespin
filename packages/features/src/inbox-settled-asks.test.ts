@@ -3,11 +3,15 @@ import { picksNone, withPicks } from "./inbox-draft.js";
 import {
   answerEdited,
   answerEditOf,
+  digestAskedBefore,
+  inboxAnsweredInWords,
   inboxAskCardFiles,
-  inboxHeldAsks,
+  inboxResolvedNoteAsks,
   inboxSetAsideAsks,
+  shownSettledAnswer,
   threadAnsweredAsk,
   threadAnsweredInWords,
+  threadResolvedAsk,
 } from "./inbox-settled-asks.js";
 import {
   INBOX_ASK,
@@ -117,9 +121,85 @@ describe("threadAnsweredAsk", () => {
         values: [],
       });
       expect(inboxSetAsideAsks(thread).has(ASK_ID)).toBe(false);
-      expect(inboxHeldAsks(thread).get(ASK_ID)).toEqual(ask);
+      expect(inboxAnsweredInWords(thread).get("0b0e0f0a-0000-4000-8000-000000000002")?.ask).toEqual(
+        ask,
+      );
     },
   );
+});
+
+describe("threadResolvedAsk and inboxSetAsideAsks", () => {
+  const RESOLVED_ASK: InboxReadAsk = {
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "Approve" }, { label: "Request changes" }],
+    status: INBOX_ASK_STATUS.WITHDRAWN,
+    withdrawnBy: "user-ada",
+    withdrawnAt: 2_000,
+  };
+
+  const WITHDRAWN_ASK: InboxReadAsk = {
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "Approve" }, { label: "Request changes" }],
+    status: INBOX_ASK_STATUS.WITHDRAWN,
+    withdrawnReason: "No longer needed.",
+    withdrawnAt: 2_000,
+  };
+
+  const REPLACED_ASK: InboxReadAsk = {
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "Approve" }, { label: "Request changes" }],
+    status: INBOX_ASK_STATUS.REPLACED,
+  };
+
+  it("places a resolved-without-answer ask on the resolve line and never on the agent's message", () => {
+    const thread: readonly InboxMessage[] = [{ ...ASKED, ask: RESOLVED_ASK }];
+
+    expect(inboxSetAsideAsks(thread).has(ASK_ID)).toBe(false);
+    expect(threadResolvedAsk(thread, ASK_ID)).toEqual(RESOLVED_ASK);
+  });
+
+  it("maps a resolve note to the resolved ask", () => {
+    const note: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000003",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "Handled manually.",
+      member: { userId: "user-ada", name: "Ada Lovelace" },
+      createdAt: 2_000,
+    };
+
+    const thread: readonly InboxMessage[] = [{ ...ASKED, ask: RESOLVED_ASK }, note];
+
+    const resolved = inboxResolvedNoteAsks(
+      {
+        id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+        agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+        key: "a3c9e1f4",
+        revision: 1,
+        version: 1,
+        title: "Review PR",
+        needsReply: false,
+        status: INBOX_STATUS.CLOSED,
+        closedBy: { userId: "user-ada", name: "Ada Lovelace" },
+        settledAt: 2_000,
+        postedAt: 0,
+        updatedAt: 2_000,
+        thread,
+      },
+      thread,
+    );
+
+    expect(resolved.get(note.id)).toEqual(RESOLVED_ASK);
+  });
+
+  it("keeps agent-withdrawn and replaced asks set aside on the agent's message", () => {
+    const withdrawnThread: readonly InboxMessage[] = [{ ...ASKED, ask: WITHDRAWN_ASK }];
+    const replacedThread: readonly InboxMessage[] = [{ ...ASKED, ask: REPLACED_ASK }];
+
+    expect(inboxSetAsideAsks(withdrawnThread).get(ASK_ID)).toEqual(WITHDRAWN_ASK);
+    expect(threadResolvedAsk(withdrawnThread, ASK_ID)).toBe(undefined);
+    expect(inboxSetAsideAsks(replacedThread).get(ASK_ID)).toEqual(REPLACED_ASK);
+    expect(threadResolvedAsk(replacedThread, ASK_ID)).toBe(undefined);
+  });
 });
 
 describe("answerEdited", () => {
@@ -134,6 +214,18 @@ describe("answerEdited", () => {
       choices: ["Wait"],
     });
     expect(answerEdited(edit, edit.answered.draft, "Merge it")).toBe(undefined);
+  });
+
+  it("adds a pick to an answer sent in words alone", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+    const edit = answerEditOf(DECIDE_THREAD, answers);
+
+    assert(edit !== undefined);
+    expect(answerEdited(edit, { ...edit.answered.draft, choices: ["Wait"] }, "Next week")).toEqual({
+      ask: ASK_ID,
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Wait"],
+    });
   });
 
   it("keeps the picks when only the words are cleared", () => {
@@ -228,6 +320,61 @@ describe("inboxAskCardFiles", () => {
 
     expect(new Set(files.map((file) => file.attachmentId))).toEqual(
       new Set([withdrawnFile, openFile]),
+    );
+  });
+});
+
+describe("shownSettledAnswer", () => {
+  it("picks structured answer first, then words-only folded, then resolved note folded", () => {
+    const picked = {
+      ask: DECIDE_ASK,
+      draft: { choices: ["Merge now"], values: [], note: "", attachments: [] },
+    };
+
+    const inWords = {
+      ask: DECIDE_ASK,
+      draft: { choices: [], values: [], note: "", attachments: [] },
+    };
+
+    expect(shownSettledAnswer(picked, inWords, DECIDE_ASK)).toEqual(picked);
+    expect(shownSettledAnswer(undefined, inWords, DECIDE_ASK)).toEqual({
+      ...inWords,
+      folded: true,
+    });
+    expect(shownSettledAnswer(undefined, undefined, DECIDE_ASK)).toEqual({
+      ask: DECIDE_ASK,
+      draft: { choices: [], values: [], note: "", attachments: [] },
+      folded: true,
+    });
+    expect(shownSettledAnswer(undefined, undefined, undefined)).toBe(undefined);
+  });
+});
+
+describe("digestAskedBefore", () => {
+  it("supplies the original ask to threadAnsweredAsk and threadAnsweredInWords when the tail truncated it", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+
+    const reply: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000002",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "Let's revisit tomorrow",
+      answers,
+      createdAt: 2,
+    };
+
+    const askedBefore = digestAskedBefore({ tail: [reply], answeredAsk: DECIDE_ASK });
+
+    expect(threadAnsweredInWords([reply], answers, askedBefore)?.ask).toEqual(DECIDE_ASK);
+
+    const picked: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+
+    const pickedBefore = digestAskedBefore({
+      tail: [{ ...reply, answers: picked }],
+      answeredAsk: DECIDE_ASK,
+    });
+
+    expect(threadAnsweredAsk([{ ...reply, answers: picked }], picked, pickedBefore)?.ask).toEqual(
+      DECIDE_ASK,
     );
   });
 });

@@ -4,6 +4,8 @@ export * from "./attachment-bodies.js";
 
 export * from "./devices.js";
 
+export * from "./host-sandboxes.js";
+
 export * from "./hosted-store-database.js";
 
 export * from "./migrations.js";

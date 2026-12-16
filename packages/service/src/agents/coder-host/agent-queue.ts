@@ -14,6 +14,7 @@ import {
   refuseQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -30,6 +31,17 @@ import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { statusOfStanding } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+
+function handedOfQueued(file: QueuedMessageRow["attachments"][number]): HandedFile {
+  const { name, mediaType, data, kept, stored } = file;
+
+  return {
+    name,
+    mediaType,
+    data,
+    ...(kept === undefined || stored === undefined ? undefined : { kept, stored }),
+  };
+}
 
 const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
   const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
@@ -59,11 +71,7 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
       ...(message.attachments.length === 0
         ? undefined
         : {
-            attachments: message.attachments.map(({ name, mediaType, data }) => ({
-              name,
-              mediaType,
-              data,
-            })),
+            attachments: message.attachments.map(handedOfQueued),
           }),
       sender: message.line?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId: message.userId },
       ...(message.line?.metadata === undefined ? undefined : { metadata: message.line.metadata }),

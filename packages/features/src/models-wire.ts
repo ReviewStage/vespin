@@ -25,6 +25,8 @@ export type ModelProvider = (typeof MODEL_PROVIDER)[keyof typeof MODEL_PROVIDER]
 
 export const NO_EFFORT = "default";
 
+export const PERSISTENT_EFFORT = { EFFORT: "persistent", API_VERSION: 29 } as const;
+
 const DEFAULT_EFFORT = "medium";
 
 export const AGENT_FALLBACK_CHOICE = {
@@ -105,6 +107,7 @@ const catalogModelSchema = EffectSchema.Struct({
   name: EffectSchema.String,
   provider: itemKind(EffectSchema.Literals(Object.values(MODEL_PROVIDER))),
   efforts: EffectSchema.Array(choiceText).check(EffectSchema.isMinLength(1)),
+  defaultEffort: EffectSchema.optionalKey(choiceText),
   contextWindows: EffectSchema.optionalKey(contextWindowsSchema),
   fastNotEnabled: EffectSchema.optionalKey(EffectSchema.Boolean),
   credentialMissing: EffectSchema.optionalKey(EffectSchema.Boolean),

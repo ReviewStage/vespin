@@ -9,6 +9,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   ActionRow,
   BAR_TITLE,
+  BUZZ,
+  buzz,
   CodeRow,
   FOOTER_TONE,
   GLYPH,
@@ -153,7 +155,11 @@ export function ChatGptSignIn() {
 
   const openPage = (login: ChatGptDeviceStartAnswer) =>
     void setStringAsync(login.userCode)
-      .then(() => openBrowserAsync(login.verificationUrl, { controlsColor: colors.ACCENT }))
+      .then(() => {
+        buzz(BUZZ.LIGHT);
+
+        return openBrowserAsync(login.verificationUrl, { controlsColor: colors.ACCENT });
+      })
       .catch((cause: unknown) => console.error("The verification page did not open.", cause));
 
   const body =
@@ -163,7 +169,13 @@ export function ChatGptSignIn() {
       </ListSection>
     ) : standing.kind === STANDING.FAILED ? (
       <ListSection footer={standing.words} footerTone={FOOTER_TONE.FAILURE}>
-        <ActionRow label={WORDS.TRY_AGAIN} onPress={retry} />
+        <ActionRow
+          label={WORDS.TRY_AGAIN}
+          onPress={() => {
+            buzz(BUZZ.LIGHT);
+            retry();
+          }}
+        />
       </ListSection>
     ) : (
       <>

@@ -1,7 +1,10 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { BILLING_TOKEN_SOURCE, type BillingTokenSource } from "@repo/features/billing-wire";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
@@ -11,6 +14,7 @@ import {
   type UsageKind,
   usageKindSchema,
 } from "../usage-vocabulary.js";
+import { agentAutomationRunSql } from "./agent-name.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
 const WRITE_CHUNK = 1000;
@@ -80,6 +84,15 @@ const AgentTotalSchema = Schema.Struct({
 export type UsageAgentTotal = typeof AgentTotalSchema.Type;
 
 export type UsageDayTotal = typeof DayTotalSchema.Type;
+
+const SandboxDayTotalSchema = Schema.Struct({
+  day: Schema.String,
+  userId: Schema.NullOr(Schema.String),
+  source: Schema.Literals(Object.values(BILLING_TOKEN_SOURCE)),
+  billedMinutes: Schema.Number,
+});
+
+export type UsageSandboxDayTotal = typeof SandboxDayTotalSchema.Type;
 
 const insertCharges = SqlSchema.findAll({
   Request: Schema.Array(ChargeSchema),
@@ -223,6 +236,8 @@ const MINUTES =
 
 const OWNED = eq(sandboxOwnerTable.sandboxName, sql`${usageChargeTable.figures} ->> 'sandboxName'`);
 
+const SANDBOX_SOURCE_SQL = sql<BillingTokenSource>`case when ${agentAutomationRunSql(agentTable)} or ${agentTable.automationRunId} is not null then ${literal(BILLING_TOKEN_SOURCE.AUTOMATION)} when ${agentTable.kind} = ${literal(AGENT_KIND.MANAGER)} then ${literal(BILLING_TOKEN_SOURCE.MANAGER)} else ${literal(BILLING_TOKEN_SOURCE.INTERACTIVE)} end`;
+
 const findKindTotals = SqlSchema.findAll({
   Request: MonthSchema,
   Result: KindTotalSchema,
@@ -262,6 +277,33 @@ const findDayTotals = SqlSchema.findAll({
         .where(inMemberMonth(month))
         .groupBy(UTC_DAY, usageChargeTable.userId)
         .orderBy(UTC_DAY, usageChargeTable.userId),
+    ),
+});
+
+const findSandboxDayTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: SandboxDayTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({
+          day: UTC_DAY,
+          userId: usageChargeTable.userId,
+          source: SANDBOX_SOURCE_SQL,
+          billedMinutes: MINUTES,
+        })
+        .from(usageChargeTable)
+        .leftJoin(sandboxOwnerTable, OWNED)
+        .leftJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, sandboxOwnerTable.agentId),
+            eq(agentTable.organizationId, usageChargeTable.organizationId),
+          ),
+        )
+        .where(and(inMemberMonth(month), eq(usageChargeTable.kind, USAGE_KIND.SANDBOX_SESSION)))
+        .groupBy(UTC_DAY, usageChargeTable.userId, SANDBOX_SOURCE_SQL)
+        .orderBy(UTC_DAY, usageChargeTable.userId, SANDBOX_SOURCE_SQL),
     ),
 });
 
@@ -378,6 +420,15 @@ export function workspaceMonthDayTotals(
   member: string | null,
 ): AgentStoreEffect<readonly UsageDayTotal[]> {
   return findDayTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+export function workspaceRangeSandboxDayTotals(
+  organizationId: string,
+  from: Date,
+  to: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageSandboxDayTotal[]> {
+  return findSandboxDayTotals({ organizationId, from, to, member });
 }
 
 export function workspaceMonthRepositoryTotals(

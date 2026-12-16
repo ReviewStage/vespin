@@ -19,13 +19,16 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
+import { linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { escapeHtml, escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
   isRecord,
+  isWireArray,
   isWireString,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
@@ -38,9 +41,18 @@ import { type GitHubBearer, githubRead, readOptional } from "../../github/github
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import type { RenderedComparison } from "../machine/agent-machine.js";
+import {
+  formatComparisonEvidenceBlock,
+  formatRecordingEvidenceBlock,
+  recordingPlaceOf,
+} from "../recording-burn.js";
+import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
+import { ASSETS_BRANCH } from "./repository-media.js";
 
 const EVIDENCE_BOUNDS = {
   MAX_LINES: 6,
@@ -52,8 +64,6 @@ const EVIDENCE_BOUNDS = {
   COMMIT_ATTEMPTS: 3,
   STILL_WIDTH: 400,
 } as const;
-
-const ASSETS_BRANCH = "pr-assets";
 
 const MARK = PRODUCT_NAME.toLowerCase();
 
@@ -83,6 +93,14 @@ const evidenceInputSchema = Schema.Struct({
       Schema.Array(
         Schema.Struct({
           id: describeWire(PICTURE_ID, `The id ${AGENT_TOOL.SHOW_MEDIA} answered for the file.`),
+          before_id: Schema.optionalKey(
+            describeWire(
+              PICTURE_ID,
+              `Optional id ${AGENT_TOOL.SHOW_MEDIA} answered for the before recording to pair side-by-side with \`id\`.`,
+            ),
+          ),
+          before_label: Schema.optionalKey(recordingComparisonLabelSchema),
+          after_label: Schema.optionalKey(recordingComparisonLabelSchema),
           caption: describeWire(
             Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_ALT_CHARS)),
             "What it shows, in one line.",
@@ -119,6 +137,7 @@ export const EVIDENCE_WORDS = {
     "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
   NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
   SOUND: "Not written: a pull request plays no sound clip:",
+  NOT_VIDEO_PAIR: "Not written: before_id pairs only WebM or MP4 recordings:",
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
   NO_ASSETS_BRANCH: `Written in words alone: this repository has no \`${ASSETS_BRANCH}\` branch, so no picture went up. Tell the developer that making one turns pictures on.`,
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
@@ -140,7 +159,7 @@ export function evidenceRejected(reason: string): EvidenceToolResult {
 const readInput = readEither(evidenceInputSchema, { excess: EXCESS_KEYS.DROP });
 
 function unreadableReason(input: UnparsedWireValue): string {
-  const lines = isRecord(input) && Array.isArray(input.lines) ? input.lines : [];
+  const lines = isRecord(input) && isWireArray(input.lines) ? input.lines : [];
   const lengths = lines.map((line) => (isWireString(line) ? line.trim().length : 0));
   const overlong = lengths.findIndex((length) => length > EVIDENCE_BOUNDS.MAX_LINE_CHARS);
 
@@ -149,7 +168,11 @@ function unreadableReason(input: UnparsedWireValue): string {
   return `Not written: line ${overlong + 1} is ${lengths[overlong]} characters, past the ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} a line may hold. Shorten it to fit.`;
 }
 
-const DRAWN = { STILL: "still", RECORDING: "recording" } as const;
+const DRAWN = {
+  STILL: "still",
+  RECORDING: "recording",
+  RECORDING_GIF: "recording-gif",
+} as const;
 
 type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
 
@@ -158,6 +181,14 @@ interface PostedFile {
   readonly name: string;
   readonly drawn: Drawn;
   readonly caption: string;
+  readonly messageId: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: {
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  };
+  readonly preview?: { readonly bytes: Uint8Array; readonly name: string } | undefined;
 }
 
 const PullRequestSchema = Schema.Struct({
@@ -198,10 +229,6 @@ function unmarked(text: string): string {
   }
 }
 
-function linkText(text: string): string {
-  return unmarked(text).replace(/[[\]\\]/gu, (each) => `\\${each}`);
-}
-
 function fileAddress(fullName: string, number: number, name: string): string {
   return `https://github.com/${fullName}/blob/${ASSETS_BRANCH}/pr-${number}/${name}?raw=true`;
 }
@@ -216,6 +243,7 @@ function evidenceSection(
   lines: readonly string[],
   files: readonly PostedFile[],
   address: (name: string) => string,
+  vespinUrl: (messageId: string | undefined) => string | undefined,
 ): string {
   const stills = files.flatMap((each) =>
     each.drawn === DRAWN.STILL
@@ -226,8 +254,27 @@ function evidenceSection(
   );
 
   const recordings = files.flatMap((each) =>
-    each.drawn === DRAWN.RECORDING
-      ? [`▶ [Recording: ${linkText(each.caption)}](${address(each.name)})`]
+    each.drawn === DRAWN.RECORDING || each.drawn === DRAWN.RECORDING_GIF
+      ? [
+          each.comparison === undefined
+            ? formatRecordingEvidenceBlock({
+                caption: unmarked(each.caption),
+                mediaUrl: address(each.name),
+                vespinUrl: vespinUrl(each.messageId),
+                marks: each.marks,
+                asGif: each.drawn === DRAWN.RECORDING_GIF,
+              })
+            : formatComparisonEvidenceBlock({
+                caption: unmarked(each.caption),
+                videoUrl: address(each.name),
+                previewUrl: each.preview === undefined ? undefined : address(each.preview.name),
+                vespinUrl: vespinUrl(each.messageId),
+                beforeMarks: each.comparison.beforeMarks,
+                afterMarks: each.marks ?? [],
+                beforeLabel: each.comparison.beforeLabel,
+                afterLabel: each.comparison.afterLabel,
+              }),
+        ]
       : [],
   );
 
@@ -264,9 +311,67 @@ function withEvidence(body: string, section: string): string {
     : footed;
 }
 
+const renderedGifOf = (
+  door: InboxSandboxDoor | undefined,
+  bytes: Uint8Array,
+  extension: string,
+  marks: readonly RecordingMark[],
+): Effect.Effect<Uint8Array | undefined> => {
+  if (door === undefined) return Effect.succeed(undefined);
+
+  return Effect.tryPromise(async () => {
+    const sandbox = await door();
+    const render = sandbox.renderRecordingGif;
+
+    if (render === undefined) return undefined;
+    const gif = await render({ bytes, extension, marks });
+
+    return gif !== null && gif.byteLength > 0 ? gif : undefined;
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning(
+        "A pull request recording's animated GIF was not rendered; using fallback.",
+      ),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+};
+
+const renderedComparisonOf = (
+  door: InboxSandboxDoor | undefined,
+  options: {
+    readonly beforeBytes: Uint8Array;
+    readonly beforeExtension: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterBytes: Uint8Array;
+    readonly afterExtension: string;
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  },
+): Effect.Effect<RenderedComparison | undefined> => {
+  if (door === undefined) return Effect.succeed(undefined);
+
+  return Effect.tryPromise(async () => {
+    const sandbox = await door();
+    const render = sandbox.renderComparison;
+
+    if (render === undefined) return undefined;
+    const rendered = await render(options);
+
+    return rendered !== null && rendered.video.byteLength > 0 ? rendered : undefined;
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning("A pull request comparison recording was not rendered; using fallback."),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+};
+
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
   target: ConversationTarget,
   input: EvidenceInput,
+  sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<
   Result.Result<readonly PostedFile[], string>,
   StoreFailure | BlobStoreFailure,
@@ -278,7 +383,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const shown = yield* readShownConversationPicture(target.conversationId, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone } = shown.value;
+    const { contentType, body, phone, marks, messageId } = shown.value;
     const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
     const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
 
@@ -287,15 +392,123 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
     const extension = MEDIA_EXTENSION[type];
+    const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
+
+    if (each.before_id !== undefined && !isVideo) {
+      return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.id}`);
+    }
+
+    if (isVideo && each.before_id !== undefined) {
+      const shownBefore = yield* readShownConversationPicture(
+        target.conversationId,
+        each.before_id,
+      );
+
+      if (Option.isNone(shownBefore))
+        return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
+
+      const beforeRec =
+        shownBefore.value.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
+        shownBefore.value.phone !== undefined;
+
+      const beforeType: ConversationMediaType = beforeRec
+        ? CONVERSATION_MEDIA_TYPE.MP4
+        : shownBefore.value.contentType;
+
+      if (isAudioType(beforeType)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.before_id}`);
+
+      if (
+        beforeType !== CONVERSATION_MEDIA_TYPE.MP4 &&
+        beforeType !== CONVERSATION_MEDIA_TYPE.WEBM
+      ) {
+        return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.before_id}`);
+      }
+
+      const beforeBytes = yield* attachmentBytes(
+        beforeRec ? shownBefore.value.phone : shownBefore.value.body,
+      );
+
+      if (Option.isNone(beforeBytes)) {
+        return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
+      }
+
+      const beforeMarks = shownBefore.value.marks ?? [];
+
+      const rendered = yield* renderedComparisonOf(sandbox, {
+        beforeBytes: beforeBytes.value,
+        beforeExtension: MEDIA_EXTENSION[beforeType],
+        beforeMarks,
+        afterBytes: bytes.value,
+        afterExtension: extension,
+        afterMarks: marks ?? [],
+        beforeLabel: each.before_label,
+        afterLabel: each.after_label,
+      });
+
+      const comparison = {
+        beforeMarks,
+        beforeLabel: each.before_label,
+        afterLabel: each.after_label,
+      };
+
+      if (rendered !== undefined) {
+        const { video, preview } = rendered;
+        const named = `${index + 1}-${slugOf(each.caption)}`;
+
+        files.push({
+          bytes: video,
+          name: `${named}-${sha256Hex(video).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.mp4`,
+          drawn: DRAWN.RECORDING,
+          caption: each.caption,
+          messageId,
+          marks,
+          comparison,
+          preview:
+            preview === undefined
+              ? undefined
+              : {
+                  bytes: preview,
+                  name: `${named}-${sha256Hex(preview).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+                },
+        });
+        continue;
+      }
+
+      files.push({
+        bytes: bytes.value,
+        name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
+        drawn: DRAWN.RECORDING,
+        caption: each.caption,
+        messageId,
+        marks,
+        comparison,
+      });
+      continue;
+    }
+
+    if (isVideo) {
+      const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);
+
+      if (gif !== undefined) {
+        files.push({
+          bytes: gif,
+          name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+          drawn: DRAWN.RECORDING_GIF,
+          caption: each.caption,
+          messageId,
+          marks,
+        });
+        continue;
+      }
+    }
 
     files.push({
       bytes: bytes.value,
       name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
-      drawn:
-        type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM
-          ? DRAWN.RECORDING
-          : DRAWN.STILL,
+      drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
+      messageId,
+      ...(isVideo && marks !== undefined ? { marks } : undefined),
     });
   }
 
@@ -388,17 +601,19 @@ const commitFiles = /* @__PURE__ */ Effect.fn("web/evidenceCommitFiles")(functio
 ): Effect.fn.Return<boolean, GitHubFailure> {
   if (Option.isNone(yield* assetsHead(bearer, fullName))) return false;
 
-  const committed = yield* Effect.forEach(files, (file) =>
-    githubRead(
-      bearer.client.request("POST /repos/{owner}/{repo}/git/blobs", {
-        ...repositoryParts(fullName),
-        content: Buffer.from(file.bytes).toString("base64"),
-        encoding: "base64",
-      }),
-      ShaSchema,
-    ).pipe(
-      Effect.map((blob): CommittedFile => ({ path: `pr-${number}/${file.name}`, sha: blob.sha })),
-    ),
+  const committed = yield* Effect.forEach(
+    files.flatMap((file) => (file.preview === undefined ? [file] : [file, file.preview])),
+    (file) =>
+      githubRead(
+        bearer.client.request("POST /repos/{owner}/{repo}/git/blobs", {
+          ...repositoryParts(fullName),
+          content: Buffer.from(file.bytes).toString("base64"),
+          encoding: "base64",
+        }),
+        ShaSchema,
+      ).pipe(
+        Effect.map((blob): CommittedFile => ({ path: `pr-${number}/${file.name}`, sha: blob.sha })),
+      ),
   );
 
   return yield* commitOnHead(bearer, fullName, number, committed);
@@ -499,6 +714,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   agent: WithRepository<Agent>,
   input: EvidenceInput,
   extra: AgentRepositoryEntry | undefined,
+  sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
   const minted = yield* Effect.result(agentRepositoryToken(target, agent, extra?.repository));
 
@@ -523,7 +739,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     return evidenceRejected(EVIDENCE_WORDS.NOT_YOURS);
   }
 
-  const files = yield* Effect.result(postedFiles(target, input));
+  const files = yield* Effect.result(postedFiles(target, input, sandbox));
 
   if (Result.isFailure(files)) {
     yield* logStoreFailure(files.failure);
@@ -535,8 +751,21 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Result.isFailure(named)) return evidenceRejected(named.failure);
 
+  const step = yield* workspaceStepOf(target.userId, agent.organizationId).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+  const vespinUrl = (messageId: string | undefined) =>
+    step === undefined ? undefined : linkOf(recordingPlaceOf(agent, messageId), step);
+
   const sectionWith = (posted: readonly PostedFile[]) =>
-    evidenceSection(input.lines, posted, (name) => fileAddress(fullName, input.number, name));
+    evidenceSection(
+      input.lines,
+      posted,
+      (name) => fileAddress(fullName, input.number, name),
+      vespinUrl,
+    );
 
   if (
     withEvidence(read.success.value.body ?? "", sectionWith(named.success)).length >
@@ -564,6 +793,7 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
     target: ConversationTarget,
     agent: WithRepository<Agent>,
     input: UnparsedWireValue,
+    sandbox?: InboxSandboxDoor,
   ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
     const read = readInput(input);
 
@@ -582,6 +812,6 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
       );
     }
 
-    return yield* writeEvidence(target, agent, read.success, chosen.success);
+    return yield* writeEvidence(target, agent, read.success, chosen.success, sandbox);
   },
 );

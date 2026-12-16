@@ -21,6 +21,6 @@ appId: dev.vespin.ios
 - takeScreenshot: setup-survey
 - tapOn: "Skip"
 - waitForAnimationToEnd
-- assertVisible: "Connect an agent"
+- assertVisible: "Connect a provider"
 - assertVisible: "Paste a Claude token"
 - takeScreenshot: setup-agent

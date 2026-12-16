@@ -830,7 +830,11 @@ export function TasksList({
 
       return (
         <ActorMark
-          actor={creatorActor(named ?? { ownerId: creatorId }, directory, undefined)}
+          actor={creatorActor(
+            { createdBy: named?.createdBy, ownerId: named?.ownerId ?? creatorId },
+            directory,
+            undefined,
+          )}
           size={ACTOR_SIZE.MARK}
         />
       );

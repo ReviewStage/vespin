@@ -30,3 +30,10 @@ const OUTDATED_ON_DRAWN_LINE: ReviewThread = {
 it("keeps an outdated thread under its line while the diff still draws that line", () => {
   expect(drawnDiff(PATCH, [OUTDATED_ON_DRAWN_LINE], "a.ts")?.columns.kinds).toBe("hcrat");
 });
+
+it("carries old and new line numbers for context, removed, and added lines", () => {
+  const columns = drawnDiff(PATCH, [OUTDATED_ON_DRAWN_LINE], "a.ts")?.columns;
+
+  expect(columns?.oldLines).toEqual([0, 1, 2, 0, 0]);
+  expect(columns?.newLines).toEqual([0, 1, 0, 2, 0]);
+});

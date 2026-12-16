@@ -1,4 +1,4 @@
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import { isUploadedAttachment, type MessageAttachment } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_VIEW,
   attachmentText,
@@ -17,13 +17,14 @@ import {
   Inline,
   LAYOUT_ELEMENT,
 } from "@repo/ui";
-import { memo, type ReactNode, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
+import { useOpenMediaComments } from "./media-comment-counts.js";
 
-const BOX_CHIPS = new WeakMap<AgentAttachment, FileChip>();
+const BOX_CHIPS = new WeakMap<MessageAttachment, FileChip>();
 
-export function attachmentChips(attachments: readonly AgentAttachment[]): FileChip[] {
+export function attachmentChips(attachments: readonly MessageAttachment[]): FileChip[] {
   return attachments.map((file) => {
     const known = BOX_CHIPS.get(file);
 
@@ -32,7 +33,10 @@ export function attachmentChips(attachments: readonly AgentAttachment[]): FileCh
     const chip = {
       name: file.name,
       mediaType: file.mediaType,
-      url: file.data === "" ? "" : `data:${file.mediaType};base64,${file.data}`,
+      url:
+        isUploadedAttachment(file) || file.data === ""
+          ? ""
+          : `data:${file.mediaType};base64,${file.data}`,
     };
 
     BOX_CHIPS.set(file, chip);
@@ -52,13 +56,13 @@ function wordsOf(base64: string): string | undefined {
 function FileChipOf({
   file,
   onOpen,
-  onRemove,
   uploading = false,
+  openComments,
 }: {
   file: FileChip;
   onOpen: (() => void) | undefined;
-  onRemove: (() => void) | undefined;
   uploading?: boolean;
+  openComments?: number | undefined;
 }): React.JSX.Element {
   const base64 = chipBase64(file);
   const view = base64 === "" ? ATTACHMENT_VIEW.OTHER : attachmentView(file);
@@ -77,70 +81,25 @@ function FileChipOf({
       detail={base64 === "" ? undefined : text === undefined ? sizeLabel(base64) : linesLabel(text)}
       peek={text === undefined ? undefined : peekOf(text)}
       onOpen={base64 === "" ? undefined : onOpen}
-      onRemove={onRemove}
       state={uploading ? ATTACHMENT_CHIP_STATE.UPLOADING : ATTACHMENT_CHIP_STATE.READY}
+      openComments={thumbnail ? openComments : undefined}
     />
-  );
-}
-
-function BoxFileChips({
-  files,
-  onRemove,
-  onOpen,
-}: {
-  files: readonly FileChip[];
-  onRemove: (index: number) => void;
-  onOpen: (file: FileChip) => void;
-}): ReactNode {
-  const [ids] = useState(() => new WeakMap<FileChip, string>());
-  const minted = useRef(0);
-
-  const idOf = (file: FileChip): string => {
-    const known = ids.get(file);
-
-    if (known !== undefined) return known;
-    minted.current += 1;
-    const id = String(minted.current);
-    ids.set(file, id);
-
-    return id;
-  };
-
-  return (
-    <Inline
-      as={LAYOUT_ELEMENT.UL}
-      gap={GAP.CONTROL}
-      align={ALIGN.STRETCH}
-      className="attached-files"
-      aria-label="Attached files"
-      hidden={files.length === 0}
-    >
-      {files.map((file, index) => (
-        <FileChipOf
-          key={idOf(file)}
-          file={file}
-          onOpen={() => onOpen(file)}
-          onRemove={() => onRemove(index)}
-        />
-      ))}
-    </Inline>
   );
 }
 
 export const AttachedFileChips = memo(function AttachedFileChips({
   files,
-  onRemove,
   uploading = false,
   action,
 }: {
   files: readonly FileChip[];
-  onRemove?: ((index: number) => void) | undefined;
   uploading?: boolean;
   action?: ViewerAction | undefined;
 }): ReactNode {
   const [viewing, setViewing] = useState<number | undefined>(undefined);
   const openable = files.filter((file) => chipBase64(file) !== "");
   const open = (file: FileChip) => setViewing(openable.indexOf(file));
+  const openComments = useOpenMediaComments(files.map((file) => file.mediaId));
 
   const viewer =
     viewing === undefined ? null : (
@@ -149,18 +108,9 @@ export const AttachedFileChips = memo(function AttachedFileChips({
         at={viewing}
         onAt={setViewing}
         onClose={() => setViewing(undefined)}
-        action={onRemove === undefined ? action : undefined}
+        action={action}
       />
     );
-
-  if (onRemove !== undefined) {
-    return (
-      <>
-        <BoxFileChips files={files} onRemove={onRemove} onOpen={open} />
-        {viewer}
-      </>
-    );
-  }
 
   if (files.length === 0) return null;
 
@@ -177,8 +127,8 @@ export const AttachedFileChips = memo(function AttachedFileChips({
           key={`${String(index)}-${file.name}`}
           file={file}
           onOpen={() => open(file)}
-          onRemove={undefined}
           uploading={uploading}
+          openComments={openComments[index]}
         />
       ))}
       {viewer}

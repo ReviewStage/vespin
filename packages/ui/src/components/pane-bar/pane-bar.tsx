@@ -8,8 +8,19 @@ import { MoreButton, moreLabel } from "../more-button/more-button.js";
 import { OneLine } from "../one-line/one-line.js";
 import { wholeWordsHint } from "../tooltip/hint.js";
 
-const BAR =
-  "ui-pane-bar box-border flex min-h-pane-bar min-w-0 flex-none items-center gap-control-gap border-b border-border px-list-inset py-tight-gap font-sans text-caption text-muted-foreground";
+export const PANE_BAR_FRAME = {
+  RULED: "ruled",
+  BARE: "bare",
+} as const;
+
+export type PaneBarFrame = (typeof PANE_BAR_FRAME)[keyof typeof PANE_BAR_FRAME];
+
+const BAR = {
+  [PANE_BAR_FRAME.RULED]:
+    "ui-pane-bar box-border flex min-h-pane-bar min-w-0 flex-none items-center gap-control-gap border-b border-border px-list-inset py-tight-gap font-sans text-caption text-muted-foreground",
+  [PANE_BAR_FRAME.BARE]:
+    "ui-pane-bar-bare flex min-w-0 flex-auto items-center gap-control-gap font-sans text-caption text-muted-foreground",
+} as const satisfies Record<PaneBarFrame, string>;
 
 export const PANE_BAR_SIZE = {
   REGULAR: "regular",
@@ -32,7 +43,9 @@ const END = "ui-pane-bar-end flex flex-none items-center";
 const MARK = "ui-pane-bar-mark flex flex-none items-center [&>svg]:size-control-icon";
 const MIDDLE = "ui-pane-bar-middle flex min-w-0 flex-auto items-center gap-control-gap";
 
-const ACTIONS = "ui-pane-bar-actions ml-auto flex flex-none items-center gap-ui-2";
+const ACTIONS = "ui-pane-bar-actions ml-auto flex flex-none items-center gap-tight-gap";
+
+const LOOSE_ACTIONS = "font-sans text-caption text-muted-foreground";
 
 const WRAPPED = "flex-wrap gap-y-0";
 
@@ -72,11 +85,32 @@ function BarMenu({
   );
 }
 
+export function PaneBarActions({
+  actions,
+  menu,
+}: {
+  actions?: ReactNode;
+  menu?: PaneBarMenu | undefined;
+}): React.JSX.Element {
+  const drop = useMenu(true);
+
+  return (
+    <div
+      className={cn(ACTIONS, LOOSE_ACTIONS)}
+      {...(menu === undefined ? undefined : drop.contextMenu())}
+    >
+      {actions}
+      {menu === undefined ? null : <BarMenu menu={menu} drop={drop} />}
+    </div>
+  );
+}
+
 type PaneBarHeading =
   | { readonly title?: string | undefined; readonly path?: never }
   | { readonly title?: never; readonly path?: ReactNode };
 
 export function PaneBar({
+  frame: barFrame = PANE_BAR_FRAME.RULED,
   size = PANE_BAR_SIZE.REGULAR,
   start,
   mark,
@@ -89,6 +123,7 @@ export function PaneBar({
   menu,
   end,
 }: PaneBarHeading & {
+  frame?: PaneBarFrame | undefined;
   size?: PaneBarSize | undefined;
   start?: ReactNode;
   mark?: ReactNode;
@@ -102,7 +137,7 @@ export function PaneBar({
   const frame = useRef<HTMLElement>(null);
   const drop = useMenu(true);
   const titled = title !== undefined && title !== "";
-  const wrapped = useWrapWhenCut(frame, TITLE_SEAT, titled);
+  const wrapped = useWrapWhenCut(frame, TITLE_SEAT, titled && barFrame === PANE_BAR_FRAME.RULED);
   const leads = said(mark) || said(path) || (titled && !wrapped) || said(detail);
   const acts = said(actions) || menu !== undefined || said(end);
 
@@ -119,7 +154,7 @@ export function PaneBar({
   return (
     <header
       ref={frame}
-      className={cn(BAR, wrapped && WRAPPED)}
+      className={cn(BAR[barFrame], wrapped && WRAPPED)}
       data-wrapped={wrapped ? "true" : undefined}
       {...(menu === undefined ? undefined : drop.contextMenu())}
     >

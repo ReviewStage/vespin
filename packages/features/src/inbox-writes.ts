@@ -2,8 +2,10 @@ import type { AgentAttachment } from "./agent-wire.js";
 import { base64PictureSize, type ImageDimensions } from "./image-signature.js";
 import { type InboxRow, inboxRowDrawn } from "./inbox-digest.js";
 import {
+  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_STATUS_MOVES,
   type InboxAnswers,
@@ -23,6 +25,12 @@ export interface InboxReader {
 
 function openAskId(item: InboxItem): string | undefined {
   return item.thread?.findLast((message) => message.ask?.status === INBOX_ASK_STATUS.OPEN)?.id;
+}
+
+function asksSetup(item: InboxItem, askId: string): boolean {
+  return (item.thread ?? []).some(
+    (message) => message.id === askId && message.ask?.type === INBOX_ASK.SETUP,
+  );
 }
 
 export function asksOpen(item: InboxItem, askId: string): boolean {
@@ -65,6 +73,17 @@ export function acknowledgedNow(
     ...(reader === undefined ? undefined : { answeredBy: reader }),
     settledAt: now,
     unread: false,
+  };
+}
+
+export function handedOffNow(
+  item: InboxItem,
+  reader: InboxReader | undefined,
+  now: number,
+): InboxItem {
+  return {
+    ...closedNow(item, reader, now),
+    closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
   };
 }
 
@@ -238,7 +257,7 @@ function sendingDrawn(
   const { key, text, answers, files, revision, at } = sending;
 
   if (answers !== undefined) {
-    return asksOpen(item, answers.ask)
+    return asksOpen(item, answers.ask) && !asksSetup(item, answers.ask)
       ? answeredNow(item, { key, text, answers, files }, reader, at)
       : item;
   }

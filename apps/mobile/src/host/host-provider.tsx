@@ -13,10 +13,11 @@ import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
-import { useIsFocused } from "expo-router";
+import { useFocusEffect, useNavigation } from "expo-router";
 import {
   createContext,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useDeferredValue,
@@ -39,7 +40,13 @@ import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
 import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
-import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
+import {
+  deviceSeams,
+  hostStateRoot,
+  onAppActiveChanged,
+  onNetworkChanged,
+} from "./device-seams.js";
+import { failedHostStart } from "./host-start-failure.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
@@ -50,6 +57,7 @@ import {
   launchFlipMarks,
   launchHoldsTasksRead,
   launchInboxOff,
+  launchInboxPriority,
   launchLandManagerChat,
   launchLandRows,
   launchLandThreads,
@@ -58,12 +66,14 @@ import {
   launchMediaOrigin,
   launchNoChiefOfStaff,
   launchPullRequestChips,
+  launchQueuedAnswers,
   launchRefusesWrites,
   launchResetCredits,
   launchSetupOwed,
   launchStreamTurn,
   launchStubsAuthServer,
-  launchSuggestion,
+  launchTurnChanges,
+  launchUnsentSends,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -341,16 +351,21 @@ export function useLaunchSettled(): boolean {
 }
 
 export function useWholeListRead(): boolean {
-  const inFront = useDeferredValue(useIsFocused());
+  const navigation = useNavigation();
+  const [begun, begin] = useState(() => navigation.isFocused() || LAUNCH_SETTLED.settled);
   const settled = useDeferredValue(useLaunchSettled());
-  const [begun, begin] = useState(false);
-  const reading = begun || inFront || settled;
+
+  useFocusEffect(
+    useCallback(() => {
+      startTransition(() => begin(true));
+    }, []),
+  );
 
   useEffect(() => {
-    if (reading) begin(true);
-  }, [reading]);
+    if (settled) begin(true);
+  }, [settled]);
 
-  return reading;
+  return begun || settled;
 }
 
 function busyAccountStub(): StubAnswer | undefined {
@@ -370,9 +385,9 @@ function launchOptions(): MobileHostStartOptions {
     fixtureMachineAsk: launchMachineAsk(),
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
-    fixtureSuggestion: launchSuggestion(),
     fixtureEmptyTasks: launchEmptyTasks(),
     fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
+    fixtureTurnChanges: launchTurnChanges(),
     fixtureDueReminder: launchDueReminder(),
     fixturePullRequestChips: launchPullRequestChips(),
     fixtureLandThreads: launchLandThreads(),
@@ -380,6 +395,9 @@ function launchOptions(): MobileHostStartOptions {
     fixtureLongLists: launchLongLists(),
     fixtureLandRows: launchLandRows(),
     fixtureFlipMarks: launchFlipMarks(),
+    fixtureInboxPriority: launchInboxPriority(),
+    fixtureQueuedAnswers: launchQueuedAnswers(),
+    fixtureUnsentSends: launchUnsentSends(),
     fixtureHoldTasksRead: launchHoldsTasksRead(),
     fixtureResetCredits: launchResetCredits(),
     fixtureDescriptionDiagram: launchDescriptionDiagram(),
@@ -443,14 +461,25 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
     let live = true;
     let started: StandingMobileHost | undefined;
     let stopFollowing: (() => void) | undefined;
+    let stopWaiting: (() => void) | undefined;
     setStanding(undefined);
     noteHostStarting();
 
     const failed = (said: string, cause: unknown) => {
       console.error(said, cause);
-      reportHostFailure(cause);
+      stopWaiting?.();
+      stopWaiting = failedHostStart({
+        front: AppState.currentState !== "background",
+        onAppActiveChanged,
+        shown: () => {
+          reportHostFailure(cause);
 
-      if (live) setStanding({ failed: true });
+          if (live) setStanding({ failed: true });
+        },
+        retried: () => {
+          if (live) setAttempt((count) => count + 1);
+        },
+      });
     };
 
     startMobileHost(launchOptions()).then(
@@ -501,6 +530,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
     return () => {
       live = false;
+      stopWaiting?.();
       stopFollowing?.();
       void started?.close();
     };

@@ -1,3 +1,4 @@
+import type { AgentPayer } from "@repo/features/agent-wire";
 import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import type { RunModelUsage, RunUsage } from "@repo/features/turn-run";
 import {
@@ -125,6 +126,7 @@ export const messages = pgTable(
     senderModel: text("sender_model"),
     senderAgentId: uuid("sender_agent_id"),
     senderAutomationId: uuid("sender_automation_id"),
+    viaClientId: text("via_client_id"),
     takenAfterStep: integer("taken_after_step"),
     withdrawnAt: timestamptz("withdrawn_at"),
     awaitsTurnId: uuid("awaits_turn_id"),
@@ -174,6 +176,7 @@ export const turns = pgTable(
     leaseUntil: timestamptz("lease_until"),
     waitsUntil: timestamptz("waits_until"),
     capFrom: timestamptz("cap_from"),
+    endsBy: timestamptz("ends_by"),
     attempt: bigint("attempt", { mode: "number" }).notNull().default(0),
     cancelRequestKey: text("cancel_request_key"),
     cancelRequestedBy: uuid("cancel_requested_by"),
@@ -183,6 +186,7 @@ export const turns = pgTable(
     snapshotHead: text("snapshot_head"),
     snapshotBranch: text("snapshot_branch"),
     files: jsonb("files").$type<TurnFilesSummaryView>(),
+    payer: text("payer").$type<AgentPayer>(),
   },
   (table) => [
     index("turns_by_user").on(table.userId),

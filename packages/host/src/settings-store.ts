@@ -28,6 +28,7 @@ import { readSettingsFileText, writeSettingsFileAtomic } from "./effect/settings
 export type { StoredAccount } from "@repo/credentials";
 
 import type { AccountWrite, StoredAccount } from "@repo/credentials";
+import { vaultText, vaultTokensFor } from "@repo/credentials/vault-tokens";
 import {
   ACCOUNT_PREFERENCE_FIELDS,
   type AccountPreferenceField,
@@ -69,6 +70,7 @@ export interface TokenVault {
   readonly read: Effect.Effect<string | undefined>;
   readonly write: (tokens: string) => Effect.Effect<void, EncryptedStorageUnavailable>;
   readonly clear: Effect.Effect<void>;
+  readonly changedElsewhere?: (heard: () => void) => () => void;
 }
 
 export const TOKENS_IN_VAULT = "token-vault";
@@ -395,31 +397,16 @@ type AccountTokens = typeof AccountTokensSchema.Type;
 
 const decodeAccountTokens = Schema.decodeUnknownResult(Schema.fromJsonString(AccountTokensSchema));
 
-const VaultTokensSchema = Schema.Struct({
-  ...AccountTokensSchema.fields,
-  accountEmail: Schema.String,
-});
-
-const decodeVaultTokens = Schema.decodeUnknownResult(Schema.fromJsonString(VaultTokensSchema));
-
-function vaultText(tokens: AccountTokens, accountEmail: string): string {
-  return JSON.stringify({ ...tokens, accountEmail });
-}
-
-function vaultTokensFor(text: string, accountEmail: string): AccountTokens | undefined {
-  const decoded = Result.getOrUndefined(decodeVaultTokens(text));
-
-  if (decoded === undefined || decoded.accountEmail !== accountEmail) return undefined;
-  const { accountEmail: _accountEmail, ...tokens } = decoded;
-
-  return tokens;
-}
-
 function heldTokenVault(vault: TokenVault): TokenVault {
   let held: string | undefined;
   let generation = 0;
 
   const misses = Semaphore.makeUnsafe(1);
+
+  vault.changedElsewhere?.(() => {
+    generation += 1;
+    held = undefined;
+  });
 
   const readCurrent: Effect.Effect<string | undefined> = Effect.suspend(() => {
     const begun = generation;

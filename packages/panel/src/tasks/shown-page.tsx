@@ -19,8 +19,10 @@ import { Option, Schema } from "effect";
 import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { appPlatform } from "../app-platform.js";
 import { readKept, writeKept } from "../kept-storage.js";
-
-import { PAGE_SANDBOX, useFrameLinks } from "./page-pane.js";
+import { FramePictures } from "./frame-pictures.js";
+import { useFrameKeys } from "./page-keys.js";
+import { useFrameLinks } from "./page-pane.js";
+import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { pressPlace, ReplyPress, roomAround, useReplyDoor } from "./reply-to-selection.js";
 
@@ -242,6 +244,7 @@ function PageVersionFrame({
   src: string;
 }): React.JSX.Element {
   const frame = useRef<HTMLIFrameElement>(null);
+  useFrameKeys(frame);
   useFrameLinks(frame);
   usePageTheme(frame, PAGE_ROOM.WORDS);
   const fit = useFrameFit(frame, pageId, version);
@@ -255,6 +258,7 @@ function PageVersionFrame({
         frame={{ title, src, sandbox: PAGE_SANDBOX, lazy: true }}
       />
       {replyDoor === undefined ? null : <FrameReply frame={frame} onReply={replyDoor} />}
+      <FramePictures frame={frame} />
     </div>
   );
 }

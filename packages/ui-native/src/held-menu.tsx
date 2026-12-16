@@ -10,13 +10,16 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
+import type { TitleMark } from "./bar-title-model.js";
+import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { HostedViews } from "./hosted-views.js";
+import { heldMenuFrame } from "./held-menu-model.js";
 import { InlineHost } from "./inline-host.js";
 import {
   KEEP_ACT,
@@ -27,20 +30,20 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { MARKDOWN_LOOK, type MarkdownLook, proseType } from "./markdown-model.js";
 import { NativeText as Text } from "./native-text.js";
+import { OwnPresses } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
-import type { LongPressGroup } from "./row-menu-model.js";
+import { filledGroups, type LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
-import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
+import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
+import { LINE_HEIGHT_SCALE, TEXT_FONT } from "./tokens/type.js";
 
 const REGULAR_WEIGHT = 400;
 const BOLD_TEXT_WEIGHT = 500;
 
 const COPY_MESSAGE = "Copy message";
-
-const CARD_REACH = { ACROSS: SPACE.S2, WASHED: SPACE.S1, DOWN: SPACE.S1 } as const;
 
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },
@@ -66,12 +69,14 @@ export interface ViewedPicture {
   readonly title: string;
   readonly subtitle: string | undefined;
   readonly caption: string | undefined;
+  readonly mark?: TitleMark | undefined;
   readonly place: PicturePlace;
 }
 
 export interface PictureOrigin {
-  readonly by: string;
-  readonly at: number | undefined;
+  readonly by?: string | undefined;
+  readonly at?: number | undefined;
+  readonly mark?: TitleMark | undefined;
 }
 
 export interface Keeping {
@@ -148,11 +153,17 @@ export function PictureOriginProvider({
   return <OriginDoor value={origin}>{children}</OriginDoor>;
 }
 
-export function PictureSetProvider({ children }: { readonly children: ReactNode }) {
+export function PictureSetProvider({
+  apart = false,
+  children,
+}: {
+  readonly apart?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
   const outer = useContext(SetDoor);
   const [members] = useState(() => new Set<SetMember>());
 
-  return outer === undefined ? <SetDoor value={members}>{children}</SetDoor> : children;
+  return outer === undefined || apart ? <SetDoor value={members}>{children}</SetDoor> : children;
 }
 
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
@@ -200,16 +211,56 @@ export function usePictureView(
   const set = useContext(SetDoor);
   const title = origin?.by ?? name;
   const subtitle = origin?.at === undefined ? undefined : dayAndTimeText(origin.at);
+  const rawMark = origin?.mark;
+  const markAsset = rawMark?.asset;
+  const markInkLight = rawMark?.ink?.light;
+  const markInkDark = rawMark?.ink?.dark;
+  const markEmoji = rawMark?.emoji?.emoji;
+  const markEmojiFill = rawMark?.emoji?.fill;
+  const markEmojiFillDark = rawMark?.emoji?.fillDark;
+  const markEmojiEdge = rawMark?.emoji?.edge;
+
+  const mark = useMemo<TitleMark | undefined>(() => {
+    if (markAsset === undefined) return undefined;
+
+    return {
+      asset: markAsset,
+      ink:
+        markInkLight !== undefined && markInkDark !== undefined
+          ? { light: markInkLight, dark: markInkDark }
+          : undefined,
+      emoji:
+        markEmoji !== undefined &&
+        markEmojiFill !== undefined &&
+        markEmojiFillDark !== undefined &&
+        markEmojiEdge !== undefined
+          ? {
+              emoji: markEmoji,
+              fill: markEmojiFill,
+              fillDark: markEmojiFillDark,
+              edge: markEmojiEdge,
+            }
+          : undefined,
+    };
+  }, [
+    markAsset,
+    markInkLight,
+    markInkDark,
+    markEmoji,
+    markEmojiFill,
+    markEmojiFillDark,
+    markEmojiEdge,
+  ]);
 
   useEffect(() => {
     if (set === undefined || source == null) return;
-    const standing: SetMember = { picture: { source, title, subtitle, caption }, drawn };
+    const standing: SetMember = { picture: { source, title, subtitle, caption, mark }, drawn };
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, source, title, subtitle, caption, drawn]);
+  }, [set, source, title, subtitle, caption, mark, drawn]);
 
   if (keeping === undefined || source == null) return undefined;
 
@@ -217,7 +268,7 @@ export function usePictureView(
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
-      picture: { source, title, subtitle, caption },
+      picture: { source, title, subtitle, caption, mark },
       drawn,
     };
 
@@ -231,12 +282,17 @@ export function usePicturesView():
   | ((pictures: readonly Omit<ViewedPicture, "place">[], index: number) => void)
   | undefined {
   const keeping = useContext(KeepingDoor);
+  const origin = useContext(OriginDoor);
 
   if (keeping === undefined) return undefined;
 
   return (pictures, index) =>
     keeping.view(
-      pictures.map((picture) => ({ ...picture, place: NO_PLACE })),
+      pictures.map((picture) => ({
+        ...picture,
+        mark: picture.mark ?? origin?.mark,
+        place: NO_PLACE,
+      })),
       index,
     );
 }
@@ -519,7 +575,6 @@ export function HeldMenu({
   acts,
   groups: own = [],
   title,
-  width: known,
   ground,
   reaches = true,
   children,
@@ -532,31 +587,42 @@ export function HeldMenu({
   readonly reaches?: boolean | undefined;
   readonly children: ReactElement;
 }) {
-  const [measured, setWidth] = useState<number | undefined>(undefined);
   const groups = [...own, ...useContext(LeadGroupsDoor)];
-  const width = known ?? measured;
+  const allGroups: readonly LongPressGroup[] = [acts.map(heldItem), ...groups];
 
-  if (acts.length === 0 && groups.length === 0) return children;
+  if (filledGroups(allGroups).length === 0)
+    return <ContextMenu groups={[]}>{children}</ContextMenu>;
 
-  const reach = ground !== undefined && reaches;
-  const across = !reach ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
+  const { across, down, corner } = heldMenuFrame(ground, reaches);
 
-  const down = reach ? CARD_REACH.DOWN : 0;
+  const content =
+    ground === undefined ? (
+      children
+    ) : (
+      <View
+        style={{
+          paddingHorizontal: across,
+          paddingVertical: down,
+          borderRadius: corner,
+          backgroundColor: ground[0],
+        }}
+      >
+        {ground.slice(1).map((color, index) => (
+          <View
+            key={index}
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { borderRadius: corner, backgroundColor: color }]}
+          />
+        ))}
+        {children}
+      </View>
+    );
 
   return (
-    <View
-      style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width - across * 2)}
-    >
-      <InlineHost matchContents={{ vertical: true }} style={styles.host}>
-        <HeldSwiftMenu acts={acts} groups={groups} title={title} ground={ground}>
-          <HostedViews matchContents={{ vertical: true }}>
-            <View style={{ paddingHorizontal: across, paddingVertical: down }}>
-              <View style={width === undefined ? undefined : { width }}>{children}</View>
-            </View>
-          </HostedViews>
-        </HeldSwiftMenu>
-      </InlineHost>
+    <View style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}>
+      <ContextMenu groups={allGroups} title={title} corner={corner} style={styles.host}>
+        {content}
+      </ContextMenu>
     </View>
   );
 }
@@ -613,20 +679,39 @@ export function CopyWordsMenu({
   );
 }
 
-export function CopyWordsSwiftMenu({
+export function MessageSwiftMenu({
   words,
-  groups,
+  at,
+  link,
+  more = [],
+  groups = [],
   children,
 }: {
   readonly words: string;
+  readonly at?: number | undefined;
+  readonly link?: string | undefined;
+  readonly more?: readonly HeldAct[] | undefined;
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly children: ReactElement;
 }) {
+  const [selecting, setSelecting] = useState(false);
+  const acts = useMessageActs(words, link, more, () => setSelecting(true));
+  const ground = useMessageGround();
+
+  if (selecting) {
+    return (
+      <Selecting words={words} onDone={() => setSelecting(false)}>
+        {children}
+      </Selecting>
+    );
+  }
+
   return (
     <HeldSwiftMenu
-      acts={useMessageActs(words, undefined, [], undefined)}
+      acts={acts}
       groups={groups}
-      ground={useMessageGround()}
+      title={at === undefined ? undefined : dayAndTimeText(at)}
+      ground={ground}
     >
       {children}
     </HeldSwiftMenu>
@@ -647,9 +732,11 @@ function Selecting({
 
 export function MessageWords({
   inset,
+  look = MARKDOWN_LOOK.MESSAGE,
   children,
 }: {
   readonly inset?: number | undefined;
+  readonly look?: MarkdownLook | undefined;
   readonly children: ReactElement;
 }) {
   const selecting = useContext(SelectingDoor);
@@ -657,17 +744,27 @@ export function MessageWords({
   if (selecting === undefined) return children;
 
   return (
-    <View style={inset === undefined ? undefined : { padding: inset }}>
-      <SelectedWords words={selecting.words} onDone={selecting.done} />
-    </View>
+    <OwnPresses style={inset === undefined ? undefined : { padding: inset }}>
+      <SelectedWords words={selecting.words} look={look} onDone={selecting.done} />
+    </OwnPresses>
   );
 }
 
-function SelectedWords({ words, onDone }: { readonly words: string; readonly onDone: () => void }) {
+function SelectedWords({
+  words,
+  look,
+  onDone,
+}: {
+  readonly words: string;
+  readonly look: MarkdownLook;
+  readonly onDone: () => void;
+}) {
   const colors = useColors();
   const { fontScale } = useWindowDimensions();
   const plain = markdownPlainText(words);
-  const size = PROSE_SIZE * fontScale;
+  const type = proseType(look);
+  const size = type.fontSize * fontScale;
+  const lineHeight = (type.lineHeight ?? type.fontSize * LINE_HEIGHT_SCALE) * fontScale;
   const bold = useBoldText();
 
   return (
@@ -676,7 +773,7 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
         allowFontScaling={false}
         accessible={false}
         importantForAccessibility="no-hide-descendants"
-        style={[styles.unseen, { fontSize: size }]}
+        style={[styles.unseen, { fontSize: size, lineHeight }]}
       >
         {plain}
       </Text>
@@ -685,7 +782,7 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
         fontSize={size}
         fontFamily={TEXT_FONT}
         fontWeight={bold ? BOLD_TEXT_WEIGHT : REGULAR_WEIGHT}
-        lineHeight={size * LINE_HEIGHT_SCALE}
+        lineHeight={lineHeight}
         color={colors.TEXT_BODY}
         onEnd={onDone}
         style={StyleSheet.absoluteFill}

@@ -9,6 +9,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { fakeWorkspaceSeams, startTask } from "@repo/database/testing";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { firstMessageParts } from "@repo/features/agent-replay";
 import {
   type AgentTranscriptMessage,
@@ -18,10 +19,11 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE, type InboxItem } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { vercelSandboxOver } from "@repo/sandbox/vercel/testing";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
+  Array as Arr,
   Clock,
   type Context,
   Duration,
@@ -63,6 +65,7 @@ import {
 } from "../agents/sessions/agent-sessions.js";
 import { agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { requestUserId } from "../auth/bearer.js";
+import { automationsProcedures } from "../automations/automations-procedures.js";
 import {
   isRecord,
   isWireString,
@@ -112,12 +115,14 @@ import {
 import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { fixtureAgentImage } from "./agent-image-fake.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
 export const AGENT_MESSAGES = "/api/agents/messages";
+export const AGENT_ATTACHMENT_UPLOADS = "/api/agents/attachment-uploads";
 
 export const AGENT_QUEUE = "/api/agents/queue";
 
@@ -406,6 +411,7 @@ const ORPC_PUBLIC_PATH: ReadonlyMap<string, (id: string) => string> = new Map([
   ["/api/agents/agent", (id: string) => `/api/agents/${id}`],
   ["/api/agents/calls", (id: string) => `/api/agents/${id}/calls`],
   ["/api/agents/stop", (id: string) => `/api/agents/${id}/stop`],
+  ["/api/agents/terminals", (id: string) => `/api/agents/${id}/terminals`],
   ["/api/agents/rewind", (id: string) => `/api/agents/${id}/rewind`],
   ["/api/agents/queue", (id: string) => `/api/agents/${id}/queue`],
   ["/api/agents/voice-lines", (id: string) => `/api/agents/${id}/voice-lines`],
@@ -458,7 +464,7 @@ export const standing = (
       Layer.succeed(HostedEnvironment, NO_KEYS),
       scriptedHarnessLayer((account) => agentSessions.agentSessions(harnessFor(account))),
       reached,
-      Layer.provide(vercelSandboxOver(github.respond), reached),
+      memorySandbox().layer,
       modelCatalogOf(CATALOG),
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
@@ -514,12 +520,12 @@ export const standing = (
         sandbox: agentSandboxLayer.pipe(
           Layer.provide(
             Layer.succeed(AgentImage, {
-              reference: Effect.succeed("agent-image:fixture"),
-              runner: Effect.succeed([]),
+              ...fixtureAgentImage(),
             }),
           ),
         ),
       }),
+      automations: automationsProcedures(seams),
       inbox: inboxProcedures(seams),
       messages: messagesProcedures(seams),
       tasks: tasksProcedures(seams),
@@ -572,6 +578,9 @@ export const standing = (
 
         if (
           pathname === WORKSPACE_AGENTS ||
+          pathname === HOSTED_SERVICE_PATH.MANAGERS ||
+          pathname === HOSTED_SERVICE_PATH.AUTOMATIONS ||
+          pathname === AGENT_ATTACHMENT_UPLOADS ||
           TRANSCRIPT_PART_PATH.test(pathname) ||
           AGENT_APPROVAL_PATH.test(pathname) ||
           AGENT_BUTTON_PATH.test(pathname) ||
@@ -599,7 +608,10 @@ export const standing = (
     const mcpFetch = (input: string | URL | Request, init?: RequestInit) =>
       memberMcp.handler(new Request(input, init));
 
-    return { ask, fetch, mcpFetch, blobs };
+    const run = <A, E>(work: Effect.Effect<A, E, WebServices>) =>
+      Effect.provideContext(work, webServices);
+
+    return { ask, fetch, mcpFetch, blobs, run };
   });
 
 const MEMBER_MCP_CLIENT_ID = "member-mcp-test";
@@ -761,7 +773,7 @@ export const openTask = (
     const github = githubReaching([installation], undefined, undefined, options.github);
     const agentSessions = options.agentSessions ?? fakeAgentSessions();
 
-    const { ask, fetch, mcpFetch, blobs } = yield* standing(
+    const { ask, fetch, mcpFetch, blobs, run } = yield* standing(
       bearers,
       github,
       agentSessions,
@@ -771,7 +783,19 @@ export const openTask = (
       options.afterResponse,
     );
 
-    return { owner, other, task, installation, agentSessions, github, ask, fetch, mcpFetch, blobs };
+    return {
+      owner,
+      other,
+      task,
+      installation,
+      agentSessions,
+      github,
+      ask,
+      fetch,
+      mcpFetch,
+      blobs,
+      run,
+    };
   });
 
 const otherAccount = (token: string | null | undefined) =>
@@ -1002,7 +1026,7 @@ export const transcriptRow = (
 export const text = (words: string) => ({ type: "text", text: words });
 
 export function receiptOf(handed: SessionMessage["message"] | undefined): MessageReceivedPart[] {
-  assert.ok(Array.isArray(handed), "the message carried parts");
+  assert.ok(Arr.isArray(handed), "the message carried parts");
 
   return handed.flatMap((part): MessageReceivedPart[] => {
     if (part.type === "text") return [{ type: "text", text: part.text }];
@@ -1017,7 +1041,7 @@ export function receiptOf(handed: SessionMessage["message"] | undefined): Messag
 export function openedParts(agentSessions: ReturnType<typeof fakeAgentSessions>) {
   const message = agentSessions.opened.at(-1)?.message.message;
 
-  if (message === undefined || Array.isArray(message)) {
+  if (message === undefined || Arr.isArray(message)) {
     return assert.fail("the session opened on words alone");
   }
 
@@ -1113,3 +1137,4 @@ export const agentStartedOn = (
   });
 
 export const AGENT_STOP = "/api/agents/stop";
+export const AGENT_TERMINALS = "/api/agents/terminals";

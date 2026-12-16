@@ -53,6 +53,7 @@ import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
+import { resolvedChiefOfStaffCheckInPrompt } from "../agents/chief-of-staff.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -63,8 +64,12 @@ import { HOSTED_API_ERROR } from "../http/http.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
 import { leaverAutomationsPaused } from "./automation-cadence.js";
+import { automationRunFailed, reconcileRunOutcome } from "./run-failures.js";
 
-type ActedRun = AutomationRun & { readonly payload?: string | null };
+type ActedRun = AutomationRun & {
+  readonly payload?: string | null;
+  readonly retryOf?: string | null;
+};
 
 const PROMPT_BOUND = AGENT_BOUNDS.MAX_MESSAGE_CHARS;
 
@@ -73,6 +78,7 @@ const WEBHOOK_FRAME_CHARS = 256;
 const INTEGRATION_FENCE = {
   [TRIGGER_PROVIDER.SENTRY]: "sentry-event",
   [TRIGGER_PROVIDER.SLACK]: "slack-message",
+  [TRIGGER_PROVIDER.LINEAR]: "linear-event",
 } as const satisfies Record<TriggerProvider, string>;
 
 const INTEGRATION_MORE = {
@@ -80,6 +86,8 @@ const INTEGRATION_MORE = {
     "Read more of the event through your Sentry connection where you have one.",
   [TRIGGER_PROVIDER.SLACK]:
     "Read the message and any replies under it with read_slack, naming its channel and its ts above as the thread. Where your prompt asks you to answer it, reply under it with send_slack_message, naming the same channel and thread.",
+  [TRIGGER_PROVIDER.LINEAR]:
+    "Read the rest of the issue and its comments through your Linear connection where you have one. Whoever caused the event may be anyone in the Linear workspace, not only a member here.",
 } as const satisfies Record<TriggerProvider, string>;
 
 const CUT_MARK = "\n… (cut to fit; the full body is the caller's to send again)";
@@ -239,9 +247,11 @@ function automationStart(
   automation: Automation,
   run: ActedRun,
   access: GitHubAccess,
+  taskName?: string,
+  prompt: string = automation.action.prompt,
 ): AutomationStart {
   const lines = [
-    automation.action.prompt,
+    prompt,
     "---",
     `${PRODUCT_NAME} started this run for the automation "${automation.name}" because ${firingSentence(automation, run)}. No one is watching it as it runs: decide on your own, and post a thread only for what needs the developer.`,
     ...githubEventLines(run, access),
@@ -261,8 +271,9 @@ function automationStart(
     origin: {
       name: automation.name,
       firing: run.firing,
-      prompt: automation.action.prompt,
+      prompt,
       ...(body == null ? undefined : { body: handedBody(body, room) }),
+      ...(taskName === undefined ? undefined : { taskName }),
     },
   };
 }
@@ -331,7 +342,7 @@ function reasonOfSteerRefusal(refusal: HostedRefusal): AutomationRunReason {
 }
 
 const failedRun = Effect.fnUntraced(function* (run: ActedRun, reason: AutomationRunReason) {
-  yield* failClaimedRun(run.id, reason);
+  if (yield* failClaimedRun(run.id, reason)) yield* automationRunFailed(run.id);
   const outcome: AutomationRunOutcome = { status: AUTOMATION_RUN_STATUS.FAILED, reason };
 
   return outcome;
@@ -355,6 +366,14 @@ const steerClaimed = Effect.fnUntraced(function* (
     );
   }
 
+  const cause = yield* Effect.result(runCause(run.id));
+
+  const ownOrigin = Result.isSuccess(cause)
+    ? cause.success.origins.map((each) => each.originId)
+    : [];
+
+  const prompt = resolvedChiefOfStaffCheckInPrompt(automation, found.value);
+
   const sent = yield* Effect.result(
     steerAgent(
       agentSessions.success,
@@ -362,15 +381,15 @@ const steerClaimed = Effect.fnUntraced(function* (
       automation.userId,
       found.value,
       {
-        text: automationStart(automation, run, found.value.githubAccess).prompt,
-        serverWords: automation.action.prompt,
+        text: automationStart(automation, run, found.value.githubAccess, undefined, prompt).prompt,
+        serverWords: prompt,
         clientKey: run.id,
         sender: {
           kind: MESSAGE_SENDER.AUTOMATION,
           automationId: automation.id,
           name: automation.name,
         },
-        metadata: automationLineMetadata(run.firing),
+        metadata: automationLineMetadata(run.firing, ownOrigin),
       },
     ),
   );
@@ -384,6 +403,7 @@ const steerClaimed = Effect.fnUntraced(function* (
   }
 
   yield* attachRunAgent(run.id, agentId);
+  yield* reconcileRunOutcome(automation.userId, agentId);
   const { taskId } = found.value;
 
   if (taskId !== null) yield* attachRunTask(run.id, taskId);
@@ -415,7 +435,7 @@ type Decision =
   | { readonly kind: typeof DECISION.CLAIMED; readonly automation: Automation }
   | { readonly kind: typeof DECISION.TAKEN };
 
-const decide = (automationId: string, run: ActedRun) =>
+const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
   withAutomationLocked(
     automationId,
     Effect.gen(function* () {
@@ -437,7 +457,8 @@ const decide = (automationId: string, run: ActedRun) =>
           : ({ kind: DECISION.TAKEN } satisfies Decision);
       }
 
-      const paused = !automation.enabled && run.firing.kind !== AUTOMATION_FIRING.MANUAL;
+      const asked = run.firing.kind === AUTOMATION_FIRING.MANUAL && run.retryOf == null;
+      const paused = !bypassPause && !automation.enabled && !asked;
 
       const moved =
         run.firing.kind === AUTOMATION_FIRING.GITHUB &&
@@ -516,7 +537,7 @@ const runTaskOf = Effect.fnUntraced(function* (
   automation: Automation,
   run: ActedRun,
   repository: string | null,
-  standing: boolean,
+  name: string,
   cause: WorkCause,
 ) {
   const { userId } = automation;
@@ -527,9 +548,7 @@ const runTaskOf = Effect.fnUntraced(function* (
       const made = yield* createTaskOnce(userId, {
         id,
         organizationId: automation.organizationId,
-        name: standing
-          ? automation.name
-          : `${automation.name} · ${runStartWords(automation, run.firedAt)}`,
+        name,
         repository,
         githubAccess: GITHUB_ACCESS.APP,
         status: TASK_STATUS.IN_PROGRESS,
@@ -562,9 +581,21 @@ const startRunAgent = Effect.fnUntraced(function* (
 
   if (repository === undefined)
     return yield* failedRun(run, AUTOMATION_RUN_REASON.REPOSITORY_CHANGED);
-  const handed = automationStart(automation, run, GITHUB_ACCESS.APP);
+  const standing = Option.isSome(adopting);
+  const title = standing ? undefined : subjectTitle(run.firing);
+
+  const fallbackTaskName =
+    standing || title !== undefined
+      ? undefined
+      : `${automation.name} · ${runStartWords(automation, run.firedAt)}`;
+
+  const initialTaskName = standing
+    ? automation.name
+    : (title ?? fallbackTaskName ?? automation.name);
+
+  const handed = automationStart(automation, run, GITHUB_ACCESS.APP, fallbackTaskName);
   const cause = yield* runCause(run.id);
-  const taskId = yield* runTaskOf(automation, run, repository, Option.isSome(adopting), cause);
+  const taskId = yield* runTaskOf(automation, run, repository, initialTaskName, cause);
 
   if (Option.isNone(taskId)) return yield* failedRun(run, AUTOMATION_RUN_REASON.CREATOR_LEFT);
   const where: StartWhere = { taskId: taskId.value };
@@ -583,10 +614,8 @@ const startRunAgent = Effect.fnUntraced(function* (
       automationOrigin: handed.origin,
       automationRunId: run.id,
       cause:
-        Option.isSome(adopting) && run.firing.kind === AUTOMATION_FIRING.MANUAL
-          ? ASKED_STANDING_CAUSE
-          : cause,
-      title: Option.isSome(adopting) ? undefined : subjectTitle(run.firing),
+        standing && run.firing.kind === AUTOMATION_FIRING.MANUAL ? ASKED_STANDING_CAUSE : cause,
+      title,
     }),
   );
 
@@ -599,6 +628,7 @@ const startRunAgent = Effect.fnUntraced(function* (
 
   const replaced = adopted && Option.isSome(adopting) && adopting.value !== null;
   yield* attachRunAgent(run.id, agentId, replaced ? AUTOMATION_RUN_REASON.AGENT_REPLACED : null);
+  yield* reconcileRunOutcome(automation.userId, agentId);
   const outcome: AutomationRunOutcome = { status: AUTOMATION_RUN_STATUS.STARTED, agentId };
 
   return outcome;
@@ -624,8 +654,12 @@ const startClaimed = Effect.fnUntraced(function* (
   return yield* startRunAgent(sessionsFor, automation, run, Option.some(held));
 });
 
-const outcomeOf = Effect.fnUntraced(function* (sessionsFor: SessionsForAccount, run: ActedRun) {
-  const decision = yield* decide(run.automationId, run);
+const outcomeOf = Effect.fnUntraced(function* (
+  sessionsFor: SessionsForAccount,
+  run: ActedRun,
+  bypassPause = false,
+) {
+  const decision = yield* decide(run.automationId, run, bypassPause);
 
   switch (decision.kind) {
     case DECISION.HELD:
@@ -675,8 +709,9 @@ const outcomeOf = Effect.fnUntraced(function* (sessionsFor: SessionsForAccount, 
 export const actOnAutomationRun = /* @__PURE__ */ Effect.fn("web/actOnAutomationRun")(function* (
   sessionsFor: SessionsForAccount,
   run: ActedRun,
+  options?: { readonly bypassPause?: boolean | undefined },
 ): Effect.fn.Return<AutomationRunOutcome | undefined, unknown, StartServices> {
-  const acted = yield* outcomeOf(sessionsFor, run);
+  const acted = yield* outcomeOf(sessionsFor, run, options?.bypassPause === true);
 
   return acted?.outcome;
 });
@@ -685,8 +720,9 @@ export const executeAutomationRun = /* @__PURE__ */ Effect.fn("web/executeAutoma
   function* (
     sessionsFor: SessionsForAccount,
     run: ActedRun,
+    options?: { readonly bypassPause?: boolean | undefined },
   ): Effect.fn.Return<AutomationRunOutcome | undefined, never, StartServices> {
-    return yield* actOnAutomationRun(sessionsFor, run).pipe(
+    return yield* actOnAutomationRun(sessionsFor, run, options).pipe(
       Effect.catch((failure) =>
         Effect.as(
           Effect.logWarning(`an automation run could not be acted on: ${failureKind(failure)}`),

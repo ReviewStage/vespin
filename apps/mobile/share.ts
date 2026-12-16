@@ -1,4 +1,5 @@
 import "./src/host/polyfills-core.js";
+import "./src/host/polyfills-fetch.js";
 import { createElement } from "react";
 import { Appearance, AppRegistry } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";

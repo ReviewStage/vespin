@@ -37,7 +37,8 @@ type ResolvedSettingField =
   | "linkOpen"
   | "pullRequestOpen"
   | "commitAuthor"
-  | "agentPermissionMode";
+  | "agentPermissionMode"
+  | "workingStyle";
 
 export type AppSettingsView = Omit<StoredAppSettings, ResolvedSettingField> & {
   [Field in ResolvedSettingField]-?: NonNullable<StoredAppSettings[Field]>;
@@ -69,6 +70,7 @@ export function appSettingsView(settings: AppSettings): AppSettingsView {
     commitAuthor: settings.stored.commitAuthor ?? APP_SETTING_DEFAULTS.commitAuthor,
     agentPermissionMode:
       settings.stored.agentPermissionMode ?? APP_SETTING_DEFAULTS.agentPermissionMode,
+    workingStyle: settings.stored.workingStyle ?? APP_SETTING_DEFAULTS.workingStyle,
   };
 }
 

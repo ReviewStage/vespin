@@ -100,17 +100,17 @@ env:
       true: ${SIDE_RAIL != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Invite a teammate by email #128"
+          element: "Invite a teammate by email"
           direction: UP
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Invite a teammate by email #128"
+      ELEMENT: "Invite a teammate by email"
       DIRECTION: UP
       BELOW: "ada/relay › #128"
-- tapOn: "Invite a teammate by email #128"
+- tapOn: "Invite a teammate by email"
 - assertVisible: "Edit title"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-title-edit
@@ -118,7 +118,7 @@ env:
 - inputText: "Invite teammates by email"
 - tapOn: "Save"
 - extendedWaitUntil:
-    visible: "Invite teammates by email #128"
+    visible: "Invite teammates by email"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-title-edited
@@ -162,12 +162,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -177,6 +173,10 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Build teammate invitations"
 - assertVisible: "Agents"
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
@@ -216,12 +216,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -252,7 +248,6 @@ env:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       pullRequest: "127"
-      holdNotices: "true"
 - extendedWaitUntil:
     visible: "Expire an invite after seven days.*"
     timeout: 30000
@@ -376,6 +371,9 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reactions
 - tapOn: "Heart"
+- scrollUntilVisible:
+    element: "src/invites/expiry.ts.*"
+    direction: DOWN
 - tapOn: "src/invites/expiry.ts.*"
 - extendedWaitUntil:
     visible: ".*Good catch, it takes the request's time now.*"
@@ -470,16 +468,10 @@ env:
 - tapOn: "Pull request, Open"
 - tapOn: "Close pull request"
 - extendedWaitUntil:
-    visible: "Pull request closed"
+    visible: "Pull request, Closed"
     timeout: 30000
-- assertVisible: "Pull request, Closed"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-closed
-- tapOn:
-    id: "failure-notice-undo"
-- extendedWaitUntil:
-    visible: "Pull request, Open"
-    timeout: 30000
 - launchApp:
     clearState: true
     arguments:

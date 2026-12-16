@@ -505,7 +505,7 @@ export function ReliabilityScreen({
   const shownWindow = reliabilityWindow(windowDays);
   const { reads, gate } = useAdminDoors();
   const query = windowedReadQuery(hideAdmins, shownWindow);
-  const read = useQuery({ ...adminReliabilityQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminReliabilityQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

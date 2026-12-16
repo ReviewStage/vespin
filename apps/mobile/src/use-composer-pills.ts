@@ -58,21 +58,37 @@ function useOfferPills(
     });
   };
 
-  return { ...pills, offer: { trees, onPress } };
+  return {
+    ...pills,
+    bareOffer: mentions.bareSuggestion,
+    bareHighlight: mentions.bareHighlight,
+    offer: { trees, onPress },
+  };
 }
 
 export function useComposerPills(
   field: {
     readonly words: string;
     readonly onWords: (words: string) => void;
-    readonly pictures: Pick<AttachedPictures, "attached" | "detach">;
+    readonly pictures: Pick<AttachedPictures, "attached" | "detach"> &
+      Partial<Pick<AttachedPictures, "pending">>;
+    readonly keptFiles?: ReadonlySet<string> | undefined;
+    readonly keptThumbnails?: ReadonlyMap<string, string> | undefined;
   },
   place: Parameters<typeof useComposerMentions>[0],
   skills: TasksSkillsParams | undefined,
   keySurface: ProductKeySurface,
   commands?: SkillCommands | undefined,
+  onBlur?: (() => void) | undefined,
 ): ComposerPills {
-  const pillField = usePillField(field.words, field.onWords, field.pictures);
+  const pillField = usePillField(
+    field.words,
+    field.onWords,
+    field.pictures,
+    field.keptFiles,
+    onBlur,
+    field.keptThumbnails,
+  );
 
   const offered = useSkillOffer(
     field.words,

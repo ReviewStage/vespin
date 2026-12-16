@@ -63,6 +63,7 @@ export type MessageActionProps = {
   tooltip?: boolean | string;
   card?: ReactNode;
   pressed?: boolean | undefined;
+  disabled?: boolean | undefined;
   onClick: () => void;
   children: ReactNode;
 };
@@ -72,6 +73,7 @@ export function MessageAction({
   tooltip = false,
   card,
   pressed,
+  disabled,
   onClick,
   children,
 }: MessageActionProps): ReactNode {
@@ -81,6 +83,8 @@ export function MessageAction({
       label={label}
       size={BUTTON_SIZE.COMPACT}
       pressed={pressed}
+      disabled={disabled}
+      focusableWhenDisabled={disabled}
       onClick={onClick}
     />
   );

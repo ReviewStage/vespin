@@ -20,8 +20,10 @@ import { BREADCRUMBS_EXAMPLE } from "./examples/breadcrumbs";
 import { BUTTONS_EXAMPLE } from "./examples/buttons";
 import { CALENDAR_EXAMPLE } from "./examples/calendar";
 import { CALL_CONTROLS_EXAMPLE } from "./examples/call-controls";
+import { CAPTION_CHIPS_EXAMPLE } from "./examples/caption-chips";
 import { CAPTION_FIELDS_EXAMPLE } from "./examples/caption-fields";
 import { CARD_PRESSES_EXAMPLE } from "./examples/card-presses";
+import { CARD_STACKS_EXAMPLE } from "./examples/card-stacks";
 import { CARDS_EXAMPLE } from "./examples/cards";
 import { CHECK_GLYPHS_EXAMPLE } from "./examples/check-glyphs";
 import { CHECKBOXES_EXAMPLE } from "./examples/checkboxes";
@@ -51,6 +53,7 @@ import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
 import { DIALOG_ACTIONS_EXAMPLE } from "./examples/dialog-actions";
 import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
+import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
 import { DRAFT_CARDS_EXAMPLE } from "./examples/draft-cards";
 import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
@@ -96,6 +99,7 @@ import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
 import { MENU_EXAMPLE } from "./examples/menu";
 import { MENU_SECTIONS_EXAMPLE } from "./examples/menu-sections";
+import { MESSAGE_QUOTES_EXAMPLE } from "./examples/message-quotes";
 import { MESSAGES_EXAMPLE } from "./examples/messages";
 import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
@@ -151,6 +155,7 @@ import { SETTINGS_ORDERED_ROWS_EXAMPLE } from "./examples/settings-ordered-rows"
 import { SETTINGS_PAGE_EXAMPLE } from "./examples/settings-page";
 import { SETTINGS_ROW_EXAMPLE } from "./examples/settings-row";
 import { SETTINGS_SECTION_EXAMPLE } from "./examples/settings-section";
+import { SETUP_CARDS_EXAMPLE } from "./examples/setup-cards";
 import { SHORTCUTS_EXAMPLE } from "./examples/shortcuts";
 import { SHOW_MORE_ROWS_EXAMPLE } from "./examples/show-more-rows";
 import { SIDE_SPLITS_EXAMPLE } from "./examples/side-splits";
@@ -163,7 +168,6 @@ import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
 import { STEPS_EXAMPLE } from "./examples/steps";
 import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
-import { SUGGESTIONS_EXAMPLE } from "./examples/suggestions";
 import { SWATCHES_EXAMPLE } from "./examples/swatches";
 import { SWITCHES_EXAMPLE } from "./examples/switches";
 import { TAB_NOTICES_EXAMPLE } from "./examples/tab-notices";
@@ -174,6 +178,7 @@ import { TEXT_BUTTONS_EXAMPLE } from "./examples/text-buttons";
 import { TEXT_FIELDS_EXAMPLE } from "./examples/text-fields";
 import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
 import { THUMB_STRIPS_EXAMPLE } from "./examples/thumb-strips";
+import { TIMELINE_EXAMPLE } from "./examples/timeline";
 import { TIMES_EXAMPLE } from "./examples/times";
 import { TOASTS_EXAMPLE } from "./examples/toasts";
 import { TOOLBARS_EXAMPLE } from "./examples/toolbars";
@@ -199,7 +204,6 @@ export const EXAMPLES: readonly Example[] = [
   ATTACHMENT_CHIPS_EXAMPLE,
   UPLOAD_COVERS_EXAMPLE,
   AVATARS_EXAMPLE,
-  SUGGESTIONS_EXAMPLE,
   REPOSITORIES_EXAMPLE,
   TASK_MARKS_EXAMPLE,
   TASK_ROWS_EXAMPLE,
@@ -219,6 +223,7 @@ export const EXAMPLES: readonly Example[] = [
   CHECK_GLYPHS_EXAMPLE,
   SOCIAL_SIGN_IN_EXAMPLE,
   CARD_PRESSES_EXAMPLE,
+  CARD_STACKS_EXAMPLE,
   BLOCK_LISTS_EXAMPLE,
   COMPOSER_FRAMES_EXAMPLE,
   COMPOSER_FOOTS_EXAMPLE,
@@ -245,6 +250,7 @@ export const EXAMPLES: readonly Example[] = [
   DIALOGS_EXAMPLE,
   DIALOG_ACTIONS_EXAMPLE,
   DISCLOSURES_EXAMPLE,
+  DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
   DRAFT_CARDS_EXAMPLE,
   DRAWER_SWIPES_EXAMPLE,
@@ -270,6 +276,7 @@ export const EXAMPLES: readonly Example[] = [
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,
+  CAPTION_CHIPS_EXAMPLE,
   CAPTION_FIELDS_EXAMPLE,
   TEXT_LINKS_EXAMPLE,
   LINE_BUTTONS_EXAMPLE,
@@ -342,8 +349,10 @@ export const EXAMPLES: readonly Example[] = [
   SETTINGS_SECTION_EXAMPLE,
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
+  TIMELINE_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
   MAC_DOWNLOAD_LINK_EXAMPLE,
+  SETUP_CARDS_EXAMPLE,
   SPLIT_BARS_EXAMPLE,
   SPLIT_BUTTONS_EXAMPLE,
   SKELETONS_EXAMPLE,
@@ -365,6 +374,7 @@ export const EXAMPLES: readonly Example[] = [
   NESTED_ROWS_EXAMPLE,
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
+  MESSAGE_QUOTES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
   NEW_ABOVE_EXAMPLE,
   VOICE_CALLS_EXAMPLE,

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -9,11 +10,14 @@ import {
   INBOX_REPLY,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import { taskListFollowing } from "@repo/host/task-list-following";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { test } from "vitest";
-import { ThreadAnswer } from "./inbox-ask-controls.js";
+import { expect, test } from "vitest";
+import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { AskControls, FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
+import { OpenLinkProvider } from "./use-open-link.js";
 
 const ASK_ID = "5d0c8e1a-6b2f-4c3d-9e4f-0a1b2c3d4e5f";
 
@@ -55,5 +59,192 @@ test("an answered field shows an email address as its words, not as a link", asy
   const field = page.querySelector('[role="textbox"]');
   assert.equal(field?.textContent, "invites@acme.dev");
   assert.equal(field?.querySelector("a"), null);
+  act(() => root.unmount());
+});
+
+test("an answer in the member's own words folds the unpicked ask behind a line that opens to it", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  const thread: readonly InboxMessage[] = [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Merge #128 now, or wait for the audit log line?",
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.ANSWERED,
+      },
+      createdAt: 1,
+    },
+  ];
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ThreadAnswer, {
+          thread,
+          answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
+        }),
+      ),
+    ),
+  );
+
+  const fold = page.querySelector("summary");
+  assert.equal(fold?.textContent, "2 options, none picked");
+  assert.equal(page.textContent?.includes("Merge now"), false);
+
+  await act(async () => fold?.click());
+
+  assert.equal(page.textContent?.includes("Merge now"), true);
+  assert.equal(page.textContent?.includes("Wait"), true);
+  act(() => root.unmount());
+  page.remove();
+});
+
+test("FoldedAsk folds a resolved-without-answer ask behind one quiet line that opens to all options", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(FoldedAsk, {
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Approve" }, { label: "Request changes" }],
+            status: INBOX_ASK_STATUS.WITHDRAWN,
+            withdrawnBy: "user-ada",
+            withdrawnAt: 2_000,
+          },
+          title: "Merge #128",
+        }),
+      ),
+    ),
+  );
+
+  const fold = page.querySelector("summary");
+  expect(fold?.textContent).toBe("2 options, none picked");
+  expect(page.textContent?.includes("Approve")).toBe(false);
+
+  await act(async () => fold?.click());
+
+  expect(page.textContent?.includes("Approve")).toBe(true);
+  expect(page.textContent?.includes("Request changes")).toBe(true);
+  act(() => root.unmount());
+  page.remove();
+});
+
+const TODO = {
+  type: INBOX_ASK.DO,
+  steps: ["Add the TXT record", "Add the CNAME record", "Verify the domain"],
+} as const;
+
+function HeldTodo(): React.JSX.Element {
+  const [draft, setDraft] = useState<InboxDraft>(EMPTY_INBOX_DRAFT);
+
+  return createElement(AskControls, {
+    ask: TODO,
+    title: undefined,
+    numbered: false,
+    doors: {
+      draft,
+      disabled: false,
+      onDraft: setDraft,
+      text: {
+        self: undefined,
+        agent: undefined,
+        skills: undefined,
+        keywords: [],
+        onEnter: () => {},
+      },
+    },
+  });
+}
+
+test("a to-do's Select all ticks every step, reads mixed when some are ticked, clears them all, and counts what is done", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(OpenLinkProvider, { value: () => {} }, createElement(HeldTodo)),
+        }),
+      ),
+    ),
+  );
+
+  const boxes = () => [...page.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+  const states = () => boxes().map((box) => box.getAttribute("aria-checked"));
+
+  expect(page.textContent).not.toContain("Mark done");
+  expect(page.textContent).not.toContain("Couldn't do it");
+  expect(states()).toEqual(["false", "false", "false", "false"]);
+  expect(page.textContent).toContain("0 of 3 done");
+
+  await act(async () => boxes()[2]?.click());
+  expect(states()).toEqual(["mixed", "false", "true", "false"]);
+  expect(page.textContent).toContain("1 of 3 done");
+
+  await act(async () => boxes()[0]?.click());
+  expect(states()).toEqual(["true", "true", "true", "true"]);
+  expect(page.textContent).toContain("3 of 3 done");
+
+  await act(async () => boxes()[0]?.click());
+  expect(states()).toEqual(["false", "false", "false", "false"]);
+  act(() => root.unmount());
+  page.remove();
+});
+
+test("an answered to-do says what was sent under its steps, such as Not done for one with no steps", async () => {
+  const page = document.createElement("div");
+  const root = createRoot(page);
+
+  const thread: readonly InboxMessage[] = [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Rotate the webhook secret.",
+      ask: { type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.ANSWERED },
+      createdAt: 1,
+    },
+  ];
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(ThreadAnswer, {
+              thread,
+              answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [] },
+              title: "Rotate the webhook secret",
+            }),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  expect(page.textContent).toContain("Rotate the webhook secret");
+  expect(page.textContent).toContain("Not done");
   act(() => root.unmount());
 });

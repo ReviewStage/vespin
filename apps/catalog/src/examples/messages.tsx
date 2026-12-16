@@ -1,5 +1,6 @@
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -11,6 +12,7 @@ import {
   ChatBubble,
   CopyIcon,
   chatRunOf,
+  HarnessMark,
   HeldMessageAction,
   IconButton,
   INLINE_REF_LOOK,
@@ -40,12 +42,14 @@ import {
   TEXT_BUTTON_TONE,
   TEXT_TONE,
   TEXT_VARIANT,
+  TerminalIcon,
   Text,
   TextButton,
   ThreadReplies,
   ThreadRule,
   TIME_LOOK,
   Time,
+  ViaMark,
 } from "@repo/ui";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { CATALOG_FAILURE } from "../catalog-failure";
@@ -144,6 +148,30 @@ function Messages(): React.JSX.Element {
             </MessageHead>
             <Text>Yes, a week.</Text>
             <MessageLine align={MESSAGE_LINE_ALIGN.START} at={SENT_AT} actions={COPY} />
+          </MessageFrame>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-via"
+        title="A member's message an outside app sent names the app beside them, and their own line leads its time with it"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            via={
+              <ViaMark
+                app="Claude Code"
+                mark={<HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />}
+              />
+            }
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Merged the fix for the invite expiry.</Text>
+          </ChannelMessage>
+          <MessageFrame revealActionsOnTap>
+            <Text>Rebase on main and fix the lint errors.</Text>
+            <MessageLine sender={<ViaMark app="CLI" mark={<TerminalIcon />} />} at={SENT_AT} />
           </MessageFrame>
         </div>
       </CatalogSection>
@@ -521,8 +549,52 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="message-thread-unread"
+        title="A thread with a reply the reader hasn't read says Unread beside its count, before any ask's reason, and drops it while the thread is open"
+      >
+        <div className="catalog-frame">
+          <ThreadReplies
+            count={1}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={2}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={2}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={3}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={1}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            open
+            onOpen={() => {}}
+          />
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="message-slack-thread"
-        title="A thread a Slack thread mirrors: Slack's mark in its root's header, and the line over its reply box saying a reply there is posted to Slack too"
+        title="A thread a Slack thread mirrors: Slack's mark in its root's header, the same Slack chip beside the time of a reply written in Slack, and none on one written here"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -544,6 +616,21 @@ function Messages(): React.JSX.Element {
             }
           >
             <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            mark={<SlackThreadMark />}
+          >
+            <Text>None from me, ship it.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Grace Hopper" size={AVATAR_SIZE.CARD} decorative />}
+            name="Grace Hopper"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Same here.</Text>
           </ChannelMessage>
         </div>
       </CatalogSection>

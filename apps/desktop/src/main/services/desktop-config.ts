@@ -1,5 +1,6 @@
 import type { AppLinkInbox } from "@repo/features/app-links";
 import type { RunMode } from "@repo/host";
+import type { AppFlavor } from "@repo/host/app-flavor";
 import type { HostReporter } from "@repo/host/effect";
 import type { BuildCommit } from "@repo/settings/update";
 import type { MenuBarChange } from "../app-menu";
@@ -18,6 +19,7 @@ export interface DesktopConfig {
   readonly appVersion: string;
   readonly commit?: BuildCommit;
   readonly packaged: boolean;
+  readonly flavor: AppFlavor;
   readonly environment: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
   readonly resourceDirectory: string;

@@ -115,7 +115,7 @@ function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {
   return "failure" in answer ? undefined : listedAgentOfPage(answer.agent);
 }
 
-export function useFollowedAgent(agentId: string): FollowedAgent | undefined {
+export function useFollowedAgent(agentId: string | undefined): FollowedAgent | undefined {
   return useAgentRow(agentId);
 }
 
@@ -214,6 +214,41 @@ export function useAgentRepositories(
   return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
 }
 
+export const AGENT_INSTRUCTIONS_QUERY = "agent-instructions";
+
+class InstructionsUnread extends Error {}
+
+export interface AgentInstructionsRead {
+  readonly instructions: string | undefined;
+  readonly failed: boolean;
+  readonly retry: () => void;
+}
+
+export function useAgentInstructions(agentId: string): AgentInstructionsRead {
+  const acts = useHostActs();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  const read = useQuery({
+    queryKey: [AGENT_INSTRUCTIONS_QUERY, accountId ?? "", agentId],
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.AGENTS_PAGE]({ agentId });
+
+      if ("failure" in answer) throw new InstructionsUnread(answer.failure);
+
+      return answer.agent.instructions ?? "";
+    },
+    enabled: agentId !== "" && accountId !== undefined,
+    retry: false,
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  const { refetch } = read;
+  const retry = useCallback(() => void refetch(), [refetch]);
+
+  return { instructions: read.data, failed: read.isError, retry };
+}
+
 export function useKeepAgentChoice(agentId: string): () => void {
   const acts = useHostActs();
 
@@ -296,7 +331,7 @@ export function useAgentRowActs(): {
           refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
           unanswered: STOP_FAILED,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.MEDIUM,
         });
       },
       rename: (agentId, title) => {
@@ -321,7 +356,7 @@ export function useAgentRowActs(): {
           refused: (answer) => ("failure" in answer ? ARCHIVE_FAILED : undefined),
           unanswered: ARCHIVE_FAILED,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.WARNING,
         });
       },
       unarchive: (agentId) =>
@@ -341,7 +376,7 @@ export function useAgentRowActs(): {
               : undefined,
           unanswered: DELETE_FAILED,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.WARNING,
         });
       },
       pin: (agentId, pinned, taskId) => {
@@ -351,7 +386,7 @@ export function useAgentRowActs(): {
           unanswered: failed,
           subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },
           retry: true,
-          went: BUZZ.SELECTION,
+          went: BUZZ.LIGHT,
         });
       },
     }),
@@ -465,6 +500,24 @@ export function useAgentBodyHeldAtFirst(
   });
 
   return body;
+}
+
+export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+
+  useEffect(
+    () =>
+      follow(
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]({ agentId }),
+        () => undefined,
+      ),
+    [acts, follow, agentId],
+  );
+
+  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
+
+  return useQuery({ ...appStateQuery, select }).data;
 }
 
 export function useManagerChatRetry(agentId: string): () => void {

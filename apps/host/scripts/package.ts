@@ -1,30 +1,33 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type AgentToolPin, NODE_LINUX_PINS, NODE_MAC_PIN } from "@repo/agent-runner/pins";
+import {
+  type AgentToolPin,
+  NODE_LINUX_PINS,
+  NODE_MAC_PIN,
+  SMOLVM_LINUX_PINS,
+  SMOLVM_MAC_PIN,
+} from "@repo/agent-runner/pins";
 import { DEVICE_ARCH, DEVICE_PLATFORM, type DeviceArch } from "@repo/features/device-agent-wire";
-import { HOST_TARGET, type HostTarget, hostTarballName } from "@repo/features/host-release";
+import {
+  HOST_SMOLVM,
+  HOST_TARGET,
+  type HostTarget,
+  hostTarballName,
+} from "@repo/features/host-release";
+import { pinnedArchive, sha256 } from "./pinned-archive.js";
 import {
   packedRelease,
   type ReleaseSources,
   ROOT_FOLDER,
   stagedRelease,
 } from "./release-layout.js";
+import { stagedSmolvm } from "./smolvm-layout.js";
 
 const APP = join(import.meta.dirname, "..");
 const REPOSITORY = join(APP, "..", "..");
 
-const KEPT_PINS = join(REPOSITORY, ".build", "pins");
 const RELEASE = join(APP, "dist", "release");
 
 const LINUX_TARGETS: Readonly<Record<DeviceArch, HostTarget>> = {
@@ -42,39 +45,6 @@ const SOURCES: ReleaseSources = {
   notice: join(REPOSITORY, "NOTICE"),
 };
 
-function sha256(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-function isPinned(pin: AgentToolPin, archive: Uint8Array): boolean {
-  return archive.length === pin.BYTES && sha256(archive) === pin.SHA256;
-}
-
-async function pinnedArchive(pin: AgentToolPin): Promise<Uint8Array> {
-  const kept = join(KEPT_PINS, `${pin.NAME}-${pin.SHA256}.tgz`);
-
-  if (existsSync(kept)) {
-    const archive = new Uint8Array(readFileSync(kept));
-
-    if (isPinned(pin, archive)) return archive;
-  }
-
-  const response = await fetch(pin.ARCHIVE);
-
-  if (!response.ok) throw new Error(`${pin.ARCHIVE} answered ${response.status}`);
-  const archive = new Uint8Array(await response.arrayBuffer());
-
-  if (archive.length !== pin.BYTES) {
-    throw new Error(`${pin.ARCHIVE} is ${archive.length} bytes, not the pinned ${pin.BYTES}`);
-  }
-
-  if (!isPinned(pin, archive)) throw new Error(`${pin.ARCHIVE} is not the pinned build`);
-  mkdirSync(KEPT_PINS, { recursive: true });
-  writeFileSync(kept, archive);
-
-  return archive;
-}
-
 async function fetchPinned(pin: AgentToolPin, folder: string, scratch: string): Promise<void> {
   const archive = await pinnedArchive(pin);
   const saved = join(scratch, `${pin.NAME}.tgz`);
@@ -89,15 +59,21 @@ async function fetchPinned(pin: AgentToolPin, folder: string, scratch: string): 
   }
 }
 
-async function stage(root: string, node: AgentToolPin): Promise<void> {
+interface ReleasePins {
+  readonly node: AgentToolPin;
+  readonly smolvm: AgentToolPin;
+}
+
+async function stage(root: string, pins: ReleasePins): Promise<void> {
   const scratch = join(dirname(root), ".scratch");
   stagedRelease(root, SOURCES);
   mkdirSync(scratch, { recursive: true });
-  await fetchPinned(node, join(root, "node"), scratch);
+  await fetchPinned(pins.node, join(root, "node"), scratch);
+  await stagedSmolvm(pins.smolvm, join(root, HOST_SMOLVM.FOLDER), scratch);
   rmSync(scratch, { recursive: true, force: true });
 }
 
-async function packageTarball(target: HostTarget, node: AgentToolPin): Promise<void> {
+async function packageTarball(target: HostTarget, pins: ReleasePins): Promise<void> {
   // SAFETY: this is the workspace's own package.json, which carries the version the tarball is named for.
   const { version } = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as {
     version: string;
@@ -106,7 +82,7 @@ async function packageTarball(target: HostTarget, node: AgentToolPin): Promise<v
   const name = hostTarballName(version, target);
   const staging = join(RELEASE, target);
   rmSync(staging, { recursive: true, force: true });
-  await stage(join(staging, ROOT_FOLDER), node);
+  await stage(join(staging, ROOT_FOLDER), pins);
   const tarball = join(RELEASE, name);
   packedRelease(staging, tarball);
   rmSync(staging, { recursive: true, force: true });
@@ -117,14 +93,17 @@ async function packageTarball(target: HostTarget, node: AgentToolPin): Promise<v
 
 type ReleaseTargetResult = {
   target: HostTarget;
-  node: AgentToolPin;
+  pins: ReleasePins;
 };
 
 function releaseTarget(values: { os?: string; arch?: string }): ReleaseTargetResult {
   if (values.os === DEVICE_PLATFORM.DARWIN) {
     if (values.arch !== DEVICE_ARCH.ARM64) throw new Error(USAGE);
 
-    return { target: HOST_TARGET.DARWIN_ARM64, node: NODE_MAC_PIN };
+    return {
+      target: HOST_TARGET.DARWIN_ARM64,
+      pins: { node: NODE_MAC_PIN, smolvm: SMOLVM_MAC_PIN },
+    };
   }
 
   const arch = Object.values(DEVICE_ARCH).find((each): each is DeviceArch => each === values.arch);
@@ -133,7 +112,10 @@ function releaseTarget(values: { os?: string; arch?: string }): ReleaseTargetRes
     throw new Error(USAGE);
   }
 
-  return { target: LINUX_TARGETS[arch], node: NODE_LINUX_PINS[arch] };
+  return {
+    target: LINUX_TARGETS[arch],
+    pins: { node: NODE_LINUX_PINS[arch], smolvm: SMOLVM_LINUX_PINS[arch] },
+  };
 }
 
 async function main(): Promise<void> {
@@ -144,15 +126,15 @@ async function main(): Promise<void> {
     options: { arch: { type: "string" }, os: { type: "string" }, folder: { type: "string" } },
   });
 
-  const { target, node } = releaseTarget(values);
+  const { target, pins } = releaseTarget(values);
 
   if (values.folder === undefined) {
-    await packageTarball(target, node);
+    await packageTarball(target, pins);
 
     return;
   }
 
-  await stage(resolve(values.folder), node);
+  await stage(resolve(values.folder), pins);
 }
 
 await main();

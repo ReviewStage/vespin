@@ -8,10 +8,11 @@ import { readAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
+import { listPinnedWorkspaceRules } from "@repo/database/models/workspace-rule-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { githubWakesOffFrom } from "@repo/settings";
+import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
 import { GitHubApp } from "../../github/github-app.js";
@@ -20,6 +21,7 @@ import {
   type ConnectionDoorServices,
   listConnectionTools,
   nativeAgentConnections,
+  nativeAgentUnconnected,
 } from "../../integrations/connection-door.js";
 import type { McpToolSchema } from "../../integrations/mcp-tools.js";
 import type { AgentMachine, MachineLayout } from "../machine/agent-machine.js";
@@ -43,11 +45,13 @@ import { agentAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
 import { agentCoderInstructions } from "./instructions.js";
 import {
+  type LaunchInstructions,
   type RunnerServices,
   type RunnerSessionsOptions,
   runnerSessions,
 } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
+import type { HandedRule } from "./workspace-rules-lines.js";
 
 export interface NativeAgentSessionsOptions {
   readonly run: SandboxRunner;
@@ -68,6 +72,13 @@ const agentDeveloperName = (agent: Agent) =>
     Effect.map((names) => names.get(agent.userId)),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
+  );
+
+const pinnedRules = (agent: Agent) =>
+  listPinnedWorkspaceRules(agent.organizationId).pipe(
+    Effect.map((rules): readonly HandedRule[] => rules.map(({ id, text }) => ({ id, text }))),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed((): readonly HandedRule[] => []),
   );
 
 const managerRepositories = (userId: string, agent: Agent) =>
@@ -109,27 +120,40 @@ const nativeCoderInstructions = (
   Effect.gen(function* () {
     const target = { userId, conversationId: agent.conversationId };
 
-    const [authorship, workspace, taskNumber, developerName, standing, preferences, repositories] =
-      yield* Effect.all(
-        [
-          hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
-          workspaceStepOf(userId, agent.organizationId).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => agent.organizationId),
-          ),
-          agentTaskNumber(userId, agent),
-          agentDeveloperName(agent),
-          standingOfAgent(Option.some(agent)),
-          readAccountPreferences(agent.userId).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => undefined),
-          ),
-          managerRepositories(userId, agent),
-        ],
-        { concurrency: "unbounded" },
-      );
+    const [
+      authorship,
+      workspace,
+      taskNumber,
+      developerName,
+      standing,
+      preferences,
+      repositories,
+      unconnected,
+      rules,
+    ] = yield* Effect.all(
+      [
+        hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
+        workspaceStepOf(userId, agent.organizationId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed(() => agent.organizationId),
+        ),
+        agentTaskNumber(userId, agent),
+        agentDeveloperName(agent),
+        standingOfAgent(Option.some(agent)),
+        readAccountPreferences(agent.userId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed(() => undefined),
+        ),
+        managerRepositories(userId, agent),
+        nativeAgentUnconnected(launchAdmitted(userId, agent)),
+        pinnedRules(agent),
+      ],
+      { concurrency: "unbounded" },
+    );
 
-    return agentCoderInstructions(agent, {
+    const workingStyle = workingStyleFrom(preferences?.preferences.workingStyle);
+
+    const text = agentCoderInstructions(agent, {
       authorship,
       workspace,
       developerName,
@@ -138,8 +162,15 @@ const nativeCoderInstructions = (
       harness,
       place,
       repositories,
+      unconnected,
+      rules: rules.map((rule) => rule.text),
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
+      workingStyle,
     });
+
+    const launched: LaunchInstructions = { text, held: { rules, workingStyle } };
+
+    return launched;
   });
 
 function launchAdmitted(userId: string, agent: Agent): AdmittedConversation {

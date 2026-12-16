@@ -62,7 +62,12 @@ import { actMutation } from "./act-mutations.js";
 import { sameAnswer, useConfirmAct } from "./confirm-act.js";
 import { confirmFailure, refusedShown } from "./failure-report.js";
 import { type GitHubConnectControl, useGitHubConnection } from "./github-connect.js";
-import { GRANT_OUTCOME, grantedBySignIn, useIntegrationGrant } from "./integration-grant.js";
+import {
+  GRANT_OUTCOME,
+  type GrantOutcome,
+  grantedBySignIn,
+  useIntegrationGrant,
+} from "./integration-grant.js";
 import type { IntegrationStatuses } from "./integration-statuses.js";
 import { type RenameTerms, renameWrite } from "./rename-write.js";
 import { Highlighted } from "./search-field.js";
@@ -240,7 +245,7 @@ export function useRowGrant(
   const [stage, setStage] = useState<RowGrant>(ROW_GRANT.IDLE);
   const [rejection, setRejection] = useState<string | undefined>(undefined);
 
-  const began = (outcome: (typeof GRANT_OUTCOME)[keyof typeof GRANT_OUTCOME]) => {
+  const began = (outcome: GrantOutcome) => {
     setStage((now) => (now === ROW_GRANT.CANCELING ? now : ROW_GRANT.IDLE));
 
     if (outcome === GRANT_OUTCOME.NOT_OPENED) setRejection(ROW_LINE.NOT_OPENED);

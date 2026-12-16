@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { atWordAround } from "./at-word.js";
+import { INTEGRATION_PROVIDER } from "./integration-wire.js";
+import { MENTION_FROM } from "./mention-kind.js";
 import {
+  MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionSources,
+  mentionEmptyHidden,
   mentionOffer,
   mentionPaths,
   placedPages,
@@ -13,6 +18,7 @@ const NONE: readonly MentionCandidate[] = [];
 function offeredFiles(rows: readonly MentionCandidate[], query: string) {
   const sources: MentionSources = {
     suggested: NONE,
+    managers: NONE,
     agents: NONE,
     tasks: NONE,
     people: NONE,
@@ -121,5 +127,168 @@ describe("placedPages", () => {
       ["manager-page", "Release manager"],
       ["other-task-page", "Other task"],
     ]);
+  });
+});
+
+describe("mentionOffer category order", () => {
+  const row = (kind: MentionCandidate["kind"], id: string): MentionCandidate => ({
+    id,
+    kind,
+    name: `Alpha ${id}`,
+    target: `https://vespin.dev/stage/${id}`,
+  });
+
+  const allSources: MentionSources = {
+    suggested: [row(MENTION_OFFER_KIND.AGENT, "suggested")],
+    managers: [row(MENTION_OFFER_KIND.AGENT, "manager")],
+    agents: [row(MENTION_OFFER_KIND.AGENT, "agent")],
+    tasks: [row(MENTION_OFFER_KIND.TASK, "task")],
+    people: [row(MENTION_OFFER_KIND.PERSON, "person")],
+    pullRequests: [row(MENTION_OFFER_KIND.PULL_REQUEST, "pr")],
+    files: mentionPaths([row(MENTION_OFFER_KIND.FILE, "file")]),
+    pages: [row(MENTION_OFFER_KIND.PAGE, "page")],
+    threads: [row(MENTION_OFFER_KIND.THREAD, "thread")],
+    automations: [row(MENTION_OFFER_KIND.AUTOMATION, "automation")],
+    description: [row(MENTION_OFFER_KIND.SECTION, "section")],
+    skills: [row(MENTION_OFFER_KIND.SKILL, "skill")],
+    machines: [row(MENTION_OFFER_KIND.MACHINE, "machine")],
+    apps: [row(MENTION_OFFER_KIND.APP, "app")],
+    servers: () => [row(MENTION_OFFER_KIND.SERVER, "server")],
+    connected: [{ connection: "linear", name: "Linear" }],
+    dates: () => NONE,
+  };
+
+  it("lists Pull requests and Files after People and places Description below Automations in Browse", () => {
+    const offered = mentionOffer(allSources, "");
+    const browse = offered.groups.find((group) => group.title === "Browse");
+
+    expect(offered.groups.map((group) => group.title)).toEqual(["Suggested", "Browse"]);
+    expect(browse?.rows.map((item) => item.name)).toEqual([
+      "Managers",
+      "Agents",
+      "Tasks",
+      "People",
+      "Pull requests",
+      "Files and folders",
+      "Pages",
+      "Threads",
+      "Automations",
+      "Description",
+      "Skills",
+      "Dates",
+      "Machines",
+      "Apps",
+      "MCP servers",
+    ]);
+  });
+
+  it("matches the same usage order across search result groups", () => {
+    const offered = mentionOffer(allSources, "Alpha");
+
+    expect(offered.groups.map((group) => group.title)).toEqual([
+      "Managers",
+      "Agents",
+      "Tasks",
+      "People",
+      "Pull requests",
+      "Files and folders",
+      "Pages",
+      "Threads",
+      "Automations",
+      "Description",
+      "Skills",
+      "Machines",
+      "Apps",
+      "MCP servers",
+    ]);
+  });
+
+  it("offers a Manager above a coding agent of the same name, and keeps each to its own kind", () => {
+    const named = (id: string): MentionCandidate => ({
+      ...row(MENTION_OFFER_KIND.AGENT, id),
+      name: "Release",
+    });
+
+    const sources = {
+      ...allSources,
+      managers: [named("manager")],
+      agents: [named("agent")],
+    };
+
+    const rowsOf = (query: string) =>
+      mentionOffer(sources, query).groups.map((group) => ({
+        title: group.title,
+        ids: group.rows.flatMap((item) => ("id" in item ? [item.id] : [])),
+      }));
+
+    expect(rowsOf("Release").slice(0, 2)).toEqual([
+      { title: "Managers", ids: ["manager"] },
+      { title: "Agents", ids: ["agent"] },
+    ]);
+    expect(rowsOf("managers:Release")).toEqual([{ title: "Managers", ids: ["manager"] }]);
+    expect(rowsOf("agents:Release")).toEqual([{ title: "Agents", ids: ["agent"] }]);
+  });
+
+  it("narrows connected integration servers with provider metadata for the crumb", () => {
+    const offered = mentionOffer(
+      {
+        ...allSources,
+        connected: [
+          { provider: INTEGRATION_PROVIDER.LINEAR, connection: "linear", name: "Linear" },
+        ],
+      },
+      "linear:",
+    );
+
+    expect(offered.narrowed).toEqual({
+      from: MENTION_FROM.SERVERS,
+      name: "Linear",
+      provider: INTEGRATION_PROVIDER.LINEAR,
+      back: undefined,
+    });
+    expect(offered.term).toBe("");
+  });
+
+  it("keeps the folder crumb while filtering inside a walked folder", () => {
+    const rows = repositoriesPathCandidates(
+      [
+        {
+          repository: "ReviewStage/vespin",
+          paths: [
+            { path: "src", folder: true },
+            { path: "src/invites.ts", folder: false },
+            { path: "README.md", folder: false },
+          ],
+        },
+      ],
+      "stage",
+    );
+
+    const offered = mentionOffer({ ...allSources, files: mentionPaths(rows) }, "files:src/inv");
+
+    expect(offered.narrowed).toEqual({
+      from: MENTION_FROM.FILES,
+      name: "src/",
+      back: "files:",
+    });
+    expect(offered.term).toBe("inv");
+    expect(offered.groups.flatMap((group) => group.rows.map((item) => item.name))).toEqual([
+      "invites.ts",
+    ]);
+  });
+});
+
+describe("atWordAround and mentionEmptyHidden", () => {
+  it("keeps multi-word @ queries active across a single trailing space but not bare @ or double spaces", () => {
+    expect(atWordAround("@Teammate ", "")).toEqual({ query: "Teammate ", rest: 0 });
+    expect(atWordAround("@agents: ", "")).toEqual({ query: "agents: ", rest: 0 });
+    expect(atWordAround("@ ", "")).toBeUndefined();
+    expect(atWordAround("@Teammate  ", "")).toBeUndefined();
+  });
+
+  it("hides empty offers only when the narrowed term itself contains multiple words", () => {
+    expect(mentionEmptyHidden("Teammate ")).toBe(false);
+    expect(mentionEmptyHidden(" ")).toBe(false);
+    expect(mentionEmptyHidden("Teammate invitations")).toBe(true);
   });
 });

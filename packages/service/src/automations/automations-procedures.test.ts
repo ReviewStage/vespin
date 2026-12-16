@@ -37,6 +37,7 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  AUTOMATION_WEBHOOK,
   automationAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
@@ -44,7 +45,6 @@ import {
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
@@ -59,6 +59,7 @@ import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
+import { expect } from "vitest";
 import { CODER_REFUSAL } from "../agents/coder-host/bounds.js";
 import {
   type AgentSessions,
@@ -192,18 +193,12 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
         readonly method?: string;
         readonly body?: unknown;
         readonly cookie?: string;
-        readonly apiVersion?: number;
       } = {},
     ) =>
       Effect.gen(function* () {
         const headers = new Headers({ "content-type": "application/json" });
 
         if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
-
-        if (init.apiVersion !== undefined) {
-          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.50.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(init.apiVersion));
-        }
 
         if (init.cookie !== undefined) headers.set("cookie", init.cookie);
         const sent = init.body === undefined ? undefined : JSON.stringify(init.body);
@@ -295,51 +290,6 @@ const pausedByAnOlderBuild = (id: string) =>
   );
 
 it.layer(getTestDB())("the automation routes", (it) => {
-  it.effect(
-    "keeps a member's own server off where an API 13 client's action drops it, and takes an API 14 client's action as it stands",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: {
-              ...weekdays(task.workspaceId),
-              action: {
-                kind: AUTOMATION_ACTION.AGENT,
-                prompt: PROMPT,
-                disabledServers: ["linear", "tracker"],
-              },
-            },
-          }),
-        );
-
-        const changed = (servers: readonly string[], apiVersion: number) =>
-          Effect.map(
-            ask(automationPath(automation.id), owner, {
-              method: "PATCH",
-              apiVersion,
-              body: {
-                action: {
-                  kind: AUTOMATION_ACTION.AGENT,
-                  prompt: "Triage the newest issue.",
-                  disabledServers: servers,
-                },
-              },
-            }),
-            (answer) =>
-              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).automation.action
-                .disabledServers,
-          );
-
-        assert.deepEqual(yield* changed(["linear"], 13), ["linear", "tracker"]);
-        assert.deepEqual(yield* changed(["linear"], 14), ["linear"]);
-      }),
-  );
-
   it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>
@@ -1189,6 +1139,147 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(twice.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
         assert.equal(oversized.status, HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE);
         assert.deepEqual(oversized.body, { error: HOSTED_API_ERROR.REQUEST_TOO_LARGE });
+      }),
+  );
+
+  it.effect(
+    "automations.run accepts a webhook test payload, replays a stored webhook run payload scoped to the automation, and rejects invalid or cross-automation requests",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation: hooked } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: {
+              ...weekdays(task.workspaceId),
+              name: "Webhook triage",
+              trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
+            },
+          }),
+        );
+
+        const { automation: scheduled } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: { ...weekdays(task.workspaceId), name: "Scheduled triage" },
+          }),
+        );
+
+        const sample = '{"event":"dispute.created","id":"dp_123"}';
+
+        const { run: sent } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID(), payload: sample },
+          }),
+        );
+
+        expect(sent.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
+        expect(sent.firing).toEqual({
+          kind: AUTOMATION_FIRING.WEBHOOK,
+          bytes: Buffer.byteLength(sample, "utf8"),
+        });
+
+        const { run: replayed } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID(), replayRunId: sent.id },
+          }),
+        );
+
+        expect(replayed.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
+        expect(replayed.firing).toEqual({
+          kind: AUTOMATION_FIRING.WEBHOOK,
+          bytes: Buffer.byteLength(sample, "utf8"),
+        });
+
+        const both = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), payload: sample, replayRunId: sent.id },
+        });
+
+        expect(both.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const withNull = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), payload: "bad\u0000byte" },
+        });
+
+        expect(withNull.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const tooLarge = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: {
+            idempotencyKey: randomUUID(),
+            payload: "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1),
+          },
+        });
+
+        expect(tooLarge.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const onScheduled = yield* ask(automationRunPath(scheduled.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), payload: sample },
+        });
+
+        expect(onScheduled.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const missingReplay = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), replayRunId: randomUUID() },
+        });
+
+        expect(missingReplay.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const strangerReplay = yield* ask(automationRunPath(hooked.id), other, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), replayRunId: sent.id },
+        });
+
+        expect(strangerReplay.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const paused = yield* ask(automationPath(hooked.id), owner, {
+          method: "PATCH",
+          body: { enabled: false },
+        });
+
+        expect(paused.status).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const { run: pausedReplay } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID(), replayRunId: sent.id },
+          }),
+        );
+
+        expect(pausedReplay.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
+
+        const { run: manualRun } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID() },
+          }),
+        );
+
+        const replayManual = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), replayRunId: manualRun.id },
+        });
+
+        expect(replayManual.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });

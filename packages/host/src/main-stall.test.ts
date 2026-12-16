@@ -5,6 +5,7 @@ import {
   nativeMainStack,
   STALL_HELD_BY,
   stallHeldBy,
+  stallSendsEvent,
 } from "./main-stall.js";
 
 const TICKED_BEFORE_SLEEP = 1_000;
@@ -97,6 +98,39 @@ describe("stallHeldBy", () => {
     for (const collection of collections) kept.collected(collection);
 
     expect(stallHeldBy({ ...stall, pauseWaitMs }, kept.within(stall))).toBe(heldBy);
+  });
+});
+
+describe("stallSendsEvent", () => {
+  const native = {
+    frames: [],
+    images: [],
+    samples: 804,
+    busySamples: 9,
+    callGraph: "",
+  };
+
+  it.each([
+    {
+      name: "a native stall with no sampled stack",
+      stall: { native: undefined },
+      heldBy: STALL_HELD_BY.NATIVE,
+      sends: false,
+    },
+    {
+      name: "a native stall with its stack sampled",
+      stall: { native },
+      heldBy: STALL_HELD_BY.NATIVE,
+      sends: true,
+    },
+    {
+      name: "a script stall",
+      stall: { native: undefined },
+      heldBy: STALL_HELD_BY.SCRIPT,
+      sends: true,
+    },
+  ])("says whether $name is sent to Sentry", ({ stall, heldBy, sends }) => {
+    expect(stallSendsEvent(stall, heldBy)).toBe(sends);
   });
 });
 

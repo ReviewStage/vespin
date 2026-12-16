@@ -33,6 +33,7 @@ import type {
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -44,7 +45,7 @@ import type {
 import type { GitHubTokenSummary } from "@repo/features/github-token-wire";
 import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
+import type { InboxAnswers, InboxItem, InboxThreadOlder } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -75,7 +76,6 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
-import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import type { SyncSwitch } from "@repo/features/sync-families";
 import type { SettledPageCursor } from "@repo/features/task-list-live";
@@ -110,7 +110,15 @@ import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
+import {
+  Array as Arr,
+  Record as EffectRecord,
+  Equal,
+  Predicate,
+  Result,
+  Schema,
+  Struct,
+} from "effect";
 import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
@@ -137,6 +145,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
+  INBOX_PRIORITY: "inbox-priority",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
   AGENT_PULL_REQUEST: "agent-pull-request",
@@ -149,13 +158,6 @@ export const RUN_PROFILE = {
   AGENT_FILES: "agent-files",
   AGENT_CHAPTERS: "agent-chapters",
   AGENT_FILE: "agent-file",
-  AGENT_TERMINAL: "agent-terminal",
-  AGENT_TERMINAL_CONNECTING: "agent-terminal-connecting",
-  AGENT_TERMINAL_RECONNECTING: "agent-terminal-reconnecting",
-  AGENT_TERMINAL_IDLE: "agent-terminal-idle",
-  AGENT_TERMINAL_EXITED: "agent-terminal-exited",
-  AGENT_TERMINAL_STARTING: "agent-terminal-starting",
-  AGENT_TERMINAL_UNREACHABLE: "agent-terminal-unreachable",
   AGENT_PAGE: "agent-page",
   SETTINGS_ACCOUNT: "settings-account",
   SETTINGS_PREFERENCES: "settings-preferences",
@@ -179,6 +181,7 @@ export type RunProfile = (typeof RUN_PROFILE)[keyof typeof RUN_PROFILE];
 
 export interface AppRunFacts {
   profile: string;
+  fixtureStage?: string;
   packaged: boolean;
   platform: string;
   capabilities: readonly HostCapability[];
@@ -257,6 +260,46 @@ export interface AppInboxStarts {
 
 export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
 
+export const QUEUED_MESSAGE_SEND_KIND = {
+  INBOX_MESSAGE: "inbox-message",
+  CHAT_SEND: "chat-send",
+} as const;
+
+export interface AppQueuedInboxMessageSend {
+  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE;
+  readonly key: string;
+  readonly itemId: string;
+  readonly taskId: string | null;
+  readonly text: string;
+  readonly answers?: InboxAnswers | undefined;
+  readonly revision?: number | undefined;
+  readonly at: number;
+}
+
+export interface AppQueuedChatSend {
+  readonly kind: typeof QUEUED_MESSAGE_SEND_KIND.CHAT_SEND;
+  readonly key: string;
+  readonly agentId: string;
+  readonly text: string;
+  readonly threadRoot?: string | undefined;
+  readonly broadcast?: boolean | undefined;
+  readonly at: number;
+}
+
+export type AppQueuedMessageSend = AppQueuedInboxMessageSend | AppQueuedChatSend;
+
+export type AppRefusedMessageSend = AppQueuedMessageSend & {
+  readonly failure: AgentCallFailure;
+  readonly cause?: FailureFacts | undefined;
+};
+
+export interface AppMessageSends {
+  readonly queued: readonly AppQueuedMessageSend[];
+  readonly refused?: readonly AppRefusedMessageSend[];
+}
+
+export const NO_MESSAGE_SENDS: AppMessageSends = { queued: [] };
+
 export interface AppHostRead<Rows> {
   rows?: Rows;
   failed?: true;
@@ -313,6 +356,15 @@ export interface AppTranscriptRead {
   readonly newest?: AppTranscriptNewestRead;
 }
 
+export const LIVE_SEAL_ERROR = {
+  NETWORK: "network",
+  SERVER: "server",
+  REFUSED: "refused",
+  CLOSED: "closed",
+} as const;
+
+export type LiveSealError = (typeof LIVE_SEAL_ERROR)[keyof typeof LIVE_SEAL_ERROR];
+
 export interface AppTranscriptNewestRead {
   readonly askedAt: number;
   readonly answeredAt: number;
@@ -320,6 +372,8 @@ export interface AppTranscriptNewestRead {
   readonly pastAskedAt?: number;
   readonly liveSealedAt?: number;
   readonly liveRowsAt?: number;
+  readonly liveSealAttempts?: number;
+  readonly liveSealError?: LiveSealError;
 }
 
 export type AppTranscripts = Readonly<
@@ -424,6 +478,10 @@ export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewCh
 
 export type AppLater = Readonly<Record<string, AppHostRead<readonly LaterLiveRow[]>>>;
 
+export type AppComposerDrafts = Readonly<
+  Record<string, AppHostRead<readonly ComposerDraftLiveRow[]>>
+>;
+
 export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
 export type AppWorkspaceInvitations = Readonly<
@@ -490,10 +548,6 @@ export type AppLinkStanding = GitHubRepositoryPullRequestAnswer | GitHubReposito
 
 type AppLinkStandings = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppLinkStanding>>>>
->;
-
-type AppReplyButtons = Readonly<
-  Record<string, Readonly<Record<string, AppHostRead<ReplyButtonView>>>>
 >;
 
 export type AppRepositoryLists = Readonly<Record<string, AppHostRead<GitHubRepositoriesAnswer>>>;
@@ -668,6 +722,7 @@ export type AppDescriptionComments = {
 export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
   [COMMENT_SUBJECT.DESCRIPTION]: {},
   [COMMENT_SUBJECT.PAGE]: {},
+  [COMMENT_SUBJECT.MEDIA]: {},
 };
 
 export interface AppHostReads {
@@ -694,7 +749,6 @@ export interface AppHostReads {
   [LIVE_READ.INTEGRATIONS]: IntegrationStatusesAnswer;
   [LIVE_READ.INTEGRATION_TOOLS]: IntegrationToolsAnswer;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStanding;
-  [LIVE_READ.REPLY_BUTTONS]: ReplyButtonView;
   [LIVE_READ.MEMORIES]: readonly MemorySummary[];
   [LIVE_READ.MODELS]: ModelsAnswer;
   [LIVE_READ.PAGES]: readonly PageLine[];
@@ -721,6 +775,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
   [LIVE_READ.LATER]: readonly LaterLiveRow[];
+  [LIVE_READ.COMPOSER_DRAFTS]: readonly ComposerDraftLiveRow[];
   [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
@@ -785,6 +840,7 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   inboxStarts?: AppInboxStarts;
+  messageSends?: AppMessageSends;
   syncApplied: readonly SyncSwitch[];
   inboxWordsMoved?: number;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
@@ -810,7 +866,6 @@ export interface AppState {
   [LIVE_READ.INTEGRATIONS]: AppIntegrations;
   [LIVE_READ.INTEGRATION_TOOLS]: AppIntegrationTools;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStandings;
-  [LIVE_READ.REPLY_BUTTONS]: AppReplyButtons;
   [LIVE_READ.MEMORIES]: AppMemories;
   [LIVE_READ.MODELS]: AppModels;
   [LIVE_READ.PAGES]: AppPages;
@@ -837,6 +892,7 @@ export interface AppState {
   [LIVE_READ.MACHINE_ASKS]: AppMachineAsks;
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
   [LIVE_READ.LATER]: AppLater;
+  [LIVE_READ.COMPOSER_DRAFTS]: AppComposerDrafts;
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
@@ -984,7 +1040,6 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PAGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
-  [LIVE_READ.REPLY_BUTTONS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_FILE]: { keys: READ_KEYS.FOUR, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_FOLDER]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
@@ -1032,6 +1087,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.MACHINE_ASKS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.VIEW_CHOICES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LATER]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.COMPOSER_DRAFTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INVITATIONS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,
@@ -1144,17 +1200,21 @@ function recordOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefine
   return isKeyed(value.rows) ? value.rows : undefined;
 }
 
+function isRowList(value: HeldValue): value is readonly Keyed[] {
+  return Arr.isArray(value);
+}
+
 function rowsOf(entry: HostReadSliceEntry, value: HeldValue): readonly Keyed[] | undefined {
   if (!isKeyed(value)) return undefined;
 
-  const rows: unknown =
+  const rows: HeldValue =
     entry.rowsAt === undefined
       ? rowsAreValue(entry)
         ? value
         : value.rows
       : recordOf(entry, value)?.[entry.rowsAt];
 
-  return Array.isArray(rows) ? rows : undefined;
+  return isRowList(rows) ? rows : undefined;
 }
 
 function besideOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefined {
@@ -1562,6 +1622,83 @@ export type AppStateRead = AppStateSnapshot & {
   readonly taskListMore?: true;
   readonly taskListAnswered?: number;
 };
+
+export const NO_LIVE_READS = {
+  [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
+  [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
+  [LIVE_READ.AGENT_TURN_CHANGES]: NO_KEYS_HELD,
+  [LIVE_READ.AGENT_FOLLOWERS]: NO_KEYS_HELD,
+  [LIVE_READ.INBOX_THREAD_OLDER]: NO_KEYS_HELD,
+  [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
+  [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,
+  [LIVE_READ.TASK_PAGE]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_BILLING]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: NO_KEYS_HELD,
+  [LIVE_READ.COMPUTER_USE_STATUS]: NO_KEYS_HELD,
+  [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
+  [LIVE_READ.POOL_THREAD]: NO_KEYS_HELD,
+  [LIVE_READ.POOL_TURNS]: NO_KEYS_HELD,
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: NO_KEYS_HELD,
+  [LIVE_READ.INBOX_ITEMS]: UNREAD,
+  [LIVE_READ.INBOX_OLDER]: UNREAD,
+  [LIVE_READ.INBOX_FOUND]: NO_INBOX_FOUND,
+  [LIVE_READ.HOLDER_INBOX]: NO_HOLDER_INBOXES,
+  [LIVE_READ.INSTALLED_SKILLS]: NO_KEYS_HELD,
+  [LIVE_READ.INTEGRATIONS]: NO_KEYS_HELD,
+  [LIVE_READ.INTEGRATION_TOOLS]: NO_KEYS_HELD,
+  [LIVE_READ.LINK_STANDINGS]: NO_KEYS_HELD,
+  [LIVE_READ.MEMORIES]: NO_KEYS_HELD,
+  [LIVE_READ.MODELS]: NO_KEYS_HELD,
+  [LIVE_READ.PAGES]: NO_PAGES,
+  [LIVE_READ.PROVIDER_KEYS]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_LISTS]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_FILE]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_FOLDER]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PATHS]: NO_KEYS_HELD,
+  [LIVE_READ.GITHUB_TOKEN]: NO_KEYS_HELD,
+  [LIVE_READ.ALLOWED_COMMANDS]: NO_KEYS_HELD,
+  [LIVE_READ.BROWSER_TABS]: NO_BROWSER_TABS,
+  [LIVE_READ.PULL_REQUEST_PUBLISHED]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: NO_KEYS_HELD,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: NO_KEYS_HELD,
+  [LIVE_READ.DEVICE_PRESENCE]: NO_KEYS_HELD,
+  [LIVE_READ.HOSTS]: NO_KEYS_HELD,
+  [LIVE_READ.MACHINES]: NO_KEYS_HELD,
+  [LIVE_READ.MACHINE_ASKS]: NO_KEYS_HELD,
+  [LIVE_READ.VIEW_CHOICES]: NO_KEYS_HELD,
+  [LIVE_READ.LATER]: NO_KEYS_HELD,
+  [LIVE_READ.COMPOSER_DRAFTS]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_INVITATIONS]: NO_KEYS_HELD,
+  [LIVE_READ.THIS_MAC_HOST]: NO_KEYS_HELD,
+  [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,
+  [LIVE_READ.WORKSPACE_MEMBERS]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_INTEGRATIONS]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: NO_KEYS_HELD,
+  [LIVE_READ.SLACK_CHANNELS]: NO_KEYS_HELD,
+  [LIVE_READ.TOKEN_REPOSITORIES]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_PHOTOS]: NO_KEYS_HELD,
+  [LIVE_READ.WORKSPACE_TOOLS]: NO_KEYS_HELD,
+  [LIVE_READ.SHOWN_AGENTS]: NO_KEYS_HELD,
+  [LIVE_READ.MCP_CLIENTS]: NO_KEYS_HELD,
+  [LIVE_READ.AUTOMATIONS]: NO_KEYS_HELD,
+  [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: NO_KEYS_HELD,
+  [LIVE_READ.AUTOMATION_RUNS]: NO_KEYS_HELD,
+  [LIVE_READ.DESCRIPTION_COMMENTS]: NO_DESCRIPTION_COMMENTS,
+  [LIVE_READ.HISTORY]: NO_KEYS_HELD,
+  [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
+  [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
+  [LIVE_READ.MANAGER_CHAT_PINS]: NO_KEYS_HELD,
+  [LIVE_READ.MANAGER_THREADS]: NO_KEYS_HELD,
+  [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
+} as const satisfies Partial<AppState>;
 
 export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
   return {

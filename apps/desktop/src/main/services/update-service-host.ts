@@ -7,7 +7,14 @@ import {
 } from "@repo/features/analytics";
 import type { AppStateStore } from "@repo/host/client";
 import { jsonStateFile } from "@repo/host/node";
-import { UPDATE_ENDPOINT, type UpdaterEngine, UpdateService } from "@repo/host/update-service";
+import {
+  type IdleRestartReading,
+  INSTALL_MODE,
+  type InstallMode,
+  UPDATE_ENDPOINT,
+  type UpdaterEngine,
+  UpdateService,
+} from "@repo/host/update-service";
 import {
   UPDATE_FAILURE,
   UPDATE_STATUS,
@@ -17,6 +24,8 @@ import {
 import { text } from "@repo/wire";
 import { Effect, type Scope } from "effect";
 import { type UpdateMenuAct, updateMenuAct } from "../app-menu";
+import { awayWatch } from "../native/away-watch";
+import { markQuietRelaunch } from "../quiet-relaunch";
 import type { DesktopConfig } from "./desktop-config";
 
 export interface UpdateServiceHost {
@@ -44,10 +53,14 @@ interface UpdateServiceHostDependencies {
   engine: UpdaterEngine | undefined;
   beforeRestart: () => Promise<void>;
   askBeforeRestart: () => Promise<boolean>;
+  relaunch: () => void;
+  idleRestart: () => Omit<IdleRestartReading, "windowFocused" | "screenLocked" | "idleMs">;
   state: Pick<AppStateStore, "update">;
   showSettings: () => void;
   moveToApplications: () => void;
 }
+
+const IDLE_INSTALL_RELAUNCH_MS = 60 * 1000;
 
 export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/createUpdateServiceHost")(
   function* (
@@ -103,6 +116,37 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
       });
     };
 
+    const quitAndInstall = (mode: InstallMode) => {
+      if (engine === undefined) return;
+
+      if (mode === INSTALL_MODE.IDLE) {
+        recordProductEvent(PRODUCT_EVENT.UPDATE_ACTION, {
+          update_action: PRODUCT_UPDATE_ACTION.IDLE_INSTALL,
+        });
+      }
+
+      const update = service.snapshot();
+
+      void dependencies.beforeRestart().finally(() => {
+        if (mode !== INSTALL_MODE.IDLE) {
+          engine.quitAndInstall(mode);
+
+          return;
+        }
+
+        if (update.status === UPDATE_STATUS.READY) {
+          markQuietRelaunch(config.stateRoot, update.latestVersion, config.report);
+        }
+
+        engine.quitAndInstall(mode);
+        setTimeout(() => {
+          config.report("Idle update install did not restart the app; relaunching it");
+          markQuietRelaunch(config.stateRoot, config.appVersion, config.report);
+          dependencies.relaunch();
+        }, IDLE_INSTALL_RELAUNCH_MS);
+      });
+    };
+
     const service = yield* UpdateService.make({
       currentVersion: config.appVersion,
       onChange: (update) => {
@@ -110,15 +154,10 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
         showMenu(update);
         countFailure(update);
       },
-      engine:
-        engine === undefined
-          ? undefined
-          : {
-              ...engine,
-              quitAndInstall: () => {
-                void dependencies.beforeRestart().finally(() => engine.quitAndInstall());
-              },
-            },
+      engine: engine === undefined ? undefined : { ...engine, quitAndInstall },
+      idleRestart: {
+        read: () => ({ ...away.read(), ...dependencies.idleRestart() }),
+      },
       lastRunVersion: {
         read: () => lastRunVersionFile.read()?.version,
         write: (version) => {
@@ -129,6 +168,7 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
     });
 
     yield* Effect.addFinalizer(() => Effect.sync(() => service.stop()));
+    const away = yield* awayWatch(() => service.woke());
 
     const host: UpdateServiceHost = {
       start: () => {

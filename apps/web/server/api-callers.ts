@@ -99,6 +99,7 @@ interface ResolvedCallers {
 
 export interface CallerReport extends ResolvedCallers {
   readonly filesScanned: number;
+  readonly foreignSites: number;
   readonly builderExports: number;
 }
 
@@ -107,6 +108,10 @@ export const PROBE_SEGMENT = "probe";
 const HOLE = "\u0000";
 const HOLE_DISPLAY = "{…}";
 const PATH_START = "/api/";
+
+const SMOLVM_LOCAL_API = "/api/v1/";
+
+const FOREIGN_API_PREFIXES: readonly string[] = [SMOLVM_LOCAL_API];
 const RELATIVE_PATH_START = "api/";
 
 const PATH_END = /[?#\s"'`<>()\\]/u;
@@ -486,12 +491,40 @@ interface RouteTable {
   readonly aliases: ReadonlySet<string>;
 }
 
+function isForeign(path: string): boolean {
+  return FOREIGN_API_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+function assertOwnRoutesAreNotForeign(table: RouteTable): RouteTable {
+  const ownRoutes = [
+    ...table.rewrites.map((entry) => entry.rewrite.src),
+    ...table.procedures.map((entry) => entry.path),
+    ...table.aliases,
+  ];
+
+  const probed = FOREIGN_API_PREFIXES.flatMap((prefix) => {
+    const served = servedBy(`${prefix}${PROBE_SEGMENT}`, table);
+
+    return served === undefined ? [] : [served.route];
+  });
+
+  const foreign = [...ownRoutes.filter(isForeign), ...probed];
+
+  if (foreign.length > 0) {
+    throw new Error(
+      `${foreign.join(", ")} is served under another server's API prefix (${FOREIGN_API_PREFIXES.join(", ")}), which the route check leaves out`,
+    );
+  }
+
+  return table;
+}
+
 function routeTable(
   rewrites: readonly Rewrite[],
   procedures: readonly ProcedureRoute[],
   aliases: readonly string[],
 ): RouteTable {
-  return {
+  return assertOwnRoutesAreNotForeign({
     rewrites: rewrites.flatMap((rewrite) =>
       rewrite.src === ORPC_FALLBACK_SRC
         ? []
@@ -502,7 +535,7 @@ function routeTable(
       pattern: procedurePattern(procedure.path),
     })),
     aliases: new Set(aliases),
-  };
+  });
 }
 
 function servedBy(
@@ -607,8 +640,11 @@ export async function checkApiCallers(input: {
     buildOutputAliases(input.web),
   ]);
 
+  const sites = [...scan.sites, ...evaluated.sites];
+  const ownSites = sites.filter((site) => !isForeign(site.token));
+
   const { resolved, refused } = resolveCallers(
-    [...scan.sites, ...evaluated.sites],
+    ownSites,
     rewrites,
     hostedProcedureRoutes(),
     aliases,
@@ -616,6 +652,7 @@ export async function checkApiCallers(input: {
 
   return {
     filesScanned: scan.filesScanned,
+    foreignSites: sites.length - ownSites.length,
     builderExports: evaluated.builders,
     resolved,
     refused: [...evaluated.refused, ...refused],

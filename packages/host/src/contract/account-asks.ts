@@ -38,6 +38,8 @@ import {
   pushDeviceNotifyParamsSchema,
   pushDeviceRegisterParamsSchema,
   pushDeviceStatusAnswerViewSchema,
+  sentListAnswerViewSchema,
+  sentListParamsSchema,
   slackConfigTokenAnswerViewSchema,
   slackConfigTokenParamsSchema,
   slackConfigTokenSaveParamsSchema,
@@ -46,7 +48,8 @@ import {
   slackManagerAppInstallUrlAnswerViewSchema,
   slackManagerAppListAnswerViewSchema,
   slackManagerAppListParamsSchema,
-  slackManagerAppParamsSchema,
+  slackManagerAppRenameAnswerViewSchema,
+  slackManagerAppRenameParamsSchema,
   soundAddAnswerViewSchema,
   soundAddParamsSchema,
   soundChoiceAnswerViewSchema,
@@ -62,6 +65,14 @@ import {
   voiceSessionAnswerViewSchema,
   voiceSessionParamsSchema,
 } from "@repo/features/agent-view";
+import {
+  composerDraftFileParamsSchema,
+  composerDraftFileViewSchema,
+  composerDraftPutParamsSchema,
+  composerDraftRemovedViewSchema,
+  composerDraftRemoveParamsSchema,
+  composerDraftWrittenViewSchema,
+} from "@repo/features/composer-draft-view";
 import {
   laterChangeParamsSchema,
   laterIdParamsSchema,
@@ -231,6 +242,14 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
   }),
+  SENT_LIST: hostAct({
+    input: sentListParamsSchema,
+    output: sentListAnswerViewSchema,
+    refusal: "Could not read your sent messages on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
   SLACK_MANAGER_APP_LIST: hostAct({
     input: slackManagerAppListParamsSchema,
     output: slackManagerAppListAnswerViewSchema,
@@ -248,7 +267,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   SLACK_MANAGER_APP_INSTALL_URL: hostAct({
-    input: slackManagerAppParamsSchema,
+    input: slackManagerAppCreateParamsSchema,
     output: slackManagerAppInstallUrlAnswerViewSchema,
     portOutput: slackManagerAppInstallOpenedSchema,
     refusal: "Could not open Slack to install this Manager's app on this system.",
@@ -256,6 +275,14 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
     byHand: true,
+  }),
+  SLACK_MANAGER_APP_RENAME: hostAct({
+    input: slackManagerAppRenameParamsSchema,
+    output: slackManagerAppRenameAnswerViewSchema,
+    refusal: "Could not rename this Manager's Slack app on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
   }),
   ALLOWED_COMMANDS_WRITE: hostAct({
     input: allowedCommandWriteParamsSchema,
@@ -343,6 +370,30 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     refusal: "Could not remove what you saved for later on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
+    unanswered: UNANSWERED,
+  }),
+  COMPOSER_DRAFT_PUT: hostAct({
+    input: composerDraftPutParamsSchema,
+    output: composerDraftWrittenViewSchema,
+    refusal: "Could not save your draft on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  COMPOSER_DRAFT_REMOVE: hostAct({
+    input: composerDraftRemoveParamsSchema,
+    output: composerDraftRemovedViewSchema,
+    refusal: "Could not remove your draft on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  COMPOSER_DRAFT_FILE: hostAct({
+    input: composerDraftFileParamsSchema,
+    output: composerDraftFileViewSchema,
+    refusal: "Could not read your draft's file on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
   SOUND_CHOOSE: hostAct({
@@ -444,6 +495,16 @@ export const ACCOUNT_ASK_FOLLOWS = liveFollows({
     retry: {
       name: "LATER_RETRY",
       refusal: "Could not read what you saved for later again on this system.",
+    },
+  }),
+  COMPOSER_DRAFTS_FOLLOW: liveFollow({
+    slice: LIVE_READ.COMPOSER_DRAFTS,
+    hold: HOLD.ACCOUNT,
+    refusal: "Could not follow your drafts on this system.",
+    panelOnly: true,
+    retry: {
+      name: "COMPOSER_DRAFTS_RETRY",
+      refusal: "Could not read your drafts again on this system.",
     },
   }),
   VIEW_CHOICES_FOLLOW: liveFollow({

@@ -82,6 +82,8 @@ vespin inbox answer <thread> <answer>
 echo "Use the staging database" | vespin inbox reply <thread> -F -
 ```
 
+A message, thread reply, or answer you send with the CLI reads "via CLI" beside your name.
+
 ## Scripts and coding agents
 
 Output is text at a terminal, and JSON when piped or with `--json`. `-q` (`--quiet`) prints only ids, one per line. With JSON or `-q`, `agent logs --follow` prints once, when the turn ends. Notes and errors always go to stderr.
@@ -112,13 +114,14 @@ The npm package ships a skill, `skills/vespin/SKILL.md`, that teaches a coding a
 
 Every command, with its flags and examples:
 
-- [Account](/cli/account): `login`, `logout`, `whoami`, `version`, `update`
+- [Account](/cli/account): `login`, `logout`, `whoami`, `feedback`, `version`, `update`
 - [Tasks](/cli/tasks): `task`, `section`, `page`, `comment`
 - [Description](/cli/description): `description`
 - [Agents](/cli/agents): `agent`
+- [Managers](/cli/managers): `manager`
 - [Pull requests](/cli/pull-requests): `pr`
-- [Inbox](/cli/inbox): `inbox`
+- [Inbox](/cli/inbox): `inbox`, `later`
 - [Memory](/cli/memory): `memory`
-- [Workspace](/cli/workspace): `workspace`, `env`, `github`, `repo`, `setup`, `slack`, `sentry`, `integrations`, `keys`, `preferences`, `models`
+- [Workspace](/cli/workspace): `workspace`, `env`, `github`, `repo`, `setup`, `slack`, `sentry`, `integrations`, `keys`, `preferences`, `models`, `skills`
 - [Automations](/cli/automations): `automation`
 - [MCP and API](/cli/mcp-and-api): `mcp`, `api`

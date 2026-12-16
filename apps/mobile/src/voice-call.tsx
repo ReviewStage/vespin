@@ -26,13 +26,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
 import {
+  alertFailure,
   BUZZ,
   buzz,
   COMPOSER_CALL,
   type ComposerCall,
-  NOTICE_KIND,
   type StandingCallCard,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -46,7 +45,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type MediaStream, mediaDevices, RTCPeerConnection } from "react-native-webrtc";
+import type { MediaStream } from "react-native-webrtc";
 import { agentKeyPasteRoute, PASTE_KIND } from "./agent-keys/agent-keys.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
@@ -98,9 +97,11 @@ const NO_CALL: PhoneVoiceCall = {
 
 const VoiceCallContext = createContext<PhoneVoiceCall>(NO_CALL);
 
-async function openMicrophone(): Promise<
-  { readonly stream: MediaStream } | Extract<VoiceCallConnected, { refused: unknown }>
-> {
+type WebRtcModule = typeof import("react-native-webrtc");
+
+async function openMicrophone(
+  mediaDevices: WebRtcModule["mediaDevices"],
+): Promise<{ readonly stream: MediaStream } | Extract<VoiceCallConnected, { refused: unknown }>> {
   try {
     return { stream: await mediaDevices.getUserMedia({ audio: true, video: false }) };
   } catch (cause) {
@@ -116,7 +117,8 @@ async function openMicrophone(): Promise<
 
 async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected> {
   voiceAudioModule.preferSpeaker();
-  const opened = await openMicrophone();
+  const { mediaDevices, RTCPeerConnection } = await import("react-native-webrtc");
+  const opened = await openMicrophone(mediaDevices);
 
   if ("refused" in opened) return opened;
   const microphone = opened.stream;
@@ -197,7 +199,6 @@ function useStandingFacts(call: VoiceCallState | undefined) {
 export function VoiceCallProvider({ children }: { readonly children: ReactNode }) {
   const acts = useHostActs();
   const follow = useHostFollow();
-  const notices = useFailureNotices();
   const queryClient = useQueryClient();
 
   const { data: callable = false } = useQuery({
@@ -234,7 +235,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
       onFailure: (failure, cause) => {
         console.warn(`The voice call stopped short: ${failure}`, cause);
         buzz(BUZZ.ERROR);
-        notices.say({ kind: NOTICE_KIND.REFUSED, words: VOICE_CALL_NOTE[failure] });
+        alertFailure({ message: VOICE_CALL_NOTE[failure] });
       },
     }),
   );
@@ -264,12 +265,15 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     offered: callable,
     call: standing,
     start: (into) => {
-      if (callable) session.start(into);
+      if (!callable) return;
+      buzz(BUZZ.MEDIUM);
+      session.start(into);
     },
     startWhenStarted: () => {
       let land: (into: VoiceCallInto | undefined) => void = () => undefined;
 
       if (!callable) return land;
+      buzz(BUZZ.MEDIUM);
       session.startLanding(
         new Promise((resolve) => {
           land = resolve;
@@ -278,9 +282,18 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
       return land;
     },
-    end: session.end,
-    setMicrophoneMuted: session.setMicrophoneMuted,
-    setSpeakerMuted: session.setSpeakerMuted,
+    end: () => {
+      buzz(BUZZ.LIGHT);
+      session.end();
+    },
+    setMicrophoneMuted: (muted) => {
+      buzz(BUZZ.SELECTION);
+      session.setMicrophoneMuted(muted);
+    },
+    setSpeakerMuted: (muted) => {
+      buzz(BUZZ.SELECTION);
+      session.setSpeakerMuted(muted);
+    },
   };
 
   return <VoiceCallContext.Provider value={value}>{children}</VoiceCallContext.Provider>;

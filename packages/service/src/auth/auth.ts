@@ -45,6 +45,7 @@ import {
   oauthClientRegistration,
   SESSION_BEARER,
   SESSION_COOKIE_CACHE,
+  tokenClientClaim,
   workspaceDeletion,
 } from "./auth-policy.js";
 import { CLI_OAUTH_CLIENT, DESKTOP_OAUTH_CLIENT, IOS_OAUTH_CLIENT } from "./oauth-clients.js";
@@ -97,6 +98,7 @@ const OAUTH_PROVIDER_OPTIONS = {
     IOS_OAUTH_CLIENT.id,
   ]),
   accessTokenExpiresIn: 60 * 60,
+  customUserInfoClaims: tokenClientClaim,
   ...OFFLINE_TOKEN_ROTATION,
   scopes: [...OAUTH_PROVIDER_SCOPES],
   resourcePrivileges: denyOAuthResourcePrivileges,

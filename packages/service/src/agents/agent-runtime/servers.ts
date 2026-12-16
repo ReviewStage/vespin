@@ -18,7 +18,7 @@ import {
 } from "@repo/features/integration-wire";
 import { andList } from "@repo/features/words";
 import { causeKind } from "@repo/runtime/effect";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option } from "effect";
 import type { GitHubApp } from "../../github/github-app.js";
 import { githubOffered } from "../../integrations/github-integration.js";
 import {
@@ -29,7 +29,7 @@ import {
   type IntegrationConnectionRow,
   readIntegrationConnections,
 } from "../../integrations/integration-store.js";
-import type { ConversationAdmission } from "../sessions/admitted-conversation.js";
+import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { CONNECTION_POLICY, type ConnectionPolicy } from "./role.js";
 
 export interface HandedConnection {
@@ -50,12 +50,11 @@ export type ServerStanding =
       readonly account: string;
       readonly connections: readonly HandedConnection[];
       readonly customServers: readonly HandedCustomServer[];
+      readonly unconnected: readonly IntegrationProvider[];
     }
   | { readonly on: false };
 
 const SERVERS_OFF: ServerStanding = { on: false };
-
-type ServerAdmission = Effect.Effect<ConversationAdmission, StoreFailure, DatabaseServices>;
 
 function takenMentions(
   policy: ConnectionPolicy,
@@ -106,14 +105,16 @@ function providerConnections(
   rows: readonly IntegrationConnectionRow[],
   caller: string,
 ): readonly HandedConnection[] {
+  if (INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN) {
+    return [{ provider, connectionName: provider, instanceKey: caller }];
+  }
+
   const placeOf = (row: IntegrationConnectionRow) =>
     integrationConnectionOf(row.connectionName)?.place ?? Number.POSITIVE_INFINITY;
 
   const held = rows
     .filter((row) => row.provider === provider && handedRow(row))
     .toSorted((a, b) => placeOf(a) - placeOf(b));
-
-  if (held.length === 0) return [{ provider, connectionName: provider, instanceKey: caller }];
 
   return held.map((row) => ({
     provider,
@@ -147,16 +148,13 @@ export function turnAccountNames(
 }
 
 export function turnServers(
-  admission: ServerAdmission,
+  admitted: AdmittedConversation,
   policy: ConnectionPolicy,
   turnMentions: readonly string[] = [],
 ): Effect.Effect<ServerStanding, never, DatabaseServices | IntegrationConnect | GitHubApp> {
   return Effect.gen(function* () {
-    const admitted = yield* admission;
-
-    if (Result.isFailure(admitted)) return SERVERS_OFF;
-    const { caller } = admitted.success;
-    const { userId, conversationId } = admitted.success.target;
+    const { caller } = admitted;
+    const { userId, conversationId } = admitted.target;
     const connect = yield* accountIntegrationConnect(caller);
     const github = yield* githubOffered;
 
@@ -169,8 +167,18 @@ export function turnServers(
     const rows = yield* readIntegrationConnections(caller);
     const handed = offered.flatMap((provider) => providerConnections(provider, rows, caller));
 
+    const unconnected = offered.filter(
+      (provider) => !handed.some((each) => each.provider === provider),
+    );
+
     if (policy === CONNECTION_POLICY.ALWAYS_ON) {
-      return { on: true, account: userId, connections: handed, customServers: [] } as const;
+      return {
+        on: true,
+        account: userId,
+        connections: handed,
+        customServers: [],
+        unconnected,
+      } as const;
     }
 
     const agent = yield* readAgentOfConversation(userId, conversationId);
@@ -191,6 +199,7 @@ export function turnServers(
       customServers: custom
         .map((row) => ({ connectionName: row.name, url: row.url }))
         .filter(switchedOn),
+      unconnected,
     } as const;
   }).pipe(
     Effect.catchCause((cause) =>

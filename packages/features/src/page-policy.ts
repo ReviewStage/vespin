@@ -1,6 +1,6 @@
 const CDNJS = "https://cdnjs.cloudflare.com";
 
-const PAGE_CONTENT_SECURITY_POLICY = [
+const PAGE_DOCUMENT_DIRECTIVES = [
   "default-src 'none'",
   `script-src 'unsafe-inline' 'unsafe-eval' ${CDNJS}`,
   `style-src 'unsafe-inline' ${CDNJS}`,
@@ -12,8 +12,13 @@ const PAGE_CONTENT_SECURITY_POLICY = [
   "frame-src 'none'",
   "form-action 'none'",
   "base-uri 'none'",
-  "sandbox allow-scripts",
-].join("; ");
+];
+
+export const PAGE_DOCUMENT_CONTENT_SECURITY_POLICY = PAGE_DOCUMENT_DIRECTIVES.join("; ");
+
+const PAGE_CONTENT_SECURITY_POLICY = [...PAGE_DOCUMENT_DIRECTIVES, "sandbox allow-scripts"].join(
+  "; ",
+);
 
 export const PAGE_RESPONSE_HEADERS = {
   "content-type": "text/html; charset=utf-8",

@@ -1,4 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
+import { desktopDriverOf } from "@repo/database/models/agent-desktop-drivers";
+import {
+  appendRecordingMark,
+  clearRecordingSession,
+  startRecordingSession,
+  takeRecordingSessionMarks,
+} from "@repo/database/models/agent-recording-sessions";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -24,17 +31,38 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   RECORDING_FAILURE,
+  RECORDING_LIMITS,
+  RECORDING_MARK_KIND,
   type RecordingFailure,
+  type RecordingMark,
+  type RecordingMarkInput,
   recordingCaptionSchema,
+  recordingMarkInputSchema,
+  recordingMarkNoteSchema,
 } from "@repo/features/recording-wire";
-import { mp4Dimensions } from "@repo/features/video-signature";
+import { mp4Dimensions, webmDimensions } from "@repo/features/video-signature";
 import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Data, DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type KeptPictureNote, keepPictureNote } from "../storage/attachment-keeps.js";
+import { reserveAttachmentUpload, withAttachmentUploads } from "../storage/attachment-uploads.js";
+import { RECORDING_START_EXIT } from "./browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
+import { createElementsSnapshotCache } from "./computer-elements-diff.js";
+import {
+  DESKTOP_BUTTON_EDGE,
+  DESKTOP_ELECTRON_FLAGS,
+  DESKTOP_REFUSAL,
+  type DesktopPoint,
+  DesktopRefused,
+  type DesktopUnreachable,
+  type DesktopWindow,
+  SANDBOX_DESKTOP,
+  SandboxDesktop,
+  type SandboxDesktopService,
+} from "./desktop/sandbox-desktop.js";
 import {
   askMachine,
   MACHINE_COMMAND_STATUS,
@@ -45,9 +73,12 @@ import {
   SLACK_TEAMMATE_MACHINE_REFUSAL,
 } from "./machine-command.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "./recording-keep.js";
+import { clampRecordingMarks } from "./recording-marks.js";
 import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
 const COMPUTER_TOOL_TIMEOUT_SECONDS = 120;
+const MAC_RECORDING_MAX_SECONDS = 120;
+const ELEMENTS_SNAPSHOTS = createElementsSnapshotCache();
 
 const COMPUTER_SHOTS = {
   MODEL: { edge: 1280, quality: 0.7 },
@@ -98,22 +129,36 @@ const clickTarget = describeWire(
     "get_app_state gave it, or {x, y} for a point in the pixels of its last screenshot.",
 );
 
+const COMPUTER_MACHINE = { SANDBOX: "sandbox" } as const;
+
+const SANDBOX_DISPLAY = `:${SANDBOX_DESKTOP.DISPLAY}`;
+
+const COMPUTER_MACHINE_INPUT = describeWire(
+  MACHINE_INPUT,
+  `Where to act: "${COMPUTER_MACHINE.SANDBOX}" for the desktop of your own cloud sandbox, ` +
+    "or a Mac by its id or its name, as list_machines lists them. Leave it out for the " +
+    "default: your sandbox's desktop where you run in a cloud sandbox, else this agent's " +
+    "machine a member picked in its composer, else the Mac you run on, else the default Mac " +
+    "of your task's assignee.",
+);
+
 const COMPUTER_INPUT = Schema.Struct({
   action: describeWire(
     Schema.Literals(Object.values(COMPUTER_ACTION)),
     "What to do, with only the fields that action takes: list_apps (none); get_app_state, to " +
-      "read an app's window (app); click (app, target, and optionally click_count and " +
+      "read an app's window (app, and optionally full); click (app, target, and optionally click_count and " +
       "mouse_button); type_text (app, text); press_key (app, key); scroll (app, and optionally " +
       "element_index, direction, and pages); drag (app, from_x, from_y, to_x, to_y); set_value " +
       "(app, element_index, value); perform_secondary_action (app, element_index, " +
-      "secondary_action); record, to record its window as a video (app); and stop_recording, " +
-      "to stop and keep it (optionally caption).",
+      "secondary_action); record, to record its window as a video (app); mark, to annotate a " +
+      "running recording with a chapter or step (kind, text, and optionally note for step marks); " +
+      "and stop_recording, to stop and keep it (optionally caption).",
   ),
   app: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(COMPUTER_BOUNDS.MAX_APP_CHARS)),
       'The app, by its name or bundle id, such as "Simulator" or "com.apple.iphonesimulator". ' +
-        "Every action but list_apps and stop_recording names one.",
+        "Every action but list_apps, mark, and stop_recording names one.",
     ),
   ),
   target: Schema.optionalKey(clickTarget),
@@ -142,9 +187,16 @@ const COMPUTER_INPUT = Schema.Struct({
         Schema.isMinLength(1),
         Schema.isMaxLength(COMPUTER_BOUNDS.MAX_TEXT_CHARS),
       ),
-      "What type_text types into the app's focused element.",
+      `What type_text types into the app's focused element, or the one-line label (at most ${RECORDING_LIMITS.MARK_TEXT_MAX_CHARS} characters) for mark.`,
     ),
   ),
+  kind: Schema.optionalKey(
+    describeWire(
+      Schema.Literals(Object.values(RECORDING_MARK_KIND)),
+      'For mark: "chapter" for a section title, or "step" for a single action.',
+    ),
+  ),
+  note: Schema.optionalKey(recordingMarkNoteSchema),
   key: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(COMPUTER_BOUNDS.MAX_KEY_CHARS)),
@@ -181,8 +233,14 @@ const COMPUTER_INPUT = Schema.Struct({
     ),
   ),
   caption: Schema.optionalKey(recordingCaptionSchema),
+  full: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "For get_app_state: pass true to return the full accessibility tree instead of a diff from the previous read.",
+    ),
+  ),
   description: COMMAND_DESCRIPTION,
-  machine: Schema.optionalKey(MACHINE_INPUT),
+  machine: Schema.optionalKey(COMPUTER_MACHINE_INPUT),
 });
 
 type ComputerInput = typeof COMPUTER_INPUT.Type;
@@ -196,7 +254,7 @@ interface ActionFields {
 
 const ACTION_FIELDS = {
   [COMPUTER_ACTION.LIST_APPS]: { needs: [], may: [] },
-  [COMPUTER_ACTION.GET_APP_STATE]: { needs: ["app"], may: [] },
+  [COMPUTER_ACTION.GET_APP_STATE]: { needs: ["app"], may: ["full"] },
   [COMPUTER_ACTION.CLICK]: { needs: ["app", "target"], may: ["click_count", "mouse_button"] },
   [COMPUTER_ACTION.TYPE_TEXT]: { needs: ["app", "text"], may: [] },
   [COMPUTER_ACTION.PRESS_KEY]: { needs: ["app", "key"], may: [] },
@@ -208,6 +266,7 @@ const ACTION_FIELDS = {
     may: [],
   },
   [COMPUTER_ACTION.RECORD]: { needs: ["app"], may: [] },
+  [COMPUTER_ACTION.MARK]: { needs: ["kind", "text"], may: ["note"] },
   [COMPUTER_ACTION.STOP_RECORDING]: { needs: [], may: ["caption"] },
 } as const satisfies Record<ComputerAction, ActionFields>;
 
@@ -218,6 +277,7 @@ const isComputerAction = Schema.is(Schema.Literals(Object.values(COMPUTER_ACTION
 
 const readInput = readEither(COMPUTER_INPUT);
 const readAction = readEither(macComputerActionSchema);
+const readMarkInput = readEither(recordingMarkInputSchema);
 
 function fieldWords(field: ActionField): string {
   return field === "target" ? "`target` ({element_index} or {x, y})" : `\`${field}\``;
@@ -285,31 +345,57 @@ function misfit(input: ComputerInput): string | undefined {
 
 const COMPUTER_TOOL_REFUSAL = {
   UNAVAILABLE: "Not run: the developer's Mac could not be found. The call may be made again.",
+  NO_SANDBOX:
+    "Not run: you run in no cloud sandbox, so you have no desktop of your own; leave " +
+    "`machine` out, or name a Mac.",
+  ELEMENTS:
+    "Not run: your sandbox's desktop numbers no elements, so it takes no element_index, " +
+    "set_value, or perform_secondary_action. Act on a point instead, by its x and y in the " +
+    "pixels of the app's last get_app_state screenshot.",
+  NO_WINDOW: "list_apps lists the desktop's windows by id, class, and title.",
+  AGAIN: "The call may be made again.",
+  DRIVEN:
+    "Not run: a member is driving your sandbox's desktop from its Desktop tab. Wait until " +
+    "they hand it back, then call again, or ask them what they need. list_apps and " +
+    "stop_recording still run.",
+  UNCHECKED:
+    "Not run: whether a member is driving your sandbox's desktop could not be read. " +
+    "The call may be made again.",
 } as const;
 
 export const COMPUTER_TOOL = {
   name: AGENT_TOOL.COMPUTER,
   description:
-    "See and use one app on the developer's own Mac, in the background, while they keep " +
-    "working: its window as numbered elements and a screenshot, and clicks, typing, keys, " +
-    "scrolls, and drags on it. Start with list_apps or get_app_state; act on an element by the " +
-    "number the app's last get_app_state gave it, or on a point in its screenshot's pixels, " +
-    "and read the app again after you act, since its numbers change with it. Each action takes " +
-    "only its own fields, which `action` lists, and a call naming another is refused. A click answers " +
-    "that it was sent, not that the app took it: an app in the background, a browser above " +
-    "all, may drop a click at a point, so press an element by its number where one serves, " +
-    "and read the app again to see what a click did. An app not " +
-    "running is opened behind the developer's windows. The developer's Mac asks them the " +
-    "first time an agent uses each app, and they may decline, in which case the call answers " +
-    "`not-run`; agents are never offered terminals, password managers, System Settings, or " +
-    `${PRODUCT_NAME}. Reach for it last: an integration's tools where one serves the app, ` +
-    "run_on_mac where a shell can do it, and browser, where you have it, for localhost and public " +
-    "pages. Use this for what only an app's window shows or takes, a browser on the developer's " +
-    "Mac among them, " +
-    "such as a page that needs their own signed-in session. To show the developer a flow you " +
-    "drove in an app, the iOS Simulator above all, record it: record starts a video of the " +
-    "app's window, your cursor drawn over it while it records, " +
-    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, and ` +
+    "See and use one app's window: on the desktop of your own cloud sandbox where you run in " +
+    "one, or on the developer's own Mac. It reads the window as a screenshot, and clicks, " +
+    "types, presses keys, scrolls, and drags on it. Start with list_apps or get_app_state; act " +
+    "on a point in the pixels of the app's last screenshot, and read the app again after you " +
+    "act. Each action takes only its own fields, which `action` lists, and a call naming " +
+    "another is refused. A click answers that it was sent, not that the app took it, so read " +
+    "the app again to see what it did. " +
+    `Your sandbox's desktop (machine "${COMPUTER_MACHINE.SANDBOX}", the default where you run ` +
+    `in a cloud sandbox) is the Linux display ${SANDBOX_DISPLAY}, started on your first call. ` +
+    `Launch apps on it yourself from your shell with DISPLAY=${SANDBOX_DISPLAY}, and an ` +
+    `Electron app with ${DESKTOP_ELECTRON_FLAGS.join(" ")}; list_apps lists its windows, and ` +
+    "`app` names one by its id, class, or title. It works by pixels alone: element numbers, " +
+    "set_value, and perform_secondary_action are refused there, and record films the whole " +
+    "display, the named app brought to the front. " +
+    "On the developer's Mac, it works in the background while they keep working, and " +
+    "get_app_state also numbers the window's elements: act on an element by the number the " +
+    "app's last get_app_state gave it, since an app in the background, a browser above all, " +
+    "may drop a click at a point, and read the app again after you act, since its numbers " +
+    "change with it. An app not running is opened behind the developer's windows. The " +
+    "developer's Mac asks them the first time an agent uses each app, and they may decline, " +
+    "in which case the call answers `not-run`; agents are never offered terminals, password " +
+    `managers, System Settings, or ${PRODUCT_NAME}. Reach for their Mac last: an ` +
+    "integration's tools where one serves the app, run_on_mac where a shell can do it, and " +
+    "browser, where you have it, for localhost and public pages. Use it for what only an " +
+    "app's window there shows or takes, a browser on the developer's Mac among them, such as " +
+    "a page that needs their own signed-in session. To show the developer a flow you drove in " +
+    "an app, the iOS Simulator on their Mac above all, record it: record starts a video of " +
+    "the app's window, your cursor drawn over it while it records, " +
+    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, ` +
+    'mark annotates the running recording with a chapter (kind "chapter", text) or step (kind "step", text, optional note), and ' +
     "stop_recording, with a caption, and in machine the machine's id where record's answer " +
     "named one in stop, stops it where it runs and keeps it in your transcript, where it plays; " +
     "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
@@ -318,6 +404,30 @@ export const COMPUTER_TOOL = {
     "`machine`.",
   inputSchema: COMPUTER_INPUT,
 } as const;
+
+function markInputOf(input: ComputerInput): Result.Result<RecordingMarkInput, string> {
+  const refused = misfit(input);
+
+  if (refused !== undefined) return Result.fail(refused);
+
+  if (input.kind === undefined || input.text === undefined) {
+    return Result.fail(`Not run: ${takes(COMPUTER_ACTION.MARK)}`);
+  }
+
+  const read = readMarkInput({
+    kind: input.kind,
+    text: input.text,
+    ...(input.note === undefined ? undefined : { note: input.note }),
+  });
+
+  if (Result.isSuccess(read)) return Result.succeed(read.success);
+
+  return Result.fail(
+    input.kind === RECORDING_MARK_KIND.CHAPTER && input.note !== undefined
+      ? "Not run: chapter marks take no `note`; only step marks take `note`."
+      : `Not run: mark takes \`kind\` ("chapter" or "step"), one-line \`text\` of at most ${RECORDING_LIMITS.MARK_TEXT_MAX_CHARS} characters, and optionally \`note\` for step marks.`,
+  );
+}
 
 function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string> {
   const refused = misfit(input);
@@ -329,6 +439,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     secondary_action,
     target,
     caption: _caption,
+    full: _full,
     description: _description,
     machine: _machine,
     ...fields
@@ -345,7 +456,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     ...(SETTLING_ACTIONS.has(action) ? { shot: COMPUTER_SHOTS.KEPT } : undefined),
     ...(action === COMPUTER_ACTION.RECORD
       ? {
-          max_seconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+          max_seconds: MAC_RECORDING_MAX_SECONDS,
           max_bytes: COMPUTER_RECORDING_BOUNDS.MAX_BYTES,
         }
       : undefined),
@@ -360,8 +471,13 @@ function kept(
   transcript: ConversationTarget,
   base64: string,
 ): Effect.Effect<KeptPictureNote, never, DatabaseServices> {
-  const bytes = new Uint8Array(Buffer.from(base64, "base64"));
+  return keptBytes(transcript, new Uint8Array(Buffer.from(base64, "base64")));
+}
 
+function keptBytes(
+  transcript: ConversationTarget,
+  bytes: Uint8Array,
+): Effect.Effect<KeptPictureNote, never, DatabaseServices> {
   return keepPictureNote(transcript, bytes).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(
@@ -405,9 +521,17 @@ function watchedOf(
   );
 }
 
+interface ElementsDiffContext {
+  readonly scope: string;
+  readonly machineId: string;
+  readonly full: boolean;
+  readonly nowMs: number;
+}
+
 function answeredOutcome(
   transcript: ConversationTarget,
   outcome: ActedOutcome,
+  diffContext: ElementsDiffContext,
 ): Effect.Effect<ComputerRan, never, DatabaseServices> {
   const ran = { status: MACHINE_COMMAND_STATUS.RAN };
 
@@ -416,7 +540,7 @@ function answeredOutcome(
 
     const done =
       outcome.done === COMPUTER_ACTION.RECORD
-        ? { done: outcome.done, maxSeconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS }
+        ? { done: outcome.done, maxSeconds: MAC_RECORDING_MAX_SECONDS }
         : { done: outcome.done, ...cursorOf(outcome) };
 
     return Effect.gen(function* () {
@@ -441,11 +565,22 @@ function answeredOutcome(
     const app = yield* namedApp(transcript, outcome.app);
     const keptShot = full === undefined ? undefined : yield* kept(transcript, full.jpeg);
 
+    const rendered = ELEMENTS_SNAPSHOTS.record({
+      scope: diffContext.scope,
+      machineId: diffContext.machineId,
+      app: outcome.app.bundleId ?? outcome.app.name,
+      windowTitle: outcome.window.title,
+      elements: outcome.elements,
+      full: diffContext.full,
+      nowMs: diffContext.nowMs,
+    });
+
     return {
       ...ran,
       app,
       window: outcome.window,
-      elements: outcome.elements,
+      elements: rendered.elements,
+      ...(rendered.diff ? { elementsDiff: true } : undefined),
       truncated: outcome.truncated,
       ...cursorOf(outcome),
       ...(shown === undefined
@@ -515,6 +650,7 @@ function keptMacRecording(
   recorded: { readonly seconds: number },
   bytes: Uint8Array | undefined,
   caption: string | undefined,
+  marks: readonly RecordingMark[],
   sandbox: InboxSandboxDoor | undefined,
 ): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices> {
   if (bytes === undefined) return Effect.succeed(recordingNotRun(RECORDING_WORDS.UNKEPT));
@@ -531,7 +667,7 @@ function keptMacRecording(
     const kept = yield* Effect.result(
       keepRecording(
         transcript,
-        { bytes, contentType: CONVERSATION_MEDIA_TYPE.MP4, ...dimensions },
+        { bytes, contentType: CONVERSATION_MEDIA_TYPE.MP4, ...dimensions, marks },
         { seconds: recorded.seconds, caption, path },
       ),
     );
@@ -543,15 +679,520 @@ function keptMacRecording(
   });
 }
 
+const DESKTOP_RECORDING_REFUSAL = {
+  NO_ENCODER: "your sandbox carries no video encoder, so its desktop cannot be recorded",
+  NOT_STARTED: "the recorder could not grab your sandbox's desktop; try record again",
+} as const;
+
+const DESKTOP_COMPUTER = {
+  SHOT_MEDIA_TYPE: "image/png",
+  SCROLL_TICKS_PER_PAGE: 5,
+} as const;
+
+class DesktopPointOutside extends Data.TaggedError("DesktopPointOutside")<{
+  readonly box: DesktopBox;
+}> {
+  override get message(): string {
+    return (
+      `the point lies outside the app's window, which is now ${this.box.width} by ` +
+      `${this.box.height} pixels: read the app again with get_app_state and act on a point in ` +
+      "its new screenshot"
+    );
+  }
+}
+
+type DesktopFailure = DesktopUnreachable | DesktopRefused | DesktopPointOutside;
+
+interface DesktopScene {
+  readonly desktop: SandboxDesktopService;
+  readonly sessionId: string;
+  readonly window: DesktopWindow;
+}
+
+interface DesktopBox extends DesktopPoint {
+  readonly width: number;
+  readonly height: number;
+}
+
+function namesElement(input: ComputerInput): boolean {
+  return (
+    input.action === COMPUTER_ACTION.SET_VALUE ||
+    input.action === COMPUTER_ACTION.PERFORM_SECONDARY_ACTION ||
+    input.element_index !== undefined ||
+    (input.target !== undefined && "element_index" in input.target)
+  );
+}
+
+function desktopMisfit(input: ComputerInput): string | undefined {
+  return namesElement(input) ? COMPUTER_TOOL_REFUSAL.ELEMENTS : undefined;
+}
+
+function windowClasses(window: DesktopWindow): readonly string[] {
+  const whole = window.wmClass.toLowerCase();
+
+  return [whole, ...whole.split(".")];
+}
+
+function windowNamed(windows: readonly DesktopWindow[], app: string): DesktopWindow | undefined {
+  const named = app.toLowerCase();
+
+  return (
+    windows.find((window) => window.id.toLowerCase() === named) ??
+    windows.find((window) => windowClasses(window).includes(named)) ??
+    windows.find((window) => window.title.toLowerCase() === named) ??
+    windows.find((window) => window.title.toLowerCase().includes(named))
+  );
+}
+
+function sceneOf(
+  desktop: SandboxDesktopService,
+  sessionId: string,
+  app: string,
+): Effect.Effect<DesktopScene, DesktopFailure> {
+  return Effect.gen(function* () {
+    const window = windowNamed(yield* desktop.listWindows(sessionId), app);
+
+    if (window === undefined) {
+      return yield* Effect.fail(
+        new DesktopRefused({ reason: DESKTOP_REFUSAL.NO_WINDOW, subject: app }),
+      );
+    }
+
+    yield* desktop.activate(sessionId, window.id);
+
+    return { desktop, sessionId, window };
+  });
+}
+
+function windowBox(scene: DesktopScene): Effect.Effect<DesktopBox, DesktopFailure> {
+  return Effect.map(
+    scene.desktop.screenshot(scene.sessionId, scene.window.id),
+    (shot) => shot.bounds,
+  );
+}
+
+function pixel(x: number, y: number): DesktopPoint {
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+function onScreen(box: DesktopBox, at: DesktopPoint): DesktopPoint {
+  return { x: box.x + at.x, y: box.y + at.y };
+}
+
+function inWindow(
+  box: DesktopBox,
+  points: readonly DesktopPoint[],
+): Effect.Effect<void, DesktopPointOutside> {
+  const inside = points.every(({ x, y }) => x >= 0 && y >= 0 && x < box.width && y < box.height);
+
+  return inside ? Effect.void : Effect.fail(new DesktopPointOutside({ box }));
+}
+
+function share(part: number, whole: number): number {
+  return whole <= 0 ? 0 : Math.min(1, Math.max(0, part / whole));
+}
+
+function cursorIn(box: DesktopBox, x: number, y: number): ComputerCursor {
+  return { xFraction: share(x, box.width), yFraction: share(y, box.height) };
+}
+
+function desktopApp(window: DesktopWindow) {
+  return { name: window.title === "" ? window.wmClass : window.title, window: window.id };
+}
+
+function desktopClick(
+  scene: DesktopScene,
+  box: DesktopBox,
+  action: Extract<MacComputerAction, { readonly op: typeof COMPUTER_ACTION.CLICK }>,
+): Effect.Effect<ComputerCursor | undefined, DesktopFailure> {
+  const { x, y } = action;
+
+  if (x === undefined || y === undefined) return Effect.succeed(undefined);
+  const button = action.mouse_button ?? COMPUTER_MOUSE_BUTTON.LEFT;
+  const point = pixel(x, y);
+  const at = onScreen(box, point);
+  const clicked = scene.desktop.click(scene.sessionId, at, button, action.click_count ?? 1);
+
+  return inWindow(box, [point]).pipe(
+    Effect.andThen(clicked),
+    Effect.as(cursorIn(box, point.x, point.y)),
+  );
+}
+
+function desktopScroll(
+  scene: DesktopScene,
+  box: DesktopBox,
+  action: Extract<MacComputerAction, { readonly op: typeof COMPUTER_ACTION.SCROLL }>,
+): Effect.Effect<ComputerCursor, DesktopFailure> {
+  const middle = { x: box.width / 2, y: box.height / 2 };
+  const ticks = Math.round((action.pages ?? 1) * DESKTOP_COMPUTER.SCROLL_TICKS_PER_PAGE);
+  const direction = action.direction ?? COMPUTER_SCROLL_DIRECTION.DOWN;
+  const at = onScreen(box, middle);
+  const scrolled = scene.desktop.scroll(scene.sessionId, at, direction, ticks);
+
+  return Effect.as(ticks === 0 ? Effect.void : scrolled, cursorIn(box, middle.x, middle.y));
+}
+
+function desktopDrag(
+  scene: DesktopScene,
+  box: DesktopBox,
+  action: Extract<MacComputerAction, { readonly op: typeof COMPUTER_ACTION.DRAG }>,
+): Effect.Effect<ComputerCursor, DesktopFailure> {
+  const { desktop, sessionId } = scene;
+  const start = pixel(action.from_x, action.from_y);
+  const end = pixel(action.to_x, action.to_y);
+  const from = onScreen(box, start);
+  const to = onScreen(box, end);
+  const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  const left = COMPUTER_MOUSE_BUTTON.LEFT;
+
+  const dragged = Effect.gen(function* () {
+    yield* desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.DOWN);
+    yield* desktop.moveMouse(sessionId, middle);
+    yield* desktop.moveMouse(sessionId, to);
+    yield* desktop.mouseButton(sessionId, to, left, DESKTOP_BUTTON_EDGE.UP);
+  }).pipe(
+    Effect.onError(() =>
+      Effect.ignore(desktop.mouseButton(sessionId, from, left, DESKTOP_BUTTON_EDGE.UP)),
+    ),
+  );
+
+  return inWindow(box, [start, end]).pipe(
+    Effect.andThen(dragged),
+    Effect.as(cursorIn(box, end.x, end.y)),
+  );
+}
+
+function pointerActed(
+  scene: DesktopScene,
+  action: MacComputerAction,
+): Effect.Effect<ComputerCursor | undefined, DesktopFailure> {
+  return Effect.flatMap(windowBox(scene), (box) => {
+    switch (action.op) {
+      case COMPUTER_ACTION.CLICK:
+        return desktopClick(scene, box, action);
+      case COMPUTER_ACTION.SCROLL:
+        return desktopScroll(scene, box, action);
+      case COMPUTER_ACTION.DRAG:
+        return desktopDrag(scene, box, action);
+      default:
+        return Effect.succeed(undefined);
+    }
+  });
+}
+
+function desktopActed(
+  scene: DesktopScene,
+  action: MacComputerAction,
+): Effect.Effect<ComputerCursor | undefined, DesktopFailure> {
+  const { desktop, sessionId } = scene;
+
+  switch (action.op) {
+    case COMPUTER_ACTION.TYPE_TEXT:
+      return Effect.as(desktop.typeText(sessionId, action.text), undefined);
+    case COMPUTER_ACTION.PRESS_KEY:
+      return Effect.as(desktop.pressKey(sessionId, action.key), undefined);
+    default:
+      return pointerActed(scene, action);
+  }
+}
+
+function desktopApps(
+  desktop: SandboxDesktopService,
+  sessionId: string,
+): Effect.Effect<ComputerRan, DesktopFailure> {
+  return Effect.gen(function* () {
+    const standing = yield* desktop.ensure(sessionId);
+    const windows = yield* desktop.listWindows(sessionId);
+
+    return {
+      status: MACHINE_COMMAND_STATUS.RAN,
+      apps: windows.map((window) => ({
+        window: window.id,
+        class: window.wmClass,
+        title: window.title,
+        pid: window.pid,
+      })),
+      desktop: {
+        display: standing.display,
+        environment: standing.environment,
+        electronFlags: standing.electronFlags,
+      },
+    };
+  });
+}
+
+function desktopState(
+  transcript: ConversationTarget,
+  scene: DesktopScene,
+): Effect.Effect<ComputerRan, DesktopFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const shot = yield* scene.desktop.screenshot(scene.sessionId, scene.window.id);
+    const keptShot = yield* keptBytes(transcript, shot.png);
+    const { bounds } = shot;
+
+    return {
+      status: MACHINE_COMMAND_STATUS.RAN,
+      app: desktopApp(scene.window),
+      window: { title: scene.window.title, ...bounds },
+      screenshot: {
+        width: bounds.width,
+        height: bounds.height,
+        mime: DESKTOP_COMPUTER.SHOT_MEDIA_TYPE,
+        data: Buffer.from(shot.png).toString("base64"),
+      },
+      kept: keptShot,
+    };
+  });
+}
+
+function desktopWatched(
+  transcript: ConversationTarget,
+  scene: DesktopScene,
+): Effect.Effect<object | undefined, never, DatabaseServices> {
+  return scene.desktop.screenshot(scene.sessionId, scene.window.id).pipe(
+    Effect.flatMap((shot) => keptBytes(transcript, shot.png)),
+    Effect.map((note) => ("picture" in note ? { watched: { kept: note } } : undefined)),
+    Effect.orElseSucceed(() => undefined),
+  );
+}
+
+function desktopDone(
+  transcript: ConversationTarget,
+  scene: DesktopScene,
+  action: MacComputerAction,
+): Effect.Effect<ComputerRan, DesktopFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const cursor = yield* desktopActed(scene, action);
+    const watched = yield* desktopWatched(transcript, scene);
+
+    return {
+      status: MACHINE_COMMAND_STATUS.RAN,
+      done: action.op,
+      app: desktopApp(scene.window),
+      ...(cursor === undefined ? undefined : { cursor }),
+      ...watched,
+    };
+  });
+}
+
+function desktopRecord(
+  scene: DesktopScene,
+): Effect.Effect<ComputerRan | MachineCommandAnswer, DesktopFailure> {
+  return Effect.gen(function* () {
+    const started = yield* scene.desktop.startRecording(
+      scene.sessionId,
+      COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+      COMPUTER_RECORDING_BOUNDS.MAX_BYTES,
+    );
+
+    if (!started.ok) {
+      return recordingNotRun(
+        started.exitCode === RECORDING_START_EXIT.NO_ENCODER
+          ? DESKTOP_RECORDING_REFUSAL.NO_ENCODER
+          : DESKTOP_RECORDING_REFUSAL.NOT_STARTED,
+      );
+    }
+
+    if (started.running) return recordingNotRun(RECORDING_WORDS[RECORDING_FAILURE.RUNNING]);
+
+    return {
+      status: MACHINE_COMMAND_STATUS.RAN,
+      done: COMPUTER_ACTION.RECORD,
+      app: desktopApp(scene.window),
+      maxSeconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+    };
+  });
+}
+
+function desktopStopRecording(
+  transcript: ConversationTarget,
+  desktop: SandboxDesktopService,
+  sessionId: string,
+  caption: string | undefined,
+): Effect.Effect<ComputerRan | MachineCommandAnswer, DesktopFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const reserved = yield* reserveAttachmentUpload;
+
+    const read = yield* desktop
+      .stopRecording(sessionId, COMPUTER_RECORDING_BOUNDS.MAX_BYTES, reserved)
+      .pipe(
+        Effect.catchTag("BlobStoreFailure", (failure) =>
+          Effect.andThen(logStoreFailure(failure), Effect.fail(RECORDING_WORDS.UNKEPT)),
+        ),
+      );
+
+    if (!read.ok) return yield* Effect.fail(COMPUTER_RECORDING_REFUSAL[read.reason]);
+    const dimensions = webmDimensions(read.bytes);
+
+    if (dimensions === undefined) {
+      return yield* Effect.fail(COMPUTER_RECORDING_REFUSAL[RECORDING_FAILURE.ENCODER]);
+    }
+
+    const kept = yield* keepRecording(
+      transcript,
+      {
+        bytes: read.bytes,
+        contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+        ...dimensions,
+        stored: read.stored,
+        marks: read.marks,
+      },
+      { seconds: read.seconds, caption, path: read.path },
+    );
+
+    return { status: MACHINE_COMMAND_STATUS.RAN, ...kept };
+  }).pipe(
+    withAttachmentUploads,
+    Effect.catchIf(Predicate.isString, (words) => Effect.succeed(recordingNotRun(words))),
+  );
+}
+
+function desktopNotRun(failure: DesktopFailure): MachineCommandAnswer {
+  if (Predicate.isTagged(failure, "DesktopUnreachable")) {
+    return machineCommandNotRun(`Not run: ${failure.message}. ${COMPUTER_TOOL_REFUSAL.AGAIN}`);
+  }
+
+  const unseen =
+    Predicate.isTagged(failure, "DesktopRefused") && failure.reason === DESKTOP_REFUSAL.NO_WINDOW;
+
+  return machineCommandNotRun(
+    `Not run: ${failure.message}.${unseen ? ` ${COMPUTER_TOOL_REFUSAL.NO_WINDOW}` : ""}`,
+  );
+}
+
+const LEAVES_THE_DESKTOP_ALONE: ReadonlySet<MacComputerAction["op"]> = new Set([
+  COMPUTER_ACTION.LIST_APPS,
+  COMPUTER_ACTION.STOP_RECORDING,
+]);
+
+function memberDriving(
+  conversationId: string,
+): Effect.Effect<string | undefined, never, DatabaseServices> {
+  return Effect.gen(function* () {
+    const driver = yield* desktopDriverOf(conversationId, yield* DateTime.nowAsDate);
+
+    return Option.isSome(driver) ? COMPUTER_TOOL_REFUSAL.DRIVEN : undefined;
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => COMPUTER_TOOL_REFUSAL.UNCHECKED),
+  );
+}
+
+function desktopMarkRecording(
+  desktop: SandboxDesktopService,
+  sessionId: string,
+  mark: RecordingMarkInput,
+): Effect.Effect<ComputerRan | MachineCommandAnswer, DesktopFailure> {
+  return Effect.map(desktop.markRecording(sessionId, mark), (marked) =>
+    marked.ok
+      ? { status: MACHINE_COMMAND_STATUS.RAN, done: COMPUTER_ACTION.MARK, mark: marked.mark }
+      : recordingNotRun(RECORDING_WORDS[marked.reason]),
+  );
+}
+
+function runDesktopComputer(
+  transcript: ConversationTarget,
+  sessionId: string,
+  input: ComputerInput,
+): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices | SandboxDesktop> {
+  const refused = misfit(input) ?? desktopMisfit(input);
+
+  if (refused !== undefined) return Effect.succeed(machineCommandNotRun(refused));
+
+  if (input.action === COMPUTER_ACTION.MARK) {
+    const parsed = markInputOf(input);
+
+    if (Result.isFailure(parsed)) return Effect.succeed(machineCommandNotRun(parsed.failure));
+
+    return Effect.flatMap(SandboxDesktop, (desktop) =>
+      desktopMarkRecording(desktop, sessionId, parsed.success),
+    ).pipe(Effect.catch((failure: DesktopFailure) => Effect.succeed(desktopNotRun(failure))));
+  }
+
+  const made = actionOf(input);
+
+  if (Result.isFailure(made)) return Effect.succeed(machineCommandNotRun(made.failure));
+  const action = made.success;
+
+  return Effect.gen(function* () {
+    const desktop = yield* SandboxDesktop;
+
+    if (!LEAVES_THE_DESKTOP_ALONE.has(action.op)) {
+      const driven = yield* memberDriving(transcript.conversationId);
+
+      if (driven !== undefined) return machineCommandNotRun(driven);
+    }
+
+    if (action.op === COMPUTER_ACTION.LIST_APPS) return yield* desktopApps(desktop, sessionId);
+
+    if (action.op === COMPUTER_ACTION.STOP_RECORDING) {
+      return yield* desktopStopRecording(transcript, desktop, sessionId, input.caption);
+    }
+
+    const scene = yield* sceneOf(desktop, sessionId, action.app);
+
+    switch (action.op) {
+      case COMPUTER_ACTION.GET_APP_STATE:
+        return yield* desktopState(transcript, scene);
+      case COMPUTER_ACTION.RECORD:
+        return yield* desktopRecord(scene);
+      default:
+        return yield* desktopDone(transcript, scene, action);
+    }
+  }).pipe(Effect.catch((failure: DesktopFailure) => Effect.succeed(desktopNotRun(failure))));
+}
+
+export interface ComputerCall {
+  readonly target: ConversationTarget;
+  readonly sandbox?: InboxSandboxDoor;
+  readonly sandboxSession?: string;
+}
+
 export function runComputerTool(
-  target: ConversationTarget,
+  call: ComputerCall,
   input: UnparsedWireValue,
-  sandbox?: InboxSandboxDoor,
-): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices> {
+): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices | SandboxDesktop> {
+  const { target, sandbox, sandboxSession } = call;
   const read = readInput(input);
 
   if (Result.isFailure(read)) {
     return Effect.succeed(machineCommandNotRun(unreadable(input, read.failure.path)));
+  }
+
+  const named = read.success.machine;
+
+  if (named === COMPUTER_MACHINE.SANDBOX || (named === undefined && sandboxSession !== undefined)) {
+    return sandboxSession === undefined
+      ? Effect.succeed(machineCommandNotRun(COMPUTER_TOOL_REFUSAL.NO_SANDBOX))
+      : runDesktopComputer(target, sandboxSession, read.success);
+  }
+
+  if (read.success.action === COMPUTER_ACTION.MARK) {
+    const parsed = markInputOf(read.success);
+
+    if (Result.isFailure(parsed)) return Effect.succeed(machineCommandNotRun(parsed.failure));
+
+    return Effect.gen(function* () {
+      if (yield* heardSlackTeammateOrUnread(target)) {
+        return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL);
+      }
+
+      const added = yield* appendRecordingMark(
+        target.conversationId,
+        parsed.success,
+        yield* DateTime.nowAsDate,
+      ).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed(() => Option.none<RecordingMark>()),
+      );
+
+      if (Option.isNone(added)) {
+        return recordingNotRun(RECORDING_WORDS[RECORDING_FAILURE.NONE]);
+      }
+
+      return { status: MACHINE_COMMAND_STATUS.RAN, done: COMPUTER_ACTION.MARK, mark: added.value };
+    });
   }
 
   const made = actionOf(read.success);
@@ -598,6 +1239,13 @@ export function runComputerTool(
       answer.machine === undefined ? ran : { ...ran, machine: answer.machine };
 
     if ("unrecorded" in outcome) {
+      if (outcome.unrecorded !== RECORDING_FAILURE.SLOW) {
+        yield* clearRecordingSession(target.conversationId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        );
+      }
+
       const words =
         outcome.unrecorded === RECORDING_FAILURE.NONE && answer.machine !== undefined
           ? noRecordingOn(answer.machine)
@@ -607,17 +1255,38 @@ export function runComputerTool(
     }
 
     if ("recorded" in outcome) {
-      return named(yield* keptMacRecording(target, outcome.recorded, recording, caption, sandbox));
+      const rawMarks = yield* takeRecordingSessionMarks(
+        target.conversationId,
+        answer.machine?.id,
+      ).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed((): readonly RecordingMark[] => []),
+      );
+
+      const marks = clampRecordingMarks(rawMarks, Math.round(outcome.recorded.seconds * 1000));
+
+      return named(
+        yield* keptMacRecording(target, outcome.recorded, recording, caption, marks, sandbox),
+      );
     }
 
-    const ran = named(yield* answeredOutcome(target, outcome));
+    const ran = named(
+      yield* answeredOutcome(target, outcome, {
+        scope: agentId ?? target.conversationId,
+        machineId: answer.machine?.id ?? "",
+        full: read.success.full === true,
+        nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+      }),
+    );
 
-    if (
-      "done" in outcome &&
-      outcome.done === COMPUTER_ACTION.RECORD &&
-      answer.machine !== undefined
-    ) {
-      return { ...ran, stop: stopOn(answer.machine) };
+    if ("done" in outcome && outcome.done === COMPUTER_ACTION.RECORD) {
+      yield* startRecordingSession(
+        target.conversationId,
+        answer.machine?.id,
+        yield* DateTime.nowAsDate,
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+
+      if (answer.machine !== undefined) return { ...ran, stop: stopOn(answer.machine) };
     }
 
     return ran;

@@ -1,0 +1,90 @@
+appId: dev.vespin.ios
+onFlowComplete:
+  - setOrientation: PORTRAIT
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+      turnChanges: "true"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Waiting on you · 1 approval"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "1 file, 1 added, 0 removed"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "3 files, 13 added, 1 removed"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "3 files, 13 added, 1 removed"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      notVisible:
+        text: "3 files, 13 added, 1 removed"
+        above: "Approval, 1 waiting"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 1200
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible:
+        text: "3 files, 13 added, 1 removed"
+        above: "Approval, 1 waiting"
+    commands:
+      - swipe:
+          start: "85%, 60%"
+          end: "85%, 40%"
+          duration: 1200
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible:
+    text: "3 files, 13 added, 1 removed"
+    above: "Approval, 1 waiting"
+- takeScreenshot: agent-turn-files
+- tapOn: "3 files, 13 added, 1 removed"
+- extendedWaitUntil:
+    visible: "memberships.ts"
+    timeout: 30000
+- assertVisible: "Changes in this turn"
+- assertVisible: "invite.ts"
+- assertVisible: "invite.tsx"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-turn-changes
+- tapOn: "memberships.ts"
+- extendedWaitUntil:
+    visible: ".*pendingMembership.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-turn-change-diff
+- runFlow:
+    file: subflows/back.yaml
+- runFlow:
+    file: subflows/back.yaml
+- extendedWaitUntil:
+    visible: "3 files, 13 added, 1 removed"
+    timeout: 10000

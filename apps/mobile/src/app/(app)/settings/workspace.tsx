@@ -3,7 +3,10 @@ import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "@repo/features/integrati
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_UNREACHED_WORDS, loadingWords } from "@repo/features/words";
-import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
+import {
+  linearReachable,
+  type WorkspaceIntegrations,
+} from "@repo/features/workspace-integrations-live";
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import {
@@ -13,6 +16,7 @@ import {
   LEAVE_WORDS,
   MEMBER_WORDS,
   PHOTO_WORDS,
+  PULL_REQUEST_FOOTER_WORDS,
   TRANSFER_WORDS,
   transferQuestionTitle,
   WORKSPACE_READ_FAILED,
@@ -47,6 +51,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  ToggleRow,
   useAsyncAction,
   ValueRow,
   WORDS_KIND,
@@ -96,14 +101,23 @@ function leaveMessage(workspace: Workspace): string {
   ].join(" ");
 }
 
-const OUTSIDE_SERVICES = [INTEGRATION_PROVIDER.SLACK, INTEGRATION_PROVIDER.SENTRY] as const;
+const OUTSIDE_SERVICES = [
+  INTEGRATION_PROVIDER.SLACK,
+  INTEGRATION_PROVIDER.SENTRY,
+  INTEGRATION_PROVIDER.LINEAR,
+] as const;
 
 type OutsideService = (typeof OUTSIDE_SERVICES)[number];
 
 function serviceConfigured(service: OutsideService, integrations: WorkspaceIntegrations) {
-  return service === INTEGRATION_PROVIDER.SLACK
-    ? integrations.slack.configured
-    : integrations.sentry.configured;
+  switch (service) {
+    case INTEGRATION_PROVIDER.SLACK:
+      return integrations.slack.configured;
+    case INTEGRATION_PROVIDER.SENTRY:
+      return integrations.sentry.configured;
+    case INTEGRATION_PROVIDER.LINEAR:
+      return linearReachable(integrations.linear);
+  }
 }
 
 function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) {
@@ -133,7 +147,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
 
   const retry = () =>
     void acts[ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Reading the workspace's connections again did not go.", cause),
+      console.error("Failed to refetch workspace connections.", cause),
     );
 
   const open = (service: OutsideService) =>
@@ -167,6 +181,42 @@ function WorkspaceConnections({ workspace }: { readonly workspace: Workspace }) 
               onOpen={() => open(service)}
             />
           ))}
+    </ListSection>
+  );
+}
+
+function PullRequestFooter({ workspace }: { readonly workspace: Workspace }) {
+  const acts = useHostActs();
+  const write = useWrite();
+  const footer = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const [round, setRound] = useState(0);
+  const manages = managesWorkspace(workspace);
+
+  const turn = (on: boolean) =>
+    void footer
+      .run(() =>
+        refusalOf(write, () =>
+          acts[ACT_KIND.WORKSPACE_PULL_REQUEST_FOOTER_SET]({ workspaceId: workspace.id, on }),
+        ),
+      )
+      .then((landed) => {
+        if (!landed) setRound((last) => last + 1);
+      });
+
+  return (
+    <ListSection
+      title={PULL_REQUEST_FOOTER_WORDS.HEADING}
+      footer={footer.refusal ?? (manages ? undefined : PULL_REQUEST_FOOTER_WORDS.LOCKED)}
+      footerTone={footerToneOf(footer.refusal)}
+    >
+      <ToggleRow
+        key={round}
+        label={PULL_REQUEST_FOOTER_WORDS.LABEL}
+        detail={PULL_REQUEST_FOOTER_WORDS.DETAIL}
+        on={workspace.pullRequestFooter !== false}
+        disabled={!manages}
+        onChange={turn}
+      />
     </ListSection>
   );
 }
@@ -391,6 +441,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             </ListSection>
           ) : null}
           <WorkspaceConnections workspace={workspace} />
+          <PullRequestFooter workspace={workspace} />
           {owner && !personal && heir !== undefined ? (
             <ListSection
               footer={transfer.refusal ?? LEAVE_WORDS.OWNER}

@@ -1,8 +1,9 @@
 import { Image } from "@expo/ui/swift-ui";
 import { accessibilityLabel, frame, resizable } from "@expo/ui/swift-ui/modifiers";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { BRAND_MARK_ASSET } from "./mark-look.js";
 
-export const BRAND_MARK_ASSET = "BrandMark";
+export { BRAND_MARK_ASSET };
 
 export function BrandMark({ size }: { readonly size: number }) {
   return (

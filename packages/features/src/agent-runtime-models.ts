@@ -3,6 +3,7 @@ import type { ConnectionLostProvider, UsageLimitAgent } from "@repo/wire/ui-mess
 import { AGENT_PERMISSION_MODE, type AgentPermissionMode } from "./agent-approval-wire.js";
 import { AGENT_PAYER, AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
 import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
+import { providerOf } from "./model-label.js";
 import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider, modelSpeedOf } from "./models-wire.js";
 
 export interface RuntimeModelRule {
@@ -57,16 +58,22 @@ const CODEX_ON_API_KEY: RuntimeModelRule = {
   name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
 };
 
-const NOTICE_DEFAULT_PROVIDER = MODEL_PROVIDER.ANTHROPIC;
+export function noticeHarnessOf(
+  runtime: AgentRuntime | undefined,
+  model: string,
+): Harness | undefined {
+  if (runtime !== undefined && runtime !== AGENT_RUNTIME.RETIRED) return runtime;
+  const provider = providerOf(model);
 
-export function connectionLostProviderOf(
-  provider: ModelProvider | undefined,
-): ConnectionLostProvider {
-  return HARNESS_SPEC[harnessOfProvider(provider ?? NOTICE_DEFAULT_PROVIDER)].notices.connection;
+  return provider === undefined ? undefined : harnessOfProvider(provider);
 }
 
-export function usageLimitAgentOf(provider: ModelProvider | undefined): UsageLimitAgent {
-  return HARNESS_SPEC[harnessOfProvider(provider ?? NOTICE_DEFAULT_PROVIDER)].notices.limit;
+export function connectionLostProviderOf(harness: Harness): ConnectionLostProvider {
+  return HARNESS_SPEC[harness].notices.connection;
+}
+
+export function usageLimitAgentOf(harness: Harness): UsageLimitAgent {
+  return HARNESS_SPEC[harness].notices.limit;
 }
 
 export function harnessNameOf(provider: ModelProvider): string {

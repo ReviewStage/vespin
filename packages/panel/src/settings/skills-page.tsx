@@ -1,23 +1,15 @@
-import type {
-  InstalledSkillContent,
-  InstalledSkillSummary,
-} from "@repo/features/installed-skill-route-wire";
-import {
-  INSTALLED_SKILL_CALL_FAILURE,
-  type InstalledSkillContentView,
-} from "@repo/features/installed-skill-view";
+import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
-import { formatBytes } from "@repo/features/number-format";
 import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SkillForm } from "@repo/features/skill-form";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
-  fencedSkillFile,
   SKILL_ACTION,
   SKILLS_LINE,
   type SkillAction,
@@ -28,23 +20,14 @@ import {
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
   ConfirmDialog,
-  DIALOG_SIZE,
-  Dialog,
-  DialogActions,
-  ErrorState,
-  Fact,
-  Facts,
-  GAP,
   PencilIcon,
   PlusIcon,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
-  SettingsLine,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -52,12 +35,6 @@ import {
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
-  SpinnerRegion,
-  Stack,
-  TEXT_ELEMENT,
-  TEXT_FONT,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
   TrashIcon,
   useConfirmDialog,
@@ -69,16 +46,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
-import { confirmFailure, unreadShown } from "../failure-report.js";
+import { confirmFailure } from "../failure-report.js";
 import {
-  installedSkillContentQuery,
-  installedSkillContentRetryMutation,
   installedSkillsQuery,
   installedSkillsRetryMutation,
-  useHeld,
   workspaceMembersQuery,
 } from "../live-reads.js";
-import { MarkdownMessage } from "../markdown-message.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { useRefusalToast } from "./instant-writes.js";
@@ -87,6 +60,7 @@ import { MenuRow } from "./menu-row.js";
 import { useWithPendingSkills } from "./pending-skills.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { SkillFileDialog } from "./skill-file-dialog.js";
 import { SkillFormDialog, type SkillFormSubject } from "./skill-form-dialog.js";
 import { removeQuestion } from "./skills-model.js";
 import type { WorkspaceSettingsControl } from "./workspace-page.js";
@@ -107,14 +81,6 @@ const SKILLS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   SKILL_GROUP_SKELETON,
   SKILL_GROUP_SKELETON,
 ];
-
-const LIST = {
-  READING: "reading",
-  FAILED: "failed",
-  READ: "read",
-} as const;
-
-const READING = { kind: LIST.READING } as const;
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
@@ -141,105 +107,6 @@ const ACTION_LABEL = {
   [SKILL_ACTION.EDIT]: SKILLS_LINE.EDIT,
   [SKILL_ACTION.REMOVE]: SKILLS_LINE.REMOVE,
 } as const satisfies Record<SkillAction, string>;
-
-type ContentRead =
-  | { readonly kind: typeof LIST.READING }
-  | { readonly kind: typeof LIST.FAILED; readonly line: string }
-  | { readonly kind: typeof LIST.READ; readonly content: InstalledSkillContent };
-
-function heldContentRead(held: HeldRead<InstalledSkillContentView>): ContentRead {
-  const view = heldValue(held);
-
-  if (view === undefined) {
-    return held.standing === HELD_STANDING.NEVER_FAILED
-      ? { kind: LIST.FAILED, line: SKILLS_LINE.VIEW_FAILED }
-      : READING;
-  }
-
-  if ("failure" in view) return { kind: LIST.FAILED, line: failureLine(view) };
-
-  return { kind: LIST.READ, content: view };
-}
-
-interface SkillContent {
-  readonly read: ContentRead;
-  readonly retry: () => void;
-}
-
-function useSkillContent(workspaceId: string, skillId: string): SkillContent {
-  const held = useHeld(installedSkillContentQuery(workspaceId, skillId));
-  const { mutate: readAgain } = useMutation(installedSkillContentRetryMutation());
-
-  return { read: heldContentRead(held), retry: () => readAgain({ workspaceId, skillId }) };
-}
-
-function SkillFileDialog({
-  open,
-  workspaceId,
-  skill,
-  onClose,
-  onExited,
-}: {
-  open: boolean;
-  workspaceId: string;
-  skill: InstalledSkillSummary;
-  onClose: () => void;
-  onExited: () => void;
-}): React.JSX.Element {
-  const { read, retry } = useSkillContent(workspaceId, skill.id);
-
-  return (
-    <Dialog
-      open={open}
-      title={skill.name}
-      size={DIALOG_SIZE.WIDE}
-      replayUnmasked
-      titleReplayMasked
-      onDismiss={onClose}
-      onExited={onExited}
-      actions={<DialogActions onDone={onClose} />}
-    >
-      {read.kind === LIST.READING ? (
-        <ReplayMask>
-          <SpinnerRegion label={`Loading ${skill.name}`} delay />
-        </ReplayMask>
-      ) : read.kind === LIST.FAILED ? (
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
-          <ReplayMask>{read.line}</ReplayMask>
-        </ErrorState>
-      ) : (
-        <Stack gap={GAP.FIELD}>
-          <ReplayMask>
-            <MarkdownMessage words={fencedSkillFile(read.content.skillFile)} link={null} />
-          </ReplayMask>
-          <Stack gap={GAP.ITEM}>
-            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.H3}>
-              {SKILLS_LINE.FILES}
-            </Text>
-            <Facts>
-              {read.content.files.map((file) => (
-                <Fact
-                  key={file.path}
-                  label={
-                    <Text
-                      as={TEXT_ELEMENT.SPAN}
-                      variant={TEXT_VARIANT.INHERIT}
-                      font={TEXT_FONT.MONO}
-                    >
-                      <ReplayMask>{file.path}</ReplayMask>
-                    </Text>
-                  }
-                >
-                  {formatBytes(file.bytes)}
-                </Fact>
-              ))}
-            </Facts>
-          </Stack>
-        </Stack>
-      )}
-    </Dialog>
-  );
-}
 
 function SkillRowView({
   row,
@@ -429,11 +296,12 @@ function ShownSkills({
 
   const groups = skills === undefined ? undefined : skillGroups(skills, readerId, members);
 
-  const rows = (shown: readonly SkillRow[] | undefined, none: string = SKILLS_LINE.NONE) =>
+  const emptyOf = (shown: readonly SkillRow[] | undefined) =>
+    shown?.length === 0 ? SKILLS_LINE.NONE : undefined;
+
+  const rows = (shown: readonly SkillRow[] | undefined) =>
     shown === undefined ? (
       <SettingsRowsSkeleton label={loadingWords("your skills")} rows={SKILL_GROUP_SKELETON.rows} />
-    ) : shown.length === 0 ? (
-      <SettingsLine>{none}</SettingsLine>
     ) : (
       shown.map((row) =>
         isPendingSkill(row.skill) ? (
@@ -486,6 +354,7 @@ function ShownSkills({
             <SettingsSection
               {...settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })}
               action={addTo(INSTALLED_SKILL_SCOPE.WORKSPACE)}
+              empty={emptyOf(groups?.workspace)}
             >
               {rows(groups?.workspace)}
             </SettingsSection>
@@ -495,6 +364,7 @@ function ShownSkills({
               ? settingsSectionHead(SECTION.SKILLS_FIRST, { workspace })
               : settingsSectionHead(SECTION.SKILLS_PERSONAL))}
             action={addTo(INSTALLED_SKILL_SCOPE.PERSONAL)}
+            empty={emptyOf(groups?.personal)}
           >
             {rows(groups?.personal)}
           </SettingsSection>

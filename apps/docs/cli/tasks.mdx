@@ -7,7 +7,7 @@ List, create, change, and delete tasks and sidebar sections, read their pages an
 
 ## vespin task list
 
-List the workspace's tasks, newest first
+List the workspace's tasks, newest first, each with the Manager it is under
 
 ```sh
 vespin task list [flags]
@@ -17,6 +17,8 @@ vespin task list [flags]
 | --- | --- |
 | `--mine` | Only the tasks assigned to you |
 | `--status choice` | Only the tasks that stand here (choices: backlog, todo, in-progress, done, canceled) |
+| `--manager string` | Only the tasks under this Manager, by its id, or none for those under none |
+| `--words string` | Only the tasks whose name or repository holds each of these words, such as a project's name |
 
 ```sh
 # Every task of the workspace
@@ -24,6 +26,12 @@ vespin task list
 
 # Your tasks under way
 vespin task list --mine --status in-progress
+
+# The tasks whose name or repository says billing, each with its Manager
+vespin task list --words billing
+
+# The tasks under one Manager
+vespin task list --manager <manager-id>
 ```
 
 ## vespin task view
@@ -145,7 +153,7 @@ vespin task delete [flags] <task>
 | Argument or flag | What it does |
 | --- | --- |
 | `task string` | The task, by its id, its number, or its key such as ACME-42 |
-| `--yes, -y` | Delete without asking; required where stdin is no terminal |
+| `--yes, -y` | Delete without asking; required when stdin is not a terminal |
 
 ```sh
 # Delete a task, after you confirm

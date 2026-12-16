@@ -6,11 +6,12 @@ import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import {
   EXCESS_KEYS,
   HTTP_METHOD,
   isRecord,
+  isWireString,
   type UnparsedWireValue,
   type WireRecord,
 } from "@repo/wire";
@@ -36,6 +37,7 @@ import {
 import type { McpToolSchema } from "../../integrations/mcp-tools.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import type { AgentBrowser } from "../browser/agent-browser.js";
+import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import {
@@ -124,6 +126,8 @@ interface RpcError {
 
 type RpcAnswer = Result.Result<object, RpcError>;
 
+const CALLER_TOOL_USE_KEY = "claudecode/toolUseId";
+
 function fieldOf(value: UnparsedWireValue, field: string): UnparsedWireValue {
   return isRecord(value) ? value[field] : undefined;
 }
@@ -191,18 +195,29 @@ const DOOR_FAILED_RESULT: McpToolCallResult = {
 
 type WorkspaceMcpSandboxDoor = (admitted: AdmittedConversation) => AgentSandboxDoors;
 
-export type WorkspaceMcpBrowser = Layer.Layer<AgentBrowser, never, HttpClient.HttpClient | Sandbox>;
+export type WorkspaceMcpBrowser = Layer.Layer<
+  AgentBrowser,
+  never,
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
+>;
 
 export type WorkspaceMcpAgentSandbox = Layer.Layer<
   AgentSandbox,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox
+  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
+>;
+
+export type WorkspaceMcpDesktop = Layer.Layer<
+  SandboxDesktop,
+  never,
+  DatabaseServices | SandboxRegistry
 >;
 
 export interface WorkspaceMcpDoors {
   readonly sandbox: WorkspaceMcpSandboxDoor;
   readonly browser: WorkspaceMcpBrowser;
   readonly agentSandbox: WorkspaceMcpAgentSandbox;
+  readonly desktop: WorkspaceMcpDesktop;
 }
 
 interface McpServer {
@@ -253,7 +268,7 @@ function callWorkspaceTool(
 
     return callTool(admitted, name, input, context);
   }).pipe(
-    Effect.provide(Layer.merge(doors.browser, doors.agentSandbox)),
+    Effect.provide(Layer.mergeAll(doors.browser, doors.agentSandbox, doors.desktop)),
     Effect.map(({ content, isError, watched }) =>
       Result.succeed({
         content,
@@ -338,9 +353,16 @@ function integrationServer(connection: string): McpServer {
       }
 
       const input = fieldOf(params, "arguments");
+      const toolUseId = fieldOf(fieldOf(params, "_meta"), CALLER_TOOL_USE_KEY);
 
       return Effect.map(
-        callConnectionTool(admitted, connection, call.success.name, isRecord(input) ? input : {}),
+        callConnectionTool(
+          admitted,
+          connection,
+          call.success.name,
+          isRecord(input) ? input : {},
+          isWireString(toolUseId) ? toolUseId : undefined,
+        ),
         (answered) =>
           Result.succeed(
             Result.isSuccess(answered) ? answered.success : refusedCall(answered.failure),

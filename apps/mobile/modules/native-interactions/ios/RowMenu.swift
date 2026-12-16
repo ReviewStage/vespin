@@ -252,6 +252,7 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
         }
       }
       .controlGroupStyle(.palette)
+      .menuActionDismissBehavior(.enabled)
     )
   case .menu:
     let nodes = node.nodes ?? []
@@ -299,7 +300,7 @@ private struct RowMenuPreview: View {
   var body: some View {
     let _ = InputWatch.menuBuilt()
     if let tree = readTree(json, as: RowMenuData.self)?.preview {
-      PreviewCard(tree: tree)
+      PreviewCard(tree: tree, bordered: true)
     }
   }
 }
@@ -330,12 +331,12 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
 
 func treePreviewController(_ json: String) -> UIViewController? {
   guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
-  let controller = UIHostingController(rootView: PreviewCard(tree: tree))
+  let controller = UIHostingController(rootView: PreviewCard(tree: tree, bordered: false))
   if let heard = tree.heard?.said(at: Date()) {
     controller.view.isAccessibilityElement = true
     controller.view.accessibilityLabel = heard
   }
-  controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
+  controller.view.backgroundColor = .secondarySystemGroupedBackground
   controller.sizingOptions = .preferredContentSize
   controller.preferredContentSize = controller.sizeThatFits(
     in: CGSize(width: CGFloat(tree.width), height: .greatestFiniteMagnitude))
@@ -350,7 +351,7 @@ private let liftShare: CGFloat = 0.5
 
 private let liftLeast: CGFloat = 160
 
-private func liftRoom() -> CGFloat {
+func liftRoom() -> CGFloat {
   let window = UIApplication.shared.connectedScenes
     .compactMap { $0 as? UIWindowScene }
     .flatMap { $0.windows }
@@ -559,17 +560,22 @@ private struct HeardActions: ViewModifier {
 }
 
 private enum PreviewNodeKind: String, Decodable {
-  case column, row, text, glyph, working, tile, face, rule
+  case column, row, wrap, pill, spacer, text, glyph, working, tile, face, rule
 }
 
 private struct PreviewNodeData: Decodable {
   let kind: PreviewNodeKind
+  let align: String?
   let spacing: Double?
+  let runSpacing: Double?
   let nodes: [PreviewNodeData]?
   let words: PreviewWords?
   let style: String?
   let weight: String?
   let ink: String?
+  let fill: String?
+  let paddingH: Double?
+  let paddingV: Double?
   let lines: Int?
   let digits: Bool?
   let fixed: Bool?
@@ -633,14 +639,29 @@ private func previewWeight(_ name: String?) -> Font.Weight {
   }
 }
 
+private func previewRowAlignment(_ name: String?) -> VerticalAlignment {
+  switch name {
+  case "top": .top
+  case "firstTextBaseline": .firstTextBaseline
+  default: .center
+  }
+}
+
 private struct PreviewCard: View {
   let tree: PreviewTreeData
+  let bordered: Bool
 
   var body: some View {
     PreviewNode(node: tree.root)
       .padding(tree.padding)
       .frame(width: tree.width, alignment: .topLeading)
-      .background(Color(vespinHex: tree.ground))
+      .background(Color(uiColor: .secondarySystemGroupedBackground))
+      .overlay {
+        if bordered {
+          ContainerRelativeShape()
+            .strokeBorder(Color(uiColor: .separator), lineWidth: 0.5)
+        }
+      }
   }
 }
 
@@ -652,7 +673,18 @@ private struct PreviewNode: View {
     case .column:
       VStack(alignment: .leading, spacing: node.spacing.map { CGFloat($0) }) { children }
     case .row:
-      HStack(alignment: .center, spacing: node.spacing.map { CGFloat($0) }) { children }
+      HStack(alignment: previewRowAlignment(node.align), spacing: node.spacing.map { CGFloat($0) }) {
+        children
+      }
+    case .wrap:
+      let gap = CGFloat(node.spacing ?? 0)
+      PreviewWrapLayout(spacing: gap, runSpacing: CGFloat(node.runSpacing ?? Double(gap))) {
+        children
+      }
+    case .pill:
+      pill
+    case .spacer:
+      Spacer(minLength: CGFloat(node.spacing ?? 4))
     case .text:
       words
     case .glyph:
@@ -696,6 +728,21 @@ private struct PreviewNode: View {
       .font(node.style != nil ? Font.system(previewTextStyle(node.style)) : Font.system(size: CGFloat(node.size ?? 24)))
       .foregroundStyle(Color(vespinHex: node.ink ?? ""))
       .accessibilityHidden(true)
+  }
+
+  private var pill: some View {
+    let shape = RoundedRectangle(cornerRadius: CGFloat(node.corner ?? 999), style: .continuous)
+    return HStack(alignment: .center, spacing: node.spacing.map { CGFloat($0) }) {
+      children
+    }
+    .padding(.horizontal, CGFloat(node.paddingH ?? 0))
+    .padding(.vertical, CGFloat(node.paddingV ?? 0))
+    .background(shape.fill(Color(vespinHex: node.fill ?? "")))
+    .overlay {
+      if let edge = node.edge {
+        shape.strokeBorder(Color(vespinHex: edge), lineWidth: 0.5)
+      }
+    }
   }
 
   private var tile: some View {
@@ -762,6 +809,74 @@ private struct PreviewFace: View {
         .font(.system(size: CGFloat(node.letterSize ?? 0), weight: .semibold, design: .rounded))
         .foregroundStyle(Color(vespinHex: node.letterInk ?? ""))
     }
+  }
+}
+
+private struct PreviewWrapLayout: Layout {
+  let spacing: CGFloat
+  let runSpacing: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let limit = proposal.width ?? .infinity
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var rowHeight: CGFloat = 0
+    var maxWidth: CGFloat = 0
+
+    for subview in subviews {
+      let size = subview.sizeThatFits(
+        ProposedViewSize(width: limit.isFinite ? limit : nil, height: nil)
+      )
+      if x > 0 && x + spacing + size.width > limit {
+        x = 0
+        y += rowHeight + runSpacing
+        rowHeight = 0
+      }
+      let placedX = x > 0 ? x + spacing : 0
+      x = placedX + size.width
+      rowHeight = max(rowHeight, size.height)
+      maxWidth = max(maxWidth, x)
+    }
+    return CGSize(width: limit.isFinite ? limit : maxWidth, height: y + rowHeight)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect,
+    proposal: ProposedViewSize,
+    subviews: Subviews,
+    cache: inout ()
+  ) {
+    let limit = bounds.width
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var rowHeight: CGFloat = 0
+    var rowItems: [(LayoutSubview, CGSize, CGFloat)] = []
+
+    func flush() {
+      for (subview, size, itemX) in rowItems {
+        let itemY = bounds.minY + y + (rowHeight - size.height) / 2
+        subview.place(
+          at: CGPoint(x: bounds.minX + itemX, y: itemY),
+          proposal: ProposedViewSize(width: size.width, height: size.height)
+        )
+      }
+      rowItems.removeAll(keepingCapacity: true)
+    }
+
+    for subview in subviews {
+      let size = subview.sizeThatFits(ProposedViewSize(width: limit, height: nil))
+      if x > 0 && x + spacing + size.width > limit {
+        flush()
+        x = 0
+        y += rowHeight + runSpacing
+        rowHeight = 0
+      }
+      let placedX = x > 0 ? x + spacing : 0
+      rowItems.append((subview, size, placedX))
+      x = placedX + size.width
+      rowHeight = max(rowHeight, size.height)
+    }
+    flush()
   }
 }
 

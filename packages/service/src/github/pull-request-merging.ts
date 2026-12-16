@@ -162,3 +162,181 @@ export const pullRequestQueued = /* @__PURE__ */ Effect.fn("web/pullRequestQueue
 
   return (answer.repository?.pullRequest?.mergeQueueEntry ?? null) !== null;
 });
+
+const PULL_REQUEST_AUTO_MERGE_OPERATION = "PullRequestAutoMerge";
+
+const AUTO_MERGE_QUERY = `query ${PULL_REQUEST_AUTO_MERGE_OPERATION}($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      autoMergeRequest { mergeMethod }
+      mergeQueueEntry { position }
+      reviewThreads(first: 100) { nodes { isResolved } }
+    }
+  }
+}`;
+
+const AutoMergeAnswerSchema = Schema.Struct({
+  repository: Schema.NullOr(
+    Schema.Struct({
+      pullRequest: Schema.NullOr(
+        Schema.Struct({
+          autoMergeRequest: Schema.optionalKey(
+            Schema.NullOr(Schema.Struct({ mergeMethod: Schema.NullOr(Schema.String) })),
+          ),
+          mergeQueueEntry: Schema.optionalKey(
+            Schema.NullOr(Schema.Struct({ position: Schema.Number })),
+          ),
+          reviewThreads: Schema.optionalKey(
+            Schema.NullOr(
+              Schema.Struct({
+                nodes: Schema.Array(Schema.NullOr(Schema.Struct({ isResolved: Schema.Boolean }))),
+              }),
+            ),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+export interface AutoMergeHold {
+  readonly armed: boolean;
+  readonly queued: boolean;
+  readonly unresolvedThreads: number;
+}
+
+export const pullRequestAutoMergeHold = /* @__PURE__ */ Effect.fn("web/pullRequestAutoMergeHold")(
+  function* (
+    bearer: GitHubBearer,
+    fullName: string,
+    number: number,
+  ): Effect.fn.Return<AutoMergeHold, GitHubFailure> {
+    const [owner = "", name = ""] = fullName.split("/");
+
+    const answer = yield* bearer.client.graphql(
+      AUTO_MERGE_QUERY,
+      { owner, name, number },
+      AutoMergeAnswerSchema,
+    );
+
+    const pull = answer.repository?.pullRequest;
+
+    const queued = (pull?.mergeQueueEntry ?? null) !== null;
+    const armed = queued || (pull?.autoMergeRequest ?? null) !== null;
+
+    const unresolvedThreads =
+      armed && !queued
+        ? (pull?.reviewThreads?.nodes ?? []).filter((thread) => thread?.isResolved === false).length
+        : 0;
+
+    return { armed, queued, unresolvedThreads };
+  },
+);
+
+export const MERGE_STATE_STATUS = {
+  CLEAN: "CLEAN",
+} as const;
+
+const PULL_REQUEST_QUEUE_STANDING_OPERATION = "PullRequestQueueStanding";
+
+const QUEUE_STANDING_QUERY = `query ${PULL_REQUEST_QUEUE_STANDING_OPERATION}($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      state
+      headRefName
+      headRefOid
+      mergeStateStatus
+      autoMergeRequest { mergeMethod }
+      mergeQueueEntry { position }
+    }
+  }
+}`;
+
+const QueueStandingAnswerSchema = Schema.Struct({
+  repository: Schema.NullOr(
+    Schema.Struct({
+      pullRequest: Schema.NullOr(
+        Schema.Struct({
+          id: Schema.String,
+          state: Schema.String,
+          headRefName: Schema.String,
+          headRefOid: Schema.String,
+          mergeStateStatus: Schema.String,
+          autoMergeRequest: Schema.NullOr(
+            Schema.Struct({ mergeMethod: Schema.NullOr(Schema.String) }),
+          ),
+          mergeQueueEntry: Schema.NullOr(Schema.Struct({ position: Schema.Number })),
+        }),
+      ),
+    }),
+  ),
+});
+
+export interface QueueStanding {
+  readonly id: string;
+  readonly open: boolean;
+  readonly headBranch: string;
+  readonly headSha: string;
+  readonly mergeStateStatus: string;
+  readonly armed: boolean;
+  readonly queued: boolean;
+}
+
+export const pullRequestQueueStanding = /* @__PURE__ */ Effect.fn("web/pullRequestQueueStanding")(
+  function* (
+    bearer: GitHubBearer,
+    fullName: string,
+    number: number,
+  ): Effect.fn.Return<Option.Option<QueueStanding>, GitHubFailure> {
+    const [owner = "", name = ""] = fullName.split("/");
+
+    const answer = yield* bearer.client.graphql(
+      QUEUE_STANDING_QUERY,
+      { owner, name, number },
+      QueueStandingAnswerSchema,
+    );
+
+    const pull = answer.repository?.pullRequest;
+
+    if (pull === null || pull === undefined) return Option.none();
+
+    return Option.some({
+      id: pull.id,
+      open: pull.state === "OPEN",
+      headBranch: pull.headRefName,
+      headSha: pull.headRefOid,
+      mergeStateStatus: pull.mergeStateStatus,
+      armed: pull.autoMergeRequest !== null,
+      queued: pull.mergeQueueEntry !== null,
+    });
+  },
+);
+
+const ENQUEUE_MUTATION = `mutation EnqueuePullRequest($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+  enqueuePullRequest(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid }) {
+    mergeQueueEntry { position }
+  }
+}`;
+
+const EnqueueAnswerSchema = Schema.Struct({
+  enqueuePullRequest: Schema.NullOr(
+    Schema.Struct({
+      mergeQueueEntry: Schema.NullOr(Schema.Struct({ position: Schema.Number })),
+    }),
+  ),
+});
+
+export const enqueuePullRequest = /* @__PURE__ */ Effect.fn("web/enqueuePullRequest")(function* (
+  bearer: GitHubBearer,
+  pullRequestId: string,
+  expectedHeadOid: string,
+): Effect.fn.Return<Option.Option<number>, GitHubFailure> {
+  const answer = yield* bearer.client.graphql(
+    ENQUEUE_MUTATION,
+    { pullRequestId, expectedHeadOid },
+    EnqueueAnswerSchema,
+  );
+
+  return Option.fromNullishOr(answer.enqueuePullRequest?.mergeQueueEntry?.position);
+});

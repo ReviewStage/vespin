@@ -1,6 +1,6 @@
 export { bothInOrder } from "./both-in-order.js";
 
-export { type BudgetedSchedulerSeams, budgetedScheduler } from "./budgeted-scheduler.js";
+export { budgetedScheduler } from "./budgeted-scheduler.js";
 
 export { causeKind, failureCode, failureDetail, failureKind } from "./failure-kind.js";
 
@@ -14,12 +14,11 @@ export {
   foregroundAfter,
   foregroundClockOver,
   foregroundPassed,
-  type StoppingForegroundClock,
 } from "./foreground-clock.js";
 
 export { onOwnFiber } from "./own-fiber.js";
 
-export { type ReportedAttributes, reportUnexpected } from "./reported-failure.js";
+export { reportUnexpected } from "./reported-failure.js";
 
 export { singleFlightEffect } from "./single-flight.js";
 

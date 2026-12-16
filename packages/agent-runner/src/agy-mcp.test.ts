@@ -12,6 +12,7 @@ import {
   agyToolPlanFor,
   agyToolPlanOf,
   agyTrimNoteOf,
+  clearAgyRelayAccess,
   relayListedMarkOf,
   runAgyMcpRelay,
   writeAgyMcpConfig,
@@ -157,7 +158,7 @@ it.effect(
 
       assert.deepEqual(tools, [`long_${"x".repeat(43)}`, "profile_get", "search_companies"]);
       assert.deepEqual(called, ["search.companies"]);
-      const unlisted = yield* agyServersUnlisted(listedDir, ["ycombinator"], () => false);
+      const unlisted = yield* agyServersUnlisted(listedDir, ["ycombinator"], Effect.never);
       rmSync(listedDir, { recursive: true, force: true });
       assert.deepEqual(unlisted, []);
     }),
@@ -309,6 +310,38 @@ it("declares only our answering tools upfront and hands agy the integrations' to
 
   assert.deepEqual(Object.keys(written).sort(), ["big", "left", "mine", "small", "team"]);
   assert.deepEqual(written.left, { command: "node", env: { KEPT: "yes" } });
+});
+
+it("clears only its own launch's relay access as it ends, leaving a newer launch's in place", () => {
+  const plan = agyToolPlanOf(
+    SERVERS.slice(0, 1).map((server) => [server, listing(["chat_send"])] as const),
+  );
+
+  const home = mkdtempSync(join(tmpdir(), "agy-mcp-"));
+  const config = join(home, ".gemini", "config", "mcp_config.json");
+  const relay = { command: "node", script: "runner.mjs" };
+  const stopped = { bearer: Redacted.make("stopped-launch-bearer"), listed: join(home, "stopped") };
+  const newer = { bearer: Redacted.make("newer-launch-bearer"), listed: join(home, "newer") };
+  const teamEnv = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.team.env;
+
+  if (plan !== undefined) {
+    writeAgyMcpConfig(home, plan, relay, stopped);
+    writeAgyMcpConfig(home, plan, relay, newer);
+  }
+
+  clearAgyRelayAccess(home, stopped);
+  const afterStopped = teamEnv();
+  clearAgyRelayAccess(home, newer);
+  const afterNewer = teamEnv();
+  rmSync(home, { recursive: true, force: true });
+
+  assert.deepEqual(
+    [afterStopped, afterNewer],
+    [
+      { [AGY_RELAY_BEARER]: "newer-launch-bearer", [AGY_RELAY_LISTED_DIR]: newer.listed },
+      undefined,
+    ],
+  );
 });
 
 it.effect(

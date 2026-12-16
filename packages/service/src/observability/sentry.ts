@@ -14,6 +14,7 @@ import {
 } from "@sentry/effect/server";
 import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import {
+  Array as Arr,
   Effect,
   ErrorReporter,
   Exit,
@@ -298,7 +299,7 @@ const SENTRY_LOG_METHOD = {
 function foldedLogMessage<Message>(message: Message): string {
   if (Predicate.isString(message)) return message;
 
-  if (Array.isArray(message) && message.length === 1) {
+  if (Arr.isArray(message) && message.length === 1) {
     const [only] = message;
 
     return Predicate.isString(only) ? only : JSON.stringify(only);

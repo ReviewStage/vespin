@@ -85,8 +85,6 @@ const PLACE_LOOK = {
   [CHIP_PLACE.ACTION]: CHIP_LOOK.OUTLINE,
 } as const satisfies Record<ChipPlace, ChipLook>;
 
-export const CHOOSE_LABEL = CHOOSE_REPOSITORY;
-
 const READING_LABEL = "Repository";
 
 const NONE_ROW = "none";
@@ -351,7 +349,7 @@ function useRepositoryListing(
       ? NO_REPOSITORY
       : chooser.reading === true || props.pending === true
         ? READING_LABEL
-        : CHOOSE_LABEL);
+        : CHOOSE_REPOSITORY);
 
   const whom = useWhomToAsk(chooser.manages ? undefined : chooser.scope);
   const configure = () => choose(() => openSettings(workspaceGitHub));

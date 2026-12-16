@@ -29,6 +29,14 @@ export function MovedLine({ to }: { to: string | undefined }): React.JSX.Element
   );
 }
 
+export function FolderFallbackLine({ words }: { words: string }): React.JSX.Element {
+  return (
+    <NoteLine look={NOTE_LINE_LOOK.STEP} glyph={<GLYPH.HOST />} data-folder-fallback="">
+      {words}
+    </NoteLine>
+  );
+}
+
 export function NewSessionLine(): React.JSX.Element {
   return (
     <NoteLine look={NOTE_LINE_LOOK.STEP} glyph={<GLYPH.NEW_SESSION />} data-session-cleared="">

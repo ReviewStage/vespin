@@ -5,11 +5,13 @@ import {
   type MarkedPictures,
   markedPictures,
 } from "@repo/features/file-marker";
-import { AttachmentRef } from "@repo/ui";
+import { AttachmentRef, CornerCount } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { FileTypeIcon } from "./file-type-icon.js";
+import { useOpenMediaComments } from "./media-comment-counts.js";
 
 export interface WordFiles {
   readonly names: ReadonlySet<string>;
@@ -46,22 +48,24 @@ export function markedPictureFiles<File extends NamedFile>(
   });
 }
 
-function WordFileChip({
+export function WordFileChip({
   name,
   file,
   onOpen,
   uploading = false,
+  openComments = 0,
 }: {
   name: string;
   file: FileChip | undefined;
   onOpen?: ((name: string) => void) | undefined;
   uploading?: boolean | undefined;
+  openComments?: number | undefined;
 }): React.JSX.Element {
   const here = file !== undefined && (chipBase64(file) !== "" || file.url !== "");
   const open = here && onOpen !== undefined ? () => onOpen(name) : undefined;
   const picture = file === undefined ? isPictureName(name) : file.mediaType.startsWith("image/");
 
-  return (
+  const ref = (
     <AttachmentRef
       name={name}
       image={picture && here ? file.url : undefined}
@@ -71,15 +75,21 @@ function WordFileChip({
       uploading={uploading}
     />
   );
+
+  return openComments > 0 ? <CornerCount count={openComments}>{ref}</CornerCount> : ref;
 }
 
 export function LineWords({ pieces }: { pieces: readonly (string | FileChip)[] }): ReactNode {
-  return pieces.map((piece, at) =>
-    Predicate.isString(piece) ? (
-      <Fragment key={at}>{piece}</Fragment>
-    ) : (
-      <WordFileChip key={at} name={piece.name} file={piece} />
-    ),
+  return (
+    <ReplayPrivate>
+      {pieces.map((piece, at) =>
+        Predicate.isString(piece) ? (
+          <Fragment key={at}>{piece}</Fragment>
+        ) : (
+          <WordFileChip key={at} name={piece.name} file={piece} />
+        ),
+      )}
+    </ReplayPrivate>
   );
 }
 
@@ -152,10 +162,22 @@ export function useWordFiles(
   );
 
   const file = (name: string) => files.find((each) => namedBy(each, name));
+  const openComments = useOpenMediaComments(files.map((each) => each.mediaId));
 
-  const chip = (name: string) => (
-    <WordFileChip name={name} file={file(name)} onOpen={viewer.open} uploading={uploading} />
-  );
+  const chip = (name: string) => {
+    const named = file(name);
+    const at = named === undefined ? -1 : files.indexOf(named);
+
+    return (
+      <WordFileChip
+        name={name}
+        file={named}
+        onOpen={viewer.open}
+        uploading={uploading}
+        openComments={openComments[at]}
+      />
+    );
+  };
 
   return {
     named:

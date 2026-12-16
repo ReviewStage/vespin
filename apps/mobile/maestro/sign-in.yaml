@@ -18,55 +18,30 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: sign-in
 - tapOn: "Continue with GitHub"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Know when an agent needs you"
+    visible: "Home|No conversations yet|No tasks yet|Tasks"
     timeout: 30000
-- waitForAnimationToEnd
-- takeScreenshot: inbox-notification-ask
-- tapOn: "Turn on notifications"
-- extendedWaitUntil:
-    visible: "Don.t Allow"
-    timeout: 10000
-- tapOn: "Don.t Allow"
-- extendedWaitUntil:
-    visible: "Notifications are off"
-    timeout: 10000
-- assertVisible: "Open iOS Settings"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-notification-refused
-- tapOn: "Not now"
-- assertNotVisible: "Notifications are off"
-- assertVisible: "Inbox"
+- assertNotVisible: "Sign in to Vespin"
 - stopApp
 - launchApp:
     arguments:
       authServer: stub
 - extendedWaitUntil:
-    visible: "Agents|No agent selected"
-    timeout: 30000
-- assertNotVisible: "Sign in to Vespin"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
-- extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Home|No conversations yet|No tasks yet|Tasks"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
 - runFlow:
     file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
-- takeScreenshot: inbox-account
+- takeScreenshot: home-account
 - runFlow:
     file: subflows/switcher.yaml
 - scrollUntilVisible:
     element: "(?-i:Settings)"
 - runFlow:
     file: subflows/account-settings.yaml
+    env:
+      SHORT_MENU: "true"
 - assertVisible: "Ada Lovelace"
 - assertVisible: "Ada's workspace"
 - waitForAnimationToEnd

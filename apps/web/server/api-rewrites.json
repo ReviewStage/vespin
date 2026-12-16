@@ -75,6 +75,10 @@
     "dest": "/api/default.js?route=tasks/attachment&id=$1&attachment=$2"
   },
   {
+    "src": "/api/comments/files/([^/]+)",
+    "dest": "/api/default.js?route=comments/file&attachment=$1"
+  },
+  {
     "src": "/api/agents/([^/]+)/subagents/([^/]+)/pictures/([^/]+)",
     "dest": "/api/default.js?route=agents/picture&id=$1&call=$2&picture=$3"
   },
@@ -119,12 +123,20 @@
     "dest": "/api/default.js?route=slack/managers/interactivity&id=$1"
   },
   {
+    "src": "/api/ios/updates/(.*)",
+    "dest": "/api/default.js?route=ios/updates&route-path=ios/updates/$1"
+  },
+  {
     "src": "/api/agents/mcp",
     "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp"
   },
   {
     "src": "/api/agents/mcp/integrations/([^/]+)",
     "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp/integrations/$1"
+  },
+  {
+    "src": "/api/sandbox/git-proxy/(.*)",
+    "dest": "/api/default.js?route=sandbox/git-proxy&route-path=sandbox/git-proxy/$1"
   },
   {
     "src": "/api/account/custom-mcp-servers/begin",
@@ -141,6 +153,10 @@
   {
     "src": "/api/account/integrations/connected",
     "dest": "/api/default.js?route=account/integrations/connected"
+  },
+  {
+    "src": "/api/agents/git-credential",
+    "dest": "/api/default.js?route=agents/git-credential"
   },
   {
     "src": "/api/agents/runner-events",
@@ -199,8 +215,24 @@
     "dest": "/api/default.js?route=ios/app-site-association"
   },
   {
+    "src": "/api/maintenance/orphaned-drives",
+    "dest": "/api/default.js?route=maintenance/orphaned-drives"
+  },
+  {
+    "src": "/api/maintenance/orphaned-snapshots",
+    "dest": "/api/default.js?route=maintenance/orphaned-snapshots"
+  },
+  {
     "src": "/api/maintenance/provider-keys-rewrap",
     "dest": "/api/default.js?route=maintenance/provider-keys-rewrap"
+  },
+  {
+    "src": "/api/maintenance/red-pull-requests",
+    "dest": "/api/default.js?route=maintenance/red-pull-requests"
+  },
+  {
+    "src": "/api/maintenance/transcript-secret-scrub",
+    "dest": "/api/default.js?route=maintenance/transcript-secret-scrub"
   },
   {
     "src": "/api/maintenance/workspace-drives",
@@ -221,6 +253,14 @@
   {
     "src": "/api/slack/oauth/callback",
     "dest": "/api/default.js?route=slack/oauth/callback"
+  },
+  {
+    "src": "/api/triggers/linear",
+    "dest": "/api/default.js?route=triggers/linear"
+  },
+  {
+    "src": "/api/triggers/linear/installed",
+    "dest": "/api/default.js?route=triggers/linear/installed"
   },
   {
     "src": "/api/triggers/sentry",

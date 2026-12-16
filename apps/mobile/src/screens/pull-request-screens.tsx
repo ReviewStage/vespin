@@ -25,6 +25,7 @@ import {
   samePullRequest,
 } from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
+import { ORIGIN_ROOT, ORIGIN_WORDS } from "@repo/features/origin-trail-model";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
 import { type Chapter, chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
 import {
@@ -118,7 +119,7 @@ import {
   MarkRow,
   MergeActRow,
   markdownShows,
-  NOTICE_KIND,
+  OriginSection,
   PATH_PART,
   PullRequestHead,
   PullRequestHeadSkeleton,
@@ -129,12 +130,11 @@ import {
   type RowCount,
   RowList,
   Screen,
+  SHAKE_UNDO_ACTION,
   STATUS_TONE,
   ThreadRow,
   useColors,
-  useFailureNotices,
   useMinute,
-  useSideRail,
   WORDS_EDGE,
   WordsRow,
   WriteNoteRow,
@@ -144,6 +144,7 @@ import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
+import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -171,11 +172,17 @@ import {
   usePullRequestViewed,
   usePullRequestViewedRefresh,
 } from "../pull-requests/use-pull-request-viewed.js";
+import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestLines } from "../tasks/task-windows.js";
+import {
+  useAgentOriginTrail,
+  useListedPullRequestOpener,
+  useOriginMessage,
+} from "../tasks/use-origin-trail.js";
 
 const MENU_WORDS = {
   MORE: "More",
@@ -206,6 +213,39 @@ const PAGE_ROW_WORDS = {
   COMMENT: "Comment",
 } as const;
 
+function PullRequestOriginSection({
+  openerId,
+  repository,
+  number,
+  openedAt,
+  openLink,
+}: {
+  readonly openerId: string | undefined;
+  readonly repository: string;
+  readonly number: number;
+  readonly openedAt: number | undefined;
+  readonly openLink: (href: string) => void;
+}) {
+  const listed = useListedPullRequestOpener(repository, number, openerId === undefined);
+  const held = useAgentOriginTrail(openerId ?? listed);
+  const stepOf = useWorkspaceStepOf();
+  const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
+  const message = useOriginMessage(from);
+
+  if (held === undefined) return null;
+
+  return (
+    <OriginSection
+      trail={held.trail}
+      workspace={stepOf(held.workspaceId)}
+      endedAt={openedAt}
+      endedWords={ORIGIN_WORDS.OPENED}
+      message={message}
+      onOpenLink={openLink}
+    />
+  );
+}
+
 function gitHubPullRequestUrl(key: PullRequestKey): string {
   return gitHubPageLink({
     kind: GITHUB_PAGE.PULL_REQUEST,
@@ -216,7 +256,7 @@ function gitHubPullRequestUrl(key: PullRequestKey): string {
 
 function copyLink(url: string): void {
   setStringAsync(url)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The pull request's link could not be copied.", cause);
       buzz(BUZZ.ERROR);
@@ -535,7 +575,7 @@ function headPickersOf(
   options: ReviewOptions,
   write: (request: PullRequestActionRequest) => void,
   busy: boolean,
-): readonly HeadPicker[] {
+): { readonly reviewer?: HeadPicker | undefined; readonly label: HeadPicker } {
   const offered = heldValue(options.read);
   const labels = offered?.labels ?? [];
   const users = (offered?.users ?? []).filter((user) => user.login !== pullRequest.author?.login);
@@ -557,48 +597,54 @@ function headPickersOf(
 
   const reviewer: HeadPicker = {
     label: REVIEW_PICKER_WORDS.REVIEWER,
-    menu: {
-      label: REVIEW_PICKER_WORDS.REVIEWERS_MENU,
-      choices: [
-        ...users.map((user) => ({
-          label: user.login,
-          on: requested.has(user.login),
-          onPress: () => review(!requested.has(user.login), REVIEWER_KIND.USER, user.login),
-        })),
-        ...teams.map((team) => ({
-          label: team.name,
-          id: team.slug,
-          detail: REVIEW_PICKER_WORDS.TEAM,
-          symbol: GLYPH.PEOPLE,
-          on: requestedTeams.has(team.slug),
-          onPress: () => review(!requestedTeams.has(team.slug), REVIEWER_KIND.TEAM, team.slug),
-        })),
-      ],
-      actions: pickerNote(options, users.length + teams.length, REVIEW_PICKER_WORDS.NO_REVIEWERS),
-    },
+    menu: busy
+      ? undefined
+      : {
+          label: REVIEW_PICKER_WORDS.REVIEWERS_MENU,
+          choices: [
+            ...users.map((user) => ({
+              label: user.login,
+              on: requested.has(user.login),
+              onPress: () => review(!requested.has(user.login), REVIEWER_KIND.USER, user.login),
+            })),
+            ...teams.map((team) => ({
+              label: team.name,
+              id: team.slug,
+              detail: REVIEW_PICKER_WORDS.TEAM,
+              symbol: GLYPH.PEOPLE,
+              on: requestedTeams.has(team.slug),
+              onPress: () => review(!requestedTeams.has(team.slug), REVIEWER_KIND.TEAM, team.slug),
+            })),
+          ],
+          actions: pickerNote(
+            options,
+            users.length + teams.length,
+            REVIEW_PICKER_WORDS.NO_REVIEWERS,
+          ),
+        },
   };
 
   const label: HeadPicker = {
     label: REVIEW_PICKER_WORDS.LABEL,
-    menu: {
-      label: REVIEW_PICKER_WORDS.LABELS_MENU,
-      choices: labels.map((each) => ({
-        label: each.name,
-        on: labeled.has(each.name),
-        onPress: () =>
-          write(
-            labeled.has(each.name)
-              ? { action: PULL_REQUEST_ACTION.REMOVE_LABEL, label: each.name }
-              : { action: PULL_REQUEST_ACTION.ADD_LABEL, label: each.name },
-          ),
-      })),
-      actions: pickerNote(options, labels.length, REVIEW_PICKER_WORDS.NO_LABELS),
-    },
+    menu: busy
+      ? undefined
+      : {
+          label: REVIEW_PICKER_WORDS.LABELS_MENU,
+          choices: labels.map((each) => ({
+            label: each.name,
+            on: labeled.has(each.name),
+            onPress: () =>
+              write(
+                labeled.has(each.name)
+                  ? { action: PULL_REQUEST_ACTION.REMOVE_LABEL, label: each.name }
+                  : { action: PULL_REQUEST_ACTION.ADD_LABEL, label: each.name },
+              ),
+          })),
+          actions: pickerNote(options, labels.length, REVIEW_PICKER_WORDS.NO_LABELS),
+        },
   };
 
-  const shown = isLivePullRequest(pullRequest) ? [reviewer, label] : [label];
-
-  return busy ? shown.map((picker) => ({ ...picker, menu: undefined })) : shown;
+  return isLivePullRequest(pullRequest) ? { reviewer, label } : { label };
 }
 
 function headStackOf(
@@ -675,7 +721,7 @@ function ReviewBar({
   readonly onWords: (event: WordedReview) => void;
   readonly onDiscard: (() => void) | undefined;
 }) {
-  const look = barPress(BAR_PRESS_LOOK.PROMINENT, useColors());
+  const look = barPress(pending > 0 ? BAR_PRESS_LOOK.PROMINENT : BAR_PRESS_LOOK.PLAIN, useColors());
 
   const label =
     pending === 0 ? REVIEW_SUBMIT_WORDS.REVIEW : `${REVIEW_SUBMIT_WORDS.REVIEW} · ${pending}`;
@@ -721,34 +767,29 @@ function ReviewBar({
 }
 
 function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
-  const rail = useSideRail();
-
   return (
     <Stack.Toolbar placement="right">
-      {stackBarMenu(
-        {
-          label: MENU_WORDS.MORE,
-          symbol: GLYPH.MORE,
-          choices: [],
-          disabled: url === undefined,
-          actions:
-            url === undefined
-              ? []
-              : [
-                  {
-                    label: MENU_WORDS.COPY_GITHUB_LINK,
-                    symbol: GLYPH.LINK,
-                    onPress: () => copyLink(url),
-                  },
-                  {
-                    label: MENU_WORDS.OPEN_ON_GITHUB,
-                    symbol: GLYPH.OPEN_EXTERNALLY,
-                    onPress: () => openInSafari(url),
-                  },
-                ],
-        },
-        rail,
-      )}
+      {stackBarMenu({
+        label: MENU_WORDS.MORE,
+        symbol: GLYPH.MORE,
+        choices: [],
+        disabled: url === undefined,
+        actions:
+          url === undefined
+            ? []
+            : [
+                {
+                  label: MENU_WORDS.COPY_GITHUB_LINK,
+                  symbol: GLYPH.LINK,
+                  onPress: () => copyLink(url),
+                },
+                {
+                  label: MENU_WORDS.OPEN_ON_GITHUB,
+                  symbol: GLYPH.OPEN_EXTERNALLY,
+                  onPress: () => openInSafari(url),
+                },
+              ],
+      })}
     </Stack.Toolbar>
   );
 }
@@ -897,7 +938,6 @@ function PullRequestPage({
   }>();
 
   const shownTitle = retitled !== undefined && sameKey(retitled.on, key) ? retitled.title : title;
-  const notices = useFailureNotices();
   const [closing, setClosing] = useState<PullRequestKey | undefined>(undefined);
   const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
@@ -924,10 +964,8 @@ function PullRequestPage({
     void writes.write({ action: PULL_REQUEST_ACTION.CLOSE }).then((went) => {
       if (!went) return;
 
-      notices.say({
-        kind: NOTICE_KIND.DONE,
-        words: CLOSE_WORDS.CLOSED,
-        undo: () => void writes.write({ action: PULL_REQUEST_ACTION.REOPEN }),
+      registerShakeUndo(SHAKE_UNDO_ACTION.CLOSE_PULL_REQUEST, () => {
+        void writes.write({ action: PULL_REQUEST_ACTION.REOPEN });
       });
     });
 
@@ -1175,6 +1213,16 @@ function PullRequestPage({
     ];
   };
 
+  const headPickers =
+    pullRequest === undefined
+      ? undefined
+      : headPickersOf(
+          pullRequest,
+          reviewOptions,
+          (request) => void writes.write(request),
+          writes.pending !== undefined,
+        );
+
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
@@ -1211,7 +1259,6 @@ function PullRequestPage({
                 ? undefined
                 : { heard: PULL_REQUEST_TITLE_WORDS.EDIT, onPress: editTitle.onPress }
             }
-            number={key.number}
             state={state}
             queued={queued !== null || (pullRequest === undefined && listed?.queued === true)}
             stateLabel={
@@ -1251,16 +1298,8 @@ function PullRequestPage({
                 ? undefined
                 : { additions: listed.additions, deletions: listed.deletions }
             }
-            pickers={
-              pullRequest === undefined
-                ? undefined
-                : headPickersOf(
-                    pullRequest,
-                    reviewOptions,
-                    (request) => void writes.write(request),
-                    writes.pending !== undefined,
-                  )
-            }
+            reviewerPicker={headPickers?.reviewer}
+            labelPicker={headPickers?.label}
             reviewers={reviewers.map((reviewer) => ({
               by: githubFace(reviewer.by),
               state: reviewer.state,
@@ -1297,6 +1336,13 @@ function PullRequestPage({
           />
         )}
       </ListSection>
+      <PullRequestOriginSection
+        openerId={agent?.id}
+        repository={key.repository}
+        number={key.number}
+        openedAt={pullRequest?.createdAt}
+        openLink={openLink}
+      />
       {described ? (
         <ListSection title={DESCRIPTION_WORDS} foldable>
           <WordsRow
@@ -1336,7 +1382,6 @@ function PullRequestPage({
           mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHECKS}
           count={checksRowCount(summary, checks)}
-          reading={parts.checks.standing === HELD_STANDING.NEVER}
           pushes
         />
         {held === undefined ? (

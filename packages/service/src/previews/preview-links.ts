@@ -73,6 +73,16 @@ export function previewNameOf(slug: string, number: number, agentId: string): Pr
   return fits ? byTask : { kind: PREVIEW_NAME_KIND.AGENT, agentId };
 }
 
+export function previewNameOfAgent(
+  agentId: string,
+  task: Option.Option<{ readonly slug: string; readonly number: number }>,
+): PreviewName {
+  return Option.match(task, {
+    onNone: () => ({ kind: PREVIEW_NAME_KIND.AGENT, agentId }),
+    onSome: ({ slug, number }) => previewNameOf(slug, number, agentId),
+  });
+}
+
 export function previewNameOfLabel(label: string): PreviewName | undefined {
   const bare = label.toLowerCase();
 
@@ -101,7 +111,10 @@ export function previewOrigin(sandbox: PageSandbox, name: PreviewName): string {
   return `${protocol}//${previewLabel(name)}.${host}`;
 }
 
-export function previewNameOfHost(sandbox: PageSandbox, host: string): PreviewName | undefined {
+export function previewNameOfHost(
+  sandbox: Pick<PageSandbox, "origin">,
+  host: string,
+): PreviewName | undefined {
   const suffix = `.${new URL(sandbox.origin).host}`;
   const bare = host.replace(/\.$/u, "").toLowerCase();
 

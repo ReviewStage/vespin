@@ -29,4 +29,15 @@ xcodebuild \
 
 app="$derived_data/Build/Products/Release-iphonesimulator/Vespin.app"
 
+share_extension="$app/PlugIns/ShareExtension.appex"
+if [[ -f "$share_extension/share.jsbundle" ]]; then
+    fingerprint=$(node --no-warnings "$APP_DIRECTORY/scripts/share-bundle-needed.ts" \
+        --print-fingerprint || true)
+    if [[ -n "$fingerprint" ]]; then
+        printf '%s\n' "$fingerprint" >"$share_extension/share.fingerprint"
+        codesign --force --sign - --preserve-metadata=entitlements,identifier,flags "$share_extension" >&2
+        codesign --force --sign - --preserve-metadata=entitlements,identifier,flags "$app" >&2
+    fi
+fi
+
 echo "$app"

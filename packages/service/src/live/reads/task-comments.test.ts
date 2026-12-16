@@ -42,6 +42,7 @@ import { taskCommentsRead } from "./task-comments.js";
 interface TaskCommentsSubject {
   readonly taskId: string;
   readonly pageId?: string;
+  readonly mediaId?: string;
 }
 
 const DESCRIPTION_TEXT =
@@ -80,6 +81,7 @@ const liveThreadsOf = (reader: string, subject: TaskCommentsSubject) =>
         userId: reader,
         id: subject.taskId,
         page: subject.pageId ?? "",
+        media: subject.mediaId ?? "",
       }),
     );
 
@@ -137,13 +139,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           );
 
         const shown = yield* page({ html: "<h1>Invites</h1><p>12 sent</p>" });
+        const mediaId = randomUUID();
         const onPlan = { taskId };
         const onPage = { taskId, pageId: shown.id };
+        const onMedia = { taskId, mediaId };
 
         const agrees = (subject: TaskCommentsSubject) =>
           Effect.gen(function* () {
             const held = Option.getOrThrow(
-              yield* readDescriptionCommentThreads(owner, taskId, subject.pageId),
+              yield* readDescriptionCommentThreads(
+                owner,
+                taskId,
+                subject.pageId !== undefined
+                  ? { pageId: subject.pageId }
+                  : subject.mediaId !== undefined
+                    ? { mediaId: subject.mediaId }
+                    : undefined,
+              ),
             );
 
             assert.deepEqual(yield* liveThreadsOf(owner, subject), held);
@@ -155,6 +167,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
 
         assert.deepEqual(yield* agrees(onPlan), []);
         assert.deepEqual(yield* agrees(onPage), []);
+        assert.deepEqual(yield* agrees(onMedia), []);
 
         const from = DESCRIPTION_TEXT.indexOf("seven days");
 
@@ -203,6 +216,19 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           words: "Better.",
         });
 
+        const onImage = threadOf(
+          yield* startDescriptionCommentThread(member(teammate), taskId, {
+            clientKey: randomUUID(),
+            media: {
+              id: mediaId,
+              region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+              timestampMs: 4_500,
+            },
+            quote: "demo.mp4",
+            words: "Check the frame alignment here.",
+          }),
+        );
+
         yield* later;
 
         const reply = threadOf(
@@ -235,6 +261,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
         assert.equal(written.length, 1);
         assert.equal(written[0]?.entries[0]?.files?.length, 2);
         assert.equal((yield* agrees(onPage)).length, 3);
+        const mediaThreads = yield* agrees(onMedia);
+        assert.equal(mediaThreads.length, 1);
+        assert.deepEqual(mediaThreads[0]?.media, {
+          id: mediaId,
+          region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+          timestampMs: 4_500,
+        });
 
         yield* later;
         assert.ok(reply !== undefined);
@@ -256,11 +289,16 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
         yield* actOnDescriptionCommentThread(member(teammate), taskId, onElement.id, {
           action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD,
         });
+        yield* actOnDescriptionCommentThread(member(owner), taskId, onImage.id, {
+          action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+        });
         assert.equal((yield* agrees(onPlan))[0]?.entries.length, 5);
         assert.equal((yield* agrees(onPage)).length, 2);
+        assert.equal((yield* agrees(onMedia)).length, 1);
 
         assert.deepEqual(yield* liveThreadsOf(stranger, onPlan), []);
         assert.deepEqual(yield* liveThreadsOf(stranger, onPage), []);
+        assert.deepEqual(yield* liveThreadsOf(stranger, onMedia), []);
       }),
   );
 
@@ -293,7 +331,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
         const lost = (reader: string, moved: SyncMoved) =>
           Effect.gen(function* () {
             const statement = taskCommentsRead.delta?.lost?.(
-              { userId: reader, id: taskId, page: "" },
+              { userId: reader, id: taskId, page: "", media: "" },
               moved,
             );
 

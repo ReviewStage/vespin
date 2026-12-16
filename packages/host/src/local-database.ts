@@ -394,23 +394,29 @@ function keptRowsReconciled(connection: LocalDatabaseConnection, hash: string): 
   meta.run(META_KEY.ROWS_GENERATION, KEPT_ROWS_GENERATION_VALUE);
 }
 
-function prepared(connection: LocalDatabaseConnection, hash: string): void {
-  connection.exec("PRAGMA journal_mode = WAL;");
-  connection.exec("PRAGMA synchronous = NORMAL;");
-  connection.exec("PRAGMA temp_store = MEMORY;");
+export function inTransaction(connection: LocalDatabaseConnection, step: () => void): void {
   connection.exec("BEGIN IMMEDIATE;");
 
   try {
-    unsizedHeldReadSized(connection);
-    connection.exec(CREATE_TABLES);
-    connection.exec("DELETE FROM held_read WHERE size = 0;");
-    outboxKeptAtAdded(connection);
-    keptRowsReconciled(connection, hash);
+    step();
     connection.exec("COMMIT;");
   } catch (cause) {
     connection.exec("ROLLBACK;");
     throw cause;
   }
+}
+
+function prepared(connection: LocalDatabaseConnection, hash: string): void {
+  connection.exec("PRAGMA journal_mode = WAL;");
+  connection.exec("PRAGMA synchronous = NORMAL;");
+  connection.exec("PRAGMA temp_store = MEMORY;");
+  inTransaction(connection, () => {
+    unsizedHeldReadSized(connection);
+    connection.exec(CREATE_TABLES);
+    connection.exec("DELETE FROM held_read WHERE size = 0;");
+    outboxKeptAtAdded(connection);
+    keptRowsReconciled(connection, hash);
+  });
 }
 
 export const openLocalDatabase = Effect.fn("host/openLocalDatabase")(function* (

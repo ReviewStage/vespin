@@ -1,0 +1,100 @@
+name: iOS OTA update
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/mobile/**"
+      - "packages/**"
+      - "patches/**"
+      - "pnpm-lock.yaml"
+      - "package.json"
+      - ".nvmrc"
+      - "scripts/bootstrap.sh"
+      - ".github/actions/setup/**"
+      - ".github/workflows/ios-ota.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ios-ota-testflight
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the TestFlight update
+    if: ${{ github.repository == 'ReviewStage/vespin' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      VESPIN_IOS_OTA_CHANNEL: testflight
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Check publish secrets
+        env:
+          IOS_OTA_SIGNING_PRIVATE_KEY: ${{ secrets.IOS_OTA_SIGNING_PRIVATE_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          for secret_name in IOS_OTA_SIGNING_PRIVATE_KEY SENTRY_DSN; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "error: required GitHub Actions secret is missing: $secret_name" >&2
+              exit 1
+            fi
+          done
+
+      - uses: ./.github/actions/setup
+
+      - name: Resolve the runtime version
+        id: runtime
+        working-directory: apps/mobile
+        run: |
+          runtime_version=$(node node_modules/expo-updates/bin/cli.js runtimeversion:resolve --platform ios | node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>process.stdout.write(JSON.parse(s).runtimeVersion ?? ""))')
+          if [[ -z "$runtime_version" ]]; then
+            echo "error: expo-updates resolved no runtime version" >&2
+            exit 1
+          fi
+          echo "Runtime version: $runtime_version"
+          echo "runtime_version=$runtime_version" >> "$GITHUB_OUTPUT"
+
+      - name: Export the bundle
+        working-directory: apps/mobile
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          rm -rf dist
+          pnpm exec expo export --platform ios --output-dir dist --source-maps
+          pnpm exec expo config --type public --json > "$RUNNER_TEMP/expo-config.json"
+
+      - name: Upload source maps to Sentry
+        working-directory: apps/mobile
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [[ -z "${SENTRY_AUTH_TOKEN:-}" ]] || ! pnpm exec sentry-expo-upload-sourcemaps dist; then
+            echo "::warning::the update's source maps did not reach Sentry, so its JavaScript stack traces read unsymbolicated"
+          fi
+
+      - name: Sign and publish
+        working-directory: apps/mobile
+        env:
+          IOS_OTA_SIGNING_PRIVATE_KEY: ${{ secrets.IOS_OTA_SIGNING_PRIVATE_KEY }}
+          OTA_CHANNEL: testflight
+          OTA_RUNTIME_VERSION: ${{ steps.runtime.outputs.runtime_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published_paths='^(apps/mobile/|packages/|patches/|pnpm-lock\.yaml$|package\.json$|\.nvmrc$|scripts/bootstrap\.sh$|\.github/actions/setup/|\.github/workflows/ios-ota\.yml$)'
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" | jq --arg paths "$published_paths" '[(.files // [])[].filename | select(test($paths))] | length')
+          if [[ "$newer" != "0" ]]; then
+            echo "::notice::a newer commit on main changes what this update publishes, so its own run publishes instead of $GITHUB_SHA"
+            exit 0
+          fi
+          pnpm ota:publish dist "$RUNNER_TEMP/expo-config.json"

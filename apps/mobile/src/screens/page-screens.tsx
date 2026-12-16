@@ -11,13 +11,13 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
+  DockedPane,
   EmptyState,
   GLYPH,
   glyphSymbol,
   Screen,
   SealedPage,
   TRY_AGAIN_WORDS,
-  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -35,6 +35,7 @@ import { useFoundTask } from "../tasks/use-found-task.js";
 import { pageMarks, threadsOn } from "../tasks/use-page-comments.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useOpenCommentThread } from "./comment-screens.js";
+import { PageAskDock } from "./page-ask-dock.js";
 import {
   type CommentedPage,
   useOpenNewPageComment,
@@ -112,6 +113,8 @@ type PageOpened = {
   readonly pageId: string;
   readonly version: number | undefined;
   readonly title: string;
+  readonly chosenAsk?: string | undefined;
+  readonly section?: string | undefined;
   readonly lost?: boolean;
   readonly seekAgain?: () => void;
 };
@@ -160,6 +163,8 @@ export function PageScreen({
   pageId,
   version: asked,
   title,
+  chosenAsk,
+  section,
   lost = false,
   seekAgain,
 }: PageOpened) {
@@ -179,11 +184,13 @@ export function PageScreen({
   const address = usePageAddress(workspaceId, place, pageId);
   const named = "title" in read && read.title !== "" ? read.title : title;
   const shown = usePageShownCount(asked !== undefined, "html" in read);
-  const [drawn, setDrawn] = useState<number | undefined>(undefined);
+
+  const [drawn, setDrawn] = useState<number | undefined>(() =>
+    "html" in read ? read.version : undefined,
+  );
 
   if ("html" in read && read.version !== drawn) setDrawn(read.version);
   const comments = usePageCommenting({ place, pageId, version: drawn, title: named });
-  const rail = useSideRail();
 
   const actions = [
     ...(comments.onCommentPage === undefined
@@ -232,20 +239,25 @@ export function PageScreen({
               )}
             </Stack.Toolbar.Button>
           )}
-          {stackBarMenu({ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions }, rail)}
+          {stackBarMenu({ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions })}
         </Stack.Toolbar>
       )}
       {"failed" in read ? (
         <Screen>{failed}</Screen>
       ) : (
-        <SealedPage
-          html={"html" in read ? read.html : undefined}
-          title={named}
-          onLoaded={shown}
-          marks={comments.marks}
-          onComment={comments.onComment}
-          onOpenMark={comments.onOpenMark}
-        />
+        <DockedPane
+          dock={<PageAskDock workspaceId={workspaceId} pageId={pageId} chosen={chosenAsk} />}
+        >
+          <SealedPage
+            html={"html" in read ? read.html : undefined}
+            title={named}
+            onLoaded={shown}
+            section={section}
+            marks={comments.marks}
+            onComment={comments.onComment}
+            onOpenMark={comments.onOpenMark}
+          />
+        </DockedPane>
       )}
     </>
   );
@@ -258,12 +270,16 @@ export function TaskPageScreen() {
     workspace = "",
     version = "",
     title = "",
+    ask = "",
+    section = "",
   } = useLocalSearchParams<{
     id: string;
     task: string;
     workspace: string;
     version: string;
     title: string;
+    ask: string;
+    section: string;
   }>();
 
   return (
@@ -273,6 +289,8 @@ export function TaskPageScreen() {
       workspaceId={workspace === "" ? undefined : workspace}
       version={openedVersion(version)}
       title={title}
+      chosenAsk={ask === "" ? undefined : ask}
+      section={section === "" ? undefined : section}
     />
   );
 }

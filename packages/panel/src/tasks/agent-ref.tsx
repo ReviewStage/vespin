@@ -8,21 +8,13 @@ import {
   type ListedAgent,
 } from "@repo/features/agent-wire";
 import { agentStateWords } from "@repo/features/glyph-state";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { agentMovedAt } from "@repo/features/task-agents-model";
 import { agentTranscript } from "@repo/features/transcript-copy";
-import {
-  HoverCard,
-  HoverCardHead,
-  HoverCardSkeleton,
-  INLINE_REF_LOOK,
-  InlineRef,
-  Tooltip,
-} from "@repo/ui";
+import { HoverCard, HoverCardHead, HoverCardSkeleton, Tooltip } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
-import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorMark, ActorRef, type ActorSize } from "../actor-ref.js";
 import type { HeldTranscripts } from "../desktop/strip-tabs.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentActor, agentActorState, agentName, archivedByReading } from "./agent-model.js";
@@ -37,7 +29,6 @@ import {
 import { ManagerCard } from "./manager-card.js";
 import { MentionedAgentCard } from "./mentioned-agent-card.js";
 import type { AgentsControl } from "./use-agents.js";
-import { useOpenPlace } from "./use-open-link.js";
 
 const ARCHIVED_WORDS = "Archived";
 
@@ -212,32 +203,6 @@ export function AgentCard({
   return <AgentTabCard name={subject.name} models={models ?? []} read={subject.read} foot={foot} />;
 }
 
-export function AgentRef({
-  subject,
-  models,
-  onOpen,
-  glyph,
-  label,
-}: {
-  subject: AgentSubject;
-  models: readonly CatalogModel[] | undefined;
-  onOpen: (() => void) | undefined;
-  glyph: React.ReactNode;
-  label: string;
-}): React.JSX.Element {
-  return (
-    <InlineRef
-      look={INLINE_REF_LOOK.LINK}
-      glyph={glyph}
-      label={label}
-      onPress={onOpen === undefined ? undefined : () => onOpen()}
-      hintLabel={subject.name}
-      card={<AgentCard subject={subject} models={models} />}
-      data-agent-ref=""
-    />
-  );
-}
-
 export function AgentMarkRef({
   subject,
   models,
@@ -259,11 +224,15 @@ export function AgentActorRef({
   models,
   onOpen,
   nameOnly = false,
+  faceOnly = false,
+  size = ACTOR_SIZE.INLINE,
 }: {
   subject: AgentSubject;
   models: readonly CatalogModel[] | undefined;
   onOpen: (() => void) | undefined;
   nameOnly?: boolean;
+  faceOnly?: boolean;
+  size?: ActorSize;
 }): React.JSX.Element {
   return (
     <ActorRef
@@ -271,6 +240,8 @@ export function AgentActorRef({
       card={<AgentCard subject={subject} models={models} />}
       onOpen={onOpen}
       nameOnly={nameOnly}
+      faceOnly={faceOnly}
+      size={size}
     />
   );
 }
@@ -308,26 +279,14 @@ export function SendingAgent({
   agentId: string;
   nameOnly?: boolean;
 }): React.JSX.Element {
-  const openPlace = useOpenPlace();
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
-  const { taskId } = actor;
 
   const worn =
     listed?.face === undefined
-      ? actor
-      : { ...actor, face: listed.face, state: agentActorState(listed.status) };
+      ? { ...actor, agentId }
+      : { ...actor, agentId, face: listed.face, state: agentActorState(listed.status) };
 
   const card = <AgentHoverCard actor={worn} agentId={agentId} />;
 
-  const open =
-    openPlace === undefined
-      ? undefined
-      : () =>
-          openPlace({
-            kind: LINK_DESTINATION.AGENT,
-            ...(taskId === undefined ? undefined : { taskId: taskId }),
-            agentId,
-          });
-
-  return <ActorRef actor={worn} card={card} onOpen={open} nameOnly={nameOnly} />;
+  return <ActorRef actor={worn} card={card} nameOnly={nameOnly} />;
 }

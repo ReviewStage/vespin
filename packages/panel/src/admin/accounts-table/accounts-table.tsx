@@ -133,7 +133,7 @@ export function AccountCell({
   account: Pick<AccountsTableRow, "id" | "name" | "email" | "image" | "admin">;
   onOpen: (id: string) => void;
 }): React.JSX.Element {
-  const href = useAdminDoorsIfAny()?.address.accountHref(account.id);
+  const href = useAdminDoorsIfAny()?.address?.accountHref(account.id);
 
   const content = (
     <AccountCellFrame

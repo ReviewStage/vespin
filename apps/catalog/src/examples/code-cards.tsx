@@ -6,12 +6,28 @@ import {
   CodeEditor,
   CodePreview,
   FileCodeCard,
+  SetupChangeCard,
+  SetupChangeChip,
+  SetupRepositoryChip,
+  TEXT_ELEMENT,
+  TEXT_FONT,
+  TEXT_VARIANT,
   TerminalIcon,
+  Text,
   TextButton,
 } from "@repo/ui";
+import { PlayIcon, ScrollTextIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+
+function SetupChangeBody({ children }: { children: string }): React.JSX.Element {
+  return (
+    <Text as={TEXT_ELEMENT.DIV} font={TEXT_FONT.MONO} variant={TEXT_VARIANT.CAPTION}>
+      {children}
+    </Text>
+  );
+}
 
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
@@ -171,6 +187,33 @@ function CodeCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="code-card-header-picker" title="The header alone, its language a press">
         <PickedLanguage />
+      </CatalogSection>
+      <CatalogSection
+        id="setup-change-card"
+        title="A cloud setup change, its script's diff and a way into Settings"
+      >
+        <SetupChangeCard
+          glyph={<ScrollTextIcon />}
+          title="Setup script"
+          chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
+          body={<SetupChangeBody>{SHORT}</SetupChangeBody>}
+          copied={SHORT}
+          onSettings={() => {}}
+          copy={copyToClipboard}
+        />
+        <SetupChangeCard
+          glyph={<PlayIcon />}
+          title="Asked to add a run action"
+          chip={<SetupChangeChip glyph={<PlayIcon />}>Storybook</SetupChangeChip>}
+          body={<SetupChangeBody>pnpm storybook</SetupChangeBody>}
+          copied="pnpm storybook"
+          refusal={{
+            line: "Not saved: this needs a workspace owner or admin.",
+            reason: "Not saved: this needs a workspace owner or admin. Ask one of them to save it.",
+          }}
+          onSettings={() => {}}
+          copy={copyToClipboard}
+        />
       </CatalogSection>
       <CatalogSection
         id="code-editor"

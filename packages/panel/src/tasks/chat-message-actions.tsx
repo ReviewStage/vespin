@@ -26,7 +26,7 @@ import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
-import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
@@ -40,6 +40,8 @@ import {
 } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import type { MessageLater } from "./message-later.js";
+import { keyedIn, keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
+import { type RawOffer, useRawText } from "./raw-text-dialog.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -94,13 +96,9 @@ export interface MessageOffers {
   readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
   readonly deleteThread?: ThreadDeleteOffer | undefined;
-}
-
-export interface ChatMessageOffers
-  extends Omit<MessageOffers, "words" | "files" | "reactions" | "pin"> {
-  readonly message: ManagerChatLiveMessage;
-  readonly react?: ChatReact | undefined;
-  readonly pin?: ChatPin | undefined;
+  readonly discard?: MenuAction | undefined;
+  readonly send?: MenuAction | undefined;
+  readonly raw?: RawOffer | undefined;
 }
 
 export interface ChatMessageActions {
@@ -124,6 +122,9 @@ export function useMessageActions({
   later,
   removeDue,
   deleteThread,
+  discard,
+  send,
+  raw,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -132,7 +133,8 @@ export function useMessageActions({
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
   const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
-  const linkItems = link === undefined ? [] : linkItemsOf(link);
+  const linkItems = link === undefined ? [] : keyedLinks(linkItemsOf(link));
+  const rawText = useRawText(raw);
 
   const threadItem: MenuAction | undefined =
     onThread === undefined
@@ -141,6 +143,7 @@ export function useMessageActions({
           label: THREAD_WORDS.REPLY,
           icon: <MessageSquareTextIcon aria-hidden="true" />,
           onSelect: onThread,
+          chord: MESSAGE_MENU_CHORD.THREAD,
         };
 
   const copyItem: MenuAction | undefined =
@@ -150,17 +153,29 @@ export function useMessageActions({
           label: ACTION_WORDS.COPY,
           icon: <CopyIcon aria-hidden="true" />,
           onSelect: () => menuCopy(() => copyMessage(words), ACTION_WORDS.COPIED),
+          chord: MESSAGE_MENU_CHORD.COPY,
         };
 
   const editItem: MenuAction | undefined =
     onEdit === undefined
       ? undefined
-      : { label: REWIND_WORDS.EDIT, icon: <GLYPH.RENAME aria-hidden="true" />, onSelect: onEdit };
+      : {
+          label: REWIND_WORDS.EDIT,
+          icon: <GLYPH.RENAME aria-hidden="true" />,
+          onSelect: onEdit,
+          chord: resolve === undefined ? MESSAGE_MENU_CHORD.EDIT : undefined,
+        };
 
-  const readItem =
+  const readItem = keyedIn(
     onMarkUnread === undefined
       ? undefined
-      : commandAction(PANEL_COMMAND.MARK_UNREAD, onMarkUnread, undefined);
+      : commandAction(PANEL_COMMAND.MARK_UNREAD, onMarkUnread, undefined),
+    MESSAGE_MENU_CHORD.UNREAD,
+  );
+
+  const pinItem = keyedIn(pin, MESSAGE_MENU_CHORD.PIN);
+
+  const resolveItem = keyedIn(resolve, MESSAGE_MENU_CHORD.RESOLVE);
 
   const workItem: MenuAction | undefined =
     work === undefined
@@ -188,18 +203,11 @@ export function useMessageActions({
           icon: <GLYPH.DELETE aria-hidden="true" />,
           danger: true,
           onSelect: deleting.ask,
+          chord: MESSAGE_MENU_CHORD.DELETE,
         };
 
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
     given.filter((item): item is MenuAction => item !== undefined);
-
-  const leading = [
-    reactions?.items ?? [],
-    [...present(threadItem, pin, copyItem), ...linkItems],
-    present(editItem),
-    present(readItem),
-    resolve === undefined ? [] : [resolve],
-  ];
 
   const pickFrom = (placement: MenuPlacement | undefined) =>
     later === undefined || placement === undefined
@@ -211,44 +219,43 @@ export function useMessageActions({
             later.at,
           );
 
-  const groups = () =>
+  const addReaction = reactions?.items ?? [];
+
+  const sections = (
+    placement: MenuPlacement | undefined,
+    leading: readonly MenuEntry[],
+    worked: readonly MenuEntry[],
+  ): MenuEntry[][] =>
     [
-      ...leading,
+      [...leading],
+      [...present(pinItem, copyItem), ...linkItems, ...present(rawText.item)],
+      present(send, editItem),
+      present(readItem),
+      present(resolveItem),
       later === undefined
         ? removeDueEntries(removeDue)
-        : [laterEntry(later, pickFrom(menu.open?.placement))],
-      present(workItem),
-      present(deleteItem),
+        : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }],
+      [...worked],
+      present(discard, deleteItem),
     ].filter((group) => group.length > 0);
 
-  const moreGroups = () =>
-    [
-      present(copyItem, pin),
-      later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
-      [...linkItems, ...present(readItem)],
-      present(deleteItem),
-    ].filter((group) => group.length > 0);
+  const contextLeading = [...addReaction, ...present(threadItem)];
 
-  const offered =
-    leading.some((group) => group.length > 0) ||
-    later !== undefined ||
-    removeDue !== undefined ||
-    workItem !== undefined ||
-    deleteItem !== undefined;
+  const groups = () => sections(menu.open?.placement, contextLeading, present(workItem));
 
-  const moreOffered =
-    copyItem !== undefined ||
-    pin !== undefined ||
-    later !== undefined ||
-    linkItems.length > 0 ||
-    readItem !== undefined ||
-    deleteItem !== undefined;
+  const moreGroups = () => sections(more.open?.placement, [], []);
+
+  const offered = sections(undefined, contextLeading, present(workItem)).length > 0;
+
+  const moreOffered = sections(undefined, [], []).length > 0;
 
   const barItems = (
     [
       ["thread", threadItem],
       ["work", workItem],
+      ["discard", discard],
       ["edit", editItem],
+      ["send", send],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
@@ -275,6 +282,7 @@ export function useMessageActions({
     menu: (
       <>
         {picker.popover}
+        {rawText.dialog}
         {deleteThread === undefined ? null : (
           <ConfirmDialog open confirm={deleting} question={threadDeleteQuestion(deleteThread)} />
         )}
@@ -335,15 +343,4 @@ export function useChatMarkOffers(
             picking,
           },
   };
-}
-
-export function useChatMessageActions({
-  message,
-  react,
-  pin,
-  ...offers
-}: ChatMessageOffers): ChatMessageActions {
-  const marks = useChatMarkOffers(message, react, pin);
-
-  return useMessageActions({ ...offers, words: message.text, ...marks });
 }

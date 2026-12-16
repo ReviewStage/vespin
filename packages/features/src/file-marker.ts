@@ -94,6 +94,8 @@ function afterOddBackslashes(text: string, at: number): boolean {
 }
 
 function spelledMarkers(text: string): readonly SpelledMarker[] {
+  if (!text.includes("[")) return [];
+
   return [...text.matchAll(FILE_MARKER)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -142,6 +144,13 @@ export function unescapedMarkers(text: string, names?: ReadonlySet<string>): str
 
 export function fileMarkers(text: string): readonly FileMarkerToken[] {
   return writtenMarkers(text).filter((marker) => !insideCode(text, marker.start));
+}
+
+export function filesMarked(words: string, names: readonly string[]): string {
+  const marked = new Set(fileMarkers(words).map((marker) => marker.name));
+  const lead = [...new Set(names)].flatMap((name) => (marked.has(name) ? [] : [fileMarker(name)]));
+
+  return [...lead, words].filter((part) => part !== "").join(" ");
 }
 
 export function markersAsNames(text: string, kept?: Pick<ReadonlySet<string>, "has">): string {

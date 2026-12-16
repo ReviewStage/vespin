@@ -9,7 +9,7 @@ export function WorkspaceCell({
   workspace: { readonly id: string; readonly name: string };
   onOpen: (id: string) => void;
 }): React.JSX.Element {
-  const href = useAdminDoorsIfAny()?.address.workspaceHref(workspace.id);
+  const href = useAdminDoorsIfAny()?.address?.workspaceHref(workspace.id);
 
   const name = (
     <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>

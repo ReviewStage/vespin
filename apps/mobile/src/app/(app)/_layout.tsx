@@ -3,15 +3,14 @@ import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
   ElevatedGround,
-  FailureNoticeLayer,
   NO_GROUND,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, useIsFocused } from "expo-router";
-import type { ReactElement, ReactNode } from "react";
+import { Stack } from "expo-router";
+import type { ReactElement } from "react";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
@@ -19,10 +18,11 @@ import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
+import { useKeptDraftFiles } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
-import { launchPillField, launchSharePage } from "../../host/launch-arguments.js";
+import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
-import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
+import { useRefusedMessagesKept, useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useKeptOpenCount } from "../../kept-open-count.js";
@@ -35,13 +35,16 @@ import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
-import { ShareSheetSnapshot, useShareSheet } from "../../share-sheet.js";
+import { useShakeUndo } from "../../shake-undo/shake-undo.js";
+import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding } from "../../split-columns.js";
+import { deduplicatePushRouter } from "../../stack-router.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
+import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 const SHEET_ROUTE = {
@@ -65,16 +68,6 @@ const SHEET_ROUTE = {
 
 const LIFTED_SHEETS: ReadonlySet<string> = new Set(Object.values(SHEET_ROUTE));
 
-const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set([
-  "modal",
-  "formSheet",
-  "fullScreenModal",
-]);
-
-function SheetNoticeLayer({ children }: { readonly children: ReactNode }) {
-  return <FailureNoticeLayer inFront={useIsFocused()}>{children}</FailureNoticeLayer>;
-}
-
 function screenLayout({
   route,
   options,
@@ -82,20 +75,13 @@ function screenLayout({
 }: {
   readonly route: { readonly name: string };
   readonly options: {
-    readonly presentation?: string | undefined;
     readonly sheetAllowedDetents?: unknown;
   };
   readonly children: ReactElement;
 }): ReactElement {
-  const placed = SHEET_PRESENTATIONS.has(options.presentation) ? (
-    <SheetNoticeLayer>{children}</SheetNoticeLayer>
-  ) : (
-    children
-  );
-
   const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
-  return lifted ? <ElevatedGround>{placed}</ElevatedGround> : placed;
+  return lifted ? <ElevatedGround>{children}</ElevatedGround> : children;
 }
 
 function RootKept({
@@ -117,6 +103,7 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  useComposerDraftsSync(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);
@@ -128,8 +115,10 @@ function RootKept({
   useCrashReportAccount();
   useNoticeForAccount();
   useOfflineNotice();
+  useShakeUndo();
   useRefusedStartsKept();
-  useShareSheet(updateNeeded);
+  useRefusedMessagesKept();
+  useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
 
   return null;
@@ -141,6 +130,8 @@ export default function GuardedScreens() {
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
 
+  useKeptDraftFiles(signedIn);
+
   const { data: updateNeeded = false } = useQuery({
     ...appStateQuery,
     select: (state) => state.network.updateNeeded === true,
@@ -149,7 +140,9 @@ export default function GuardedScreens() {
   const app = signedIn && !updateNeeded;
   const gate = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
-  useHoldPlacesStanding(tabsStand && !launchSharePage() && !launchPillField());
+  useHoldPlacesStanding(
+    tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
+  );
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
@@ -171,6 +164,7 @@ export default function GuardedScreens() {
       <SpotlightIndex signedIn={signedIn} />
       <MachineAsks signedIn={signedIn && !updateNeeded} />
       <Stack
+        UNSTABLE_router={deduplicatePushRouter}
         screenOptions={{
           headerShown: false,
           headerTintColor: colors.TEXT,
@@ -240,6 +234,9 @@ export default function GuardedScreens() {
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
+          </Stack.Protected>
+          <Stack.Protected guard={launchSwipeCard()}>
+            <Stack.Screen name="swipe-card" options={{ headerShown: false }} />
           </Stack.Protected>
           <Stack.Protected guard={launchSharePage()}>
             <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />

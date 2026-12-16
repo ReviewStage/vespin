@@ -27,11 +27,11 @@ Every command here runs from `apps/mobile`.
 | `xcrun simctl launch booted dev.vespin.ios -fixture inbox -holdNotices true` | Launch it on the Inbox fixture with each notice standing until it is pressed or swiped away, never going on its own, as `maestro/undo.yaml` does to press Undo; read only on a fixture run |
 | `xcrun simctl launch booted dev.vespin.ios -sentryTest js` | Send Sentry a test report from a live launch (`native` crashes the app instead, sent on the next launch), to check a build's reports arrive symbolicated (`src/crash-reports.ts`); `xcrun devicectl device process launch --device <iPhone> dev.vespin.ios -sentryTest js` does it on a connected iPhone |
 | `scripts/simulator-build.sh` | Generate `ios/` and build a Release app for the simulator, its bundle embedded, naming the `.app` on its last line |
-| `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle and its share extension's, and the images they require, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
+| `scripts/simulator-bundle.sh [--skip-share \| --with-share] <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle (and its share extension's when share-extension inputs differ from the base app's recorded fingerprint or `--with-share` is passed, skipped with `--skip-share`), and the images they require, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
 | `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
-| `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change runs, as the pull request's device check chooses them, comma-separated, saying why on standard error |
-| `git diff --name-only origin/main... \| scripts/affected-flows.sh --simulators` | Name the simulators those flows run on, as the device check chooses them, saying why on standard error |
-| `scripts/ios26-audit.sh <app>` | Fail where a binary of that app imports a SwiftUI, SwiftUICore or UIKit symbol strongly that iOS 26.5 does not export, as the device check's native build does |
+| `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change affects, comma-separated, saying why on standard error: those a pull request runs on the Mac mini |
+| `git diff --name-only origin/main... \| scripts/affected-flows.sh --simulators` | Name the simulators those flows run on, saying why on standard error |
+| `scripts/ios26-audit.sh <app>` | Fail where a binary of that app imports a SwiftUI, SwiftUICore or UIKit symbol strongly that iOS 26.5 does not export, as the nightly check's native build does |
 | `xcrun simctl io booted screenshot shot.png` | One screenshot of the booted simulator by hand |
 | `pnpm export:ios` | Bundle the app with Metro, as CI's Linux job does; it catches a module Hermes cannot resolve |
 | `pnpm typecheck`, `pnpm test:vitest` | The TypeScript and the logic tests |
@@ -63,13 +63,12 @@ with it. Touch nothing of the developer's outside the checkout.
 
 ## In a cloud sandbox
 
-A cloud agent has no Xcode. A pull request's own check runs the Maestro
-flows its change affects on GitHub's Macs (CI, below), so its screenshots
-come from there. Other iOS simulator and device work (native proofs,
-recordings, a flow no change of yours selects) goes through the workspace's
-Mac queue agent, and waits for it when the Mac is busy or offline. Never use
-Revyl or any other cloud device service, and never dispatch
-`ios-simulators.yml` from an agent.
+A cloud agent has no Xcode. A pull request's simulator verification
+(screenshots, MP4 recordings, and interactive testing) runs on the
+developer's Mac mini (`5f575561-97f6-4fc2-b4b7-b2dff94ff9b6`) through the
+workspace's Mac queue agent, which waits when the Mac is busy or offline;
+GitHub runs no simulator for a pull request. Never use Revyl or any other
+cloud device service, and never dispatch `ios-simulators.yml` from an agent.
 
 ## CI
 
@@ -77,76 +76,59 @@ Revyl or any other cloud device service, and never dispatch
   vitest tests, and `export:ios` on every pull request, through the same turbo
   tasks as every workspace. It is the pull request's only gate.
 - **macOS** (`.github/workflows/ios-simulators.yml`, on GitHub's `xcode-27`
-  image) runs on every pull request into `main` that touches `apps/mobile`,
-  `packages/ui-native`, `packages/brand` (the icon and marks
-  `app.config.ts` builds from), `patches` (pnpm's patches to the native
-  libraries among others), the workflow, or a package the app bundles
-  (`packages/` `agent-runner`, `credentials`, `features`, `gateway`, `host`,
-  `runtime`, `settings`, `sync`, `wire`), and by hand, never from an
-  agent. A pull request stacked on another's branch runs none until it
-  targets `main`, as it does once the one beneath it merges, and is checked
-  then. A draft runs none until it is marked ready for review, unless it
-  carries the `simulators` label (a mockup not to merge, which is only ever
-  looked at), which runs it on the label and each push after. A pull request
-  that closes, merges, or goes back to draft cancels its run, but for one
-  closed unmerged while in conflict with `main`, for which GitHub sends no
-  `pull_request` event (`pull_request_target`, which would, is refused on a
-  public repository by GitHub's default Actions policy), and a push by
-  a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
-  coding agents' work) starts none. A push to `main` runs no flow: it builds
-  and keeps the app for pull requests (below), and every flow runs on all
-  three simulators each night at 10:17 UTC on `main` (`schedule`), the one
-  approved run of every flow, so a flow `main` broke shows there. On
-  a pull request it runs only the flows the change affects, which
-  `scripts/affected-flows.sh` reads from the changed paths: a changed flow
-  runs itself, a changed subflow every flow that runs it, and any other path
-  the flows `maestro/affected-flows.json` gives it, or the map's few smoke
-  flows where the map leaves it out; past the map's limit, the smoke flows,
-  the changed flows, and an even sample of the rest by name up to the
-  limit, so a shared subflow still runs flows from across the app. A path the map gives no flows, such as a
-  test or this file, runs none. By hand it runs every flow, or those its `flows` input
-  names. It generates the native project and builds the Release simulator
-  app once, or, where the app's native inputs hash as its base branch's do
-  (`fingerprint.config.js`), takes the app that branch built from them and
-  puts the checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a
-  few minutes in place of some thirty; a push to `main` that touches those
-  inputs builds and keeps that app for a 90-day artifact where none of that
-  hash is kept yet. A native build is held, before it is kept, against
-  what iOS 26.5's SwiftUI, SwiftUICore and UIKit export
+  image) runs every flow on all three simulators each night at 10:17 UTC on
+  `main` (`schedule`), the one run of every flow, so a flow `main` broke
+  shows there, and by hand (`workflow_dispatch`, never from an agent), every
+  flow or those its `flows` input names, on all three simulators or those
+  its `simulators` input names. It runs on no pull request, since
+  per-pull-request macOS runs queued for hours on GitHub, and on no push: a
+  push to `main` once only prebuilt the app for pull requests, and the
+  nightly run builds what it needs itself. It generates the native project
+  and builds the Release simulator app once, or, where the app's native
+  inputs hash as an earlier run's on the same branch did
+  (`fingerprint.config.js`), takes the app that run kept and puts the
+  checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a few
+  minutes in place of some thirty; a native build is kept as a 90-day
+  artifact for later runs. A native build is held, before it is kept,
+  against what iOS 26.5's SwiftUI, SwiftUICore and UIKit export
   (`scripts/ios26-audit.sh`, from the lists under `scripts/ios26-exports/`),
   and fails, skipping the flows and keeping nothing, where a binary imports
   one of their symbols strongly that iOS 26.5 lacks, since the app would
-  stop at launch there. It then runs the flows on the
-  simulators the map's `simulators` names, each on iOS 27.2 and pinned to
-  its runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
-  `scripts/simulator-screenshots.sh` takes: on a pull request, the iPhone 18
-  Pro always, the iPad Pro 11-inch (M5) only where a changed path or a flow
-  the change runs is the iPad's (split views, the sidebar, the size class
-  and layout code, `ipad-` flows), the iPhone Duo as it boots only where one
-  is the Duo's (the fold and the tab rail, `duo-` flows), and all three
-  where a native input changed (`patches/`, Swift or Objective-C, a
-  podspec, a plist, an entitlement, `app.config.ts`, `simulator-build.sh`,
-  an extension's folder, the native assets: what `fingerprint.config.js`
-  hashes) or the change is flows and subflows alone, so a flow's fix runs
-  on every simulator it may have failed on, as
-  `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
-  or those its `simulators` input names. A change only the iPad or the Duo
-  draws adds its paths to that simulator's in the map. No iOS 26 lane runs
-  there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
-  failed its first boot, so iOS 26's launches are checked on the Mac mini. Each simulator's flows are split
-  into shards of at most 8, each shard a job of its own on its own runner,
-  in parallel, and each shard's screenshots are uploaded as an artifact of
-  its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
-  its version (`iphone-18-pro-ios-27.2`), kept whether or not the flows
-  passed, or ran past their limit.
+  stop at launch there. It runs the flows on the simulators the map's
+  `simulators` names, each on iOS 27.2 and pinned to its runtime by an `@`
+  after its name (`iPhone 18 Pro@27.2`), which
+  `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs there: the
+  image has no iOS 26 runtime, and the 26.5 one it downloads has failed its
+  first boot, so iOS 26's launches are checked on the Mac mini. Each
+  simulator's flows are split into shards of at most 8, each shard a job of
+  its own on its own runner, in parallel, and each shard's screenshots are
+  uploaded as an artifact of its own,
+  `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in its
+  version (`iphone-18-pro-ios-27.2`), kept whether or not the flows passed,
+  or ran past their limit.
 
-A pull request merges on the Linux checks alone: its device check is
-reported, not required, and device problems also show in the TestFlight
-builds. A new screen's flow is added to the map beside the paths it covers,
-so a change to them runs it. The check's artifacts are read like this:
+On the Mac mini, a pull request runs the flows its change affects, which
+`scripts/affected-flows.sh` reads from the changed paths: a changed flow
+runs itself, a changed subflow every flow that runs it, and any other path
+the flows `maestro/affected-flows.json` gives it, or the map's few smoke
+flows where the map leaves it out; past the map's limit, the smoke flows,
+the changed flows, and an even sample of the rest by name up to the limit.
+A path the map gives no flows, such as a test or this file, runs none. They
+run on the iPhone 18 Pro always, the iPad Pro 11-inch (M5) only where a
+changed path or a flow the change runs is the iPad's (split views, the
+sidebar, the window size class, `ipad-` flows), and the iPhone Duo only
+where one is the Duo's (the side rail, the window size class, `duo-`
+flows), as `scripts/affected-flows.sh --simulators` reads them. A change
+only the iPad or the Duo draws adds its paths to that simulator's in the
+map.
+
+A pull request merges on the Linux checks alone, and device problems also
+show in the nightly run and the TestFlight builds. A new screen's flow is
+added to the map beside the paths it covers, so a change to them runs it.
+A nightly or manual run's artifacts are read like this:
 
 ```
-gh run list --branch <your branch> --workflow "iOS simulators" --limit 1 --json databaseId --jq '.[0].databaseId'
+gh run list --branch main --workflow "iOS simulators" --limit 1 --json databaseId --jq '.[0].databaseId'
 gh run download <run id> --pattern 'mobile-screenshots-*' --dir /tmp/mobile-screenshots
 ```
 
@@ -201,7 +183,7 @@ React Native's `WebSocket` with the bearer header, and the service at
 build time. The screens read the document as the panel does, with
 `useQuery({ ...appStateQuery, select })` (`src/host/app-state-query.ts`) and
 the selects of `@repo/host/app-state-reads`, and send acts on the host's act
-port, served in-process over `src/host/in-process-channel.ts` in place of a
+port, served in-process over `@repo/host/act-port`'s `in-process-channel.ts` in place of a
 `MessageChannel`.
 
 The account is the desktop's OAuth source signed in as the `ios` client
@@ -424,7 +406,15 @@ none: the app keeps it in one Keychain item it and the extension alone share
 `issued-token-account-source.ts` on every sign-in and renewal and deleted on
 sign-out; the Keychain group is each target's `VespinShareKeychainGroup`),
 and it never enters the snapshot, a draft, a log, or a notification. The
-refresh token never leaves the app, since it rotates on every use. Where
+account's token pair, its refresh token with it, is kept in a second item
+of that group (`src/host/keychain-tokens.ts`), shared with the extension
+alone: where no current token stands, the page renews the pair itself as
+the `ios` client (`@repo/credentials/vault-tokens`), writes the rotated pair
+and its token back before it sends, only over a pair that still stands, and
+posts a Darwin notice the app hears, as it hears its own return to the
+front, by reading its pair from the Keychain again
+(`TokenVault.changedElsewhere`), since a rotated refresh token presented
+after the service's minute of grace revokes the sign-in. Where
 any place did not take it, or no token stood, the page
 keeps the share as a draft in the group naming the places it did not reach,
 its pictures as JPEGs beside it under fixed names

@@ -54,7 +54,7 @@ import {
 } from "../task-list-collections.js";
 import { agentName, pullRequestNumberLabel } from "../tasks/agent-model.js";
 import { SendingAgent } from "../tasks/agent-ref.js";
-import { WorkspaceDirectory } from "../tasks/chip-cards.js";
+import { WorkspaceDirectory } from "../tasks/link-workspace.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import { TaskRelationIcon } from "../tasks/task-relation-menu.js";
@@ -67,7 +67,7 @@ import { strandedHome } from "./move-task-dialog.js";
 import { WorkspaceRef } from "./workspace-ref.js";
 
 export const SIDEBAR_ROW_TIME =
-  "sidebar-task-time flex flex-none items-center justify-end text-right text-caption-inline text-muted-foreground tabular-nums [&>.actor-mark]:mr-tight-gap [&_.task-agents-mark]:mr-tight-gap [&_.draft-mark]:mr-tight-gap [&_.draft-mark]:size-ui-12 [&_.blocked-mark]:mr-tight-gap [&_.blocked-mark]:size-ui-12 [&>.failed-mark]:mr-tight-gap [&>.failed-mark]:size-ui-12 [&_.ui-progress-count]:mr-icon-gap [&_.ui-row-count]:mr-tight-gap [&>.ui-time]:min-w-sidebar-row-age";
+  "sidebar-task-time flex flex-none items-center justify-end text-right text-caption-inline text-muted-foreground tabular-nums [&>.actor-mark]:mr-tight-gap [&_.task-agents-mark]:mr-tight-gap [&_.draft-mark]:mr-tight-gap [&_.draft-mark]:size-ui-12 [&_.blocked-mark]:mr-tight-gap [&_.blocked-mark]:size-ui-12 [&>.failed-mark]:mr-tight-gap [&>.failed-mark]:size-ui-12 [&_.ui-progress-count]:mr-icon-gap [&_.ui-row-count]:mr-tight-gap [&:has(>:not(.ui-time,.contents),>.contents>*)>.ui-time]:min-w-sidebar-row-age [&_.ui-chip[data-icon-only=true]]:-ms-ui-4";
 
 const TASK_MARK_GLYPH = "task-mark-glyph inline-block size-ui-12 flex-none text-muted-foreground";
 
@@ -408,8 +408,13 @@ export function TaskCard({
     task.blocked === true;
 
   const creatorShown =
-    (task.origin !== undefined || (shared ?? (members !== undefined && members.length > 1))) &&
-    (task.createdBy !== undefined || task.ownerId !== undefined);
+    (task.origin !== undefined ||
+      task.fromMessage !== undefined ||
+      (shared ?? (members !== undefined && members.length > 1))) &&
+    (task.createdBy !== undefined ||
+      task.ownerId !== undefined ||
+      task.fromMessage?.requesterUserId !== undefined ||
+      task.fromMessage?.slackAuthor !== undefined);
 
   return (
     <HoverCard data-task-card="">

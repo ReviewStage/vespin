@@ -23,6 +23,7 @@ import {
   PULL_REQUEST_OPEN,
   SOUND_WHEN,
   THEME,
+  WORKING_STYLE,
 } from "@repo/settings";
 import {
   DIFF_FONT,
@@ -182,6 +183,7 @@ const SAMPLE_VALUE = {
   theme: THEME.DARK,
   zoom: 150,
   openAtLogin: false,
+  installUpdates: false,
   preferBuiltInMicrophone: false,
   macCommands: MACHINE_COMMAND_MODE.NEVER,
   keepAwake: KEEP_AWAKE.PLUGGED_IN,
@@ -190,6 +192,7 @@ const SAMPLE_VALUE = {
   computerUseApps: '["com.apple.iphonesimulator"]',
   commitAuthor: COMMIT_AUTHOR.APP,
   agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+  workingStyle: WORKING_STYLE.BALANCED,
   setupFinished: true,
   setupPlace: '{"audience":"team","at":2,"team":"workspace-ada"}',
   soundWhen: SOUND_WHEN.BACKGROUND,
@@ -220,6 +223,7 @@ const SAMPLE_VALUE = {
   pullRequestOpen: PULL_REQUEST_OPEN.GITHUB,
   openNewTask: false,
   usageData: false,
+  developerMode: true,
 } satisfies { [Field in AppSettingField]: NonNullable<AppSettingValue<Field>> };
 
 test("a stored account and a chosen preference survive each other's writes", async (t) => {
@@ -403,6 +407,43 @@ it.effect(
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+test("tokens another process rotated in the vault are read again once the vault says so, so the rotated-away pair is never presented", async (t) => {
+  const directory = await temporaryDirectory(t, "settings-");
+  const kept = memoryVault();
+  const listeners: Array<() => void> = [];
+
+  const vault: TokenVault = {
+    ...kept,
+    changedElsewhere: (heard) => {
+      listeners.push(heard);
+
+      return () => undefined;
+    },
+  };
+
+  const store = storeIn(directory, { tokenVault: vault });
+  await store.setAccount(TEST_ACCOUNT);
+  assert.deepEqual(await store.readAccount(), TEST_ACCOUNT);
+
+  await Effect.runPromise(
+    kept.write(
+      JSON.stringify({
+        accessToken: "rotated-access",
+        refreshToken: "rotated-refresh",
+        accountEmail: TEST_ACCOUNT.email,
+      }),
+    ),
+  );
+
+  for (const heard of listeners) heard();
+
+  assert.deepEqual(await store.readAccount(), {
+    ...TEST_ACCOUNT,
+    accessToken: "rotated-access",
+    refreshToken: "rotated-refresh",
+  });
+});
 
 test("tokens a failed sign-out or an uninstall left in the vault are cleared by the next read that finds no one signed in", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");

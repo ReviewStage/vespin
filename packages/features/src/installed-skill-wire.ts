@@ -76,3 +76,9 @@ export const INSTALLED_SKILL_REFUSAL = {
 
 export type InstalledSkillRefusal =
   (typeof INSTALLED_SKILL_REFUSAL)[keyof typeof INSTALLED_SKILL_REFUSAL];
+
+export const SKILL_SETUP_KEY = {
+  INSTALL_PERSONAL: "skill-install-personal",
+  INSTALL_WORKSPACE: "skill-install-workspace",
+  REMOVE: "skill-remove",
+} as const;

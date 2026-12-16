@@ -3,14 +3,13 @@ import {
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
-  type AgentAttachment,
   type AgentBrief,
   type AgentSummary,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { agentShellPlace } from "@repo/features/run-actions-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DraftSuggestion } from "@repo/features/suggestion-model";
 import {
   agentTranscript,
   readWholeTranscript,
@@ -18,6 +17,7 @@ import {
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { RUN_ACTION_PLACE } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
@@ -38,14 +38,11 @@ import {
   useShortcutTargetOn,
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
-import type { SuggestDoor } from "../tasks/fork-action.js";
-import { useOpenTerminal } from "../tasks/terminal-commands.js";
-import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
-import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
+import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
-import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
+import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useToast } from "../toast.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
@@ -177,7 +174,7 @@ export type AgentDoors = Pick<
 >;
 
 const NOT_ON_A_ROW = {
-  onOpenTerminal: "The terminal opens in a side panel, and a row has none.",
+  onOpenTerminal: "A Mac agent's terminal opens from its tab's menu, and a row has none.",
   onOpenLocal: "The Local tab opens in a side panel, and a row has none.",
   onOpenBrowser: "The browser opens in a side panel, and a row has none.",
   run: "A run action's shell opens in a side panel, and a row has none.",
@@ -228,7 +225,6 @@ export function agentRowMenuGroups(
 }
 
 export interface AgentTerminalDoors {
-  readonly onOpenTerminal: ((agentId: string) => void) | undefined;
   readonly onOpenLocal?: ((agentId: string) => void) | undefined;
   readonly terminals: boolean;
   readonly onShowShell?: ((agentId: string, terminal: ShownShell) => void) | undefined;
@@ -276,14 +272,12 @@ export function useAgentTerminalDoors(
 
   const locals = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
-  const openTerminal = useOpenTerminal(sidePanel, onShown);
-  const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, sidePanel, onShown);
+  const openLocal = useOpenLocalTab(sidePanel, onShown);
   const showShell = useShowShellTab(sidePanel, onShown);
 
   return {
     terminals,
     onShowShell: terminals ? showShell : undefined,
-    onOpenTerminal: terminals ? (agentId) => openTerminal(agentId, TERMINAL_ASK.SHOW) : undefined,
     onOpenLocal: locals ? (agentId) => openLocal(agentId, false) : undefined,
   };
 }
@@ -291,13 +285,12 @@ export function useAgentTerminalDoors(
 export interface AgentDraftDoors {
   readonly onFork: ((fork: AgentFork) => void) | undefined;
   readonly onContinue:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
-  readonly onSuggest: SuggestDoor | undefined;
 }
 
 export function useAgentDraftDoors(
-  agents: Pick<AgentsControl, "onForkDraft" | "onContinueDraft" | "onSuggestDraft">,
+  agents: Pick<AgentsControl, "onForkDraft" | "onContinueDraft">,
   archived: boolean,
   onOpenDraft: (draftId: string) => void,
 ): AgentDraftDoors {
@@ -308,18 +301,11 @@ export function useAgentDraftDoors(
   const onContinue = useSteadyDoor(
     archived
       ? undefined
-      : (agentId: string, words: string, attachments: readonly AgentAttachment[]) =>
+      : (agentId: string, words: string, attachments: readonly MessageAttachment[]) =>
           onOpenDraft(agents.onContinueDraft(agentId, words, attachments)),
   );
 
-  const onSuggest = useSteadyDoor(
-    archived
-      ? undefined
-      : (suggestion: DraftSuggestion, words: string, choice: ModelChoice | undefined) =>
-          onOpenDraft(agents.onSuggestDraft(suggestion, words, choice)),
-  );
-
-  return { onFork, onContinue, onSuggest };
+  return { onFork, onContinue };
 }
 
 export function useAgentActions(
@@ -328,7 +314,7 @@ export function useAgentActions(
   input: {
     readonly label: string;
     readonly shown: boolean;
-    readonly terminals: Pick<AgentTerminalDoors, "onOpenTerminal" | "onOpenLocal">;
+    readonly terminals: Pick<AgentTerminalDoors, "onOpenLocal">;
     readonly onOpenBrowser?: ((agentId: string) => void) | undefined;
     readonly run?: MenuSubmenu | undefined;
     readonly onDeleted?: (() => void) | undefined;
@@ -367,7 +353,7 @@ export function useAgentActions(
   );
 
   const toast = useToast();
-  const { onOpenTerminal, onOpenLocal } = terminals;
+  const { onOpenLocal } = terminals;
 
   const macTerminal = useAppStateSlice(selectCapability(HOST_CAPABILITY.MAC_TERMINAL)) === true;
 
@@ -376,13 +362,10 @@ export function useAgentActions(
   const local = agent.machine === AGENT_MACHINE.DEVICE;
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
-  const terminal = local
-    ? macTerminal && onThisMac
+  const terminal =
+    agentShellPlace(agent) === RUN_ACTION_PLACE.LOCAL && macTerminal && onThisMac
       ? () => openMacTerminal({ agentId: agent.id })
-      : undefined
-    : onOpenTerminal === undefined
-      ? undefined
-      : () => onOpenTerminal(agent.id);
+      : undefined;
 
   const changeFace = (face: ManagerFace) => {
     void agents.onFace(agent.id, face).then((answer) => {

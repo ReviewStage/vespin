@@ -1,14 +1,17 @@
 import { Predicate } from "effect";
+import { slackAvatarUrl } from "./account-picture.js";
+import type { AgentKind } from "./agent-wire.js";
 import { ATTACHMENT_VIEW, attachmentView } from "./attachment-model.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
 import {
   fileMarker,
   fileMarkers,
+  filesMarked,
   isPictureName,
   markedPictures,
   markersAsNames,
 } from "./file-marker.js";
-import { fillInWords, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
+import { fillInWords, INBOX_BOX_WORDS, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import {
   INBOX_PICTURE_IN_WORDS,
   inboxAttachmentOf,
@@ -39,6 +42,8 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  type InboxReplacement,
+  type InboxSlackAuthor,
   inboxWaitsOn,
   optionFileIds,
   optionsCarryMedia,
@@ -49,16 +54,18 @@ import type { ManagerFace } from "./manager-face.js";
 import { insideCode } from "./mention-link.js";
 import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-chip-model.js";
 import { plainWords } from "./plain-words.js";
+import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
-import { countWords, loadingWords, TERM } from "./words.js";
+import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
+import { type WriteVia, writeViaWords } from "./write-via.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
   READING_EARLIER: loadingWords("earlier messages"),
-  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+  EARLIER_NOT_READ: readFailedWords("the thread's earlier messages"),
 } as const;
 
 export const INBOX_FEED_EMPTY = {
@@ -240,7 +247,11 @@ export function inboxSettledStanding(
     : INBOX_SETTLED_STANDING.WITHDRAWN;
 }
 
-function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
+function askLine(
+  ask: InboxKnownAsk,
+  ticked: readonly number[],
+  read: (text: string) => string = plainWords,
+): string {
   switch (ask.type) {
     case INBOX_ASK.DECIDE:
       return ask.options
@@ -251,13 +262,13 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
         )
         .join(" / ");
     case INBOX_ASK.DO: {
-      const steps = ask.steps.map((step) => plainWords(step));
+      const steps = ask.steps.map((step) => read(step));
 
-      if (steps.length === 0) return "Mark done";
+      if (steps.length === 0) return "Tick it when it's done";
       const done = new Set(ticked.filter((at) => at < steps.length));
       const next = steps.find((_, at) => !done.has(at));
 
-      if (next === undefined) return "Every step ticked · Mark done";
+      if (next === undefined) return `Every step ticked${PREVIEW_PART}${INBOX_BOX_WORDS.SEND}`;
       const left = steps.length - done.size;
 
       return `${countWords(left, TERM.STEP)} left${PREVIEW_PART}${next}`;
@@ -267,6 +278,8 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
       return ask.fields === undefined
         ? WRITE_AN_ANSWER
         : fillInWords(ask.fields.map((field) => field.label));
+    case INBOX_ASK.SETUP:
+      return ask.title;
   }
 }
 
@@ -274,6 +287,7 @@ const ASK_LINE = {
   [INBOX_ASK.DECIDE]: INBOX_LINE.DECIDE,
   [INBOX_ASK.DO]: INBOX_LINE.DO,
   [INBOX_ASK.ANSWER]: INBOX_LINE.ANSWER,
+  [INBOX_ASK.SETUP]: INBOX_LINE.DO,
 } as const satisfies Record<InboxKnownAsk["type"], InboxLineKind>;
 
 interface ItemLine {
@@ -283,6 +297,8 @@ interface ItemLine {
   readonly heard: string;
   readonly byAgent: boolean;
   readonly member: InboxMember | undefined;
+  readonly slackAuthor?: InboxSlackAuthor | undefined;
+  readonly via?: WriteVia | undefined;
   readonly pieces: readonly InboxLinePiece[];
 }
 
@@ -335,6 +351,8 @@ function itemLine(item: InboxRow): ItemLine {
           heard: last === undefined ? "" : lastWords(digest, last, heardWords),
           byAgent: last === undefined || last.author === INBOX_MESSAGE_AUTHOR.AGENT,
           member: last?.member,
+          slackAuthor: last?.slackAuthor,
+          via: last?.via,
         };
 
   itemLines.set(item, line);
@@ -358,7 +376,12 @@ type InboxDid = (typeof INBOX_DID)[keyof typeof INBOX_DID];
 
 type InboxActor =
   | { readonly agent: true }
-  | { readonly agent: false; readonly member: InboxMember | undefined };
+  | {
+      readonly agent: false;
+      readonly member: InboxMember | undefined;
+      readonly slackAuthor?: InboxSlackAuthor | undefined;
+      readonly via?: WriteVia | undefined;
+    };
 
 const ACTIVITY_PRESSES_MOST = 4;
 
@@ -420,7 +443,9 @@ export function inboxActivity(item: InboxRow, readerId: string | undefined): Inb
 
   return {
     kind: line.kind,
-    by: line.byAgent ? { agent: true } : { agent: false, member: line.member },
+    by: line.byAgent
+      ? { agent: true }
+      : { agent: false, member: line.member, slackAuthor: line.slackAuthor, via: line.via },
     did: line.kind === INBOX_LINE.SETTLED ? INBOX_DID.ANSWERED : INBOX_DID.WROTE,
     needsYou: false,
     aside: undefined,
@@ -444,7 +469,51 @@ export function inboxPreviewPieces(
     Predicate.isString(piece) ? linksNamed(piece, links) : piece,
   );
 
-  return line.byAgent ? pieces : [`${nameOf(line.member)}: `, ...pieces];
+  return line.byAgent ? pieces : [`${lineWriterName(line, nameOf)}: `, ...pieces];
+}
+
+export interface InboxPreviewMarkdown {
+  readonly words: string;
+  readonly files: NonNullable<InboxMessage["files"]>;
+}
+
+export function inboxPreviewMarkdown(
+  item: InboxRow,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const line = itemLine(item);
+
+  if (line.ask !== undefined) return { words: askLine(line.ask, [], String), files: [] };
+  const last = item.digest.tail.at(-1);
+
+  if (line.kind === INBOX_LINE.RESOLVED || last === undefined) {
+    return { words: line.words, files: [] };
+  }
+
+  return messageMarkdown(item.digest, last, nameOf);
+}
+
+export function inboxLatestMarkdown(
+  item: InboxRow,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const last = item.digest.tail.at(-1);
+
+  return last === undefined ? { words: "", files: [] } : messageMarkdown(item.digest, last, nameOf);
+}
+
+function messageMarkdown(
+  digest: InboxDigest,
+  last: InboxMessage,
+  nameOf: (member: InboxMember | undefined) => string,
+): InboxPreviewMarkdown {
+  const byAgent = last.author === INBOX_MESSAGE_AUTHOR.AGENT;
+  const files = byAgent ? [] : (last.files ?? []);
+  const names = files.map((file) => file.name);
+  const words = lastWords(digest, last, (text) => filesMarked(text.trim(), names));
+  const writer = last.slackAuthor?.name ?? `${nameOf(last.member)}${writeViaWords(last.via)}`;
+
+  return { words: byAgent ? words : `${writer}: ${words}`, files };
 }
 
 export function inboxPreviewPlaces(item: InboxRow): readonly ReadLink[] {
@@ -514,6 +583,13 @@ function chipMarked(text: string, files: readonly InboxMessageFile[]): string {
   return marked + words.slice(at);
 }
 
+function lineWriterName(
+  line: ItemLine,
+  nameOf: (member: InboxMember | undefined) => string,
+): string {
+  return line.slackAuthor?.name ?? `${nameOf(line.member)}${writeViaWords(line.via)}`;
+}
+
 function previewOf(
   line: ItemLine,
   nameOf: (member: InboxMember | undefined) => string,
@@ -524,7 +600,7 @@ function previewOf(
     return ticked === undefined || ticked.length === 0 ? line.words : askLine(line.ask, ticked);
   }
 
-  return line.byAgent ? words : `${nameOf(line.member)}: ${words}`;
+  return line.byAgent ? words : `${lineWriterName(line, nameOf)}: ${words}`;
 }
 
 function heardWords(text: string): string {
@@ -540,6 +616,14 @@ function firstWords(text: string): string {
   );
 }
 
+function answerPreviewWords(answers: InboxAnswers, ask: InboxReadAsk | undefined): string {
+  const answered = answeredAsk(ask, answers);
+
+  return answered.reply === INBOX_REPLY.CHOSE && answered.picks.length > 0
+    ? answered.picks.map((pick) => pick.label).join(", ")
+    : answerWords(answered);
+}
+
 function lastWords(
   digest: InboxDigest,
   last: InboxMessage,
@@ -549,7 +633,7 @@ function lastWords(
   const answers = last.answers;
 
   if (answers === undefined) return words === "" ? (filesWords(last.files) ?? "") : words;
-  const stamp = sentStamp(answers, digest.answeredAsk).words;
+  const stamp = answerPreviewWords(answers, digest.answeredAsk);
 
   return words === "" ? stamp : `${stamp}${PREVIEW_PART}${words}`;
 }
@@ -564,6 +648,7 @@ export interface InboxHolderAgent {
   readonly model: string;
   readonly workspaceId: string;
   readonly repository: string | null;
+  readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
 }
 
@@ -631,6 +716,8 @@ function askWords(ask: InboxReadAsk | undefined): readonly string[] {
   if (ask.type === INBOX_ASK.DECIDE) return optionWords(ask.options);
 
   if (ask.type === INBOX_ASK.DO) return ask.steps.map(plainWords);
+
+  if (ask.type === INBOX_ASK.SETUP) return [ask.title, ask.detail ?? ""];
 
   return fieldWords(ask.fields ?? []);
 }
@@ -853,7 +940,12 @@ export function readersItem(item: InboxFields, readerId: string | undefined): bo
 }
 
 function needsReader(item: InboxRow, readerId: string | undefined): boolean {
-  return item.status === INBOX_STATUS.OPEN && readersItem(item, readerId) && !inboxAgentsTurn(item);
+  return (
+    item.status === INBOX_STATUS.OPEN &&
+    item.digest.openAsks.length > 0 &&
+    readersItem(item, readerId) &&
+    !inboxAgentsTurn(item)
+  );
 }
 
 export function waitsOnReaderNow(
@@ -1021,7 +1113,7 @@ export function agentThreadsLine(
 
 export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined): boolean {
   return (
-    readerId !== undefined && needsReader(item, readerId) && awaitsNod(item) && !item.needsReply
+    readerId !== undefined && readersItem(item, readerId) && awaitsNod(item) && !item.needsReply
   );
 }
 
@@ -1211,8 +1303,19 @@ export function inboxShownItems<Holder extends InboxAnyHolder>(
   return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
+function inboxItemQuietlySettled(item: InboxFields): boolean {
+  return (
+    item.status === INBOX_STATUS.CLOSED &&
+    item.closedBy === undefined &&
+    item.closedReason !== undefined &&
+    item.markedUnread !== true &&
+    item.settledAt !== undefined &&
+    item.updatedAt <= item.settledAt
+  );
+}
+
 export function isUnread(item: InboxFields): boolean {
-  return item.unread === true;
+  return item.unread === true && !inboxItemQuietlySettled(item);
 }
 
 export function hasReminder(item: InboxFields): boolean {
@@ -1366,6 +1469,8 @@ export interface InboxMessageMedia extends CarriedSize {
   readonly attachmentId: string;
   readonly name: string;
   readonly mediaType: string;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 export interface InboxThreadMessage {
@@ -1374,6 +1479,8 @@ export interface InboxThreadMessage {
     readonly name: string;
     readonly agent: boolean;
     readonly userId?: string | undefined;
+    readonly slackPicture?: string | undefined;
+    readonly via?: WriteVia | undefined;
   };
   readonly at: number;
   readonly words: string;
@@ -1393,6 +1500,8 @@ interface InboxAnswerValue {
 interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 function carriedSize(file: InboxMessageFile | undefined): CarriedSize {
@@ -1418,6 +1527,33 @@ const MEMBER_PICTURES = {
   isPicture: (file: InboxMessageFile) => mediaKindOf(file) === INBOX_MEDIA.PICTURE,
   renamed: (file: InboxMessageFile, name: string) => ({ ...file, name }),
 };
+
+function threadWriter(
+  message: InboxMessage,
+  agent: boolean,
+  agentName: string,
+  readerId: string | undefined,
+): InboxThreadMessage["writer"] {
+  if (agent) return { name: agentName, agent };
+  const { slackAuthor } = message;
+
+  if (slackAuthor === undefined) {
+    return {
+      name: inboxMemberName(message.member, readerId),
+      agent,
+      userId: message.member?.userId,
+      ...(message.via === undefined ? undefined : { via: message.via }),
+    };
+  }
+
+  const slackPicture = slackAvatarUrl(slackAuthor.picture);
+
+  return {
+    name: slackAuthor.name,
+    agent,
+    ...(slackPicture === undefined ? undefined : { slackPicture }),
+  };
+}
 
 export function inboxThreadMessages(
   item: InboxItem,
@@ -1449,6 +1585,8 @@ export function inboxThreadMessages(
         kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind,
         attachmentId,
         ...carriedSize(file),
+        ...(file?.marks === undefined ? undefined : { marks: file.marks }),
+        ...(file?.comparison === undefined ? undefined : { comparison: file.comparison }),
       };
     });
 
@@ -1469,12 +1607,14 @@ export function inboxThreadMessages(
 
       if (drawnInPlace || onCard.has(file.attachmentId)) return [];
 
-      const shown = {
+      const shown: InboxMessageMedia = {
         kind,
         attachmentId: file.attachmentId,
         name: file.name,
         mediaType: file.mediaType,
         ...carriedSize(file),
+        ...(file.marks === undefined ? undefined : { marks: file.marks }),
+        ...(file.comparison === undefined ? undefined : { comparison: file.comparison }),
       };
 
       if (kind !== INBOX_MEDIA.PICTURE || !markers.has(file.name) || named.has(file.name)) {
@@ -1493,11 +1633,7 @@ export function inboxThreadMessages(
 
     return {
       id: message.id,
-      writer: {
-        name: agent ? agentName : inboxMemberName(message.member, readerId),
-        agent,
-        userId: agent ? undefined : message.member?.userId,
-      },
+      writer: threadWriter(message, agent, agentName, readerId),
       at: message.createdAt,
       words: markersAsNames(text, named),
       typed: !agent,
@@ -1586,6 +1722,7 @@ export type InboxThreadEventLine = { readonly key: string } & (
   | {
       readonly kind: typeof INBOX_THREAD_EVENT.REPLACED;
       readonly by: InboxMessage | undefined;
+      readonly replacement: InboxReplacement | undefined;
       readonly at: number | undefined;
     }
 );
@@ -1688,7 +1825,11 @@ function askEvent(
   if (ask.status === INBOX_ASK_STATUS.REPLACED) {
     const next = replacingPost(thread, index);
     const by = next === -1 ? undefined : thread[next];
-    const line = { key, kind: INBOX_THREAD_EVENT.REPLACED, by, at: by?.createdAt } as const;
+    const replacement = by === undefined ? item.replacedBy : undefined;
+    const at = by?.createdAt ?? (replacement === undefined ? undefined : item.settledAt);
+    const line = { key, kind: INBOX_THREAD_EVENT.REPLACED, by, replacement, at } as const;
+
+    if (replacement !== undefined) return { after: standsAfter(thread, index, at), line };
 
     return { after: next === -1 ? index : next - 1, line };
   }
@@ -1799,7 +1940,12 @@ export const SETTLED_DID = {
   [SETTLED_SAID.REPLACED]: INBOX_EVENT_WORDS.REPLACED,
 } as const satisfies Record<SettledSaid, string>;
 
-export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
+export function inboxReplacedSaid(
+  by: InboxMessage | undefined,
+  replacement?: InboxReplacement,
+): SettledSaid {
+  if (replacement !== undefined) return SETTLED_SAID.REPLACED_BY_QUESTION;
+
   if (by === undefined) return SETTLED_SAID.REPLACED;
 
   return by.ask === undefined
@@ -1807,8 +1953,11 @@ export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
     : SETTLED_SAID.REPLACED_BY_QUESTION;
 }
 
-function inboxReplacedDid(by: InboxMessage | undefined): string {
-  return SETTLED_DID[inboxReplacedSaid(by)];
+function inboxReplacedDid(
+  by: InboxMessage | undefined,
+  replacement: InboxReplacement | undefined,
+): string {
+  return SETTLED_DID[inboxReplacedSaid(by, replacement)];
 }
 
 function inboxEventStands(line: InboxThreadEventLine): boolean {
@@ -1825,6 +1974,7 @@ export interface InboxThreadEventShown {
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
+  readonly replacement?: InboxReplacement | undefined;
 }
 
 const SOMEONE = "Someone";
@@ -1878,8 +2028,9 @@ export function inboxEventShown(
       return {
         key: line.key,
         who: agent,
-        did: inboxReplacedDid(line.by),
+        did: inboxReplacedDid(line.by, line.replacement),
         at,
+        ...(line.replacement === undefined ? undefined : { replacement: line.replacement }),
       };
   }
 }

@@ -1,6 +1,6 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { linkOf, type ReadLink } from "@repo/features/link-grammar";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { type StripTab, tabKey, taggedStripTab } from "@repo/ui/tab-strip-model";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -657,7 +657,7 @@ export function useStepNames(input: {
       tasksItems.flat().find((each) => each.id === itemId) ??
       keptInboxItemIn(queryClient, itemId)?.item;
 
-    return item === undefined ? undefined : cardTitle(item.title, links);
+    return item === undefined ? undefined : storedTitle(item.title, links);
   };
 
   const itemTask = (itemId: string) => {

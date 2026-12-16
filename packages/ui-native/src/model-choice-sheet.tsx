@@ -21,6 +21,7 @@ import {
   presentationDetents,
   presentationDragIndicator,
   scrollContentBackground,
+  scrollDismissesKeyboard,
   searchable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -205,6 +206,12 @@ function HarnessModels({
 }
 
 export function ModelChoiceSheet(props: ModelChoiceSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
   return (
     <ElevatedGround>
       <ModelChoiceForm {...props} />
@@ -260,6 +267,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
           modifiers={[
             scrollContentBackground("hidden"),
             background(colors.GROUPED),
+            scrollDismissesKeyboard("interactively"),
             navigationTitle(CHOICE_WORDS.MODEL),
             navigationBarTitleDisplayMode("inline"),
             searchable(field, {

@@ -17,7 +17,7 @@ import {
   FUNCTION_METAFILE,
   functionBundlePlan,
   localOnlyReach,
-  profilerBinaryFiles,
+  nativeBinaryFiles,
   undeclaredImports,
 } from "../server/function-bundles.js";
 import {
@@ -26,7 +26,7 @@ import {
   functionPublicPath,
 } from "../server/function-layout.js";
 import { workflowFunction } from "../server/workflow-bundle.js";
-import { agentImageContext, shippedBesideFunctions } from "./agent-image.js";
+import { agentImageContext, hostImagePin, shippedBesideFunctions } from "./agent-image.js";
 
 const WEB = join(import.meta.dirname, "..");
 
@@ -102,7 +102,7 @@ const release =
     ? process.env.VERCEL_GIT_COMMIT_SHA
     : undefined;
 
-const agentImage = shippedBesideFunctions(await agentImageContext());
+const agentImage = shippedBesideFunctions(await agentImageContext(), await hostImagePin());
 
 const workflow = await workflowFunction(WEB);
 
@@ -169,12 +169,12 @@ const shipsImage = new Set(
   ),
 );
 
-const profilerBinary = await profilerBinaryFiles(metafile, WEB);
+const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
 
 function besideOutput(output: string): readonly BundledFile[] {
   return [
     ...(shipsImage.has(output) ? agentImage : []),
-    ...[profilerBinary.get(output)].filter((file) => file !== undefined),
+    ...(nativeBinaries.get(output) ?? []),
   ];
 }
 

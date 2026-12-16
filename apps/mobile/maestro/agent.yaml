@@ -35,6 +35,16 @@ env:
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
+      ELEMENT: "Triage manager"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+      CLEAR: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-manager-message
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
       ELEMENT: "Run the memberships migration on preview\\?"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
@@ -197,9 +207,19 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-allowed
+- runFlow:
+    when:
+      notVisible:
+        id: "agent-title-menu"
+    commands:
+      - swipe:
+          start: "50%, 15%"
+          end: "50%, 60%"
+          duration: 500
+      - waitForAnimationToEnd:
+          timeout: 5000
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - assertVisible: "Copy link"
 - assertVisible: "Rename"
 - assertVisible: "Pin"
@@ -207,6 +227,15 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-menu
+- tapOn: "Run"
+- assertVisible: "Dev server.*"
+- assertVisible: "Run tests.*"
+- assertVisible: "Seed database.*"
+- assertVisible: "Preview build.*"
+- assertVisible: "Lint.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-run-actions
 - tapOn:
     point: "4%, 50%"
 - waitForAnimationToEnd:
@@ -322,8 +351,7 @@ env:
 - assertVisible:
     id: "agent-model-chip"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - tapOn: "Rename"
 - assertVisible: "Rename agent"
 - waitForAnimationToEnd:
@@ -334,8 +362,7 @@ env:
 - tapOn: "Rename"
 - assertVisible: "Invite by email"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -354,25 +381,23 @@ env:
       notVisible: "Unpin"
     commands:
       - tapOn:
-          text: "More"
-          index: -1
+          id: "agent-title-menu"
 - assertVisible: "Unpin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
 - runFlow:
     when:
-      visible: "Permanently delete"
+      visible: "Unpin"
     commands:
       - runFlow:
           file: subflows/dismiss.yaml
           env:
             POINT: "4%, 50%"
-- assertNotVisible: "Permanently delete"
+- assertNotVisible: "Unpin"
 - assertVisible: "Invite by email"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - tapOn: "Archive"
 - assertVisible: "Archive agent?"
 - waitForAnimationToEnd:
@@ -385,8 +410,7 @@ env:
 - assertNotVisible: "Archive agent?"
 - assertVisible: "Invite by email"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - tapOn: "Archive"
 - tapOn: "Stop agent"
 - assertNotVisible: "Archive agent?"
@@ -470,13 +494,21 @@ env:
       ELEMENT: "Keep the old link working until the new one is sent."
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-- longPressOn: "Keep the old link working until the new one is sent."
+- longPressOn:
+    text: "Keep the old link working until the new one is sent."
+    point: "50%,15%"
 - tapOn: "Select text"
 - extendedWaitUntil:
     visible: "Look Up"
     timeout: 5000
 - assertNotVisible: "Select text"
 - takeScreenshot: agent-line-selected
+- tapOn:
+    text: "A resend mints a fresh link.*"
+    point: "2%,95%"
+- extendedWaitUntil:
+    notVisible: "Look Up"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:

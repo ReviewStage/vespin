@@ -55,7 +55,6 @@ import type { HeldTranscripts } from "./strip-tabs.js";
 import type { ChosenRows } from "./tasks-selection.js";
 
 interface PlanAgentsPhone {
-  readonly onOpenArchived: (agentId: string) => void;
   readonly onOpenInbox: () => void;
 }
 
@@ -246,6 +245,7 @@ export function OverviewAgents({
   waiting,
   shown,
   onOpenAgent,
+  onOpenArchived,
   onOpenPullRequest,
   newAgent,
   phone,
@@ -257,6 +257,7 @@ export function OverviewAgents({
   waiting: ReadonlyMap<string, readonly InboxItem[]>;
   shown: boolean;
   onOpenAgent: (agentId: string) => void;
+  onOpenArchived: (agentId: string) => void;
   onOpenPullRequest: (pullRequest: NumberedAddress) => void;
   newAgent: MenuAction | undefined;
   phone?: PlanAgentsPhone | undefined;
@@ -269,7 +270,7 @@ export function OverviewAgents({
     [agentsSource],
   );
 
-  const archived = phone === undefined ? 0 : (places.archived?.length ?? 0);
+  const archived = places.archived?.length ?? 0;
   const empty = places.agents?.length === 0 && newAgent !== undefined;
   const holds = listedPlaces.length > 0 || archived > 0;
   const grouped = holds || empty;
@@ -370,17 +371,15 @@ export function OverviewAgents({
                 </TaskRows>
               </div>
             )}
-            {phone === undefined ? null : (
-              <PlanArchivedAgents
-                agents={agentsSource}
-                acts={acts}
-                archived={places.archived ?? []}
-                shown={shown}
-                more={more}
-                onOpen={phone.onOpenArchived}
-                onOpenPullRequest={onOpenPullRequest}
-              />
-            )}
+            <PlanArchivedAgents
+              agents={agentsSource}
+              acts={acts}
+              archived={places.archived ?? []}
+              shown={shown}
+              more={more}
+              onOpen={onOpenArchived}
+              onOpenPullRequest={onOpenPullRequest}
+            />
           </GroupHeader>
         </ReplayUnmask>
       ) : null}

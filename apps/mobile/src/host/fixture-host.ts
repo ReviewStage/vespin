@@ -15,17 +15,13 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { laterRowOn } from "@repo/features/later-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
-import {
-  REPLY_BUTTON_ACTION,
-  type ReplyButtonView,
-  replyButtonLinkOf,
-} from "@repo/features/reply-button-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import {
   COMMENT_SUBJECT,
@@ -40,8 +36,11 @@ import {
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  type AppMessageSends,
   type AppStateSnapshot,
+  NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
+  QUEUED_MESSAGE_SEND_KIND,
   RUN_PROFILE,
   type RunProfile,
 } from "@repo/host/app-state";
@@ -63,6 +62,9 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  type FixtureRanks,
+  fixtureFirstRanks,
+  fixtureRerankedRanks,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -70,6 +72,7 @@ import {
   inboxActAnswer,
   inboxAppState,
   inboxAutomationsAppState,
+  inboxPriorityAppState,
   inboxReadMarksAppState,
   inboxRemindersAppState,
   inboxSentFile,
@@ -114,12 +117,12 @@ import {
   topChiefOfStaffAppState,
   topLandingFollowed,
   topThreadGapLanding,
+  turnChangesAppState,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
-import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 
@@ -400,130 +403,174 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
   };
 }
 
-const SUGGESTION_ON = new WeakSet<object>();
-
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
-const SUGGESTION_SENT = new WeakMap<object, number>();
+const TURN_CHANGES_ON = new WeakSet<object>();
 
-const SUGGESTION = {
-  AGENT: { id: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7", taskId: null, title: "Fix ledger rounding" },
-  BUTTON: "b0770000-0000-4000-8000-0000000000aa",
-  MESSAGE: "fixture-rounding-suggestion",
-  WORKSPACE_SLUG: "personal",
-  LABEL: "Ask for the boundary cases",
-  WORDS: "List the half-cent boundary cases you tested.",
+const INBOX_PRIORITY = new WeakSet<object>();
+
+const UNSENT_SENDS = new WeakSet<object>();
+
+const CLEARED_UNSENT = new WeakMap<object, ReadonlySet<string>>();
+
+const STAGED_UNSENT = new WeakMap<object, AppMessageSends>();
+
+const FIXTURE_UNSENT_KEYS = {
+  FAILED_CHAT: "fixture-unsent-failed-chat",
+  FAILED_INBOX: "fixture-unsent-failed-inbox",
+  QUEUED_CHAT: "fixture-unsent-queued-chat",
 } as const;
 
-function suggestionView(sentAt: number | undefined): ReplyButtonView {
-  return {
-    id: SUGGESTION.BUTTON,
-    agentId: SUGGESTION.AGENT.id,
-    label: SUGGESTION.LABEL,
-    action: {
-      kind: REPLY_BUTTON_ACTION.SEND,
-      agentId: SUGGESTION.AGENT.id,
-      text: SUGGESTION.WORDS,
-    },
-    repository: null,
-    sendTo: SUGGESTION.AGENT,
-    pressed:
-      sentAt === undefined
-        ? null
-        : { at: sentAt, by: null, byReader: true, agent: SUGGESTION.AGENT },
-  };
+const FIXTURE_UNSENT_AGENTS = {
+  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+} as const;
+
+function firstFixtureInboxItem(held: AppStateSnapshot) {
+  const rows = held[LIVE_READ.INBOX_ITEMS].rows;
+
+  if (rows === undefined || rows === null) return undefined;
+
+  for (const [taskId, items] of Object.entries(rows.task)) {
+    const first = items[0];
+
+    if (first !== undefined) return { item: first, taskId };
+  }
+
+  for (const items of Object.values(rows.agents ?? {})) {
+    const first = items[0];
+
+    if (first !== undefined) return { item: first, taskId: null };
+  }
+
+  return undefined;
 }
 
-function withSuggestion(held: AppStateSnapshot, sentAt: number | undefined): AppStateSnapshot {
-  const transcripts = held[LIVE_READ.TRANSCRIPT];
-  const own = transcripts[SUGGESTION.AGENT.id]?.[OWN_TRANSCRIPT]?.rows;
+function withUnsentSends(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+): AppStateSnapshot {
+  if (!UNSENT_SENDS.has(state)) return held;
+  const cached = STAGED_UNSENT.get(state);
 
-  if (own === undefined) return held;
-  const last = own.messages.at(-1)?.finishedAt ?? 0;
+  if (cached !== undefined) {
+    return held.messageSends === cached ? held : { ...held, messageSends: cached };
+  }
 
-  const link = replyButtonLinkOf({
-    workspace: SUGGESTION.WORKSPACE_SLUG,
-    agentId: SUGGESTION.AGENT.id,
-    buttonId: SUGGESTION.BUTTON,
-  });
+  const cleared = CLEARED_UNSENT.get(state);
+  const kept = (key: string) => cleared?.has(key) !== true;
+  const found = firstFixtureInboxItem(held);
+  const now = Date.now();
 
-  const reply = {
-    id: SUGGESTION.MESSAGE,
-    role: MESSAGE_ROLE.ASSISTANT,
-    parts: [
-      { type: "step-start" },
-      { type: "text", text: `Want the cases spelled out?\n\n[${SUGGESTION.LABEL}](${link})` },
-    ],
-    startedAt: last,
-    finishedAt: last,
-  } as const;
+  const queued: AppMessageSends["queued"] = [
+    ...(kept(FIXTURE_UNSENT_KEYS.QUEUED_CHAT)
+      ? [
+          {
+            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+            key: FIXTURE_UNSENT_KEYS.QUEUED_CHAT,
+            agentId: FIXTURE_UNSENT_AGENTS.MANAGER,
+            text: "Hold off on the rollout until the train is out of the tunnel.",
+            at: now - 45_000,
+          },
+        ]
+      : []),
+  ];
 
-  const messages = own.messages.some((each) => each.id === SUGGESTION.MESSAGE)
-    ? own.messages
-    : [...own.messages, reply];
+  const refused: NonNullable<AppMessageSends["refused"]> = [
+    ...(kept(FIXTURE_UNSENT_KEYS.FAILED_CHAT)
+      ? [
+          {
+            kind: QUEUED_MESSAGE_SEND_KIND.CHAT_SEND,
+            key: FIXTURE_UNSENT_KEYS.FAILED_CHAT,
+            agentId: FIXTURE_UNSENT_AGENTS.CHIEF_OF_STAFF,
+            text: "Please post the release notes once the checks are green.",
+            at: now - 120_000,
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+          },
+        ]
+      : []),
+    ...(found !== undefined && kept(FIXTURE_UNSENT_KEYS.FAILED_INBOX)
+      ? [
+          {
+            kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+            key: FIXTURE_UNSENT_KEYS.FAILED_INBOX,
+            itemId: found.item.id,
+            taskId: found.taskId,
+            text: "Approved — go ahead and ship the patch.",
+            at: now - 180_000,
+            failure: AGENT_CALL_FAILURE.NOT_PERMITTED,
+          },
+        ]
+      : []),
+  ];
 
-  const workspaces = held.tasks.workspaces.map((workspace) => ({
-    ...workspace,
-    experiments: [
-      ...(workspace.experiments ?? []).filter(
-        (each) => each.experiment !== EXPERIMENT.REPLY_BUTTONS,
-      ),
-      { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: null, changedAt: 0 },
-    ],
-  }));
+  const messageSends: AppMessageSends = {
+    queued,
+    ...(refused.length === 0 ? undefined : { refused }),
+  };
 
-  const buttons = held[LIVE_READ.REPLY_BUTTONS];
+  STAGED_UNSENT.set(state, messageSends);
 
   return {
     ...held,
-    tasks: { ...held.tasks, workspaces },
-    [LIVE_READ.TRANSCRIPT]: {
-      ...transcripts,
-      [SUGGESTION.AGENT.id]: {
-        ...transcripts[SUGGESTION.AGENT.id],
-        [OWN_TRANSCRIPT]: { rows: { ...own, messages } },
-      },
-    },
-    [LIVE_READ.REPLY_BUTTONS]: {
-      ...buttons,
-      [SUGGESTION.AGENT.id]: {
-        ...buttons[SUGGESTION.AGENT.id],
-        [SUGGESTION.BUTTON]: { rows: suggestionView(sentAt) },
-      },
-    },
+    messageSends,
   };
 }
 
-function suggestionSent(
+function clearFixtureUnsent(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  act: PortActCall,
-): PortActResult<typeof ACT_KIND.AGENTS_REPLY_BUTTON_PRESS> | undefined {
-  if (!SUGGESTION_ON.has(state) || act.kind !== ACT_KIND.AGENTS_REPLY_BUTTON_PRESS)
-    return undefined;
+  key: string,
+): boolean {
+  if (!UNSENT_SENDS.has(state)) return false;
 
-  if (act.payload.buttonId !== SUGGESTION.BUTTON) return undefined;
-  const sentAt = Date.now();
-  const clientKey = `${SUGGESTION.MESSAGE}-${sentAt}`;
-  const held = KEPT_SENDS.get(state) ?? NO_KEPT_SENDS;
-
-  const line: SendingMessage = {
-    id: sentLineId(clientKey),
-    clientKey,
-    text: act.payload.sent.words,
-    sentAt,
-    steers: false,
-  };
-
-  KEPT_SENDS.set(
-    state,
-    new Map(held).set(SUGGESTION.AGENT.id, [...(held.get(SUGGESTION.AGENT.id) ?? []), line]),
-  );
-  SUGGESTION_SENT.set(state, sentAt);
+  if (!Object.values(FIXTURE_UNSENT_KEYS).some((fixtureKey) => fixtureKey === key)) return false;
+  const next = new Set(CLEARED_UNSENT.get(state));
+  next.add(key);
+  CLEARED_UNSENT.set(state, next);
+  STAGED_UNSENT.delete(state);
   stageFixture(state);
 
-  return suggestionView(sentAt);
+  return true;
+}
+
+const PRIORITY_INBOX_ON = {
+  [EXPERIMENT.INBOX_VIEWS]: true,
+  [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
+} as const;
+
+const PRIORITY_RANKS = new WeakMap<object, FixtureRanks>();
+
+function withPriorityInbox(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+  on: boolean,
+): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!on || settings === undefined) return held;
+  const ranks = PRIORITY_RANKS.get(state) ?? fixtureFirstRanks(held);
+
+  PRIORITY_RANKS.set(state, ranks);
+  const ranked = inboxPriorityAppState(held, ranks);
+  const { experiments } = settings;
+
+  if (experiments[EXPERIMENT.INBOX_PRIORITY_VIEW] === true && ranked === held) return held;
+
+  return {
+    ...ranked,
+    settings: { ...settings, experiments: { ...experiments, ...PRIORITY_INBOX_ON } },
+  };
+}
+
+function landedRanked(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+): AppStateSnapshot {
+  const ranks = INBOX_PRIORITY.has(state) ? PRIORITY_RANKS.get(state) : undefined;
+
+  return ranks === undefined ? held : inboxPriorityAppState(held, ranks);
 }
 
 function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppStateSnapshot {
@@ -799,6 +846,63 @@ function streamTurn(
   }, every);
 }
 
+const QUEUED_ANSWERS = new WeakSet<object>();
+
+const QUEUED_ANSWER_SENDS: AppMessageSends = {
+  queued: [
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "5d1e7a40-2b6c-4f3e-9a8d-1c0b2e3f4a51",
+      itemId: "queued-answer-item-1",
+      taskId: null,
+      text: "Ship it",
+      answers: {
+        ask: "6e2f8b51-3c7d-4a4f-8b9e-2d1c3f4a5b62",
+        reply: INBOX_REPLY.CHOSE,
+        choices: ["Ship it"],
+      },
+      at: 1,
+    },
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "7f3a9c62-4d8e-4b5a-9caf-3e2d4a5b6c73",
+      itemId: "queued-answer-item-2",
+      taskId: null,
+      text: "Yes",
+      answers: {
+        ask: "8a4bad73-5e9f-4c6b-8db0-4f3e5b6c7d84",
+        reply: INBOX_REPLY.APPROVED,
+        choices: [],
+      },
+      at: 2,
+    },
+    {
+      kind: QUEUED_MESSAGE_SEND_KIND.INBOX_MESSAGE,
+      key: "9b5cbe84-6fa0-4d7c-9ec1-5a4f6c7d8e95",
+      itemId: "queued-answer-item-3",
+      taskId: null,
+      text: "Wait until Monday",
+      answers: {
+        ask: "ac6dcf95-7ab1-4e8d-8fd2-6b5a7d8e9fa6",
+        reply: INBOX_REPLY.ANSWERED,
+        choices: [],
+      },
+      at: 3,
+    },
+  ],
+};
+
+function withQueuedAnswers(held: AppStateSnapshot, queuedAnswers: boolean): AppStateSnapshot {
+  if (!queuedAnswers) return held;
+  const sends = held.messageSends ?? NO_MESSAGE_SENDS;
+  const kept = new Set(sends.queued.map((send) => send.key));
+  const missing = QUEUED_ANSWER_SENDS.queued.filter((send) => !kept.has(send.key));
+
+  if (missing.length === 0) return held;
+
+  return { ...held, messageSends: { ...sends, queued: [...missing, ...sends.queued] } };
+}
+
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   updateNeeded = false,
@@ -809,18 +913,27 @@ export function stageFixture(
   dueReminder = false,
   longLists = false,
   descriptionDiagram = false,
-  suggestion = false,
   pullRequestChips = false,
   emptyTasks = false,
   noChiefOfStaff = false,
+  turnChanges = false,
+  inboxPriority = false,
+  queuedAnswers = false,
+  unsentSends = false,
 ): void {
-  if (suggestion) SUGGESTION_ON.add(state);
-
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (queuedAnswers) QUEUED_ANSWERS.add(state);
 
   if (emptyTasks) EMPTY_TASKS.add(state);
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+
+  if (turnChanges) TURN_CHANGES_ON.add(state);
+
+  if (inboxPriority) INBOX_PRIORITY.add(state);
+
+  if (unsentSends) UNSENT_SENDS.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -846,7 +959,12 @@ export function stageFixture(
   const stagedInbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
 
   if (stagedInbox === held) return;
-  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
+
+  const inbox = withPriorityInbox(
+    state,
+    pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state)),
+    INBOX_PRIORITY.has(state),
+  );
 
   const parts = queuedAppState(
     olderPageAppState(
@@ -874,15 +992,18 @@ export function stageFixture(
   );
 
   const sendsKept = threadRemindersAppState(
-    landedThreadsAppState(
-      chatSentAppState(
-        sendsAppState(
-          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+    landedRanked(
+      state,
+      landedThreadsAppState(
+        chatSentAppState(
+          sendsAppState(
+            streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+            KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+          ),
+          KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
         ),
-        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+        LANDED_THREADS.get(state) ?? 0,
       ),
-      LANDED_THREADS.get(state) ?? 0,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -920,12 +1041,15 @@ export function stageFixture(
   );
 
   const laid = {
-    ...withDescriptionDiagram(
-      withLongLists(
-        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-        LONG_LISTS.has(state),
+    ...withQueuedAnswers(
+      withDescriptionDiagram(
+        withLongLists(
+          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+          LONG_LISTS.has(state),
+        ),
+        DESCRIPTION_DIAGRAM.has(state),
       ),
-      DESCRIPTION_DIAGRAM.has(state),
+      QUEUED_ANSWERS.has(state),
     ),
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, updateNeeded),
@@ -933,11 +1057,11 @@ export function stageFixture(
     [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
-  const suggested = SUGGESTION_ON.has(state)
-    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
-    : laid;
+  const turned = TURN_CHANGES_ON.has(state) ? turnChangesAppState(laid) : laid;
 
-  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+  const withUnsent = withUnsentSends(state, turned);
+
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(withUnsent) : withUnsent;
 
   const landed = heldReadManagers(
     flippedMarksList(landedTasksList(listed.lists, landedRows), FLIPPED_MARKS.get(state) ?? 0),
@@ -1259,6 +1383,17 @@ function sentFileRead(
   const { attachmentId } = act.payload;
 
   return inboxSentFile(SENT_REPLIES.get(state) ?? NO_SENT_REPLIES, attachmentId);
+}
+
+function rankNow(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.AGENTS_INBOX_RANK_NOW> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_RANK_NOW || !INBOX_PRIORITY.has(state)) return undefined;
+  PRIORITY_RANKS.set(state, fixtureRerankedRanks(state.snapshot(), Date.now()));
+  stageFixture(state);
+
+  return { queued: true };
 }
 
 function keepReminder(
@@ -1710,10 +1845,6 @@ export function fixtureActs(
 
         if (later !== undefined) return Promise.resolve(later);
 
-        const suggested = suggestionSent(state, act);
-
-        if (suggested !== undefined) return Promise.resolve(suggested);
-
         const remote = remoteRecording(mediaOrigin, act);
 
         if (remote !== undefined) return Promise.resolve(remote);
@@ -1722,9 +1853,26 @@ export function fixtureActs(
 
         if (sentFile !== undefined) return Promise.resolve(sentFile);
 
+        const reranked = rankNow(state, act);
+
+        if (reranked !== undefined) return Promise.resolve(reranked);
+
+        if (act.kind === ACT_KIND.AGENTS_INBOX_UNSEND || act.kind === ACT_KIND.AGENTS_CHAT_UNSEND) {
+          if (clearFixtureUnsent(state, act.payload.clientKey)) return Promise.resolve(undefined);
+        }
+
         const staged = inboxActAnswer(profile, act.kind, act.payload);
 
         if (staged === undefined) return sent.call(target, payload, ...rest);
+
+        if (
+          (act.kind === ACT_KIND.AGENTS_INBOX_MESSAGE || act.kind === ACT_KIND.AGENTS_CHAT_SEND) &&
+          act.payload.clientKey !== undefined &&
+          !(Predicate.isObject(staged.answer) && "failure" in staged.answer)
+        ) {
+          clearFixtureUnsent(state, act.payload.clientKey);
+        }
+
         keepMove(state, act);
         keepReminder(state, act);
         keepThreadReminder(state, act);

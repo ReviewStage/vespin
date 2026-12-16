@@ -3,9 +3,12 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { RUN_EVENT, RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { wireValidatedTool } from "@repo/features/turn-run/tool-set";
+import { sessionKey } from "@repo/runtime/vocabulary";
 import {
   CARRY_ON_REASON,
+  GITHUB_LINE_EVENT,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   TURN_ORIGIN,
@@ -16,6 +19,7 @@ import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq } from "drizzle-orm";
 import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
@@ -59,6 +63,7 @@ import {
 } from "../conversation-pictures.js";
 import { REWIND_REFUSAL, rewindConversation } from "../conversation-rewind.js";
 import {
+  listGitHubPullRequestWakes,
   listMessagesBefore,
   listMessagesFrom,
   listMessagesPast,
@@ -1116,6 +1121,115 @@ it.layer(getTestDB())(
             assert.ok(Result.isSuccess(owners));
             assert.equal(owners.success.taken.length, 1);
             assert.deepEqual(handed, [sentLineId("plan")]);
+          }),
+      );
+
+      it.effect(
+        "a settled turn that took every line, identical words included, queues no turn after it",
+        () =>
+          Effect.gen(function* () {
+            const target = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const writer = yield* storeWriter({ tools: TOOLS });
+            const keys = ["first", "second", "third"];
+
+            for (const clientKey of keys) {
+              yield* writer.writeAwaitingLine(
+                target,
+                { text: "Carry on.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+                Effect.succeed(true),
+              );
+            }
+
+            const db = yield* Database;
+
+            const [queued] = yield* db
+              .select({ id: turns.id })
+              .from(turns)
+              .where(eq(turns.conversationId, target.conversationId));
+
+            assert.ok(queued !== undefined);
+            const turn = { conversationId: sessionKey(target.conversationId), turnId: queued.id };
+            const at = 1_000;
+
+            yield* writer.consume(target, {
+              ...turn,
+              kind: RUN_EVENT.TURN_STARTED,
+              sequence: 1,
+              origin: RUN_TURN_ORIGIN.TYPED,
+              trigger: TURN_TRIGGER.ASK,
+              at,
+            });
+
+            for (const clientKey of [...keys].reverse()) {
+              yield* writer.takeAwaitingLine(target, {
+                clientId: sentLineId(clientKey),
+                turnId: queued.id,
+              });
+            }
+
+            yield* writer.consume(target, {
+              ...turn,
+              kind: RUN_EVENT.TURN_ENDED,
+              sequence: 2,
+              status: RUN_STATUS.SUCCEEDED,
+              responseIds: [],
+              at,
+            });
+
+            const standing = yield* db
+              .select({ id: turns.id, status: turns.status })
+              .from(turns)
+              .where(eq(turns.conversationId, target.conversationId));
+
+            assert.deepEqual(standing, [{ id: queued.id, status: TURN_STATUS.SETTLED }]);
+          }),
+      );
+
+      it.effect(
+        "listGitHubPullRequestWakes returns PR review and comment wakes only for the owning account",
+        () =>
+          Effect.gen(function* () {
+            const target = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const other = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const writer = yield* storeWriter({ tools: TOOLS });
+
+            yield* writer.writeAwaitingLine(
+              target,
+              {
+                text: "Bot review",
+                clientKey: "delivery-1",
+                sender: { kind: MESSAGE_SENDER.GITHUB, login: "coderabbitai[bot]" },
+                metadata: {
+                  channel: MESSAGE_CHANNEL.GITHUB,
+                  event: GITHUB_LINE_EVENT.REVIEW,
+                  repository: "Acme/Relay",
+                  number: 41,
+                  url: "https://github.com/Acme/Relay/pull/41#pullrequestreview-1",
+                  by: "coderabbitai[bot]",
+                  outside_words: false,
+                },
+              },
+              Effect.succeed(true),
+            );
+
+            const owned = yield* listGitHubPullRequestWakes(
+              target.userId,
+              target.conversationId,
+              "acme/relay",
+              41,
+            );
+
+            const foreign = yield* listGitHubPullRequestWakes(
+              other.userId,
+              target.conversationId,
+              "acme/relay",
+              41,
+            );
+
+            expect(owned).toHaveLength(1);
+            expect(owned[0]?.by).toBe("coderabbitai[bot]");
+            expect(owned[0]?.event).toBe(GITHUB_LINE_EVENT.REVIEW);
+            expect(foreign).toEqual([]);
           }),
       );
     });

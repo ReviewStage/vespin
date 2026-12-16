@@ -10,7 +10,12 @@ import {
   type AgentInboxMessageParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import {
+  type AgentAttachment,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
+  type MessageAttachment,
+} from "@repo/features/agent-wire";
 import {
   type InboxFields,
   inboxAskingThread,
@@ -157,7 +162,7 @@ function outboxUndelivered(
         taskId,
         itemId: askedOn(row),
         text: row.text,
-        attachments: sentAttachments(row) ?? [],
+        attachments: inlineAttachmentsOf(sentAttachments(row) ?? []),
         files: row.attachments.length,
         ...(row.answers === null ? undefined : { answers: row.answers }),
         at: row.createdAt,
@@ -294,7 +299,12 @@ export interface TaskInboxControl {
   readonly onPicks: (item: InboxFields, picks: InboxPicks) => void;
   readonly onHeld: (item: InboxFields, next: Parameters<HeldUpdate>[0]) => void;
   readonly onAcknowledge: (item: InboxFields, held?: InboxAcknowledger) => void;
-  readonly onMessage: (item: InboxItem, draft: InboxDraft, taken?: () => void) => void;
+  readonly onMessage: (
+    item: InboxItem,
+    draft: InboxDraft,
+    settled?: (taken: boolean) => void,
+    showLinked?: true,
+  ) => void;
   readonly images: InboxImageReads;
 }
 
@@ -348,6 +358,7 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
+  readonly showLinked?: true | undefined;
 }
 
 function sentWords({ text, attachments, answers, revision }: ReplySent): string {
@@ -355,7 +366,7 @@ function sentWords({ text, attachments, answers, revision }: ReplySent): string 
 }
 
 function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply {
-  const { text, attachments, answers, revision } = sent;
+  const { text, attachments, answers, revision, showLinked } = sent;
   const at = Date.now();
 
   return {
@@ -365,6 +376,7 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
       ...(attachments.length === 0 ? undefined : { attachments }),
       ...(answers === undefined ? undefined : { answers }),
       ...(revision === undefined ? undefined : { revision }),
+      ...(showLinked === undefined ? undefined : { showLinked }),
       clientKey: key,
     },
     at,
@@ -470,16 +482,24 @@ function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
   return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
 }
 
+function heldLength(file: MessageAttachment): number {
+  return isUploadedAttachment(file) ? file.byteCount : file.data.length;
+}
+
 function sameFiles(now: Draft["attachments"], back: Draft["attachments"]): boolean {
   return (
     now === back ||
     (now.length === back.length &&
-      now.every(
-        (file, at) =>
-          file.name === back[at]?.name &&
-          file.mediaType === back[at]?.mediaType &&
-          file.data.length === back[at]?.data.length,
-      ))
+      now.every((file, at) => {
+        const other = back[at];
+
+        return (
+          other !== undefined &&
+          file.name === other.name &&
+          file.mediaType === other.mediaType &&
+          heldLength(file) === heldLength(other)
+        );
+      }))
   );
 }
 
@@ -814,7 +834,7 @@ export function useHeldTaskInbox(input: {
   );
 
   const sendThrough = useCallback(
-    (item: InboxItem, reply: QueuedReply, taken?: () => void) => {
+    (item: InboxItem, reply: QueuedReply, settled?: (taken: boolean) => void) => {
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
       const askedOn = taskId;
       const keptOn = draftsOn;
@@ -827,6 +847,7 @@ export function useHeldTaskInbox(input: {
           requeue(item.id, (was) => was.filter((each) => !ours(each)));
 
           if ("failure" in answer) {
+            settled?.(false);
             const kept = unsentNow.current.some((row) => keyOf(row) === reply.params.clientKey);
 
             if (kept) {
@@ -868,14 +889,14 @@ export function useHeldTaskInbox(input: {
               : standing,
           );
           latest.current.onRetryList();
-          taken?.();
+          settled?.(true);
         });
     },
     [refused, taskId, draftsOn, writer, requeue],
   );
 
   const sendHeld = useCallback(
-    (item: InboxItem, reply: QueuedReply, taken?: () => void) => {
+    (item: InboxItem, reply: QueuedReply, settled?: (taken: boolean) => void) => {
       requeue(item.id, (was) => [...was, reply]);
       setReplies(
         layOverlay(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, { reply: reply.shown }),
@@ -884,13 +905,18 @@ export function useHeldTaskInbox(input: {
       const keptOn = draftsOn;
       const ours = (each: QueuedReply) => each.params.clientKey === reply.params.clientKey;
       queue.after(item.id, async () => {
-        if (!(queued.current.get(item.id) ?? []).some(ours)) return;
+        if (!(queued.current.get(item.id) ?? []).some(ours)) {
+          settled?.(false);
+
+          return;
+        }
 
         const answer = await latest.current
           .messageInbox(reply.params)
           .catch((): AgentInboxMessagedView => UNANSWERED);
 
         if ("failure" in answer) {
+          settled?.(false);
           const standing = queued.current.get(item.id) ?? [];
           const behind = standing.slice(standing.findIndex(ours) + 1);
           requeue(item.id, (was) => was.filter((each) => !ours(each) && !behind.includes(each)));
@@ -936,7 +962,7 @@ export function useHeldTaskInbox(input: {
             : standing,
         );
         latest.current.onRetryList();
-        taken?.();
+        settled?.(true);
       });
     },
     [refused, taskId, draftsOn, queue, requeue],
@@ -945,20 +971,30 @@ export function useHeldTaskInbox(input: {
   const sendReply = fromDevice ? sendThrough : sendHeld;
 
   const onMessage = useCallback(
-    (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
-      const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
+    (item: InboxItem, draft: InboxDraft, settled?: (taken: boolean) => void, showLinked?: true) => {
+      const message = inboxThreadSend(
+        inboxAskingThread(item),
+        draft,
+        readersItem(item, readerId),
+        true,
+      );
 
-      if (message === undefined || out.current.has(item.id)) return;
+      if (message === undefined || out.current.has(item.id)) {
+        settled?.(false);
+
+        return;
+      }
 
       const sent = {
         ...message,
         revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined,
+        showLinked,
       };
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
       writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
-      sendReply(item, queuedReply(item.id, sent, key), taken);
+      sendReply(item, queuedReply(item.id, sent, key), settled);
     },
     [note, writer, draftsOn, sendReply, readerId],
   );
@@ -1116,7 +1152,7 @@ function useInboxCardDrafts(
             choices: kept.choices,
             values: kept.values,
             note: kept.text,
-            attachments: kept.attachments,
+            attachments: inlineAttachmentsOf(kept.attachments),
             steps: kept.steps,
             press: kept.press,
           };

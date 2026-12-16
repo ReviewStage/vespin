@@ -101,8 +101,12 @@ export { type ConversationPaging, HostedPullRequestClient } from "./pull-request
 export {
   automationPath,
   automationWebhookPath,
+  commentFilePath,
+  commentThreadPath,
   HOSTED_SERVICE_PATH,
   installedSkillPath,
+  mediaCommentsPath,
+  pageCommentsPath,
 } from "./service-paths.js";
 
 export {
@@ -129,11 +133,7 @@ export {
   type TaskWritten,
 } from "./task-client.js";
 
-export {
-  HostedTerminalClient,
-  type TerminalRelayAsk,
-  terminalRelayAddress,
-} from "./terminal-client.js";
+export { HostedTerminalClient } from "./terminal-client.js";
 
 export {
   WORKSPACE_CALL_FAILURE,

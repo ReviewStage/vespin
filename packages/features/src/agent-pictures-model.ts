@@ -148,6 +148,18 @@ export function recordedVideosOf(
   return found;
 }
 
+function sentFilesOf(tool: string, output: UnparsedWireValue): readonly CalledPicture[] {
+  const sent = isRecord(output) && isWireArray(output.pictures) ? output.pictures : [];
+
+  return sent.flatMap((each, index) => {
+    const picture = keptPictureOf(each);
+
+    return picture === undefined
+      ? []
+      : [{ kept: true as const, picture, name: `${tool}-${String(index + 1)}` }];
+  });
+}
+
 export function calledPicturesOf(
   tool: string,
   input: UnparsedWireValue,
@@ -157,6 +169,8 @@ export function calledPicturesOf(
   if (tool === AGENT_TOOL.BROWSER) return screenshotsOf(output);
 
   if (tool === AGENT_TOOL.COMPUTER) return windowOf(output);
+
+  if (tool === AGENT_TOOL.SEND_SLACK_MESSAGE) return sentFilesOf(tool, output);
 
   const named = isRecord(input) && isWireString(input.remoteTool) ? input.remoteTool : tool;
 

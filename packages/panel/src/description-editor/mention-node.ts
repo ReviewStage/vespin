@@ -1,13 +1,17 @@
 import { MENTION_SIGIL, mentionMarkdownLink } from "@repo/features/link-grammar";
-import { mentionLinksIn, mentionName } from "@repo/features/mention-link";
+import { mayNameChip, mentionLinksIn, mentionName } from "@repo/features/mention-link";
 import { keySpansIn } from "@repo/features/workspace-key";
 import { type Editor, type JSONContent, Node } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { Array as Arr, Predicate } from "effect";
+import { COPIED_CHIP } from "../clipboard-flavor.js";
 import { chipOverSelection } from "./chip-spacing.js";
 import type { ChipsRead, MentionDrawer, MentionNode, MentionNodeDoors } from "./contract.js";
 
-export const MENTION_NODE = "mention";
+export const MENTION_NODE = COPIED_CHIP.MENTION;
+
+const MENTION_RULE_PRIORITY = 60;
 
 const LINK_MARK = "link";
 
@@ -65,10 +69,14 @@ interface MentionAttrs {
   readonly unlinked?: unknown;
 }
 
+function isJsonContent(value: unknown): value is JSONContent {
+  return Predicate.isObject(value);
+}
+
 function wordsOf(attrs: MentionAttrs | undefined): readonly JSONContent[] | undefined {
   const words = attrs?.words;
 
-  return Array.isArray(words) ? words : undefined;
+  return Arr.isArray(words) && words.every(isJsonContent) ? words : undefined;
 }
 
 function mentionOf(attrs: MentionAttrs): MentionNode {
@@ -100,6 +108,25 @@ export function mentionNode(drawMention: MentionDrawer | undefined) {
         words: { default: null, rendered: false },
         unlinked: { default: false, rendered: false },
       };
+    },
+    parseHTML() {
+      return [
+        {
+          tag: `a[${COPIED_CHIP.ATTRIBUTE}="${COPIED_CHIP.MENTION}"][href]`,
+          priority: MENTION_RULE_PRIORITY,
+          getAttrs: (element) => {
+            const link = mentionLink({
+              name: element.textContent.replace(/^@/u, ""),
+              target: element.getAttribute("href") ?? "",
+            });
+
+            const [token] = mentionTokens(link);
+            const whole = token?.start === 0 && token.end === link.length;
+
+            return whole && mayNameChip(token.mention.target) ? { ...token.mention } : false;
+          },
+        },
+      ];
     },
     renderHTML({ node: held }) {
       return ["span", { "data-chip": MENTION_NODE }, writtenOf(mentionOf(held.attrs))];

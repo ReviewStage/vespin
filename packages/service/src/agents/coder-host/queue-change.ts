@@ -14,13 +14,17 @@ import {
   takeQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
 import type { Agent } from "@repo/database/models/agent-store";
+import { deleteQueuedSendQuotes } from "@repo/database/models/message-quotes";
+import type { LineSender } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { bootHolds } from "@repo/features/agent-boot";
 import { type AgentQueueChange, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import { DateTime, Effect, Option } from "effect";
+import { memberSenderOf } from "../../auth/caller-connection.js";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
+import { handedFilesOrNone } from "../uploaded-files.js";
 import { claimNext, sendClaimed, sendQueued } from "./agent-queue.js";
 import { wireQueue } from "./agent-queue-page.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
@@ -37,18 +41,22 @@ const HANDS_ON: ReadonlySet<string> = new Set([
 
 const INTRO_UNLISTED: ReadonlySet<string> = new Set([MANAGER_INTRO_KEY]);
 
-function spokenLine(
-  userId: string,
+function queuedLine(
+  sender: LineSender,
   body: Parameters<typeof spokenLineMetadata>[0] & {
     readonly lines?: readonly string[] | undefined;
   },
 ) {
   const metadata = spokenLineMetadata(body);
 
-  if (metadata === undefined) return undefined;
+  if (metadata === undefined) {
+    return sender.kind === MESSAGE_SENDER.MEMBER && sender.viaClientId !== undefined
+      ? { sender }
+      : undefined;
+  }
 
   return {
-    sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+    sender,
     metadata,
     ...(body.lines === undefined ? undefined : { adopts: body.lines }),
   };
@@ -64,14 +72,21 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
   agent: Agent,
   body: AgentQueueChange,
 ) {
+  const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+  const handed = (files: Parameters<typeof handedFilesOrNone>[2]) =>
+    handedFilesOrNone(userId, target, files);
+
   switch (body.change) {
     case QUEUE_CHANGE.ADD: {
+      const attachments = yield* handed(body.attachments);
+
       const outcome = yield* found(
         queueAgentMessage(userId, agent.id, {
           id: body.id,
           text: body.text,
-          attachments: body.attachments,
-          line: spokenLine(userId, body),
+          attachments,
+          line: queuedLine(yield* memberSenderOf(userId), body),
         }),
       );
 
@@ -82,17 +97,23 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
       return;
     }
 
-    case QUEUE_CHANGE.EDIT:
+    case QUEUE_CHANGE.EDIT: {
+      const attachments = yield* handed(body.attachments);
+
+      yield* hostedStoreOrUnavailable(deleteQueuedSendQuotes(agent.id, body.messageId));
+
       if (
-        !(yield* found(
-          editQueuedMessage(userId, agent.id, body.messageId, body.text, body.attachments),
-        ))
+        !(yield* found(editQueuedMessage(userId, agent.id, body.messageId, body.text, attachments)))
       ) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
       return;
+    }
+
     case QUEUE_CHANGE.DELETE:
+      yield* hostedStoreOrUnavailable(deleteQueuedSendQuotes(agent.id, body.messageId));
+
       if (Option.isNone(yield* found(takeQueuedMessage(userId, agent.id, body.messageId)))) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
@@ -111,12 +132,14 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
+      const attachments = yield* handed(body.attachments);
+
       const claimed = yield* found(
         claimQueuedMessage(
           userId,
           agent.id,
           body.messageId,
-          body.text === undefined ? undefined : { text: body.text, attachments: body.attachments },
+          body.text === undefined ? undefined : { text: body.text, attachments },
         ),
       );
 

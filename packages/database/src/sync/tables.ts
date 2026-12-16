@@ -7,18 +7,19 @@ import { agentApproval } from "../schemas/agent-approval.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { agentBrowserTab } from "../schemas/agent-browser-tab.js";
 import { agentFollower } from "../schemas/agent-follower.js";
+import { agentMessageReaction } from "../schemas/agent-message-reaction.js";
 import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
 import { agentRead } from "../schemas/agent-read.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
-import { attachment } from "../schemas/attachment.js";
+import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
-import { descriptionComment, descriptionCommentThread } from "../schemas/description-comment.js";
+import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
+import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
@@ -27,6 +28,7 @@ import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxItemRead } from "../schemas/inbox-item-read.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { inboxRank, inboxRanking } from "../schemas/inbox-ranking.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
@@ -172,7 +174,13 @@ export const agentSync = defineSyncTable(agentTable, {
       ],
     },
   ],
-  ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
+  ignore: [
+    agentTable.lastStep,
+    agentTable.publishedRead,
+    agentTable.instructions,
+    agentTable.managerTemplate,
+    agentTable.sandboxProvider,
+  ],
   log: LOG.EVERY,
 });
 
@@ -209,6 +217,7 @@ export const agentApprovalSync = defineSyncTable(agentApproval, {
 });
 
 export const agentSandboxSync = defineSyncTable(agentSandboxTable, {
+  ignore: [agentSandboxTable.releaseAttemptedAt],
   topics: [
     { kind: TOPIC.AGENT, column: agentSandboxTable.agentId },
     {
@@ -243,6 +252,10 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+});
+
+export const agentMessageReactionSync = defineSyncTable(agentMessageReaction, {
+  topics: [{ kind: TOPIC.AGENT, column: agentMessageReaction.senderAgentId }],
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
@@ -339,6 +352,7 @@ export const deviceSync = defineSyncTable(device, {
     device.agyExecutable,
     device.capabilities,
     device.setupFailure,
+    device.vmsUnavailable,
     device.updateFailure,
     device.secretHash,
     device.lastSeenAt,
@@ -466,6 +480,23 @@ export const laterItemSync = defineSyncTable(laterItem, {
   logKey: [laterItem.id, laterItem.messageId],
 });
 
+export const inboxRankingSync = defineSyncTable(inboxRanking, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },
+  ],
+  log: LOG.EVERY,
+});
+
+const inboxRankSync = defineSyncTable(inboxRank, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: inboxRank.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRank.userId },
+  ],
+  log: LOG.EVERY,
+  logKey: [inboxRank.rankingId, inboxRank.itemId],
+});
+
 export const machineCommandSync = defineSyncTable(machineCommand, {
   topics: [{ kind: TOPIC.ACCOUNT, column: machineCommand.userId }],
   ignore: [machineCommand.recording, machineCommand.agentId],
@@ -494,6 +525,11 @@ export const accountSoundChoiceSync = defineSyncTable(accountSoundChoice, {
 export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountViewChoice.userId }],
   ignore: [accountViewChoice.updatedAt],
+  log: LOG.EVERY,
+});
+
+export const composerDraftSync = defineSyncTable(composerDraft, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: composerDraft.userId }],
   log: LOG.EVERY,
 });
 
@@ -534,13 +570,36 @@ const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
   ignore: [deviceAgentRequest.bytes],
 });
 
+const sandboxRequestSync = defineSyncTable(sandboxRequest, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: sandboxRequest.userId },
+    { kind: TOPIC.DEVICE, column: sandboxRequest.deviceId },
+  ],
+  ignore: [sandboxRequest.sealedArgs],
+});
+
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
-  topics: [{ kind: TOPIC.TASK, column: descriptionCommentThread.taskId }],
+  topics: [
+    { kind: TOPIC.TASK, column: descriptionCommentThread.taskId },
+    { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+    { kind: TOPIC.PAGE, column: descriptionCommentThread.pageId },
+  ],
   log: LOG.EVERY,
 });
 
 export const descriptionCommentSync = defineSyncTable(descriptionComment, {
-  topics: [{ kind: TOPIC.TASK, column: descriptionComment.taskId }],
+  topics: [
+    { kind: TOPIC.TASK, column: descriptionComment.taskId },
+    {
+      through: descriptionCommentThread,
+      key: descriptionCommentThread.id,
+      by: descriptionComment.threadId,
+      topics: [
+        { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+        { kind: TOPIC.PAGE, column: descriptionCommentThread.pageId },
+      ],
+    },
+  ],
   log: LOG.EVERY,
 });
 
@@ -601,7 +660,6 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       ],
     },
   ],
-  ignore: [inboxMessage.slackDm],
   log: LOG.ROWS,
   logUpdatesOf: [
     inboxMessage.itemId,
@@ -631,6 +689,7 @@ export const inboxItemReadSync = defineSyncTable(inboxItemRead, {
     },
   ],
   log: LOG.EVERY,
+  logKey: [inboxItemRead.id, inboxItemRead.itemId],
 });
 
 export const attachmentSync = defineSyncTable(attachment, {
@@ -712,6 +771,7 @@ export const githubPullRequestMoveSync = defineSyncTable(githubPullRequestMove, 
 
 export const memorySync = defineSyncTable(memory, {
   topics: [{ kind: TOPIC.MEMORY, column: memory.organizationId }],
+  ignore: [memory.search],
 });
 
 export const memoryRecallSync = defineSyncTable(memoryRecall, {
@@ -882,23 +942,28 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentReadSync,
   threadReadSync,
   laterItemSync,
+  inboxRankingSync,
+  inboxRankSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
   accountViewChoiceSync,
+  composerDraftSync,
   integrationConnectionSync,
   runnerLineSync,
   agentQueueSync,
   agentSandboxSync,
   agentBootSync,
   voiceCallSync,
+  agentMessageReactionSync,
   managerChatReactionSync,
   managerChatPinSync,
   agentFollowerSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
+  sandboxRequestSync,
   descriptionCommentThreadSync,
   descriptionCommentSync,
   inboxItemSync,

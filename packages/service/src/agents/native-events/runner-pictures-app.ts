@@ -47,7 +47,7 @@ const runnerPicturesEndpoint = /* @__PURE__ */ Effect.fn("web/runnerPicturesEndp
     return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
   }
 
-  const bytes = yield* readBodyBytesEffect(CONVERSATION_PICTURE_BOUNDS.MAX_BYTES);
+  const bytes = yield* readBodyBytesEffect(CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES);
 
   const note = yield* keepPictureNote(target, bytes).pipe(
     Effect.tapError(logStoreFailure),

@@ -1,6 +1,6 @@
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { knownAsk, readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskMessage, chatAskOf } from "@repo/features/manager-chat-ask";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
@@ -9,6 +9,7 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
+import { useSendsDrawnOnRows } from "../inbox/use-thread-answer.js";
 
 function asksReader(row: InboxRow, readerId: string | undefined): boolean {
   const asking = openAskOf(row.digest.openAsks);
@@ -16,6 +17,7 @@ function asksReader(row: InboxRow, readerId: string | undefined): boolean {
   return (
     row.status === INBOX_STATUS.OPEN &&
     asking !== undefined &&
+    asking.ask.type !== INBOX_ASK.SETUP &&
     knownAsk(asking.ask) &&
     readersItem(row, readerId)
   );
@@ -37,7 +39,8 @@ function useManagerAskRowsRead(agentId: string | undefined): ManagerAskRowsRead 
     [agentId],
   );
 
-  const { groups, read } = useInboxGroupsRead(undefined, reach);
+  const { groups: rawGroups, read } = useInboxGroupsRead(undefined, reach);
+  const groups = useSendsDrawnOnRows(rawGroups);
 
   const rows = useMemo(() => {
     const byMessage = new Map<string, InboxRow>();
@@ -66,7 +69,8 @@ export function useAskingRows(
     [agentId],
   );
 
-  const { groups } = useInboxGroupsRead(undefined, reach);
+  const { groups: rawGroups } = useInboxGroupsRead(undefined, reach);
+  const groups = useSendsDrawnOnRows(rawGroups);
 
   return useMemo(
     () =>

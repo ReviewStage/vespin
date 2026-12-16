@@ -12,6 +12,7 @@ import { CommandPrefixSchema } from "@repo/wire";
 import { GOAL_ASK, GOAL_EVENT, goalAskOf } from "@repo/wire/ui-messages";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -41,6 +42,7 @@ import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
+import { reclaimStaleGitTemps } from "./git-temp-reclaim.js";
 import {
   harnessEnvOf,
   installedSkillsPath,
@@ -95,6 +97,7 @@ import {
   type RunnerEnd,
   type RunnerEndEvent,
   type RunnerWaiting,
+  SECRET_NAMES_SEPARATOR,
   type TurnFilesSummary,
 } from "./protocol.js";
 import {
@@ -104,6 +107,7 @@ import {
   probeTargetOf,
   providerTargetOf,
 } from "./reconnect.js";
+import { scrubsAsNamedSecret } from "./secret-scrub.js";
 import { type LaunchTrace, launchTrace, RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
@@ -144,7 +148,7 @@ export interface RunnerInput {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-const decodeConfig = Schema.decodeUnknownEffect(Schema.fromJsonString(RunnerConfigSchema));
+const decodeConfigOption = Schema.decodeUnknownOption(Schema.fromJsonString(RunnerConfigSchema));
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
 
 interface ResumePoint {
@@ -1024,6 +1028,27 @@ function valuesOf(
   });
 }
 
+function namedSecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
+  const names = env[RUNNER_ENV.SECRET_NAMES]?.split(SECRET_NAMES_SEPARATOR) ?? [];
+
+  return valuesOf(env, names).filter((secret) => scrubsAsNamedSecret(Redacted.value(secret)));
+}
+
+const GIT_BEARER = "Authorization: Bearer ";
+
+function gitProxySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
+  const count = Number(env.GIT_CONFIG_COUNT ?? 0);
+
+  return Array.from(
+    { length: Number.isInteger(count) ? count : 0 },
+    (_, at) => env[`GIT_CONFIG_VALUE_${at}`],
+  ).flatMap((value) =>
+    value?.startsWith(GIT_BEARER) === true && value.length > GIT_BEARER.length
+      ? [Redacted.make(value.slice(GIT_BEARER.length))]
+      : [],
+  );
+}
+
 function gatewaySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
   const headers = (env[GATEWAY_ENV.ANTHROPIC_CUSTOM_HEADERS] ?? "").split(HEADER_LINE);
 
@@ -1041,6 +1066,26 @@ function gatewaySecretsOf(env: Readonly<Record<string, string | undefined>>): Re
   ];
 }
 
+const configTaken = Effect.fnUntraced(function* (incoming: Queue.Dequeue<string, Cause.Done>) {
+  const handedOn: string[] = [];
+
+  for (;;) {
+    const text = yield* Queue.take(incoming).pipe(
+      Effect.mapError(() => new RunnerFailed({ detail: "the lines ended before the config line" })),
+    );
+
+    const config = decodeConfigOption(text);
+
+    if (Option.isSome(config)) return { config: config.value, handedOn };
+
+    if (Option.isNone(decodeLine(text))) {
+      return yield* new RunnerFailed({ detail: "the config line is not a runner config" });
+    }
+
+    handedOn.push(text);
+  }
+});
+
 export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: RunnerInput) {
   const bearerValue = input.env[RUNNER_ENV.BEARER];
 
@@ -1050,28 +1095,41 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = valuesOf(input.env, PROVIDER_CREDENTIALS);
+  const tokens = valuesOf(input.env, [
+    ...PROVIDER_CREDENTIALS,
+    RUNNER_ENV.GIT_CREDENTIAL_TOKEN,
+    RUNNER_ENV.AGY_TOKEN,
+    RUNNER_ENV.AGY_AUTH_STATE,
+  ]);
 
-  const secrets = [bearer, ...tokens];
+  const secrets = [
+    bearer,
+    ...tokens,
+    ...gitProxySecretsOf(input.env),
+    ...namedSecretsOf(input.env),
+  ];
 
-  const lines = yield* Queue.unbounded<string, Cause.Done>();
-  const readsLines = yield* Deferred.make<boolean>();
-  const read = yield* Ref.make(0);
-  yield* input.lines.pipe(
-    Stream.runForEach((text) =>
-      Effect.andThen(
-        Ref.update(read, (count) => count + 1),
-        Queue.offer(lines, text),
+  const incoming = yield* Queue.unbounded<string, Cause.Done>();
+  const refused = yield* Deferred.make<string>();
+  const pulled = input.env[RUNNER_ENV.LINES_URL];
+
+  if (pulled === undefined || pulled === "") {
+    yield* Stream.runIntoQueue(input.lines, incoming).pipe(Effect.forkScoped);
+  } else {
+    yield* readLines({ url: pulled, bearer }, incoming).pipe(
+      Effect.catch((unread) =>
+        Deferred.succeed(refused, `the service refused the launch's lines: ${unread.detail}`),
       ),
-    ),
-    Effect.andThen(Ref.get(read)),
-    Effect.flatMap((count) => (count === 0 ? Effect.succeed(false) : Deferred.await(readsLines))),
-    Effect.flatMap((reads) => (reads ? Effect.void : Queue.end(lines))),
-    Effect.forkScoped,
+      Effect.forkScoped,
+    );
+  }
+
+  const refusedBeforeConfig = Effect.flatMap(Deferred.await(refused), (detail) =>
+    Effect.fail(new RunnerFailed({ detail })),
   );
 
-  const first = yield* Queue.take(lines).pipe(
-    Effect.mapError(() => new RunnerFailed({ detail: "stdin closed before the config line" })),
+  const { config, handedOn } = yield* configTaken(incoming).pipe(
+    Effect.raceFirst(refusedBeforeConfig),
     Effect.timeoutOrElse({
       duration: Duration.millis(RUNNER_CONFIG.WAIT_MS),
       orElse: () =>
@@ -1083,19 +1141,20 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
     }),
   );
 
-  const config = yield* decodeConfig(first).pipe(
-    Effect.mapError(() => new RunnerFailed({ detail: "the config line is not a runner config" })),
-  );
-
-  yield* Deferred.succeed(readsLines, config.linesUrl !== undefined);
+  const lines = yield* Queue.unbounded<string, Cause.Done>();
+  yield* Queue.offerAll(lines, handedOn);
+  yield* Stream.runIntoQueue(Stream.fromQueue(incoming), lines).pipe(Effect.forkScoped);
   const trace = yield* launchTrace(config.trace, config.harness ?? RUNNER_HARNESS.CLAUDE_CODE);
 
-  return yield* runLaunch({ config, lines, bearer, secrets, trace, input }).pipe(trace.traced);
+  return yield* runLaunch({ config, lines, refused, bearer, secrets, trace, input }).pipe(
+    trace.traced,
+  );
 });
 
 interface ReadLaunch {
   readonly config: RunnerConfig;
   readonly lines: Queue.Queue<string, Cause.Done>;
+  readonly refused: Deferred.Deferred<string>;
   readonly bearer: Redacted.Redacted;
   readonly secrets: readonly Redacted.Redacted[];
   readonly trace: LaunchTrace;
@@ -1103,7 +1162,7 @@ interface ReadLaunch {
 }
 
 const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunch) {
-  const { config, lines, bearer, trace, input } = read;
+  const { config, lines, refused, bearer, trace, input } = read;
 
   const onClaudeCode =
     (config.harness ?? RUNNER_HARNESS.CLAUDE_CODE) === RUNNER_HARNESS.CLAUDE_CODE;
@@ -1125,24 +1184,24 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     emit: (message) => Effect.andThen(trace.observe(message), posted.emit(message)),
   };
 
-  const refused = yield* Deferred.make<string>();
-
-  if (config.linesUrl !== undefined) {
-    const read = { url: config.linesUrl, bearer, launch: config.firstSequence };
-    yield* readLines(read, lines).pipe(
-      Effect.catch((unread) =>
-        Deferred.succeed(refused, `the service refused the launch's lines: ${unread.detail}`),
-      ),
-      Effect.forkScoped,
-    );
-  }
-
   const cutOff = Effect.race(
     Effect.map(sink.undelivered, (undelivered) => undelivered.detail),
     Deferred.await(refused),
   );
 
-  const context = { lines, env: harnessEnvOf(env), bearer, sink, cutOff, trace };
+  const context = {
+    lines,
+    env: harnessEnvOf(env, config.harness ?? RUNNER_HARNESS.CLAUDE_CODE),
+    bearer,
+    sink,
+    cutOff,
+    trace,
+  };
+
+  if (!runsOnHost(env)) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* Effect.sync(() => reclaimStaleGitTemps(config.cwd, now));
+  }
 
   const outcome: LaunchOutcome =
     config.harness === RUNNER_HARNESS.CODEX

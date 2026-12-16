@@ -10,6 +10,7 @@ import {
 } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM } from "@repo/features/mention-kind";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
   agentCandidate,
   automationCandidate,
@@ -28,9 +29,11 @@ import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-read
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
+  automationChipMark,
   CHIP_MARK,
   type ChipMark,
   INBOX_LINE_LOOK,
+  machineChipMark,
   type SharedAgentMention,
   type SharedThreadMention,
   type WorkspaceMentions,
@@ -116,6 +119,9 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
   const { workspaceId, step, workspaceName } = reads;
   const marks = new Map<string, ChipMark>();
 
+  const ownTasks = reads.tasks.filter((task) => task.workspaceId === workspaceId);
+  const tasks = new Map(ownTasks.map((task) => [task.id, task]));
+
   const ownAgents = reads.agents.filter(
     (agent) => agent.workspaceId === workspaceId && agent.archivedAt === undefined,
   );
@@ -124,14 +130,19 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
 
   const agents = ownAgents.map(
     (agent): SharedAgentMention => ({
-      ...agentCandidate({ id: agent.id, name: agentNames.get(agent.id) ?? "" }, step),
+      ...agentCandidate(
+        {
+          id: agent.id,
+          name: agentNames.get(agent.id) ?? "",
+          detail: agent.taskId === null ? undefined : tasks.get(agent.taskId)?.name,
+        },
+        step,
+      ),
       taskId: agent.taskId ?? undefined,
       archived: false,
+      summary: agent,
     }),
   );
-
-  const ownTasks = reads.tasks.filter((task) => task.workspaceId === workspaceId);
-  const tasks = new Map(ownTasks.map((task) => [task.id, task]));
 
   const keyOf = (number: number | undefined) =>
     workspaceName === undefined || number === undefined
@@ -164,21 +175,27 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
     [MENTION_FROM.MACHINES, reads.machines === undefined],
   ];
 
-  const rows: WorkspaceMentions = {
-    workspaceId,
-    step,
-    agents,
-    tasks: taskRows,
-    people,
-    threads,
-    automations: (reads.automations ?? []).map((automation) =>
-      automationCandidate(
-        automation,
-        automationTriggerText(automation.trigger, automation.repositories ?? []),
-        step,
-      ),
-    ),
-    machines: (reads.machines ?? []).map((machine) => ({
+  const automations = (reads.automations ?? []).map((automation) => {
+    const row = automationCandidate(
+      automation,
+      automationTriggerText(automation.trigger, automation.repositories ?? []),
+      step,
+    );
+
+    marks.set(row.target, automationChipMark(automation));
+
+    return row;
+  });
+
+  const machines = (reads.machines ?? []).map((machine) => {
+    const target = encodeMention(
+      { kind: MENTION_KIND.MACHINE, machineId: machine.id },
+      { workspace: step, repository: null },
+    );
+
+    marks.set(target, machineChipMark(machine));
+
+    return {
       id: machine.id,
       name: machine.name,
       ownerId: machine.userId,
@@ -186,7 +203,18 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
         reads.members.find((member) => member.userId === machine.userId)?.name,
         DEVICE_PLATFORM_NAME[machine.platform],
       ].filter((term) => term !== undefined),
-    })),
+    };
+  });
+
+  const rows: WorkspaceMentions = {
+    workspaceId,
+    step,
+    agents,
+    tasks: taskRows,
+    people,
+    threads,
+    automations,
+    machines,
     readerId: reads.members.find((member) => member.you)?.userId,
     pending: new Set(unread.flatMap(([from, waits]) => (waits ? [from] : []))),
   };

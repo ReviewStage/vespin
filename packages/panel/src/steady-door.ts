@@ -1,4 +1,4 @@
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
 import { useCallback, useRef, useState } from "react";
 
@@ -18,8 +18,7 @@ export function useSteadyDoor<Args extends readonly unknown[], Answer>(
   const steady = useCallback((...args: Args): Answer => {
     const newest = latest.current;
 
-    if (newest === undefined)
-      throw new Error("A steady door was called before any was handed over.");
+    if (newest === undefined) throw new Error("Stable callback called before it was set.");
 
     return newest(...args);
   }, []);
@@ -83,7 +82,7 @@ function keptPlace<Handed>(
     return keptDoor(kept, handed as (...args: never[]) => void);
   }
 
-  if (Array.isArray(handed)) {
+  if (Arr.isArray(handed)) {
     const within = new Map<number, KeptPlace>();
 
     const items: readonly unknown[] = handed;
@@ -99,7 +98,7 @@ function keptPlace<Handed>(
     const last = kept?.steady;
 
     const same =
-      Array.isArray(last) &&
+      Arr.isArray(last) &&
       last.length === steady.length &&
       steady.every((item, index) => item === last[index]);
 

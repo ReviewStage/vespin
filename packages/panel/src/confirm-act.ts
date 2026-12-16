@@ -28,7 +28,7 @@ export function sameAnswer(answer: ActionResult): ActionResult {
 
 export interface ConfirmAtOnce<Sent> {
   readonly answered: (sent: Sent | undefined) => ActionResult;
-  readonly said: (refusal: ActionResult) => void;
+  readonly said?: ((refusal: ActionResult) => void) | undefined;
 }
 
 export function useConfirmAct<Answer, Sent>(
@@ -50,8 +50,8 @@ export function useConfirmAct<Answer, Sent>(
         const sent = async (): Promise<Sent | undefined> => (await act.send()) ?? undefined;
 
         void sent().then(
-          (heard) => atOnce.said(atOnce.answered(heard)),
-          (thrown: Error) => atOnce.said(act.failed?.(thrown) ?? refusedWith(thrown)),
+          (heard) => atOnce.said?.(atOnce.answered(heard)),
+          (thrown: Error) => atOnce.said?.(act.failed?.(thrown) ?? refusedWith(thrown)),
         );
 
         return Promise.resolve();

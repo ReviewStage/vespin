@@ -36,6 +36,11 @@ import {
   agentMember,
   agentWorkspace as workspaceOfAgent,
 } from "../../github/workspace-repository.js";
+import {
+  GIT_CREDENTIAL_ACCESS,
+  type GitCredentialAccess,
+  type RepositoryCredential,
+} from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   claimWorkspaceCheckout,
@@ -46,8 +51,8 @@ import {
   type RepositorySandbox,
   runInSandbox,
   setCheckoutIdentity,
+  stderrSaid,
 } from "../repository-shell.js";
-import type { FirewallSources, RepositoryCredential } from "../sandbox-firewall.js";
 import { CODER, CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
 
 export class CheckoutRefused extends Data.TaggedError("CheckoutRefused")<{
@@ -257,6 +262,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
     target: ConversationTarget,
     agent: WithRepository<Agent>,
     named?: string,
+    level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
   ): Effect.fn.Return<
     {
       readonly bearer: GitHubBearer;
@@ -288,7 +294,7 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
         });
       }
 
-      return yield* agentRepositoriesToken(target, agent, names, answered);
+      return yield* agentRepositoriesToken(target, agent, names, answered, level);
     }
 
     const reached = yield* Effect.gen(function* () {
@@ -296,7 +302,10 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
 
       if (Option.isNone(workspace)) return Option.none();
 
-      return yield* app.repositoryWriteToken(workspace.value, agent.repository, agentMember(agent));
+      const mint =
+        level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoryReadToken : app.repositoryWriteToken;
+
+      return yield* mint(workspace.value, agent.repository, agentMember(agent));
     }).pipe(Effect.mapError(refusedBy));
 
     if (Option.isNone(reached))
@@ -312,12 +321,16 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
   },
 );
 
-const managerWorkspaceCredential = Effect.fnUntraced(function* (agent: Agent) {
+const managerWorkspaceCredential = Effect.fnUntraced(function* (
+  agent: Agent,
+  level: GitCredentialAccess,
+) {
   const app = yield* GitHubApp;
 
-  const minted = yield* app
-    .workspaceWriteToken(agent.organizationId)
-    .pipe(Effect.mapError(refusedBy));
+  const mint =
+    level === GIT_CREDENTIAL_ACCESS.READ ? app.workspaceReadToken : app.workspaceWriteToken;
+
+  const minted = yield* mint(agent.organizationId).pipe(Effect.mapError(refusedBy));
 
   if (Option.isNone(minted)) return undefined;
   const { bearer, account } = minted.value;
@@ -329,33 +342,33 @@ const managerWorkspaceCredential = Effect.fnUntraced(function* (agent: Agent) {
   } satisfies RepositoryCredential;
 });
 
-export const launchFirewallSources = (target: ConversationTarget, agent: Agent) =>
+export const launchGitHubCredential = (target: ConversationTarget, agent: Agent) =>
   hasRepository(agent)
-    ? agentFirewallSources(target, agent)
-    : agentFirewallSources(target, agent).pipe(
+    ? agentGitHubCredential(target, agent)
+    : agentGitHubCredential(target, agent).pipe(
         Effect.catch((failure) =>
           Effect.as(
             Effect.logWarning(
               `a Manager launched without its workspace's token: ${failure.reason}`,
             ),
-            {},
+            undefined,
           ),
         ),
       );
 
-export const agentFirewallSources = /* @__PURE__ */ Effect.fn("web/agentFirewallSources")(
+export const agentGitHubCredential = /* @__PURE__ */ Effect.fn("web/agentGitHubCredential")(
   function* (
     target: ConversationTarget,
     agent: Agent,
-  ): Effect.fn.Return<FirewallSources, CheckoutRefused, CheckoutServices> {
+    level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
+  ): Effect.fn.Return<RepositoryCredential | undefined, CheckoutRefused, CheckoutServices> {
     if (!hasRepository(agent)) {
-      if (agent.kind !== AGENT_KIND.MANAGER) return {};
-      const github = yield* managerWorkspaceCredential(agent);
+      if (agent.kind !== AGENT_KIND.MANAGER) return undefined;
 
-      return github === undefined ? {} : { github };
+      return yield* managerWorkspaceCredential(agent, level);
     }
 
-    return { github: repositoryCredentialOf(yield* agentRepositoryToken(target, agent)) };
+    return repositoryCredentialOf(yield* agentRepositoryToken(target, agent, undefined, level));
   },
 );
 
@@ -364,17 +377,19 @@ const agentRepositoriesToken = Effect.fnUntraced(function* (
   agent: WithRepository<Agent>,
   repositories: readonly string[],
   answered: number,
+  level: GitCredentialAccess,
 ) {
   const app = yield* GitHubApp;
+
+  const mint =
+    level === GIT_CREDENTIAL_ACCESS.READ ? app.repositoriesReadToken : app.repositoriesWriteToken;
 
   const minted = yield* Effect.gen(function* () {
     const workspace = yield* agentWorkspace(target, agent);
 
     if (Option.isNone(workspace)) return Option.none();
 
-    return Option.some(
-      yield* app.repositoriesWriteToken(workspace.value, repositories, agentMember(agent)),
-    );
+    return Option.some(yield* mint(workspace.value, repositories, agentMember(agent)));
   }).pipe(Effect.mapError(refusedBy));
 
   if (Option.isNone(minted))
@@ -475,45 +490,83 @@ export function repositoryCredentialOf(read: MintedRepository): RepositoryCreden
   return { token: read.bearer.token, fullName: read.fullName, access: read.access };
 }
 
+const FALLBACK_BRANCH_WARNING =
+  "An agent's start branch is no longer on origin; checking out the repository's default branch instead";
+
+function canFallbackToDefaultBranch(
+  agent: Pick<WithRepository<Agent>, "startBranch">,
+  read: Pick<AgentRepositoryRead, "defaultBranch">,
+): boolean {
+  return agent.startBranch !== null && agent.startBranch !== read.defaultBranch;
+}
+
+type CheckoutRepositoryRead = Pick<AgentRepositoryRead, "fullName" | "defaultBranch" | "access"> & {
+  readonly bearer: Pick<AgentRepositoryRead["bearer"], "token">;
+};
+
 export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRepository")(
   function* (
-    agent: WithRepository<Agent>,
+    agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
     sandbox: RepositorySandbox,
-    read: AgentRepositoryRead,
+    read: CheckoutRepositoryRead,
   ): Effect.fn.Return<void, CheckoutRefused> {
-    yield* cloneRepository(
-      sandbox,
-      {
-        fullName: read.fullName,
-        defaultBranch: agent.startBranch ?? read.defaultBranch,
-        recordedAs: agent.repository,
-      },
-      read.bearer.token,
-      { access: read.access },
-    ).pipe(Effect.mapError(refusedWith));
+    const clone = (defaultBranch: string) =>
+      cloneRepository(
+        sandbox,
+        {
+          fullName: read.fullName,
+          defaultBranch,
+          recordedAs: agent.repository,
+        },
+        read.bearer.token,
+        { access: read.access },
+      );
+
+    yield* clone(agent.startBranch ?? read.defaultBranch).pipe(
+      Effect.catchIf(
+        (failure) => failure.branchMissing === true && canFallbackToDefaultBranch(agent, read),
+        () =>
+          Effect.logWarning(FALLBACK_BRANCH_WARNING).pipe(
+            Effect.andThen(clone(read.defaultBranch)),
+          ),
+      ),
+      Effect.mapError(refusedWith),
+    );
   },
 );
 
 export const claimAgentCheckout = /* @__PURE__ */ Effect.fn("web/claimAgentCheckout")(function* (
-  agent: WithRepository<Agent>,
+  agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
   sandbox: RepositorySandbox,
-  read: AgentRepositoryRead,
+  read: CheckoutRepositoryRead,
   folder: string,
+  heldAt: string = folder,
 ): Effect.fn.Return<void, CheckoutRefused> {
-  const claimed = yield* claimWorkspaceCheckout(
-    sandbox,
-    {
-      fullName: read.fullName,
-      defaultBranch: agent.startBranch ?? read.defaultBranch,
-      recordedAs: agent.repository,
-      folder,
-    },
-    read.bearer.token,
-    read.access,
-  ).pipe(Effect.mapError(refusedWith));
+  const claim = (defaultBranch: string) =>
+    claimWorkspaceCheckout(
+      sandbox,
+      {
+        fullName: read.fullName,
+        defaultBranch,
+        recordedAs: agent.repository,
+        folder: heldAt,
+      },
+      read.bearer.token,
+      read.access,
+    );
 
-  if (claimed) return;
-  yield* cloneAgentRepository(agent, sandbox, read);
+  const claimed = yield* claim(agent.startBranch ?? read.defaultBranch).pipe(
+    Effect.catchIf(
+      (failure) => failure.branchMissing === true && canFallbackToDefaultBranch(agent, read),
+      () =>
+        Effect.logWarning(FALLBACK_BRANCH_WARNING).pipe(Effect.andThen(claim(read.defaultBranch))),
+    ),
+    Effect.mapError(refusedWith),
+  );
+
+  if (claimed && heldAt === folder) return;
+
+  if (!claimed) yield* cloneAgentRepository(agent, sandbox, read);
   yield* linkWorkspaceFolder(sandbox, folder).pipe(Effect.mapError(refusedWith));
 });
 
@@ -529,14 +582,14 @@ export const openWorkingFolder = /* @__PURE__ */ Effect.fn("web/openWorkingFolde
   ).pipe(Effect.mapError(refusedWith));
 
   if (made.exitCode !== 0) {
-    return yield* new CheckoutRefused({
-      reason: `\`${MAKE_WORKING_FOLDER}\` exited ${made.exitCode}`,
-    });
+    const said = stderrSaid(made);
+    const exited = `\`${MAKE_WORKING_FOLDER}\` exited ${made.exitCode}`;
+
+    return yield* new CheckoutRefused({ reason: said === "" ? exited : `${exited}: ${said}` });
   }
 });
 
 export interface AgentCheckoutPlan {
-  readonly credential: RepositoryCredential;
   readonly identity: CheckoutIdentity;
 }
 
@@ -546,7 +599,6 @@ export const agentCheckoutPlan = /* @__PURE__ */ Effect.fn("web/agentCheckoutPla
   read: AgentRepositoryRead,
 ): Effect.fn.Return<AgentCheckoutPlan, CheckoutRefused | StoreFailure, CheckoutServices> {
   return {
-    credential: repositoryCredentialOf(read),
     identity: yield* identityOn(target, agent, read),
   };
 });
@@ -589,29 +641,9 @@ export const launchCheckoutRead = /* @__PURE__ */ Effect.fn("web/launchCheckoutR
   );
 });
 
-export const writeAgentCredential = /* @__PURE__ */ Effect.fn("web/writeAgentCredential")(
-  function* (
-    sandbox: RepositorySandbox,
-    credential: RepositoryCredential,
-  ): Effect.fn.Return<void, CheckoutRefused> {
-    const firewall = sandbox.firewall;
-
-    if (firewall === undefined) {
-      return yield* new CheckoutRefused({ reason: REPOSITORY_REFUSAL.NO_FIREWALL });
-    }
-
-    yield* firewall
-      .write({ github: credential })
-      .pipe(
-        Effect.mapError(() => new CheckoutRefused({ reason: REPOSITORY_REFUSAL.CHECKOUT_FAILED })),
-      );
-  },
-);
-
 export const finishCheckoutWith = /* @__PURE__ */ Effect.fn("web/finishCheckoutWith")(function* (
   sandbox: RepositorySandbox,
   plan: AgentCheckoutPlan,
 ): Effect.fn.Return<void, CheckoutRefused> {
-  yield* writeAgentCredential(sandbox, plan.credential);
   yield* setCheckoutIdentity(sandbox, plan.identity).pipe(Effect.mapError(refusedWith));
 });

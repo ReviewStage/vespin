@@ -7,9 +7,9 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Tasks
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -56,6 +56,8 @@ appId: dev.vespin.ios
 - tapOn: "The invite page"
 - assertVisible:
     id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-scrubber"
 - waitForAnimationToEnd
 - takeScreenshot: markdown-picture
 - tapOn:

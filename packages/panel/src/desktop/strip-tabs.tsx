@@ -3,6 +3,10 @@ import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   IconButton,
   type MenuRow,
+  PANE_BAR_FRAME,
+  PANE_BAR_SIZE,
+  PaneBar,
+  type PaneBarMenu,
   PlusIcon,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
@@ -25,8 +29,15 @@ import {
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import type { HeldTranscript } from "../tasks/agent-tab-card.js";
-import { actingCommand, type MenuAction, type MenuEnds, type MenuEntry } from "./action-menu.js";
+import {
+  actingCommand,
+  barMenu,
+  type MenuAction,
+  type MenuEnds,
+  type MenuEntry,
+} from "./action-menu.js";
 import { type AgentMenuDoors, agentMenuGroups } from "./agent-actions.js";
+import { PlaceMore } from "./phone-head.js";
 import { MenuTab } from "./tab-strip.js";
 
 export const CHOSEN_TAB_KEYS: readonly KeyedCommand[] = [
@@ -34,7 +45,6 @@ export const CHOSEN_TAB_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.CLOSE_OTHER_TABS,
   APP_COMMAND.COPY_CONTENT,
   APP_COMMAND.COPY_FULL_TRANSCRIPT,
-  APP_COMMAND.SHOW_TERMINAL,
   APP_COMMAND.OPEN_IN_TASK,
   APP_COMMAND.DELETE,
 ];
@@ -120,6 +130,13 @@ function tabActionItems(
 
       return { ...item, onSelect: () => onAsk(opener) };
     }),
+  );
+}
+
+export function handedBarMenu(thing: string, groups: TabActionGroups): PaneBarMenu {
+  return barMenu(
+    thing,
+    groups.map((group) => group.flatMap((action) => ("onAsk" in action ? [] : [action]))),
   );
 }
 
@@ -309,6 +326,7 @@ export interface TabLook {
   glyphless?: boolean | undefined;
   label: string;
   labelReplayUnmasked?: boolean | undefined;
+  labelReplayPrivate?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;
@@ -345,6 +363,66 @@ export function DoorsTab({
       onClose={doors.onClose}
       groups={(opener) => tabActionItems(tabActionGroups(doors), opener)}
       ends={doors.document}
+    />
+  );
+}
+
+export function DoorsHead({
+  thing,
+  look,
+  doors,
+  actions,
+  onShown,
+  bare = false,
+}: {
+  thing: string;
+  look: TabLook;
+  doors: TabDoors;
+  actions?: React.ReactNode;
+  onShown?: ((shown: ShownTab | undefined) => void) | undefined;
+  bare?: boolean | undefined;
+}): React.JSX.Element {
+  const content = tabContentGroups(doors);
+  useShownTab(onShown, look, content, doors.subject);
+
+  if (bare) {
+    return (
+      <>
+        {actions}
+        {content.length === 0 ? null : (
+          <PlaceMore
+            thing={thing}
+            shown={look.selected}
+            groups={(opener) => tabActionItems(content, opener)}
+            ends={() => doors.document}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <PaneBar
+      frame={PANE_BAR_FRAME.BARE}
+      size={PANE_BAR_SIZE.HEAD}
+      mark={look.glyphless === true ? undefined : look.icon}
+      title={look.label}
+      titleReplayUnmasked={look.labelReplayUnmasked}
+      actions={
+        actions === undefined && content.length === 0 ? undefined : (
+          <>
+            {actions}
+            {content.length === 0 ? null : (
+              <PlaceMore
+                thing={thing}
+                shown={look.selected}
+                groups={(opener) => tabActionItems(content, opener)}
+                ends={() => doors.document}
+              />
+            )}
+          </>
+        )
+      }
     />
   );
 }

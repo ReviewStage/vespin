@@ -1,4 +1,5 @@
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
+import { isTypingKey } from "../../typing-target.js";
 import { BUTTON_SIZE, Button, type ButtonVariant } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -91,7 +92,7 @@ export function mediaKey(
   speeds: MediaSpeeds,
   onAct?: ((act: MediaKeyAct) => void) | undefined,
 ): void {
-  if (media === null || modifiedKey(event)) return;
+  if (media === null || modifiedKey(event) || isTypingKey(event)) return;
   const onButton = event.target instanceof HTMLButtonElement;
   const seek = SEEK_KEYS.get(event.key);
   const speed = SPEED_KEYS.get(event.key);

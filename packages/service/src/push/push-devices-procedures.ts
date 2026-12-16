@@ -13,6 +13,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { refreshLiveActivitiesAfterResponse } from "./live-activities.js";
 
 export interface PushDevicesProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -72,6 +73,7 @@ export function pushDevicesProcedures(seams: PushDevicesProcedureSeams) {
       );
 
       if (!held) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      yield* refreshLiveActivitiesAfterResponse([userId]);
 
       return DONE;
     }),

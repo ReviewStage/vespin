@@ -4,12 +4,14 @@ import {
   type UndeliveredReply,
   undeliveredFromKept,
   undeliveredSettled,
+  withUndeliveredFiles,
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Predicate, Schema } from "effect";
 import { useMemo } from "react";
 import { Settings } from "react-native";
+import { type KeptUndeliveredFiles, keepUndeliveredFiles } from "../kept-draft-files.js";
 
 const UNDELIVERED_KEY = "inboxUndelivered";
 
@@ -53,13 +55,46 @@ export function keepUndelivered(accountId: string, line: UndeliveredReply): void
       ? [...lines, { accountId, line }]
       : lines.map((each, index) => (index === at ? { accountId, line } : each)),
   );
+  keepUndeliveredFiles(line.key, line.attachments, line.at);
 }
 
 export function dropUndelivered(key: string): void {
   const lines = held.read();
+  keepUndeliveredFiles(key, [], 0);
 
   if (!lines.some((each) => each.line.key === key)) return;
   keep(lines.filter((each) => each.line.key !== key));
+}
+
+export function restoreUndeliveredFiles(
+  accountId: string,
+  kept: readonly KeptUndeliveredFiles[],
+): void {
+  if (kept.length === 0) return;
+
+  const byKey = new Map(kept.map((entry) => [entry.key, entry]));
+  const lines = held.read();
+  const standingKeys = new Set(lines.map((each) => each.line.key));
+  let changed = false;
+
+  const next = lines.map((each) => {
+    if (each.accountId !== accountId) return each;
+    const entry = byKey.get(each.line.key);
+
+    if (entry === undefined) return each;
+    const restored = withUndeliveredFiles(each.line, entry.files);
+
+    if (restored === each.line) return each;
+    changed = true;
+
+    return { ...each, line: restored };
+  });
+
+  if (changed) held.set(next);
+
+  for (const entry of kept) {
+    if (!standingKeys.has(entry.key)) keepUndeliveredFiles(entry.key, [], 0);
+  }
 }
 
 export function undeliveredLine(key: string): UndeliveredReply | undefined {
@@ -77,6 +112,8 @@ export function settleUndelivered(items: readonly Pick<InboxItem, "id" | "thread
   );
 
   if (settled.size === 0) return;
+
+  for (const key of settled) keepUndeliveredFiles(key, [], 0);
   keep(lines.filter((each) => !settled.has(each.line.key)));
 }
 

@@ -42,6 +42,7 @@ import {
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
   type TasksWorkspaceInviteParams,
+  type TasksWorkspaceLinearAnswer,
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
@@ -143,8 +144,8 @@ import {
 } from "./workspace-environment-follow.js";
 import {
   heldWorkspaceIntegrations,
+  linearDisconnect,
   sentryDisconnect,
-  slackBotAnswered,
   slackBotChannel,
   slackBotDisconnect,
   slackBotRepository,
@@ -204,10 +205,11 @@ export interface WorkspacesClient {
     | "setPhoto"
     | "githubConnect"
     | "githubDisconnect"
+    | "linearInstall"
+    | "linearDisconnect"
     | "sentryInstall"
     | "sentryDisconnect"
     | "slackBot"
-    | "slackBotConnect"
     | "slackBotInstall"
     | "slackBotDisconnect"
     | "slackBotNotifications"
@@ -330,7 +332,6 @@ function workspaceAnswered<const Field extends string>(field: Field) {
   return <Value>(
     answer: { readonly [Key in Field]: Value } | { readonly failure: WorkspaceCallFailure },
   ): Effect.Effect<Value, ActRefused> =>
-    // SAFETY: an answer that carries no failure is the value under `field`, by its type.
     "failure" in answer ? workspaceRefused(answer.failure) : Effect.succeed(answer[field]);
 }
 
@@ -1295,16 +1296,18 @@ function workspacePeopleActs(
   };
 }
 
-function workspaceConnectionActs(
-  { dependencies, served, gate }: WorkspacesReach,
-  { integrated }: WorkspaceParts,
-): Pick<
+function workspaceConnectionActs({
+  dependencies,
+  served,
+  gate,
+}: WorkspacesReach): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_GITHUB_CONNECT"
   | "WORKSPACE_GITHUB_DISCONNECT"
+  | "WORKSPACE_LINEAR_INSTALL"
+  | "WORKSPACE_LINEAR_DISCONNECT"
   | "WORKSPACE_SENTRY_INSTALL"
   | "WORKSPACE_SENTRY_DISCONNECT"
-  | "WORKSPACE_SLACK_BOT_CONNECT"
   | "WORKSPACE_SLACK_BOT_INSTALL"
   | "WORKSPACE_SLACK_BOT_DISCONNECT"
 > {
@@ -1327,6 +1330,28 @@ function workspaceConnectionActs(
 
         if (!disconnected.ok) return yield* workspaceRefused(disconnected.failure);
       }),
+    WORKSPACE_LINEAR_INSTALL: ({ workspaceId }) =>
+      Effect.gen(function* () {
+        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
+        const begun = yield* served(client.workspaces.linearInstall(workspaceId));
+
+        if (!begun.ok) return yield* workspaceRefused(begun.failure);
+
+        return begun.answer;
+      }),
+    WORKSPACE_LINEAR_DISCONNECT: declaredWrite(
+      dependencies.pool,
+      linearDisconnect(({ workspaceId, organizationId }) =>
+        gate()
+          ? Effect.map(
+              served(client.workspaces.linearDisconnect(workspaceId, organizationId)),
+              (linear): TasksWorkspaceLinearAnswer =>
+                linear.ok ? { linear: linear.answer } : { failure: linear.failure },
+            )
+          : Effect.succeed(WORKSPACE_UNANSWERED),
+      ),
+      { answered: workspaceAnswered("linear") },
+    ),
     WORKSPACE_SENTRY_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1349,16 +1374,6 @@ function workspaceConnectionActs(
       ),
       { answered: workspaceAnswered("sentry") },
     ),
-    WORKSPACE_SLACK_BOT_CONNECT: ({ workspaceId }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const connected = yield* served(client.workspaces.slackBotConnect(workspaceId));
-
-        if (connected.ok)
-          yield* integrated.integrations.confirmed(workspaceId, connected.answer.txid);
-
-        return yield* workspaceAnswered("slackBot")(slackBotAnswered(slackBotOf(connected)));
-      }),
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1971,7 +1986,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     acts: {
       ...workspaceRowActs(reach, parts),
       ...workspacePeopleActs(reach, parts),
-      ...workspaceConnectionActs(reach, parts),
+      ...workspaceConnectionActs(reach),
       ...workspaceSettingActs(reach, parts),
       ...workspaceEnvironmentActs(reach, parts),
       ...workspaceSandboxActs(reach, parts),

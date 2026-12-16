@@ -9,10 +9,12 @@ export const APP_SETTING_ID = {
   AGENT_ENTER: "agent_enter",
   COMMIT_AUTHOR: "commit_author",
   AGENT_PERMISSION_MODE: "agent_permission_mode",
+  WORKING_STYLE: "working_style",
   QUIET_DURING_MEETINGS: "quiet_during_meetings",
   ANNOUNCE_SESSIONS: "announce_sessions",
   SHOW_IN_DOCK: "show_in_dock",
   OPEN_AT_LOGIN: "open_at_login",
+  INSTALL_UPDATES: "install_updates",
   AGENT_NOTIFICATIONS: "agent_notifications",
   MACHINE_COMMANDS: "mac_commands",
   KEEP_AWAKE: "keep_awake",
@@ -58,6 +60,7 @@ export const APP_SETTING_ID = {
   NEW_AGENT_SERVERS_OFF: "new_agent_servers_off",
   WORKSPACE_ORDER: "workspace_order",
   INBOX: "inbox_on",
+  DEVELOPER_MODE: "developer_mode",
 } as const;
 
 export type AppSettingId = (typeof APP_SETTING_ID)[keyof typeof APP_SETTING_ID];

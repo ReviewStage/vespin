@@ -28,6 +28,7 @@ function summary(report: CallerReport): string {
     `${count(report.resolved, (entry) => entry.resolution === RESOLUTION.PROCEDURE)} on procedures`,
     `${count(report.resolved, (entry) => entry.resolution === RESOLUTION.ALIAS)} on aliases`,
     `${count(report.resolved, (entry) => entry.resolution === RESOLUTION.PREFIX)} as prefixes`,
+    `${report.foreignSites} sites on another server's API left out`,
   ].join(", ");
 }
 

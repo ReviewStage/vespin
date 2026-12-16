@@ -16,6 +16,7 @@ import {
   type ManagerChatLiveMessage,
   type ManagerChatThreadSummary,
   managerChatAttachmentSchema,
+  managerChatIntentRowField,
   managerChatMessageOf,
   managerChatReactionKindSchema,
 } from "./manager-chat-live.js";
@@ -26,6 +27,7 @@ import {
 } from "./manager-threads-live.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR, memberRefSchema } from "./service-wire.js";
+import { writeViaRowFields } from "./write-via.js";
 
 export const THREAD_KEY = {
   ITEM: "item",
@@ -47,6 +49,7 @@ const threadSummarySchema = EffectSchema.Struct({
       kind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.PERSON),
       userId: EffectSchema.NullOr(EffectSchema.String),
       name: EffectSchema.String,
+      picture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
       firstAt: countedNumber,
     }),
   ),
@@ -77,6 +80,7 @@ const messageRowSchema = EffectSchema.Struct({
   author: inboxMessageSchema.fields.author,
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
+  ...writeViaRowFields,
   text: EffectSchema.String,
   itemText: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
@@ -86,6 +90,7 @@ const messageRowSchema = EffectSchema.Struct({
   attachments: EffectSchema.Array(managerChatAttachmentSchema),
   threadRoot: EffectSchema.NullOr(EffectSchema.String),
   broadcast: EffectSchema.Boolean,
+  ...managerChatIntentRowField,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
   growing: EffectSchema.Boolean,
@@ -104,6 +109,8 @@ const messageRowSchema = EffectSchema.Struct({
   thread: EffectSchema.NullOr(threadSummarySchema),
   slackMirrored: EffectSchema.Boolean,
   slackThreadUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  slackWritten: EffectSchema.optionalKey(EffectSchema.Boolean),
+  slackMessageUrl: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   slackAuthorPicture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   item: EffectSchema.optionalKey(EffectSchema.NullOr(askedItemSchema)),
   settlesAsk: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -141,6 +148,7 @@ export const MANAGER_THREAD_ROWS_READ = liveRead({
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREAD_ROWS,
   params: {
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    claims: LIVE_PARAM.SERVED,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   mode: LIVE_MODE.DELTA,
@@ -174,10 +182,18 @@ function threadOfRow(thread: MessageRow["thread"]): ManagerChatThreadSummary | u
     count: thread.count,
     lastAt: thread.lastAt,
     asked: thread.asked,
-    repliers: thread.repliers.map(({ kind, userId, name, firstAt }) =>
+    repliers: thread.repliers.map(({ kind, userId, name, picture, firstAt }) =>
       kind === MANAGER_CHAT_AUTHOR.AGENT
         ? { kind, name, firstAt }
-        : { kind, userId, name, firstAt },
+        : {
+            kind,
+            userId,
+            name,
+            firstAt,
+            ...(picture === undefined || picture === null || picture === ""
+              ? undefined
+              : { picture }),
+          },
     ),
   };
 }
@@ -192,10 +208,13 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     authorKind: member ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
     authorUserId: row.userId,
     authorName: row.name ?? "",
+    viaClientId: row.viaClientId ?? null,
+    viaName: row.viaName ?? null,
     text: row.text,
     attachments: row.attachments,
     threadRoot: row.threadRoot,
     broadcast: row.broadcast,
+    ...(row.intent === undefined ? undefined : { intent: row.intent }),
     turnId: row.turnId,
     lineId: row.lineId,
     inboxMessageId: row.itemId !== null && member ? row.id : null,
@@ -214,6 +233,8 @@ export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
     pinnedById: row.pinnedById ?? null,
     slackMirrored: row.slackMirrored,
     slackThreadUrl: row.slackThreadUrl ?? null,
+    ...(row.slackWritten === undefined ? undefined : { slackWritten: row.slackWritten }),
+    slackMessageUrl: row.slackMessageUrl ?? null,
     slackAuthorPicture: row.slackAuthorPicture ?? null,
   });
 

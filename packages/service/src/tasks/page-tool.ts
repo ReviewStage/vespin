@@ -1,10 +1,7 @@
 import { posix } from "node:path";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
 import {
   PAGE_BOUNDS,
@@ -17,7 +14,6 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -33,16 +29,10 @@ interface PageSandbox {
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
 }
 
-interface ShowPageChat {
-  readonly manager: Agent;
-  readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
-}
-
 export interface PageToolBinding {
   readonly userId: string;
   readonly home: PageOwner;
   readonly sandbox?: () => Promise<PageSandbox>;
-  readonly chat?: ShowPageChat | undefined;
 }
 
 export const SHOW_PAGE_REFUSAL = {
@@ -56,8 +46,6 @@ export const SHOW_PAGE_REFUSAL = {
     "Not shown: your workspace has no page with that id. Leave `page` out to make a new page, or name a page of your workspace.",
   NO_TASK: "Not shown: this task no longer exists.",
   NO_AGENT: "Not shown: you could not be found just now. The call may be made again.",
-  NOT_POSTED:
-    "Saved, but not posted to your chat just now. Show it again with `page` set to the id answered, to post it rather than make another page.",
   UNAVAILABLE: "Not shown: the page could not be saved just now. The call may be made again.",
 } as const;
 
@@ -81,22 +69,26 @@ const CODER_SHOW_PAGE_INPUT = Schema.Struct({
 const readCoderInput = readEither(CODER_SHOW_PAGE_INPUT);
 
 const THEME_VARIABLES_SAID = Object.values(PAGE_THEME_VARIABLE)
+  .filter((variable) => variable !== PAGE_THEME_VARIABLE.SCROLLBAR)
   .map((variable) => `\`${variable}\``)
   .join(", ");
 
+const PAGE_AUTHORING_WORDS =
+  "Lead with the verdict or takeaway so the reader gets it in 30 seconds. " +
+  "Prefer a visual, comparison, or table over long prose, and tuck deep evidence into `<details>` or tabs. " +
+  "Plain semantic HTML (`h1`–`h4`, `table`, `<details>`, `blockquote`, `code`, `pre`, `a`, `mark`) is styled " +
+  "in the app's light and dark theme out of the box in a low-priority `@layer`, so skip CSS boilerplate unless " +
+  "you want custom layout or visuals—your own `<style>` overrides anything. ";
+
 const PAGE_LAYOUT_WORDS =
-  "It is drawn at its whole height on the transcript's own ground, and opens in the side panel: give " +
-  "`html`, `body`, and the outermost element no background color, and add no outer card, border, banner title, " +
-  "or side padding; a box that needs a ground of its own gets one inside. The body stands centered at reading width; " +
-  "give an element that needs the room, such as a wide chart or a board of many columns, the class " +
-  `\`${PAGE_WIDE_CLASS}\`, or the body itself for a page wide throughout. A wide flex row or grid ` +
-  "centers what it holds unless it sets its own `justify-content`, and scrolls from its start where it overflows. " +
-  "Draw with the app's theme, handed as CSS variables in its light or dark, " +
-  `\`color-scheme\` set to match: ${THEME_VARIABLES_SAID}. ` +
-  `Words on a \`${PAGE_THEME_VARIABLE.ACCENT}\` fill, such as a selected button or tag, take \`${PAGE_THEME_VARIABLE.ACCENT_FOREGROUND}\`. ` +
-  `\`${PAGE_THEME_VARIABLE.ACCENT_TEXT}\` is accent-colored words on the page's own ground, never on \`${PAGE_THEME_VARIABLE.ACCENT}\`. ` +
-  "Let the content set the height: no `vh` units or `height: 100%` on `html` or `body`, and a " +
-  "chart a fixed height in pixels. ";
+  "It renders at its whole height on the transcript's ground and opens in the side panel: keep `html` and `body` " +
+  "transparent with no outer card, border, or side padding, and no `vh` units or `height: 100%` (give charts a " +
+  `fixed pixel height). Add \`class="${PAGE_WIDE_CLASS}"\` to wide elements—or \`body\`—to break past reading width; ` +
+  `the host already injects the full-width breakout CSS for \`.${PAGE_WIDE_CLASS}\`, so just add the class and do not ` +
+  `write custom \`.${PAGE_WIDE_CLASS}\` breakout rules (\`100vw\`, \`margin-left: 50%\`, \`translateX(-50%)\`). ` +
+  `Theme CSS variables (with \`color-scheme\` set): ${THEME_VARIABLES_SAID}. ` +
+  `Use \`${PAGE_THEME_VARIABLE.ACCENT_FOREGROUND}\` on \`${PAGE_THEME_VARIABLE.ACCENT}\` fills, and ` +
+  `\`${PAGE_THEME_VARIABLE.ACCENT_TEXT}\` for accent text on the page ground. `;
 
 export const CODER_SHOW_PAGE_TOOL = {
   name: AGENT_TOOL.SHOW_PAGE,
@@ -105,22 +97,26 @@ export const CODER_SHOW_PAGE_TOOL = {
     "sort, a mockup, or a comparison to click through, when it says more than words would: one self-contained " +
     "HTML file in your sandbox, its scripts and styles inline and libraries only from https://cdnjs.cloudflare.com, " +
     "passed by its `path`. " +
+    PAGE_AUTHORING_WORDS +
     PAGE_LAYOUT_WORDS +
-    "Make it read well on a phone: a viewport meta tag, a layout that reflows to one column, wide tables, code, " +
-    "and charts that scroll inside their own box, and tap targets big enough for a finger. It runs sealed off: it cannot " +
-    "fetch, post, open links or windows, store anything, or load images from the web, so put its " +
-    "data in the page. Never put a secret in a page. Show the page or pictures of it with " +
-    `\`${AGENT_TOOL.SHOW_MEDIA}\`, never both. Call it again with the \`page\` it answered to ` +
-    "replace that page with a new version rather than making another.",
+    "Make it read well on a phone: reflow to one column, keep wide elements scrolling in their own box, and use " +
+    "finger-sized tap targets. It runs sealed off: it cannot fetch, post, open links or windows, store anything, " +
+    "or load images from the web, so inline its data. Never put a secret in a page. Show the page or pictures of " +
+    `it with \`${AGENT_TOOL.SHOW_MEDIA}\`, never both. Call it again with the \`page\` it answered to ` +
+    "replace that page with a new version rather than making another. Each heading takes an `id`: yours, in letters, digits, " +
+    "`-`, and `_`, or its words lowercased with punctuation dropped and spaces as hyphens (a repeat adds `-1`, `-2`), so link a section " +
+    "as the page's link plus `#<id>`.",
   inputSchema: CODER_SHOW_PAGE_INPUT,
 } as const;
 
 const MANAGER_SHOW_PAGE_TOOL = {
   ...CODER_SHOW_PAGE_TOOL,
-  description: CODER_SHOW_PAGE_TOOL.description.replace(
-    "in your transcript, your task's,",
-    "in your chat, where it stands as a card that opens it,",
-  ),
+  description:
+    CODER_SHOW_PAGE_TOOL.description.replace(
+      "in your transcript, your task's,",
+      "saved on you (it posts no message of its own),",
+    ) +
+    ` Link it in \`${AGENT_TOOL.SEND_TO_USER}\` where it belongs so people can open it, or share its id with another agent via \`${AGENT_TOOL.MESSAGE_AGENT}\` (ask option \`{ page, version }\` media only accepts task-owned pages).`,
 } as const;
 
 export function showPageToolOf(manager: boolean) {
@@ -202,32 +198,6 @@ function homeNamed(home: PageOwner | null) {
   return home.kind === PAGE_OWNER.TASK ? { taskId: home.taskId } : { agentId: home.agentId };
 }
 
-function writeChatRow(
-  chat: ShowPageChat,
-  page: { readonly id: string; readonly title: string; readonly home: PageOwner },
-): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const { manager } = chat;
-    const workspace = yield* workspaceOf(manager.userId, manager.organizationId);
-    const slug = Option.getOrUndefined(workspace)?.slug ?? manager.organizationId;
-
-    const target = linkOf(
-      page.home.kind === PAGE_OWNER.TASK
-        ? { kind: LINK_DESTINATION.PAGE, taskId: page.home.taskId, pageId: page.id }
-        : { kind: LINK_DESTINATION.PAGE, agentId: page.home.agentId, pageId: page.id },
-      slug,
-    );
-
-    const written = yield* writeManagerSaid(manager, {
-      clientKey: yield* chat.clientKey,
-      text: mentionMarkdownLink(page.title, target),
-      attachments: [],
-    });
-
-    return written.kind === MANAGER_SAID.KEPT ? Option.some(written.id) : Option.none();
-  });
-}
-
 export function runShowPage(
   binding: PageToolBinding,
   input: UnparsedWireValue,
@@ -262,25 +232,9 @@ export function runShowPage(
     if (Option.isNone(written.value)) return showPageRejected(writeRefusal(home, page));
     const shown = written.value.value;
 
-    const answer = {
+    return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
       page: { id: shown.id, version: shown.version, ...homeNamed(shown.home) },
     } satisfies WireRecord;
-
-    if (binding.chat === undefined || shown.home === null) return answer;
-
-    const row = yield* writeChatRow(binding.chat, { id: shown.id, title, home: shown.home }).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
-
-    return Option.match(row, {
-      onNone: () => ({
-        ...answer,
-        status: ACTION_RESULT_STATUS.REJECTED,
-        reason: SHOW_PAGE_REFUSAL.NOT_POSTED,
-      }),
-      onSome: (messageId) => ({ ...answer, message_id: messageId }),
-    });
   });
 }

@@ -4,6 +4,8 @@ export const TYPE_ROLE = {
   ROW_TITLE: "body",
   ROW_LINE: "subheadline",
   TIME: "footnote",
+  TAG: "footnote",
+  ROW_TAG: "subheadline",
   GROUP_HEADER: "footnote",
   COUNT: "footnote",
   BADGE: "caption2",

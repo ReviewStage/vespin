@@ -179,7 +179,7 @@ const triggerOf = Effect.fnUntraced(function* (flags: TriggerFlags) {
     flags.trigger.value,
   );
 
-  if (Option.isNone(decoded)) return yield* usage("--trigger is no trigger as JSON.");
+  if (Option.isNone(decoded)) return yield* usage("--trigger is not a valid trigger in JSON.");
 
   if (decoded.value.kind === AUTOMATION_TRIGGER.WEBHOOK) return yield* usage(WEBHOOK_REFUSAL);
 
@@ -434,7 +434,7 @@ const updateCommand = Command.make(
       yield* written(changed.automation, `Changed automation ${changed.automation.id}.`);
     }),
 ).pipe(
-  Command.withDescription("Change an automation: what you leave out stands"),
+  Command.withDescription("Change an automation; options you leave out stay unchanged"),
   Command.withExamples([
     { command: "vespin automation update <automation> --disable", description: "Pause it" },
     {

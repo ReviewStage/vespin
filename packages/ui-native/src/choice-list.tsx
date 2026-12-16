@@ -12,17 +12,12 @@ import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { linkLabels } from "@repo/features/mention-link";
 import { Pressable } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import {
-  AskRows,
-  RecommendedTag,
-  ROW_MARK,
-  type RowMark,
-  useAskRowPadding,
-  useRowMarkWidth,
-} from "./ask-card.js";
+import { AskRows, ROW_MARK, type RowMark, useAskRowPadding, useRowMarkWidth } from "./ask-card.js";
+import { RecommendedTag } from "./ask-recommended-tag.js";
 import { CHIP_SIZE } from "./button.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { font } from "./font.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { markdownPlain } from "./markdown-model.js";
@@ -251,7 +246,10 @@ export function ChoiceList(props: ChoiceListProps) {
             onPress:
               onChange === undefined
                 ? undefined
-                : () => onChange(nextPicked(picked, choice.label, multiple)),
+                : () => {
+                    buzz(BUZZ.SELECTION);
+                    onChange(nextPicked(picked, choice.label, multiple));
+                  },
           }))}
         />
       ) : (
@@ -266,7 +264,10 @@ export function ChoiceList(props: ChoiceListProps) {
                   onPress={
                     onChange === undefined
                       ? undefined
-                      : () => onChange(nextPicked(picked, choice.label, multiple))
+                      : () => {
+                          buzz(BUZZ.SELECTION);
+                          onChange(nextPicked(picked, choice.label, multiple));
+                        }
                   }
                   repository={repository}
                   onOpenLink={onOpenLink}
@@ -284,7 +285,14 @@ export function ChoiceList(props: ChoiceListProps) {
                     choice={{ label: none.label }}
                     picked={none.picked}
                     recommended={false}
-                    onPress={none.onPress}
+                    onPress={
+                      none.onPress === undefined
+                        ? undefined
+                        : () => {
+                            buzz(BUZZ.SELECTION);
+                            none.onPress?.();
+                          }
+                    }
                     repository={repository}
                     onOpenLink={onOpenLink}
                   />,

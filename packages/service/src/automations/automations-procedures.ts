@@ -7,10 +7,10 @@ import {
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { Array as Arr, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -19,6 +19,8 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { proposedRunsOn } from "../inbox/proposal-confirms.js";
+import { settleProposalAsk } from "../inbox/setup-asks.js";
 import { AUTOMATION_RUNS_HELD } from "../live/reads/automations.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
@@ -53,11 +55,23 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
     }),
 
     create: automations.create.effect(function* ({ input: made, context: { userId } }) {
+      const runsOn =
+        made.proposal === undefined
+          ? null
+          : yield* proposedRunsOn(userId, made.workspaceId, made.proposal);
+
       const created = yield* createAutomationAs(
         userId,
         made,
         SERVER_AUTOMATION_SOURCE.MEMBER,
-        null,
+        runsOn,
+      );
+
+      yield* settleProposalAsk(
+        userId,
+        made.workspaceId,
+        PROPOSAL_SETUP_KEY.AUTOMATION,
+        made.proposal,
       );
 
       return {
@@ -80,32 +94,17 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
 
     change: automations.change.effect(function* ({
       input: { params, body: asked },
-      context: { userId, request },
+      context: { userId },
     }) {
       const id = yield* pathUuid(params.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
       if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const { action } = asked;
-
-      const disabledServers =
-        action?.disabledServers === undefined
-          ? undefined
-          : switchedOffServers(
-              request,
-              standing.value.action.disabledServers ?? [],
-              action.disabledServers,
-            );
-
-      if (action?.disabledServers !== undefined && disabledServers === undefined)
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       const written = yield* changeAutomationAs(
         userId,
         standing.value,
-        action === undefined || disabledServers === undefined
-          ? asked
-          : { ...asked, action: { ...action, disabledServers } },
+        asked,
         SERVER_AUTOMATION_SOURCE.MEMBER,
         undefined,
       );
@@ -153,6 +152,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         key,
         () => routedSessions<TypedTurn>(userId),
         memberAskedRun(userId),
+        { payload: input.body.payload, replayRunId: input.body.replayRunId },
       );
 
       return {

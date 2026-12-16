@@ -362,7 +362,7 @@ export function WorkspaceScreen({
 }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
   const query = workspaceReadQuery(id);
-  const read = useQuery({ ...adminWorkspaceQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminWorkspaceQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.WORKSPACES, onBack };

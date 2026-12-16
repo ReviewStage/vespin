@@ -105,6 +105,8 @@ function excerptRowsOf(thread: ReviewThread): readonly ExcerptRow[] | undefined 
       row.kind === DIFF_ROW.ADDED || row.kind === DIFF_ROW.REMOVED ? row.kind : CODE_ROW.CONTEXT,
     text: row.text,
     lit: own.has(row),
+    oldLine: row.oldLine,
+    newLine: row.newLine,
   }));
 }
 

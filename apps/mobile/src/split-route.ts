@@ -20,14 +20,13 @@ import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
 export const SPLIT_TAB = {
-  INBOX: "/inbox",
   TASKS: "/tasks",
   AGENTS: IOS_AGENTS_ROUTE,
 } as const;
 
 export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
 
-export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
+export { STAYS_PAGE } from "@repo/features/ios-chat-ask-route";
 
 function itemRoute(tab: SplitTab, id: string): string {
   return iosRouteOnTab(`${tab}/${encodeURIComponent(id)}`, undefined);

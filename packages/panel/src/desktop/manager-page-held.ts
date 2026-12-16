@@ -3,7 +3,11 @@ import { ConversationPlace } from "@repo/ui/conversation";
 import { Store, useSelector } from "@tanstack/react-store";
 import { useMemo } from "react";
 import type { ManagerStep } from "../places/task-step.js";
-import { SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
+import { selectDeveloperMode, useAppStateSlice } from "../use-app-state.js";
+
+export function shownManagerView(view: ManagerView, developer: boolean): ManagerView {
+  return view === MANAGER_VIEW.TRANSCRIPT && !developer ? MANAGER_VIEW.MESSAGES : view;
+}
 
 export function showsThreadBeside(view: ManagerView): boolean {
   return view !== MANAGER_VIEW.OVERVIEW;
@@ -12,8 +16,9 @@ export function showsThreadBeside(view: ManagerView): boolean {
 export class ManagerPageHeld {
   readonly view = new Store<ManagerView>(MANAGER_VIEW.MESSAGES);
   readonly inboxThread = new Store<string | undefined>(undefined);
+  readonly mailThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
-  readonly threadWidth = new Store<number>(SIDE_PANEL_WIDTH.DEFAULT);
+  readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
   readonly #threads = new Map<string, ConversationPlace>();
 
@@ -49,7 +54,8 @@ export function useManagerStep(
   agentId: string | undefined,
 ): ManagerStep | undefined {
   const held = agentId === undefined ? UNHELD : pages.of(agentId);
-  const view = useSelector(held.view);
+  const developer = useAppStateSlice(selectDeveloperMode) === true;
+  const view = shownManagerView(useSelector(held.view), developer);
   const thread = useSelector(held.besideThread);
 
   return useMemo(() => {

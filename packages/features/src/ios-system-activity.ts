@@ -18,7 +18,7 @@ import {
   taskLinkStep,
 } from "./link-grammar.js";
 import { LINK_ORIGIN } from "./link-home.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 import { TASK_STATUS_WORDS } from "./task-standing-words.js";
 import type { TaskSummary } from "./task-wire.js";
 import type { Workspace } from "./workspace-wire.js";
@@ -69,7 +69,7 @@ export function threadActivity(
   const step = linkWorkspaceStep(holderWorkspaceId(holder), workspaces);
 
   return {
-    title: cardTitle(item.title),
+    title: storedTitle(item.title),
     webpageUrl: linkOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id }, step),
   };
 }

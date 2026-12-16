@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from "effect";
 import type { CdpCommand, CdpSession } from "../agents/browser/browser-cdp.js";
 import { EXCESS_KEYS, type UnparsedWireValue } from "../core.js";
 
-const PICK_CROP = { MARGIN: 24, MAX_SIDE: 1_024, QUALITY: 75 } as const;
+const PICK_CROP = { MARGIN: 24, MAX_SIDE: 1_024, QUALITY: 0.75, SHOT_QUALITY: 90 } as const;
 
 const PICK_WORLD = "vespin-pick";
 
@@ -59,6 +59,7 @@ const readDescribed = read(
 const readWorld = read(Schema.Struct({ executionContextId: Schema.Number }));
 const readResolved = read(Schema.Struct({ object: Schema.Struct({ objectId: Schema.String }) }));
 const readCaptured = read(Schema.Struct({ data: Schema.String }));
+const readCropped = read(Schema.Struct({ result: Schema.Struct({ value: Schema.String }) }));
 
 const readDescription = read(
   Schema.Struct({
@@ -71,8 +72,6 @@ const readDescription = read(
         top: Schema.Finite,
         width: Schema.Finite,
         height: Schema.Finite,
-        scrollX: Schema.Finite,
-        scrollY: Schema.Finite,
         viewWidth: Schema.Finite,
         viewHeight: Schema.Finite,
       }),
@@ -146,11 +145,24 @@ const DESCRIBE = `function () {
     top: rect.top,
     width: rect.width,
     height: rect.height,
-    scrollX: window.scrollX,
-    scrollY: window.scrollY,
     viewWidth: document.documentElement.clientWidth,
     viewHeight: document.documentElement.clientHeight,
   };
+}`;
+
+const CROP = `async function (shot, region, quality) {
+  const bytes = Uint8Array.from(atob(shot), (char) => char.charCodeAt(0));
+  const image = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+  const ratio = image.width / window.innerWidth;
+  const width = Math.max(1, Math.round(region.width * region.scale));
+  const height = Math.max(1, Math.round(region.height * region.scale));
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d").drawImage(image, region.x * ratio, region.y * ratio, region.width * ratio, region.height * ratio, 0, 0, width, height);
+  image.close();
+  const crop = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality })).arrayBuffer());
+  let text = "";
+  for (let at = 0; at < crop.length; at += 0x8000) text += String.fromCharCode(...crop.subarray(at, at + 0x8000));
+  return btoa(text);
 }`;
 
 const cut = (text: string, most: number) =>
@@ -235,13 +247,11 @@ interface Seen {
   readonly top: number;
   readonly width: number;
   readonly height: number;
-  readonly scrollX: number;
-  readonly scrollY: number;
   readonly viewWidth: number;
   readonly viewHeight: number;
 }
 
-function clipOf(seen: Seen) {
+function regionOf(seen: Seen) {
   const { MARGIN, MAX_SIDE } = PICK_CROP;
   const left = Math.max(0, seen.left - MARGIN);
   const top = Math.max(0, seen.top - MARGIN);
@@ -253,8 +263,8 @@ function clipOf(seen: Seen) {
   if (width < 1 || height < 1) return undefined;
 
   return {
-    x: left + seen.scrollX,
-    y: top + seen.scrollY,
+    x: left,
+    y: top,
     width,
     height,
     scale: Math.min(1, MAX_SIDE / Math.max(width, height)),
@@ -319,23 +329,38 @@ export function pickAt(target: PickTarget, point: PagePoint): Effect.Effect<Pick
     );
 
     const seen = described?.result.value;
-    const clip = seen === undefined ? undefined : clipOf(seen);
+    const region = seen === undefined ? undefined : regionOf(seen);
 
-    if (seen === undefined || clip === undefined) return undefined;
-    const captureParams = { format: "jpeg", quality: PICK_CROP.QUALITY, clip };
+    if (seen === undefined || region === undefined) return undefined;
+    const shotParams = { format: "jpeg", quality: PICK_CROP.SHOT_QUALITY };
 
-    const [captured, named] = yield* Effect.all(
+    const [shot, named] = yield* Effect.all(
       [
-        ask(target, { method: "Page.captureScreenshot", params: captureParams }, readCaptured),
+        ask(target, { method: "Page.captureScreenshot", params: shotParams }, readCaptured),
         roleOf(target, backendNodeId),
       ],
       { concurrency: "unbounded" },
     );
 
-    if (
-      captured === undefined ||
-      (captured.data.length * 3) / 4 > BROWSER_PICK_BOUNDS.MAX_CROP_BYTES
-    )
+    if (shot === undefined) return undefined;
+
+    const cropParams = {
+      functionDeclaration: CROP,
+      executionContextId: world.executionContextId,
+      arguments: [{ value: shot.data }, { value: region }, { value: PICK_CROP.QUALITY }],
+      awaitPromise: true,
+      returnByValue: true,
+    };
+
+    const cropped = yield* ask(
+      target,
+      { method: "Runtime.callFunctionOn", params: cropParams },
+      readCropped,
+    );
+
+    const crop = cropped?.result.value;
+
+    if (crop === undefined || (crop.length * 3) / 4 > BROWSER_PICK_BOUNDS.MAX_CROP_BYTES)
       return undefined;
 
     return {
@@ -346,7 +371,7 @@ export function pickAt(target: PickTarget, point: PagePoint): Effect.Effect<Pick
       name: named.name,
       tag: seen.tag,
       text: seen.text,
-      crop: captured.data,
+      crop,
     };
   });
 }

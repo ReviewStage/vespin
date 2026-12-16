@@ -3,7 +3,7 @@ import { Schema as EffectSchema } from "effect";
 import { DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
-import { machineCommandModeSchema } from "./machine-command-wire.js";
+import { machineCommandModeSchema, machineUsageSchema } from "./machine-command-wire.js";
 import {
   isPlayedPicture,
   PICTURE_TYPE,
@@ -262,6 +262,7 @@ export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
       computerUse: EffectSchema.optionalKey(EffectSchema.Boolean),
       running: EffectSchema.optionalKey(EffectSchema.Array(machineRunningAgentSchema)),
       runningCount: EffectSchema.optionalKey(EffectSchema.Number),
+      usage: EffectSchema.optionalKey(machineUsageSchema),
     }),
   ),
 });

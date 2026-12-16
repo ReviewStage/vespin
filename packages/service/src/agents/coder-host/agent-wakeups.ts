@@ -3,7 +3,7 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { deleteAgentWakeup, standingAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Cause,
@@ -28,7 +28,11 @@ import { routedSessions } from "./runtime-sessions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-export type AgentWakeupServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox;
+export type AgentWakeupServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | GitHubApp
+  | SandboxRegistry;
 
 interface PublishedAgentWakeup {
   readonly wakeupId: string;

@@ -320,7 +320,6 @@ function DockRow({ task, remove }: { task: CatalogTask; remove: ReactNode }): Re
       taskId={task.id}
       name={task.name}
       cells={DOCK_CELLS}
-      edges={TASK_ROW_EDGES.BARE}
       content={{
         [TASK_ROW_CELL.RELATION]:
           task.kind === undefined ? null : <RelationPill kind={task.kind} />,
@@ -457,7 +456,6 @@ function GlanceRows(): React.JSX.Element {
           [TASK_ROW_CELL.REPOSITORY]: "relay",
           [TASK_ROW_CELL.UPDATED]: <Time at={AN_HOUR_AGO} hint={false} />,
         }}
-        edges={TASK_ROW_EDGES.UNCHOSEN}
         onOpen={ignore}
       />
       <TaskRow
@@ -473,7 +471,6 @@ function GlanceRows(): React.JSX.Element {
           [TASK_ROW_CELL.AGENTS]: "Cloud",
           [TASK_ROW_CELL.UPDATED]: <Time at={AN_HOUR_AGO} hint={false} />,
         }}
-        edges={TASK_ROW_EDGES.UNCHOSEN}
         onOpen={ignore}
       />
     </TaskRows>
@@ -490,7 +487,6 @@ function ReadingRowsSkeleton(): React.JSX.Element {
           key={name}
           cells={GLANCE_CELLS}
           name={name}
-          edges={TASK_ROW_EDGES.UNCHOSEN}
           content={{
             [TASK_ROW_CELL.STATUS]: <Skeleton kind={SKELETON_KIND.CIRCLE} width="16px" />,
             [TASK_ROW_CELL.REPOSITORY]: <Skeleton width="72px" />,

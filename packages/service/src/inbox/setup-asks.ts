@@ -1,0 +1,85 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseServices } from "@repo/database/core/query";
+import { storeWriter } from "@repo/database/models/writer";
+import { INBOX_REPLY, setupSettleRefusal } from "@repo/features/inbox-wire";
+import type { ModelProvider } from "@repo/features/models-wire";
+import type { ProposalSetupKey } from "@repo/features/setup-proposal-wire";
+import type { SandboxRegistry } from "@repo/sandbox";
+import { agentKeyLink } from "@repo/settings/settings-views";
+import { Effect } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { afterResponse } from "../http/after-response.js";
+import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { readOpenSetupAsks } from "./inbox-store.js";
+import { answeredAsMember } from "./member-answer.js";
+
+const settledAsks = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  key: string,
+  workspaceId: string | null,
+  subject: string | null = null,
+) {
+  const writer = storeWriter({ tools: CODER_TOOL_SET });
+
+  const open = yield* hostedStoreOrUnavailable(
+    readOpenSetupAsks(userId, key, workspaceId, null, subject),
+  );
+
+  yield* Effect.forEach(
+    open,
+    ({ itemId, askId }) =>
+      answeredAsMember(writer, userId, itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        attachments: [],
+        answers: { ask: askId, reply: INBOX_REPLY.DONE },
+        refusalOf: setupSettleRefusal,
+      }).pipe(
+        Effect.catch((refusal) =>
+          Effect.logWarning("a setup card was not settled", { refusal: refusal.error }),
+        ),
+      ),
+    { discard: true },
+  );
+});
+
+export type SetupSettleServices = DatabaseServices | HttpClient.HttpClient | SandboxRegistry;
+
+export function settleSetupAsks(
+  userId: string,
+  key: string,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return afterResponse("a setup card's settling", settledAsks(userId, key, null));
+}
+
+export function settleWorkspaceSetupAsks(
+  userId: string,
+  workspaceId: string,
+  key: string,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return afterResponse("a workspace setup card's settling", settledAsks(userId, key, workspaceId));
+}
+
+export function settleProposalAsk(
+  userId: string,
+  workspaceId: string | undefined,
+  key: ProposalSetupKey,
+  subject: string | undefined,
+): Effect.Effect<void, never, SetupSettleServices> {
+  return subject === undefined
+    ? Effect.void
+    : afterResponse(
+        "a proposal card's settling",
+        settledAsks(userId, key, workspaceId ?? null, subject),
+      );
+}
+
+export function settleProviderKeyAsks(
+  userId: string,
+  provider: ModelProvider,
+): Effect.Effect<void, never, SetupSettleServices> {
+  const { section } = agentKeyLink(provider);
+
+  return section === undefined ? Effect.void : settleSetupAsks(userId, section);
+}

@@ -5,6 +5,7 @@ import { PICTURE_TYPE, type PictureType } from "../picture-wire.js";
 export const FEEDBACK_KIND = {
   FEEDBACK: "feedback",
   PROMPT: "prompt",
+  CONNECTION: "connection",
 } as const;
 
 export type FeedbackKind = (typeof FEEDBACK_KIND)[keyof typeof FEEDBACK_KIND];
@@ -25,12 +26,18 @@ export const FEEDBACK_LIMITS = {
   EMAIL_MAX_LENGTH: 254,
   MAX_IMAGES: 3,
   IMAGE_MAX_BYTES: 900_000,
+  WORKSPACE_ID_MAX_LENGTH: 64,
 } as const;
 
 export interface FeedbackImage {
   name: string;
   mediaType: FeedbackImageType;
   base64: string;
+}
+
+export interface FeedbackWorkspace {
+  id: string;
+  name: string;
 }
 
 export interface FeedbackSubmission {
@@ -40,6 +47,7 @@ export interface FeedbackSubmission {
   email?: string;
   images: readonly FeedbackImage[];
   experiment?: string;
+  workspace?: FeedbackWorkspace;
 }
 
 const EXPERIMENT_KEY_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
@@ -89,6 +97,12 @@ const feedbackSubmissionSchema = Schema.Struct({
   email: Schema.optional(creditLineSchema(FEEDBACK_LIMITS.EMAIL_MAX_LENGTH)),
   images: Schema.Array(feedbackImageSchema).check(Schema.isMaxLength(FEEDBACK_LIMITS.MAX_IMAGES)),
   experiment: Schema.optional(Schema.String.check(Schema.isPattern(EXPERIMENT_KEY_PATTERN))),
+  workspace: Schema.optional(
+    Schema.Struct({
+      id: creditLineSchema(FEEDBACK_LIMITS.WORKSPACE_ID_MAX_LENGTH).check(Schema.isNonEmpty()),
+      name: creditLineSchema(FEEDBACK_LIMITS.NAME_MAX_LENGTH).check(Schema.isNonEmpty()),
+    }),
+  ),
 });
 
 const readFeedbackSubmission = Schema.decodeUnknownOption(feedbackSubmissionSchema);
@@ -98,7 +112,7 @@ export function feedbackSubmission(value: UnparsedWireValue): FeedbackSubmission
   const read = Option.getOrUndefined(readFeedbackSubmission(value));
 
   if (read === undefined) return undefined;
-  const { kind, message, name, email, images, experiment } = read;
+  const { kind, message, name, email, images, experiment, workspace } = read;
 
   return {
     kind,
@@ -107,5 +121,6 @@ export function feedbackSubmission(value: UnparsedWireValue): FeedbackSubmission
     ...(email ? { email } : undefined),
     images: images.map((image) => ({ ...image, name: image.name.trim() })),
     ...(experiment === undefined ? undefined : { experiment }),
+    ...(workspace === undefined ? undefined : { workspace: { ...workspace } }),
   };
 }

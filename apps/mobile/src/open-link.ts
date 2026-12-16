@@ -3,7 +3,7 @@ import { openURL } from "expo-linking";
 import { useRouter } from "expo-router";
 import { useCallback } from "react";
 import { handHostConnect } from "./host-connect-link.js";
-import { useOnTab } from "./tab-route.js";
+import { useOnTabHeld } from "./inbox/use-held-route.js";
 
 export const LINK_OPENS = {
   OVER: "over",
@@ -12,7 +12,7 @@ export const LINK_OPENS = {
 
 export type LinkOpens = (typeof LINK_OPENS)[keyof typeof LINK_OPENS];
 
-const ON_TAB_ANCHORED = { withAnchor: true } as const;
+export const ON_TAB_ANCHORED = { withAnchor: true } as const;
 
 export function openInSafari(address: string): void {
   openURL(address).catch((cause: unknown) => console.error("The address did not open.", cause));
@@ -23,7 +23,7 @@ export function useOpenLink(
   opens: LinkOpens = LINK_OPENS.OVER,
 ): (address: string) => void {
   const router = useRouter();
-  const onTab = useOnTab();
+  const onTab = useOnTabHeld();
 
   return useCallback(
     (address: string) => {

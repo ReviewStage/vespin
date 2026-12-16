@@ -1,27 +1,107 @@
 import { INLINE_SPAN, readInline } from "./composer-markdown.js";
 import { fenceOpened } from "./markdown-fence.js";
-import { linkLabels } from "./mention-link.js";
+import {
+  bareAddressesIn,
+  LINK_PIECE,
+  type LinkPiece,
+  linkLabels,
+  linkPieces,
+} from "./mention-link.js";
 import { namedPlainLinks, type PlainLinkNames } from "./place-chip-model.js";
 
 const LINE_MARKS = /^(?:#{1,6}|>|[-*+]|\d+[.)])\s+/u;
+
+const STORED_TITLE_MARKS = /^(?:#{1,6}|>|[-*+])\s+/u;
 
 const STRAY_MARKS = /\*\*|`/gu;
 
 const CUT_MARK = "…";
 
+type LinkPieceOf<Kind extends LinkPiece["kind"]> = Extract<LinkPiece, { readonly kind: Kind }>;
+
+const LINK_SLOT = "\uFFFC";
+
 const PLAIN_WORDS_KEPT = 1000;
 
 const plainWordsKept = new Map<string, string>();
 
-export function cardTitle(text: string, links?: PlainLinkNames): string {
-  const first = text
+function firstLine(text: string): string | undefined {
+  return text
     .split("\n")
     .find((line) => line.trim().length > 0 && fenceOpened(line.trimStart()) === undefined);
+}
+
+export function cardTitle(text: string, links?: PlainLinkNames): string {
+  const first = firstLine(text);
 
   if (first === undefined) return "";
   const said = plainLine(first);
 
   return links === undefined ? said : namedPlainLinks(said, links);
+}
+
+function addressPieces(words: string): readonly LinkPiece[] {
+  const pieces: LinkPiece[] = [];
+  let from = 0;
+
+  for (const { start, end, target } of bareAddressesIn(words)) {
+    pieces.push({ kind: LINK_PIECE.WORDS, words: words.slice(from, start) });
+    pieces.push({ kind: LINK_PIECE.LINK, label: target, target, name: target });
+    from = end;
+  }
+
+  return [...pieces, { kind: LINK_PIECE.WORDS, words: words.slice(from) }];
+}
+
+function trimmedEnds(pieces: readonly LinkPiece[]): readonly LinkPiece[] {
+  const last = pieces.length - 1;
+
+  return pieces.flatMap((piece, at): readonly LinkPiece[] => {
+    if (piece.kind !== LINK_PIECE.WORDS) return [piece];
+    const started = at === 0 ? piece.words.trimStart() : piece.words;
+    const words = at === last ? started.trimEnd() : started;
+
+    return words === "" ? [] : [{ ...piece, words }];
+  });
+}
+
+function plainLink(link: LinkPieceOf<typeof LINK_PIECE.LINK>): LinkPiece {
+  if (link.label === link.target) return link;
+
+  return { ...link, label: strayless(link.label), name: strayless(link.name) };
+}
+
+export function storedTitlePieces(title: string): readonly LinkPiece[] {
+  const first = firstLine(title);
+
+  if (first === undefined) return [];
+  const line = cutLinkNamed(first.trim().replace(STORED_TITLE_MARKS, "").replaceAll(LINK_SLOT, ""));
+  const pieces = linkPieces(line);
+  const links = pieces.flatMap((piece) => (piece.kind === LINK_PIECE.LINK ? [piece] : []));
+
+  const words = strayless(
+    pieces.map((piece) => (piece.kind === LINK_PIECE.WORDS ? piece.words : LINK_SLOT)).join(""),
+  ).split(LINK_SLOT);
+
+  return trimmedEnds(
+    words.flatMap((said, at) => {
+      const link = links[at];
+
+      return link === undefined ? addressPieces(said) : [...addressPieces(said), plainLink(link)];
+    }),
+  );
+}
+
+export function storedTitle(title: string, links?: PlainLinkNames): string {
+  return storedTitlePieces(title)
+    .map((piece) => {
+      if (piece.kind === LINK_PIECE.WORDS) return piece.words;
+
+      return links !== undefined && piece.label === piece.target
+        ? namedPlainLinks(piece.target, links)
+        : piece.name;
+    })
+    .join("");
 }
 
 const LINK_READ = {
@@ -70,9 +150,7 @@ function cutLinkNamed(line: string): string {
   return link === undefined ? line : `${cut.slice(0, link.at)}${link.label}${CUT_MARK}`;
 }
 
-function plainLine(line: string): string {
-  const words = linkLabels(cutLinkNamed(line.trim().replace(LINE_MARKS, "")));
-
+function strayless(words: string): string {
   return readInline(words, [])
     .map((span) => {
       const said = words.slice(span.from, span.to);
@@ -80,8 +158,11 @@ function plainLine(line: string): string {
 
       return marked ? said : said.replace(STRAY_MARKS, "");
     })
-    .join("")
-    .trim();
+    .join("");
+}
+
+function plainLine(line: string): string {
+  return strayless(linkLabels(cutLinkNamed(line.trim().replace(LINE_MARKS, "")))).trim();
 }
 
 export function plainWords(text: string): string {

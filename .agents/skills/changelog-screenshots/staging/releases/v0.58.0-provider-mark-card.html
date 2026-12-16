@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; background: #0f0d0b; }
+      #root { width: 2400px; height: 1592px; background: var(--g, #0f0d0b); display: flex; align-items: center; justify-content: center; }
+      svg { width: 560px; height: 560px; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      const q = new URLSearchParams(location.search);
+      const g = q.get("g") || "#0f0d0b", ink = q.get("i") || "#efeae4", m = q.get("m") || "cursor";
+      document.getElementById("root").style.setProperty("--g", g);
+      const marks = {
+        cursor: `<svg viewBox="0 0 24 24"><path fill="${ink}" d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg>`,
+        gemini: `<svg viewBox="0 0 192 192"><defs><linearGradient id="gg" x1="63.88" y1="262.92" x2="143.5" y2="330.05" gradientTransform="translate(0 386) scale(1 -1)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#217bfe"/><stop offset=".27" stop-color="#078efb"/><stop offset=".78" stop-color="#a190ff"/><stop offset="1" stop-color="#bd99fe"/></linearGradient></defs><path fill="url(#gg)" d="M183.65,95.66c-12.07,0-23.22-2.29-33.83-6.79-10.62-4.65-19.98-11-27.83-18.85-7.85-7.85-14.19-17.22-18.85-27.83-4.51-10.61-6.79-21.77-6.79-33.84,0-.19-.15-.35-.35-.35s-.35.16-.35.35c0,12.07-2.36,23.22-7.01,33.84-4.51,10.62-10.78,19.98-18.63,27.83-7.85,7.85-17.22,14.19-27.83,18.85-10.61,4.51-21.77,6.79-33.84,6.79-.19,0-.35.16-.35.35s.16.35.35.35c12.07,0,23.22,2.36,33.84,7.01,10.62,4.51,19.98,10.78,27.83,18.63,7.85,7.85,14.12,17.22,18.63,27.84,4.65,10.61,7.01,21.76,7.01,33.83,0,.19.16.35.35.35s.35-.15.35-.35c0-12.07,2.28-23.22,6.79-33.83,4.65-10.62,10.99-19.98,18.85-27.84,7.85-7.85,17.21-14.12,27.83-18.63,10.61-4.65,21.76-7.01,33.83-7.01.19,0,.35-.15.35-.35s-.16-.35-.35-.35Z"/></svg>`,
+      };
+      document.getElementById("root").innerHTML = marks[m];
+      document.title = "done";
+    </script>
+  </body>
+</html>

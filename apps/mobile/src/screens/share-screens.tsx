@@ -1,5 +1,6 @@
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
-import { shareSendsOf } from "@repo/features/ios-share-send";
+import { shareSendOf } from "@repo/features/ios-share-send";
+import { SHARE_DESTINATION_KIND } from "@repo/features/ios-share-wire";
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef, useState } from "react";
@@ -7,6 +8,7 @@ import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import { useShareSend } from "../share/use-share-send.js";
 import { useShareDestinations } from "../share-sheet.js";
+import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useAttachedPictures } from "../use-attached-pictures.js";
 import { usePillField } from "../use-pill-field.js";
 
@@ -47,41 +49,51 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
     return kept;
   };
 
-  const onSend = (
-    to: readonly string[],
-    sent: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => {
+  const onSend = (to: string, sent: string) => {
     if (destinations === undefined || sending || pictures.opening) return false;
 
     if (sent.trim() !== keyed.current.words.trim()) {
       keyed.current = { words: sent, keys: new Map() };
     }
 
-    const sends = shareSendsOf({
+    const all =
+      destinations.chief === undefined
+        ? destinations.rows
+        : [destinations.chief, ...destinations.rows];
+
+    const share = shareSendOf({
       to,
-      rows:
-        destinations.chief === undefined
-          ? destinations.rows
-          : [destinations.chief, ...destinations.rows],
+      rows: all,
       text: sent,
       attachments: pictures.files ?? [],
       keyOf,
     });
 
+    if (share === undefined) return false;
+
     setSending(true);
     setNote(undefined);
-    void send(sends).then((failed) => {
+    void send(share).then((went) => {
       setSending(false);
 
-      if (failed.length === 0) {
-        if (navigation.isFocused()) router.back();
+      if (!went) {
+        setNote(SHARE_PAGE_WORDS.NOT_SENT);
 
         return;
       }
 
-      leftTicked(failed);
-      setNote(SHARE_PAGE_WORDS.notSent(failed.length));
+      const target = all.find((row) => row.id === to);
+
+      if (target !== undefined && target.kind === SHARE_DESTINATION_KIND.MANAGER) {
+        donateManagerSuggestion({
+          workspaceId: destinations.workspaceId,
+          agentId: target.id,
+          name: target.name,
+          face: target.face,
+        });
+      }
+
+      if (navigation.isFocused()) router.back();
     });
 
     return false;
@@ -95,7 +107,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       onWords={setWords}
       pills={field.pills}
       holdsPictures={pictures.attached.length > 0}
-      initialTicked={draft.destinations}
+      initialPicks={draft.destinations}
       note={note ?? pictures.refusal}
       onSend={onSend}
       onCancel={() => router.back()}

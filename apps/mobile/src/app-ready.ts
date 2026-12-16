@@ -22,9 +22,8 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import Constants from "expo-constants";
 import { useIsFocused } from "expo-router";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -33,6 +32,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { forgetInboxKept, inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
 import {
   hearLaunchPhases,
@@ -85,7 +85,7 @@ const LAUNCH_STARTED_AT = (() => {
   return since === undefined ? undefined : Date.now() - since;
 })();
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const LAUNCHED_BUILD_KEY = "launchedBuild";
 
@@ -98,7 +98,7 @@ const BUILD_LAUNCH: ProductBuildLaunch | undefined =
 
 let landedOn: ProductLanding | undefined;
 
-export function noteLanding(landing: ProductLanding): void {
+function noteLanding(landing: ProductLanding): void {
   landedOn ??= landing;
 }
 
@@ -484,7 +484,7 @@ function useReadyCount(
   }, [count, shown, landing, active, keptRows, splashGone, rowsDrawn]);
 }
 
-export function useAppReadyCount(
+function useAppReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
   rowsKept: boolean | undefined,
@@ -502,8 +502,24 @@ export function useAppReadyCount(
   useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept, inFront && failed);
 }
 
-export function useAppReadyFallback(waiting: boolean): void {
-  const open = useSyncExternalStore(hearClaims, unclaimed) && !waiting;
+export const AppReadyCount = memo(function AppReadyCount({
+  shown,
+  landing,
+  rowsKept,
+  failed,
+}: {
+  readonly shown: boolean;
+  readonly landing: ProductLanding | undefined;
+  readonly rowsKept: boolean | undefined;
+  readonly failed: boolean;
+}): null {
+  useAppReadyCount(shown, landing, rowsKept, failed);
+
+  return null;
+});
+
+export function useAppReadyFallback(): void {
+  const open = useSyncExternalStore(hearClaims, unclaimed);
   const [settled, settle] = useState(false);
 
   useEffect(() => {

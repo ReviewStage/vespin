@@ -8,20 +8,21 @@ import {
 } from "@repo/features/agent-view";
 import {
   AGENT_BOUNDS,
-  type AgentAttachment,
   type AgentPayer,
   type AgentRuntime,
   type AgentTranscriptMessage,
   type AgentTurn,
-  agentAttachmentsSchema,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
+  isUploadedAttachment,
+  type MessageAttachment,
   type MessageComment,
+  messageAttachmentsSchema,
 } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DraftSuggestion, SuggestionSendResult } from "@repo/features/suggestion-model";
 import { STATUS_TONE } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -36,15 +37,16 @@ import {
   useDraftBeside,
   useDraftWords,
 } from "../composer-drafts.js";
-import { keepPictureRead, pictureNow } from "../picture-query.js";
+import { heldUploadNow, keepHeldUpload, keepPictureRead, pictureNow } from "../picture-query.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { closesComposer, SENT_LINE_STATE, type SentLine } from "./agent-model.js";
 import type { BoxWords } from "./box-words.js";
 import { sameNotes, sameSet, useKept } from "./kept-draws.js";
+import type { LinkedSendAsk } from "./linked-send-ask.js";
 import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from "./refused-send.js";
 
-type OutgoingMessage = Omit<AgentMessageParams, "agentId">;
+type OutgoingMessage = Omit<AgentMessageParams, "agentId"> & { readonly showLinked?: true };
 
 export type MessageSender = (agentId: string, message: OutgoingMessage) => Promise<AgentActAnswer>;
 
@@ -60,12 +62,12 @@ export type ComposerNote = Failure & { readonly cause?: unknown };
 
 export interface UnheardWords {
   readonly text: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
 }
 
 interface ComposerHeld {
   readonly words: BoxWords;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
 }
 
 export interface AgentComposerControl {
@@ -81,7 +83,7 @@ export interface AgentComposerControl {
 
 const NOTHING_ASKING: ReadonlySet<string> = new Set();
 
-const NO_FILES: readonly AgentAttachment[] = [];
+const NO_FILES: readonly MessageAttachment[] = [];
 
 interface Held {
   agentId: string;
@@ -118,19 +120,23 @@ function cutFrom(
   return at === -1 ? undefined : new Set(messages.slice(at).map((message) => message.id));
 }
 
-export function fileUrl(file: AgentAttachment): string {
-  return `data:${file.mediaType};base64,${file.data}`;
+export function fileUrl(file: MessageAttachment): string {
+  return isUploadedAttachment(file) ? "" : `data:${file.mediaType};base64,${file.data}`;
 }
 
 function filesHeld(
   client: QueryClient,
   agentId: string,
   files: SendingMessage["files"],
-): readonly AgentAttachment[] {
-  const held = (files ?? []).flatMap(({ name, mediaType, id }) => {
-    const read = id === undefined ? undefined : pictureNow(client, agentId, id);
+): readonly MessageAttachment[] {
+  const held = (files ?? []).flatMap(({ name, mediaType, id }): MessageAttachment[] => {
+    if (id === undefined) return [];
+    const uploaded = heldUploadNow(agentId, id);
 
-    if (read?.kind !== PICTURE_STATE.READY) return [];
+    if (uploaded !== undefined) return [uploaded];
+    const read = pictureNow(client, agentId, id);
+
+    if (read.kind !== PICTURE_STATE.READY) return [];
 
     return [
       {
@@ -142,14 +148,14 @@ function filesHeld(
   });
 
   return Option.getOrElse(
-    Schema.decodeUnknownOption(agentAttachmentsSchema)(held),
+    Schema.decodeUnknownOption(messageAttachmentsSchema)(held),
     () => [] as const,
   );
 }
 
 function lineOf(
   message: SendingMessage,
-  attachments: readonly AgentAttachment[],
+  attachments: readonly MessageAttachment[],
   closed: boolean,
 ): SentLine {
   const state =
@@ -207,7 +213,7 @@ export interface HeldComposer extends AgentComposerControl {
   readonly heldNow: () => BoxHeld;
   readonly unsent: () => {
     readonly words: string;
-    readonly attachments: readonly AgentAttachment[];
+    readonly attachments: readonly MessageAttachment[];
   };
   readonly retryLine: (id: string) => void;
   readonly dropLine: (id: string) => void;
@@ -215,8 +221,9 @@ export interface HeldComposer extends AgentComposerControl {
   readonly failedNotes: ReadonlyMap<string, ComposerNote>;
   readonly sendWords: (
     text: string,
-    attachments?: readonly AgentAttachment[],
+    attachments?: readonly MessageAttachment[],
     unheard?: (went: UnheardWords) => void,
+    showLinked?: true,
   ) => void;
   readonly editing: string | undefined;
   readonly edit: (messageId: string) => void;
@@ -224,7 +231,7 @@ export interface HeldComposer extends AgentComposerControl {
   readonly sendEdit: (
     messageId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     restoreFiles?: boolean,
   ) => void;
   readonly rewindOut: boolean;
@@ -235,8 +242,6 @@ export interface HeldComposer extends AgentComposerControl {
   readonly revert: (messageId: string, restoreFiles?: boolean) => void;
   readonly cut: ReadonlySet<string> | undefined;
   readonly going: ReadonlySet<string>;
-  readonly suggestion: DraftSuggestion | undefined;
-  readonly dropSuggestion: () => void;
 }
 
 export function useAgentComposer(input: {
@@ -254,13 +259,7 @@ export function useAgentComposer(input: {
   starter?: string | undefined;
   shown?: boolean | undefined;
   onOpen?: (() => void) | undefined;
-  sendSuggestion?:
-    | ((
-        suggestion: DraftSuggestion,
-        words: string,
-        attachments: readonly AgentAttachment[],
-      ) => Promise<SuggestionSendResult>)
-    | undefined;
+  linkAsk?: LinkedSendAsk | undefined;
 }): HeldComposer {
   const { agentId, messages, sending } = input;
   const { thread } = input;
@@ -300,19 +299,31 @@ export function useAgentComposer(input: {
 
   const at = latest.current;
 
+  const unkeptUploadWords = (message: SendingMessage): string | undefined => {
+    const words = (message.files ?? []).flatMap(({ name, id }) =>
+      id !== undefined && heldUploadNow(agentId, id) !== undefined
+        ? [ATTACHMENT_REFUSAL.NOT_UPLOADED(name)]
+        : [],
+    );
+
+    return words.length === 0 ? undefined : words.join(" ");
+  };
+
   const noteOf = (message: SendingMessage): ComposerNote | undefined => {
     const { refused } = message;
 
     if (refused === undefined) return undefined;
 
-    const goalWords =
+    const invalidWords =
       refused.failure === AGENT_CALL_FAILURE.INVALID_CHOICE
         ? goalRefusalWords(at.runtime, message.text)
-        : undefined;
+        : refused.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
+          ? unkeptUploadWords(message)
+          : undefined;
 
-    return goalWords === undefined
+    return invalidWords === undefined
       ? { ...messageRefusalNote(refused, at.taskId, at.payer, at.starter), cause: refused }
-      : { reason: FAILURE_REASON.OTHER, text: goalWords, cause: refused };
+      : { reason: FAILURE_REASON.OTHER, text: invalidWords, cause: refused };
   };
 
   const ending = sending.findLast(
@@ -354,15 +365,18 @@ export function useAgentComposer(input: {
   const deliver = (line: {
     readonly clientKey: string;
     readonly text: string;
-    readonly attachments: readonly AgentAttachment[];
+    readonly attachments: readonly MessageAttachment[];
     readonly steers: boolean;
     readonly rewinds?: { readonly messageId: string; readonly restoreFiles: boolean } | undefined;
     readonly comment?: MessageComment | undefined;
     readonly unheard?: ((went: UnheardWords) => void) | undefined;
+    readonly showLinked?: true | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
-      keepPictureRead(queryClient, agentId, id, fileUrl(file));
+
+      if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
+      else keepPictureRead(queryClient, agentId, id, fileUrl(file));
 
       return id;
     });
@@ -378,6 +392,7 @@ export function useAgentComposer(input: {
           ? undefined
           : { attachments: line.attachments, pictures }),
         steers: line.steers,
+        ...(line.showLinked === undefined ? undefined : { showLinked: line.showLinked }),
         ...(line.comment === undefined ? undefined : { comment: line.comment }),
         ...(taskId === null ? undefined : { taskId }),
         ...(line.rewinds === undefined
@@ -436,61 +451,37 @@ export function useAgentComposer(input: {
     const draft = kept.now();
     const text = draft.text.trim();
 
-    const { attachments, suggestion } = draft;
+    const { attachments } = draft;
 
     if (!hasWordsOrFiles(text, attachments) || closed !== undefined) return;
 
-    if (suggestion !== undefined) {
-      sendThroughSuggestion(suggestion, text, draft);
+    const linkAsk = latest.current.linkAsk;
+    const steers = input.running === true;
+
+    if (linkAsk === undefined || !linkAsk.needed(text)) {
+      update(() => EMPTY_DRAFT);
+      deliver({ clientKey, text, attachments, steers });
 
       return;
     }
 
-    update(() => EMPTY_DRAFT);
-    deliver({ clientKey, text, attachments, steers: input.running === true });
-  };
-
-  const [suggesting, setSuggesting] = useState(false);
-
-  const sendThroughSuggestion = (suggestion: DraftSuggestion, text: string, sent: Draft) => {
-    const sendSuggestion = latest.current.sendSuggestion;
-
-    if (sendSuggestion === undefined || suggesting) return;
-    setSuggesting(true);
-    void sendSuggestion(suggestion, text, sent.attachments)
-      .then((result) => {
-        if ("reached" in result) {
-          update((was) =>
-            was.text === sent.text && was.attachments.length === sent.attachments.length
-              ? EMPTY_DRAFT
-              : was.suggestion?.buttonId === suggestion.buttonId
-                ? { ...was, suggestion: undefined }
-                : was,
-          );
-
-          return;
-        }
-
-        toast({
-          replayUnmasked: true,
-          words: result.failure.text,
-          tone: STATUS_TONE.DANGER,
-          failure: {
-            surface: FAILURE_SURFACE.AGENT_SEND,
-            cause: result.failure.cause,
-            about: { agentId },
-          },
-        });
-      })
-      .finally(() => {
-        if (mounted.current) setSuggesting(false);
+    void linkAsk.ask(text).then((shown) => {
+      if (shown === undefined || !mounted.current || kept.now().text.trim() !== text) return;
+      update((was) => (was.text.trim() === text ? EMPTY_DRAFT : was));
+      deliver({
+        clientKey,
+        text,
+        attachments,
+        steers,
+        ...(shown ? { showLinked: true } : undefined),
       });
+    });
   };
 
   const sendEdit = (
     messageId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     restoreFiles = false,
   ) => {
     const text = words.trim();
@@ -642,7 +633,7 @@ export function useAgentComposer(input: {
       held: heldDrawn,
       heldNow: () => (closed === undefined ? kept.now() : EMPTY_DRAFT),
       updateHeld,
-      sending: suggesting,
+      sending: false,
       note: closed === undefined ? (held.revertFailed?.note ?? remediedNote) : undefined,
       closed,
       send: () => sendDraft(),
@@ -659,7 +650,7 @@ export function useAgentComposer(input: {
       dropLine,
       takeBackLine,
       failedNotes,
-      sendWords: (text, attachments = NO_FILES, unheard = undefined) => {
+      sendWords: (text, attachments = NO_FILES, unheard = undefined, showLinked = undefined) => {
         if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
         deliver({
           clientKey: crypto.randomUUID(),
@@ -667,12 +658,11 @@ export function useAgentComposer(input: {
           attachments,
           steers: input.running === true,
           unheard,
+          ...(showLinked === undefined ? undefined : { showLinked }),
         });
       },
       sent,
       unsent,
-      suggestion: closed === undefined ? kept.draft.suggestion : undefined,
-      dropSuggestion: () => kept.update((was) => ({ ...was, suggestion: undefined })),
       editing: held.editing,
       edit: (messageId) => setHeld((was) => ({ ...was, editing: messageId })),
       dropEdit: () => setHeld((was) => ({ ...was, editing: undefined })),

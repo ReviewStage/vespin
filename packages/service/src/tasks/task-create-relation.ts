@@ -41,6 +41,7 @@ import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { taskActivityReported } from "../accounts/onboarding-events.js";
 import { linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
+import { viaClientOf } from "../auth/caller-connection.js";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -343,15 +344,18 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     text === "" || writer === undefined
       ? Effect.void
       : Effect.andThen(
-          recordRevision({
-            taskId,
-            writer,
-            userId,
-            before: "",
-            after: text,
-            changes: 1,
-            savedBefore: Option.none(),
-          }),
+          Effect.flatMap(viaClientOf(userId), (viaClientId) =>
+            recordRevision({
+              taskId,
+              writer,
+              userId,
+              before: "",
+              after: text,
+              changes: 1,
+              savedBefore: Option.none(),
+              viaClientId,
+            }),
+          ),
           forgetDescriptionEdits(taskId),
         );
 

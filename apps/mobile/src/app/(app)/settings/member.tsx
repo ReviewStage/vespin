@@ -95,7 +95,7 @@ function MemberPage({
               readFailed
               retry={() =>
                 void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
-                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                  (cause: unknown) => console.error("Failed to refetch members.", cause),
                 )
               }
             />

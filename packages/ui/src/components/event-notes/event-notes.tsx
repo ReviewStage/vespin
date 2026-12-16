@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { useUntilFound } from "../../use-until-found.js";
 import { GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { ShowMoreRow } from "../show-more-row/show-more-row.js";
@@ -21,7 +22,9 @@ function NoteRow({ note }: { note: EventNote }): React.JSX.Element {
   );
 
   return (
-    <li className="flex min-w-0 flex-col gap-ui-4 border-t border-border pt-ui-8">
+    <li
+      className={`${REPLAY_PRIVATE} flex min-w-0 flex-col gap-ui-4 border-t border-border pt-ui-8`}
+    >
       {note.glyph == null ? (
         where
       ) : (

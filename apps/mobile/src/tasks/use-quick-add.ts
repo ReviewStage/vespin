@@ -1,8 +1,8 @@
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
-import { type NativeStackNavigationProp, useIsFocused, useNavigation } from "expo-router";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { type NativeStackNavigationProp, useFocusEffect, useNavigation } from "expo-router";
+import { useCallback, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
 export interface QuickAddInto {
@@ -55,7 +55,7 @@ export function useQuickAdd(
       planning: false,
       quiet: true,
     }).catch((cause: unknown) => {
-      console.error("A quick add's start did not go.", cause);
+      console.error("Failed to start the quick add.", cause);
 
       return { refused: cause instanceof Error ? cause.message : String(cause) } as const;
     });
@@ -137,31 +137,32 @@ type StackNavigation = NativeStackNavigationProp<Record<string, undefined>>;
 
 export function useSubTaskAddAsks(taskId: string, open: () => void): void {
   const asked = useSyncExternalStore(hearSubTaskAsks, subTaskAskNow, subTaskAskNow);
-  const focused = useIsFocused();
   const navigation = useNavigation<StackNavigation>();
   const opens = useEffectEvent(open);
 
-  useEffect(() => {
-    if (!focused || asked === undefined || asked.taskId !== taskId) return undefined;
-    let done = false;
+  useFocusEffect(
+    useCallback(() => {
+      if (asked === undefined || asked.taskId !== taskId) return undefined;
+      let done = false;
 
-    const settle = () => {
-      if (done) return;
-      done = true;
-      tellSubTaskAsk(undefined);
+      const settle = () => {
+        if (done) return;
+        done = true;
+        tellSubTaskAsk(undefined);
 
-      if (Date.now() <= asked.until) opens();
-    };
+        if (Date.now() <= asked.until) opens();
+      };
 
-    const stop = navigation.addListener("transitionEnd", (event) => {
-      if (!event.data.closing) settle();
-    });
+      const stop = navigation.addListener("transitionEnd", (event) => {
+        if (!event.data.closing) settle();
+      });
 
-    const waited = setTimeout(settle, SETTLE_WAITS_MS);
+      const waited = setTimeout(settle, SETTLE_WAITS_MS);
 
-    return () => {
-      stop();
-      clearTimeout(waited);
-    };
-  }, [asked, focused, taskId, navigation]);
+      return () => {
+        stop();
+        clearTimeout(waited);
+      };
+    }, [asked, taskId, navigation]),
+  );
 }

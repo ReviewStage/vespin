@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
+import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
@@ -22,6 +26,7 @@ import {
   workspaceMonthRepositoryTotals,
   workspaceMonthTopAgents,
   workspaceMonthTotals,
+  workspaceRangeSandboxDayTotals,
 } from "../usage-charges.js";
 
 const NOVEMBER = new Date("2026-11-16T12:00:00Z");
@@ -323,5 +328,121 @@ it.layer(getTestDB())("the usage ledger", (it) => {
 
       assert.deepEqual(yield* unsentSandboxChargeIds(sandboxName), ids.slice(1));
     }),
+  );
+
+  it.effect(
+    "totals sandbox billed minutes by UTC day, member, and source within a range, isolated by workspace and member",
+    () =>
+      Effect.gen(function* () {
+        const [ada, grace] = [yield* openAccount, yield* openAccount];
+        const [acme, globex] = [yield* openWorkspace(ada), yield* openWorkspace(ada)];
+        const interactive = yield* openAgentOnOwnTask(ada, acme);
+        const manager = yield* openAgentOnOwnTask(ada, acme);
+        const automation = yield* openAgentOnOwnTask(grace, acme);
+        const elsewhere = yield* openAgentOnOwnTask(ada, globex);
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, manager));
+
+        yield* db
+          .update(agentTable)
+          .set({
+            automationOrigin: {
+              name: "Nightly check",
+              firing: {
+                kind: AUTOMATION_FIRING.SCHEDULE,
+                dueAt: Date.parse("2026-11-10T00:00:00Z"),
+              },
+              prompt: "Run checks",
+            },
+          })
+          .where(eq(agentTable.id, automation));
+
+        const ran = Effect.fnUntraced(function* (
+          organizationId: string,
+          userId: string | null,
+          agentId: string | null,
+          billedMinutes: number,
+          occurredAt: string,
+        ) {
+          const made = sessionCharge(organizationId, userId, 1_000, occurredAt);
+
+          yield* recordSandboxOwner({
+            sandboxName: made.figures.sandboxName,
+            organizationId,
+            agentId,
+            userId,
+            createdAt: new Date(occurredAt),
+          });
+
+          return { ...made, figures: { ...made.figures, billedMinutes } };
+        });
+
+        yield* recordUsageCharges([
+          yield* ran(acme, ada, interactive, 30, "2026-11-10T09:00:00Z"),
+          yield* ran(acme, ada, interactive, 15, "2026-11-10T18:00:00Z"),
+          yield* ran(acme, ada, manager, 20, "2026-11-10T12:00:00Z"),
+          yield* ran(acme, grace, automation, 45, "2026-11-11T08:00:00Z"),
+          yield* ran(acme, null, null, 10, "2026-11-11T10:00:00Z"),
+          yield* ran(acme, ada, interactive, 99, "2026-11-09T23:59:59Z"),
+          yield* ran(acme, ada, interactive, 88, "2026-11-12T00:00:00Z"),
+          yield* ran(globex, ada, elsewhere, 120, "2026-11-10T12:00:00Z"),
+        ]);
+
+        const from = new Date("2026-11-10T00:00:00Z");
+        const to = new Date("2026-11-12T00:00:00Z");
+
+        const all = yield* workspaceRangeSandboxDayTotals(acme, from, to, null);
+
+        expect(new Set(all)).toEqual(
+          new Set([
+            {
+              day: "2026-11-10",
+              userId: ada,
+              source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+              billedMinutes: 45,
+            },
+            {
+              day: "2026-11-10",
+              userId: ada,
+              source: BILLING_TOKEN_SOURCE.MANAGER,
+              billedMinutes: 20,
+            },
+            {
+              day: "2026-11-11",
+              userId: grace,
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              billedMinutes: 45,
+            },
+            {
+              day: "2026-11-11",
+              userId: null,
+              source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+              billedMinutes: 10,
+            },
+          ]),
+        );
+
+        expect(yield* workspaceRangeSandboxDayTotals(acme, from, to, grace)).toEqual([
+          {
+            day: "2026-11-11",
+            userId: grace,
+            source: BILLING_TOKEN_SOURCE.AUTOMATION,
+            billedMinutes: 45,
+          },
+        ]);
+
+        expect(yield* workspaceRangeSandboxDayTotals(globex, from, to, null)).toEqual([
+          {
+            day: "2026-11-10",
+            userId: ada,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 120,
+          },
+        ]);
+      }),
   );
 });

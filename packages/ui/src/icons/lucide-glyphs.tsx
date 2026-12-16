@@ -28,9 +28,9 @@ import {
   FastForward,
   FileText,
   Folder,
+  Hammer,
   Hand,
   HardDrive,
-  HardHat,
   Heading1,
   Heading2,
   Heading3,
@@ -56,6 +56,7 @@ import {
   Minus,
   Monitor,
   MousePointerClick,
+  Orbit,
   PanelLeft,
   PanelRight,
   Pause,
@@ -69,6 +70,7 @@ import {
   Plus,
   Rewind,
   RotateCw,
+  Scale,
   ScreenShare,
   Search,
   SearchX,
@@ -89,9 +91,11 @@ import {
   Type,
   Unlink,
   User,
+  UserCheck,
   Volume2,
   VolumeOff,
   X,
+  Zap,
 } from "lucide-react";
 
 import React from "react";
@@ -128,6 +132,12 @@ export const AskFirstIcon = lucideGlyph(Hand, "ui-glyph");
 
 export const AutoApproveIcon = lucideGlyph(ShieldEllipsis, "ui-glyph");
 
+export const CheckWithMeIcon = lucideGlyph(UserCheck, "ui-glyph");
+
+export const BalancedStyleIcon = lucideGlyph(Scale, "ui-glyph");
+
+export const AutonomousStyleIcon = lucideGlyph(Zap, "ui-glyph");
+
 export const CircleCheckIcon = lucideGlyph(CircleCheck, "ui-glyph");
 
 export const InboxIcon = lucideGlyph(Inbox, "ui-glyph");
@@ -136,7 +146,7 @@ export const CommentsIcon = lucideGlyph(MessageSquare, "icon-button-glyph");
 
 export const WaveformIcon = lucideGlyph(AudioLines, "icon-button-glyph");
 
-export const AgentPlaceholderIcon = lucideGlyph(HardHat, "settings-icon text-muted-foreground");
+export const AgentPlaceholderIcon = lucideGlyph(Orbit, "settings-icon text-muted-foreground");
 
 export const BoldIcon = lucideGlyph(Bold, "icon-button-glyph");
 
@@ -220,7 +230,7 @@ export const FullDiskAccessIcon = lucideGlyph(HardDrive, "settings-icon");
 
 export const ComputerUseIcon = lucideGlyph(MousePointerClick, "settings-icon");
 
-export const RunAgentsIcon = lucideGlyph(HardHat, "settings-icon");
+export const RunAgentsIcon = lucideGlyph(Orbit, "settings-icon");
 
 export const AccessibilityIcon = lucideGlyph(PersonStanding, "settings-icon");
 
@@ -243,6 +253,8 @@ export const DraftIcon = lucideGlyph(PenLine, "icon-button-glyph");
 export const GearIcon = lucideGlyph(Settings, "gear-glyph");
 
 export const TerminalIcon = lucideGlyph(SquareTerminal, "settings-icon");
+
+export const DeveloperIcon = lucideGlyph(Hammer, "settings-icon");
 
 export const DocumentIcon = lucideGlyph(FileText, "icon-button-glyph");
 

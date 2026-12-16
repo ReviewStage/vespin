@@ -44,8 +44,9 @@ import {
   type WorkspaceExperimentChoices,
   workspaceExperimentChoicesFrom,
 } from "@repo/settings";
+import { type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
 import {
   type AppHistories,
@@ -55,6 +56,9 @@ import {
   type AppManagerChat,
   type AppManagerChatThread,
   type AppMemories,
+  type AppMessageSends,
+  type AppQueuedMessageSend,
+  type AppRefusedMessageSend,
   type AppState,
   type AppStateDelivery,
   type AppStateRead,
@@ -62,6 +66,7 @@ import {
   type AppTranscript,
   memoriesHolder,
   NO_INBOX_STARTS,
+  NO_MESSAGE_SENDS,
   OWN_TRANSCRIPT,
   sharesUsageData,
   type TaskListPagesHeard,
@@ -204,6 +209,20 @@ export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedR
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
 
+const NO_REFUSED_MESSAGE_SENDS: readonly AppRefusedMessageSend[] = [];
+
+export const selectMessageSends = (state: AppStateSnapshot): AppMessageSends =>
+  state.messageSends ?? NO_MESSAGE_SENDS;
+
+export const selectQueuedMessageSends = (
+  state: AppStateSnapshot,
+): readonly AppQueuedMessageSend[] => selectMessageSends(state).queued;
+
+export const selectRefusedMessageSends = (
+  state: AppStateSnapshot,
+): readonly AppRefusedMessageSend[] =>
+  selectMessageSends(state).refused ?? NO_REFUSED_MESSAGE_SENDS;
+
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 
 export const selectMachineCommandDevice = (state: AppStateSnapshot) =>
@@ -272,6 +291,9 @@ export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefi
   sharesUsageData(state);
 
 export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
+
+export const selectDeveloperMode = (state: AppStateSnapshot): boolean =>
+  state.settings?.stored.developerMode === true;
 
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
@@ -401,6 +423,9 @@ export function selectExperimentSwitch(
   return select;
 }
 
+export const selectShownInboxViews = (state: AppState): readonly InboxView[] =>
+  shownInboxViews(selectExperimentChoices(state));
+
 const capabilitySelects = new Map<HostCapability, (state: AppStateSnapshot) => boolean>();
 
 export function selectCapability(capability: HostCapability): (state: AppStateSnapshot) => boolean {
@@ -455,7 +480,7 @@ function heldById<T>(held: readonly T[]): ReadonlyMap<string, T> {
 }
 
 function isPlainArray<T>(value: T): value is T & readonly unknown[] {
-  return Array.isArray(value) && value.length === Object.keys(value).length;
+  return Arr.isArray(value) && value.length === Object.keys(value).length;
 }
 
 function isObject<T>(value: T): value is T & object {
@@ -830,6 +855,7 @@ function holderAgentOf(agent: ListedAgent): InboxHolderAgent {
     model: agent.model,
     workspaceId: agent.workspaceId,
     repository: agent.repository,
+    ...(agent.kind === undefined ? undefined : { kind: agent.kind }),
     ...(agent.face === undefined ? undefined : { face: agent.face }),
   };
 
@@ -949,7 +975,7 @@ export function workspaceExperimentChoices(
     : workspaceExperimentChoicesFrom(workspace.experiments);
 }
 
-export function workspaceExperimentOnIn(
+function workspaceExperimentOnIn(
   state: AppStateSnapshot | undefined,
   workspaceId: string | undefined,
   experiment: WorkspaceExperiment,
@@ -1000,6 +1026,13 @@ export function selectManagerChatThread(
   root: string,
 ): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
   return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
+}
+
+export function selectPoolThread(
+  agentId: string,
+  root: string,
+): (state: AppStateSnapshot) => AppHostRead<readonly PoolRow[]> | undefined {
+  return (state) => state[LIVE_READ.POOL_THREAD][agentId]?.[root];
 }
 
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {

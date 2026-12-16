@@ -1,34 +1,70 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readAgent } from "@repo/database/models/agent-store";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import { readAgent, readAgentRouting } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
+import { removeProviderKey } from "@repo/database/models/provider-key-store";
+import {
+  claimRuntimeSession,
+  recordedRuntimeSession,
+} from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
+import { user } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  LOCAL_AGENT_REFUSAL,
+  MESSAGE_SENDER,
+} from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MANAGER_TEMPLATE_DRAFT } from "@repo/features/manager-templates";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Result } from "effect";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
-import { HOSTED_REFUSAL, repositoryNotReachable } from "../../http/http-effect.js";
+import { HostedEnvironment } from "../../environment.js";
+import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_HOST_VMS_UNREPORTED,
+} from "../../events/server-events.js";
+import {
+  credentialMissing,
+  HOSTED_REFUSAL,
+  localAgentRefused,
+  repositoryNotReachable,
+} from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
-import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { AGENT_KEY_RING, connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { agentUserAsk } from "../../testing/agent-user-command.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { putAwaySandbox } from "../agent-sandbox-open.js";
+import { startRefusalWords } from "../agent-tools.js";
 import {
   type AgentSessions,
   MACHINE_UP,
@@ -37,11 +73,20 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
-import { MANAGER_MAKER } from "./manager-intro.js";
+import { DeviceWithoutVms, HOST_VM_FALLBACK } from "./device-vm-fallback.js";
 import { startManager } from "./manager-start.js";
-import { acceptedAgentChoice, type StartAsk, startAgent } from "./start.js";
+import { acceptedAgentChoice, type StartAsk, startAgent, startRequestedAgent } from "./start.js";
 
-const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
+
+const sandboxes = memorySandbox({
+  run: (ran) =>
+    agentUserAsk(ran.ask)?.command === "sh"
+      ? { exitCode: 0, stdout: `${COPIED.commit} ${COPIED.head}\n`, stderr: "" }
+      : undefined,
+});
+
+const SUITE = Layer.merge(getTestDB(), sandboxes.layer);
 
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
@@ -88,6 +133,8 @@ function fakeAgentSessions() {
   return { opened, sessions, agentSessions };
 }
 
+const API_KEY_ONLY_MODEL = "anthropic/claude-sonnet-5.5";
+
 const catalog = modelCatalogOf([
   {
     id: AGENT_DEFAULT_CHOICE.model,
@@ -95,9 +142,57 @@ const catalog = modelCatalogOf([
     provider: MODEL_PROVIDER.ANTHROPIC,
     efforts: ["low", "medium", "high", "max"],
   },
+  {
+    id: API_KEY_ONLY_MODEL,
+    name: "Claude Sonnet 5.5",
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    efforts: ["low", "medium", "high"],
+    credentials: [PROVIDER_KEY_KIND.API_KEY],
+  },
 ]);
 
 const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
+
+const GEMINI = { model: "google/gemini-4-neon", name: "Gemini 4 Neon" } as const;
+
+const withGemini = Layer.mergeAll(
+  githubReaching(INSTALLATIONS).layer,
+  modelCatalogOf([
+    {
+      id: AGENT_DEFAULT_CHOICE.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["low", "medium", "high", "max"],
+    },
+    {
+      id: GEMINI.model,
+      name: GEMINI.name,
+      provider: MODEL_PROVIDER.GOOGLE,
+      efforts: ["low", "medium", "high"],
+    },
+  ]),
+);
+
+const ULTRAFAST = "openai/gpt-6.2-astra-ultrafast";
+
+const withUltrafast = Layer.mergeAll(
+  githubReaching(INSTALLATIONS).layer,
+  modelCatalogOf([
+    {
+      id: AGENT_DEFAULT_CHOICE.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["low", "medium", "high", "max"],
+    },
+    {
+      id: ULTRAFAST,
+      name: "GPT-6.2 Astra Ultrafast",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "medium", "high"],
+      credentials: [PROVIDER_KEY_KIND.API_KEY],
+    },
+  ]),
+);
 
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();
@@ -191,20 +286,15 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         }).pipe(Effect.provide(services));
 
         const manager = yield* Effect.result(
-          startManager(
-            agentSessions,
-            owner,
-            {
-              id,
-              idempotencyKey: randomUUID(),
-              workspaceId,
-              name: "Billing",
-              runsOn: { machine: AGENT_MACHINE.VERCEL },
-              model: AGENT_DEFAULT_CHOICE.model,
-              effort: "high",
-            },
-            MANAGER_MAKER.MEMBER,
-          ).pipe(Effect.provide(services)),
+          startManager(agentSessions, owner, {
+            id,
+            idempotencyKey: randomUUID(),
+            workspaceId,
+            name: "Billing",
+            runsOn: { machine: AGENT_MACHINE.VERCEL },
+            model: AGENT_DEFAULT_CHOICE.model,
+            effort: "high",
+          }).pipe(Effect.provide(services)),
         );
 
         assert.deepEqual(
@@ -240,9 +330,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
 
         const made = (userId: string) =>
           Effect.result(
-            startManager(agentSessions, userId, request, MANAGER_MAKER.MEMBER).pipe(
-              Effect.provide(services),
-            ),
+            startManager(agentSessions, userId, request).pipe(Effect.provide(services)),
           );
 
         const outside = yield* made(outsider);
@@ -305,38 +393,67 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Send exactly these as separate messages in your chat, filling in the braces:",
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
-            "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-            "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.",
-          ].join("\n"),
-          "the kickoff is the script for a Manager with instructions, its name filled in",
-        );
-
-        const delegated = yield* startManager(
-          agentSessions,
-          owner,
-          { ...request, idempotencyKey: randomUUID(), name: "Payments" },
-          MANAGER_MAKER.MANAGER,
-        ).pipe(Effect.provide(services));
-
-        const delegatedAgent = Option.getOrThrow(yield* readAgent(owner, delegated.agent.id));
-
-        assert.equal(
-          String(
-            opened.find((each) => each.conversationId === delegatedAgent.conversationId)?.message,
-          ),
-          [
-            "Send exactly these as separate messages in your chat, filling in the braces:",
-            "Hi, I'm Payments.",
-            "I'll be in charge of {one line on what your instructions have you own}.",
             "Call `chat_send` once per line, in this order, each with no ask.",
           ].join("\n"),
-          "a Manager another Manager made introduces itself and asks the member nothing",
+          "a new Manager says hi and the charge its instructions give it, asking the member nothing",
+        );
+
+        const templated = yield* startManager(agentSessions, owner, {
+          ...request,
+          idempotencyKey: randomUUID(),
+          name: MANAGER_TEMPLATE_DRAFT.backend.name,
+          instructions: MANAGER_TEMPLATE_DRAFT.backend.instructions,
+        }).pipe(Effect.provide(services));
+
+        const templatedAgent = Option.getOrThrow(yield* readAgent(owner, templated.agent.id));
+        assert.equal(templatedAgent.managerTemplate, "backend");
+        assert.equal(templatedAgent.instructions, null);
+        assert.ok(
+          String(
+            opened.find((each) => each.conversationId === templatedAgent.conversationId)?.message,
+          ).includes("I'll be in charge of {one line on what your instructions have you own}."),
+          "an untouched template Manager stores its template key and still introduces its charge",
         );
       }),
   );
 
   it.effect(
-    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its kickoff",
+    "a Manager runs in Full access whatever its creator's Default permissions, while a coding agent they start takes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        yield* writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK });
+
+        const manager = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+        }).pipe(Effect.provide(services));
+
+        const coder = yield* startAgent(
+          agentSessions,
+          owner,
+          yield* promptAsk(owner, workspaceId),
+        ).pipe(Effect.provide(services));
+
+        const modes = yield* Effect.forEach([manager.agent.id, coder.agent.id], (id) =>
+          Effect.map(
+            readAgent(owner, id),
+            (stored) =>
+              Option.getOrThrow(stored).permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+          ),
+        );
+
+        expect(modes).toEqual([AGENT_PERMISSION_MODE.FULL_ACCESS, AGENT_PERMISSION_MODE.ASK]);
+      }),
+  );
+
+  it.effect(
+    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its introduction",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -350,30 +467,424 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         });
         const { opened, agentSessions } = fakeAgentSessions();
 
-        const started = yield* startManager(
-          agentSessions,
-          owner,
-          {
-            idempotencyKey: randomUUID(),
-            workspaceId,
-            name: "Billing",
-            repositories: [],
-            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
-            model: AGENT_DEFAULT_CHOICE.model,
-            effort: "high",
-            face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
-            instructions: "",
-          },
-          MANAGER_MAKER.MEMBER,
-        ).pipe(Effect.provide(services));
+        const started = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          repositories: [],
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "",
+        }).pipe(Effect.provide(services));
 
         const agent = Option.getOrThrow(yield* readAgent(teammate, started.agent.id));
 
         assert.deepEqual([agent.userId, agent.deviceId], [teammate, studio]);
         assert.ok(
           opened.some((each) => each.conversationId === agent.conversationId),
-          "its kickoff opened its first turn",
+          "its introduction opened its first turn",
         );
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac that runs VMs is placed on the host provider there with no experiment, paid as a cloud agent and never asked for the Mac's own sign-ins, even for a model no sign-in runs, while a Mac that has not reported whether it runs VMs, or reports it cannot, starts a folder agent there whose conversation says why once",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        const analytics = recordingProductAnalytics();
+        const runsVms = randomUUID();
+        const unreported = randomUUID();
+        const noKvm = randomUUID();
+        yield* registerDevice(owner, {
+          id: runsVms,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        yield* registerDevice(owner, {
+          id: unreported,
+          name: "Laptop",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        yield* registerDevice(owner, {
+          id: noKvm,
+          name: "Server",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+          vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+        });
+
+        const conversationOf = (conversationId: string) =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+
+            const rows = yield* db
+              .select({ parts: messages.parts })
+              .from(messages)
+              .where(eq(messages.conversationId, conversationId));
+
+            return {
+              notices: rows.flatMap((row) =>
+                row.parts.flatMap((part) =>
+                  part.type === FOLDER_FALLBACK_PART && "data" in part ? [part.data] : [],
+                ),
+              ),
+              namesMac: /Studio|Laptop|Server/u.test(JSON.stringify(rows)),
+            };
+          });
+
+        const placedOn = (deviceId: string, model?: string) =>
+          Effect.gen(function* () {
+            const ask = yield* promptAsk(owner, workspaceId);
+
+            const start = startAgent(agentSessions, owner, {
+              ...ask,
+              choice: model === undefined ? undefined : { model, effort: "high" },
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+            }).pipe(Effect.provide(Layer.merge(services, analytics.layer)));
+
+            const started = yield* start;
+            yield* start;
+            const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
+            const routing = Option.getOrThrow(yield* readAgentRouting(owner, started.agent.id));
+
+            return {
+              placed: [agent.deviceId, agent.sandboxProvider, routing.payer],
+              ...(yield* conversationOf(agent.conversationId)),
+            };
+          });
+
+        const inVm = yield* placedOn(runsVms);
+        const unreportedFolder = yield* placedOn(unreported);
+        const noKvmFolder = yield* placedOn(noKvm);
+
+        assert.deepEqual(inVm, {
+          placed: [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
+          notices: [],
+          namesMac: false,
+        });
+        assert.deepEqual(
+          (yield* placedOn(runsVms, API_KEY_ONLY_MODEL)).placed,
+          [runsVms, SANDBOX_PROVIDER.HOST, AGENT_PAYER.API_KEY],
+          "a model no Mac sign-in runs starts in the VM on the member's key, as in the cloud",
+        );
+        assert.deepEqual(
+          [unreportedFolder, noKvmFolder].map(({ placed, notices, namesMac }) => [
+            placed.slice(0, 2),
+            notices,
+            namesMac,
+          ]),
+          [
+            [
+              [unreported, null],
+              [{ ownerId: owner, deviceId: unreported, vmsUnavailable: null }],
+              false,
+            ],
+            [
+              [noKvm, null],
+              [
+                {
+                  ownerId: owner,
+                  deviceId: noKvm,
+                  vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+                },
+              ],
+              false,
+            ],
+          ],
+          "each folder agent's conversation holds the reason once, though its Start was sent twice, and names no Mac, so no reader of it, a teammate included, is handed the Mac's name",
+        );
+
+        assert.deepEqual(
+          analytics.recorded
+            .filter((event) => event.name === SERVER_EVENT.HOST_FOLDER_FALLBACK)
+            .map((event) => event.properties),
+          [{ reason: SERVER_HOST_VMS_UNREPORTED }, { reason: DEVICE_VMS_UNAVAILABLE.NO_KVM }],
+          "each folder fallback is counted with why the Mac ran no VM",
+        );
+      }),
+  );
+
+  it.effect(
+    "with the refuse fallback, a Start on a Mac that has not reported whether it runs VMs, or reports it cannot, is refused with the Mac's name and its reason and starts nothing, never placed as a folder agent",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const unreported = randomUUID();
+        const noKvm = randomUUID();
+        yield* registerDevice(owner, {
+          id: unreported,
+          name: "Laptop",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        yield* registerDevice(owner, {
+          id: noKvm,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+          vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+        });
+
+        const refusalOn = (deviceId: string) =>
+          Effect.gen(function* () {
+            const ask = yield* promptAsk(owner, workspaceId);
+
+            const started = yield* Effect.result(
+              startAgent(agentSessions, owner, {
+                ...ask,
+                runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+              }).pipe(
+                Effect.provide(services),
+                Effect.provideService(DeviceWithoutVms, HOST_VM_FALLBACK.REFUSE),
+              ),
+            );
+
+            assert.ok(Result.isFailure(started));
+
+            return started.failure;
+          });
+
+        const unreportedRefusal = yield* refusalOn(unreported);
+        const noKvmRefusal = yield* refusalOn(noKvm);
+
+        assert.deepEqual(
+          unreportedRefusal,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNREPORTED, { name: "Laptop" }),
+        );
+        assert.equal(
+          startRefusalWords(unreportedRefusal),
+          `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn {"machine":"vercel"}.`,
+        );
+        assert.deepEqual(
+          noKvmRefusal,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, {
+            name: "Studio",
+            vmsUnavailable: DEVICE_VMS_UNAVAILABLE.NO_KVM,
+          }),
+        );
+        assert.equal(
+          startRefusalWords(noKvmRefusal),
+          'Not started: VMs unavailable on Studio: it has no hypervisor. Start it in the cloud with runsOn {"machine":"vercel"}, or on another machine.',
+        );
+        assert.equal(opened.length, 0);
+      }),
+  );
+
+  it.effect(
+    "with a Mac without VMs refused, a Start on a Mac that cannot run VMs for a reason this build does not know is refused as VMs unavailable, without a reason",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const refusing = randomUUID();
+        yield* registerDevice(owner, {
+          id: refusing,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ vmsUnavailable: sql`'no-nested-virtualization'` })
+            .where(eq(device.id, refusing)),
+        );
+        const ask = yield* promptAsk(owner, workspaceId);
+
+        const started = yield* Effect.result(
+          startAgent(agentSessions, owner, {
+            ...ask,
+            runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: refusing },
+          }).pipe(
+            Effect.provide(services),
+            Effect.provideService(DeviceWithoutVms, HOST_VM_FALLBACK.REFUSE),
+          ),
+        );
+
+        assert.ok(Result.isFailure(started));
+        assert.deepEqual(
+          started.failure,
+          localAgentRefused(LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE, { name: "Studio" }),
+        );
+        assert.equal(opened.length, 0);
+      }),
+  );
+
+  it.effect(
+    "a cloud agent whose put-away sandbox holds its work, continued into a VM on a Mac, has that work copied from the sandbox to a branch it starts on, since the VM cannot open the sandbox",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        const studio = randomUUID();
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        const ask = yield* promptAsk(owner, workspaceId);
+        const started = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
+        const source = started.agent;
+        const target = { userId: owner, conversationId: source.conversationId };
+        const recorded = yield* recordedRuntimeSession(target);
+        const sessionId = recorded ?? `wrun_${randomUUID()}`;
+
+        assert.ok(yield* claimRuntimeSession(target, sessionId, new Date()));
+        const name = `agent-sandbox-${sessionId}`;
+        yield* adoptedSessionSandbox(
+          { sessionId, agentId: source.id, recordedAt: new Date(0) },
+          { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: name },
+        );
+        const standing = sandboxes.stand({ name });
+        yield* putAwaySandbox(sandboxes.service, {
+          name,
+          running: standing.running,
+          session: sessionId,
+        }).pipe(Effect.provide(services));
+
+        const continued = yield* startAgent(agentSessions, owner, {
+          ...ask,
+          prompt: undefined,
+          from: { agentId: source.id },
+          idempotencyKey: randomUUID(),
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+        }).pipe(Effect.provide(services));
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, continued.agent.id));
+        const pushed = agent.startedFrom?.branch;
+        assert.ok(
+          pushed !== undefined &&
+            sandboxes.state.commands.some((each) => agentUserAsk(each.ask)?.args[3] === pushed),
+          "the copy ran in the source's saved sandbox",
+        );
+        assert.deepEqual(
+          [
+            agent.machine,
+            agent.sandboxProvider,
+            agent.startedFrom?.branch,
+            agent.startedFrom?.snapshot,
+          ],
+          [AGENT_MACHINE.DEVICE, SANDBOX_PROVIDER.HOST, pushed, undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "on a Preview, an admin's Start on a Mac's VM is refused when only the deployment's stand-in key or a key sealed under production's ring would pay, since neither reaches the Mac, while the same Start in the cloud goes on the stand-in",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const db = yield* Database;
+        yield* db.update(user).set({ role: USER_ROLE.ADMIN }).where(eq(user.id, owner));
+        const { opened, agentSessions } = fakeAgentSessions();
+        const studio = randomUUID();
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+
+        const preview = Layer.succeed(HostedEnvironment, {
+          posthogPersonalApiKey: undefined,
+          posthogProjectId: undefined,
+          posthogApiHost: undefined,
+          posthogProjectApiKey: undefined,
+          posthogIngestHost: undefined,
+          cronSecret: undefined,
+          githubWebhookSecret: undefined,
+          providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
+          titleAnthropicApiKey: undefined,
+          previewApiKeys: {
+            [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
+          },
+        });
+
+        const startedOn = (runsOn: StartAsk["runsOn"]) =>
+          Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
+            Effect.result(
+              startAgent(agentSessions, owner, { ...ask, runsOn }).pipe(
+                Effect.provide(Layer.merge(services, preview)),
+              ),
+            ),
+          );
+
+        const inCloud = yield* startedOn({ machine: AGENT_MACHINE.VERCEL });
+        const openedBefore = opened.length;
+        const unreadable = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
+        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_KIND.API_KEY);
+        const standInOnly = yield* startedOn({ machine: AGENT_MACHINE.DEVICE, deviceId: studio });
+
+        assert.ok(Result.isSuccess(inCloud), "the cloud agent goes on the stand-in");
+        assert.ok(Result.isFailure(unreadable));
+        assert.deepEqual(unreadable.failure, HOSTED_REFUSAL.AGENT_API_KEY_UNREADABLE);
+        assert.equal(
+          startRefusalWords(unreadable.failure),
+          "Not started: the API key that would pay for it is saved but cannot be read here; its starter saves it again in Settings › Agents.",
+        );
+        assert.ok(Result.isFailure(standInOnly));
+        assert.deepEqual(standInOnly.failure, credentialMissing(MODEL_PROVIDER.ANTHROPIC));
+        assert.equal(opened.length, openedBefore, "neither refused Start opens a session");
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac's VM whose only key for the model goes through a gateway only the member's network reaches is placed in the VM, as in the cloud, for its turn to be refused as unreached rather than the Start as having no key",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const db = yield* Database;
+        const { agentSessions } = fakeAgentSessions();
+        const studio = randomUUID();
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+        });
+        yield* db
+          .update(accountProviderKey)
+          .set({ baseUrl: "http://192.168.1.20:8317" })
+          .where(
+            and(
+              eq(accountProviderKey.userId, owner),
+              eq(accountProviderKey.provider, PROVIDER_KEY_PROVIDER.ANTHROPIC),
+            ),
+          );
+
+        const deployed = Layer.succeed(HostedEnvironment, {
+          posthogPersonalApiKey: undefined,
+          posthogProjectId: undefined,
+          posthogApiHost: undefined,
+          posthogProjectApiKey: undefined,
+          posthogIngestHost: undefined,
+          cronSecret: undefined,
+          githubWebhookSecret: undefined,
+          providerKeyEncryptionKeys: AGENT_KEY_RING,
+          titleAnthropicApiKey: undefined,
+          previewApiKeys: {},
+        });
+
+        const started = yield* Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
+          Effect.result(
+            startAgent(agentSessions, owner, {
+              ...ask,
+              runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+            }).pipe(Effect.provide(Layer.merge(services, deployed))),
+          ),
+        );
+
+        assert.ok(Result.isSuccess(started));
+        const agent = Option.getOrThrow(yield* readAgent(owner, started.success.agent.id));
+        assert.deepEqual([agent.deviceId, agent.sandboxProvider], [studio, SANDBOX_PROVIDER.HOST]);
       }),
   );
 
@@ -449,6 +960,138 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const choice = yield* acceptedAgentChoice(owner, undefined).pipe(Effect.provide(services));
 
         assert.equal(choice.model, "cursor/composer-2.5");
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac that names no model, by a member whose only key is Gemini's, runs on a model that Mac runs",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.GOOGLE] });
+        const workspaceId = yield* openWorkspace(owner);
+        const installation = INSTALLATIONS[installationsConnected++];
+        assert.ok(installation);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const studio = randomUUID();
+
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        const { agentSessions } = fakeAgentSessions();
+
+        const started = yield* startAgent(agentSessions, owner, {
+          taskId: null,
+          workspaceId,
+          repository: RELAY_REPOSITORY,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+        }).pipe(Effect.provide(withGemini));
+
+        assert.deepEqual(
+          [started.agent.model, started.agent.deviceId],
+          [AGENT_DEFAULT_CHOICE.model, studio],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Start on a Mac that names no model passes over a saved default that Mac's sign-in cannot run",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] });
+        yield* writeAccountPreferences(owner, { agent: { model: ULTRAFAST, effort: "medium" } });
+        const workspaceId = yield* openWorkspace(owner);
+        const installation = INSTALLATIONS[installationsConnected++];
+        assert.ok(installation);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const studio = randomUUID();
+
+        yield* registerDevice(owner, {
+          id: studio,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          codexExecutable: "/opt/homebrew/bin/codex",
+          capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+        });
+        const { agentSessions } = fakeAgentSessions();
+
+        const started = yield* startAgent(agentSessions, owner, {
+          taskId: null,
+          workspaceId,
+          repository: RELAY_REPOSITORY,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+        }).pipe(Effect.provide(withUltrafast));
+
+        assert.deepEqual(
+          [started.agent.model, started.agent.deviceId],
+          [AGENT_DEFAULT_CHOICE.model, studio],
+        );
+      }),
+  );
+
+  it.effect(
+    "an agent a member starts from a Manager's row is that Manager's own, its first line the member's words and a note to report to the Manager, and the Manager is not woken by the start",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        const made = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Marketing",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+        }).pipe(Effect.provide(services));
+
+        const manager = Option.getOrThrow(yield* readAgent(owner, made.agent.id));
+
+        const task = yield* createTask(owner, {
+          organizationId: workspaceId,
+          repository: RELAY_REPOSITORY,
+          managerAgentId: manager.id,
+        });
+
+        const before = opened.length;
+
+        const started = yield* startRequestedAgent(
+          agentSessions,
+          owner,
+          { taskId: task.id },
+          { idempotencyKey: randomUUID(), prompt: TASK },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          manager,
+        ).pipe(Effect.provide(services));
+
+        const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
+        const handed = opened.slice(before);
+        const db = yield* Database;
+
+        const lines = yield* db
+          .select({ sender: messages.sender, senderUserId: messages.senderUserId })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId))
+          .orderBy(asc(messages.seq));
+
+        expect(agent.startedByAgentId).toBe(manager.id);
+        expect(handed.map((message) => message.conversationId)).toEqual([agent.conversationId]);
+        expect(JSON.stringify(handed[0]?.message)).toContain(TASK);
+        expect(JSON.stringify(handed[0]?.message)).toContain(`its agentId ${manager.id}`);
+        expect(lines[0]).toEqual({ sender: MESSAGE_SENDER.MEMBER, senderUserId: owner });
       }),
   );
 });

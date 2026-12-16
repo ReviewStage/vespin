@@ -7,7 +7,7 @@ Connect coding agents to Vespin MCP, and call any hosted procedure. Every comman
 
 ## vespin mcp install
 
-Connect a coding agent to Vespin's MCP server
+Connect a coding agent to Vespin's MCP server; claude-code, codex, and copilot also get the skill that teaches its tools, as Vespin's plugin
 
 ```sh
 vespin mcp install [flags] <client>
@@ -15,13 +15,19 @@ vespin mcp install [flags] <client>
 
 | Argument or flag | What it does |
 | --- | --- |
-| `client choice` | The coding agent to connect: claude-code, codex, cursor, or vscode |
+| `client choice` | The coding agent to connect: claude-code, codex, copilot, cursor, or vscode |
+| `--mcp-only` | Add only the MCP server to claude-code, codex, or copilot, without Vespin's plugin and its skill |
+
+For claude-code, codex, and copilot, it writes the [Vespin plugin](/vespin-mcp#install-the-vespin-plugin) to `~/.config/vespin/plugin` and installs it with the agent's own plugin commands.
 
 ```sh
-# Add the server to Claude Code
+# Install the plugin: the server and its skill
 vespin mcp install claude-code
 
-# Add it to ~/.cursor/mcp.json
+# Add only the server
+vespin mcp install codex --mcp-only
+
+# Add the server to ~/.cursor/mcp.json
 vespin mcp install cursor
 ```
 
@@ -49,7 +55,7 @@ vespin mcp revoke [flags] <client>
 | Argument or flag | What it does |
 | --- | --- |
 | `client string` | The client, by its id as mcp clients prints it |
-| `--yes, -y` | Revoke without asking; required where stdin is no terminal |
+| `--yes, -y` | Revoke without asking; required when stdin is not a terminal |
 
 ```sh
 # After you confirm

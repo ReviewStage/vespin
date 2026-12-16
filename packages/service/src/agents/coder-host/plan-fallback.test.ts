@@ -31,21 +31,36 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { expect } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
+import { agentApiKeyOf, KEY_REACH } from "../../accounts/own-api-key.js";
+import { USER_ROLE } from "../../admin/admin-access.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   eventsRoute,
+  instructionsHolding,
   type Launched,
   launchNamed,
   numbered,
@@ -69,7 +84,9 @@ import { AgentImage } from "./agent-image.js";
 import {
   AgentCredentialMissing,
   agentRuntimeChoice,
+  launchPayerOf,
   nextTurnPayerOf,
+  roomAfterLimit,
   unconnectedProviders,
 } from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
@@ -421,7 +438,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
       agyToolLists: () => Effect.succeed({}),
-      instructions: () => Effect.succeed("You are a Vespin coding agent."),
+      instructions: () => Effect.succeed(instructionsHolding("You are a Vespin coding agent.")),
       nextSequence: () => Effect.sync(() => sequence.next),
     };
 
@@ -444,14 +461,14 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
           environment,
           NO_GITHUB,
           Layer.succeed(AgentImage, {
-            reference: Effect.succeed("agent-image:fixture"),
-            runner: Effect.succeed([]),
+            ...fixtureAgentImage(),
           }),
         ),
       ),
     );
 
     const claimed: Launched[] = [];
+    const readLaunches = new Map<string, Launched>();
     const writtenTo = new Map<string, number>();
 
     const launches = onMac
@@ -477,7 +494,15 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
             texts: [...launch.texts, ...(after[index] ?? [])],
           }));
         })
-      : Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
+      : Effect.forEach(api.commands, (command) => {
+          const read = readLaunches.get(command.id);
+
+          return read === undefined
+            ? Effect.tap(sandboxLaunch(userId, command), (launched) =>
+                Effect.sync(() => readLaunches.set(command.id, launched)),
+              )
+            : Effect.succeed(read);
+        });
 
     const beat = onMac ? Effect.asVoid(beatDevice(userId, deviceId)) : Effect.void;
 
@@ -542,16 +567,11 @@ const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_K
   }),
 );
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   it.effect.each([...CASES, ...GEMINI_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[harness];
 
         const { userId, agent, sessions, sequence, launches, beat } = yield* accountWith(
@@ -560,7 +580,16 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           fallback,
         );
 
-        const reached = reaching(userId, sessions);
+        const retried = yield* Deferred.make<void>();
+
+        const reached = reaching(userId, {
+          ...sessions,
+          retry: (sessionId, message, replayed) =>
+            Effect.ensuring(
+              sessions.retry(sessionId, message, replayed),
+              Deferred.succeed(retried, undefined),
+            ),
+        });
 
         const timers = Layer.succeedContext(
           yield* Layer.build(dueCheckListener.pipe(Layer.provide(Layer.merge(reached, noNetwork)))),
@@ -593,10 +622,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           assert.equal((yield* launches).length, 1);
           yield* beat;
           yield* TestClock.adjust(Duration.seconds(1));
-
-          for (let step = 0; step < 500 && (yield* launches).length < 2; step += 1) {
-            yield* Effect.yieldNow;
-          }
+          yield* Deferred.await(retried);
         }
 
         const all = yield* launches;
@@ -626,7 +652,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
     "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
 
         const limitedTurn = (sentBy: (agent: Agent) => ReturnType<typeof writtenLine>) =>
@@ -794,12 +819,56 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
   );
 });
 
+it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
+  it.effect(
+    "moves a cloud turn onto no gateway only the member's machine reaches, and off no gateway whose limit is never recorded",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
+        );
+        const plan = yield* HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].savePlan(userId, false);
+
+        const owner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        const savedGateway = (baseUrl: string) =>
+          saveProviderKey(
+            userId,
+            owner.provider,
+            owner.kind,
+            sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
+            "…ture",
+            null,
+            new Date(0),
+            null,
+            { baseUrl, add: true },
+          );
+
+        const roomAfter = (limited: string) =>
+          roomAfterLimit(userId, MODEL_PROVIDER.ANTHROPIC, limited).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          );
+
+        yield* savedGateway("http://192.168.1.20:8317");
+        const offPlan = yield* roomAfter(plan);
+        const gateway = yield* savedGateway("https://gateway.example.test");
+        const offGateway = yield* roomAfter(gateway);
+
+        assert.deepEqual([offPlan, offGateway], [undefined, undefined]);
+      }),
+  );
+});
+
 it.layer(SUITE)("a Gemini key's model call Google refused", (it) => {
   it.effect.each(GOOGLE_REFUSALS)(
     "stores the key as Google's docs read the error: $code",
     ({ detail, stored }) =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         yield* TestClock.setTime(REFUSED_AT);
 
         const { userId, agent, sessions, sequence, launches } = yield* accountWith(
@@ -845,7 +914,6 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
     "carries on the plan's waiting Codex agent before its reset, a retry ChatGPT did not answer sending the same key, and leaves another account's waiting agent waiting",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const spec = HARNESS[CONVERSATION_RUNTIME.CODEX];
 
         const limitedAgent = Effect.gen(function* () {
@@ -1001,6 +1069,74 @@ it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
           [unconnected.has(MODEL_PROVIDER.CURSOR), unconnected.has(MODEL_PROVIDER.OPENAI)],
           [true, false],
         );
+      }),
+  );
+});
+
+it.layer(SUITE)("an admin's agent on a Preview", (it) => {
+  it.effect(
+    "pays in the cloud with the deployment's stand-in key ahead of a Claude plan saved first and sealed under production's ring, while a deployment with no stand-in keeps the plan first",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({
+            id: userId,
+            name: "Test User",
+            email: `${userId}@app.test`,
+            role: USER_ROLE.ADMIN,
+          }),
+        );
+        yield* HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].savePlan(userId, false);
+        const standIn = "sk-ant-preview-stand-in-1111";
+
+        const preview = {
+          ...RIG_ENVIRONMENT,
+          providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
+          previewApiKeys: { [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make(standIn) },
+        };
+
+        const cloudAgent = { id: randomUUID(), deviceId: null, machine: AGENT_MACHINE.VERCEL };
+
+        const paidOn = (environment: typeof RIG_ENVIRONMENT) =>
+          Effect.gen(function* () {
+            const choice = yield* agentRuntimeChoice(
+              userId,
+              HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
+            );
+
+            const turn = yield* launchPayerOf(userId, cloudAgent, MODEL_PROVIDER.ANTHROPIC);
+
+            const key = yield* agentApiKeyOf(
+              userId,
+              PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              environment,
+              KEY_REACH.CLOUD,
+              undefined,
+            );
+
+            return {
+              choice: choice.payer,
+              turn: turn.payer,
+              key: Predicate.hasProperty(key, "key") ? Redacted.value(key.key) : key,
+            };
+          }).pipe(
+            Effect.provideService(HostedEnvironment, environment),
+            Effect.provide(
+              recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+            ),
+          );
+
+        expect(yield* paidOn(preview)).toEqual({
+          choice: AGENT_PAYER.API_KEY,
+          turn: AGENT_PAYER.API_KEY,
+          key: standIn,
+        });
+        expect(yield* paidOn(RIG_ENVIRONMENT)).toEqual({
+          choice: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          turn: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          key: undefined,
+        });
       }),
   );
 });

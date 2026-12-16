@@ -21,6 +21,7 @@
       "names": ["EllipsisIcon"],
       "allow": [
         "apps/catalog/src/examples/bar-items.tsx",
+        "packages/panel/src/desktop/desktop-sidebar.tsx",
         "packages/panel/src/desktop/mobile-bar.tsx"
       ]
     },

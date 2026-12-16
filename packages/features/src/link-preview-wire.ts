@@ -8,6 +8,8 @@ export const LINK_PREVIEW_BOUNDS = {
   MAX_SITE_NAME_CHARS: 100,
   MAX_ICON_BYTES: 64_000,
   MAX_IMAGE_BYTES: 600_000,
+  MAX_FACTS: 3,
+  MAX_FACT_CHARS: 100,
 } as const;
 
 export const LINK_PREVIEW_QUERY = {
@@ -46,6 +48,9 @@ const linkPreviewSchema = EffectSchema.Struct({
   siteName: EffectSchema.optionalKey(EffectSchema.String),
   icon: optionalReadingUnknown(linkPreviewPictureSchema),
   image: optionalReadingUnknown(linkPreviewPictureSchema),
+  facts: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  at: EffectSchema.optionalKey(EffectSchema.Number),
+  connected: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type LinkPreview = typeof linkPreviewSchema.Type;

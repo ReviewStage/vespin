@@ -1,3 +1,4 @@
+import { inlineAttachmentsOf } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
@@ -44,10 +45,10 @@ import {
   Fill,
   IconButton,
   PaneBar,
+  PaneBarActions,
   PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
-  SidePanelIcon,
   Skeleton,
   SkeletonRegion,
   TEXT_ELEMENT,
@@ -63,6 +64,7 @@ import {
   CodeXmlIcon,
   GLYPH,
   MessageSquarePlusIcon,
+  MessageSquareTextIcon,
   MinusIcon,
   PlusIcon,
   RotateCwIcon,
@@ -71,6 +73,7 @@ import { pageTab } from "@repo/ui/tab-strip-model";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Equal, Option, Schema } from "effect";
 import {
+  Activity,
   type ComponentProps,
   type ReactNode,
   type RefObject,
@@ -80,6 +83,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { appPlatform } from "../app-platform.js";
 import {
   type DescriptionCommentPlace,
@@ -121,12 +125,16 @@ import {
   withQuote,
 } from "./comment-focus.js";
 import type { PageComments } from "./description-comments.js";
+import { FramePictures } from "./frame-pictures.js";
+import { useFrameKeys } from "./page-keys.js";
+import { PageOutline, usePageOutline } from "./page-outline.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
   type PageReviewControl,
   usePageReview,
 } from "./page-review.js";
+import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -135,8 +143,6 @@ import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from ".
 import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
 const PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
-
-export const PAGE_SANDBOX = "allow-scripts";
 
 const PAGE_VIEW = {
   PAGE: "page",
@@ -432,6 +438,8 @@ function PageFrame({
   src,
   frame,
   room,
+  outlined,
+  zoom,
   onLoaded,
   children,
 }: {
@@ -439,13 +447,16 @@ function PageFrame({
   src: string;
   frame: RefObject<HTMLIFrameElement | null>;
   room: RefObject<HTMLDivElement | null>;
+  outlined: boolean;
+  zoom: number;
   onLoaded?: (() => void) | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
   const [framedSrc, setFramedSrc] = useState<string>();
   const found = useFrameFind(frame);
+  useFrameKeys(frame);
   useFrameLinks(frame);
-  usePageTheme(frame, PAGE_ROOM.OWN);
+  usePageTheme(frame, PAGE_ROOM.OWN, { outlined, zoom });
   useFrameFocus(frame);
   const loaded = framedSrc === src;
 
@@ -466,33 +477,9 @@ function PageFrame({
         }}
       />
       {loaded ? null : <PageSkeleton />}
+      <FramePictures key={src} frame={frame} />
       {children}
     </div>
-  );
-}
-
-function VersionStep({
-  label,
-  to,
-  icon,
-  onStep,
-}: {
-  label: string;
-  to: number | undefined;
-  icon: React.JSX.Element;
-  onStep: (version: number) => void;
-}): React.JSX.Element {
-  return (
-    <Tooltip label={label}>
-      <IconButton
-        icon={icon}
-        label={label}
-        disabled={to === undefined}
-        onClick={() => {
-          if (to !== undefined) onStep(to);
-        }}
-      />
-    </Tooltip>
   );
 }
 
@@ -572,22 +559,41 @@ function copySourceAction(
   };
 }
 
-function versionStepAction(
-  label: string,
-  to: number | undefined,
-  icon: React.JSX.Element,
+const VERSION_ROW = "Version";
+
+function versionActions(
+  version: number,
+  latest: number,
   onStep: (version: number) => void,
-  detail: string,
-): MenuAction {
-  return {
-    label,
-    icon,
-    detail,
-    disabled: to === undefined,
-    onSelect: () => {
-      if (to !== undefined) onStep(to);
+): MenuAction[] {
+  if (latest <= 1) return [];
+
+  return [
+    {
+      label: "Earlier version",
+      row: VERSION_ROW,
+      icon: <ChevronLeftIcon aria-hidden="true" />,
+      disabled: version <= 1,
+      stays: true,
+      onSelect: () => onStep(Math.max(version - 1, 1)),
     },
-  };
+    {
+      label: "Latest version",
+      row: VERSION_ROW,
+      detail: `${version}/${latest}`,
+      disabled: version >= latest,
+      stays: true,
+      onSelect: () => onStep(latest),
+    },
+    {
+      label: "Later version",
+      row: VERSION_ROW,
+      icon: <ChevronRightIcon aria-hidden="true" />,
+      disabled: version >= latest,
+      stays: true,
+      onSelect: () => onStep(Math.min(version + 1, latest)),
+    },
+  ];
 }
 
 const ZOOM_ROW = "Zoom";
@@ -684,7 +690,11 @@ function useCommenting(place: DescriptionCommentPlace | undefined) {
     setOpen,
     drafted:
       pending === undefined && (ownWordsIn(kept.text) || kept.attachments.length > 0)
-        ? { words: kept.text, attachments: kept.attachments, element: kept.element }
+        ? {
+            words: kept.text,
+            attachments: inlineAttachmentsOf(kept.attachments),
+            element: kept.element,
+          }
         : undefined,
     reopen: (box: FrameBox | undefined) => {
       setPicking(false);
@@ -754,13 +764,17 @@ function PagePaneBody({
   place,
   page,
   findActive,
-  beside,
+  bar,
   comments,
+  dock,
 }: {
   place: PagePlace;
   page: PageLine;
   findActive: boolean;
-  beside?: ReactNode;
+  dock?: ReactNode;
+  bar?:
+    | { readonly room: HTMLElement | null; readonly shown: boolean; readonly menu: boolean }
+    | undefined;
   comments?:
     | {
         readonly control: DescriptionCommentsControl;
@@ -772,13 +786,14 @@ function PagePaneBody({
   const [view, setView] = useState<PageView>(PAGE_VIEW.PAGE);
 
   const commenting = useCommenting(
-    comments === undefined ? undefined : pageDraftPlace(comments.control.taskId, page.id),
+    comments?.control.taskId === undefined
+      ? undefined
+      : pageDraftPlace(comments.control.taskId, page.id),
   );
 
   const frame = useRef<HTMLIFrameElement>(null);
   const room = useRef<HTMLDivElement>(null);
   const pageZoom = usePageZoom(frame);
-  const sourceToggle = useRef<HTMLButtonElement>(null);
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
   const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
@@ -831,6 +846,7 @@ function PagePaneBody({
   const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
+  const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
   const commentsEdge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,
@@ -859,7 +875,7 @@ function PagePaneBody({
           },
           {
             label: commentsLabel,
-            icon: <SidePanelIcon />,
+            icon: <MessageSquareTextIcon aria-hidden="true" />,
             onSelect: commenting.toggleColumn,
           },
         ];
@@ -870,6 +886,12 @@ function PagePaneBody({
   };
 
   const copySource = copySourceAction(source, copyWithToast);
+
+  const viewSourceAction: MenuAction = {
+    label: toggleLabel,
+    icon: <CodeXmlIcon aria-hidden="true" />,
+    onSelect: toggleView,
+  };
 
   const reloadAction: MenuAction = {
     label: "Reload page",
@@ -888,45 +910,93 @@ function PagePaneBody({
 
   const linkActions = [...copyLink, ...inBrowser];
 
-  const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
 
-  const versionSteps: MenuAction[] =
-    page.version > 1
-      ? [
-          versionStepAction(
-            "Earlier version",
-            version > 1 ? version - 1 : undefined,
-            <ChevronLeftIcon aria-hidden="true" />,
-            step,
-            versionWords,
-          ),
-          versionStepAction(
-            "Later version",
-            version < page.version ? version + 1 : undefined,
-            <ChevronRightIcon aria-hidden="true" />,
-            step,
-            versionWords,
-          ),
-        ]
-      : [];
+  const versionSteps = versionActions(version, page.version, step);
 
   useTabActions(
     phone
       ? [
           versionSteps,
-          [
-            ...commentsAction,
-            { label: toggleLabel, icon: <CodeXmlIcon aria-hidden="true" />, onSelect: toggleView },
-            reloadAction,
-          ],
+          [...commentsAction, viewSourceAction, reloadAction],
           zoom,
           showingSource ? [settings.action, copySource] : [],
           linkActions,
         ].filter((group) => group.length > 0)
-      : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
-          (group) => group.length > 0,
-        ),
+      : [
+          versionSteps,
+          bar?.menu === false ? linkActions : inBrowser,
+          showingSource ? [copySource] : [],
+          zoom,
+          [viewSourceAction, reloadAction],
+        ].filter((group) => group.length > 0),
+  );
+
+  const barMenuGroups = [
+    versionSteps,
+    [viewSourceAction, reloadAction],
+    showingSource ? [copySource] : [],
+    zoom,
+    linkActions,
+  ].filter((group) => group.length > 0);
+
+  const barMenu =
+    bar?.menu === false || barMenuGroups.length === 0
+      ? undefined
+      : { thing: "Page", groups: barMenuGroups };
+
+  const tools = (
+    <>
+      {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
+        <Tooltip label="Actual size">
+          <Button
+            variant={BUTTON_VARIANT.QUIET}
+            onClick={() => pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL)}
+          >
+            {pageZoomWords(pageZoom.zoom)}
+          </Button>
+        </Tooltip>
+      )}
+      {showingSource ? <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} /> : null}
+      {comments === undefined ? null : (
+        <>
+          <Tooltip label={PAGE_COMMENT_WORDS.COMMENT}>
+            <IconButton
+              icon={<MessageSquarePlusIcon aria-hidden="true" />}
+              label={PAGE_COMMENT_WORDS.COMMENT}
+              pressed={commenting.picking}
+              onClick={comment}
+            />
+          </Tooltip>
+          {review.held.length > 0 ? (
+            <CommentReviewPress
+              review={review}
+              lead={PAGE_REVIEW_LEAD}
+              pendingOf={(held, busy) => (
+                <PENDING_PAGE_COMMENT
+                  comment={held}
+                  review={review}
+                  busy={busy}
+                  title={page.title}
+                  onShow={(path) => {
+                    setView(PAGE_VIEW.PAGE);
+                    setShowing(path);
+                  }}
+                />
+              )}
+            />
+          ) : null}
+          <Tooltip label={commentsLabel}>
+            <IconButton
+              icon={<MessageSquareTextIcon aria-hidden="true" />}
+              label={commentsLabel}
+              aria-expanded={commenting.column}
+              onClick={commenting.toggleColumn}
+            />
+          </Tooltip>
+        </>
+      )}
+    </>
   );
 
   return (
@@ -938,108 +1008,19 @@ function PagePaneBody({
       <Fill className="page-view file-view">
         {phone ? (
           settings.sheet
-        ) : (
+        ) : bar === undefined ? (
           <PaneBar
-            {...("agentId" in place ? { title: page.title } : { path: beside })}
-            menu={linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] }}
-            actions={
-              <>
-                {page.version > 1 ? (
-                  <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
-                    <VersionStep
-                      label="Earlier version"
-                      to={version > 1 ? version - 1 : undefined}
-                      icon={<ChevronLeftIcon aria-hidden="true" />}
-                      onStep={step}
-                    />
-                    <span className="whitespace-nowrap text-muted-foreground tabular-nums">
-                      <span className="page-view-version-words">
-                        Version {version} of {page.version}
-                      </span>
-                      <span className="page-view-version-count">
-                        {version}/{page.version}
-                      </span>
-                    </span>
-                    <VersionStep
-                      label="Later version"
-                      to={version < page.version ? version + 1 : undefined}
-                      icon={<ChevronRightIcon aria-hidden="true" />}
-                      onStep={step}
-                    />
-                  </div>
-                ) : null}
-                {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
-                  <Tooltip label="Actual size">
-                    <Button
-                      variant={BUTTON_VARIANT.QUIET}
-                      onClick={(event) => {
-                        if (document.activeElement === event.currentTarget)
-                          sourceToggle.current?.focus();
-                        pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL);
-                      }}
-                    >
-                      {pageZoomWords(pageZoom.zoom)}
-                    </Button>
-                  </Tooltip>
-                )}
-                <Tooltip label={toggleLabel}>
-                  <IconButton
-                    ref={sourceToggle}
-                    icon={<CodeXmlIcon aria-hidden="true" />}
-                    label={toggleLabel}
-                    onClick={toggleView}
-                  />
-                </Tooltip>
-                <Tooltip label="Reload page">
-                  <IconButton
-                    icon={<RotateCwIcon aria-hidden="true" />}
-                    label="Reload page"
-                    turns
-                    onClick={reload}
-                  />
-                </Tooltip>
-                {showingSource ? (
-                  <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} />
-                ) : null}
-                {comments === undefined ? null : (
-                  <>
-                    <Tooltip label={PAGE_COMMENT_WORDS.COMMENT}>
-                      <IconButton
-                        icon={<MessageSquarePlusIcon aria-hidden="true" />}
-                        label={PAGE_COMMENT_WORDS.COMMENT}
-                        pressed={commenting.picking}
-                        onClick={comment}
-                      />
-                    </Tooltip>
-                    <CommentReviewPress
-                      review={review}
-                      lead={PAGE_REVIEW_LEAD}
-                      pendingOf={(held, busy) => (
-                        <PENDING_PAGE_COMMENT
-                          comment={held}
-                          review={review}
-                          busy={busy}
-                          title={page.title}
-                          onShow={(path) => {
-                            setView(PAGE_VIEW.PAGE);
-                            setShowing(path);
-                          }}
-                        />
-                      )}
-                    />
-                    <Tooltip label={commentsLabel}>
-                      <IconButton
-                        icon={<SidePanelIcon />}
-                        label={commentsLabel}
-                        aria-expanded={commenting.column}
-                        onClick={commenting.toggleColumn}
-                      />
-                    </Tooltip>
-                  </>
-                )}
-              </>
-            }
+            title={"agentId" in place ? page.title : undefined}
+            menu={barMenu}
+            actions={tools}
           />
+        ) : bar.room === null ? null : (
+          createPortal(
+            <Activity mode={bar.shown ? "visible" : "hidden"}>
+              <PaneBarActions actions={tools} menu={barMenu} />
+            </Activity>,
+            bar.room,
+          )
         )}
         <div className="page-view-row relative flex min-h-0 flex-1">
           {showingSource ? (
@@ -1056,7 +1037,12 @@ function PagePaneBody({
               src={appPlatform().pageFrameUrl({ ...place, pageId: page.id, version })}
               frame={frame}
               room={room}
-              onLoaded={framed.loaded}
+              outlined={outline.hasOutline}
+              zoom={pageZoom.zoom}
+              onLoaded={() => {
+                framed.loaded();
+                outline.loaded();
+              }}
             >
               {comments === undefined ? null : (
                 <PAGE_COMMENT_LAYER
@@ -1087,6 +1073,7 @@ function PagePaneBody({
                   review={reviewing}
                 />
               )}
+              <PageOutline outline={outline} />
             </PageFrame>
           )}
           {comments === undefined || !commenting.column ? null : (
@@ -1111,6 +1098,7 @@ function PagePaneBody({
             </aside>
           )}
         </div>
+        {dock}
       </Fill>
     </FindScope>
   );

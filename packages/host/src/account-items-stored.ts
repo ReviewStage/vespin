@@ -4,20 +4,23 @@ import {
   type AccountInboxItemsLiveRows,
   INBOX_ITEMS_READ,
 } from "@repo/features/inbox-live";
-import { INBOX_STATUS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { liveRowsInSlices } from "@repo/features/live-read";
-import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import { type EntityPool, type HeldRows, rowOf } from "@repo/sync";
-import { and, createLiveQueryCollection, inArray, isUndefined, lt, or } from "@tanstack/db";
-import { Clock, Effect, Option, Schema, type Scope } from "effect";
+import { createLiveQueryCollection, inArray } from "@tanstack/db";
+import { Effect, Option, Schema, type Scope } from "effect";
+import type { SettledPins } from "./account-items-follow.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
   INBOX_THREAD,
   type InboxChange,
+  type PlacedInboxItem,
   type PlacedInboxRow,
+  placedItem,
   placedRow,
+  threadItemOf,
 } from "./inbox-collections.js";
 import {
   INBOX_MESSAGE,
@@ -50,10 +53,6 @@ export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
 };
 
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
-
-const SETTLED_STATUSES = Object.values(INBOX_STATUS).filter(
-  (status) => status !== INBOX_STATUS.OPEN,
-);
 
 const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ.parts);
 
@@ -125,7 +124,9 @@ function cursorOf(holders: Holders, standing: SyncStanding | undefined): StoredC
     holderAt: Object.fromEntries(holders.at),
   };
 
-  return standing === undefined ? kept : { at: standing.next, ...kept };
+  if (standing === undefined) return kept;
+
+  return { at: standing.next, ...kept };
 }
 
 function placedOf(
@@ -162,34 +163,45 @@ function rowsOf(placed: readonly PlacedItem[]): readonly PlacedInboxRow[] {
   return placed.map(({ item, taskId }) => placedRow(item, taskId));
 }
 
-function agedIds(pool: EntityPool, now: number): Effect.Effect<readonly string[]> {
-  const before = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
+export function readOnceGone(row: PlacedInboxItem): PlacedInboxItem {
+  return row.unread === true ? { ...row, unread: false } : row;
+}
 
+function goneThreads(
+  pool: EntityPool,
+  ids: readonly string[],
+): Effect.Effect<readonly PlacedInboxItem[]> {
+  if (ids.length === 0) return Effect.succeed([]);
+
+  return Effect.map(pool.collection(INBOX_THREAD), (collection) =>
+    ids.flatMap((id) => {
+      const row = collection.get(id);
+
+      return row === undefined ? [] : [readOnceGone(placedItem(threadItemOf(row), row.taskId))];
+    }),
+  );
+}
+
+function droppedThreads(
+  pool: EntityPool,
+  live: ReadonlySet<string>,
+): Effect.Effect<readonly PlacedInboxItem[]> {
   return Effect.flatMap(pool.collection(INBOX_THREAD), (collection) =>
     Effect.promise(async () => {
-      const aged = createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ item: collection })
-            .where(({ item }) =>
-              and(
-                inArray(item.status, SETTLED_STATUSES),
-                lt(item.updatedAt, before),
-                or(isUndefined(item.settledAt), lt(item.settledAt, before)),
-                or(isUndefined(item.remindAt), lt(item.remindAt, before)),
-              ),
-            )
-            .select(({ item }) => ({ id: item.id })),
+      const kept = createLiveQueryCollection({
+        query: (q) => q.from({ thread: collection }),
         startSync: true,
         gcTime: 0,
       });
 
       try {
-        await aged.preload();
+        await kept.preload();
 
-        return aged.toArray.map((row) => row.id);
+        return kept.toArray.flatMap((row) =>
+          live.has(row.id) ? [] : [placedItem(threadItemOf(row), row.taskId)],
+        );
       } finally {
-        await aged.cleanup();
+        await kept.cleanup();
       }
     }),
   );
@@ -290,6 +302,7 @@ export interface StoredItemsFollow {
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
   readonly thread: InboxThreadRead;
   readonly laidAt: (whole: boolean, standing: SyncStanding | undefined) => boolean;
+  readonly movedOnceLanded: (standing: SyncStanding | undefined) => boolean;
   readonly pool: EntityPool;
   readonly items: HeldRows<PlacedInboxRow, InboxChange>;
   readonly messages: Effect.Effect<HeldRows<ThreadMessage, never>, never, Scope.Scope>;
@@ -298,6 +311,9 @@ export interface StoredItemsFollow {
   readonly onTxWait: (wait: TxWait | undefined) => void;
   readonly decoded: (rows: AccountInboxItemsLiveRows, read: AccountInboxItemsLiveAnswer) => void;
   readonly tell: (read: AppInboxRead) => Effect.Effect<void>;
+  readonly readerId: string;
+  readonly pins?: SettledPins;
+  readonly leftLive?: (dropped: readonly PlacedInboxItem[]) => Effect.Effect<void>;
 }
 
 export function followStoredItems(
@@ -318,33 +334,16 @@ export function followStoredItems(
           : { keptHolders: [...holders.summaries.values()] }),
       });
 
-    const agedOut = Effect.gen(function* () {
-      const stillAged = (ids: readonly string[] | undefined) =>
-        Effect.gen(function* () {
-          const found = yield* agedIds(pool, yield* Clock.currentTimeMillis);
-          const asked = ids === undefined ? undefined : new Set(ids);
-          const pending = pool.standing(INBOX_THREAD)?.pending;
+    const leftLive = follow.leftLive ?? (() => Effect.void);
 
-          return found.filter((id) => asked?.has(id) !== false && pending?.has(id) !== true);
-        });
-
-      const aged = yield* stillAged(undefined);
-
-      if (aged.length === 0) return;
-      yield* wordsWritten(follow.words.rewritten(aged, []));
-      const left = yield* threadMessageIds(pool, yield* stillAged(aged));
-
-      if (left.size > 0) yield* messages.answer([], { gone: [...left] });
-      const gone = yield* stillAged(aged);
-
-      if (gone.length > 0) yield* items.answer([], { gone });
-    });
+    follow.pins?.expect(follow.readerId);
 
     if (kept !== undefined) yield* told(true);
     const messages = yield* follow.messages;
-    yield* agedOut;
 
-    const first = yield* firstRead(follow.seal(kept?.at ?? ""));
+    const pinned = follow.pins === undefined || follow.pins.held(follow.readerId) !== undefined;
+
+    const first = yield* firstRead(follow.seal(pinned ? (kept?.at ?? "") : ""));
 
     if ("failure" in first) return false;
 
@@ -377,6 +376,12 @@ export function followStoredItems(
             ? { keys: placedIds, messages: carried, words: said }
             : NO_FIRST_PAGE;
 
+        const live = new Set(keptKeys ?? placedIds);
+
+        const dropped = whole
+          ? yield* droppedThreads(pool, live)
+          : yield* goneThreads(pool, standing.gone);
+
         if (whole) {
           yield* messages.answer([...earlier.messages, ...carried]);
           yield* wordsWritten(follow.words.replaced([...earlier.words, ...said]));
@@ -398,7 +403,9 @@ export function followStoredItems(
               cursor,
             });
 
-        yield* agedOut;
+        const moved = follow.movedOnceLanded(standing);
+
+        if (dropped.length > 0 || moved) yield* leftLive(dropped);
         yield* told(false);
       });
 

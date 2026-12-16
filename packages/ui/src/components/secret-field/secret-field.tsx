@@ -35,6 +35,7 @@ export function SecretField({
   onEnter,
   onEscape,
   onPasted,
+  preservePastedLines = false,
   status,
   statusLabel = "",
   ref,
@@ -52,6 +53,7 @@ export function SecretField({
   onEnter?: (() => void) | undefined;
   onEscape?: (() => void) | undefined;
   onPasted?: ((value: string) => void) | undefined;
+  preservePastedLines?: boolean | undefined;
   status?: SecretFieldStatus | undefined;
   statusLabel?: string | undefined;
   ref?: Ref<HTMLInputElement> | undefined;
@@ -82,6 +84,7 @@ export function SecretField({
             onEnter={onEnter}
             onEscape={onEscape}
             onPasted={onPasted}
+            preservePastedLines={preservePastedLines}
             end={TEXT_FIELD_END.PRESS}
           />
           <span className="absolute inset-y-0 end-1.5 flex items-center">

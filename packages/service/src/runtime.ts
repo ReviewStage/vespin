@@ -1,13 +1,16 @@
-import { Sandbox } from "@repo/sandbox";
+import { SandboxRegistry, VercelSnapshots } from "@repo/sandbox";
+import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { invitationMailFromEnvironment } from "./accounts/invitation-mail.js";
 import { onboardingEventsFromEnvironment } from "./accounts/onboarding-events.js";
 import { welcomeMailFromEnvironment } from "./accounts/welcome-mail.js";
+import { baseSnapshotBuildsFromEnvironment } from "./agents/base-snapshots.js";
 import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.js";
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
+import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
@@ -39,6 +42,7 @@ import { blobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
 import { lookLane } from "./sync/lane.js";
 import { syncTail } from "./sync/tail.js";
+import { linearAppFromEnvironment } from "./triggers/linear/linear-app-config.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
 import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
@@ -62,20 +66,22 @@ const slackBot = slackBotFromEnvironment.pipe(
 
 const apnsSender = apnsSenderFromEnvironment.pipe(Layer.provide(apnsHttp2Transport));
 
+const sandboxSessionsHanded = Layer.effect(SandboxSessions, Effect.service(SandboxSessions));
+
 const usageQueues = usageQueuesFromEnvironment.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      webSqlClient,
-      FetchHttpClient.layer,
-      billingEnvironment,
-      Layer.effect(Sandbox, Effect.service(Sandbox)),
-    ),
+    Layer.mergeAll(webSqlClient, FetchHttpClient.layer, billingEnvironment, sandboxSessionsHanded),
   ),
 );
 
 export const webServices = Layer.mergeAll(
-  Layer.effect(Sandbox, Effect.service(Sandbox)),
-  endedSessionsChargedOnDelete.pipe(Layer.provide(Layer.merge(webSqlClient, usageQueues))),
+  Layer.effect(SandboxRegistry, Effect.service(SandboxRegistry)),
+  Layer.effect(VercelSnapshots, Effect.service(VercelSnapshots)),
+  Layer.effect(HostSandbox, Effect.service(HostSandbox)),
+  sandboxSessionsHanded,
+  endedSessionsChargedOnDelete.pipe(
+    Layer.provide(Layer.mergeAll(webSqlClient, usageQueues, sandboxSessionsHanded)),
+  ),
   usageQueues,
   FetchHttpClient.layer,
   webSqlClient,
@@ -96,6 +102,7 @@ export const webServices = Layer.mergeAll(
     ),
   ),
   sentryAppFromEnvironment,
+  linearAppFromEnvironment,
   integrationConnectFromEnvironment,
   slackBot,
   slackAppFromEnvironment,
@@ -114,15 +121,10 @@ export const webServices = Layer.mergeAll(
   dueChecksFromEnvironment,
   dueCheckListener.pipe(
     Layer.provide(
-      Layer.mergeAll(
-        webSqlClient,
-        FetchHttpClient.layer,
-        Layer.effect(Sandbox, Effect.service(Sandbox)),
-        apnsSender,
-        blobStoreFromEnvironment,
-      ),
+      Layer.mergeAll(webSqlClient, FetchHttpClient.layer, apnsSender, blobStoreFromEnvironment),
     ),
   ),
+  baseSnapshotBuildsFromEnvironment,
   githubDeliveryReadsFromEnvironment,
   slackInboundFromEnvironment,
   voiceCallLeasesFromEnvironment,

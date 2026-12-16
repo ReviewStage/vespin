@@ -1,4 +1,4 @@
-import { WireValueSchema } from "@repo/wire";
+import { isWireArray, WireValueSchema } from "@repo/wire";
 import {
   Cause,
   Data,
@@ -23,6 +23,7 @@ import {
   type RunnerMessage,
   type RunnerPictureAnswer,
 } from "./protocol.js";
+import { longestFirst, redactedText } from "./secret-scrub.js";
 import { HTTP_OK, SERVICE_BACKOFF, transientStatus } from "./service-retry.js";
 
 const BATCH_MAX = 256;
@@ -55,8 +56,6 @@ export interface EventSink {
   readonly withhold: (secret: Redacted.Redacted) => Effect.Effect<void>;
 }
 
-const REDACTED = "[redacted]";
-
 const BYTES_LEFT_OUT = "";
 
 const EVENT_WORDS_MAX = RUNNER_EVENTS_MAX_BYTES / 2;
@@ -80,7 +79,7 @@ const isImageMediaType = (value: Json | undefined): boolean =>
   Predicate.isString(value) && value.startsWith("image/");
 
 const isJsonObject = (value: Json | undefined): value is JsonObject =>
-  Predicate.isObject(value) && !Array.isArray(value);
+  Predicate.isObject(value) && !isWireArray(value);
 
 function inlineBytesOf(block: JsonObject): InlineBytes | undefined {
   const { source } = block;
@@ -108,10 +107,6 @@ function inlineBytesOf(block: JsonObject): InlineBytes | undefined {
   }
 
   return undefined;
-}
-
-function redactedText(text: string, secrets: readonly string[]): string {
-  return secrets.reduce((scrubbing, secret) => scrubbing.replaceAll(secret, REDACTED), text);
 }
 
 function cutWords(text: string, room: number): string {
@@ -156,7 +151,7 @@ const redacted = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Json> {
   if (Predicate.isString(value)) return walk.words(value);
 
-  if (Array.isArray(value)) {
+  if (isWireArray(value)) {
     const each: Json[] = [];
 
     for (const item of value) each.push(yield* redacted(item, walk));
@@ -217,11 +212,7 @@ const eventText = Effect.fnUntraced(function* (
   secrets: readonly Redacted.Redacted[],
   keep: KeepPicture,
 ): Effect.fn.Return<string> {
-  const values = secrets.flatMap((secret) => {
-    const value = Redacted.value(secret);
-
-    return value === "" ? [] : [value];
-  });
+  const values = longestFirst(secrets.map((secret) => Redacted.value(secret)));
 
   const json: Json = JSON.parse(JSON.stringify(event));
 

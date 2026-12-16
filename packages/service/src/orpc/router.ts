@@ -59,6 +59,10 @@ import {
   pullRequestChaptersProcedures,
 } from "../chapters/pull-request-chapters-procedures.js";
 import {
+  type ComposerDraftsProcedureSeams,
+  composerDraftsProcedures,
+} from "../composer-drafts/composer-drafts-procedures.js";
+import {
   type CustomMcpProcedureSeams,
   customMcpProcedures,
 } from "../custom-mcp/custom-mcp-procedures.js";
@@ -107,6 +111,7 @@ import {
   type PushDevicesProcedureSeams,
   pushDevicesProcedures,
 } from "../push/push-devices-procedures.js";
+import { type SentProcedureSeams, sentProcedures } from "../sent/sent-procedures.js";
 import { type SlackBotProcedureSeams, slackBotProcedures } from "../slack/slack-bot-procedures.js";
 import {
   type SlackConfigTokenProcedureSeams,
@@ -121,6 +126,14 @@ import {
   descriptionCommentsProcedures,
 } from "../tasks/description-comments-procedures.js";
 import {
+  type MediaCommentsProcedureSeams,
+  mediaCommentsProcedures,
+} from "../tasks/media-comments-procedures.js";
+import {
+  type PageCommentsProcedureSeams,
+  pageCommentsProcedures,
+} from "../tasks/page-comments-procedures.js";
+import {
   type TaskFilesProcedureSeams,
   taskFilesProcedures,
 } from "../tasks/task-files-procedures.js";
@@ -134,6 +147,10 @@ import {
 } from "../tasks/task-sections-procedures.js";
 import { type TasksProcedureSeams, tasksProcedures } from "../tasks/tasks-procedures.js";
 import {
+  type LinearInstallProcedureSeams,
+  linearInstallProcedures,
+} from "../triggers/linear/linear-install-procedures.js";
+import {
   type SentryInstallProcedureSeams,
   sentryInstallProcedures,
 } from "../triggers/sentry/sentry-install-procedures.js";
@@ -142,6 +159,10 @@ import {
   type WorkspaceEnvironmentProcedureSeams,
   workspaceEnvironmentProcedures,
 } from "../workspace-environment/workspace-environment-procedures.js";
+import {
+  type WorkspaceRulesProcedureSeams,
+  workspaceRulesProcedures,
+} from "../workspace-rules/workspace-rules-procedures.js";
 import {
   type WorkspaceSandboxSetupProcedureSeams,
   workspaceSandboxSetupProcedures,
@@ -178,6 +199,8 @@ export type HostedRouterSeams = AccountProcedureSeams &
   MessagesProcedureSeams &
   ModelsProcedureSeams &
   DescriptionCommentsProcedureSeams &
+  MediaCommentsProcedureSeams &
+  PageCommentsProcedureSeams &
   PullRequestChaptersProcedureSeams &
   PushDevicesProcedureSeams &
   LiveActivitiesProcedureSeams &
@@ -188,14 +211,18 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TaskFollowersProcedureSeams &
   AgentFollowersProcedureSeams &
   TaskSectionsProcedureSeams &
+  ComposerDraftsProcedureSeams &
   LaterProcedureSeams &
+  SentProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
+  WorkspaceRulesProcedureSeams &
   WorkspaceSandboxSetupProcedureSeams &
   WorkspaceSandboxSizeProcedureSeams &
   WorkspaceGithubProcedureSeams &
   WorkspaceInvitationsProcedureSeams &
+  LinearInstallProcedureSeams &
   SentryInstallProcedureSeams &
   SlackBotProcedureSeams &
   SlackConfigTokenProcedureSeams &
@@ -234,6 +261,8 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     messages: messagesProcedures(seams),
     models: modelsProcedures(seams),
     descriptionComments: descriptionCommentsProcedures(seams),
+    mediaComments: mediaCommentsProcedures(seams),
+    pageComments: pageCommentsProcedures(seams),
     tasks: tasksProcedures(seams),
     pullRequestChapters: pullRequestChaptersProcedures(published),
     pullRequests: repositoryPullRequestProcedures(seams),
@@ -245,13 +274,17 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
     taskSections: taskSectionsProcedures(seams),
+    composerDrafts: composerDraftsProcedures(seams),
     later: laterProcedures(seams),
+    sent: sentProcedures(seams),
     voice: voiceProcedures(seams),
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),
     workspaceSandboxSize: workspaceSandboxSizeProcedures(seams),
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
+    workspaceLinear: linearInstallProcedures(seams),
+    workspaceRules: workspaceRulesProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),

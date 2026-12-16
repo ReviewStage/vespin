@@ -17,7 +17,6 @@ import {
 } from "@repo/features/manager-overview-model";
 import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
-import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import {
   loadingWords,
   readFailedWords,
@@ -32,11 +31,11 @@ import {
   EmptyState,
   GLYPH,
   LIST_LOOK,
-  LinkRow,
   ListSection,
-  PULL_REQUEST_LOOK,
+  PullRequestRow as NativePullRequestRow,
   RowList,
   Screen,
+  SectionMoreRow,
   StackSubtitle,
   useColors,
   useMinute,
@@ -88,9 +87,9 @@ function useCapped<Row>(rows: readonly Row[], section: ManagerOverviewSection): 
     shown: lifted ? rows : rows.slice(0, cap),
     foot:
       more <= 0 ? null : (
-        <LinkRow
-          symbol={lifted ? GLYPH.UNFOLDED : GLYPH.FOLDED}
+        <SectionMoreRow
           label={lifted ? SHOW_LESS_WORDS : showMoreWords(more)}
+          expanded={lifted}
           onPress={() => setLifted((was) => !was)}
         />
       ),
@@ -105,13 +104,15 @@ function PullRequestRow({
   readonly onOpen: (each: ManagerPullRequest) => void;
 }) {
   const { pullRequest } = each;
-  const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
   return (
-    <LinkRow
-      symbol={look.symbol}
-      label={pullRequest.title}
-      detail={`#${pullRequest.number} · ${pullRequestMarkLabel(pullRequest)}`}
+    <NativePullRequestRow
+      title={pullRequest.title}
+      number={pullRequest.number}
+      state={pullRequest.state}
+      queued={pullRequest.queued}
+      additions={pullRequest.additions}
+      deletions={pullRequest.deletions}
       onPress={() => onOpen(each)}
     />
   );
@@ -390,6 +391,7 @@ export function ManagerOverviewPage({
       <Stack.Screen
         options={{
           title: name,
+          headerTitle: name,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           unstable_headerRightItems: () => [managerViewsItem(views)],
         }}

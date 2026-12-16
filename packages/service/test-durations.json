@@ -60,7 +60,6 @@
   "src/agents/native-events/runner-events-app.test.ts": 3829,
   "src/agents/native-events/runner-lines-app.test.ts": 1581,
   "src/agents/native-events/runner-token-app.test.ts": 2108,
-  "src/agents/sandbox-firewall.test.ts": 1274,
   "src/agents/terminal/agent-sandbox.test.ts": 1486,
   "src/agents/vercel-sandbox-session.test.ts": 141,
   "src/agents/workspace-mcp/app.test.ts": 2579,

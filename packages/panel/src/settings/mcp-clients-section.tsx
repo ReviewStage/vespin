@@ -15,10 +15,10 @@ import {
   MCP_SERVER_NAME,
   shellLine,
 } from "@repo/features/mcp-connect";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { CONNECT_AGENT, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -30,11 +30,8 @@ import {
   COPY_FIELD_WIDTH,
   ConfirmDialog,
   CopyField,
-  HarnessMark,
-  MARK_PROVIDER,
   OutsideLink,
   OutsideSteps,
-  ProviderMark,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SettingsBlock,
@@ -54,12 +51,12 @@ import {
   Time,
   useConfirmDialog,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
+import { appMark, CONNECT_APP, type ConnectApp } from "../app-marks.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";
@@ -88,21 +85,7 @@ const PAGE_LINE = {
   REVOKED: MCP_CLIENTS_WORDS.REVOKED,
 } as const;
 
-const CONNECT_AGENT = {
-  CLAUDE_CODE: "claudeCode",
-  CODEX: "codex",
-  CURSOR: "cursor",
-  VS_CODE: "vsCode",
-  CLAUDE: "claude",
-  CHATGPT: "chatgpt",
-  OTHER: "other",
-} as const;
-
-type ConnectAgent = (typeof CONNECT_AGENT)[keyof typeof CONNECT_AGENT];
-
-interface ConnectStep {
-  readonly name: string;
-  readonly mark?: React.JSX.Element;
+interface ConnectStep extends ConnectApp {
   readonly first: string;
   readonly inAgent: string;
   readonly note?: string;
@@ -113,37 +96,32 @@ interface ConnectStep {
 
 const CONNECT_STEPS: Readonly<Record<ConnectAgent, ConnectStep>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: {
-    name: "Claude Code",
-    mark: <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />,
+    ...CONNECT_APP[CONNECT_AGENT.CLAUDE_CODE],
     first: "Run this in a terminal",
     inAgent: `Type /mcp in Claude Code, choose ${SERVER_NAME}, and sign in`,
     command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.CLAUDE_CODE](serverUrl)),
   },
   [CONNECT_AGENT.CODEX]: {
-    name: "Codex",
-    mark: <HarnessMark provider={MODEL_PROVIDER.OPENAI} />,
+    ...CONNECT_APP[CONNECT_AGENT.CODEX],
     first: "Run this in a terminal",
     inAgent: "Sign in in the browser it opens",
     note: `If it doesn't open, run codex mcp login ${SERVER_NAME}.`,
     command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.CODEX](serverUrl)),
   },
   [CONNECT_AGENT.CURSOR]: {
-    name: "Cursor",
-    mark: <ProviderMark provider={MARK_PROVIDER.CURSOR} />,
+    ...CONNECT_APP[CONNECT_AGENT.CURSOR],
     first: `Add ${PRODUCT_NAME} to Cursor`,
     inAgent: `Sign in to ${SERVER_NAME} from Cursor's MCP settings`,
     install: { label: "Open in Cursor", url: cursorInstallUrl },
   },
   [CONNECT_AGENT.VS_CODE]: {
-    name: "VS Code",
-    mark: <ProviderMark provider={MARK_PROVIDER.VS_CODE} />,
+    ...CONNECT_APP[CONNECT_AGENT.VS_CODE],
     first: "Run this in a terminal",
     inAgent: `Start ${SERVER_NAME} from VS Code's MCP servers and sign in`,
     command: (serverUrl) => shellLine(MCP_ADD_COMMAND[MCP_COMMAND_AGENT.VS_CODE](serverUrl)),
   },
   [CONNECT_AGENT.CLAUDE]: {
-    name: "Claude",
-    mark: <ProviderMark provider={MARK_PROVIDER.CLAUDE} />,
+    ...CONNECT_APP[CONNECT_AGENT.CLAUDE],
     first: "Copy the server URL",
     inAgent:
       "In Claude, open Customize › Connectors, choose Add custom connector, paste it, then connect",
@@ -151,34 +129,20 @@ const CONNECT_STEPS: Readonly<Record<ConnectAgent, ConnectStep>> = {
     address: true,
   },
   [CONNECT_AGENT.CHATGPT]: {
-    name: "ChatGPT",
+    ...CONNECT_APP[CONNECT_AGENT.CHATGPT],
     first: "Copy the server URL",
     inAgent:
       "In ChatGPT, open Plugins, choose + › Add custom MCP server, paste it under Connection, then choose Create as a plugin",
     address: true,
   },
   [CONNECT_AGENT.OTHER]: {
-    name: "Other",
+    ...CONNECT_APP[CONNECT_AGENT.OTHER],
     first: "Copy the server URL",
     inAgent: "Add it to any agent that supports remote MCP servers",
     note: "It signs in with OAuth.",
     address: true,
   },
 };
-
-const REGISTERED_AS: ReadonlyMap<string, ConnectAgent> = new Map([
-  ["visual studio code", CONNECT_AGENT.VS_CODE],
-]);
-
-function clientMark(client: McpClient): React.JSX.Element {
-  const name = client.name?.trim().toLowerCase() ?? "";
-
-  const agent =
-    REGISTERED_AS.get(name) ??
-    Object.values(CONNECT_AGENT).find((each) => CONNECT_STEPS[each].name.toLowerCase() === name);
-
-  return (agent === undefined ? undefined : CONNECT_STEPS[agent].mark) ?? <GLYPH.AGENT />;
-}
 
 const CLIENT_SKELETON_ROWS = 1;
 
@@ -301,7 +265,7 @@ function ClientRow({
               ]
         }
         row={{
-          leading: <SettingsRowMark>{clientMark(client)}</SettingsRowMark>,
+          leading: <SettingsRowMark>{appMark(client.name)}</SettingsRowMark>,
           label: <ReplayWords masked={named}>{name}</ReplayWords>,
           description: revoked ? PAGE_LINE.REVOKED : <ClientLine client={client} />,
           landed: arrived,

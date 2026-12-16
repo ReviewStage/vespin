@@ -15,21 +15,7 @@ env:
     commands:
       - tapOn: "Don.t Allow"
 - tapOn: "Continue with GitHub"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          id: "inbox-tab"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    file: ../subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Know when an agent needs you"
+    visible: "Home|No conversations yet|No tasks yet|Tasks"
     timeout: 30000
-- tapOn: "Not now"
-- assertVisible: "Inbox"
 - stopApp

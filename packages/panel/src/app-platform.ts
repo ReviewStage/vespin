@@ -31,6 +31,7 @@ export interface AppPlatform {
   commandKey?: CommandKey;
   browserTab?: true;
   onMenuCommand(listener: (command: AppCommand) => void): () => void;
+  onSwipeCommand(listener: (command: AppCommand) => void): () => void;
   recordSurfaceEvent<Name extends ProductSurfaceEventName>(
     name: Name,
     properties: ProductEventPropertiesFor<Name>,
@@ -42,6 +43,7 @@ export interface AppPlatform {
   adminDashboard(): AdminDashboardWay;
   applySessionReplay(bootstrap: SessionReplayWord): void;
   macAppLink?(): string;
+  iosAppLink?(address: string): string | undefined;
   unsavedWork?(ask: ((leave: () => void) => void) | undefined): void;
   unsavedDescriptionWords?(unsaved: boolean): void;
   menuOffers?(commands: readonly AppCommand[]): void;

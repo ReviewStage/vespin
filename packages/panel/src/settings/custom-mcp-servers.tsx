@@ -31,7 +31,6 @@ import {
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SecretField,
-  SettingsLine,
   SettingsRowMark,
   SettingsRowStateLine,
   SettingsSection,
@@ -568,6 +567,7 @@ export function CustomMcpServersSection(): React.JSX.Element {
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.CUSTOM_MCP_SERVERS)}
+      empty={servers?.length === 0 ? CUSTOM_MCP_WORDS.NONE : undefined}
       action={
         <Button
           variant={BUTTON_VARIANT.OUTLINE}
@@ -585,8 +585,6 @@ export function CustomMcpServersSection(): React.JSX.Element {
           error={read.error ?? answer ?? { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED }}
           onRetry={() => void read.refetch()}
         />
-      ) : servers.length === 0 ? (
-        <SettingsLine>{CUSTOM_MCP_WORDS.NONE}</SettingsLine>
       ) : (
         servers.map((server) => (
           <ServerRow key={server.name} server={server} onSetUp={open} onRemoved={stand} />

@@ -1,6 +1,6 @@
 import { TUNNEL_CLOSE, tunnelFrameSchema } from "@repo/features/sandbox-tunnel-wire";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import { type InteractiveShell, ptyLinesOf, type SandboxError } from "@repo/sandbox";
+import type { SandboxError, SandboxRunning } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   Deferred,
@@ -14,17 +14,15 @@ import {
   type Scope,
   Stream,
 } from "effect";
+import type { PortProxyRefused } from "../agents/sandbox-port-proxy.js";
 import type { SandboxOpen } from "../agents/terminal/agent-sandbox.js";
 import { EXCESS_KEYS } from "../core.js";
 import { jsonOf } from "../http/http-effect.js";
 import type { RelaySocket } from "../terminal/relay.js";
-import { TUNNEL_BRIDGE_WORD, type TunnelBridge, tunnelBridge } from "./bridge.js";
+import { TUNNEL_BRIDGE_WORD, type TunnelBridge } from "./bridge.js";
 import { MIRROR_BRIDGE_STEP, type MirrorBridgeStep } from "./mirror-bridge.js";
 
-const TUNNEL_RELAY_BOUNDS = {
-  READY_TIMEOUT: Duration.seconds(15),
-  PTY: { COLS: 80, ROWS: 24, CWD: "/", ENV: ["TERM=dumb", "LANG=C.UTF-8"] },
-} as const;
+const TUNNEL_RELAY_BOUNDS = { READY_TIMEOUT: Duration.seconds(15) } as const;
 
 export interface TunnelAsk {
   readonly userId: string;
@@ -43,8 +41,10 @@ export interface TunnelDependencies {
   ) => Effect.Effect<Option.Option<TunnelAgent>, unknown>;
   readonly open: (sessionId: string) => Effect.Effect<SandboxOpen, SandboxError>;
   readonly connect: (
-    shell: InteractiveShell,
-  ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
+    sessionId: string,
+    running: SandboxRunning,
+    bridge: TunnelBridge,
+  ) => Effect.Effect<RelaySocket, SandboxError | PortProxyRefused, Scope.Scope>;
 }
 
 const NORMAL_CLOSE = 1000;
@@ -84,7 +84,7 @@ const TUNNEL_SPAN = {
   RELAY: "tunnel.relay",
   REACH: "tunnel.reach",
   OPEN: "tunnel.open",
-  CONNECT: "tunnel.connectPty",
+  CONNECT: "tunnel.connectBridge",
   READY: "tunnel.bridgeReady",
 } as const;
 
@@ -130,16 +130,14 @@ function closeFor(
   });
 }
 
-function deviceToBridge(device: RelaySocket, pty: RelaySocket): Effect.Effect<PipeEnd> {
+function deviceToBridge(device: RelaySocket, bridge: RelaySocket): Effect.Effect<PipeEnd> {
   return Effect.as(
     Stream.runForEach(device.frames, (frame) => {
       if (!("text" in frame) || Result.isFailure(readDeviceFrame(jsonOf(frame.text)))) {
         return Effect.void;
       }
 
-      const line = `${frame.text.replace(/[\r\n]/g, "")}\n`;
-
-      return pty.send({ bytes: new TextEncoder().encode(line) });
+      return bridge.send({ text: frame.text });
     }),
     PIPE_END.DEVICE_LEFT,
   );
@@ -147,13 +145,14 @@ function deviceToBridge(device: RelaySocket, pty: RelaySocket): Effect.Effect<Pi
 
 function bridgeToDevice(
   device: RelaySocket,
-  pty: RelaySocket,
+  bridge: RelaySocket,
   ready: Deferred.Deferred<void>,
   failedStep: Ref.Ref<MirrorBridgeStep | undefined>,
 ): Effect.Effect<PipeEnd> {
   return Effect.as(
-    Stream.runForEach(ptyLinesOf(pty.frames), (line) => {
-      const value = jsonOf(line.replace(/\r$/, ""));
+    Stream.runForEach(bridge.frames, (frame) => {
+      if (!("text" in frame)) return Effect.void;
+      const value = jsonOf(frame.text);
 
       if (Result.isSuccess(readBridgeWord(value))) return Deferred.succeed(ready, undefined);
       const failed = readBridgeFailed(value);
@@ -162,7 +161,7 @@ function bridgeToDevice(
 
       if (Result.isFailure(readBridgeFrame(value))) return Effect.void;
 
-      return device.send({ text: line.replace(/\r$/, "") });
+      return device.send({ text: frame.text });
     }),
     PIPE_END.BRIDGE_LEFT,
   );
@@ -207,32 +206,21 @@ export function relayTunnel(
       return yield* close(TUNNEL_CLOSE.NOT_RUNNING, CLOSE_WHY.NOT_RUNNING);
     }
 
-    const pty = yield* Effect.result(
-      deps.connect(sandbox.shell).pipe(Effect.withSpan(TUNNEL_SPAN.CONNECT)),
+    const connected = yield* Effect.result(
+      deps
+        .connect(sessionId, sandbox.running, ask.bridge)
+        .pipe(Effect.withSpan(TUNNEL_SPAN.CONNECT)),
     );
 
-    if (Result.isFailure(pty)) {
+    if (Result.isFailure(connected)) {
       return yield* close(TUNNEL_CLOSE.UNAVAILABLE, CLOSE_WHY.CONNECT_FAILED);
     }
 
-    const bridge = tunnelBridge(ask.bridge);
-    yield* pty.success.send({
-      text: JSON.stringify({
-        type: "start",
-        command: bridge.command,
-        args: bridge.args,
-        env: TUNNEL_RELAY_BOUNDS.PTY.ENV,
-        cwd: TUNNEL_RELAY_BOUNDS.PTY.CWD,
-        cols: TUNNEL_RELAY_BOUNDS.PTY.COLS,
-        rows: TUNNEL_RELAY_BOUNDS.PTY.ROWS,
-      }),
-    });
+    const bridge = connected.success;
     const ready = yield* Deferred.make<void>();
     const failedStep = yield* Ref.make<MirrorBridgeStep | undefined>(undefined);
 
-    const fromBridge = yield* Effect.forkScoped(
-      bridgeToDevice(device, pty.success, ready, failedStep),
-    );
+    const fromBridge = yield* Effect.forkScoped(bridgeToDevice(device, bridge, ready, failedStep));
 
     const notReady = yield* Effect.raceAll([
       Effect.as(Deferred.await(ready), undefined),
@@ -241,17 +229,14 @@ export function relayTunnel(
     ]).pipe(Effect.withSpan(TUNNEL_SPAN.READY));
 
     if (notReady !== undefined) {
-      yield* pty.success.close(NORMAL_CLOSE);
+      yield* bridge.close(NORMAL_CLOSE);
 
       return yield* close(TUNNEL_CLOSE.UNAVAILABLE, notReady);
     }
 
-    const end = yield* Effect.raceAll([
-      deviceToBridge(device, pty.success),
-      Fiber.join(fromBridge),
-    ]);
+    const end = yield* Effect.raceAll([deviceToBridge(device, bridge), Fiber.join(fromBridge)]);
 
-    yield* pty.success.close(NORMAL_CLOSE);
+    yield* bridge.close(NORMAL_CLOSE);
 
     if (end === PIPE_END.DEVICE_LEFT) return;
 

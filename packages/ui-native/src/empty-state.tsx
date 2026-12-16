@@ -14,6 +14,7 @@ import { useAccessibilitySize } from "./accessibility.js";
 import { BUTTON_LOOK, Button, type ButtonLook } from "./button.js";
 import { font } from "./font.js";
 import { type Glyph, glyphImage } from "./glyph.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { emptyStateWords, useServiceReached } from "./offline-read-model.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { SCROLL_BAR, Scroll, useInsidePageScroll } from "./scroll.js";
@@ -81,7 +82,14 @@ export function EmptyState({
     ? undefined
     : retry === undefined
       ? given
-      : { label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED };
+      : {
+          label: TRY_AGAIN_WORDS,
+          onPress: () => {
+            buzz(BUZZ.LIGHT);
+            retry();
+          },
+          look: BUTTON_LOOK.BORDERED,
+        };
 
   const view = (
     <ContentUnavailableView

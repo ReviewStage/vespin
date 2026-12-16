@@ -10,6 +10,7 @@ import {
 } from "@repo/features/sidebar-agents-model";
 import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
+import { openedBounded } from "@repo/features/view-choice-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
@@ -41,6 +42,8 @@ const NO_GROUPS: readonly (string | null)[] = [];
 
 const NO_SECTIONS: readonly string[] = [];
 
+const NO_OPENED: readonly string[] = [];
+
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;
 }
@@ -54,6 +57,9 @@ interface AgentListFolds {
   readonly onSection: (sectionId: string, folded: boolean) => void;
   readonly group: (key: string) => boolean;
   readonly onGroup: (key: string, folded: boolean) => void;
+  readonly managerOpen: (managerId: string) => boolean;
+  readonly onManagerOpen: (managerId: string, open: boolean) => void;
+  readonly onOpenManagers: (managerIds: readonly string[], open: boolean) => void;
 }
 
 export interface DmsShown {
@@ -63,6 +69,7 @@ export interface DmsShown {
   readonly unread: (agent: ListedAgent) => boolean;
   readonly unreadCount: number;
   readonly folds: AgentListFolds;
+  readonly shown: string | undefined;
   readonly workspaceId: string | undefined;
   readonly sorting: ManagerSortControl;
   readonly read: ListRead;
@@ -73,10 +80,18 @@ function useAgentListFolds(): AgentListFolds {
   const [managers, changeManagers] = useDeviceFold(SIDEBAR_FOLD.MANAGERS, false);
   const [sections, changeSections] = useDeviceFold(SIDEBAR_FOLD.SECTIONS, NO_SECTIONS);
   const [groups, changeGroups] = useDeviceFold(SIDEBAR_FOLD.GROUPS, NO_GROUPS);
-  const changes = useRef({ changePinned, changeManagers, changeSections, changeGroups });
+  const [opened, changeOpened] = useDeviceFold(SIDEBAR_FOLD.OPENED_MANAGERS, NO_OPENED);
+
+  const changes = useRef({
+    changePinned,
+    changeManagers,
+    changeSections,
+    changeGroups,
+    changeOpened,
+  });
 
   useEffect(() => {
-    changes.current = { changePinned, changeManagers, changeSections, changeGroups };
+    changes.current = { changePinned, changeManagers, changeSections, changeGroups, changeOpened };
   });
 
   return useMemo(
@@ -93,8 +108,22 @@ function useAgentListFolds(): AgentListFolds {
       group: (key) => groups.includes(key),
       onGroup: (key, folded) =>
         changes.current.changeGroups((held) => foldsPressed(held, [{ id: key, on: folded }])),
+      managerOpen: (managerId) => opened.includes(managerId),
+      onManagerOpen: (managerId, open) =>
+        changes.current.changeOpened((held) =>
+          openedBounded(foldsPressed(held, [{ id: managerId, on: open }])),
+        ),
+      onOpenManagers: (managerIds, open) =>
+        changes.current.changeOpened((held) =>
+          openedBounded(
+            foldsPressed(
+              held,
+              managerIds.map((id) => ({ id, on: open })),
+            ),
+          ),
+        ),
     }),
-    [pinned, managers, sections, groups],
+    [pinned, managers, sections, groups, opened],
   );
 }
 
@@ -202,11 +231,12 @@ function useAgentListRead(shown: string | undefined): DmsShown {
       unread,
       unreadCount: drawn.filter(unread).length,
       folds,
+      shown,
       workspaceId,
       sorting,
       read,
     };
-  }, [list, byAgent, rowUnread, folds, workspaceId, sorting, read]);
+  }, [list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
 }
 
 export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {
@@ -228,8 +258,4 @@ function useAgentListStore(): HeldValue<DmsShown> {
 
 export function useDms(): DmsShown {
   return useHeldValue(useAgentListStore());
-}
-
-export function useDmsBadge(): number {
-  return useHeldValue(useAgentListStore(), (dms) => dms.unreadCount);
 }

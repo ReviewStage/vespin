@@ -12,6 +12,7 @@ import { Tooltip } from "../tooltip/hint.js";
 import { NO_CONTEXT_MENU } from "./context-menu.js";
 import {
   MENU_DETAIL,
+  MENU_HINT_SHOWN,
   MENU_ITEM_MARK,
   MENU_KEEPS_CLEAR,
   Menu,
@@ -687,6 +688,25 @@ test("a key an item prints as its shortcut chooses that item, and one a submenu 
   } finally {
     window.removeEventListener("keydown", hear);
   }
+});
+
+test("a key a panel's item prints opens that panel with its field taking the keyboard", () => {
+  const chosen: Chosen = [];
+  const [group] = plusGroups(chosen);
+  const attachment = group?.[0];
+  const servers = group?.[1];
+  assert.ok(attachment !== undefined && servers !== undefined && "panel" in servers);
+  mount(
+    createElement(Harness, {
+      groups: [[attachment, { ...servers, pressedBy: (event) => event.key === "s" }]],
+    }),
+  );
+  press(button("More"));
+  key("s");
+
+  expect(serversPanel()).not.toBeNull();
+  expect(searching()).toBe(true);
+  expect(chosen).toEqual([]);
 });
 
 test("a finger's arrival on a submenu's item opens nothing, so iOS spends no tap on it, and the tap opens it with the keyboard in it", () => {
@@ -1693,4 +1713,91 @@ test("in a sheet a choice that stays and takes its own row away leaves focus on 
   pressFocused();
   expect(sheet()).not.toBeNull();
   expect(focused()).toBe("Archive");
+});
+
+test("an on-hover hint keeps both the resting count and the hover shortcut on the item", () => {
+  mount(
+    createElement(Harness, {
+      groups: [
+        [
+          {
+            label: "Drafts & sent",
+            count: 3,
+            countWords: "3 drafts",
+            hint: createElement("kbd", null, "⇧⌘D"),
+            hintShown: MENU_HINT_SHOWN.ON_HOVER,
+            onSelect: () => undefined,
+          },
+          {
+            label: "Tasks",
+            hint: createElement("kbd", null, "⇧⌘B"),
+            hintShown: MENU_HINT_SHOWN.ON_HOVER,
+            onSelect: () => undefined,
+          },
+        ],
+      ],
+    }),
+  );
+  press(button("More"));
+
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const drafts = items[0];
+  const tasks = items[1];
+
+  expect(drafts?.getAttribute("aria-label")).toBe("Drafts & sent, 3 drafts");
+  expect(drafts?.querySelector('.ui-menu-item-hint[data-shown="on-hover"]')).not.toBeNull();
+  expect(drafts?.querySelector(".ui-menu-item-hint-rest")?.textContent).toBe("3");
+  expect(drafts?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘D");
+
+  expect(tasks?.querySelector('.ui-menu-item-hint[data-shown="on-hover"]')).not.toBeNull();
+  expect(tasks?.querySelector(".ui-menu-item-hint-rest")).toBeNull();
+  expect(tasks?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘B");
+});
+
+test("a row of steps draws as one group named for the row, each step named for its act and dimmed at its bound, and a step acts while the menu stays open", () => {
+  const chosen: Chosen = [];
+
+  const step = (label: string, extra: { detail?: string; disabled?: boolean } = {}) => ({
+    ...action(label, chosen, extra),
+    ...extra,
+    row: "Version",
+    stays: true,
+  });
+
+  mount(
+    createElement(Harness, {
+      groups: [
+        [
+          step("Earlier version"),
+          step("Latest version", { detail: "2/2", disabled: true }),
+          step("Later version", { disabled: true }),
+        ],
+        [action("Copy link", chosen)],
+      ],
+    }),
+  );
+  press(button("More"));
+
+  const row =
+    openMenu()?.querySelector<HTMLElement>('[role="group"][aria-label="Version"]') ??
+    expect.fail("the row is drawn");
+
+  const steps = [...row.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  expect(steps.map((each) => each.getAttribute("aria-label"))).toEqual([
+    "Earlier version",
+    "Latest version, 2/2",
+    "Later version",
+  ]);
+  expect(steps.map((each) => each.getAttribute("aria-disabled") === "true")).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect(steps[1]?.textContent).toBe("2/2");
+
+  press(steps[0] ?? expect.fail("the earlier step is drawn"));
+
+  expect(chosen).toEqual(["Earlier version"]);
+  expect(openMenu()).not.toBeNull();
 });

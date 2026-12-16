@@ -10,6 +10,7 @@ import {
   type AgentStatus,
   type AgentUsage,
   hasWordsOrFiles,
+  type UploadedAttachment,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel, retriesBesideRemedy } from "@repo/features/failure-remedy";
 import { harnessOfProvider } from "@repo/features/harness-spec";
@@ -35,6 +36,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { uploadedAttachment } from "../attachment-upload.js";
 import { useConnected } from "../connection.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { modEnterSends } from "../enter-sends.js";
@@ -51,7 +53,13 @@ import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
 import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
-import { FOLD_WIDTH, MessageBox, OVERFLOW_PRESS, useMessageBox } from "./message-box.js";
+import {
+  FOLD_WIDTH,
+  MessageBox,
+  type MessageBoxControl,
+  OVERFLOW_PRESS,
+  useMessageBox,
+} from "./message-box.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 import type { SkillSource } from "./skill-picker.js";
 import { useMentionBox } from "./task-mentions.js";
@@ -101,8 +109,6 @@ const COMPOSER_IN_PLACE_ROOM_CLASS =
   "agent-composer-in-place relative flex flex-col gap-control-gap";
 
 export const COMPOSER_DOCK_CLASS = "px-ui-16 pt-0 pb-row-inset";
-
-export const LOG_OVER_COMPOSER_CLASS = "agent-log-over-composer";
 
 export function ComposerCard({
   children,
@@ -158,6 +164,7 @@ export function AgentComposer({
   brief,
   onStop,
   followsUp,
+  firstPlaceholder,
   keywords = [],
   skills,
   replyDoor,
@@ -165,6 +172,7 @@ export function AgentComposer({
   closedRemedy,
   inPlace = false,
   takesFiles = true,
+  uploadsMedia = false,
   wording,
   sendSays,
   over,
@@ -185,6 +193,7 @@ export function AgentComposer({
   onClear,
   startsGoal = false,
   pooledAs,
+  takesDrops = false,
 }: {
   agentId?: string | undefined;
   talksIn?: string | null | undefined;
@@ -207,12 +216,14 @@ export function AgentComposer({
   brief?: AgentBrief | undefined;
   onStop: () => Promise<boolean>;
   followsUp: boolean;
+  firstPlaceholder?: string | undefined;
   keywords?: readonly string[] | undefined;
-  skills?: SkillSource | undefined;
+  skills: SkillSource | undefined;
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
   sendsEmpty?: boolean;
   closedRemedy?: ReactNode;
   takesFiles?: boolean;
+  uploadsMedia?: boolean;
   inPlace?: boolean;
   wording?: ComposerWords | undefined;
   sendSays?: string | undefined;
@@ -234,6 +245,7 @@ export function AgentComposer({
   onClear?: (() => Promise<boolean>) | undefined;
   pooledAs?: string | undefined;
   startsGoal?: boolean | undefined;
+  takesDrops?: boolean | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
@@ -282,7 +294,7 @@ export function AgentComposer({
   const heldFiles = composer.held.attachments;
   const holdsWords = useWordsOf(words, (text) => hasWordsOrFiles(text.trim(), heldFiles));
 
-  const box = useMessageBox({
+  const box: MessageBoxControl<UploadedAttachment> = useMessageBox({
     draft: words,
     setDraft: (text) => composer.updateHeld((now) => ({ ...now, text })),
     placeholder: closed
@@ -292,11 +304,12 @@ export function AgentComposer({
           ? teammatePlaceholder(owner)
           : followsUp
             ? PLACEHOLDER.FOLLOW_UP
-            : PLACEHOLDER.FIRST)),
+            : (firstPlaceholder ?? PLACEHOLDER.FIRST))),
     label: wording?.label ?? "Message to the agent",
     maxLength,
     held,
     takesFiles,
+    upload: uploadsMedia ? uploadedAttachment : undefined,
     holder: {
       attachments: composer.held.attachments,
       update: (next) =>
@@ -325,6 +338,7 @@ export function AgentComposer({
     focusedByOwner,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
     pooledAs,
+    takesDropsFor: takesDrops ? agentId : undefined,
   });
 
   const talk = useAgentTalk(

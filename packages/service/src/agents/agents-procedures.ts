@@ -14,6 +14,7 @@ import {
   hasRepository,
   listAgentLines,
   listWorkspaceAgentLines,
+  managerInstructionsOf,
   nativeRouteOfReached,
   readVisibleAgentWorkspace,
   updateAgentTargetDevice,
@@ -41,6 +42,7 @@ import {
   AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_LIST_ARCHIVED,
+  AGENT_LIST_KIND,
   AGENT_MACHINE,
   type AgentPullRequest,
   type AgentReadRequest,
@@ -50,12 +52,12 @@ import {
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
+import { PROPOSAL_SETUP_KEY } from "@repo/features/setup-proposal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import { HostedEnvironment } from "../environment.js";
 import { recordServerEventIn, SERVER_AGENT_TOOL, SERVER_EVENT } from "../events/server-events.js";
 import { namedReviewOptions } from "../github/github-people.js";
@@ -68,6 +70,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { settleProposalAsk } from "../inbox/setup-asks.js";
 import {
   clearThreadReminders,
   messageInThread,
@@ -81,6 +84,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
+import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
   clearedAgentById,
@@ -90,14 +94,14 @@ import {
   warmedAgent,
 } from "./agent-lifecycle.js";
 import { reachedAgentById } from "./agent-reach.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
-import { MANAGER_MAKER } from "./coder-host/manager-intro.js";
+import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
-import { harnessTakesMode } from "./coder-host/permission-mode.js";
+import { harnessTakesMode, permissionModeFor } from "./coder-host/permission-mode.js";
 import {
   agentPullRequestReach,
   instancePublishedCache,
@@ -124,8 +128,7 @@ import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
 import { pullRequestChangesRead } from "./pull-request-changes.js";
-import { pressReplyButton, readReplyButtonView } from "./reply-buttons/press.js";
-import { ranRunAction, stoppedRunAction } from "./run-actions.js";
+import { ranRunAction, runActionOutput, stoppedRunAction } from "./run-actions.js";
 import {
   keptSandboxTerminals,
   recordedTerminalEnded,
@@ -136,7 +139,7 @@ import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
-  reachedAgentSession,
+  reachedShellSession,
   sandboxOrUpstream,
   shellRefusal,
   startedWaking,
@@ -150,7 +153,7 @@ export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | Sandbox
+    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
   >;
   summaryModel?: SummaryModelOf;
 }
@@ -162,6 +165,19 @@ const choiceOrInvalid = <A, E, R>(
 
 function listsArchived(archived: string | undefined): boolean {
   return archived === AGENT_LIST_ARCHIVED.INCLUDE;
+}
+
+function pullRequestAsked(input: {
+  readonly pullRequestRepository?: string;
+  readonly pullRequestNumber?: number;
+}): Option.Option<{ readonly repository: string; readonly number: number } | undefined> {
+  const { pullRequestRepository: repository, pullRequestNumber: number } = input;
+
+  if (repository === undefined && number === undefined) return Option.some(undefined);
+
+  if (repository === undefined || repository === "" || number === undefined) return Option.none();
+
+  return Option.some({ repository, number });
 }
 
 const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -189,6 +205,21 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
     ),
   };
 });
+
+function managerSlackAppPushed(
+  userId: string,
+  changed: Option.Option<AgentCommitted>,
+  request: Request,
+) {
+  const agent = Option.getOrUndefined(changed)?.agent;
+
+  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.void;
+
+  return afterResponse(
+    "a Manager's Slack app push",
+    pushedManagerSlackApp(userId, agent, new URL(request.url).origin),
+  );
+}
 
 const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -342,7 +373,7 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const reachedSession = (userId: string, id: string) =>
-  Effect.map(reachedAgentSession(userId, id), ({ sessionId }) => sessionId);
+  Effect.map(reachedShellSession(userId, id), ({ sessionId }) => sessionId);
 
 export const agentChangesOf = (
   userId: string,
@@ -411,14 +442,17 @@ export function agentsProcedures(
   return {
     listOfWorkspace: signedIn.listOfWorkspace.effect(function* ({ input, context }) {
       const workspaceId = input.workspaceId ?? "";
-      const { repository } = input;
+      const { repository, kind, startedBy, taskStatus } = input;
       const words = input.words?.trim();
+      const pullRequest = pullRequestAsked(input);
 
       if (
         workspaceId === "" ||
         repository === "" ||
+        startedBy === "" ||
         words === "" ||
-        (words?.length ?? 0) > AGENT_BOUNDS.MAX_SEARCH_CHARS
+        (words?.length ?? 0) > AGENT_BOUNDS.MAX_SEARCH_CHARS ||
+        Option.isNone(pullRequest)
       ) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
@@ -434,6 +468,10 @@ export function agentsProcedures(
         listWorkspaceAgentLines(context.userId, workspaceId, {
           ...(repository === undefined ? undefined : { repository }),
           ...(words === undefined ? undefined : { words }),
+          ...(kind === undefined ? undefined : { manager: kind === AGENT_LIST_KIND.MANAGER }),
+          ...(startedBy === undefined ? undefined : { startedBy }),
+          ...(taskStatus === undefined ? undefined : { taskStatus }),
+          ...(pullRequest.value === undefined ? undefined : { pullRequest: pullRequest.value }),
           includeArchived: listsArchived(input.archived),
           offset,
           limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,
@@ -443,7 +481,21 @@ export function agentsProcedures(
       const { page, nextOffset } = listedPage(listed, offset, AGENT_BOUNDS.MAX_WORKSPACE_AGENTS);
       const summaries = yield* listedSummaries(context.userId, page);
 
-      return nextOffset === null ? summaries : { ...summaries, nextOffset };
+      const instructions = yield* hostedStoreOrUnavailable(
+        managerInstructionsOf(
+          context.userId,
+          page.flatMap((agent) => (agent.kind === AGENT_KIND.MANAGER ? [agent.id] : [])),
+        ),
+      );
+
+      const agents = summaries.agents.map((agent) => {
+        const read = instructions.get(agent.id);
+        const owns = read === undefined ? null : ownsOf({ kind: AGENT_KIND.MANAGER, ...read });
+
+        return owns === null ? agent : { ...agent, owns };
+      });
+
+      return nextOffset === null ? { agents } : { agents, nextOffset };
     }),
     listOfTask: signedIn.listOfTask.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
@@ -477,7 +529,13 @@ export function agentsProcedures(
         routedSessions<TypedTurn>(context.userId),
         context.userId,
         input,
-        MANAGER_MAKER.MEMBER,
+      );
+
+      yield* settleProposalAsk(
+        context.userId,
+        input.workspaceId,
+        PROPOSAL_SETUP_KEY.MANAGER,
+        input.proposal,
       );
 
       return startAnswer(started);
@@ -519,18 +577,11 @@ export function agentsProcedures(
 
       return startAnswer(started);
     }),
-    readButton: signedIn.readButton.effect(function* ({ input, context }) {
-      return yield* readReplyButtonView(context.userId, input.id, input.button);
+    readButton: signedIn.readButton.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }),
-    pressButton: signedIn.pressButton.effect(function* ({ input, context }) {
-      return yield* pressReplyButton(
-        writer,
-        context.userId,
-        input.params.id,
-        input.params.button,
-        input.body,
-        yield* summaryModelOf,
-      );
+    pressButton: signedIn.pressButton.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }),
     read: signedIn.read.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
@@ -569,10 +620,11 @@ export function agentsProcedures(
       }
 
       if ("title" in body) {
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { title: body.title })),
-        );
+        const changed = yield* hostedChange(changedAgent(userId, agent, { title: body.title }));
+
+        yield* managerSlackAppPushed(userId, changed, context.request);
+
+        return yield* committedAgent(userId, changed);
       }
 
       if ("archived" in body) {
@@ -609,16 +661,9 @@ export function agentsProcedures(
       }
 
       if ("disabledServers" in body) {
-        const disabledServers = switchedOffServers(
-          context.request,
-          agent.disabledServers,
-          body.disabledServers,
-        );
+        const { disabledServers } = body;
 
         if (agent.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
-        if (disabledServers === undefined)
-          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
         return yield* committedAgent(
           userId,
@@ -632,11 +677,11 @@ export function agentsProcedures(
         }
 
         const { face } = body;
+        const changed = yield* hostedChange(changedAgent(userId, agent, { face }));
 
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { face })),
-        );
+        yield* managerSlackAppPushed(userId, changed, context.request);
+
+        return yield* committedAgent(userId, changed);
       }
 
       if ("instructions" in body) {
@@ -653,7 +698,7 @@ export function agentsProcedures(
       }
 
       if ("permissionMode" in body) {
-        const { permissionMode } = body;
+        const permissionMode = permissionModeFor(agent.kind, body.permissionMode);
 
         const route = Option.getOrUndefined(
           yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
@@ -671,7 +716,7 @@ export function agentsProcedures(
         return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
       }
 
-      const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
+      const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body, true));
       const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));
 
       return yield* committedAgent(userId, changed);
@@ -730,9 +775,6 @@ export function agentsProcedures(
     }),
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
-    }),
-    move: signedIn.move.effect(function* () {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }),
     rewind: signedIn.rewind.effect(function* ({ input, context }) {
       return {
@@ -799,25 +841,34 @@ export function agentsProcedures(
       const listedAt = yield* Clock.currentTimeMillis;
       const listed = yield* inSandbox(listedShells(sessionId));
 
-      if (sessionId !== undefined)
-        yield* keptSandboxTerminals(
-          agentSandboxName(sessionId),
-          listed.terminals.map((terminal) => terminal.id),
-          listedAt,
+      if (sessionId !== undefined) {
+        yield* withRecordedSandbox(sessionId, (sandboxName) =>
+          keptSandboxTerminals(
+            sandboxName,
+            listed.terminals.map((terminal) => terminal.id),
+            listedAt,
+          ),
         );
+      }
 
       return listed;
     }),
     openTerminal: signedIn.openTerminal.effect(function* ({ input, context }) {
-      const { sessionId, agent } = yield* reachedAgentSession(context.userId, input.params.id);
+      const { sessionId, agent, machine } = yield* reachedShellSession(
+        context.userId,
+        input.params.id,
+      );
+
+      if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
       if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
       const { title } = input.body;
 
-      const sandboxName = agentSandboxName(sessionId);
       const terminalId = randomUUID();
 
-      yield* recordedTerminalOpened(sandboxName, terminalId);
+      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+        recordedTerminalOpened(sandboxName, terminalId),
+      );
 
       const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
         Effect.catch(() =>
@@ -834,12 +885,16 @@ export function agentsProcedures(
           );
 
           if (Result.isFailure(started)) {
-            yield* recordedTerminalEnded(sandboxName, terminalId);
+            yield* withRecordedSandbox(sessionId, (sandboxName) =>
+              recordedTerminalEnded(sandboxName, terminalId),
+            );
 
             return yield* Effect.fail(shellRefusal(started.failure));
           }
 
-          yield* recordedTerminalOpened(sandboxName, terminalId);
+          yield* withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedTerminalOpened(sandboxName, terminalId),
+          );
 
           return { terminal: started.success };
         }),
@@ -882,6 +937,11 @@ export function agentsProcedures(
 
       return yield* inSandbox(stoppedRunAction(context.userId, input.id, actionId));
     }),
+    runActionOutput: signedIn.runActionOutput.effect(function* ({ input, context }) {
+      const actionId = yield* pathUuid(input.action);
+
+      return yield* inSandbox(runActionOutput(context.userId, input.id, actionId, input.at));
+    }),
     endTerminal: signedIn.endTerminal.effect(function* ({ input, context }) {
       const terminalId = yield* pathUuid(input.terminal);
       const sessionId = yield* reachedSession(context.userId, input.id);
@@ -892,7 +952,9 @@ export function agentsProcedures(
         Effect.gen(function* () {
           const sandbox = yield* AgentSandbox;
           const killed = yield* sandboxOrUpstream(sandbox.kill(sessionId, terminalId));
-          yield* recordedTerminalEnded(agentSandboxName(sessionId), terminalId);
+          yield* withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedTerminalEnded(sandboxName, terminalId),
+          );
 
           if (Result.isFailure(killed)) return yield* Effect.fail(shellRefusal(killed.failure));
           const listed = yield* listedShells(sessionId);

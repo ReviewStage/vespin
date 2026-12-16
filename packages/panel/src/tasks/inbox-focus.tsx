@@ -1,0 +1,321 @@
+import {
+  DECK_START,
+  type DeckCard,
+  type DeckPlace,
+  type DeckTrail,
+  deckCards,
+  deckPassAgain,
+  deckSkipped,
+  deckTrailBack,
+  deckTrailCard,
+  deckTrailed,
+  deckTrailForward,
+  deckTrailStart,
+  deckView,
+  EMPTY_INBOX_DECK,
+  type InboxDeck,
+} from "@repo/features/inbox-deck-model";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import { inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
+import type { InboxItem } from "@repo/features/inbox-wire";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
+import {
+  CARD_FLING,
+  CardStack,
+  type CardStackAct,
+  type CardStackPlace,
+  EMPTY_STATE_ACTION_LOOK,
+  EmptyState,
+  useMinute,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
+import { useAppCommand } from "../app-commands.js";
+import { useInboxResolver } from "./inbox-close.js";
+import { finishDeckCard } from "./inbox-deck-done.js";
+import {
+  type CardDoors,
+  InboxFocusCard,
+  useFeedActs,
+  useReadWhileShown,
+  type ViewedThread,
+} from "./inbox-feed.js";
+import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
+import { useFocusSteps } from "./inbox-focus-steps.js";
+import type { AgentsControl } from "./use-agents.js";
+import { useFeedThreads } from "./use-feed-threads.js";
+import type { InboxReadMarks } from "./use-inbox-read-marks.js";
+import type { TasksControl } from "./use-tasks-tab.js";
+
+const FOCUS_WORDS = {
+  STACK: "Inbox cards",
+  PREVIOUS: "Previous card",
+  NEXT: "Skip to the next card",
+  DONE: "Done",
+  SKIP: "Skip",
+  ZERO_TITLE: "Inbox zero",
+  ZERO_BODY: "You went through every card. New asks land here as agents send them.",
+  ZERO_BACK: "Back to the feed",
+  FAILED_TITLE: "Couldn't load your Inbox",
+  RETRY: "Try again",
+} as const;
+
+const NO_FAILED_AGENTS: readonly never[] = [];
+
+type FocusCard = DeckCard<InboxAnyHolder, InboxRow>;
+
+function recentFirst(cards: readonly FocusCard[]): readonly FocusCard[] {
+  return cards.toSorted((one, other) => other.activityAt - one.activityAt);
+}
+
+function deckPlace(count: number, at: number): CardStackPlace | undefined {
+  return at < 0 || at >= count ? undefined : { at: at + 1, total: count };
+}
+
+function stackHolds(frame: HTMLElement | null): boolean {
+  if (frame === null || frame.closest("[hidden]") !== null) return false;
+  const focused = document.activeElement;
+
+  return focused === null || focused === document.body || frame.contains(focused);
+}
+
+interface FocusProps {
+  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
+  readonly whole: ReadonlyMap<string, InboxItem>;
+  readonly tasks: TasksControl;
+  readonly agents: AgentsControl;
+  readonly marks: InboxReadMarks;
+  readonly reading: boolean;
+  readonly failed: boolean;
+  readonly onRetry: () => void;
+  readonly shown: boolean;
+  readonly head: ReactNode;
+  readonly onViewThread?: ((viewed: ViewedThread) => void) | undefined;
+  readonly onLeave: () => void;
+  readonly managerId?: string | undefined;
+}
+
+export function InboxFocus(props: FocusProps): React.JSX.Element {
+  return (
+    <Fragment key={props.tasks.workspace?.id}>
+      <FocusDeck {...props} />
+    </Fragment>
+  );
+}
+
+function FocusDeck({
+  groups,
+  whole,
+  tasks,
+  agents,
+  marks,
+  reading,
+  failed,
+  onRetry,
+  shown,
+  head,
+  onViewThread,
+  onLeave,
+  managerId,
+}: FocusProps): React.JSX.Element {
+  const frame = useRef<HTMLDivElement | null>(null);
+  const readerId = tasks.me;
+  const now = useMinute();
+  const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread }),
+    [tasks, agents, acts, resolve, onViewThread],
+  );
+
+  const cards = useMemo(
+    () =>
+      recentFirst(
+        deckCards(
+          inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now, managerId }),
+        ),
+      ),
+    [groups, threads, readerId, now, managerId],
+  );
+
+  const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
+  const [place, setPlace] = useState<DeckPlace>(DECK_START);
+  const [trail, setTrail] = useState<DeckTrail<InboxAnyHolder, InboxRow>>(deckTrailStart);
+  const [letGo, setLetGo] = useState<string | undefined>(undefined);
+
+  if (letGo !== undefined && place.key !== letGo) setLetGo(undefined);
+
+  if (!tasks.shown && place.key !== undefined && letGo !== place.key) setLetGo(place.key);
+
+  const holding = tasks.shown && place.key !== letGo ? place.key : undefined;
+  const view = deckView(deck, cards, place, now, holding);
+
+  if (view.deck !== deck) setDeck(view.deck);
+
+  if (view.place !== place) setPlace(view.place);
+
+  const { remaining, current, pass } = view;
+
+  const trailed = deckTrailed(trail, current);
+
+  if (trailed !== trail) setTrail(trailed);
+
+  const liveKey = current?.key;
+  const earlier = deckTrailCard(trailed, cards, liveKey);
+  const backTo = deckTrailBack(trailed, liveKey);
+  const forwardTo = deckTrailForward(trailed, liveKey);
+
+  const skipPast = (card: FocusCard) => setDeck((held) => deckSkipped(held, card));
+
+  const reviewSkipped = () => {
+    setDeck(deckPassAgain(view));
+    setPlace(DECK_START);
+  };
+
+  const done = (card: FocusCard) => {
+    setLetGo(card.key);
+    finishDeckCard(card, { resolve, marks, acts, onDeck: setDeck });
+  };
+
+  const holds = () => stackHolds(frame.current);
+  const acting = earlier ?? current;
+  const unhandled = acting !== undefined && remaining.some((card) => card.key === acting.key);
+  const [openEarlier, setOpenEarlier] = useState<string | undefined>(undefined);
+  const earlierKey = earlier?.key;
+
+  if (earlierKey !== undefined && unhandled && openEarlier !== earlierKey)
+    setOpenEarlier(earlierKey);
+
+  if (openEarlier !== undefined && openEarlier === earlierKey && !unhandled) {
+    setOpenEarlier(undefined);
+
+    if (forwardTo !== undefined) setTrail(forwardTo);
+  }
+
+  const keyed = (run: (() => void) | undefined) =>
+    shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined;
+
+  const back =
+    backTo === undefined
+      ? undefined
+      : () => {
+          setLetGo(place.key);
+          setTrail(backTo);
+        };
+
+  const forward =
+    forwardTo !== undefined
+      ? () => setTrail(forwardTo)
+      : current !== undefined
+        ? () => {
+            setLetGo(current.key);
+            skipPast(current);
+          }
+        : undefined;
+
+  const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
+
+  useReadWhileShown(acting, shown, acts);
+  useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
+  useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+
+  const caughtUp = pass.ended || (remaining.length === 0 && pass.done > 0);
+
+  if (acting === undefined && caughtUp && !failed) {
+    return (
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+        {head}
+        <ReplayUnmask>
+          <FocusCaughtUp
+            pass={pass}
+            back={back}
+            onReview={reviewSkipped}
+            onDone={onLeave}
+            holdsKeys={() => shown && holds()}
+          />
+        </ReplayUnmask>
+      </div>
+    );
+  }
+
+  if (acting === undefined) {
+    return (
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+        {head}
+        {failed ? (
+          <EmptyState
+            icon={<GLYPH.FAILED />}
+            title={FOCUS_WORDS.FAILED_TITLE}
+            replayUnmasked
+            alert
+            action={{ label: FOCUS_WORDS.RETRY, icon: <GLYPH.RETRY />, onClick: onRetry }}
+          />
+        ) : null}
+        {reading || pending || failed ? null : (
+          <EmptyState
+            icon={<GLYPH.DONE />}
+            title={FOCUS_WORDS.ZERO_TITLE}
+            replayUnmasked
+            action={{
+              label: FOCUS_WORDS.ZERO_BACK,
+              look: EMPTY_STATE_ACTION_LOOK.QUIET,
+              icon: <GLYPH.INBOX />,
+              onClick: onLeave,
+            }}
+          >
+            {FOCUS_WORDS.ZERO_BODY}
+          </EmptyState>
+        )}
+      </div>
+    );
+  }
+
+  const shownAt = remaining.findIndex((card) => card.key === acting.key);
+
+  const stackActs: readonly CardStackAct[] = [
+    {
+      label: FOCUS_WORDS.SKIP,
+      icon: <GLYPH.CARRY_ON />,
+      command: APP_COMMAND.NEXT_INBOX_ITEM,
+      fling: CARD_FLING.BACK,
+      onAct: () => forward?.(),
+    },
+    ...(finish === undefined
+      ? []
+      : [
+          {
+            label: FOCUS_WORDS.DONE,
+            icon: <GLYPH.DONE />,
+            command: APP_COMMAND.RESOLVE,
+            primary: true,
+            fling: CARD_FLING.ON,
+            onAct: finish,
+          },
+        ]),
+  ];
+
+  return (
+    <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+      {head}
+      <ReplayUnmask>
+        <CardStack
+          label={FOCUS_WORDS.STACK}
+          cardKey={acting.key}
+          place={deckPlace(remaining.length, shownAt)}
+          previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
+          next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
+          acts={stackActs}
+          holdsKeys={() => shown && holds()}
+        >
+          <ReplayMask>
+            <InboxFocusCard card={acting} whole={whole} doors={doors} />
+          </ReplayMask>
+        </CardStack>
+      </ReplayUnmask>
+    </div>
+  );
+}

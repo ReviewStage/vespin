@@ -19,7 +19,7 @@
     "db:generate": "pnpm --filter @repo/database db:generate",
     "format": "biome format --write .",
     "knip": "node scripts/knip.mjs",
-    "lint": "biome lint . && pnpm oxlint && node tools/oxlint/vespin/press-guard-check.ts && node tools/oxlint/vespin/style-guard.ts",
+    "lint": "biome lint . && pnpm oxlint && node tools/oxlint/vespin/press-guard-check.ts && node tools/oxlint/vespin/style-guard.ts && node tools/oxlint/vespin/hook-deps-guard.ts",
     "lint:fix": "biome check --write .",
     "oxlint": "./scripts/oxlint.sh",
     "package": "pnpm --filter @repo/desktop package",
@@ -27,6 +27,7 @@
     "prepare": "husky",
     "probe:claude-code": "pnpm --filter @repo/claude-code-probe probe",
     "release:macos": "./scripts/release-macos.sh",
+    "see": "tsx tools/polish/see.ts",
     "start": "pnpm --filter @repo/desktop start",
     "test": "node scripts/turbo.mjs run test:vitest --concurrency=1",
     "typecheck": "pnpm --recursive --if-present run typecheck"
@@ -37,14 +38,14 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
-    "@withturnstile/select": "0.1.2",
+    "@withturnstile/select": "0.1.15",
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",
     "lint-staged": "17.7.0",
     "oxlint": "1.95.0",
     "tsx": "catalog:",
-    "turbo": "2.11.14",
+    "turbo": "2.11.16",
     "vitest": "catalog:",
     "yaml": "2.9.1"
   }

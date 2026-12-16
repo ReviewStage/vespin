@@ -1,13 +1,15 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
+import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
   AGENT_BRIEF_OF_ROW,
   AGENT_RUN_AUTOMATION,
   PULL_REQUEST_ARRAY_OF_AGENT,
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
+import { fromMessageReachedBy } from "@repo/database/models/from-message";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
+import { agentWorksFor, agentWorksForSeenBy } from "@repo/database/models/origins";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
@@ -65,14 +67,8 @@ import {
 } from "@repo/database/sync/tables";
 import { BOOT_PHASE, type WireBootPhase } from "@repo/features/agent-boot";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/agent-sandbox-wire";
-import {
-  AGENT_KIND,
-  type AgentFailure,
-  CONTEXT_WINDOW,
-  type FromMessage,
-} from "@repo/features/agent-wire";
+import { type AgentFailure, CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { ORDER } from "@repo/features/live-read";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   NO_TASK_OWNER,
   PERSON_PAGE_AGENTS,
@@ -109,11 +105,17 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Duration, Effect } from "effect";
 import { failureWordOf } from "../../agents/coder-host/status.js";
+import { UNCHOSEN_SANDBOX_VCPUS } from "../../agents/sandbox-home.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { lastSettledAtIn, latestTurnOf, sessionEndedOf } from "../agent-standing.js";
+import {
+  lastSettledAtIn,
+  latestTurnOf,
+  readerMessagedAtIn,
+  sessionEndedOf,
+} from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
@@ -123,7 +125,6 @@ const starter = alias(user, "starter");
 const archiver = alias(user, "archiver");
 const assignee = alias(user, "assignee");
 const manager = alias(agentTable, "manager");
-const fromManager = alias(agentTable, "from_manager");
 const subTask = alias(task, "sub_task");
 
 function subTaskCountOf(userId: string, finished: boolean): SQL<number> {
@@ -168,26 +169,6 @@ function followersColumnOf<Value>(
     .orderBy(asc(taskFollower.createdAt), asc(taskFollower.userId));
 
   return sql<Value[] | null>`array(${followers})`;
-}
-
-function fromMessageReachedBy(
-  userId: string,
-  fromMessage: typeof task.fromMessage | typeof agentTable.fromMessage,
-): SQL<FromMessage | null> {
-  const reached = exists(
-    queryBuilder
-      .select({ one: sql`1` })
-      .from(fromManager)
-      .where(
-        and(
-          sql`${fromManager.id}::text = ${fromMessage} ->> 'agentId'`,
-          eq(fromManager.kind, AGENT_KIND.MANAGER),
-          agentReachableBy(userId, fromManager),
-        ),
-      ),
-  );
-
-  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} else null end`;
 }
 
 function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
@@ -334,6 +315,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         sandboxVcpus: SANDBOX_VCPUS_OF_AGENT,
         starterId: agentTable.userId,
         starterName: outerJoined(starter.name),
+        worksFor: agentWorksForSeenBy(userId),
         startedByAgentId: agentTable.startedByAgentId,
         automationId: agentTable.automationId,
         automationName: sql<string | null>`${agentTable.automationOrigin} ->> 'name'`,
@@ -372,6 +354,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         pinnedAt: outerJoined(agentPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
+        messagedAt: readerMessagedAtIn(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
         queuedAt: outerJoined(latest.queuedAt),
@@ -399,7 +382,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         .leftJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxNamedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
@@ -442,7 +425,7 @@ export function inboxOutsideStatements(userId: string, named: SQL, since: Date, 
   };
 }
 
-const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${SANDBOX_SIZE.VCPUS})`;
+const SANDBOX_VCPUS_OF_AGENT = sql<number>`coalesce((select ${workspaceSandboxSize.vcpus} from ${workspaceSandboxSize} where ${workspaceSandboxSize.organizationId} = ${agentTable.organizationId}), ${UNCHOSEN_SANDBOX_VCPUS})`;
 
 const SANDBOX_STATE_OF_AGENT = sql<SandboxState | null>`case
   when ${agentSandboxTable.sandboxName} is null then null
@@ -918,7 +901,7 @@ function agentOfPerson(userId: string, workspaceId: string, personId: string): S
     .from(task)
     .where(and(taskReachableBy(userId), eq(task.organizationId, workspaceId)));
 
-  return sql`(${agentTable.userId} = ${personId} and ${agentTable.archivedAt} is null and ${agentTable.taskId} in (${reached}))`;
+  return sql`(${agentWorksFor(personId, userId)} and ${agentVisibleTo(userId)} and ${agentTable.archivedAt} is null and ${agentTable.taskId} in (${reached}))`;
 }
 
 function personTasks(userId: string, workspaceId: string, which: SQL) {

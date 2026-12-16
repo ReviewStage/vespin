@@ -31,6 +31,7 @@ import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
+import { clearManagerSuggestions, seedManagerSuggestions } from "./share-suggestion.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 const SHARE_SERVICE = {
@@ -120,25 +121,30 @@ function useKeptDestinations(
   return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
 }
 
-function useSnapshotJson(accountId: string): string | undefined {
+function useSnapshotState(accountId: string) {
   const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
   const places = placesRead ? destinations : kept;
 
-  return useMemo(
+  const snapshot = useMemo(
     () =>
       tasks === undefined
         ? undefined
         : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places)),
     [accountId, workspaceName, tasks, places],
   );
+
+  return { snapshot, destinations };
 }
 
 function SnapshotWriter({ accountId }: { readonly accountId: string }) {
-  const snapshot = useSnapshotJson(accountId);
+  const { snapshot, destinations } = useSnapshotState(accountId);
   useEffect(() => {
     if (snapshot !== undefined) writeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT, snapshot);
   }, [snapshot]);
+  useEffect(() => {
+    if (destinations !== undefined) seedManagerSuggestions(destinations);
+  }, [destinations]);
 
   return null;
 }
@@ -155,10 +161,12 @@ function removeDraftPictures(kept: readonly ShareDraftPictureFile[] = []): void 
   for (const name of SHARE_DRAFT_PICTURE_FILES) if (!kept.includes(name)) removeAppGroupFile(name);
 }
 
-function useOpenDraft(accountId: string | undefined): void {
+export function useOpenKeptShare(tabInFront: boolean): void {
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const accountId = signedInAccountId(account);
   const router = useRouter();
   useEffect(() => {
-    if (accountId === undefined) return undefined;
+    if (accountId === undefined || !tabInFront) return undefined;
 
     const open = () => {
       const kept = readAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
@@ -198,10 +206,10 @@ function useOpenDraft(accountId: string | undefined): void {
     });
 
     return () => listening.remove();
-  }, [accountId, router]);
+  }, [accountId, tabInFront, router]);
 }
 
-export function useShareSheet(updateNeeded: boolean): void {
+export function useShareSheetSignOut(): void {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
   const signedInBefore = useRef<string | undefined>(undefined);
@@ -210,9 +218,9 @@ export function useShareSheet(updateNeeded: boolean): void {
       removeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
       removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
       removeDraftPictures();
+      clearManagerSuggestions();
     }
 
     signedInBefore.current = accountId;
   }, [accountId]);
-  useOpenDraft(updateNeeded ? undefined : accountId);
 }

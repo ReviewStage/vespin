@@ -1,3 +1,4 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { findEmoji } from "@repo/features/emoji-model";
 import { emojiPresentation, emojiSchema } from "@repo/features/emoji-wire";
@@ -10,6 +11,7 @@ import {
   type ManagerFace,
   type ManagerFaceCharacter,
   type ManagerFaceColor,
+  sameManagerFace,
 } from "@repo/features/manager-face";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import {
@@ -41,10 +43,36 @@ export const FACE_PICKER_WORDS = {
 
 const RECENT_FACES_MOST = VIEW_CHOICE_LIST_BOUNDS.RECENT;
 
-export const FACE_COLORS: readonly ManagerFaceColor[] = [
-  MANAGER_FACE_COLOR.GRAY,
-  ...MANAGER_FACE_PICK_COLORS.filter((color) => color !== MANAGER_FACE_COLOR.GRAY),
+const SWATCH_FIRST_ROW = 5;
+
+export const FACE_COLORS: readonly ManagerFaceColor[] = MANAGER_FACE_PICK_COLORS;
+
+export const FACE_COLOR_ROWS: readonly (readonly ManagerFaceColor[])[] = [
+  FACE_COLORS.slice(0, SWATCH_FIRST_ROW),
+  FACE_COLORS.slice(SWATCH_FIRST_ROW),
 ];
+
+export function swatchRows(
+  ringSide: number,
+  availableWidth: number,
+): readonly (readonly ManagerFaceColor[])[] {
+  if (ringSide * SWATCH_FIRST_ROW <= availableWidth) return FACE_COLOR_ROWS;
+
+  const perRow = Math.max(1, Math.floor(availableWidth / ringSide));
+
+  return Array.from({ length: Math.ceil(FACE_COLORS.length / perRow) }, (_, at) =>
+    FACE_COLORS.slice(at * perRow, (at + 1) * perRow),
+  );
+}
+
+const CHARACTER_KEYWORDS: Readonly<Record<ManagerFaceCharacter, readonly string[]>> = {
+  [MANAGER_FACE_CHARACTER.GHOST]: ["Ghost", "boo", "spirit", "spooky"],
+  [MANAGER_FACE_CHARACTER.PLANET]: ["Planet", "space", "saturn", "orbit", "ring"],
+  [MANAGER_FACE_CHARACTER.CAT]: ["Cat", "kitty", "kitten", "pet", "feline"],
+  [MANAGER_FACE_CHARACTER.BACKPACK]: ["Backpack", "bag", "pack", "school", "travel"],
+  [MANAGER_FACE_CHARACTER.MUG]: ["Mug", "coffee", "cup", "tea", "drink"],
+  [MANAGER_FACE_CHARACTER.SPEECH_BUBBLE]: ["Speech bubble", "chat", "message", "talk", "comment"],
+};
 
 const isEmoji = Schema.is(emojiSchema);
 
@@ -70,6 +98,19 @@ export type FacePickerState = {
   readonly standing: ManagerFace | undefined;
   readonly glyphs: readonly GlyphChoice[];
   readonly emoji: readonly EmojiGroup[] | undefined;
+};
+
+export type FaceCommitInput = {
+  readonly initialFace: ManagerFace | undefined;
+  readonly draftFace: ManagerFace;
+  readonly initialName: string | undefined;
+  readonly draftName: string;
+};
+
+export type FaceCommitPlan = {
+  readonly canSave: boolean;
+  readonly faceToSave: ManagerFace | undefined;
+  readonly nameToSave: string | undefined;
 };
 
 function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
@@ -145,7 +186,7 @@ function glyphCell(glyph: string, state: FacePickerState): FaceCell {
 
 function charactersFound(tokens: readonly string[]): readonly ManagerFaceCharacter[] {
   return Object.values(MANAGER_FACE_CHARACTER).filter((character) =>
-    matchesTokens([MANAGER_FACE_CHARACTER_NAME[character]], tokens),
+    matchesTokens(CHARACTER_KEYWORDS[character], tokens),
   );
 }
 
@@ -156,7 +197,7 @@ function foundGroups(state: FacePickerState): readonly FaceGroup[] {
 
   const named = findEmoji(state.emoji ?? [], state.query)
     .map((one) => one.emoji)
-    .filter((one) => one !== typed);
+    .filter((one) => emojiPresentation(one) !== emojiPresentation(typed));
 
   const characters = charactersFound(tokens).map((one) => characterCell(one, state));
   const icons = findGlyphs(state.glyphs, state.query).map((one) => glyphCell(one.glyph, state));
@@ -194,12 +235,27 @@ export function faceGroups(state: FacePickerState): readonly FaceGroup[] {
     ].filter((group) => group.cells.length > 0);
   }
 
-  if (state.tab === FACE_TAB.EMOJI)
-    return (state.emoji ?? []).map((group) => ({
+  if (state.tab === FACE_TAB.EMOJI) {
+    const recentEmoji = state.recent
+      .filter((face) => face.emoji !== undefined)
+      .map((face, at) => ({
+        ...cell(face, state.standing, true),
+        key: `recent-${String(at)}`,
+      }));
+
+    const categories = (state.emoji ?? []).map((group) => ({
       key: group.name,
       name: group.name,
       cells: group.emojis.map((one) => emojiCell(one.emoji, state)),
     }));
+
+    return [
+      ...(recentEmoji.length > 0
+        ? [{ key: FACE_PICKER_WORDS.RECENT, name: FACE_PICKER_WORDS.RECENT, cells: recentEmoji }]
+        : []),
+      ...categories,
+    ];
+  }
 
   const recent = state.recent.map((face, at) => ({
     ...cell(face, state.standing, true),
@@ -223,5 +279,42 @@ export function openingTab(standing: ManagerFace | undefined): FaceTab {
 export function openingColor(standing: ManagerFace | undefined): ManagerFaceColor {
   if (standing?.color === MANAGER_FACE_COLOR.PEACH) return MANAGER_FACE_COLOR.ORANGE;
 
-  return standing?.color ?? MANAGER_FACE_COLOR.GRAY;
+  return standing?.color ?? MANAGER_FACE_COLOR.YELLOW;
+}
+
+export function openingFace(standing: ManagerFace | undefined): ManagerFace {
+  const color = openingColor(standing);
+
+  if (standing === undefined) return { character: MANAGER_FACE_CHARACTER.GHOST, color };
+
+  return { ...standing, color };
+}
+
+export function withFaceColor(face: ManagerFace, color: ManagerFaceColor): ManagerFace {
+  return { ...face, color };
+}
+
+export function faceCommitPlan(input: FaceCommitInput): FaceCommitPlan {
+  const trimmedDraft = input.draftName.trim();
+
+  const canSave =
+    input.initialName === undefined ||
+    (trimmedDraft !== "" && trimmedDraft.length <= AGENT_BOUNDS.MAX_TITLE_CHARS);
+
+  const baselineFace = input.initialFace === undefined ? undefined : openingFace(input.initialFace);
+
+  const faceToSave =
+    baselineFace === undefined || !sameManagerFace(baselineFace, input.draftFace)
+      ? input.draftFace
+      : undefined;
+
+  const nameToSave =
+    input.initialName !== undefined &&
+    trimmedDraft !== "" &&
+    trimmedDraft.length <= AGENT_BOUNDS.MAX_TITLE_CHARS &&
+    trimmedDraft !== input.initialName.trim()
+      ? trimmedDraft
+      : undefined;
+
+  return { canSave, faceToSave, nameToSave };
 }

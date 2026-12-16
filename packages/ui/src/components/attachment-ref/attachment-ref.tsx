@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ImageIcon } from "../../icons/lucide-glyphs.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { INLINE_REF_LOOK, INLINE_REF_NAME, InlineRef } from "../inline-ref/inline-ref.js";
@@ -12,16 +12,28 @@ const THUMB_WAITING =
 const PREVIEW =
   "ui-attachment-ref-preview block h-auto max-h-attachment-ref-preview w-auto max-w-attachment-ref-preview rounded-ui-6";
 
-function pillGlyph({ image, glyph }: { image: string | undefined; glyph: ReactNode }): ReactNode {
-  if (image !== undefined) return <img className={THUMB} src={image} alt="" />;
-
+function WaitingThumb(): React.JSX.Element {
   return (
-    glyph ?? (
-      <span className={THUMB_WAITING}>
-        <ImageIcon />
-      </span>
-    )
+    <span className={THUMB_WAITING}>
+      <ImageIcon />
+    </span>
   );
+}
+
+function pillGlyph({
+  image,
+  glyph,
+  onBroken,
+}: {
+  image: string | undefined;
+  glyph: ReactNode;
+  onBroken: () => void;
+}): ReactNode {
+  if (image !== undefined) {
+    return <img className={THUMB} src={image} alt="" onError={onBroken} />;
+  }
+
+  return glyph ?? <WaitingThumb />;
 }
 
 export function AttachmentRef({
@@ -39,11 +51,15 @@ export function AttachmentRef({
   hint?: boolean | undefined;
   uploading?: boolean | undefined;
 }): React.JSX.Element {
+  const [broken, setBroken] = useState<string | undefined>(undefined);
+  const shown = image === broken ? undefined : image;
+  const onBroken = () => setBroken(image);
+
   const card =
-    image === undefined || !hint || uploading ? undefined : (
+    shown === undefined || !hint || uploading ? undefined : (
       <HoverCard data-picture-card="">
         <HoverCardHead name={name} />
-        <img className={PREVIEW} src={image} alt={name} />
+        <img className={PREVIEW} src={shown} alt={name} onError={onBroken} />
       </HoverCard>
     );
 
@@ -54,7 +70,7 @@ export function AttachmentRef({
       name={INLINE_REF_NAME.WHOLE}
       kind={glyph === undefined ? "picture" : "file"}
       label={name}
-      glyph={pillGlyph({ image, glyph })}
+      glyph={pillGlyph({ image: shown, glyph, onBroken })}
       card={card}
       hint={hint ? undefined : false}
       onPress={uploading ? undefined : onOpen}

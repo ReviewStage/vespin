@@ -14,7 +14,7 @@ import {
 } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
-import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -180,6 +180,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   commentAnswer: TasksCommentAnswer | undefined;
   commentGate: Deferred.Deferred<void> | undefined;
   commentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
+  mediaCommentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
   agents: Record<string, TaskAgentsSummary>;
   liveListReads: number;
   liveSince: number | undefined;
@@ -280,7 +281,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     >;
     readonly invitations: PolledLive<"invitations">;
     readonly integrations: PolledLive<
-      "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
+      | "linearOrganizations"
+      | "sentryInstallations"
+      | "slackInstallation"
+      | "slackChannelRepositories"
     >;
     readonly environment: PolledLive<"variables">;
     readonly list: PolledLive<
@@ -644,8 +648,16 @@ export function fakeService(tasks: Task[]): FakeService {
     >(["members", "former"]),
     invitations: polledLive<"invitations">(["invitations"]),
     integrations: polledLive<
-      "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
-    >(["sentryInstallations", "slackInstallation", "slackChannelRepositories"]),
+      | "linearOrganizations"
+      | "sentryInstallations"
+      | "slackInstallation"
+      | "slackChannelRepositories"
+    >([
+      "linearOrganizations",
+      "sentryInstallations",
+      "slackInstallation",
+      "slackChannelRepositories",
+    ]),
     environment: polledLive<"variables">(["variables"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
@@ -675,6 +687,8 @@ export function fakeService(tasks: Task[]): FakeService {
     if (name === TASK_COMMENTS_READ.name)
       return ask(service.commentLives[params.page ?? params.id]);
 
+    if (name === MEDIA_COMMENTS_READ.name) return ask(service.mediaCommentLives[params.id]);
+
     if (name === TASK_HISTORY_READ.name) return ask(service.historyLives[params.id]);
 
     if (name === TASK_RECORD_READ.name) return ask(service.recordLives[params.id]);
@@ -695,9 +709,12 @@ export function fakeService(tasks: Task[]): FakeService {
     commentAnswer: undefined,
     commentGate: undefined,
     commentLives: {},
+    mediaCommentLives: {},
     startComment: (taskId, start) =>
       Effect.sync(() => {
         if ("page" in start) throw new Error("the fake holds no page's threads");
+
+        if ("media" in start) throw new Error("the fake holds no media's threads");
         service.commentCalls.push(`start:${taskId}:${start.quote}`);
 
         const thread: DescriptionCommentThread = {
@@ -806,6 +823,10 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { id };
       }),
+    startMediaComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
+    actOnThread: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
+    mediaCommentCounts: () => Effect.succeed({ counts: {} }),
+    readCommentFile: () => Effect.succeed({ failure: TASK_CALL_FAILURE.NOT_FOUND }),
     readPicture: (taskId, attachmentId) =>
       Effect.sync(
         () =>
@@ -1068,6 +1089,7 @@ export function fakeService(tasks: Task[]): FakeService {
 
               return Effect.map(asked(live.integrations, polled, after), (answer) => ({
                 ...answer,
+                linearConfigured: true,
                 sentryConfigured: true,
                 slackConfigured: true,
               }));
@@ -1184,6 +1206,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return { ok: true, answer: now } as const;
         }),
+      linearInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      linearDisconnect: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sentryInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sentryDisconnect: (workspaceId, installationId) =>
         Effect.suspend(() => {
@@ -1197,7 +1221,6 @@ export function fakeService(tasks: Task[]): FakeService {
 
           return service.slackBotAnswer;
         }),
-      slackBotConnect: () => Effect.succeed(UNANSWERED_WORKSPACE),
       slackBotInstall: () => Effect.succeed(UNANSWERED_WORKSPACE),
       slackBotDisconnect: (workspaceId) =>
         Effect.suspend(() => {

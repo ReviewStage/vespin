@@ -12,7 +12,6 @@ import {
 import { Clock, Effect, Predicate } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
 import { standingSupportAccess } from "../auth/auth-policy.js";
-import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import {
   HOSTED_REFUSAL,
   hostedStoreOrUnavailable,
@@ -36,7 +35,7 @@ import { viewChoicesProcedures } from "./view-choices-procedures.js";
 
 export interface AccountProcedureSeams
   extends AccountPreferenceSeams,
-    Pick<ProviderKeysProcedureSeams, "agentImageReference"> {
+    Pick<ProviderKeysProcedureSeams, "agentBase"> {
   resolveUserId: UserIdResolver;
   readAccess: (userId: string) => AccountSeamEffect<AccountAccessRow>;
 }
@@ -80,19 +79,10 @@ export function accountProcedures(seams: AccountProcedureSeams) {
 
       if (!Predicate.isString(asked) || !isNewAgentServersOffJson(asked))
         return yield* writeOwnPreferences(seams, context.userId, input);
-      const row = yield* hostedStoreOrUnavailable(seams.readPreferences(context.userId));
-
-      const servers = switchedOffServers(
-        context.request,
-        newAgentServersOffFrom(row?.preferences.newAgentServersOff),
-        newAgentServersOffFrom(asked),
-      );
-
-      if (servers === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       return yield* writeOwnPreferences(seams, context.userId, {
         ...input,
-        newAgentServersOff: newAgentServersOffJsonOf(servers),
+        newAgentServersOff: newAgentServersOffJsonOf(newAgentServersOffFrom(asked)),
       });
     }),
 

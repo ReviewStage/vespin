@@ -1,14 +1,12 @@
+import { notOnHostYetWords } from "@repo/features/agent-failure-words";
 import {
   type AgentFork,
   FORK_WORDS,
   forksOf,
   messageOpening,
 } from "@repo/features/agent-fork-model";
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, MessageAttachment } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import type { ModelChoice } from "@repo/features/models-wire";
-import { SUGGESTION_LEAD } from "@repo/features/reply-button-wire";
-import type { DraftSuggestion } from "@repo/features/suggestion-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import {
   CARD_CORNER,
@@ -38,16 +36,10 @@ interface ForkDoors {
   readonly onFork: ((messageId: string, words: string) => void) | undefined;
   readonly forkedTo: (messageId: string) => readonly ReactNode[];
   readonly onContinue?: ContinueDoor | undefined;
-  readonly onSuggest?: SuggestDoor | undefined;
+  readonly unavailable?: string | undefined;
 }
 
-export type ContinueDoor = (words: string, attachments: readonly AgentAttachment[]) => void;
-
-export type SuggestDoor = (
-  suggestion: DraftSuggestion,
-  words: string,
-  choice: ModelChoice | undefined,
-) => void;
+export type ContinueDoor = (words: string, attachments: readonly MessageAttachment[]) => void;
 
 const ForkContext = createContext<ForkDoors | undefined>(undefined);
 
@@ -62,7 +54,9 @@ export function ForkProvider({
 }): React.JSX.Element {
   return (
     <ForkContext value={value}>
-      <ForkOfferedContext value={value?.onFork !== undefined}>{children}</ForkOfferedContext>
+      <ForkOfferedContext value={value?.onFork !== undefined || value?.unavailable !== undefined}>
+        {children}
+      </ForkOfferedContext>
     </ForkContext>
   );
 }
@@ -71,8 +65,8 @@ export function useContinueDoor(): ContinueDoor | undefined {
   return useContext(ForkContext)?.onContinue;
 }
 
-export function useSuggestDoor(): SuggestDoor | undefined {
-  return useContext(ForkContext)?.onSuggest;
+export function useTakeoverUnavailable(): string | undefined {
+  return useContext(ForkContext)?.unavailable;
 }
 
 function bareActor(
@@ -110,18 +104,24 @@ function agentChip(
   );
 }
 
+function takeoverUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
+  if (agent.takeoverUnavailable !== true) return undefined;
+  const own = me !== undefined && agent.startedBy?.userId === me;
+
+  return notOnHostYetWords(own ? agent.mac?.name : undefined);
+}
+
 export function agentForkDoors(input: {
   agent: AgentSummary;
-  control: Pick<AgentsControl, "agents" | "archived">;
+  control: Pick<AgentsControl, "agents" | "archived" | "me">;
   onFork: ((fork: AgentFork) => void) | undefined;
   onContinue?:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
-  onSuggest?: SuggestDoor | undefined;
   cards: TranscriptCards | undefined;
   onOpenTarget: ((target: ToolTarget) => void) | undefined;
 }): ForkDoors {
-  const { agent, control, onFork, onContinue, onSuggest, cards, onOpenTarget } = input;
+  const { agent, control, onFork, onContinue, cards, onOpenTarget } = input;
   const listed = [...(control.agents ?? []), ...(control.archived ?? [])];
   const listedIds = new Set(listed.map((each) => each.id));
   const forks = new Map(forksOf(listed, agent.id));
@@ -134,7 +134,9 @@ export function agentForkDoors(input: {
 
   const opens = (agentId: string) => listedIds.has(agentId);
   const drafts = agent.archivedAt === undefined;
-  const forkable = onFork !== undefined && drafts;
+  const unavailable = takeoverUnavailable(agent, control.me);
+  const takesOver = drafts && unavailable === undefined;
+  const forkable = onFork !== undefined && takesOver;
 
   const open =
     onOpenTarget === undefined
@@ -147,10 +149,10 @@ export function agentForkDoors(input: {
           onFork({ agentId: agent.id, messageId, opening: messageOpening(words) })
       : undefined,
     onContinue:
-      onContinue !== undefined && drafts
+      onContinue !== undefined && takesOver
         ? (words, attachments) => onContinue(agent.id, words, attachments)
         : undefined,
-    onSuggest: drafts ? onSuggest : undefined,
+    unavailable: drafts ? unavailable : undefined,
     forkedTo: (messageId) =>
       (forks.get(messageId) ?? []).map((agentId) => (
         <Fragment key={agentId}>
@@ -177,9 +179,23 @@ export function ForkMessageAction({
   messageId: string;
   words: string;
 }): ReactNode {
-  const onFork = useContext(ForkContext)?.onFork;
+  const doors = useContext(ForkContext);
+  const onFork = doors?.onFork;
 
-  if (onFork === undefined) return null;
+  if (onFork === undefined) {
+    if (doors?.unavailable === undefined) return null;
+
+    return (
+      <MessageAction
+        label={FORK_WORDS.ACTION}
+        tooltip={`${FORK_WORDS.ACTION}: ${doors.unavailable}`}
+        disabled
+        onClick={() => undefined}
+      >
+        <SplitIcon />
+      </MessageAction>
+    );
+  }
 
   return (
     <MessageAction
@@ -209,8 +225,6 @@ export function ForkedToLine({ messageId }: { messageId: string }): ReactNode {
     </NoteLine>
   );
 }
-
-const DROP_SUGGESTION = "Drop the suggestion";
 
 function DraftStarterCard({
   glyph,
@@ -311,42 +325,6 @@ export function ForkChip({
           )}
         </>
       )}
-    </DraftStarterCard>
-  );
-}
-
-export function SuggestionChip({
-  suggestion,
-  source,
-  cards,
-  onDrop,
-}: {
-  suggestion: DraftSuggestion;
-  source: AgentSummary | undefined;
-  cards: TranscriptCards | undefined;
-  onDrop: () => void;
-}): React.JSX.Element {
-  const openPlace = useOpenPlace();
-  const { agentId } = suggestion;
-
-  const task =
-    source === undefined || source.taskId === null ? undefined : { taskId: source.taskId };
-
-  const open =
-    openPlace === undefined
-      ? undefined
-      : () => openPlace({ kind: LINK_DESTINATION.AGENT, ...task, agentId });
-
-  return (
-    <DraftStarterCard marks={{ "data-suggestion-chip": "" }} drop={DROP_SUGGESTION} onDrop={onDrop}>
-      <span className="draft-fork-lead">{SUGGESTION_LEAD}</span>
-      <span className="inline-flex items-center">
-        {agentChip(agentId, source, cards, open)}
-        <span aria-hidden="true">:</span>
-      </span>
-      <OneLine end={ONE_LINE_END.ELLIPSIS} className="draft-fork-quote">
-        {`“${suggestion.label}”`}
-      </OneLine>
     </DraftStarterCard>
   );
 }

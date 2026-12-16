@@ -25,6 +25,7 @@ import {
   fixedSize,
   foregroundStyle,
   frame,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -120,7 +121,7 @@ type Opened = {
 type PullRequestHeadProps = {
   readonly title: string;
   readonly titleEdit?: { readonly heard: string; readonly onPress: () => void } | undefined;
-  readonly number: number;
+  readonly number?: number | undefined;
   readonly state: PullRequestState;
   readonly queued: boolean;
   readonly stateLabel: string;
@@ -131,7 +132,8 @@ type PullRequestHeadProps = {
   readonly opened?: Opened | undefined;
   readonly labels?: readonly PullRequestLabel[] | undefined;
   readonly reviewers?: readonly HeadReviewer[] | undefined;
-  readonly pickers?: readonly HeadPicker[] | undefined;
+  readonly reviewerPicker?: HeadPicker | undefined;
+  readonly labelPicker?: HeadPicker | undefined;
   readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
   readonly reading?: boolean | undefined;
   readonly placeholder?: string | undefined;
@@ -152,27 +154,19 @@ export type HeadReviewer = {
   readonly state: ReviewState;
 };
 
-function Branch({ name, wraps }: { readonly name: string; readonly wraps: boolean }) {
+function BranchName({ name, wraps }: { readonly name: string; readonly wraps: boolean }) {
   const colors = useColors();
 
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
-      <ToneGlyph
-        glyph={GLYPH.BRANCH}
-        tone={STATUS_TONE.NEUTRAL}
-        textStyle={TYPE_ROLE.ROW_LINE}
-        hidden
-      />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
-          foregroundStyle(colors.TEXT_BODY),
-          ...(wraps ? [] : [lineLimit(1)]),
-        ]}
-      >
-        {name}
-      </Text>
-    </HStack>
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE, design: "monospaced" }),
+        foregroundStyle(colors.TEXT_BODY),
+        ...(wraps ? [] : [lineLimit(1)]),
+      ]}
+    >
+      {name}
+    </Text>
   );
 }
 
@@ -337,7 +331,6 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
 export function PullRequestHead({
   title,
   titleEdit,
-  number,
   state,
   queued,
   stateLabel,
@@ -348,7 +341,8 @@ export function PullRequestHead({
   opened,
   labels = [],
   reviewers = [],
-  pickers = [],
+  reviewerPicker,
+  labelPicker,
   lines,
   reading = false,
   placeholder,
@@ -357,6 +351,15 @@ export function PullRequestHead({
   const inset = useRowInset();
   const large = useAccessibilitySize();
   const look = PULL_REQUEST_LOOK[pullRequestMarkState({ state, queued })];
+
+  const branchGlyph = (
+    <ToneGlyph
+      glyph={GLYPH.BRANCH}
+      tone={STATUS_TONE.NEUTRAL}
+      textStyle={TYPE_ROLE.ROW_LINE}
+      hidden
+    />
+  );
 
   const arrow = (
     <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}>
@@ -368,9 +371,15 @@ export function PullRequestHead({
     <LabelChip key={label.name} name={label.name} color={label.color} />
   ));
 
-  const pickerChips = pickers.map((picker) => (
-    <FieldChip key={picker.label} label={picker.label} symbol={GLYPH.ADD} menu={picker.menu} />
-  ));
+  const reviewerChip =
+    reviewerPicker === undefined ? null : (
+      <FieldChip label={reviewerPicker.label} symbol={GLYPH.ADD} menu={reviewerPicker.menu} />
+    );
+
+  const labelChip =
+    labelPicker === undefined ? null : (
+      <FieldChip label={labelPicker.label} symbol={GLYPH.ADD} menu={labelPicker.menu} />
+    );
 
   const chips = (
     <>
@@ -385,6 +394,9 @@ export function PullRequestHead({
     </>
   );
 
+  const hasPeopleRight = reviewers.length > 0 || reviewerChip !== null;
+  const hasLabelsRow = labels.length > 0 || labelChip !== null;
+
   return (
     <VStack
       alignment="leading"
@@ -396,7 +408,7 @@ export function PullRequestHead({
           leading: inset.lead,
           trailing: inset.margin,
           top: SPACE.S1,
-          bottom: 0,
+          bottom: SPACE.S1,
         }),
         ...(placeholder === undefined
           ? []
@@ -407,81 +419,86 @@ export function PullRequestHead({
         modifiers={[
           font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
           foregroundStyle(colors.TEXT),
+          accessibilityAddTraits(titleEdit === undefined ? ["isHeader"] : ["isHeader", "isButton"]),
           ...(titleEdit === undefined
             ? []
-            : [
-                onTapGesture(titleEdit.onPress),
-                accessibilityAddTraits(["isButton"]),
-                accessibilityHint(titleEdit.heard),
-              ]),
+            : [onTapGesture(titleEdit.onPress), accessibilityHint(titleEdit.heard)]),
         ]}
       >
-        <Text>{title}</Text>
-        <Text modifiers={[foregroundStyle(colors.TEXT_MUTED), monospacedDigit()]}>
-          {` #${number}`}
-        </Text>
+        {title}
       </Text>
-      {large ? (
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
+      {placeholder !== undefined ? null : large ? (
+        <VStack alignment="leading" spacing={SPACE.S2}>
           {chips}
         </VStack>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>{chips}</HStack>
+        <HStack spacing={SPACE.S2}>{chips}</HStack>
       )}
-      {reviewers.length === 0 ? (
+      {!hasPeopleRight ? (
         opened === undefined ? null : (
           <OpenedLine opened={opened} wraps={large} />
         )
       ) : large || opened === undefined ? (
         <>
           {opened === undefined ? null : <OpenedLine opened={opened} wraps />}
-          <HeadReviewers reviewers={reviewers} />
+          {large ? (
+            <VStack alignment="leading" spacing={SPACE.S2}>
+              {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+              {reviewerChip}
+            </VStack>
+          ) : (
+            <HStack spacing={SPACE.S2}>
+              {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+              {reviewerChip}
+            </HStack>
+          )}
         </>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S2_5}>
-          <OpenedLine opened={opened} wraps={false} />
-          <HeadReviewers reviewers={reviewers} />
+        <HStack spacing={SPACE.S2}>
+          <HStack modifiers={[layoutPriority(-1)]}>
+            <OpenedLine opened={opened} wraps={false} />
+          </HStack>
+          {reviewers.length === 0 ? null : <HeadReviewers reviewers={reviewers} />}
+          {reviewerChip}
         </HStack>
       )}
-      {labels.length === 0 ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S1}>
-          {labelChips}
-        </VStack>
-      ) : (
-        <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={SPACE.S1}>{labelChips}</HStack>
-        </ScrollView>
-      )}
-      {pickers.length === 0 ? null : large ? (
+      {!hasLabelsRow ? null : large ? (
         <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
-          {pickerChips}
+          {labelChips}
+          {labelChip}
         </VStack>
+      ) : labels.length === 0 ? (
+        labelChip
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>{pickerChips}</HStack>
-      )}
-      {branches === undefined && reading ? (
-        <HStack spacing={SPACE_OFF_GRID.S1_5} modifiers={[redacted(), accessibilityHidden()]}>
-          <Branch name={PULL_REQUEST_SKELETON.BRANCHES.base} wraps={false} />
-          {arrow}
-          <Branch name={PULL_REQUEST_SKELETON.BRANCHES.head} wraps={false} />
+        <HStack spacing={SPACE_OFF_GRID.S1_5}>
+          <ScrollView axes="horizontal" showsIndicators={false}>
+            <HStack spacing={SPACE_OFF_GRID.S1_5}>{labelChips}</HStack>
+          </ScrollView>
+          {labelChip}
         </HStack>
-      ) : null}
+      )}
       {branches === undefined ? null : large ? (
         <VStack alignment="leading" spacing={SPACE.S1}>
-          <Branch name={branches.base} wraps />
-          <HStack spacing={SPACE_OFF_GRID.S1_5}>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {branchGlyph}
+            <BranchName name={branches.base} wraps />
+          </HStack>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
             {arrow}
-            <Branch name={branches.head} wraps />
+            <BranchName name={branches.head} wraps />
           </HStack>
           {lines === undefined ? null : (
             <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
           )}
         </VStack>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>
-          <Branch name={branches.base} wraps={false} />
-          {arrow}
-          <Branch name={branches.head} wraps={false} />
+        <HStack spacing={SPACE.S2}>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {branchGlyph}
+            <BranchName name={branches.base} wraps={false} />
+            {arrow}
+            <BranchName name={branches.head} wraps={false} />
+          </HStack>
           {lines === undefined ? null : (
             <LineCounts {...lines} textStyle={TYPE_ROLE.ROW_LINE} heard />
           )}
@@ -491,7 +508,7 @@ export function PullRequestHead({
         <Text
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_BODY),
+            foregroundStyle(colors.TEXT_MUTED),
             ...(sentence === undefined ? [redacted(), accessibilityHidden()] : []),
           ]}
         >
@@ -512,7 +529,6 @@ type MarkRowProps = {
   readonly opens?: string | undefined;
   readonly pushes?: boolean | undefined;
   readonly count?: RowCount | undefined;
-  readonly reading?: boolean | undefined;
   readonly onShown?: (() => void) | undefined;
 };
 
@@ -587,7 +603,6 @@ export function MarkRow({
   opens,
   pushes,
   count,
-  reading = false,
   onShown,
 }: MarkRowProps) {
   const colors = useColors();
@@ -600,17 +615,16 @@ export function MarkRow({
     );
 
   const words =
-    detail === undefined && !reading ? null : (
+    detail === undefined ? null : (
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME }),
           monospacedDigit(),
           foregroundStyle(colors.TEXT_MUTED),
           lineLimit(1),
-          ...(detail === undefined ? [redacted(), accessibilityHidden()] : []),
         ]}
       >
-        {detail ?? PULL_REQUEST_SKELETON.COUNT}
+        {detail}
       </Text>
     );
 
@@ -670,6 +684,7 @@ export function WriteNoteRow({
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
         listRowBackground("clear"),
+        listRowSeparator("hidden"),
         listRowInsets({
           leading: inset.lead,
           trailing: inset.margin,
@@ -686,7 +701,7 @@ export function WriteNoteRow({
       />
       <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
         <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_BODY)]}
         >
           {words}
         </Text>
@@ -732,6 +747,7 @@ export function MergeActRow({
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
         foregroundStyle(prominent ? colors.ON_ACCENT : colors.TEXT),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
       ]}
     >
       {label}
@@ -740,7 +756,7 @@ export function MergeActRow({
 
   const look = [
     buttonStyle(prominent ? "borderedProminent" : "bordered"),
-    controlSize("large"),
+    controlSize("regular"),
     tint(prominent ? colors.ACCENT : colors.TEXT),
     disabled(dimmed),
     listRowBackground("clear"),
@@ -749,7 +765,7 @@ export function MergeActRow({
       leading: inset.lead,
       trailing: inset.margin,
       top: SPACE.S1,
-      bottom: SPACE.S1,
+      bottom: SPACE.S2,
     }),
   ];
 

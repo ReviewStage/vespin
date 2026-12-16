@@ -28,3 +28,13 @@ test("a landed router goes on following the tab's history once its landing is re
   await vi.waitFor(() => assert.equal(router.state.location.pathname, "/acme"), { timeout: 5000 });
   stopRendered();
 });
+
+test("a link to the personal Integrations page lands on Connected accounts", async () => {
+  const history = createMemoryHistory({ initialEntries: ["/acme/settings/integrations/linear"] });
+  const router = createPanelRouter(history, new QueryClient());
+  const landing = landRoute(router);
+  await landing.loaded;
+
+  assert.equal(router.state.location.pathname, "/acme/settings/connected-accounts/linear");
+  landing.release();
+});

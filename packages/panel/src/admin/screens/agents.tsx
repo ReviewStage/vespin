@@ -295,7 +295,7 @@ export function AgentsScreen({
   const { reads, gate } = useAdminDoors();
   const shownWindow = reliabilityWindow(windowDays);
   const query = windowedReadQuery(hideAdmins, shownWindow);
-  const read = useQuery({ ...adminAgentsQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminAgentsQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

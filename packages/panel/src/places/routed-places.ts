@@ -16,9 +16,9 @@ import {
   ADMIN_WORDS,
   AUTOMATION_RUNS_WORDS,
   AUTOMATIONS_WORDS,
+  DRAFTS_AND_SENT_WORDS,
   HOME_WORDS,
   INBOX_WORDS,
-  MACHINES_WORDS,
   NAMED_STEP,
   type NamedStep,
   NEW_AUTOMATION_WORDS,
@@ -27,8 +27,7 @@ import {
   taskName,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { listedInboxChoice } from "../inbox-route.js";
+import { listedInboxChoice } from "../inbox-choice.js";
 import {
   agentPageLinks,
   inboxItemPlace,
@@ -37,8 +36,7 @@ import {
   type LinkThing,
   slugOf,
   type WindowAt,
-  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-} from "../links-at-hand.js";
+} from "../links-at-hand-model.js";
 import {
   adminRouteStands,
   inboxRouteStands,
@@ -310,22 +308,6 @@ export const ROUTED_PLACE = {
     surfaces: () => [{ surface: PRODUCT_SURFACE.BOARD }],
     draft: noDraft,
   },
-  MACHINES: {
-    routes: ["/places/$workspace/machines"],
-    claims: everyAddress,
-    gate: workspaceGate,
-    stillThere: () => true,
-    binding: PLACE_BINDING.KEPT,
-    overThePlan: true,
-    inTaskPlace: false,
-    listedOnly: true,
-    title: (_tasks, under, views) => (views.machines ? { label: MACHINES_WORDS } : under()),
-    named: () => undefined,
-    links: ({ views, under }) => (views.machines ? [] : under()),
-    narrowBack: NARROW_BACK.NARROW_ROOM,
-    surfaces: () => [{ surface: PRODUCT_SURFACE.MACHINES }],
-    draft: noDraft,
-  },
   PERSON: {
     routes: ["/places/$workspace/person/$userId"],
     claims: everyAddress,
@@ -357,6 +339,22 @@ export const ROUTED_PLACE = {
     },
     narrowBack: undefined,
     surfaces: (params) => [{ surface: PRODUCT_SURFACE.PERSON, of: params.userId }],
+    draft: noDraft,
+  },
+  DRAFTS: {
+    routes: ["/places/$workspace/drafts"],
+    claims: everyAddress,
+    gate: workspaceGate,
+    stillThere: () => true,
+    binding: PLACE_BINDING.KEPT,
+    overThePlan: true,
+    inTaskPlace: false,
+    listedOnly: true,
+    title: () => ({ label: DRAFTS_AND_SENT_WORDS }),
+    named: () => undefined,
+    links: () => [],
+    narrowBack: undefined,
+    surfaces: () => [],
     draft: noDraft,
   },
   AUTOMATIONS: {

@@ -97,6 +97,7 @@ function rateLimited(recent, sender, now) {
 const FEEDBACK_KIND = {
   FEEDBACK: "feedback",
   PROMPT: "prompt",
+  CONNECTION: "connection",
 };
 
 const FEEDBACK_KINDS = Object.values(FEEDBACK_KIND);
@@ -111,11 +112,13 @@ const FEEDBACK_LIMITS = {
   EMAIL_MAX_LENGTH: 254,
   MAX_IMAGES: 3,
   IMAGE_MAX_BYTES: 900_000,
+  WORKSPACE_ID_MAX_LENGTH: 64,
 };
 
 const SUBJECT_LINE = {
   [FEEDBACK_KIND.FEEDBACK]: "Feedback",
   [FEEDBACK_KIND.PROMPT]: "Prompt",
+  [FEEDBACK_KIND.CONNECTION]: "Connection request",
 };
 
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -239,6 +242,24 @@ function optionalLine(value, maxLength) {
 }
 
 /**
+ * The workspace a note was sent from: `null` means refused, `undefined` means
+ * not given.
+ *
+ * @param {unknown} value
+ */
+function optionalWorkspace(value) {
+  if (value === undefined) return undefined;
+
+  if (!isRecord(value)) return null;
+  const id = optionalLine(value.id, FEEDBACK_LIMITS.WORKSPACE_ID_MAX_LENGTH);
+  const name = optionalLine(value.name, FEEDBACK_LIMITS.NAME_MAX_LENGTH);
+
+  if (!id || !name) return null;
+
+  return { id, name };
+}
+
+/**
  * Reads an untrusted request body into a submission, or nothing if malformed.
  *
  * @param {unknown} value
@@ -272,6 +293,10 @@ function feedbackSubmission(value) {
     return undefined;
   }
 
+  const workspace = optionalWorkspace(value.workspace);
+
+  if (workspace === null) return undefined;
+
   const parsedImages = [];
 
   for (const candidate of images) {
@@ -293,6 +318,8 @@ function feedbackSubmission(value) {
 
   if (experiment) submission.experiment = experiment;
 
+  if (workspace) submission.workspace = workspace;
+
   return submission;
 }
 
@@ -303,7 +330,11 @@ function emailBody(submission) {
       ? `From: ${[submission.name, submission.email].filter(Boolean).join(" — ")}`
       : "From: unsigned";
 
-  return [submission.message, "", "—", credit, "Sent from the panel."].join("\n");
+  const workspace = submission.workspace
+    ? [`Workspace: ${submission.workspace.name} (${submission.workspace.id})`]
+    : [];
+
+  return [submission.message, "", "—", credit, ...workspace, "Sent from the panel."].join("\n");
 }
 
 /**
@@ -338,6 +369,7 @@ function surveyResponse(submission, apiKey) {
       feedback_name: submission.name ?? null,
       feedback_email: submission.email ?? null,
       feedback_experiment: submission.experiment ?? null,
+      feedback_workspace_id: submission.workspace?.id ?? null,
       feedback_screenshot_count: submission.images.length,
       environment: process.env.VERCEL_ENV?.trim() || "development",
       $process_person_profile: false,

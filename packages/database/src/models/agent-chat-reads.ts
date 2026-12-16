@@ -51,7 +51,10 @@ const stampSaid = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String, now: Schema.Date }),
   execute: ({ agentId, now }) =>
     Database.use((db) =>
-      db.update(agentTable).set({ saidAt: now }).where(eq(agentTable.id, agentId)),
+      db
+        .update(agentTable)
+        .set({ saidAt: sql`greatest(${agentTable.saidAt}, ${now.toISOString()}::timestamptz)` })
+        .where(eq(agentTable.id, agentId)),
     ),
 });
 

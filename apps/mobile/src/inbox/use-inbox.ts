@@ -51,6 +51,7 @@ import type { InboxHeldFile } from "@repo/features/inbox-writes";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { unreadHolds } from "@repo/features/read-mark-stay";
 import { searchTokens } from "@repo/features/search-tokens";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -74,6 +75,7 @@ import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@rep
 import {
   HOME_READ,
   type HomeRead,
+  threadAwaited,
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
@@ -81,6 +83,7 @@ import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native"
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -89,6 +92,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
+import { useOnScreen } from "../use-on-screen.js";
 import { useOwnersPictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
@@ -333,12 +337,15 @@ export function useStandFrontSteps(
   });
 
   const { previous, next } = steps;
-  useEffect(() => {
-    if (!shown) return;
-    standFrontSteps(owner, { previous, next, go: (id) => latestGo.current(id) });
 
-    return () => standFrontSteps(owner, undefined);
-  }, [owner, shown, previous, next]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!shown) return;
+      standFrontSteps(owner, { previous, next, go: (id) => latestGo.current(id) });
+
+      return () => standFrontSteps(owner, undefined);
+    }, [owner, shown, previous, next]),
+  );
 }
 
 export function useFrontSteps(): FrontSteps {
@@ -459,14 +466,13 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [shown, inFeed, stored, messages, olderWhole],
   );
 
-  const feed = threadStanding(reads, {
-    drawn: listed !== undefined,
-    home,
-    homeInbox: homed.read,
-  });
+  const lookup = { drawn: listed !== undefined, home, homeInbox: homed.read };
+  const wait = useThreadWait(id, threadAwaited(reads, lookup));
+  const feed = threadStanding(reads, lookup, wait.overdue);
 
   const retry = () => {
-    if (lookedFor && home === HOME_READ.FAILED) again();
+    if (wait.overdue) wait.again();
+    else if (lookedFor && home === HOME_READ.FAILED) again();
     else if (lookedFor && homed.read === INBOX_FEED.FAILED) homed.again();
     else {
       acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox again"));
@@ -512,6 +518,8 @@ function listedIn(
 
 const ITEM_HOME_KEY = "inbox-item-home";
 
+const THREAD_WAIT_MS = 8000;
+
 interface ItemHome {
   readonly home: HomeRead | undefined;
   readonly again: () => void;
@@ -545,6 +553,43 @@ function useItemHome(id: string | undefined, asked: boolean): ItemHome {
       void refetch().catch((cause: unknown) =>
         console.error("Where the thread stands was not read again.", cause),
       ),
+  };
+}
+
+interface ThreadWait {
+  readonly overdue: boolean;
+  readonly again: () => void;
+}
+
+interface WaitRound {
+  readonly id: string;
+}
+
+function useThreadWait(id: string | undefined, awaited: boolean): ThreadWait {
+  const acts = useHostActs();
+  const [round, setRound] = useState<WaitRound | undefined>();
+  const [overdueRound, setOverdueRound] = useState<WaitRound | undefined>();
+  const current = round?.id === id ? round : undefined;
+
+  useEffect(() => {
+    if (!awaited || id === undefined || current !== undefined) return;
+    setRound({ id });
+  }, [awaited, id, current]);
+
+  useEffect(() => {
+    if (current === undefined) return;
+    acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch(refused("Reading the inbox for the thread"));
+    acts[ACT_KIND.TASKS_REFRESH]().catch(refused("Reading the task list for the thread"));
+    const timer = setTimeout(() => setOverdueRound(current), THREAD_WAIT_MS);
+
+    return () => clearTimeout(timer);
+  }, [acts, current]);
+
+  return {
+    overdue: awaited && current !== undefined && overdueRound === current,
+    again: () => {
+      if (id !== undefined) setRound({ id });
+    },
   };
 }
 
@@ -602,7 +647,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
 }
 
 function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not go.`, error);
+  return (error) => console.error(`${what} failed.`, error);
 }
 
 const NOD_WENT = { TAKEN: "taken", SETTLED: "settled", CHANGED: "changed" } as const;
@@ -616,6 +661,8 @@ interface NodUnanswered {
 function unanswered(went: NodWent | undefined): went is NodUnanswered {
   return Predicate.isObject(went);
 }
+
+const UNREAD_HOLDS = unreadHolds();
 
 export function useInboxActs(): {
   readonly mark: (item: InboxRow, unread: boolean) => void;
@@ -690,11 +737,7 @@ export function useInboxActs(): {
           retry: () => pending.length > 0,
           done: () => {
             if (taken.length === 0) return;
-            settled(
-              taken,
-              SETTLE.ACKNOWLEDGE,
-              changed === 0 ? undefined : acknowledgedNote(taken.length, changed),
-            );
+            settled(taken, SETTLE.ACKNOWLEDGE);
           },
         },
       );
@@ -703,6 +746,8 @@ export function useInboxActs(): {
     const markState = (items: readonly InboxRow[], unread: boolean) => {
       if (items.length === 0) return;
       const itemIds = items.map((item) => item.id);
+
+      if (unread) for (const itemId of itemIds) UNREAD_HOLDS.holdUnread(itemId);
       let pending = itemIds;
       let marked = 0;
       write(
@@ -739,10 +784,14 @@ export function useInboxActs(): {
         const itemId = item.id;
 
         if (!unread) nodRead([item]);
-        write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }), {
+        const letGo = unread ? UNREAD_HOLDS.holdUnread(itemId) : undefined;
+        void write(() => acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread }), {
           refused: (answer) => ("failure" in answer ? markedNote(unread, 0, 1) : undefined),
           retry: true,
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
+          went: BUZZ.LIGHT,
+        }).then((went) => {
+          if (!went) letGo?.();
         });
       },
       remind: (itemId, until, messageId) => {
@@ -762,7 +811,7 @@ export function useInboxActs(): {
                 : undefined,
             retry: true,
             subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
-            went: BUZZ.SUCCESS,
+            went: BUZZ.LIGHT,
           },
         );
       },
@@ -830,7 +879,7 @@ export function useInboxActs(): {
               left === 0 ? undefined : until === null ? REMIND_REFUSED.CLEAR : REMIND_REFUSED.SET,
             retry: true,
             subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_REMINDER, id })),
-            went: BUZZ.SUCCESS,
+            went: BUZZ.LIGHT,
           },
         );
       },
@@ -882,13 +931,7 @@ export function useInboxActs(): {
               const undoable = taken.filter(({ item }) => !item.needsReply);
 
               if (undoable.length === 0) return;
-              settled(
-                undoable,
-                SETTLE.RESOLVE,
-                taken.length === keyed.length
-                  ? SETTLE.RESOLVE.words(taken.map(({ item }) => item))
-                  : closedNote(taken.length, keyed.length - taken.length),
-              );
+              settled(undoable, SETTLE.RESOLVE);
             },
           },
         );
@@ -905,17 +948,22 @@ export function useReadOnOpen(listed: { readonly item: InboxFields } | undefined
   const acts = useHostActs();
   const id = listed?.item.id;
   const unread = listed !== undefined && isUnread(listed.item);
-  useEffect(() => {
-    if (id === undefined) return;
+  const onScreen = useOnScreen();
 
-    if (unread)
-      acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
-        refused("The mark"),
-      );
+  useEffect(() => {
+    if (id === undefined || !onScreen) return;
+    UNREAD_HOLDS.opened(id);
     dismissThreadNotifications(id).catch((cause: unknown) =>
       console.error("The thread's notifications were not removed.", cause),
     );
-  }, [id]);
+  }, [id, onScreen]);
+
+  useEffect(() => {
+    if (id === undefined || !onScreen || !UNREAD_HOLDS.reads(id, unread)) return;
+    acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: id, unread: false }).catch(
+      refused("The mark"),
+    );
+  }, [id, onScreen, unread]);
 }
 
 interface ThreadMediaRead {

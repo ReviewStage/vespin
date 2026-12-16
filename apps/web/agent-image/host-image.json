@@ -1,0 +1,4 @@
+{
+  "image": "ghcr.io/reviewstage/agent-image@sha256:621eb13f69dee920a6e5a560b28cec462d18384ea51a1b50ac372cbba12e6852",
+  "sources": "a2928a9c10cd0e2623858d5f7eb604fd716c76b4bfdceff606c262143607e1a9"
+}

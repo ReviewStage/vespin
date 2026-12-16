@@ -88,10 +88,9 @@ export function agentPageOwner(agentId: string): PageOwner {
 
 export const taskPagePlaceSchema = EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString });
 
-export const pagePlaceSchema = EffectSchema.Union([
-  taskPagePlaceSchema,
-  EffectSchema.Struct({ agentId: EffectSchema.NonEmptyString }),
-]);
+export const agentPagePlaceSchema = EffectSchema.Struct({ agentId: EffectSchema.NonEmptyString });
+
+export const pagePlaceSchema = EffectSchema.Union([taskPagePlaceSchema, agentPagePlaceSchema]);
 
 export type PagePlace = typeof pagePlaceSchema.Type;
 

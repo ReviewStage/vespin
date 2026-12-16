@@ -4,13 +4,9 @@ import { queryBuilder } from "@repo/database/core/query";
 import { ORDER } from "@repo/features/live-read";
 import { and, asc, desc, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { Context, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
-
-export const FirstPagesHealedAt = Context.Reference<number>("@repo/service/FirstPagesHealedAt", {
-  defaultValue: () => 44_749_068,
-});
 
 type PageOrder = (typeof ORDER)[keyof typeof ORDER];
 

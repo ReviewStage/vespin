@@ -11,7 +11,7 @@ import {
 import { sniffPictureType } from "@repo/features/image-signature";
 import type { GitHubFailure } from "@repo/github";
 import { repositoryParts } from "@repo/wire";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Predicate, Schema, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
@@ -88,10 +88,40 @@ function signedUploadOf(
   );
 }
 
-function imageWithin(buffer: ArrayBuffer, contentType: GitHubImageType): Option.Option<ReadImage> {
-  return buffer.byteLength === 0 || buffer.byteLength > GITHUB_IMAGE_BOUNDS.MAX_BYTES
-    ? Option.none()
-    : Option.some({ bytes: new Uint8Array(buffer), contentType });
+function imageStreamWithin(
+  stream: Stream.Stream<Uint8Array, unknown>,
+  contentType: GitHubImageType,
+): Effect.Effect<Option.Option<ReadImage>> {
+  return Effect.gen(function* () {
+    const chunks: Uint8Array[] = [];
+    let counted = 0;
+
+    const finished = yield* Stream.runForEachWhile(stream, (chunk) => {
+      counted += chunk.byteLength;
+
+      if (counted > GITHUB_IMAGE_BOUNDS.MAX_BYTES) return Effect.succeed(false);
+      chunks.push(chunk);
+
+      return Effect.succeed(true);
+    }).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+
+    if (!finished || counted === 0 || counted > GITHUB_IMAGE_BOUNDS.MAX_BYTES) {
+      return Option.none();
+    }
+
+    const bytes = new Uint8Array(counted);
+    let offset = 0;
+
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    return Option.some({ bytes, contentType });
+  });
 }
 
 function imageAt(
@@ -113,13 +143,11 @@ function imageAt(
             return Effect.succeed(Option.none<ReadImage>());
           }
 
-          if (length > GITHUB_IMAGE_BOUNDS.MAX_BYTES)
+          if (length > GITHUB_IMAGE_BOUNDS.MAX_BYTES) {
             return Effect.succeed(Option.none<ReadImage>());
+          }
 
-          return Effect.map(
-            Effect.orElseSucceed(response.arrayBuffer, () => new ArrayBuffer(0)),
-            (buffer) => imageWithin(buffer, contentType),
-          );
+          return imageStreamWithin(response.stream, contentType);
         }),
       ),
     ),
@@ -156,9 +184,12 @@ function repositoryFile(
 
         return readStream(answer).pipe(
           Effect.flatMap((body) =>
-            Effect.tryPromise(() => new Response(body).arrayBuffer()).pipe(
-              Effect.map((buffer) => imageWithin(buffer, file.contentType)),
-              Effect.orElseSucceed(() => Option.none<ReadImage>()),
+            imageStreamWithin(
+              Stream.fromReadableStream({
+                evaluate: () => body,
+                onError: () => undefined,
+              }).pipe(Stream.filter(Predicate.isUint8Array)),
+              file.contentType,
             ),
           ),
         );

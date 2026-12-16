@@ -76,11 +76,15 @@ export * from "./components/call/call-card.js";
 
 export * from "./components/call/call-controls.js";
 
+export * from "./components/caption-chips/caption-chips.js";
+
 export * from "./components/caption-field/caption-field.js";
 
 export * from "./components/card/card.js";
 
 export * from "./components/card-press/card-press.js";
+
+export * from "./components/card-stack/card-stack.js";
 
 export * from "./components/check-glyph/check-glyph.js";
 
@@ -118,6 +122,8 @@ export * from "./components/comment/comment-pin.js";
 
 export * from "./components/comment/comment-quote.js";
 
+export * from "./components/comment/media-comment-surface.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";
@@ -143,6 +149,8 @@ export * from "./components/dialog/dialog.js";
 export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
+
+export * from "./components/docked-tray/docked-tray.js";
 
 export * from "./components/document-outline/document-outline.js";
 
@@ -206,6 +214,8 @@ export * from "./components/icon-picker/icon-picker-emoji.js";
 
 export * from "./components/icon-picker/icon-picker-glyphs.js";
 
+export * from "./components/inline-code/inline-code.js";
+
 export * from "./components/inline-edit/inline-edit.js";
 
 export * from "./components/inline-edit/renamable-name.js";
@@ -268,6 +278,14 @@ export * from "./components/message/channel-message.js";
 
 export * from "./components/message/chat-bubble.js";
 
+export {
+  EDIT_HISTORY_VIEW,
+  EditedMark,
+  type EditHistory,
+  type EditHistoryBody,
+  type EditHistoryView,
+} from "./components/message/edit-history.js";
+
 export * from "./components/message/message.js";
 
 export * from "./components/message/message-failed-mark.js";
@@ -278,7 +296,13 @@ export * from "./components/message/message-line.js";
 
 export * from "./components/message/message-not-sent.js";
 
+export * from "./components/message/more-replies-row.js";
+
 export * from "./components/message/reminder-mark.js";
+
+export * from "./components/message/via-mark.js";
+
+export * from "./components/message-quote/message-quote-card.js";
 
 export * from "./components/meta-reason/meta-reason.js";
 
@@ -430,9 +454,15 @@ export * from "./components/settings-row/settings-row-fold.js";
 
 export * from "./components/settings-section/settings-section.js";
 
+export * from "./components/setup-card/setup-card.js";
+
+export * from "./components/setup-change-card/setup-change-card.js";
+
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
+
+export * from "./components/show-more-row/words-fold.js";
 
 export * from "./components/side-split/side-split.js";
 
@@ -457,8 +487,6 @@ export * from "./components/stepped-back/stepped-back.js";
 export * from "./components/steps/steps.js";
 
 export * from "./components/subject-line/subject-line.js";
-
-export * from "./components/suggestion/suggestion.js";
 
 export * from "./components/suggestion-card/suggestion-card.js";
 
@@ -492,6 +520,8 @@ export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
 
+export * from "./components/timeline/timeline.js";
+
 export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";
@@ -517,6 +547,12 @@ export * from "./components/unread-mark/unread-mark.js";
 export * from "./components/upload-cover/upload-cover.js";
 
 export * from "./components/usage-meters/usage-meters.js";
+
+export * from "./components/video-player/before-after-player.js";
+
+export * from "./components/video-player/recording-marks.js";
+
+export * from "./components/video-player/recording-step-rail.js";
 
 export * from "./components/video-player/video-player.js";
 

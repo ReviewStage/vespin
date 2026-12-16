@@ -35,7 +35,7 @@ export function CatalogPage({
   sections: (catalog: AdminCatalog | undefined) => React.JSX.Element;
 }): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
-  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
 

@@ -1,15 +1,13 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItemHome } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
-import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useCallback, useMemo } from "react";
+import { listedInboxChoice } from "./inbox-choice.js";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { ROUTED_PLACE, useWindowPlaceOf, type WindowPlace } from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
@@ -18,7 +16,12 @@ import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
 import { appStateIn, useAppStateSlice } from "./use-app-state.js";
 
 const INBOX_LEAF = {
+  LIST: "/places/$workspace/inbox/",
   ITEM: "/places/$workspace/inbox/$itemId",
+} as const;
+
+const MAIL_SEARCH = {
+  THREAD: "thread",
 } as const;
 
 export interface InboxRoute {
@@ -34,6 +37,11 @@ export interface InboxRoute {
   readonly onClear: () => void;
   readonly onClose: () => void;
   readonly onTurn: (workspace: string, pushes?: boolean) => void;
+}
+
+export interface InboxMailThread {
+  readonly thread: string | undefined;
+  readonly onThread: (key: string | undefined, replace: boolean) => void;
 }
 
 export interface InboxView {
@@ -59,6 +67,12 @@ function inboxWorkspaceAt(here: WindowPlace): string | undefined {
 
 function inboxItemAt(here: WindowPlace): string | undefined {
   return inboxOpenAt(here) && here.leaf === INBOX_LEAF.ITEM ? here.params.itemId : undefined;
+}
+
+function mailThreadAt(here: WindowPlace): string | undefined {
+  return inboxOpenAt(here) && here.leaf === INBOX_LEAF.LIST
+    ? here.search[MAIL_SEARCH.THREAD]
+    : undefined;
 }
 
 function beingFound(choice: InboxChoice): boolean {
@@ -214,18 +228,23 @@ export function useInboxRoute(): InboxRoute {
   };
 }
 
-export function listedInboxChoice(
-  chosen: InboxChoice | undefined,
-  listed: {
-    readonly workspace: Pick<Workspace, "id"> | undefined;
-    readonly task: (taskId: string) => Pick<TaskSummary, "workspaceId"> | undefined;
-  },
-): InboxChoice | undefined {
-  if (chosen === undefined || !("taskId" in chosen) || listed.workspace === undefined) {
-    return chosen;
-  }
+export function useInboxMailThread(): InboxMailThread {
+  const navigate = useNavigate();
+  const thread = useWindowPlaceOf(mailThreadAt);
+  const standingIn = useWindowPlaceOf(inboxWorkspaceAt);
 
-  return listed.task(chosen.taskId)?.workspaceId === listed.workspace.id ? chosen : undefined;
+  return {
+    thread,
+    onThread: (key, replace) => {
+      if (standingIn === undefined || key === thread) return;
+      void navigate({
+        to: "/$workspace/inbox",
+        params: { workspace: standingIn },
+        search: key === undefined ? {} : { [MAIL_SEARCH.THREAD]: key },
+        replace,
+      });
+    },
+  };
 }
 
 export function useInboxChosen(tasks: Pick<TasksControl, "workspace">): InboxChoice | undefined {

@@ -57,7 +57,7 @@ import {
 } from "../core/query.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable, type StoredArchive } from "../schemas/agent.js";
-import { attachment } from "../schemas/attachment.js";
+import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
@@ -1143,15 +1143,20 @@ const findAgentConversations = SqlSchema.findAll({
     ),
 });
 
-const nameUntitled = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, name: Schema.String }),
+const renameStanding = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    taskId: Schema.String,
+    standing: Schema.String,
+    name: Schema.String,
+  }),
   Result: TaskIdRowSchema,
-  execute: ({ userId, taskId, name }) =>
+  execute: ({ userId, taskId, standing, name }) =>
     Database.use((db) =>
       db
         .update(task)
         .set({ name })
-        .where(and(reachableTask(userId, taskId), eq(task.name, UNTITLED_TASK_NAME)))
+        .where(and(reachableTask(userId, taskId), eq(task.name, standing)))
         .returning({ id: task.id }),
     ),
 });
@@ -1258,9 +1263,17 @@ export interface TaskCommitted<A> {
   readonly txid?: string;
 }
 
+interface TaskReassigned {
+  readonly from: string | null;
+  readonly to: string | null;
+}
+
 export interface TaskChanged extends TaskCommitted<Task> {
   readonly archived: readonly TaskArchivedAgent[];
   readonly statusMoved: boolean;
+  readonly managerMoved: boolean;
+  readonly workspaceMoved: boolean;
+  readonly reassigned?: TaskReassigned;
 }
 
 export function createTask(
@@ -1306,7 +1319,12 @@ export function createTaskCommitted(
           Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
         );
 
-        yield* followStartedTask({ taskId: row.id, starterId: userId, assigneeId: row.assigneeId });
+        yield* followStartedTask({
+          taskId: row.id,
+          starterId: userId,
+          assigneeId: row.assigneeId,
+          creatorActor: row.creatorActor,
+        });
         yield* writeReceiptKept;
 
         return { task: yield* storedTaskOf(userId, row), txid };
@@ -1352,6 +1370,7 @@ export function createTaskCommittedOnce(
             taskId: row.id,
             starterId: userId,
             assigneeId: row.assigneeId,
+            creatorActor: row.creatorActor,
           });
           yield* writeReceiptKept;
 
@@ -1383,8 +1402,8 @@ export function createTaskOnce(
         const row = yield* insertTaskOnce(values);
 
         if (Option.isSome(row)) {
-          const { id: taskId, assigneeId } = row.value;
-          yield* followStartedTask({ taskId, starterId: userId, assigneeId });
+          const { id: taskId, assigneeId, creatorActor } = row.value;
+          yield* followStartedTask({ taskId, starterId: userId, assigneeId, creatorActor });
         }
 
         return yield* Effect.transposeOption(Option.map(row, (made) => taskOf(userId, made)));
@@ -1602,6 +1621,18 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   );
   yield* Database.use((db) =>
     db.update(attachment).set({ organizationId }).where(eq(attachment.taskId, taskId)),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(descriptionCommentThread)
+      .set({ workspaceId: organizationId })
+      .where(eq(descriptionCommentThread.taskId, taskId)),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(descriptionComment)
+      .set({ workspaceId: organizationId })
+      .where(eq(descriptionComment.taskId, taskId)),
   );
   yield* Database.use((db) =>
     db
@@ -1983,13 +2014,30 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const changed = yield* taskOf(userId, row);
         const statusMoved = columns.status !== undefined;
+        const from = locked.value.assigneeId;
+
+        const managerMoved =
+          columns.managerAgentId !== undefined &&
+          columns.managerAgentId !== locked.value.managerAgentId;
+
+        const workspaceMoved = row.organizationId !== locked.value.organizationId;
+
+        const reassigned =
+          columns.assigneeId === undefined || columns.assigneeId === from
+            ? undefined
+            : { from, to: columns.assigneeId };
+
         yield* writeReceiptKept;
 
-        return Option.some(
-          txid === undefined
-            ? { task: changed, archived, statusMoved }
-            : { task: changed, txid, archived, statusMoved },
-        );
+        return Option.some({
+          task: changed,
+          ...(txid === undefined ? undefined : { txid }),
+          archived,
+          statusMoved,
+          managerMoved,
+          workspaceMoved,
+          ...(reassigned === undefined ? undefined : { reassigned }),
+        });
       }),
     ),
   );
@@ -2057,16 +2105,25 @@ export function setTaskParent(
   );
 }
 
-export function nameUntitledTask(
+export function retitleTaskIf(
   userId: string,
   taskId: string,
+  standing: string,
   name: string,
 ): TaskStoreEffect<boolean> {
   const named = name.trim();
 
   if (named.length === 0) return Effect.succeed(false);
 
-  return Effect.map(nameUntitled({ userId, taskId, name: named }), Option.isSome);
+  return Effect.map(renameStanding({ userId, taskId, standing, name: named }), Option.isSome);
+}
+
+export function nameUntitledTask(
+  userId: string,
+  taskId: string,
+  name: string,
+): TaskStoreEffect<boolean> {
+  return retitleTaskIf(userId, taskId, UNTITLED_TASK_NAME, name);
 }
 
 const assignUnassigned = SqlSchema.findOneOption({

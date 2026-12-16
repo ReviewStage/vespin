@@ -1,14 +1,18 @@
 import {
   Button,
+  Circle,
   DisclosureGroup,
   HStack,
   Image,
   Label,
   Menu,
+  Overlay,
+  RoundedRectangle,
   Spacer,
   Toggle,
   ViewThatFits,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -37,7 +41,9 @@ import {
   menuIndicator,
   menuStyle,
   monospacedDigit,
+  offset,
   onTapGesture,
+  opacity,
   padding,
   tag,
   tint,
@@ -48,7 +54,6 @@ import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inb
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
@@ -67,11 +72,16 @@ import { RowAsking, type RowQuestion } from "./asks.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
-import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { BUZZ, buzz } from "./haptics.js";
+import { HeldForMenu } from "./hosted-views.js";
+import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
   dragLink,
-  prominentInk,
+  dropOnRow,
+  type RowDrop,
+  type RowDropFill,
+  rowDropCarries,
   rowHeard,
   rowMenu,
   rowSwipes,
@@ -79,6 +89,7 @@ import {
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
+import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   AgentTile,
   Avatar,
@@ -119,6 +130,7 @@ import {
 } from "./row-menu-model.js";
 import {
   RowChoosingContext,
+  RowGroupedContext,
   RowOpenContext,
   RowPickContext,
   RowPickedContext,
@@ -130,9 +142,13 @@ import {
 import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
-import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
+import {
+  pullRequestRowMark,
+  type TaskRowPullRequest,
+  taskRowAgentsHeard,
+} from "./task-row-model.js";
 import { Text } from "./text.js";
-import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
+import { type BrandColors, STATUS_TONE, toneColor, toneWash, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   LAYOUT_SIZE,
@@ -141,6 +157,7 @@ import {
   MARK_SIZE,
   PRESS_SIZE,
   RADIUS,
+  RADIUS_OFF_GRID,
   ROW_INSET,
   SPACE,
   SPACE_OFF_GRID,
@@ -177,7 +194,6 @@ export const ROW_HEAD_LOOK = {
     vertical: ROW_INSET.VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
-    readTime: true,
     sidebarVertical: undefined,
   },
   HOME: {
@@ -187,7 +203,6 @@ export const ROW_HEAD_LOOK = {
     vertical: ROW_INSET.MARKED_VERTICAL,
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
-    readTime: true,
     sidebarVertical: undefined,
   },
   AGENTS: {
@@ -197,7 +212,6 @@ export const ROW_HEAD_LOOK = {
     vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
     gap: LAYOUT_SIZE.HOME_ROW.GAP,
     rule: false,
-    readTime: false,
     sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
   },
 } as const satisfies Record<
@@ -209,7 +223,6 @@ export const ROW_HEAD_LOOK = {
     readonly vertical: number;
     readonly gap: number;
     readonly rule: boolean;
-    readonly readTime: boolean;
     readonly sidebarVertical: number | undefined;
   }
 >;
@@ -228,11 +241,12 @@ export const ROW_TEST_ID = {
   TASK: "task-row",
   PLACE: "place-row",
   LATER: "later-row",
+  DRAFT: "draft-row",
+  UNSENT: "unsent-row",
+  SENT: "sent-row",
 } as const;
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
-
-const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
 
 const HEARD_PART = ", ";
 
@@ -248,7 +262,6 @@ function heardValue(value: RowHeard["value"]): string {
 }
 
 const UNREAD_WORDS = "Unread";
-const PULL_REQUEST_HEARD = "Pull request";
 const SUB_TASKS_SHOWN = "Sub-tasks shown";
 const SUB_TASKS_HIDDEN = "Sub-tasks hidden";
 
@@ -279,6 +292,7 @@ export type RowActs = {
   readonly preview?: RowPreview | undefined;
   readonly link?: string | undefined;
   readonly question?: RowQuestion | undefined;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
 };
 
 type RowHolder = { readonly name: string } & (
@@ -353,6 +367,7 @@ type TaskRowProps = RowActs &
     readonly finished?: boolean | undefined;
     readonly needsYou?: number | undefined;
     readonly agents?: TaskAgentsStatus | undefined;
+    readonly pullRequest?: TaskRowPullRequest | undefined;
     readonly blocked?: boolean | undefined;
     readonly subTasks?: { readonly finished: number; readonly total: number } | undefined;
     readonly assignee?: Face | undefined;
@@ -360,7 +375,6 @@ type TaskRowProps = RowActs &
     readonly at?: number | undefined;
     readonly taskKey?: string | undefined;
     readonly fold?: RowFold | undefined;
-    readonly foldWords?: FoldWords | undefined;
     readonly depth?: number | undefined;
   };
 
@@ -420,8 +434,6 @@ export function choiceContent(
 
 export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
-  const system = useContext(RowSystemLookContext);
-  const onSelection = useContext(RowOnSelectionContext);
 
   return (
     <Text
@@ -429,9 +441,7 @@ export function RowTime({ at }: { readonly at: number }) {
         rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        onSelection
-          ? prominentInk(system ? { secondary: true } : { color: colors.TEXT_MUTED })
-          : foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+        foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -439,6 +449,25 @@ export function RowTime({ at }: { readonly at: number }) {
     </Text>
   );
 }
+
+export function RailWell({
+  size,
+  fill,
+  children,
+}: {
+  readonly size: number;
+  readonly fill: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
+      <RoundedRectangle cornerRadius={RADIUS_OFF_GRID.BLOCK} modifiers={[foregroundStyle(fill)]} />
+      {children}
+    </ZStack>
+  );
+}
+
+const PIP_FADED_OPACITY = 0.45;
 
 export function rowPlacement(
   colors: BrandColors,
@@ -451,6 +480,7 @@ export function rowPlacement(
     column,
     reach = 0,
     system = false,
+    grouped = false,
     sidebarVertical,
     rule = true,
   }: {
@@ -461,21 +491,65 @@ export function rowPlacement(
     readonly column?: LeadColumn | undefined;
     readonly reach?: number | undefined;
     readonly system?: boolean | undefined;
+    readonly grouped?: boolean | undefined;
     readonly sidebarVertical?: number | undefined;
     readonly rule?: boolean | undefined;
   } = {},
 ) {
-  if (system)
-    return sidebarVertical === undefined
-      ? []
-      : [
-          listRowInsets({
-            leading: inset.margin,
-            trailing: inset.margin,
-            top: sidebarVertical,
-            bottom: sidebarVertical,
-          }),
-        ];
+  if (system) {
+    const across = inset.margin - ROW_INSET.FILL;
+    const verticalFill = sidebarVertical ?? ROW_INSET.VERTICAL;
+
+    return [
+      listRowBackground("clear"),
+      ...(sidebarVertical === undefined
+        ? []
+        : [
+            listRowInsets({
+              leading: inset.margin,
+              trailing: inset.margin,
+              top: sidebarVertical,
+              bottom: sidebarVertical,
+            }),
+          ]),
+      ...(selected
+        ? [
+            padding({
+              leading: across,
+              trailing: across + reach,
+              vertical: verticalFill,
+            }),
+            background(
+              colors.SELECTED,
+              SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
+            ),
+            padding({
+              leading: -across,
+              trailing: -(across + reach),
+              vertical: -verticalFill,
+            }),
+          ]
+        : []),
+    ];
+  }
+
+  if (grouped) {
+    const cardVertical = vertical === ROW_INSET.VERTICAL ? ROW_INSET.CARD_VERTICAL : vertical;
+
+    return [
+      listRowBackground(selected ? colors.SELECTED : colors.RAISED),
+      listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+      padding({
+        leading: ROW_INSET.CARD_HORIZONTAL,
+        trailing: ROW_INSET.CARD_HORIZONTAL,
+        top: cardVertical,
+        bottom: cardVertical,
+      }),
+      ...(rule && !selected ? [] : [listRowSeparator("hidden")]),
+      listRowSeparatorTint(colors.CHIP_EDGE),
+      alignmentGuide("listRowSeparatorLeading", inset.cardText + indent),
+    ];
+  }
 
   const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
@@ -504,6 +578,45 @@ export function rowPlacement(
     listRowSeparatorTint(colors.CHIP_EDGE),
     alignmentGuide("listRowSeparatorLeading", inset.text + indent),
   ];
+}
+
+function rowDropFill(
+  colors: BrandColors,
+  inset: RowInset,
+  {
+    reach = 0,
+    system = false,
+    grouped = false,
+    sidebarVertical,
+  }: {
+    readonly reach?: number | undefined;
+    readonly system?: boolean | undefined;
+    readonly grouped?: boolean | undefined;
+    readonly sidebarVertical?: number | undefined;
+  },
+): RowDropFill {
+  if (system) {
+    const across = inset.margin - ROW_INSET.FILL;
+    const verticalFill = sidebarVertical ?? ROW_INSET.VERTICAL;
+
+    return {
+      color: colors.SELECTED,
+      corner: RADIUS.L,
+      leading: -across,
+      trailing: -(across + reach),
+      vertical: -verticalFill,
+    };
+  }
+
+  if (grouped) return { color: colors.SELECTED, corner: 0, leading: 0, trailing: 0, vertical: 0 };
+
+  return {
+    color: colors.SELECTED,
+    corner: RADIUS.M,
+    leading: ROW_INSET.FILL,
+    trailing: ROW_INSET.FILL - reach,
+    vertical: 0,
+  };
 }
 
 const KEPT_INSET_REACH = ROW_INSET.VERTICAL;
@@ -582,7 +695,7 @@ export function LongPressMenu({
         ),
       ]}
     >
-      {children}
+      <HeldForMenu>{children}</HeldForMenu>
     </HStack>
   );
 }
@@ -604,6 +717,7 @@ export function RowFrame({
   preview,
   link,
   question,
+  onDrop,
   vertical,
   indent,
   dot,
@@ -629,6 +743,7 @@ export function RowFrame({
   const picked = useContext(RowPickContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
+  const grouped = useContext(RowGroupedContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -693,38 +808,53 @@ export function RowFrame({
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
-  const onSelection = system && sidebarPicked === id;
+  const sidebarSelected = system && sidebarPicked === id;
+  const reach = disclosed ? inset.margin + chevronRoom : 0;
 
-  const shown = (
-    <RowOnSelectionContext value={onSelection}>
-      {pickedRows === undefined ? (
-        row
-      ) : (
-        <HStack spacing={SPACE_OFF_GRID.S2_5}>
-          {row}
-          <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
-            <PickedCheck />
-          </HStack>
+  const dropped = (drop: RowDrop) => {
+    const others = { ...drop, texts: drop.texts.filter((each) => each !== link) };
+
+    if (!rowDropCarries(others)) return;
+    onDrop?.(others);
+    open?.(id);
+  };
+
+  const shown =
+    pickedRows === undefined ? (
+      row
+    ) : (
+      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        {row}
+        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+          <PickedCheck />
         </HStack>
-      )}
-    </RowOnSelectionContext>
-  );
+      </HStack>
+    );
 
   const frameModifiers = [
     ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
     tag(id),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...rowPlacement(colors, inset, {
-      selected,
+      selected: selected || sidebarSelected,
       vertical,
       indent,
       dot,
       column,
       rule,
-      reach: disclosed ? inset.margin + chevronRoom : 0,
+      reach,
       system,
+      grouped,
       sidebarVertical,
     }),
+    ...(onDrop === undefined || choosing
+      ? []
+      : [
+          dropOnRow(
+            rowDropFill(colors, inset, { reach, system, grouped, sidebarVertical }),
+            dropped,
+          ),
+        ]),
     ...(heard === undefined
       ? []
       : [
@@ -735,7 +865,7 @@ export function RowFrame({
           rowHeard(tree, pressMenu),
         ]),
     ...(link === undefined ? [] : [dragLink(link)]),
-    ...(onSelection && open !== undefined && !choosing
+    ...(sidebarSelected && open !== undefined && !choosing
       ? [
           onTapGesture(() => {
             picked?.();
@@ -751,7 +881,9 @@ export function RowFrame({
   }
 
   const menu = asking(
-    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>
+      <HeldForMenu>{shown}</HeldForMenu>
+    </HStack>,
     question,
   );
 
@@ -856,10 +988,18 @@ export function RowHead({
   readonly trail?: ReactNode;
   readonly spares?: readonly [RowSpare, ...RowSpare[]] | undefined;
 }) {
+  const colors = useColors();
   const system = useContext(RowSystemLookContext);
+  const grouped = useContext(RowGroupedContext);
   const lines = useRowLines();
   const stacked = useAccessibilitySize();
-  const leadWidth = useScaledSize((system ? LEAD_COLUMN.SIDEBAR : look.column).width);
+  const railGrouped = grouped && !system;
+
+  const leadWidth = useScaledSize(
+    (system ? LEAD_COLUMN.SIDEBAR : railGrouped ? LEAD_COLUMN.RAIL : look.column).width,
+  );
+
+  const pipSize = useScaledSize(MARK_SIZE.DOT);
   const weight = unread ? look.unread : "regular";
 
   const titled = field ?? (
@@ -867,7 +1007,7 @@ export function RowHead({
       title={title}
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
-        foregroundStyle(system ? SELECTION_INK : ink),
+        foregroundStyle(ink),
         lineLimit(lines.title),
       ]}
     />
@@ -907,13 +1047,32 @@ export function RowHead({
       </HStack>
     );
 
+  const leadSlot = <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>;
+
   const led = (
     <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="center">
       {fold}
       {mark === undefined ? null : (
         <HStack modifiers={[frame({ width: leadWidth })]}>{mark}</HStack>
       )}
-      <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+      {dot && railGrouped && unread ? (
+        <Overlay alignment="leading">
+          {leadSlot}
+          <Overlay.Content>
+            <Circle
+              modifiers={[
+                frame({ width: pipSize, height: pipSize }),
+                foregroundStyle(colors.ACCENT),
+                opacity(faded ? PIP_FADED_OPACITY : 1),
+                offset({ x: -ROW_INSET.CARD_PIP_OFFSET }),
+                accessibilityHidden(),
+              ]}
+            />
+          </Overlay.Content>
+        </Overlay>
+      ) : (
+        leadSlot
+      )}
     </HStack>
   );
 
@@ -941,7 +1100,10 @@ export function RowHead({
 
   const line = (
     <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
-      <HStack spacing={look.gap} alignment={stacked ? "top" : "center"}>
+      <HStack
+        spacing={railGrouped ? SPACE_OFF_GRID.S2_5 : look.gap}
+        alignment={stacked ? "top" : "center"}
+      >
         {led}
         {named}
       </HStack>
@@ -951,7 +1113,7 @@ export function RowHead({
     </HStack>
   );
 
-  if (!dot) return line;
+  if (!dot || railGrouped) return line;
 
   return (
     <HStack spacing={ROW_INSET.GUTTER} alignment={stacked ? "firstTextBaseline" : "center"}>
@@ -987,8 +1149,14 @@ function WriterFace({
   return <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />;
 }
 
-function HolderMark({ task }: { readonly task: NonNullable<ListRowProps["task"]> }) {
-  const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+function HolderMark({
+  task,
+  size: given = MARK_SIZE.LEAD,
+}: {
+  readonly task: NonNullable<ListRowProps["task"]>;
+  readonly size?: number | undefined;
+}) {
+  const leadWidth = useScaledSize(given);
 
   if (task.manager !== undefined) {
     return <ManagerFace face={task.manager.face} size={leadWidth} working={task.manager.working} />;
@@ -997,6 +1165,31 @@ function HolderMark({ task }: { readonly task: NonNullable<ListRowProps["task"]>
   if (task.writer !== undefined) return <WriterFace writer={task.writer} size={leadWidth} />;
 
   return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
+}
+
+function GroupedLineGlyph({ line }: { readonly line: InboxLineKind | undefined }) {
+  const colors = useColors();
+  const railSize = useScaledSize(MARK_SIZE.ROW_RAIL);
+  const look = line === undefined ? undefined : INBOX_LINE_LOOK[line];
+
+  if (look === undefined) {
+    return (
+      <RailWell size={railSize} fill={colors.CHIP_HOVER}>
+        <ToneGlyph
+          glyph={GLYPH.INBOX}
+          tone={STATUS_TONE.NEUTRAL}
+          textStyle={TYPE_ROLE.ROW_LINE}
+          hidden
+        />
+      </RailWell>
+    );
+  }
+
+  return (
+    <RailWell size={railSize} fill={toneWash(colors, look.tone)}>
+      <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
+    </RailWell>
+  );
 }
 
 function TaskLine({
@@ -1106,6 +1299,8 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
 export function ListRow(props: ListRowProps) {
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
+  const railWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
   const lines = useRowLines();
   const voiceOver = useVoiceOver();
   const minute = useMinuteWhile(voiceOver && due !== undefined);
@@ -1127,42 +1322,98 @@ export function ListRow(props: ListRowProps) {
     lineLimit(lines.title),
   ];
 
-  const row: ReactElement =
-    props.look === THREAD_ROW_LOOK.PLACE ? (
-      <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
-        <RowHead
-          unread={unread}
-          faded={done}
-          lead={task === undefined ? <LineGlyph line={line} /> : <HolderMark task={task} />}
-          title={title}
-          ink={titleInk(colors, unread, done)}
-          end={end}
-        />
-        <ThreadLine {...props} summary={task?.name ?? props.summary} flush={false} />
+  const groupedTaskName = task?.name.trim() === "" ? undefined : task?.name;
+  const groupedSummary = props.summary?.trim() === "" ? undefined : props.summary?.trim();
+
+  const row: ReactElement = grouped ? (
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+      <RowHead
+        unread={unread}
+        faded={done}
+        lead={
+          task === undefined ? (
+            <GroupedLineGlyph line={line} />
+          ) : (
+            <HolderMark task={task} size={MARK_SIZE.ROW_RAIL} />
+          )
+        }
+        title={title}
+        ink={titleInk(colors, unread, done)}
+        end={end}
+      />
+      {groupedTaskName === undefined ? null : (
+        <HStack
+          spacing={GLYPH_GAP.COMPACT}
+          alignment="center"
+          modifiers={[padding({ leading: railWidth + SPACE_OFF_GRID.S2_5 })]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+              lineLimit(lines.line),
+            ]}
+          >
+            {groupedTaskName}
+          </Text>
+          <Spacer />
+        </HStack>
+      )}
+      {groupedSummary === undefined ? null : (
+        <HStack
+          spacing={GLYPH_GAP.COMPACT}
+          alignment="center"
+          modifiers={[padding({ leading: railWidth + SPACE_OFF_GRID.S2_5 })]}
+        >
+          {task === undefined ? null : <LineGlyph line={line} />}
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(unread && !done ? colors.TEXT : colors.TEXT_MUTED),
+              lineLimit(lines.line),
+            ]}
+          >
+            {groupedSummary}
+          </Text>
+          <Spacer />
+        </HStack>
+      )}
+    </VStack>
+  ) : props.look === THREAD_ROW_LOOK.PLACE ? (
+    <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
+      <RowHead
+        unread={unread}
+        faded={done}
+        lead={task === undefined ? <LineGlyph line={line} /> : <HolderMark task={task} />}
+        title={title}
+        ink={titleInk(colors, unread, done)}
+        end={end}
+      />
+      <ThreadLine {...props} summary={task?.name ?? props.summary} flush={false} />
+    </VStack>
+  ) : task === undefined ? (
+    <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
+      <RowHead
+        unread={unread}
+        faded={done}
+        lead={<LineGlyph line={line} />}
+        title={title}
+        ink={titleInk(colors, unread, done)}
+        end={end}
+      />
+      <ThreadLine {...props} flush={false} />
+    </VStack>
+  ) : (
+    <VStack alignment="leading" spacing={0}>
+      <TaskLine task={task} unread={unread} done={done} end={end} />
+      <VStack alignment="leading" spacing={ROW_INSET.THREAD_PREVIEW_GAP}>
+        <FlushLine>
+          <TitleWords title={title} modifiers={titleModifiers} />
+        </FlushLine>
+        <ThreadLine {...props} flush />
       </VStack>
-    ) : task === undefined ? (
-      <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
-        <RowHead
-          unread={unread}
-          faded={done}
-          lead={<LineGlyph line={line} />}
-          title={title}
-          ink={titleInk(colors, unread, done)}
-          end={end}
-        />
-        <ThreadLine {...props} flush={false} />
-      </VStack>
-    ) : (
-      <VStack alignment="leading" spacing={0}>
-        <TaskLine task={task} unread={unread} done={done} end={end} />
-        <VStack alignment="leading" spacing={ROW_INSET.THREAD_PREVIEW_GAP}>
-          <FlushLine>
-            <TitleWords title={title} modifiers={titleModifiers} />
-          </FlushLine>
-          <ThreadLine {...props} flush />
-        </VStack>
-      </VStack>
-    );
+    </VStack>
+  );
 
   return (
     <RowFrame
@@ -1171,7 +1422,7 @@ export function ListRow(props: ListRowProps) {
       testId={ROW_TEST_ID.THREAD}
       row={row}
       heard={props.heard ?? threadHeard(props, now)}
-      vertical={ROW_INSET.THREAD_VERTICAL}
+      vertical={grouped ? ROW_INSET.CARD_VERTICAL : ROW_INSET.THREAD_VERTICAL}
     />
   );
 }
@@ -1198,26 +1449,6 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
   };
 }
 
-function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
-  switch (agents?.kind) {
-    case TASK_AGENTS_STATUS.FAILED:
-      return GLYPH_STATE_WORDS[GLYPH_STATE.FAILED];
-    case TASK_AGENTS_STATUS.WORKING:
-      return GLYPH_STATE_WORDS[GLYPH_STATE.WORKING];
-    case TASK_AGENTS_STATUS.PULL_REQUEST:
-      return `${PULL_REQUEST_HEARD} ${pullRequestMarkLabel(agents.pullRequest)}`;
-    case TASK_AGENTS_STATUS.NONE:
-    case undefined:
-      return undefined;
-    default: {
-      const unhandled: never = agents;
-      throw new Error(
-        `A task's agents stand in no status a row says: ${JSON.stringify(unhandled)}`,
-      );
-    }
-  }
-}
-
 function taskHeard(props: TaskRowProps, moment: number): RowHeard {
   const {
     name,
@@ -1227,6 +1458,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
     needsYou = 0,
     blocked = false,
     agents,
+    pullRequest,
     taskKey,
     fold,
     subTasks,
@@ -1245,7 +1477,7 @@ function taskHeard(props: TaskRowProps, moment: number): RowHeard {
       blocked && BLOCKED_WORDS,
       needsYou > 0 && needsYouWords(needsYou),
       subTasks === undefined ? undefined : subTasksHeard(subTasks.finished, subTasks.total),
-      agentsHeard(agents),
+      ...taskRowAgentsHeard(agents, pullRequest),
       assignee?.name,
       unassigned && NO_ASSIGNEE_HEARD,
       at === undefined ? undefined : sinceHeard(at, moment),
@@ -1261,6 +1493,7 @@ const BLOCKED_WORDS = "Blocked";
 
 const SPARED_MARK = {
   BADGE: "badge",
+  PULL_REQUEST: "pull-request",
   AGENTS: "agents",
 } as const;
 
@@ -1274,17 +1507,20 @@ function sparedAside(
   return [new Set(), ...spared.map((_, at) => new Set(spared.slice(0, at + 1)))];
 }
 
+function PullRequestStateMark({ pullRequest }: { readonly pullRequest: TaskRowPullRequest }) {
+  const pull = pullRequestRowMark(pullRequest);
+
+  return <ToneGlyph glyph={pull.symbol} tone={pull.tone} hidden />;
+}
+
 function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
   switch (agents?.kind) {
     case TASK_AGENTS_STATUS.FAILED:
       return <FailedMark />;
     case TASK_AGENTS_STATUS.WORKING:
       return <WorkingMark />;
-    case TASK_AGENTS_STATUS.PULL_REQUEST: {
-      const pull = PULL_REQUEST_LOOK[pullRequestMarkState(agents.pullRequest)];
-
-      return <ToneGlyph glyph={pull.symbol} tone={pull.tone} />;
-    }
+    case TASK_AGENTS_STATUS.PULL_REQUEST:
+      return <PullRequestStateMark pullRequest={agents.pullRequest} />;
 
     case TASK_AGENTS_STATUS.NONE:
     case undefined:
@@ -1322,13 +1558,17 @@ export function RowDisclosure({
   return (
     <DisclosureGroup
       isExpanded={open}
-      onIsExpandedChange={onOpenChange}
+      onIsExpandedChange={(next) => {
+        if (next !== open) buzz(BUZZ.SELECTION);
+        onOpenChange(next);
+      }}
       modifiers={[
         ...(system
           ? rowPlacement(colors, inset, { system, sidebarVertical })
           : [
               listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
               listRowBackground("clear"),
+              listRowSeparator("hidden"),
             ]),
         accessibilityRemoveTraits(["isHeader"]),
       ]}
@@ -1360,7 +1600,10 @@ export function FoldChevron({
 
   return (
     <Button
-      onPress={fold.onToggle}
+      onPress={() => {
+        buzz(BUZZ.SELECTION);
+        fold.onToggle();
+      }}
       modifiers={[
         buttonStyle("borderless"),
         accessibilityLabel(fold.open ? words.hide : words.show),
@@ -1396,7 +1639,6 @@ export function StatusRing({
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
-  const onSelection = useContext(RowOnSelectionContext);
   const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
   const mark = <TaskStatusMark status={status} size={look.mark} />;
@@ -1424,7 +1666,7 @@ export function StatusRing({
       }
       modifiers={[
         menuStyle("button"),
-        buttonStyle(onSelection ? "plain" : "borderless"),
+        buttonStyle("borderless"),
         menuIndicator("hidden"),
         accessibilityLabel(STATUS_WORD),
         padding({
@@ -1470,16 +1712,20 @@ export function TaskRow(props: TaskRowProps) {
 
   const colors = useColors();
   const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
   const minute = useAgeWhile(props.at, useVoiceOver());
   const look = useContext(TaskRowLookContext);
-  const lead = useScaledSize(look.column.width);
+  const lead = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
-  const folds = foldActions(fold, props.foldWords ?? SUB_TASK_FOLD);
+  const folds = foldActions(fold, SUB_TASK_FOLD);
 
-  const indent = depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
+  const indent = grouped
+    ? depth * column
+    : depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
+  const pullRequestMarked = props.pullRequest !== undefined;
 
   const system = useContext(RowSystemLookContext);
 
@@ -1497,18 +1743,27 @@ export function TaskRow(props: TaskRowProps) {
       <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
     );
 
-  const timed = props.at !== undefined && (look.readTime || unread);
+  const timed = props.at !== undefined;
 
   const kept =
     props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
   const spareOf = (aside: ReadonlySet<SparedMark>) => {
+    const pullRequestMark =
+      !pullRequestMarked ||
+      aside.has(SPARED_MARK.PULL_REQUEST) ||
+      props.pullRequest === undefined ? null : (
+        <PullRequestStateMark pullRequest={props.pullRequest} />
+      );
+
     const agents =
       !agentsMarked || aside.has(SPARED_MARK.AGENTS) ? null : (
         <TaskAgentsMark agents={props.agents} />
       );
 
-    const marks = [blockedMark, needsYouMark, subTasksMark, agents].some(Predicate.isNotNull);
+    const marks = [blockedMark, needsYouMark, subTasksMark, pullRequestMark, agents].some(
+      Predicate.isNotNull,
+    );
 
     return {
       after:
@@ -1523,6 +1778,7 @@ export function TaskRow(props: TaskRowProps) {
           {blockedMark}
           {needsYouMark}
           {subTasksMark}
+          {pullRequestMark}
           {agents}
         </HStack>
       ) : undefined,
@@ -1531,6 +1787,7 @@ export function TaskRow(props: TaskRowProps) {
 
   const [fullest, ...lesser] = sparedAside([
     ...(badged ? [SPARED_MARK.BADGE] : []),
+    ...(pullRequestMarked ? [SPARED_MARK.PULL_REQUEST] : []),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
   ]);
 
@@ -1555,6 +1812,7 @@ export function TaskRow(props: TaskRowProps) {
               face={props.agent.face}
               size={lead}
               working={props.agent.working}
+              look={AGENT_TILE_LOOK.BARE}
             />
           )
         }
@@ -1599,11 +1857,11 @@ export function TaskRow(props: TaskRowProps) {
       id={id}
       testId={ROW_TEST_ID.TASK}
       row={row}
-      vertical={look.vertical}
+      vertical={grouped ? ROW_INSET.CARD_VERTICAL : look.vertical}
       indent={indent}
       dot={false}
-      column={look.column}
-      rule={look.rule}
+      column={grouped ? LEAD_COLUMN.RAIL : look.column}
+      rule={grouped ? true : look.rule}
       sidebarVertical={look.sidebarVertical}
       menuActions={[...folds, ...(props.menuActions ?? [])]}
       menu={props.menu === undefined ? undefined : [folds, ...props.menu]}

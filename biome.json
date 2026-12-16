@@ -12,12 +12,14 @@
       "!!**/pnpm-lock.yaml",
       "!!**/.agents",
       "!.claude/settings.json",
+      "!apps/cli/src/generated",
       "!packages/agent-runner/src/codex-protocol",
       "!packages/brand/src/generated/file-type-icon-art.ts",
       "!packages/features/fixtures",
       "!packages/service/fixtures",
       "!packages/features/scripts/strict-read-sets.json",
       "!packages/features/src/generated/emoji-data.ts",
+      "!packages/host/src/node/smolvm/smolvm-api.ts",
       "!packages/wire/fixtures",
       "!tools/oxlint/anti-slop"
     ]

@@ -1,4 +1,5 @@
 import {
+  IOS_TAB,
   iosAppRouteOf,
   iosHostConnectCode,
   iosRouteOnTab,
@@ -9,10 +10,12 @@ import { iosChiefAskOf } from "@repo/features/ios-chief-ask-link";
 import { readShownLink } from "@repo/features/link-grammar";
 import { openURL } from "expo-linking";
 import { askChief } from "../agents/chief-ask.js";
+import { latestAppState } from "../host/app-state-query.js";
 import { askLandTasksRead, landsTasksRead } from "../host/land-tasks-read-link.js";
 import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { handHostConnect } from "../host-connect-link.js";
-import { inboxShownKept, standingWithoutInbox } from "../inbox/inbox-shown.js";
+import { heldMessageRoute } from "../inbox/use-held-route.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 
 const HOME = "/";
 
@@ -22,11 +25,13 @@ const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//iu;
 
 function onOwnTab(path: string): string {
   const written = `/${path.replace(SCHEME_PREFIX, "").replace(/^\/+/u, "")}`;
-  const route = iosRouteRenamed(written);
+  const route = heldMessageRoute(iosRouteRenamed(written), latestAppState());
 
   if (iosRouteTab(route) === undefined) return route === written ? path : route;
 
-  return iosRouteOnTab(route, standingWithoutInbox(undefined, inboxShownKept()));
+  if (!APP_SIDEBAR) return `/(${IOS_TAB.AGENTS})${route}`;
+
+  return iosRouteOnTab(route, undefined);
 }
 
 export function redirectSystemPath({

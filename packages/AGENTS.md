@@ -60,30 +60,28 @@ must resolve to a rewrite or to a procedure of the hosted oRPC contract — so
 skipping this fails the build rather than the deploy. Nothing is committed under `apps/web/api/`; Vercel's zero-config pass
 would build a file there beside the tree.
 
-## A barrel is an all-or-nothing door
+## Subpath exports
 
-Importing a package resolves its whole export graph, not the one name asked for.
-Give a subpath of its own to anything the barrel's other callers must not
-resolve:
+Importing a package's root entry (`src/index.ts`) resolves its whole export
+graph, not just the name you asked for. Give a separate subpath export to
+anything the root entry's other importers must not pull in:
 
-- **Node-reaching behavior behind a vocabulary door**
-  (`@repo/runtime/vocabulary`), or the renderer bundle fails to resolve
-  `node:fs` behind a string constant it wanted to draw.
-- **A heavy run-time dependency**, like a reader that calls the AI SDK, where the
-  vocabulary beside it reaches the SDK for its types alone.
-- **Test data and scaffolding**, which must not ride into a production bundle
-  behind a type.
+- **Node-only code behind a browser-safe entry** (`@repo/runtime/vocabulary`),
+  or the renderer bundle fails to resolve `node:fs` behind a constant it
+  only wanted to read.
+- **A heavy runtime dependency**, such as a reader that calls the AI SDK,
+  where the rest of the package needs the SDK only for its types.
+- **Test data and helpers**, which must not reach a production bundle through
+  a type import.
 
-Nothing is behind both doors — a door re-exports no name the barrel exports, so
-every symbol has exactly one way in. `repository-checks.sh` keeps that true and
-walks a door's own relative-import graph, so a later re-export cannot quietly
-carry a Node-reaching layer a few files deep.
+A subpath never re-exports a name the root entry exports, so every symbol has
+exactly one import path. `repository-checks.sh` enforces this and follows each
+subpath's relative imports, so a later re-export cannot pull in Node-only code
+a few files deep.
 
-A door is not what keeps `effect` out of a bundle generally; `@repo/wire`'s
-barrel resolves `Schema` beneath it, a cost against the renderer bundle of
-one copy per bundle, paid once. What a door still keeps out is a Node-reaching companion like
-`@effect/platform-node`.
+Subpaths are not what keeps `effect` out of a bundle: `@repo/wire`'s root
+entry pulls in `Schema`, which costs the renderer one copy. They do keep out
+Node-only companions such as `@effect/platform-node`.
 
-A barrel over modules that are all one vocabulary is written as `export *` per
-module, because a hand-listed re-export of a package whose every name is public
-is a second list to forget a name in.
+A root entry whose modules are all public is written as one `export *` per
+module, so there is no hand-maintained list to forget a name in.

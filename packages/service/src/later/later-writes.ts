@@ -25,6 +25,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { reachedMessageId, readLaterRow, readLaterRowOf, readLaterRows } from "./later-store.js";
 
 type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterSubject, { readonly kind: Kind }>;
@@ -77,9 +78,10 @@ const reachedRow = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: row.value, ...(txid === undefined ? undefined : { txid }) } satisfies LaterWritten;
 });
 
-function writtenWithReceipt<A, R>(write: Effect.Effect<A, StoreFailure, R>) {
-  return hostedStoreOrUnavailable(
-    transactionArmingDueChecks(Effect.tap(write, () => writeReceiptKept)),
+function writtenWithReceipt<A, R>(userId: string, write: Effect.Effect<A, StoreFailure, R>) {
+  return Effect.tap(
+    hostedStoreOrUnavailable(transactionArmingDueChecks(Effect.tap(write, () => writeReceiptKept))),
+    () => refreshLiveActivitiesAfterResponse([userId]),
   );
 }
 
@@ -93,7 +95,7 @@ export const putLater = /* @__PURE__ */ Effect.fnUntraced(function* (
   remindAt: number | null,
 ) {
   const stored = yield* storedSubject(userId, subject);
-  const put = yield* writtenWithReceipt(putLaterItem(userId, stored, instantOf(remindAt)));
+  const put = yield* writtenWithReceipt(userId, putLaterItem(userId, stored, instantOf(remindAt)));
 
   return yield* reachedRow(userId, put.id, put.txid);
 });
@@ -123,7 +125,7 @@ export const changeLater = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   yield* reachedRow(userId, id);
 
-  const txid = yield* writtenWithReceipt(changedRow(userId, id, change));
+  const txid = yield* writtenWithReceipt(userId, changedRow(userId, id, change));
 
   return yield* reachedRow(userId, id, txid);
 });
@@ -133,7 +135,7 @@ export const removeLater = /* @__PURE__ */ Effect.fnUntraced(function* (
   id: string,
 ) {
   yield* reachedRow(userId, id);
-  const txid = yield* writtenWithReceipt(removeLaterItem(userId, id));
+  const txid = yield* writtenWithReceipt(userId, removeLaterItem(userId, id));
 
   return { id, ...(txid === undefined ? undefined : { txid }) } satisfies LaterRemoved;
 });

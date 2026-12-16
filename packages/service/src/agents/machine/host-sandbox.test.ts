@@ -1,0 +1,1322 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { expect, it } from "@effect/vitest";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import {
+  claimAgentRunnerLease,
+  releaseAgentRunnerLease,
+} from "@repo/database/models/agent-runner-lease";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
+import {
+  claimIdleHostSandbox,
+  hostSandboxNamed,
+  markHostSandboxWanted,
+} from "@repo/database/models/host-sandboxes";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import { sandboxRequestsWaiting } from "@repo/database/models/sandbox-request-store";
+import { agentTable } from "@repo/database/schemas/agent";
+import { device } from "@repo/database/schemas/device";
+import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
+import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
+import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
+import {
+  SANDBOX_CAPABILITY,
+  Sandbox,
+  type SandboxError,
+  type SandboxGetOrCreate,
+  SandboxRegistry,
+  type SandboxService,
+  SandboxUnavailable,
+  SandboxUnsupported,
+} from "@repo/sandbox";
+import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
+import { eq, sql } from "drizzle-orm";
+import {
+  Brand,
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Logger,
+  Option,
+  Redacted,
+  Ref,
+  Result,
+  Tracer,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { DUE_CHECK_ACTED, dueCheckMoved } from "../../due-checks/due-check-handler.js";
+import { DUE_CHECK_HANDLERS } from "../../due-checks/due-check-handlers.js";
+import {
+  answeredUntilDone,
+  DEVICE_POLL,
+  fakeMac,
+  macAnswered,
+  macSeenNow,
+  requestOf,
+} from "../../testing/host-mac-fake.js";
+import { removeAccountHost } from "../hosts-procedures.js";
+import { copyCredentialsWritten } from "../repository-copies.js";
+import type { MachineName, MachineRunning } from "./agent-machine.js";
+import {
+  HOST_SANDBOX_IDLE,
+  type HostSandboxService,
+  hostSandboxOf,
+  stopIdleHostSandboxes,
+} from "./host-sandbox.js";
+import { sandboxMachine } from "./sandbox-machine.js";
+
+const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
+
+const RING = Result.getOrThrow(parseKeyRing(KEYS));
+
+const DIGEST = `sha256:${"ab".repeat(32)}`;
+
+const PINNED_IMAGE = `ghcr.io/reviewstage/agent-image@${DIGEST}`;
+
+const PLACEHOLDER_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"0".repeat(64)}`;
+
+const SECRET = "fixture-secret-7c41e9";
+
+const GITHUB_TOKEN = "ghs_fixtureInstallationToken7c41e9";
+
+const CLONE_TOKEN = "ghs_fixtureCloneToken41e97c0d2b";
+
+const openHostAgent = (onHost: boolean) =>
+  Effect.gen(function* () {
+    const userId = yield* openAccount;
+    const host = yield* openHost(userId);
+    const agentId = yield* openAgentOnOwnTask(userId, host.organizationId);
+
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId: host.deviceId,
+          sandboxProvider: onHost ? SANDBOX_PROVIDER.HOST : null,
+        })
+        .where(eq(agentTable.id, agentId)),
+    );
+
+    const mac = fakeMac();
+    const context = yield* Effect.context<DatabaseServices>();
+    const image = Effect.succeed(PINNED_IMAGE);
+    const api = hostSandboxOf({ context, keys: KEYS, image });
+    const unsealed: SandboxService = hostSandboxOf({ context, keys: undefined, image });
+
+    const pinnedTo = (pinned: string): SandboxService =>
+      hostSandboxOf({ context, keys: KEYS, image: Effect.succeed(pinned) });
+
+    const name = `agent-sandbox-${randomUUID()}`;
+
+    const ask: Parameters<HostSandboxService["create"]>[0] & { readonly id: string } = {
+      id: name,
+      label: name,
+      provider: SANDBOX_PROVIDER.HOST,
+      from: { blank: true },
+      drive: { own: true, at: "/workspace" },
+      tags: { sessionId: randomUUID(), agentId, organizationId: host.organizationId },
+      env: {},
+    };
+
+    const answering = macAnswered(RING, userId, host.deviceId, mac);
+
+    return { ...host, agentId, mac, api, unsealed, pinnedTo, ask, answering };
+  });
+
+const renamed = <Ask extends { readonly id: string; readonly label: string }>(
+  ask: Ask,
+  name: string,
+): Ask => ({ ...ask, id: name, label: name });
+
+const openedOn = (api: SandboxService, ask: SandboxGetOrCreate) =>
+  Effect.map(api.getOrCreate(ask), ({ sandbox }) => sandbox);
+
+it.layer(getTestDB())("a host sandbox", (it) => {
+  it.effect(
+    "makes a host agent's VM on its own Mac from the pinned digest, with the create's own env and its secrets only sealed",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* openHostAgent(true);
+        const { api, mac, answering, userId, deviceId } = host;
+        const ask = { ...host.ask, env: { NO_COLOR: "1" } };
+
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+        yield* answeredUntilDone(
+          api.run(opened, { command: "true", args: [], env: { WORKSPACE_VARIABLE: "set" } }),
+          answering,
+        );
+
+        yield* answeredUntilDone(
+          api.start(opened, {
+            command: "node",
+            args: ["runner.mjs"],
+            env: { MODEL_KEY: SECRET },
+            user: "agent",
+          }),
+          answering,
+        );
+
+        const create = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.CREATE);
+        const started = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+        const row = yield* hostSandboxNamed(ask.label);
+
+        assert.equal(create?.args["image"], DIGEST);
+        assert.equal(create?.args["user"], "agent");
+        assert.deepEqual(create?.args["env"], { NO_COLOR: "1" });
+        const ran = mac.seen.find((each) => each.kind === SANDBOX_REQUEST_KIND.RUN);
+        assert.deepEqual(ran?.args["env"], { HOME: "/home/agent", WORKSPACE_VARIABLE: "set" });
+        assert.deepEqual(started?.args["env"], { HOME: "/home/agent", MODEL_KEY: SECRET });
+        assert.ok(mac.seen.every((each) => !each.sealed.includes(SECRET)));
+        assert.deepEqual(
+          Option.map(row, (each) => [each.userId, each.deviceId]),
+          Option.some([userId, deviceId]),
+        );
+      }),
+  );
+
+  it.effect("makes a VM from its Mac's workspace seed only on a Mac that takes seeds", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId } = yield* openHostAgent(true);
+      const seeded = { ...ask, drive: { fork: { base: "ws-acme-g3.qcow2" }, at: "/workspace" } };
+
+      const seedsOf = () =>
+        mac.seen.flatMap((each) => {
+          const request = requestOf(each);
+
+          return request.kind === SANDBOX_REQUEST_KIND.CREATE ? [request.args.seed] : [];
+        });
+
+      yield* answeredUntilDone(api.create(seeded), answering);
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ capabilities: [DEVICE_CAPABILITY.RUNS_VMS, DEVICE_CAPABILITY.VM_SEEDS] })
+          .where(eq(device.id, deviceId)),
+      );
+      yield* answeredUntilDone(
+        api.create({ ...seeded, label: `agent-sandbox-${randomUUID()}` }),
+        answering,
+      );
+
+      assert.deepEqual(seedsOf(), [
+        undefined,
+        { base: "ws-acme-g3.qcow2", mountPath: "/workspace" },
+      ]);
+    }),
+  );
+
+  it.effect("makes no VM for an agent that was not started on its Mac's VMs", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(false);
+
+      const made = yield* Effect.result(answeredUntilDone(openedOn(api, ask), answering));
+
+      assert.equal(Result.isFailure(made) && made.failure._tag, "SandboxUnavailable");
+      assert.deepEqual(mac.seen, []);
+      assert.deepEqual(yield* hostSandboxNamed(ask.label), Option.none());
+    }),
+  );
+
+  it.effect(
+    "says which of its Mac's own codes refused a run, never the Mac's words, and stays plain for a Mac that sends none",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        const run = api.run(opened, { command: "true", args: [] });
+
+        mac.refuses.add(SANDBOX_REQUEST_KIND.RUN);
+        const coded = yield* Effect.flip(answeredUntilDone(run, answering));
+        mac.refusesUncoded = true;
+        const uncoded = yield* Effect.flip(answeredUntilDone(run, answering));
+
+        expect(coded).toBeInstanceOf(SandboxUnavailable);
+        expect(coded).toMatchObject({ detail: "the machine could not do it (smolvm_refused)" });
+        expect(uncoded).toMatchObject({ detail: "the machine could not do it" });
+      }),
+  );
+
+  it.effect("deletes a VM with its disk, and forgets it only once its Mac answers the delete", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+
+      mac.refuses.add(SANDBOX_REQUEST_KIND.DELETE);
+      yield* Effect.result(answeredUntilDone(api.delete(ask.label), answering));
+      const refused = yield* api.ownDriveStands(ask.label);
+
+      mac.refuses.delete(SANDBOX_REQUEST_KIND.DELETE);
+      yield* answeredUntilDone(api.delete(ask.label), answering);
+
+      assert.equal(refused, true);
+      assert.equal(mac.vms.has(ask.label), false);
+      assert.equal(yield* api.ownDriveStands(ask.label), false);
+    }),
+  );
+
+  it.effect("stops a VM only through its current run, and records it stopped once its Mac is", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const before = yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* answeredUntilDone(api.pause(before), answering);
+      const resumed = yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* answeredUntilDone(api.pause(before), answering);
+      const afterStale = mac.vms.get(ask.label);
+
+      mac.refuses.add(SANDBOX_REQUEST_KIND.PAUSE);
+      yield* Effect.result(answeredUntilDone(api.pause(resumed), answering));
+      const listed = yield* answeredUntilDone(api.get(ask.label), answering);
+
+      assert.equal(afterStale, SANDBOX_VM_STATE.RUNNING);
+      assert.equal(listed?.status, "running");
+    }),
+  );
+
+  it.effect(
+    "puts a VM away by pausing it and wakes it by resuming, each wake a new runner session",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* answeredUntilDone(api.pause(opened), answering);
+        const away = mac.vms.get(ask.label);
+        const awayRead = yield* answeredUntilDone(api.get(ask.label), answering);
+        const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
+        const read = yield* answeredUntilDone(api.get(ask.label), answering);
+
+        assert.equal(away, SANDBOX_VM_STATE.PAUSED);
+        assert.equal(awayRead?.running, undefined);
+        assert.deepEqual(
+          [opened.running, woken.running, read?.running],
+          ["vmm-1", "vmm-2", "vmm-2"],
+        );
+        assert.deepEqual(
+          mac.seen.map((each) => each.kind),
+          [
+            SANDBOX_REQUEST_KIND.CREATE,
+            SANDBOX_REQUEST_KIND.PAUSE,
+            SANDBOX_REQUEST_KIND.GET,
+            SANDBOX_REQUEST_KIND.RESUME,
+            SANDBOX_REQUEST_KIND.GET,
+          ],
+        );
+      }),
+  );
+
+  it.effect("makes a fresh VM for a put-away agent whose VM is gone from its Mac", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* answeredUntilDone(api.pause(opened), answering);
+      mac.vms.delete(ask.label);
+      const reopened = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+      assert.equal(reopened.running, "vmm-2");
+      assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
+      assert.deepEqual(
+        mac.seen.map((each) => each.kind),
+        [
+          SANDBOX_REQUEST_KIND.CREATE,
+          SANDBOX_REQUEST_KIND.PAUSE,
+          SANDBOX_REQUEST_KIND.RESUME,
+          SANDBOX_REQUEST_KIND.CREATE,
+        ],
+      );
+    }),
+  );
+
+  it.effect("counts an idle stop of a VM gone from its Mac as done, and forgets the VM", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+      mac.vms.delete(ask.label);
+      yield* answeredUntilDone(api.pause(opened), answering);
+      const row = yield* hostSandboxNamed(ask.label);
+
+      assert.deepEqual(
+        Option.map(row, (each) => each.desiredState),
+        Option.some(HOST_SANDBOX_STATE.DELETED),
+      );
+    }),
+  );
+
+  it.effect(
+    "reads a VM recorded put away from its Mac, keeping the record while the Mac is away",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* answeredUntilDone(api.pause(opened), answering);
+        mac.vms.set(ask.label, SANDBOX_VM_STATE.RUNNING);
+        const drifted = yield* answeredUntilDone(api.get(ask.label), answering);
+        yield* TestClock.adjust(
+          Duration.sum(Duration.millis(MAC_PRESENCE.FRESH_MS), Duration.minutes(1)),
+        );
+        const away = yield* answeredUntilDone(api.get(ask.label), answering);
+
+        assert.deepEqual([drifted?.status, away?.status], ["running", "stopped"]);
+      }),
+  );
+
+  it.effect("keeps a VM put away when the put-away lands while a read of it is out", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      mac.boots += 1;
+      mac.beforeGet = Effect.asVoid(markHostSandboxWanted(ask.label, HOST_SANDBOX_STATE.STOPPED));
+      const read = yield* answeredUntilDone(api.get(ask.label), answering);
+      const row = yield* hostSandboxNamed(ask.label);
+
+      assert.equal(read?.status, "stopped");
+      assert.deepEqual(
+        Option.map(row, (each) => each.desiredState),
+        Option.some(HOST_SANDBOX_STATE.STOPPED),
+      );
+    }),
+  );
+
+  it.effect("hands out the same run to a read of a VM whose make gave no session", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      mac.createsSessionless = true;
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+      const read = yield* answeredUntilDone(api.get(ask.label), answering);
+
+      assert.equal(read?.running, opened.running);
+    }),
+  );
+
+  it.effect("runs a command on a resumed VM through the session its open handed out", () =>
+    Effect.gen(function* () {
+      const { api, ask, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* answeredUntilDone(api.pause(opened), answering);
+      const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+      const ran = yield* answeredUntilDone(
+        api.run(woken, { command: "true", args: [] }),
+        answering,
+      );
+
+      assert.equal(ran.exitCode, 0);
+    }),
+  );
+
+  it.effect("resumes a VM its Mac reports paused rather than making it again", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      mac.vms.set(ask.label, SANDBOX_VM_STATE.PAUSED);
+      const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+      assert.equal(woken.running, "vmm-2");
+      assert.deepEqual(
+        mac.seen.map((each) => each.kind),
+        [SANDBOX_REQUEST_KIND.CREATE, SANDBOX_REQUEST_KIND.GET, SANDBOX_REQUEST_KIND.RESUME],
+      );
+    }),
+  );
+
+  it.effect("stops and starts a VM on a Mac whose host cannot pause yet", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      mac.knowsPause = false;
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* answeredUntilDone(api.pause(opened), answering);
+      const away = mac.vms.get(ask.label);
+      const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+      assert.equal(away, SANDBOX_VM_STATE.STOPPED);
+      assert.equal(woken.running, "vmm-2");
+      assert.deepEqual(
+        mac.seen.map((each) => each.kind),
+        [
+          SANDBOX_REQUEST_KIND.CREATE,
+          SANDBOX_REQUEST_KIND.PAUSE,
+          SANDBOX_REQUEST_KIND.STOP,
+          SANDBOX_REQUEST_KIND.RESUME,
+          SANDBOX_REQUEST_KIND.START,
+        ],
+      );
+    }),
+  );
+
+  it.effect(
+    "runs a command as the VM's own user unless it asks for root, in that user's home",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        const asked = { command: "true", args: [] };
+        yield* answeredUntilDone(api.start(opened, { ...asked, sudo: false }), answering);
+        yield* answeredUntilDone(api.start(opened, { ...asked, sudo: true }), answering);
+        yield* answeredUntilDone(api.start(opened, { ...asked, user: "agent" }), answering);
+        yield* answeredUntilDone(
+          api.start(opened, { ...asked, sudo: false, env: { HOME: "/workspace" } }),
+          answering,
+        );
+        yield* answeredUntilDone(api.run(opened, asked), answering);
+
+        const commands = mac.seen
+          .map(requestOf)
+          .flatMap((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.START_COMMAND ||
+            request.kind === SANDBOX_REQUEST_KIND.RUN
+              ? [[request.args.user, request.args.env?.["HOME"]]]
+              : [],
+          );
+
+        assert.deepEqual(commands, [
+          ["agent", "/home/agent"],
+          ["root", "/root"],
+          ["agent", "/home/agent"],
+          ["agent", "/workspace"],
+          ["agent", "/home/agent"],
+        ]);
+      }),
+  );
+
+  it.effect("leaves no VM behind when no key ring can seal its create", () =>
+    Effect.gen(function* () {
+      const { unsealed, ask, mac, answering } = yield* openHostAgent(true);
+
+      const label = `agent-sandbox-${randomUUID()}`;
+      const other = { ...ask, id: label, label };
+      yield* Effect.result(answeredUntilDone(unsealed.create(other), answering));
+
+      assert.equal(mac.vms.size, 0);
+      assert.deepEqual(yield* hostSandboxNamed(other.label), Option.none());
+    }),
+  );
+
+  it.effect("refuses for good to make a VM from a placeholder pin or another repository's", () =>
+    Effect.gen(function* () {
+      const { pinnedTo, ask, mac, answering } = yield* openHostAgent(true);
+
+      const refusals = yield* Effect.forEach(
+        [PLACEHOLDER_IMAGE, `ghcr.io/someone-else/agent-image@${DIGEST}`],
+        (pinned) =>
+          Effect.map(
+            Effect.flip(answeredUntilDone(pinnedTo(pinned).create(ask), answering)),
+            (made) => made instanceof SandboxUnavailable && made.retryable,
+          ),
+      );
+
+      assert.deepEqual(refusals, [false, false]);
+      assert.deepEqual(mac.seen, []);
+      assert.deepEqual(yield* hostSandboxNamed(ask.label), Option.none());
+    }),
+  );
+
+  it.effect("puts away a VM left idle past its window, and keeps one a touch holds up", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId } = yield* openHostAgent(true);
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        answeredUntilDone(
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
+          answering,
+        ),
+      );
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      const now = yield* Clock.currentTimeMillis;
+      const holdUntil = now + 3 * Duration.toMillis(HOST_SANDBOX_IDLE);
+      const held = yield* api.touch(ask.label, { until: holdUntil });
+
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      yield* swept;
+      const whileHeld = mac.vms.get(ask.label);
+
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      yield* swept;
+
+      assert.equal(held, true);
+      assert.equal(whileHeld, SANDBOX_VM_STATE.RUNNING);
+      assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.PAUSED);
+      assert.equal(yield* api.touch(ask.label), false);
+    }),
+  );
+
+  it.effect(
+    "puts away an idle VM through its due check with no sweep, re-armed past a touch and a held runner",
+    () => {
+      const armed: DueCheck[] = [];
+
+      return Effect.gen(function* () {
+        const {
+          api,
+          ask,
+          mac,
+          answering: answered,
+          deviceId,
+          agentId,
+        } = yield* openHostAgent(true);
+
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+        const idle = Duration.toMillis(HOST_SANDBOX_IDLE);
+        const idleCheck = DUE_CHECK_HANDLERS[DUE_CHECK_KIND.HOST_VM_IDLE];
+
+        const deliveredAt = (dueAt: number) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust(Duration.millis(dueAt - (yield* Clock.currentTimeMillis)));
+
+            return yield* answeredUntilDone(
+              idleCheck
+                .handle(ask.label, dueAt)
+                .pipe(
+                  Effect.provideService(Sandbox, api),
+                  Effect.provideService(SandboxRegistry, sandboxRegistryOver(api)),
+                ),
+              answering,
+            );
+          });
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        const made = yield* hostSandboxNamed(ask.label);
+        const first = Option.getOrThrow(made).lastUsedAt.getTime() + idle;
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        const touchedAt = yield* Clock.currentTimeMillis;
+        yield* api.touch(ask.label);
+        const pastTouch = yield* deliveredAt(first);
+
+        yield* TestClock.adjust(
+          Duration.millis(touchedAt + idle - (yield* Clock.currentTimeMillis)),
+        );
+
+        const heldAt = yield* Clock.currentTimeMillis;
+        const holder = randomUUID();
+        yield* claimAgentRunnerLease(agentId, holder, new Date(heldAt), new Date(heldAt + 60_000));
+
+        const whileHeld = yield* idleCheck
+          .handle(ask.label, heldAt)
+          .pipe(
+            Effect.provideService(Sandbox, api),
+            Effect.provideService(SandboxRegistry, sandboxRegistryOver(api)),
+          );
+
+        const stateWhileHeld = mac.vms.get(ask.label);
+        yield* releaseAgentRunnerLease(agentId, holder);
+        const afterRelease = yield* deliveredAt(heldAt + idle);
+
+        assert.deepEqual(
+          armed.filter((check) => check.kind === DUE_CHECK_KIND.HOST_VM_IDLE),
+          [{ kind: DUE_CHECK_KIND.HOST_VM_IDLE, id: ask.label, dueAt: first }],
+        );
+        assert.deepEqual(pastTouch, dueCheckMoved(touchedAt + idle));
+        assert.deepEqual(
+          [whileHeld, stateWhileHeld],
+          [dueCheckMoved(heldAt + idle), SANDBOX_VM_STATE.RUNNING],
+        );
+        assert.deepEqual(
+          [afterRelease, mac.vms.get(ask.label)],
+          [DUE_CHECK_ACTED, SANDBOX_VM_STATE.PAUSED],
+        );
+      }).pipe(
+        Effect.provideService(DueCheckListener, {
+          heard: (check) => Effect.sync(() => void armed.push(check)),
+        }),
+        Effect.provide(noNetwork),
+      );
+    },
+  );
+
+  it.effect("keeps a VM up when the sweep comes right after its wake or a slow create", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        answeredUntilDone(
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
+          answering,
+        ),
+      );
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* answeredUntilDone(api.pause(ask.label), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      const afterWake = [yield* swept, mac.vms.get(ask.label)];
+      yield* answeredUntilDone(api.delete(ask.label), answering);
+
+      const slow = renamed(ask, `agent-sandbox-${randomUUID()}`);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+      const creating = yield* Effect.forkChild(api.getOrCreate(slow));
+
+      for (let minute = 0; minute < 7; minute += 1) {
+        yield* answering;
+        yield* TestClock.adjust(Duration.minutes(1));
+      }
+
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+
+      while (creating.pollUnsafe() === undefined) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* Fiber.join(creating);
+      yield* swept;
+      const afterSlowCreate = mac.vms.get(slow.label);
+
+      assert.deepEqual(afterWake, [0, SANDBOX_VM_STATE.RUNNING]);
+      assert.equal(afterSlowCreate, SANDBOX_VM_STATE.RUNNING);
+    }),
+  );
+
+  it.effect("leaves an idle VM up while its agent's runner lease is held", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId, agentId } = yield* openHostAgent(true);
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        answeredUntilDone(
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
+          answering,
+        ),
+      );
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      const now = yield* Clock.currentTimeMillis;
+      const holder = randomUUID();
+      yield* claimAgentRunnerLease(agentId, holder, new Date(now), new Date(now + 60_000));
+      const whileHeld = yield* swept;
+      const stateWhileHeld = mac.vms.get(ask.label);
+
+      yield* releaseAgentRunnerLease(agentId, holder);
+      const afterRelease = yield* swept;
+
+      assert.deepEqual([whileHeld, stateWhileHeld], [0, SANDBOX_VM_STATE.RUNNING]);
+      assert.deepEqual([afterRelease, mac.vms.get(ask.label)], [1, SANDBOX_VM_STATE.PAUSED]);
+    }),
+  );
+
+  it.effect("pauses an idle VM off its runner lease, leaving a wake standing", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId, agentId } = yield* openHostAgent(true);
+
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+      const now = yield* Clock.currentTimeMillis;
+
+      const sweeping = yield* Effect.forkChild(
+        Effect.provideService(
+          stopIdleHostSandboxes(now),
+          SandboxRegistry,
+          sandboxRegistryOver(api),
+        ),
+      );
+
+      yield* answering;
+      yield* TestClock.adjust(DEVICE_POLL);
+      const holder = randomUUID();
+
+      const leaseFree = yield* claimAgentRunnerLease(
+        agentId,
+        holder,
+        new Date(now),
+        new Date(now + 60_000),
+      );
+
+      yield* releaseAgentRunnerLease(agentId, holder);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.PAUSE);
+
+      while (sweeping.pollUnsafe() === undefined) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* Fiber.join(sweeping);
+      const row = yield* hostSandboxNamed(ask.label);
+
+      assert.equal(leaseFree, true);
+      assert.equal(
+        Option.getOrUndefined(Option.map(row, (each) => each.desiredState)),
+        HOST_SANDBOX_STATE.RUNNING,
+      );
+    }),
+  );
+
+  it.effect.each([
+    { kind: SANDBOX_REQUEST_KIND.PAUSE, knowsPause: true },
+    { kind: SANDBOX_REQUEST_KIND.STOP, knowsPause: false },
+  ])(
+    "withdraws a sweep's $kind its Mac has not claimed once the VM is woken",
+    ({ kind, knowsPause }) =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+        mac.knowsPause = knowsPause;
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+        yield* macSeenNow(deviceId);
+        mac.silentOn.add(kind);
+        const now = yield* Clock.currentTimeMillis;
+
+        const sweeping = yield* Effect.forkChild(
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
+        );
+
+        const putAwayWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+          waiting.some((each) => each.kind === kind),
+        );
+
+        while (!(yield* putAwayWaiting)) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        mac.silentOn.delete(kind);
+
+        while (sweeping.pollUnsafe() === undefined) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
+
+        const row = yield* hostSandboxNamed(ask.label);
+
+        assert.ok(mac.seen.every((each) => each.kind !== kind));
+        assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
+        assert.equal(
+          Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+          HOST_SANDBOX_STATE.RUNNING,
+        );
+      }),
+  );
+
+  it.effect("hands an idle VM's claim back when the sweep is cut off waiting on its Mac", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+      const now = yield* Clock.currentTimeMillis;
+
+      const sweeping = yield* Effect.forkChild(
+        Effect.provideService(
+          stopIdleHostSandboxes(now),
+          SandboxRegistry,
+          sandboxRegistryOver(api),
+        ),
+      );
+
+      const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+        waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.PAUSE),
+      );
+
+      while (!(yield* pauseWaiting)) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      yield* Fiber.interrupt(sweeping);
+      const row = yield* hostSandboxNamed(ask.label);
+
+      assert.equal(
+        Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+        HOST_SANDBOX_STATE.RUNNING,
+      );
+    }),
+  );
+
+  it.effect("queues no stop for the run a wake began after the sweep's claim", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+      yield* macSeenNow(deviceId);
+      const now = yield* Clock.currentTimeMillis;
+      const claimedRun = yield* hostSandboxNamed(ask.label);
+      yield* claimIdleHostSandbox(ask.label, new Date(now - Duration.toMillis(HOST_SANDBOX_IDLE)));
+
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.RESUME);
+      const waking = yield* Effect.forkChild(api.getOrCreate(ask));
+      yield* answering;
+      yield* TestClock.adjust(DEVICE_POLL);
+
+      const running = Option.getOrThrow(
+        Option.map(claimedRun, (row) => String(row.startedAt.getTime())),
+      );
+
+      yield* answeredUntilDone(api.pause({ name: ask.label, running }), answering);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.RESUME);
+
+      while (waking.pollUnsafe() === undefined) {
+        yield* answering;
+        yield* TestClock.adjust(DEVICE_POLL);
+      }
+
+      assert.ok(
+        mac.seen.every(
+          (each) =>
+            each.kind !== SANDBOX_REQUEST_KIND.STOP && each.kind !== SANDBOX_REQUEST_KIND.PAUSE,
+        ),
+      );
+      assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
+    }),
+  );
+
+  it.effect(
+    "keeps a VM's row running when a wake withdraws the sweep's pause and goes unanswered",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering: answered, deviceId, userId } = yield* openHostAgent(true);
+        const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+        yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* TestClock.adjust(Duration.times(HOST_SANDBOX_IDLE, 2));
+        yield* macSeenNow(deviceId);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.PAUSE);
+        mac.silentOn.add(SANDBOX_REQUEST_KIND.RESUME);
+        const now = yield* Clock.currentTimeMillis;
+
+        const sweeping = yield* Effect.forkChild(
+          Effect.provideService(
+            stopIdleHostSandboxes(now),
+            SandboxRegistry,
+            sandboxRegistryOver(api),
+          ),
+        );
+
+        const pauseWaiting = Effect.map(sandboxRequestsWaiting(userId, deviceId), (waiting) =>
+          waiting.some((each) => each.kind === SANDBOX_REQUEST_KIND.PAUSE),
+        );
+
+        while (!(yield* pauseWaiting)) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
+
+        const waking = yield* Effect.forkChild(Effect.result(api.getOrCreate(ask)));
+
+        while (sweeping.pollUnsafe() === undefined || waking.pollUnsafe() === undefined) {
+          yield* answering;
+          yield* TestClock.adjust(DEVICE_POLL);
+        }
+
+        const row = yield* hostSandboxNamed(ask.label);
+
+        assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.PAUSE));
+        assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
+        assert.equal(
+          Option.map(row, (each) => each.desiredState).pipe(Option.getOrUndefined),
+          HOST_SANDBOX_STATE.RUNNING,
+        );
+      }),
+  );
+
+  it.effect("asks no delete for a create its Mac never settled, and forgets one it refused", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+      yield* Effect.result(answeredUntilDone(api.create(ask), answering, Duration.minutes(1)));
+      const unsettled = yield* hostSandboxNamed(ask.label);
+
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+      mac.refuses.add(SANDBOX_REQUEST_KIND.CREATE);
+      const other = renamed(ask, `agent-sandbox-${randomUUID()}`);
+      yield* Effect.result(answeredUntilDone(api.create(other), answering));
+
+      assert.ok(Option.isSome(unsettled));
+      assert.equal(yield* api.ownDriveStands(other.label), false);
+      assert.ok(mac.seen.every((each) => each.kind !== SANDBOX_REQUEST_KIND.DELETE));
+    }),
+  );
+
+  it.effect(
+    "makes one VM for two first opens of a session that both found no row, and the second's retry opens it",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+        const context = yield* Effect.context<DatabaseServices>();
+        const arrived = yield* Ref.make(0);
+        const bothArrived = yield* Deferred.make<void>();
+
+        const image = Effect.gen(function* () {
+          if ((yield* Ref.updateAndGet(arrived, (count) => count + 1)) === 2) {
+            yield* Deferred.succeed(bothArrived, undefined);
+          }
+
+          yield* Deferred.await(bothArrived);
+
+          return PINNED_IMAGE;
+        });
+
+        const racing = hostSandboxOf({ context, keys: KEYS, image });
+
+        const opens = yield* answeredUntilDone(
+          Effect.all([Effect.result(openedOn(racing, ask)), Effect.result(openedOn(racing, ask))], {
+            concurrency: "unbounded",
+          }),
+          answering,
+        );
+
+        const lost = opens.flatMap((each) => (Result.isFailure(each) ? [each.failure] : []));
+        const retried = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+        assert.deepEqual(
+          lost.map((each) => each instanceof SandboxUnavailable && each.retryable),
+          [true],
+        );
+        assert.equal(retried.name, ask.label);
+        assert.deepEqual(
+          mac.seen.filter((each) => each.kind === SANDBOX_REQUEST_KIND.CREATE).length,
+          1,
+        );
+      }),
+  );
+
+  it.effect("waits out a create in flight, then opens a fresh VM", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering: answered, deviceId } = yield* openHostAgent(true);
+      const answering = Effect.andThen(macSeenNow(deviceId), answered);
+
+      const unanswered = (name: string) =>
+        Effect.gen(function* () {
+          mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+          const asked = renamed(ask, name);
+          yield* Effect.result(
+            answeredUntilDone(api.getOrCreate(asked), answering, Duration.minutes(1)),
+          );
+          mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+
+          return asked;
+        });
+
+      mac.silentOn.add(SANDBOX_REQUEST_KIND.CREATE);
+      const pending = yield* Effect.forkChild(Effect.result(api.getOrCreate(ask)));
+      yield* answering;
+      yield* TestClock.adjust(Duration.minutes(1));
+      const askedBefore = mac.seen.length;
+      const early = yield* Effect.flip(api.getOrCreate(ask));
+      assert.ok(early instanceof SandboxUnavailable && early.retryable);
+      assert.equal(mac.seen.length, askedBefore);
+      yield* Fiber.interrupt(pending);
+      mac.silentOn.delete(SANDBOX_REQUEST_KIND.CREATE);
+
+      const lateAnswer = yield* unanswered(`agent-sandbox-${randomUUID()}`);
+      mac.vms.set(lateAnswer.label, SANDBOX_VM_STATE.RUNNING);
+      yield* answeredUntilDone(api.getOrCreate(lateAnswer), answering);
+
+      const deadlineHit = yield* unanswered(`agent-sandbox-${randomUUID()}`);
+      yield* answeredUntilDone(api.getOrCreate(deadlineHit), answering);
+
+      const kinds = (name: string) =>
+        mac.seen
+          .filter((each) => each.kind !== SANDBOX_REQUEST_KIND.GET && each.sandboxName === name)
+          .map((each) => each.kind);
+
+      assert.deepEqual(kinds(lateAnswer.label), [
+        SANDBOX_REQUEST_KIND.DELETE,
+        SANDBOX_REQUEST_KIND.CREATE,
+      ]);
+      assert.deepEqual(kinds(deadlineHit.label), [SANDBOX_REQUEST_KIND.CREATE]);
+      assert.equal(mac.vms.get(lateAnswer.label), SANDBOX_VM_STATE.RUNNING);
+      assert.equal(yield* api.ownDriveStands(deadlineHit.label), true);
+    }),
+  );
+
+  it.effect.each([
+    { why: "a reason it knows", stored: sql`${DEVICE_VMS_UNAVAILABLE.SMOLVM_FAILED}` },
+    { why: "a reason this build does not know", stored: sql`'no-nested-virtualization'` },
+  ])(
+    "refuses for good, asking nothing, on an online Mac that says it cannot run VMs for $why",
+    ({ stored }) =>
+      Effect.gen(function* () {
+        const { api, ask, mac, deviceId } = yield* openHostAgent(true);
+
+        yield* Database.use((db) =>
+          db.update(device).set({ vmsUnavailable: stored }).where(eq(device.id, deviceId)),
+        );
+
+        const refused = yield* Effect.flip(api.create(ask));
+
+        assert.ok(refused instanceof SandboxUnavailable);
+        assert.equal(refused.retryable, false);
+        assert.match(refused.detail ?? "", /^VMs unavailable on this Mac/u);
+        assert.deepEqual(mac.seen, []);
+      }),
+  );
+
+  it.effect("hands a VM's many files to its Mac in one write rather than one a file", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+      const before = mac.seen.length;
+
+      const paths = Array.from(
+        { length: 40 },
+        (_, index) => `/home/agent/.claude/skills/skill-${index}/SKILL.md`,
+      );
+
+      yield* answeredUntilDone(
+        api.writeFiles(
+          opened,
+          paths.map((path) => ({ path, contents: new TextEncoder().encode(path), mode: 0o644 })),
+        ),
+        answering,
+      );
+
+      assert.deepEqual(
+        mac.seen
+          .slice(before)
+          .map((each) => requestOf(each))
+          .map((request) =>
+            request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+              ? request.args.files.map((file) => file.path)
+              : request.kind,
+          ),
+        [paths],
+      );
+    }),
+  );
+
+  it.effect("refuses for good, asking nothing, once its Mac is removed from its account", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, userId, deviceId } = yield* openHostAgent(true);
+      yield* answeredUntilDone(openedOn(api, ask), answering);
+      const asked = mac.seen.length;
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ secretHash: `secret-${randomUUID()}` })
+          .where(eq(device.id, deviceId)),
+      );
+
+      yield* removeAccountHost(userId, deviceId);
+      const refused = yield* Effect.flip(api.getOrCreate(ask));
+
+      assert.ok(refused instanceof SandboxUnavailable);
+      assert.equal(refused.hostRemoved, true);
+      assert.equal(refused.retryable, false);
+      assert.equal(mac.seen.length, asked);
+      assert.deepEqual(
+        Option.map(yield* hostSandboxNamed(ask.label), (row) => row.desiredState),
+        Option.some(HOST_SANDBOX_STATE.DELETED),
+      );
+    }),
+  );
+
+  it.effect(
+    "hands GitHub's tokens to the VM through its session's placed provider in written files and a sealed request's env, never a command's words, a log or a span, and asks the cloud nothing",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* openHostAgent(true);
+        const { api, ask, mac, answering } = host;
+        const cloud = memorySandbox();
+        const logged: string[] = [];
+        const spans: Tracer.NativeSpan[] = [];
+
+        const tracer = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]);
+
+        const context = Context.add(
+          yield* Effect.context<DatabaseServices>(),
+          SandboxRegistry,
+          sandboxRegistryOver(cloud.service, api),
+        );
+
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        const session = randomUUID();
+
+        yield* adoptedSessionSandbox(
+          { sessionId: session, agentId: host.agentId, recordedAt: new Date(0) },
+          { provider: SANDBOX_PROVIDER.HOST, namespace: "", instanceId: ask.label },
+        );
+
+        const place = {
+          machine: AGENT_MACHINE.VERCEL,
+          session,
+          name: Brand.nominal<MachineName>()(ask.label),
+          running: Brand.nominal<MachineRunning>()(opened.running),
+        };
+
+        const app = { kind: GITHUB_ACCESS.APP } as const;
+        const github = { token: Redacted.make(GITHUB_TOKEN), fullName: "acme/shop", access: app };
+        const clone = { token: Redacted.make(CLONE_TOKEN), fullName: "acme/tools", access: app };
+
+        const through = <A, E>(written: Effect.Effect<A, E>) =>
+          answeredUntilDone(written, answering).pipe(
+            Effect.provide(logger),
+            Effect.withTracer(tracer),
+          );
+
+        yield* through(
+          sandboxMachine(() => assert.fail("no checkout runs"), context).writeGitHubCredential(
+            place,
+            Effect.succeed(github),
+          ),
+        );
+        yield* through(copyCredentialsWritten(api, place, "run-1", [clone]));
+
+        const requests = mac.seen.map((each) => requestOf(each));
+
+        const files = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
+            ? request.args.files.map((file) => new TextDecoder().decode(file.contents))
+            : [],
+        );
+
+        const runs = requests.flatMap((request) =>
+          request.kind === SANDBOX_REQUEST_KIND.RUN ? [request.args] : [],
+        );
+
+        const commands = runs.map((run) => run.command.join(" "));
+
+        const spanned = spans.flatMap((span) =>
+          [span.name, ...span.attributes.values()].map(String),
+        );
+
+        const basic = `Basic ${Buffer.from(`x-access-token:${GITHUB_TOKEN}`).toString("base64")}`;
+        const cloneBasic = `Basic ${Buffer.from(`x-access-token:${CLONE_TOKEN}`).toString("base64")}`;
+
+        assert.ok(files.includes(GITHUB_TOKEN));
+        assert.ok(
+          files.some(
+            (text) =>
+              text.includes('[http "https://github.com/"]') &&
+              text.includes(`Authorization: ${basic}`),
+          ),
+        );
+        assert.ok(
+          files.some(
+            (text) =>
+              text.includes('[http "https://github.com/acme/tools.git"]') &&
+              text.includes(`Authorization: ${cloneBasic}`),
+          ),
+        );
+        assert.deepEqual(cloud.state.commands, []);
+
+        for (const said of [
+          ...commands,
+          ...logged,
+          ...spanned,
+          ...mac.seen.map((each) => each.sealed),
+        ]) {
+          for (const secret of [GITHUB_TOKEN, CLONE_TOKEN, basic, cloneBasic]) {
+            assert.ok(!said.includes(secret), said);
+          }
+        }
+      }),
+  );
+
+  it.effect("refuses what a VM on a Mac cannot do as unsupported, before asking the Mac", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering } = yield* openHostAgent(true);
+
+      const capabilityOf = <A>(refused: Effect.Effect<A, SandboxError>) =>
+        Effect.map(Effect.flip(answeredUntilDone(refused, answering)), (failure) =>
+          failure instanceof SandboxUnsupported ? failure.capability : failure._tag,
+        );
+
+      const refusals = [
+        yield* capabilityOf(api.route(ask.label, 3000)),
+        yield* capabilityOf(api.snapshot(ask.label)),
+        yield* capabilityOf(
+          api.create({ ...ask, drive: { fork: { ownedBy: "workspace" }, at: "/workspace" } }),
+        ),
+        yield* capabilityOf(
+          api.updateNetworkPolicy(
+            { name: ask.label, running: "unopened" },
+            {
+              hosts: {
+                "api.anthropic.com": [
+                  { headers: { "x-api-key": "placeholder" }, set: { "x-api-key": "real" } },
+                ],
+              },
+            },
+          ),
+        ),
+        yield* capabilityOf(
+          api.updateNetworkPolicy(
+            { name: ask.label, running: "unopened" },
+            { hosts: { "github.com": [{ set: { authorization: "Basic eDp5" } }] } },
+          ),
+        ),
+      ];
+
+      assert.deepEqual(refusals, [
+        SANDBOX_CAPABILITY.PORTS,
+        SANDBOX_CAPABILITY.SNAPSHOT,
+        SANDBOX_CAPABILITY.DRIVE_FORK,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
+        SANDBOX_CAPABILITY.EGRESS_SWAP,
+      ]);
+      assert.deepEqual(mac.seen, []);
+    }),
+  );
+});

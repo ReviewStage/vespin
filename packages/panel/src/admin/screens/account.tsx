@@ -439,7 +439,7 @@ export function AccountScreen({
   }): React.JSX.Element {
   const { reads, gate, impersonate } = useAdminDoors();
   const query = accountReadQuery(id, windowDays);
-  const read = useQuery({ ...adminUserQuery(reads, query), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminUserQuery(reads, query), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
   const signOut = () => withdraw.mutate();
   const back: AdminWayBack = { tab: ADMIN_TAB.USERS, onBack };

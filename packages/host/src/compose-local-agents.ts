@@ -111,7 +111,7 @@ const KILL_GRACE = Duration.seconds(3);
 
 const WORKTREE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.WORKTREE_MS);
 
-const RESTORE_DEADLINE = Duration.minutes(2);
+const RESTORE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.RESTORE_MS);
 
 const NOT_STARTED = 1;
 
@@ -1195,6 +1195,9 @@ export function composeLocalAgents(
             ...(tools.cursorSdk === undefined ? undefined : { cursorSdk: tools.cursorSdk }),
             ...(agyExecutable === undefined ? undefined : { agyExecutable }),
             capabilities: platform.deviceCapabilities,
+            ...(platform.deviceVmsUnavailable === undefined
+              ? undefined
+              : { vmsUnavailable: platform.deviceVmsUnavailable }),
             ...setup,
           });
 

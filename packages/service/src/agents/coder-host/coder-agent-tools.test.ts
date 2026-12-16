@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
+import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
   archiveAgent,
@@ -8,6 +10,7 @@ import {
   fillAgentTitle,
   readAgent,
   readAgentOfConversation,
+  updateManagerInstructionsCommitted,
 } from "@repo/database/models/agent-store";
 import {
   claimAutomationRun,
@@ -22,6 +25,7 @@ import { listMemories } from "@repo/database/models/memory-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
+import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
@@ -77,7 +81,11 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import {
+  chiefOfStaffStarterInstructions,
+  MANAGER_TEMPLATE_DRAFT,
+} from "@repo/features/manager-templates";
+import { MODEL_PROVIDER, PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
@@ -88,15 +96,19 @@ import {
 } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  isWireArray,
   MESSAGE_CHANNEL,
+  SANDBOX_PROVIDER,
   type UnparsedWireValue,
   unparsedWire,
+  valueFromJsonText,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { pngBytes } from "@repo/wire/testing";
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 import {
   ACTION_RESULT_STATUS,
   AssistantMessageBuilder,
@@ -125,6 +137,7 @@ import {
   modelCatalogOf,
   type OfferedModel,
 } from "../../providers/model-catalog.js";
+import { SlackApp, slackAppService } from "../../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepPictureNote } from "../../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
@@ -135,6 +148,7 @@ import {
   githubReaching,
   type InstallationFixture,
 } from "../../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -143,10 +157,12 @@ import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import {
+  AGENT_CALLER,
   AGENT_TOOL_BOUNDS,
   AGENT_TOOL_REFUSAL,
   ARCHIVE_AGENT_REFUSAL,
   READ_PAGE_REFUSAL,
+  runReadAgentStanding,
   START_AGENT_REFUSAL,
   STOP_AGENT_REFUSAL,
   UPDATE_AGENT_REFUSAL,
@@ -154,6 +170,7 @@ import {
 } from "../agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -175,11 +192,13 @@ import { callTool, type ServedTool } from "../tool-catalog/catalog.js";
 import { AGENT_LIST_FILTER_REFUSAL } from "../workspace-agents.js";
 import type { AgentDoorSeams } from "./agent-doors.js";
 import { MESSAGE_AGENT_REFUSAL } from "./agent-message.js";
+import { REACT_TO_AGENT_REFUSAL } from "./agent-react.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { runCreateManager } from "./manager-create.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import type { SummaryModelOf } from "./replay-summary.js";
-import { NativeAgentSessions } from "./runtime-sessions.js";
+import { NativeAgentSessions, sessionsRouter } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const NOW = 1_800_000_000_000;
@@ -198,6 +217,7 @@ const CALLER_TITLE = "Invite expiry";
 const OPUS = "anthropic/claude-opus-5.5";
 const OPUS_FAST = "anthropic/claude-opus-5.5-fast";
 const SOL = "openai/gpt-6.1-sol";
+const ASTRA = "openai/gpt-6.3-astra";
 const IN_THE_CLOUD = { machine: AGENT_MACHINE.VERCEL } as const;
 
 const MODE = { permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS } as const;
@@ -498,10 +518,12 @@ const UNREACHED = Layer.mergeAll(
   blobs.layer,
   Layer.mock(AgentBrowser)({}),
   Layer.mock(AgentSandbox)({}),
+  Layer.mock(SandboxDesktop)({}),
   Layer.succeed(PageLinks, { sandbox: undefined }),
   integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
+  Layer.succeed(SlackApp, slackAppService(undefined, [])),
 );
 
 function callAsAgent(
@@ -551,10 +573,11 @@ async function peerCaller(
 }
 
 function sentWords(body: string | undefined): string {
-  const message: unknown = JSON.parse(body ?? "").message;
+  const parsed = valueFromJsonText(body ?? "");
+  const message = isRecord(parsed) ? parsed.message : undefined;
 
   if (Predicate.isString(message)) return message;
-  const [first] = Array.isArray(message) ? message : [];
+  const [first] = isWireArray(message) ? message : [];
 
   return isRecord(first) && Predicate.isString(first.text) ? first.text : "";
 }
@@ -662,7 +685,7 @@ async function answeredTurnOn(agent: StartedAgent, answer: AssistantMessageBuild
 }
 
 function tailOf(read: WireRecord): readonly WireRecord[] {
-  assert.ok(Array.isArray(read.transcript), JSON.stringify(read));
+  assert.ok(isWireArray(read.transcript), JSON.stringify(read));
 
   return read.transcript.map((entry) =>
     isRecord(entry) ? entry : assert.fail(JSON.stringify(entry)),
@@ -746,6 +769,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
     modelName: "Opus 5.5",
     effort: "high",
     activity: null,
+    lastActivityAt: null,
   };
 
   const archived = {
@@ -942,7 +966,7 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   );
 
   const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
-  assert.ok(Array.isArray(listed.agents), JSON.stringify(listed));
+  assert.ok(isWireArray(listed.agents), JSON.stringify(listed));
   const reading = listed.agents.find((agent) => isRecord(agent) && agent.id === teammates.id);
   assert.ok(isRecord(reading), JSON.stringify(listed));
   assert.equal(reading.status, AGENT_STATUS.RUNNING);
@@ -1026,9 +1050,64 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
     [stored.ownerId, stored.task.assignee?.userId],
     [owner, agents.teammates.userId],
   );
+
+  const teammateFollowers = Option.getOrThrow(
+    await database.run(listTaskFollowers(owner, made.task.id)),
+  );
+
+  expect(teammateFollowers.map(({ userId }) => userId)).toEqual([agents.teammates.userId]);
+
+  await database.run(openRunningTurn(manager, [{ slack: "Hunter" }]));
+
+  const fromSlackGuest = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Slack guest request", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make-slack-guest",
+  );
+
+  const slackGuestTaskId =
+    isRecord(fromSlackGuest.task) && isWireString(fromSlackGuest.task.id)
+      ? fromSlackGuest.task.id
+      : undefined;
+
+  expect(slackGuestTaskId).toBeDefined();
+
+  if (slackGuestTaskId === undefined) return;
+
+  const storedSlackGuest = Option.getOrThrow(await database.run(readTask(owner, slackGuestTaskId)));
+
+  expect(storedSlackGuest.task.assignee).toBeUndefined();
+
+  const slackGuestFollowers = Option.getOrThrow(
+    await database.run(listTaskFollowers(owner, slackGuestTaskId)),
+  );
+
+  expect(slackGuestFollowers).toEqual([]);
 });
 
-test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it came from, the one it names or else the latest its turn took, and a coding agent's record none", async () => {
+test("a worker a Manager starts naming no permission mode takes its member's Default permissions, never the Manager's own Full access", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  await database.run(
+    writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+  );
+
+  const started = await call(AGENT_TOOL.START_AGENT, {
+    model: OPUS,
+    effort: "low",
+    runsOn: IN_THE_CLOUD,
+    taskId: tasks.invitations,
+    branch: DEFAULT_BRANCH,
+    prompt: "Write the migration that adds the invitation's expiry.",
+  });
+
+  expect((await storedStart(owner, started)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
+});
+
+test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -1068,11 +1147,19 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
     return answer.task.id;
   };
 
+  const unnamedTask = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make-Seat limits-unnamed",
+  );
+
+  assert.equal(unnamedTask.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(unnamedTask));
+
   const madeTasks = [
     await made(call, "Flaky inbox-store test", "a1a1a1a1"),
     await made(call, "Remind picker", "b2b2b2b2"),
     await made(call, "iOS drafts", "c3c3c3c3"),
-    await made(call, "Seat limits", undefined),
+    await made(call, "Seat limits", "none"),
     await made(coder, "Invite copy", "a1a1a1a1"),
   ];
 
@@ -1093,7 +1180,7 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
 
   const managerMade = await call(
     AGENT_TOOL.CREATE_MANAGER,
-    { name: "Release manager", model: OPUS, effort: "low" },
+    { name: "Release manager", model: OPUS, effort: "low", fromMessage: "c3c3c3c3" },
     "make-manager",
   );
 
@@ -1130,11 +1217,11 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
         from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
         from("b2b2b2b2", FROM_MESSAGE_HOW.NAMED),
         from("c3c3c3c3", FROM_MESSAGE_HOW.NAMED),
-        from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+        null,
         null,
       ],
       agent: from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
-      manager: from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+      manager: from("c3c3c3c3", FROM_MESSAGE_HOW.NAMED),
     },
   );
 });
@@ -1378,7 +1465,6 @@ test("a Manager running an automation on a member's message hands the run's agen
       effort: "high",
       scope: "personal",
       archiveSuccessful: false,
-      slackDelivery: false,
       runsOn: { machine: AGENT_MACHINE.VERCEL },
     },
     "make",
@@ -1619,7 +1705,7 @@ test("list_machines lists the cloud, the starter's own devices, and a teammate's
       online: true,
     },
   ]);
-  assert.ok(Array.isArray(listed.macTools), JSON.stringify(listed));
+  assert.ok(isWireArray(listed.macTools), JSON.stringify(listed));
   assert.deepEqual(
     listed.macTools.map((machine) => (isRecord(machine) ? machine.id : undefined)),
     [studio],
@@ -1660,7 +1746,7 @@ async function storedStart(userId: string, started: WireRecord) {
   return Option.getOrThrow(await database.run(readAgent(userId, started.agent.id)));
 }
 
-test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, and an archived task", async () => {
+test("start_agent from another agent refuses, in words the model acts on and starting nothing, an agent of no workspace of the caller's, a message none of the source's, a prompt, a branch, or a new task beside it, the caller continuing itself, a source still working, no task named, a task other than the source's, a source in a VM on its Mac, and an archived task", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1711,6 +1797,9 @@ test("start_agent from another agent refuses, in words the model acts on and sta
     { from: { agentId: teammates.id, mode: "continue" }, taskId: tasks.invitations },
     R.SOURCE_OTHER_TASK,
   );
+  await database.run(movedOntoHostVm(teammates.userId, teammates.id, "Studio Mac"));
+  await refused(theirs, R.SOURCE_IN_HOST_VM);
+  await refused({ ...theirs, from: elsewhere }, R.SOURCE_IN_HOST_VM);
   assert.equal(agentSessions.sent.length, 0, "no refusal opens a session");
 });
 
@@ -1722,7 +1811,7 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(listed));
-  assert.ok(Array.isArray(listed.tasks));
+  assert.ok(isWireArray(listed.tasks));
 
   const tasks = listed.tasks.flatMap((task) =>
     isRecord(task) ? [{ id: task.id, name: task.name, isYourTask: task.isYourTask }] : [],
@@ -1746,12 +1835,12 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 
   const billing = await call(AGENT_TOOL.LIST_TASKS, { nameContains: "BILL" });
   assert.deepEqual(
-    Array.isArray(billing.tasks) ? billing.tasks.map((task) => isRecord(task) && task.id) : [],
+    isWireArray(billing.tasks) ? billing.tasks.map((task) => isRecord(task) && task.id) : [],
     [taskIds.billing],
   );
   assert.equal(billing.nextOffset, null);
   const paged = await call(AGENT_TOOL.LIST_TASKS, { offset: 1 });
-  assert.equal(Array.isArray(paged.tasks) ? paged.tasks.length : -1, 1);
+  assert.equal(isWireArray(paged.tasks) ? paged.tasks.length : -1, 1);
   assert.deepEqual(await call(AGENT_TOOL.LIST_TASKS, { offset: -1 }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
@@ -2112,6 +2201,45 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
 });
 
+test("an agent on a host VM is offered list_ports, share_port, and the browser, and each answers that it isn't on the Mac it runs on yet, before its sandbox is reached", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(agentTable)
+        .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+        .where(eq(agentTable.id, agents.caller.id)),
+    ),
+  );
+
+  assert.deepEqual(
+    [
+      await call(AGENT_TOOL.LIST_PORTS, {}, "call-list"),
+      await call(AGENT_TOOL.SHARE_PORT, { port: 3000 }, "call-share"),
+      await call(AGENT_TOOL.BROWSER, { actions: [{ action: "list" }] }, "call-browser"),
+    ],
+    [
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not listed: ports and preview links aren't available yet on the Mac you run on, so no port can be shared from it.",
+      },
+      {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not shared: ports and preview links aren't available yet on the Mac you run on, so no link can open on it.",
+      },
+      {
+        status: "not-run",
+        reason: "Not run: the browser isn't available yet on the Mac you run on.",
+      },
+    ],
+  );
+});
+
 test("an agent whose starter has left the workspace makes no task in it", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -2284,7 +2412,7 @@ test("update_task adds and takes away a task's blocks, which read_task names on 
     assert.ok(isRecord(read.task), JSON.stringify(read));
 
     const ids = (side: UnparsedWireValue) =>
-      Array.isArray(side) ? side.map((each) => (isRecord(each) ? each.id : undefined)) : side;
+      isWireArray(side) ? side.map((each) => (isRecord(each) ? each.id : undefined)) : side;
 
     return { blockedBy: ids(read.task.blockedBy), blocks: ids(read.task.blocks) };
   };
@@ -2446,9 +2574,37 @@ test("message_agent hands another agent of the workspace the words under the sen
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 
-async function keptPicture(agent: StartedAgent): Promise<string> {
+test("react_to_agent puts the receiver's reaction on the message message_agent answered for, in the sender's transcript, waking no one", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const host = hostOf();
+  const sent = await directMessage(host, agents.caller, agents.teammates, agentSessions.services);
+  const handed = agentSessions.sent.length;
+  const react = await peerCaller(host, agents.teammates, agentSessions.services);
+
+  assert.deepEqual(
+    await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.caller.id, name: "thumbsup" }),
+    { status: ACTION_RESULT_STATUS.ACCEPTED },
+  );
+  assert.equal(agentSessions.sent.length, handed);
+
+  const given = await database.run(
+    readAgentMessageReactions(agents.caller.userId, agents.caller.id),
+  );
+
+  assert.deepEqual(
+    given.map((each) => [each.lineId, each.emoji, each.reactorAgentId]),
+    [[sent.messageId, "👍", agents.teammates.id]],
+  );
+  assert.deepEqual(
+    await react(AGENT_TOOL.REACT_TO_AGENT, { agentId: agents.otherWorkspaces.id, name: "eyes" }),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: REACT_TO_AGENT_REFUSAL.NO_MESSAGE },
+  );
+});
+
+async function keptPicture(agent: StartedAgent, bytes: Uint8Array = SIZED_PNG): Promise<string> {
   const note = await database.run(
-    keepPictureNote({ userId: agent.userId, conversationId: agent.conversationId }, SIZED_PNG).pipe(
+    keepPictureNote({ userId: agent.userId, conversationId: agent.conversationId }, bytes).pipe(
       Effect.provide(blobs.layer),
     ),
   );
@@ -2458,41 +2614,76 @@ async function keptPicture(agent: StartedAgent): Promise<string> {
   return note.picture.id;
 }
 
-test("message_agent hands on a picture of the sender's own conversation as an image, and refuses one of another agent's", async () => {
+async function shownPicture(agent: StartedAgent): Promise<string> {
+  const id = await keptPicture(agent);
+
+  await database.run(
+    Database.use((db) =>
+      db.insert(messages).values({
+        userId: agent.userId,
+        conversationId: agent.conversationId,
+        seq: 1_000_001,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.ASSISTANT,
+        // SAFETY: the part is the stored vocabulary's, spelled as the relay writes a tool's call.
+        parts: [
+          {
+            type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+            toolCallId: "call-shown",
+            state: "output-available",
+            input: { images: [{ path: "shots/form.png", caption: "The form" }] },
+            output: { status: ACTION_RESULT_STATUS.ACCEPTED, pictures: [{ id }] },
+          },
+        ] as never,
+        createdAt: new Date(NOW),
+        placedAt: new Date(NOW),
+      }),
+    ),
+  );
+
+  return id;
+}
+
+function handedImageCount(body: string | undefined): number {
+  const parsed = valueFromJsonText(body ?? "");
+  const message = isRecord(parsed) ? parsed.message : undefined;
+  assert.ok(isWireArray(message), JSON.stringify(message));
+  const data = `data:image/png;base64,${Buffer.from(SIZED_PNG).toString("base64")}`;
+
+  return message.filter((part) => isRecord(part) && part.type === "file" && part.data === data)
+    .length;
+}
+
+test("message_agent hands on a picture of the sender's own conversation, or one a teammate's agent showed with show_media, and refuses one another agent only kept or a stranger's agent showed", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
   const own = await keptPicture(agents.caller);
-  const theirs = await keptPicture(agents.teammates);
+  const shown = await shownPicture(agents.teammates);
+  const theirs = await keptPicture(agents.teammates, pngBytes(4, 3));
+  const strangers = await shownPicture(agents.strangers);
 
   const sent = await call(AGENT_TOOL.MESSAGE_AGENT, {
     agentId: agents.teammates.id,
     text: NOTE,
-    images: [own],
+    images: [own, shown],
   });
 
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
-  const message: unknown = JSON.parse(agentSessions.sent.at(-1)?.body ?? "").message;
-  assert.ok(Array.isArray(message), JSON.stringify(message));
-  assert.ok(
-    message.some(
-      (part) =>
-        isRecord(part) &&
-        part.type === "file" &&
-        part.data === `data:image/png;base64,${Buffer.from(SIZED_PNG).toString("base64")}`,
-    ),
-    JSON.stringify(message),
-  );
+  assert.equal(handedImageCount(agentSessions.sent.at(-1)?.body), 2);
 
   const sentBefore = agentSessions.sent.length;
 
-  const refused = await call(
-    AGENT_TOOL.MESSAGE_AGENT,
-    { agentId: agents.teammates.id, text: NOTE, images: [theirs] },
-    "call-2",
-  );
+  for (const [index, refusedId] of [theirs, strangers].entries()) {
+    const refused = await call(
+      AGENT_TOOL.MESSAGE_AGENT,
+      { agentId: agents.teammates.id, text: NOTE, images: [refusedId] },
+      `call-refused-${index}`,
+    );
 
-  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+    assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(refused));
+  }
+
   assert.equal(agentSessions.sent.length, sentBefore);
 });
 
@@ -2556,6 +2747,10 @@ test("stop_agent answers an idle agent, or one still starting, as it stands and 
 });
 
 function sandboxHolding(path: string, text: string): InboxSandboxDoor {
+  return sandboxHoldingBytes(path, new TextEncoder().encode(text));
+}
+
+function sandboxHoldingBytes(path: string, bytes: Uint8Array): InboxSandboxDoor {
   const checkout = "/vercel/sandbox/repository";
 
   return () =>
@@ -2566,7 +2761,7 @@ function sandboxHolding(path: string, text: string): InboxSandboxDoor {
           asked === `${checkout}/${path}`
             ? new ReadableStream<Uint8Array>({
                 start(controller) {
-                  controller.enqueue(new TextEncoder().encode(text));
+                  controller.enqueue(bytes);
                   controller.close();
                 },
               })
@@ -2575,7 +2770,7 @@ function sandboxHolding(path: string, text: string): InboxSandboxDoor {
     });
 }
 
-test("show_page from a Manager stands the page on the Manager and lands its link in the chat as a row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
+test("show_page from a Manager stands the page on the Manager with no chat row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -2598,18 +2793,16 @@ test("show_page from a Manager stands the page on the Manager and lands its link
 
   assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(shown));
   const page = isRecord(shown.page) ? shown.page : assert.fail(JSON.stringify(shown));
-  assert.deepEqual([page.version, page.agentId, page.taskId], [1, managerId, undefined]);
+  assert.deepEqual(
+    [page.version, page.agentId, page.taskId, shown.message_id],
+    [1, managerId, undefined, undefined],
+  );
 
   const chat = await database.run(
     queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
   );
 
-  const row = chat.find((message) => message.id === shown.message_id);
-  assert.ok(row !== undefined, "the page lands in the chat as a row of its own");
-  assert.match(
-    row.text,
-    new RegExp(`^\\[@Plan\\]\\(.+/agent/${managerId}/page/${String(page.id)}\\)$`, "u"),
-  );
+  assert.deepEqual(chat, []);
 
   const read = await coder(AGENT_TOOL.READ_PAGE, { pageId: String(page.id), version: "newest" });
   assert.deepEqual(
@@ -2631,6 +2824,31 @@ test("show_page from a Manager stands the page on the Manager and lands its link
     [page.id, 2, managerId, undefined],
   );
 
+  const managerRevised = await call(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan, final", path: "plan.html", page: String(page.id) },
+    "call-manager-revise",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    isRecord(managerRevised.page)
+      ? [
+          managerRevised.page.id,
+          managerRevised.page.version,
+          managerRevised.page.agentId,
+          managerRevised.message_id,
+        ]
+      : [],
+    [page.id, 3, managerId, undefined],
+  );
+
+  const chatAfterUpdate = await database.run(
+    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+  );
+
+  assert.deepEqual(chatAfterUpdate, []);
+
   const coded = await coder(
     AGENT_TOOL.SHOW_PAGE,
     { title: "Seats", path: "plan.html" },
@@ -2642,6 +2860,49 @@ test("show_page from a Manager stands the page on the Manager and lands its link
     [coded.status, isRecord(coded.page) ? coded.page.taskId : undefined, coded.message_id],
     [ACTION_RESULT_STATUS.ACCEPTED, agents.caller.taskId, undefined],
   );
+});
+
+test("show_media from a Manager keeps the picture and answers its id with no chat row, and chat_send draws that id beside its words", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const sandbox = sandboxHoldingBytes("form.png", pngBytes(4, 3));
+
+  const shown = await call(
+    AGENT_TOOL.SHOW_MEDIA,
+    { images: [{ path: "form.png", caption: "The form" }] },
+    "call-show-media",
+    sandbox,
+  );
+
+  const [picture] = isWireArray(shown.pictures) ? shown.pictures : [];
+  expect([shown.status, shown.message_id]).toEqual([ACTION_RESULT_STATUS.ACCEPTED, undefined]);
+
+  const chatOf = () =>
+    database.run(queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }));
+
+  expect(await chatOf()).toEqual([]);
+
+  const sent = await call(
+    AGENT_TOOL.SEND_TO_USER,
+    {
+      text: `The form now reads well.\n\n![The form](${isRecord(picture) ? String(picture.id) : ""})`,
+    },
+    "call-chat-send",
+    sandbox,
+  );
+
+  expect(sent.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect((await chatOf()).map((line) => [line.text.trim(), line.attachments.length])).toEqual([
+    ["The form now reads well.", 1],
+  ]);
 });
 
 test("read_page reads a page a teammate showed on another task of the caller's workspace, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {
@@ -2758,7 +3019,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   assert.equal((await move(taskIds.billing, growth, "call-again")).already, true);
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
   assert.deepEqual(listed.sections, [{ id: growth, title: "Growth" }]);
-  assert.ok(Array.isArray(listed.tasks));
+  assert.ok(isWireArray(listed.tasks));
   assert.deepEqual(
     Object.fromEntries(
       listed.tasks.flatMap((task) => (isRecord(task) ? [[task.id, task.sectionId]] : [])),
@@ -2946,6 +3207,40 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   assert.equal((await stored()).title, null);
 });
 
+test("update_agent moves an agent onto persistent effort where its model offers it", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const teammates = await retiredAgentOn(agents.teammates.userId, tasks.billing);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+
+  const offered: readonly OfferedModel[] = [
+    ...CATALOG,
+    {
+      id: ASTRA,
+      name: "GPT-6.3 Astra",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "high", PERSISTENT_EFFORT.EFFORT],
+      defaultEffort: "low",
+    },
+  ];
+
+  const call = await peerCaller(
+    hostOf(),
+    agents.caller,
+    agentSessions.services,
+    modelCatalogOf(offered),
+  );
+
+  const asked = { agentId: teammates.id, model: ASTRA, effort: PERSISTENT_EFFORT.EFFORT };
+
+  const changed = await call(AGENT_TOOL.UPDATE_AGENT, asked);
+
+  expect(changed.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+  const stored = Option.getOrThrow(await database.run(readAgent(teammates.userId, teammates.id)));
+
+  expect([stored.model, stored.effort]).toEqual([ASTRA, PERSISTENT_EFFORT.EFFORT]);
+});
+
 async function retiredAgentOn(userId: string, taskId: string): Promise<StartedAgent> {
   return claimed(userId, {
     ...AGENT_CHOICE,
@@ -3088,7 +3383,7 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
 
   const listedIds = async (input: WireBoundaryInput) => {
     const listed = await call(AGENT_TOOL.LIST_TASKS, input);
-    assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
+    assert.ok(isWireArray(listed.tasks), JSON.stringify(listed));
 
     return listed.tasks.map((each) => (isRecord(each) ? each.id : undefined));
   };
@@ -3237,7 +3532,7 @@ test("update_task puts a task under a Manager by its agent link, which read_task
     put.manager,
   );
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
-  assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
+  assert.ok(isWireArray(listed.tasks), JSON.stringify(listed));
   assert.deepEqual(
     listed.tasks
       .filter((each) => isRecord(each) && each.id === tasks.invitations)
@@ -3299,7 +3594,7 @@ test("list_workspace_members answers the members of the agent's own workspace al
   const listed = await call(AGENT_TOOL.LIST_WORKSPACE_MEMBERS, {});
 
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(listed));
-  assert.ok(Array.isArray(listed.members));
+  assert.ok(isWireArray(listed.members));
   assert.deepEqual(
     listed.members.map((each) => (isRecord(each) ? [each.userId, each.role] : each)),
     [
@@ -3342,7 +3637,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     effort: "high",
     scope: "personal",
     archiveSuccessful: false,
-    slackDelivery: false,
     runsOn: { machine: AGENT_MACHINE.VERCEL },
   };
 
@@ -3393,7 +3687,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
     { trigger_kind: "schedule", source: SERVER_AUTOMATION_SOURCE.AGENT },
   ]);
   const listed = await call(AGENT_TOOL.LIST_AUTOMATIONS, {});
-  assert.ok(Array.isArray(listed.automations));
+  assert.ok(isWireArray(listed.automations));
   assert.deepEqual(
     listed.automations.map((each) =>
       isRecord(each) && isWireString(each.prompt)
@@ -3447,7 +3741,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
       "unnamed",
     ),
     rejected(
-      `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, effort, scope, archiveSuccessful, slackDelivery, runsOn.`,
+      `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, effort, scope, archiveSuccessful, runsOn.`,
     ),
   );
   const [studio, garage] = [randomUUID(), randomUUID()];
@@ -3499,7 +3793,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AGENT),
   );
   const afterRefusals = await call(AGENT_TOOL.LIST_AUTOMATIONS, {});
-  assert.equal(Array.isArray(afterRefusals.automations) && afterRefusals.automations.length, 1);
+  assert.equal(isWireArray(afterRefusals.automations) && afterRefusals.automations.length, 1);
 
   assert.deepEqual(
     await make({ disabledServers: ["neon", "not-a-server"] }, "unknown-server"),
@@ -3552,7 +3846,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   const landingOn = async (agentId: string) => {
     const answer = await call(AGENT_TOOL.LIST_AUTOMATIONS, { agentId });
 
-    return Array.isArray(answer.automations)
+    return isWireArray(answer.automations)
       ? answer.automations.map((each) => (isRecord(each) ? each.id : undefined))
       : answer;
   };
@@ -3643,7 +3937,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
 
 function recalledWords(answer: WireRecord): readonly unknown[] {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
-  assert.ok(Array.isArray(answer.memories));
+  assert.ok(isWireArray(answer.memories));
 
   return answer.memories.map((memory) => (isRecord(memory) ? memory.text : memory));
 }
@@ -3751,7 +4045,7 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   });
 
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED);
-  assert.ok(Array.isArray(listed.memories));
+  assert.ok(isWireArray(listed.memories));
   assert.deepEqual(
     listed.memories.map((each) => (isRecord(each) ? [each.text, each.task] : each)),
     [["Deploys go out from main.", { id: plans.invitations, name: "Teammate invitations" }]],
@@ -3807,7 +4101,7 @@ async function openTokenTask(userId: string, workspaceId: string, repository: st
 
 function listedIds(answer: WireRecord, key: string): readonly unknown[] {
   const listed = answer[key];
-  assert.ok(Array.isArray(listed), JSON.stringify(answer));
+  assert.ok(isWireArray(listed), JSON.stringify(answer));
 
   return listed.map((each) => (isRecord(each) ? each.id : assert.fail(JSON.stringify(each))));
 }
@@ -3934,5 +4228,266 @@ test("list_tasks, read_task, read_page, and update_task's blocks never name a ta
   assert.equal(
     (await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId })).status,
     ACTION_RESULT_STATUS.ACCEPTED,
+  );
+});
+
+test("read_agent returns a Manager's resolved standing instructions only when includeInstructions is true, and omits them for coding agents", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const owner = agents.teammates.userId;
+
+  const makeManager = async (
+    userId: string,
+    overrides: {
+      readonly instructions?: string;
+      readonly managerTemplate?: "backend";
+      readonly managerRole?: ManagerRole;
+    },
+  ) => {
+    const started = Option.getOrThrow(
+      await database.run(
+        createAgent(userId, {
+          ...AGENT_CHOICE,
+          payer: AGENT_PAYER.API_KEY,
+          idempotencyKey: randomUUID(),
+          taskId: null,
+          workspaceId,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
+          ...overrides,
+        }),
+      ),
+    );
+
+    return started.agent;
+  };
+
+  const customInstructions = "Always check migrations before changing a table.";
+  const customManager = await makeManager(owner, { instructions: customInstructions });
+  const templateManager = await makeManager(owner, { managerTemplate: "backend" });
+
+  const chief = await makeManager(agents.caller.userId, {
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  });
+
+  const blankManager = await makeManager(owner, {});
+
+  const byTemplate = await call(AGENT_TOOL.LIST_AGENTS, { words: "integrations", manager: true });
+
+  expect(listedIds(byTemplate, "agents")).toEqual([templateManager.id]);
+
+  const byNullSplit = await call(AGENT_TOOL.LIST_AGENTS, {
+    words: "data\u0000model",
+    manager: true,
+  });
+
+  expect(listedIds(byNullSplit, "agents")).toEqual([templateManager.id]);
+
+  const byNullOnly = await call(AGENT_TOOL.LIST_AGENTS, { words: "\u0000", manager: true });
+
+  expect(listedIds(byNullOnly, "agents")).toEqual([]);
+
+  const omitted = await call(AGENT_TOOL.READ_AGENT, { agentId: customManager.id });
+  expect(omitted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(omitted.agent)).toBe(true);
+  expect(isRecord(omitted.agent) && "instructions" in omitted.agent).toBe(false);
+
+  const optedOut = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: customManager.id,
+    includeInstructions: false,
+  });
+
+  expect(optedOut.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(optedOut.agent) && "instructions" in optedOut.agent).toBe(false);
+
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  expect(listed.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  const listedAgents = isWireArray(listed.agents) ? listed.agents : [];
+
+  const listedCustom = listedAgents.find(
+    (entry) => isRecord(entry) && entry.id === customManager.id,
+  );
+
+  expect(isRecord(listedCustom)).toBe(true);
+  expect(isRecord(listedCustom) && "instructions" in listedCustom).toBe(false);
+
+  const customRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: customManager.id,
+    includeInstructions: true,
+  });
+
+  expect(customRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(customRead.agent) ? customRead.agent.instructions : undefined).toBe(
+    customInstructions,
+  );
+
+  const templateRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: templateManager.id,
+    includeInstructions: true,
+  });
+
+  expect(templateRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(templateRead.agent) ? templateRead.agent.instructions : undefined).toBe(
+    MANAGER_TEMPLATE_DRAFT.backend.instructions,
+  );
+
+  const chiefRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: chief.id,
+    includeInstructions: true,
+  });
+
+  expect(chiefRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(chiefRead.agent) ? chiefRead.agent.instructions : undefined).toBe(
+    chiefOfStaffStarterInstructions("Test User"),
+  );
+
+  const blankRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: blankManager.id,
+    includeInstructions: true,
+  });
+
+  expect(blankRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(blankRead.agent) ? blankRead.agent.instructions : undefined).toBe("");
+
+  const coderRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: agents.teammates.id,
+    includeInstructions: true,
+  });
+
+  expect(coderRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(coderRead.agent) && "instructions" in coderRead.agent).toBe(false);
+
+  const standingCall = {
+    caller: { kind: AGENT_CALLER.MEMBER, userId: owner, workspaceId, clientId: "test-client" },
+  } as const;
+
+  const standingServices = Layer.mergeAll(
+    agentSessions.services,
+    modelCatalogOf(CATALOG),
+    memorySandbox().layer,
+  );
+
+  const standingOmitted = await database.run(
+    runReadAgentStanding(standingCall, customManager.id).pipe(Effect.provide(standingServices)),
+  );
+
+  expect(standingOmitted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(standingOmitted.agent) && "instructions" in standingOmitted.agent).toBe(false);
+
+  const standingIncluded = await database.run(
+    runReadAgentStanding(standingCall, templateManager.id, true).pipe(
+      Effect.provide(standingServices),
+    ),
+  );
+
+  expect(standingIncluded.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(standingIncluded.agent) ? standingIncluded.agent.instructions : undefined).toBe(
+    MANAGER_TEMPLATE_DRAFT.backend.instructions,
+  );
+});
+
+test("a request naming a project finds the Manager that owns it and its tasks, and a member may make a Manager as their own New Manager would", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const chief = await managerOn(owner, workspaceId, MANAGER_ROLE.CHIEF_OF_STAFF);
+  const call = await peerCaller(hostOf(), chief, agentSessions.services);
+  const standing = await managerOn(owner, workspaceId);
+
+  const standingId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, standing.conversationId)),
+  ).id;
+
+  await database.run(fillAgentTitle(owner, standingId, "Lumerize Maker"));
+
+  await database.run(
+    updateManagerInstructionsCommitted(
+      owner,
+      standingId,
+      "# Builds and fixes the Lumerize app\n\nShip small PRs.",
+    ),
+  );
+
+  const found = await call(AGENT_TOOL.LIST_AGENTS, { words: "lumerize", manager: true });
+
+  expect(found.agents).toEqual([
+    expect.objectContaining({
+      id: standingId,
+      title: "Lumerize Maker",
+      owns: "Builds and fixes the Lumerize app",
+    }),
+  ]);
+
+  const owned = await database.run(
+    createTask(owner, {
+      organizationId: workspaceId,
+      name: "Lumerize onboarding",
+      repository: RELAY_FULL_NAME,
+      managerAgentId: standingId,
+    }),
+  );
+
+  for (const narrowed of [
+    { manager: standingId },
+    { manager: ` ${standingId.toUpperCase()} ` },
+    { nameContains: "LUMERIZE" },
+  ]) {
+    const tasks = await call(AGENT_TOOL.LIST_TASKS, narrowed);
+
+    expect(tasks.tasks).toEqual([expect.objectContaining({ id: owned.id })]);
+  }
+
+  expect(await call(AGENT_TOOL.LIST_TASKS, { manager: "Lumerize Maker" })).toEqual({
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
+  });
+
+  const lead = await managerOn(owner, workspaceId);
+
+  const leadId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, lead.conversationId)),
+  ).id;
+
+  await database.run(fillAgentTitle(owner, leadId, "Platform Lead"));
+  await database.run(updateManagerInstructionsCommitted(owner, leadId, "Owns the Orbit service."));
+
+  const byOwnership = await call(AGENT_TOOL.LIST_AGENTS, { words: "orbit", manager: true });
+
+  expect(byOwnership.agents).toEqual([expect.objectContaining({ id: leadId })]);
+
+  const memberMade = await database.run(
+    Effect.gen(function* () {
+      const agentSessionsAs = yield* sessionsRouter;
+
+      return yield* runCreateManager(
+        {
+          caller: {
+            kind: AGENT_CALLER.MEMBER,
+            userId: owner,
+            workspaceId,
+            clientId: "test-client",
+          },
+          agentSessions: agentSessionsAs(owner),
+          agentSessionsAs,
+          writer: storeWriter({ tools: CODER_TOOL_SET }),
+          clientKey: randomUUID(),
+        },
+        unparsedWire({ name: "Lumerize Fix", model: OPUS, effort: "low" }),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(agentSessions.services, modelCatalogOf(CATALOG), memorySandbox().layer),
+      ),
+    ),
+  );
+
+  expect(memberMade).toEqual(
+    expect.objectContaining({
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      agent: expect.objectContaining({ title: "Lumerize Fix" }),
+    }),
   );
 });

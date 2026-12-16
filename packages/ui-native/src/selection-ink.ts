@@ -2,8 +2,6 @@ import { foregroundStyle, type ModifierConfig, tint } from "@expo/ui/swift-ui/mo
 import { createContext, useContext } from "react";
 import { prominentInk } from "./interactions.js";
 
-export const SELECTION_INK = { type: "hierarchical", style: "primary" } as const;
-
 export const RowOnSelectionContext = createContext(false);
 
 export function useRowInk(ink: string): readonly ModifierConfig[] {

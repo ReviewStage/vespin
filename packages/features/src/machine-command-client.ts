@@ -11,6 +11,7 @@ import {
   type MachineCommandResult,
   type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
+  type MachineUsage,
   machineCommandKindsQuery,
 } from "./machine-command-wire.js";
 
@@ -52,13 +53,14 @@ export class HostedMachineCommandClient {
     );
   }
 
-  listening(kinds: readonly MachineCommandKind[], deviceId?: string) {
+  listening(kinds: readonly MachineCommandKind[], deviceId?: string, usage?: MachineUsage) {
     const query = machineCommandKindsQuery(kinds);
 
-    return hostedCall(
-      this.#hosted.machineCommands.listening,
-      deviceId === undefined ? { kinds: query } : { kinds: query, deviceId },
-    );
+    return hostedCall(this.#hosted.machineCommands.listening, {
+      kinds: query,
+      ...(deviceId === undefined ? undefined : { deviceId }),
+      ...(usage === undefined ? undefined : { usage }),
+    });
   }
 
   join(request: MachineDeviceJoinRequest) {

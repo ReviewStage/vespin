@@ -5,7 +5,12 @@ import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, MODEL_PROVIDERS, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  type DetectedPastedKey,
+  PASTED_KEY_REJECTION,
+  type PastedKeyKind,
+  type PastedKeyRejection,
   PLAN_NAME,
+  PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
@@ -122,7 +127,6 @@ export const CREDENTIAL_WORDS = {
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
   REFRESH_USAGE_FAILED: "Couldn't refresh usage. Try again.",
-  ADD_KEY: "Add key",
   AT_LIMIT: "At its limit",
   BACK_AT: "back at",
   RENAME: "Rename",
@@ -133,6 +137,8 @@ export const CREDENTIAL_WORDS = {
   MANAGE_USAGE: "Manage usage in ChatGPT",
   USING_RESET: "Using reset",
   API_KEY: "API key",
+  CUSTOM_ENDPOINT: "Custom endpoint",
+  MORE_OPTIONS: "More options",
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   SAVING_TOKEN: "Saving the token",
@@ -148,6 +154,12 @@ export const CREDENTIAL_WORDS = {
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
+  AUTH_TOKEN: "Auth token",
+  BASE_URL: "Custom base URL",
+  ENDPOINT_BASE_URL: "Base URL",
+  ENTER_BASE_URL: "Enter your endpoint's base URL",
+  BASE_URL_EXAMPLE: "https://gateway.example.com",
+  BASE_URL_INVALID: "Enter an http or https address.",
   SETUP_TOKEN_COMMAND: "claude setup-token",
   SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
   COMMAND: "command",
@@ -318,6 +330,8 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
+      if (key.baseUrl !== undefined) return key.baseUrl;
+
       return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
@@ -369,6 +383,42 @@ export function tokenRejectionWords(rejection: ProviderKeyRejection): string {
   return rejection === PROVIDER_KEY_REJECTION.TOO_MANY_TRIES
     ? "Too many tries in the last hour. Try again later."
     : "That isn't a Claude setup-token. Run claude setup-token and paste what it prints.";
+}
+
+export function pastedKeyRejectionWords(
+  target: { readonly provider: CredentialProvider; readonly kind: PastedKeyKind },
+  problem: {
+    readonly reason: PastedKeyRejection;
+    readonly detected?: DetectedPastedKey | undefined;
+  },
+): string {
+  if (problem.reason === PASTED_KEY_REJECTION.WRONG_KIND && problem.detected !== undefined) {
+    const { detected } = problem;
+
+    if (target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
+      if (detected.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) {
+        return "That's an Anthropic API key, not a Claude setup-token. Paste it under Claude's API key option instead.";
+      }
+
+      const other = HARNESS_INFO[detected.provider];
+
+      return `That's ${other.keyNoun}, not a Claude setup-token. Paste it under ${other.name}'s API key option instead.`;
+    }
+
+    if (detected.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
+      return target.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+        ? "That's a Claude setup-token, not an Anthropic API key. Connect your Claude plan and paste it there instead."
+        : `That's a Claude setup-token, not ${HARNESS_INFO[target.provider].keyNoun}. Connect your Claude plan under Claude and paste it there instead.`;
+    }
+
+    const other = HARNESS_INFO[detected.provider];
+
+    return `That's ${other.keyNoun}, not ${HARNESS_INFO[target.provider].keyNoun}. Paste it under ${other.name}'s API key option instead.`;
+  }
+
+  return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+    ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
+    : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
 export const CHATGPT_DEVICE_WORDS = {

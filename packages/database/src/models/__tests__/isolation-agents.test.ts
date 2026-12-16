@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
@@ -18,10 +18,9 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
@@ -42,8 +41,8 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openAccount,
-  openAgentOnOwnTask,
   openChiefOfStaff,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -74,6 +73,7 @@ import {
   writeAgentRunnerRecord,
 } from "../agent-runner-record.js";
 import { recordAgentSandboxOpen, runningAgentSandboxesOf } from "../agent-sandboxes.js";
+import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
   archiveAgent,
@@ -82,6 +82,7 @@ import {
   listPublishedAgentsById,
   listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
+  managerInstructionsOf,
   type NewAgent,
   type NewAgentRepository,
   pinAgent,
@@ -100,10 +101,10 @@ import {
   recordNativeHanded,
   taskNamesOf,
   updateAgentTargetDevice,
+  updateManagerInstructionsCommitted,
 } from "../agent-store.js";
 import { createAutomation, recordAutomationRun } from "../automation-store.js";
 import { registerDevice } from "../device-store.js";
-import { claimReplyButtonPress, makeReplyButton, readReplyButton } from "../reply-buttons.js";
 import { readRunAgents } from "../run-agents.js";
 import { createTask } from "../task-store.js";
 import {
@@ -113,6 +114,8 @@ import {
   readVoiceCall,
 } from "../voice-calls.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
+
+const FIXTURE_PROVIDER = "fixture-provider";
 
 it.layer(getTestDB())(
   "an agent and its conversation, which no account outside its reach reads or writes",
@@ -203,6 +206,82 @@ it.layer(getTestDB())(
 
           return { agentId: id, conversationId, taskId };
         });
+
+      describe("a Manager's instructions read and written by id", () => {
+        it.effect(
+          "a teammate reads a Manager's instructions, never a coding agent's, and an account outside the workspace reads none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              yield* updateManagerInstructionsCommitted(starter, manager.id, "You own billing.");
+              const coder = yield* workspaceAgent(starter, workspace);
+              const asked = [manager.id, coder.agentId];
+
+              assert.deepEqual(
+                [...(yield* managerInstructionsOf(teammate, asked))],
+                [
+                  [
+                    manager.id,
+                    { instructions: "You own billing.", managerRole: null, managerTemplate: null },
+                  ],
+                ],
+              );
+              assert.equal((yield* managerInstructionsOf(outsider, asked)).size, 0);
+            }),
+        );
+
+        it.effect(
+          "a teammate who is no admin rewrites a Manager's instructions, while an account outside the workspace rewrites none and a teammate neither reads nor rewrites another member's Chief of Staff's",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              const chief = yield* openChiefOfStaff(starter, workspace);
+              yield* updateManagerInstructionsCommitted(starter, manager.id, "You own billing.");
+              yield* updateManagerInstructionsCommitted(starter, chief.id, "Keep my week.");
+
+              const wrote = (userId: string, agentId: string, instructions: string) =>
+                Effect.map(
+                  updateManagerInstructionsCommitted(userId, agentId, instructions),
+                  (row) => Option.isSome(row),
+                );
+
+              const standing = (agentId: string) =>
+                Effect.map(
+                  managerInstructionsOf(starter, [agentId]),
+                  (read) => read.get(agentId)?.instructions,
+                );
+
+              assert.deepEqual(
+                {
+                  wrote: [
+                    yield* wrote(teammate, manager.id, "You own billing and refunds."),
+                    yield* wrote(outsider, manager.id, "You own nothing."),
+                    yield* wrote(teammate, chief.id, "Keep the teammate's week."),
+                  ],
+                  chiefReadByTeammate: (yield* managerInstructionsOf(teammate, [chief.id])).size,
+                  standing: [yield* standing(manager.id), yield* standing(chief.id)],
+                },
+                {
+                  wrote: [true, false, false],
+                  chiefReadByTeammate: 0,
+                  standing: ["You own billing and refunds.", "Keep my week."],
+                },
+              );
+            }),
+        );
+      });
 
       describe("the coding-agent store's agents read by id", () => {
         it.effect(
@@ -744,6 +823,7 @@ it.layer(getTestDB())(
                 title: "Flaky tests",
                 archivedAt: null,
                 machine: AGENT_MACHINE.VERCEL,
+                sandboxProvider: null,
               };
 
               assert.deepEqual(
@@ -768,6 +848,25 @@ it.layer(getTestDB())(
                 yield* readAgentHeaderOfConversation(teammate, agent.conversationId),
                 Option.none(),
               );
+            }),
+        );
+        it.effect(
+          "a conversation's agent header reads a sandbox provider this build does not know as none",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              const agent = yield* startIn(starter, workspace);
+              yield* Database.use((db) =>
+                db
+                  .update(agentTable)
+                  .set({ sandboxProvider: sql`'firecracker'` })
+                  .where(eq(agentTable.id, agent.id)),
+              );
+
+              const header = yield* readAgentHeaderOfConversation(starter, agent.conversationId);
+
+              assert.equal(Option.getOrThrow(header).sandboxProvider, null);
             }),
         );
       });
@@ -1362,8 +1461,12 @@ it.layer(getTestDB())(
             .update(conversations)
             .set({ runtimeSessionId: sessionId })
             .where(eq(conversations.id, agent?.conversationId ?? ""));
-          const digest = createHash("sha256").update(sessionId).digest("hex").slice(0, 32);
-          yield* recordAgentSandboxOpen(agentId, useAt(`agent-sandbox-${digest}`, at));
+          const instanceId = `m_${randomUUID()}`;
+          yield* adoptedSessionSandbox(
+            { sessionId, agentId, recordedAt: at },
+            { provider: FIXTURE_PROVIDER, namespace: "", instanceId },
+          );
+          yield* recordAgentSandboxOpen(agentId, useAt(instanceId, at));
 
           return sessionId;
         });
@@ -1570,34 +1673,6 @@ it.layer(getTestDB())(
             );
             assert.deepEqual(yield* readRunAgents(outsider, run), []);
           }),
-      );
-    });
-
-    describe("a reply button", () => {
-      const NOW = new Date("2026-11-10T12:00:00Z");
-
-      const START = {
-        kind: REPLY_BUTTON_ACTION.START,
-        prompt: "Send the invite email through the mail provider.",
-      } as const;
-
-      it.effect("is read and pressed by a member of its workspace, and by no one outside it", () =>
-        Effect.gen(function* () {
-          const owner = yield* openAccount;
-          const stranger = yield* openAccount;
-          const workspace = yield* openWorkspace(owner);
-          yield* openWorkspace(stranger);
-          const agentId = yield* openAgentOnOwnTask(owner, workspace);
-          const buttonId = yield* makeReplyButton(agentId, "Wire up the invite email", START, NOW);
-
-          const read = Option.getOrThrow(yield* readReplyButton(owner, buttonId));
-          assert.deepEqual(
-            { agentId: read.agentId, label: read.label, action: read.action },
-            { agentId, label: "Wire up the invite email", action: START },
-          );
-          assert.equal(Option.isNone(yield* readReplyButton(stranger, buttonId)), true);
-          assert.equal(yield* claimReplyButtonPress(buttonId, stranger, NOW), undefined);
-        }),
       );
     });
   },

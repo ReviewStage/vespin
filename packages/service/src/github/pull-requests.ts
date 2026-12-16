@@ -9,10 +9,12 @@ import {
   type CheckState,
   type CheckSummary,
   CONVERSATION_ENTRY,
+  type ContentEdit,
   DEPLOYMENT_STATE,
   type DeploymentState,
   DIFF_SIDE,
   type DiffSide,
+  EDIT_HISTORY_BOUNDS,
   MERGE_STATE,
   type MergeState,
   OVERVIEW_BOUNDS,
@@ -20,6 +22,7 @@ import {
   PULL_REQUEST_STATE,
   type PullRequestCheck,
   type PullRequestDeployment,
+  type PullRequestEditHistory,
   type PullRequestMerging,
   type PullRequestState,
   REVIEW_STATE,
@@ -85,6 +88,8 @@ const FAILING_STATUS_STATES: ReadonlySet<string> = new Set(["failure", "error"])
 
 const COMPLETED = "completed";
 const PENDING_STATUS_STATE = "pending";
+const ACTIONS_APP_SLUG = "github-actions";
+const REQUIRED_STATUS_CHECKS_RULE = "required_status_checks";
 
 const RUN_CONCLUSION: ReadonlyMap<string, GitHubCheckConclusion> = new Map(
   Object.values(GITHUB_CHECK_CONCLUSION).map((conclusion) => [conclusion, conclusion]),
@@ -164,6 +169,48 @@ const CheckRunsSchema = Schema.Struct({
   ),
 });
 
+const CheckSuitesSchema = Schema.Struct({
+  check_suites: Schema.Array(
+    Schema.Struct({
+      status: Schema.NullOr(Schema.String),
+      latest_check_runs_count: Schema.optionalKey(Schema.Number),
+      app: Schema.optionalKey(
+        Schema.NullOr(Schema.Struct({ slug: Schema.optionalKey(Schema.String) })),
+      ),
+    }),
+  ),
+});
+
+const RequiredContextSchema = Schema.Struct({ context: Schema.String });
+
+const RequiredCheckRulesSchema = Schema.Array(
+  Schema.Struct({
+    type: Schema.String,
+    parameters: Schema.optionalKey(
+      Schema.Struct({
+        required_status_checks: Schema.optionalKey(Schema.Array(RequiredContextSchema)),
+      }),
+    ),
+  }),
+);
+
+const BranchProtectionSchema = Schema.Struct({
+  protection: Schema.optionalKey(
+    Schema.Struct({
+      required_status_checks: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            contexts: Schema.optionalKey(Schema.Array(Schema.String)),
+            checks: Schema.optionalKey(Schema.Array(RequiredContextSchema)),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+
+const WorkflowsSchema = Schema.Struct({ total_count: Schema.Number });
+
 const FILES_PER_PAGE = 100;
 
 const GIT_OBJECT = /^[0-9a-f]{40}$/u;
@@ -220,6 +267,7 @@ const ReviewsSchema = Schema.Array(
     html_url: Schema.optionalKey(Schema.String),
     body_html: Schema.optionalKey(Schema.NullOr(Schema.String)),
     node_id: Schema.optionalKey(Schema.String),
+    last_edited_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
 
@@ -384,6 +432,7 @@ export interface HeadChecks {
   readonly failing: boolean;
   readonly pending: boolean;
   readonly any: boolean;
+  readonly actionsSuite: boolean;
   readonly outcomes: readonly string[];
   readonly checks: readonly HeadCheck[];
 }
@@ -416,6 +465,7 @@ function readChecks<A>(
     failing: false,
     pending: false,
     any: false,
+    actionsSuite: false,
     outcomes: [],
     checks: [],
   };
@@ -449,6 +499,7 @@ export function headChecksOf(
       ),
       pending: answer.check_runs.some((run) => run.status !== COMPLETED),
       any: answer.check_runs.length > 0,
+      actionsSuite: false,
       outcomes: answer.check_runs.map((run) =>
         JSON.stringify(["run", run.id ?? null, run.status, run.conclusion]),
       ),
@@ -469,6 +520,7 @@ export function headChecksOf(
       failing: answer.statuses.some((status) => FAILING_STATUS_STATES.has(status.state)),
       pending: answer.statuses.some((status) => status.state === PENDING_STATUS_STATE),
       any: answer.statuses.length > 0,
+      actionsSuite: false,
       outcomes: answer.statuses.map((status) =>
         JSON.stringify(["status", status.context ?? null, status.state, status.updated_at ?? null]),
       ),
@@ -481,13 +533,116 @@ export function headChecksOf(
     }),
   );
 
-  return Effect.map(Effect.all([runs, statuses]), ([a, b]) => ({
-    failing: a.failing || b.failing,
-    pending: a.pending || b.pending,
-    any: a.any || b.any,
-    outcomes: [...a.outcomes, ...b.outcomes].toSorted(),
-    checks: [...a.checks, ...b.checks],
+  const suites = readChecks(
+    "check suites",
+    bearer.client.request("GET /repos/{owner}/{repo}/commits/{ref}/check-suites", commit),
+    CheckSuitesSchema,
+    (answer) => ({
+      failing: false,
+      pending: answer.check_suites.some(
+        (suite) =>
+          suite.status !== COMPLETED &&
+          (suite.app?.slug === ACTIONS_APP_SLUG || (suite.latest_check_runs_count ?? 0) > 0),
+      ),
+      any: false,
+      actionsSuite: answer.check_suites.some((suite) => suite.app?.slug === ACTIONS_APP_SLUG),
+      outcomes: [],
+      checks: [],
+    }),
+  );
+
+  return Effect.map(Effect.all([runs, statuses, suites]), (read) => ({
+    failing: read.some((each) => each.failing),
+    pending: read.some((each) => each.pending),
+    any: read.some((each) => each.any),
+    actionsSuite: read.some((each) => each.actionsSuite),
+    outcomes: read.flatMap((each) => each.outcomes).toSorted(),
+    checks: read.flatMap((each) => each.checks),
   }));
+}
+
+export interface HeadCiRule {
+  readonly required: readonly string[];
+  readonly runsActions: boolean;
+}
+
+function readOr<A>(
+  what: string,
+  request: Effect.Effect<{ readonly data: unknown }, GitHubFailure>,
+  schema: Schema.Decoder<A>,
+  fallback: A,
+): Read<A> {
+  return githubRead(request, schema).pipe(
+    Effect.catchTag("GitHubNotFound", () => Effect.succeed(fallback)),
+    Effect.catchTag("GitHubForbidden", () =>
+      Effect.as(Effect.logWarning(`the GitHub App may not read a repository's ${what}`), fallback),
+    ),
+  );
+}
+
+export const headCiRuleOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  bearer: GitHubBearer,
+  fullName: string,
+  branch: string,
+): Effect.fn.Return<HeadCiRule, PullRequestReadFailure> {
+  const parts = repositoryParts(fullName);
+
+  const [rules, branchRead] = yield* Effect.all([
+    readOr(
+      "branch rules",
+      bearer.client.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
+        ...parts,
+        branch,
+        per_page: CHECKS_PER_PAGE,
+      }),
+      RequiredCheckRulesSchema,
+      [],
+    ),
+    readOr(
+      "branch protection",
+      bearer.client.request("GET /repos/{owner}/{repo}/branches/{branch}", { ...parts, branch }),
+      BranchProtectionSchema,
+      {},
+    ),
+  ]);
+
+  const protection = branchRead.protection?.required_status_checks;
+
+  const required = [
+    ...new Set([
+      ...rules.flatMap((rule) =>
+        rule.type === REQUIRED_STATUS_CHECKS_RULE
+          ? (rule.parameters?.required_status_checks ?? []).map((check) => check.context)
+          : [],
+      ),
+      ...(protection?.contexts ?? []),
+      ...(protection?.checks ?? []).map((check) => check.context),
+    ]),
+  ];
+
+  if (required.length > 0) return { required, runsActions: false };
+
+  const workflows = yield* readOr(
+    "workflows",
+    bearer.client.request("GET /repos/{owner}/{repo}/actions/workflows", {
+      ...parts,
+      per_page: NEWEST_ONE,
+    }),
+    WorkflowsSchema,
+    { total_count: 0 },
+  );
+
+  return { required, runsActions: workflows.total_count > 0 };
+});
+
+export function headCiRan(checks: HeadChecks, rule: HeadCiRule): boolean {
+  if (!checks.any || checks.pending) return false;
+
+  if (rule.required.length > 0) {
+    return rule.required.every((name) => checks.checks.some((check) => check.name === name));
+  }
+
+  return !rule.runsActions || checks.actionsSuite;
 }
 
 export function checkSummaryOf(
@@ -964,6 +1119,7 @@ const IssueCommentsSchema = Schema.Array(
     created_at: Schema.String,
     html_url: Schema.String,
     node_id: Schema.optionalKey(Schema.String),
+    last_edited_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
     reactions: Schema.optionalKey(ReactionRollupSchema),
   }),
 );
@@ -1014,6 +1170,7 @@ export interface GitHubOverviewConversation {
   readonly after?: string;
   readonly descriptionReactions: readonly GitHubReaction[];
   readonly descriptionSubject: string | undefined;
+  readonly descriptionEditedAt?: number;
 }
 
 export interface GitHubReaction {
@@ -1041,6 +1198,7 @@ interface GitHubConversationEntry {
   readonly reactions: readonly GitHubReaction[];
   readonly subject: string | undefined;
   readonly editable?: boolean;
+  readonly editedAt?: number;
 }
 
 interface GitHubThreadComment {
@@ -1053,6 +1211,7 @@ interface GitHubThreadComment {
   readonly reactions: readonly GitHubReaction[];
   readonly subject: string | undefined;
   readonly editable?: boolean;
+  readonly editedAt?: number;
 }
 
 interface GitHubReviewThread {
@@ -1076,6 +1235,12 @@ function timeOf(spelled: string | null | undefined): number | null {
   const at = Date.parse(spelled ?? "");
 
   return Number.isNaN(at) ? null : at;
+}
+
+function editedAtOf(spelled: string | null | undefined): { readonly editedAt?: number } {
+  const at = timeOf(spelled);
+
+  return at === null ? {} : { editedAt: at };
 }
 
 function nameOf(name: string): string {
@@ -1214,7 +1379,7 @@ function wordsOf(body: string | null | undefined, html: string | null | undefine
     : { html: rendered, body: "", markdown: words, said: true };
 }
 
-const ENTRY_FIELDS = `databaseId id author { __typename login avatarUrl ... on User { databaseId } ... on Bot { databaseId } } body createdAt url`;
+const ENTRY_FIELDS = `databaseId id author { __typename login avatarUrl ... on User { databaseId } ... on Bot { databaseId } } body createdAt lastEditedAt url`;
 
 const OLDER_COMMENTS_QUERY = `query ConversationComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
   repository(owner: $owner, name: $name) {
@@ -1242,6 +1407,7 @@ const CONVERSATION_QUERY = `query Conversation($owner: String!, $name: String!, 
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       id
+      lastEditedAt
       reactionGroups { ...Reaction }
       comments(last: ${OVERVIEW_BOUNDS.MAX_ENTRIES}) {
         pageInfo { hasPreviousPage startCursor }
@@ -1271,6 +1437,7 @@ const CONVERSATION_QUERY = `query Conversation($owner: String!, $name: String!, 
               body
               bodyHTML
               createdAt
+              lastEditedAt
               url
               diffHunk
               pullRequestReview { databaseId state }
@@ -1372,6 +1539,7 @@ const GraphCommentSchema = Schema.Struct({
   author: Schema.NullOr(GraphActorSchema),
   body: Schema.String,
   createdAt: Schema.String,
+  lastEditedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   url: Schema.String,
   bodyHTML: Schema.optionalKey(Schema.String),
   reactionGroups: ReactionGroupsSchema,
@@ -1414,6 +1582,7 @@ const ThreadCommentSchema = Schema.Struct({
   body: Schema.String,
   bodyHTML: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdAt: Schema.String,
+  lastEditedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   url: Schema.String,
   diffHunk: Schema.optionalKey(Schema.NullOr(Schema.String)),
   pullRequestReview: Schema.optionalKey(
@@ -1448,6 +1617,7 @@ const ConversationAnswerSchema = Schema.Struct({
       pullRequest: Schema.NullOr(
         Schema.Struct({
           id: Schema.optionalKey(Schema.String),
+          lastEditedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
           reactionGroups: ReactionGroupsSchema,
           comments: GraphCommentsSchema,
           reviews: GraphReviewsSchema,
@@ -1468,6 +1638,7 @@ interface ReadGraph {
   readonly left: number;
   readonly descriptionReactions: readonly GitHubReaction[];
   readonly descriptionSubject: string | undefined;
+  readonly descriptionEditedAt: number | null;
   readonly commentReactions: ReactionsById;
   readonly reviewReactions: ReactionsById;
 }
@@ -1477,6 +1648,7 @@ const NO_GRAPH: ReadGraph = {
   left: 0,
   descriptionReactions: [],
   descriptionSubject: undefined,
+  descriptionEditedAt: null,
   commentReactions: new Map(),
   reviewReactions: new Map(),
 };
@@ -1574,6 +1746,7 @@ function threadOf(node: typeof ThreadSchema.Type): GitHubReviewThread | undefine
         url: comment.url,
         reactions: reactionsOf(comment.reactionGroups),
         subject: comment.id,
+        ...editedAtOf(comment.lastEditedAt),
       };
     }),
     more: Math.max(0, node.comments.totalCount - read.length),
@@ -1626,6 +1799,7 @@ function restCommentOf(
     created_at: node.createdAt,
     html_url: node.url,
     ...(node.id === undefined ? undefined : { node_id: node.id }),
+    ...(node.lastEditedAt == null ? undefined : { last_edited_at: node.lastEditedAt }),
     ...(reactions === undefined ? undefined : { reactions }),
   };
 }
@@ -1640,6 +1814,7 @@ function restReviewOf(node: typeof GraphReviewSchema.Type): (typeof ReviewsSchem
     html_url: node.url,
     ...(node.bodyHTML === undefined ? undefined : { body_html: node.bodyHTML }),
     ...(node.id === undefined ? undefined : { node_id: node.id }),
+    ...(node.lastEditedAt == null ? undefined : { last_edited_at: node.lastEditedAt }),
   };
 }
 
@@ -1705,6 +1880,7 @@ function conversationReadOf(
         left: Math.max(0, listed.totalCount - listed.nodes.length),
         descriptionReactions: reactionsOf(pullRequest.reactionGroups),
         descriptionSubject: pullRequest.id,
+        descriptionEditedAt: timeOf(pullRequest.lastEditedAt),
         commentReactions: reactionsById(pullRequest.comments),
         reviewReactions: reactionsById(pullRequest.reviews),
       };
@@ -1787,6 +1963,7 @@ function conversationOf(
             ? reactionsAt(read.commentReactions, comment.id)
             : rolledUpReactions(comment.reactions),
         subject: comment.node_id,
+        ...editedAtOf(comment.last_edited_at),
       },
     ];
   });
@@ -1813,6 +1990,7 @@ function conversationOf(
         threads,
         reactions: reactionsAt(read.reviewReactions, review.id),
         subject: review.node_id,
+        ...editedAtOf(review.last_edited_at),
       },
     ];
   });
@@ -2139,6 +2317,9 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
       ...page,
       descriptionReactions: mark(graph.descriptionSubject, graph.descriptionReactions),
       descriptionSubject: graph.descriptionSubject,
+      ...(graph.descriptionEditedAt === null
+        ? undefined
+        : { descriptionEditedAt: graph.descriptionEditedAt }),
     };
   },
 );
@@ -2869,3 +3050,111 @@ export const pullRequestReviewOptions = /* @__PURE__ */ Effect.fn("web/pullReque
     };
   },
 );
+
+const EDIT_HISTORY_QUERY = `query EditHistory($id: ID!) {
+  node(id: $id) {
+    __typename
+    ... on RepositoryNode { repository { nameWithOwner } }
+    ... on PullRequest { number }
+    ... on IssueComment { issue { number } }
+    ... on PullRequestReview { pullRequest { number } }
+    ... on PullRequestReviewComment { pullRequest { number } }
+    ... on UserContentEditable {
+      userContentEdits(first: ${EDIT_HISTORY_BOUNDS.MAX_EDITS}) {
+        nodes { editedAt diff deletedAt editor { login } deletedBy { login } }
+      }
+    }
+  }
+}`;
+
+const EditLoginSchema = Schema.optionalKey(Schema.NullOr(Schema.Struct({ login: Schema.String })));
+
+const NumberedSchema = Schema.optionalKey(Schema.NullOr(Schema.Struct({ number: Schema.Number })));
+
+const EditHistoryAnswerSchema = Schema.Struct({
+  node: Schema.NullOr(
+    Schema.Struct({
+      repository: Schema.optionalKey(Schema.Struct({ nameWithOwner: Schema.String })),
+      number: Schema.optionalKey(Schema.Number),
+      issue: NumberedSchema,
+      pullRequest: NumberedSchema,
+      userContentEdits: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Struct({
+            nodes: Schema.Array(
+              Schema.NullOr(
+                Schema.Struct({
+                  editedAt: Schema.String,
+                  diff: Schema.NullOr(Schema.String),
+                  deletedAt: Schema.NullOr(Schema.String),
+                  editor: EditLoginSchema,
+                  deletedBy: EditLoginSchema,
+                }),
+              ),
+            ),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+
+type EditedNode = NonNullable<(typeof EditHistoryAnswerSchema.Type)["node"]>;
+
+const NO_EDITS: PullRequestEditHistory = { edits: [] };
+
+function editedNumberOf(node: EditedNode): number | undefined {
+  return node.number ?? node.issue?.number ?? node.pullRequest?.number;
+}
+
+function editOf(
+  node: NonNullable<NonNullable<EditedNode["userContentEdits"]>["nodes"][number]>,
+): ContentEdit | undefined {
+  const at = timeOf(node.editedAt);
+
+  if (at === null) return undefined;
+  const deleted = node.deletedAt !== null;
+  const text = deleted ? null : (node.diff ?? "").slice(0, EDIT_HISTORY_BOUNDS.MAX_TEXT_CHARS);
+
+  return {
+    text,
+    at,
+    ...(node.editor == null ? undefined : { by: nameOf(node.editor.login) }),
+    ...(node.deletedBy == null ? undefined : { deletedBy: nameOf(node.deletedBy.login) }),
+  };
+}
+
+function sameEdit(a: ContentEdit, b: ContentEdit): boolean {
+  return a.at === b.at && a.by === b.by && a.text === b.text;
+}
+
+function editsOf(node: EditedNode): readonly ContentEdit[] {
+  const read = (node.userContentEdits?.nodes ?? []).flatMap((edit) =>
+    edit === null ? [] : (editOf(edit) ?? []),
+  );
+
+  return [...read]
+    .sort((a, b) => b.at - a.at)
+    .filter((edit, at, sorted) => !sorted.slice(0, at).some((kept) => sameEdit(kept, edit)));
+}
+
+export function pullRequestEditHistory(
+  bearer: GitHubBearer,
+  fullName: string,
+  number: number,
+  subject: string,
+): Read<PullRequestEditHistory> {
+  return Effect.map(
+    bearer.client.graphql(EDIT_HISTORY_QUERY, { id: subject }, EditHistoryAnswerSchema),
+    (answer) => {
+      const node = answer.node;
+
+      if (node === null) return NO_EDITS;
+      const named = node.repository?.nameWithOwner.toLowerCase();
+
+      if (named !== fullName.toLowerCase() || editedNumberOf(node) !== number) return NO_EDITS;
+
+      return { edits: editsOf(node) };
+    },
+  );
+}

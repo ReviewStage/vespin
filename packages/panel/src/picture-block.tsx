@@ -1,11 +1,13 @@
-import { chipBase64, sizeLabel } from "@repo/features/attachment-model";
+import { chipBase64, type RecordingComparison, sizeLabel } from "@repo/features/attachment-model";
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
+import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
 import {
   ATTACHMENT_CHIP_HOVER,
   ATTACHMENT_CHIP_STATE,
   AttachmentChip,
   type AttachmentChipState,
   AudioPlayer,
+  BeforeAfterPlayer,
   CARD_CORNER,
   CARD_ELEMENT,
   CARD_PADDING,
@@ -14,30 +16,68 @@ import {
   dataUrlMediaType,
   isAudioDataUrl,
   isVideoDataUrl,
+  PictureCommentCount,
   PictureStandIn,
   PictureTile,
+  RECORDING_STEP_RAIL_VIEW,
+  RecordingStepRail,
+  recordingChapters,
+  recordingSteps,
+  VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
+  type VideoPlayerHandle,
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
-import type { CSSProperties } from "react";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
+import { type CSSProperties, useMemo, useRef, useState } from "react";
+import { toUiRecordingMarks } from "./recording-marks.js";
 import { FileTypeIcon } from "./tasks/file-type-icon.js";
 
 export const PICTURE_BLOCK_CLASS = "picture-block my-block-gap block w-fit max-w-full";
 
 export const PICTURE_FRAME_CLASS = "picture-frame w-fit max-w-full";
 
+export const PICTURE_FIT = {
+  DOCUMENT: "document",
+  CHAT: "chat",
+} as const;
+
+export type PictureFit = (typeof PICTURE_FIT)[keyof typeof PICTURE_FIT];
+
 export const PICTURE_IMAGE_CLASS =
   "picture-image block h-auto max-h-picture-most max-w-full object-contain";
+
+const PICTURE_CHAT_IMAGE_CLASS =
+  "picture-image block h-auto max-h-picture-chat-most max-w-full object-contain";
+
+const PICTURE_FRAME_FIT_CLASS = {
+  [PICTURE_FIT.DOCUMENT]: PICTURE_FRAME_CLASS,
+  [PICTURE_FIT.CHAT]: "picture-frame w-fit max-w-picture-chat-wide",
+} as const satisfies Record<PictureFit, string>;
 
 export const PICTURE_PENDING_CLASS =
   "picture-pending grid aspect-screenshot w-picture-stand-in max-w-full cursor-default place-items-center";
 
-const PICTURE_SIZED_CLASS = "w-picture-box max-w-full aspect-picture-box";
+const PICTURE_SIZED_CLASS = {
+  [PICTURE_FIT.DOCUMENT]: "w-picture-box max-w-full aspect-picture-box",
+  [PICTURE_FIT.CHAT]: "w-picture-chat-box max-w-full aspect-picture-box",
+} as const satisfies Record<PictureFit, string>;
 
-const PICTURE_SIZED_IMAGE_CLASS = `picture-image block h-auto ${PICTURE_SIZED_CLASS} object-contain`;
+const PICTURE_UNSIZED_IMAGE_CLASS = {
+  [PICTURE_FIT.DOCUMENT]: PICTURE_IMAGE_CLASS,
+  [PICTURE_FIT.CHAT]: PICTURE_CHAT_IMAGE_CLASS,
+} as const satisfies Record<PictureFit, string>;
 
-const PICTURE_SIZED_PENDING_CLASS = `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`;
+function pictureImageClass(fit: PictureFit, sized: boolean): string {
+  return sized
+    ? `picture-image block h-auto ${PICTURE_SIZED_CLASS[fit]} object-contain`
+    : PICTURE_UNSIZED_IMAGE_CLASS[fit];
+}
+
+function pictureSizedPendingClass(fit: PictureFit): string {
+  return `picture-pending grid ${PICTURE_SIZED_CLASS[fit]} cursor-default place-items-center`;
+}
 
 export const OUTSIDE_GLYPH_CLASS = "mr-[0.25em] size-picture-glyph align-[-0.12em]";
 
@@ -76,14 +116,16 @@ function PictureImage({
   url,
   alt,
   size,
+  fit,
 }: {
   url: string;
   alt: string;
   size: PictureSize | undefined;
+  fit: PictureFit;
 }): React.JSX.Element {
   return (
     <img
-      className={size === undefined ? PICTURE_IMAGE_CLASS : PICTURE_SIZED_IMAGE_CLASS}
+      className={pictureImageClass(fit, size !== undefined)}
       style={size === undefined ? undefined : sizedStyle(size)}
       src={url}
       alt={alt}
@@ -141,6 +183,70 @@ export function PdfFile({
   );
 }
 
+function InlineVideo({
+  dataUrl,
+  label,
+  marks,
+  onExpand,
+}: {
+  dataUrl: string;
+  label: string;
+  marks: readonly WireRecordingMark[] | undefined;
+  onExpand?: (() => void) | undefined;
+}): React.JSX.Element {
+  const uiMarks = useMemo(() => toUiRecordingMarks(marks), [marks]);
+  const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
+  const steps = useMemo(() => recordingSteps(uiMarks), [uiMarks]);
+  const player = useRef<VideoPlayerHandle>(null);
+  const [timeMs, setTimeMs] = useState(0);
+
+  if (uiMarks.length === 0) {
+    return <VideoPlayer dataUrl={dataUrl} label={label} onExpand={onExpand} />;
+  }
+
+  const seek = (nextMs: number) => {
+    setTimeMs(nextMs);
+    player.current?.seek(nextMs);
+  };
+
+  if (steps.length === 0) {
+    return (
+      <VideoPlayer
+        ref={player}
+        dataUrl={dataUrl}
+        label={label}
+        chapters={chapters.length > 0 ? chapters : undefined}
+        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+        onTimeChange={setTimeMs}
+        onExpand={onExpand}
+      />
+    );
+  }
+
+  return (
+    <span className="inline-flex max-w-full items-center gap-item-gap">
+      <VideoPlayer
+        ref={player}
+        dataUrl={dataUrl}
+        label={label}
+        chapters={chapters.length > 0 ? chapters : undefined}
+        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+        onTimeChange={setTimeMs}
+        onExpand={onExpand}
+      />
+      <ReplayPrivate>
+        <RecordingStepRail
+          marks={uiMarks}
+          currentTimeMs={timeMs}
+          onSeek={seek}
+          view={RECORDING_STEP_RAIL_VIEW.COLLAPSED}
+          onExpand={onExpand}
+        />
+      </ReplayPrivate>
+    </span>
+  );
+}
+
 export function PictureBlock({
   ref,
   state,
@@ -150,6 +256,10 @@ export function PictureBlock({
   onOpen,
   pointerOpens = true,
   size,
+  marks,
+  comparison,
+  fit = PICTURE_FIT.DOCUMENT,
+  openComments = 0,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
@@ -159,6 +269,10 @@ export function PictureBlock({
   captionField?: React.ReactNode;
   onOpen?: (() => void) | undefined;
   pointerOpens?: boolean | undefined;
+  marks?: readonly WireRecordingMark[] | undefined;
+  comparison?: RecordingComparison | undefined;
+  fit?: PictureFit | undefined;
+  openComments?: number | undefined;
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
@@ -184,7 +298,20 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READY && isVideoDataUrl(state.url)) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-video="">
-        <VideoPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />
+        {comparison === undefined ? (
+          <InlineVideo dataUrl={state.url} label={alt} marks={marks} onExpand={onOpen} />
+        ) : (
+          <BeforeAfterPlayer
+            beforeDataUrl={comparison.beforeUrl}
+            afterDataUrl={state.url}
+            label={alt}
+            beforeLabel={comparison.beforeLabel}
+            afterLabel={comparison.afterLabel}
+            beforeMarks={comparison.beforeMarks}
+            afterMarks={marks}
+            onExpand={onOpen}
+          />
+        )}
         {said}
       </span>
     );
@@ -206,9 +333,9 @@ export function PictureBlock({
           as={CARD_ELEMENT.SPAN}
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.FLUSH}
-          className={PICTURE_FRAME_CLASS}
+          className={PICTURE_FRAME_FIT_CLASS[fit]}
         >
-          <PictureImage url={state.url} alt={alt} size={size} />
+          <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
         </Card>
         {said}
       </span>
@@ -228,14 +355,16 @@ export function PictureBlock({
             open?.();
           }}
         >
-          <Card
-            as={CARD_ELEMENT.SPAN}
-            corner={CARD_CORNER.CONTROL}
-            padding={CARD_PADDING.FLUSH}
-            className={PICTURE_FRAME_CLASS}
-          >
-            <PictureImage url={state.url} alt={alt} size={size} />
-          </Card>
+          <PictureCommentCount count={openComments}>
+            <Card
+              as={CARD_ELEMENT.SPAN}
+              corner={CARD_CORNER.CONTROL}
+              padding={CARD_PADDING.FLUSH}
+              className={PICTURE_FRAME_FIT_CLASS[fit]}
+            >
+              <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
+            </Card>
+          </PictureCommentCount>
         </PictureTile>
         {said}
       </span>
@@ -249,7 +378,7 @@ export function PictureBlock({
           as={CARD_ELEMENT.SPAN}
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.FLUSH}
-          className={`picture-frame ${size === undefined ? PICTURE_PENDING_CLASS : PICTURE_SIZED_PENDING_CLASS}`}
+          className={`picture-frame ${size === undefined ? PICTURE_PENDING_CLASS : pictureSizedPendingClass(fit)}`}
           style={size === undefined ? undefined : sizedStyle(size)}
         >
           <PictureStandIn state={PICTURE_STATE.READING} words={alt} />

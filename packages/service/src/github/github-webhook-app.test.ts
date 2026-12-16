@@ -1,31 +1,39 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
+  archiveAgent,
   createAgent,
   listPublishedAgents,
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
+import { agentWakeupBooked, bookAgentWakeup } from "@repo/database/models/agent-wakeups";
+import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
+import { claimedRedPullRequestNotice } from "@repo/database/models/red-pull-requests";
+import { updateTask } from "@repo/database/models/task-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openRunningTurn, startTask } from "@repo/database/testing";
+import { messages } from "@repo/database/schemas/storage";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { getTestDB, openManagerAgent, openRunningTurn, startTask } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireBoundaryInput } from "@repo/wire";
+import { GITHUB_LINE_EVENT, MESSAGE_CHANNEL, type WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
+import { DUE_CHECK_OUTCOME } from "../due-checks/due-check-handler.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
@@ -40,10 +48,16 @@ import {
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
-import { agentWakeOf, wakeAgents } from "./agent-wakes.js";
+import {
+  agentWakeOf,
+  checksCompletedWakeOf,
+  isCiCheckWakeupPrompt,
+  wakeAgents,
+} from "./agent-wakes.js";
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
+import { unqueuedPullRequestDueCheck } from "./unqueued-pull-requests.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -67,15 +81,26 @@ interface PullRequestFixture {
   merged: boolean;
   conclusion: string;
   queued?: boolean;
+  checksForbidden?: boolean;
+  autoMerge?: boolean;
+  unresolvedThreads?: number;
+  mergeStateStatus?: string;
+  headBranch?: string;
+  githubDown?: boolean;
+  enqueueAnswered?: boolean;
+  runs?: readonly { name: string; status: string; conclusion: string | null }[];
+  suites?: readonly { slug: string; status: string; runs: number }[];
+  required?: readonly string[];
+  workflows?: number;
 }
 
-function relayRepository(pull: PullRequestFixture, ref: string) {
+function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
   const base = `/repos/${RELAY.owner}/${RELAY.name}`;
 
   const pullJson = () => ({
-    number: 41,
+    number,
     title: "Teammate invitations",
-    html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41`,
+    html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${number}`,
     state: pull.state,
     draft: false,
     merged: pull.merged,
@@ -88,10 +113,43 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
   return (sent: SentToGitHub): Response | undefined => {
     const url = new URL(sent.url);
 
+    if (url.pathname === "/graphql" && pull.githubDown === true) {
+      return Response.json({ message: "Server Error" }, { status: 502 });
+    }
+
+    if (url.pathname === "/graphql" && sent.method === "POST" && sent.body.includes("mutation")) {
+      const mergeQueueEntry = pull.enqueueAnswered === false ? null : { position: 1 };
+
+      return Response.json({ data: { enqueuePullRequest: { mergeQueueEntry } } });
+    }
+
     if (url.pathname === "/graphql" && sent.method === "POST") {
       const mergeQueueEntry = pull.queued === true ? { position: 1 } : null;
+      const autoMergeRequest = pull.autoMerge === true ? { mergeMethod: "SQUASH" } : null;
 
-      return Response.json({ data: { repository: { pullRequest: { mergeQueueEntry } } } });
+      const reviewThreads = {
+        nodes: [
+          { isResolved: true },
+          ...Array.from({ length: pull.unresolvedThreads ?? 0 }, () => ({ isResolved: false })),
+        ],
+      };
+
+      return Response.json({
+        data: {
+          repository: {
+            pullRequest: {
+              id: `PR_${number}`,
+              state: pull.state.toUpperCase(),
+              headRefName: pull.headBranch ?? ref,
+              headRefOid: HEAD_SHA,
+              mergeStateStatus: pull.mergeStateStatus ?? "CLEAN",
+              mergeQueueEntry,
+              autoMergeRequest,
+              reviewThreads,
+            },
+          },
+        },
+      });
     }
 
     if (!url.pathname.startsWith(base)) return undefined;
@@ -101,13 +159,46 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
 
     if (path === "/pulls") return Response.json([pullJson()]);
 
-    if (path === "/pulls/41") return Response.json(pullJson());
+    if (path === `/pulls/${number}`) return Response.json(pullJson());
+
+    if (pull.checksForbidden === true && path.startsWith(`/commits/${HEAD_SHA}/`)) {
+      return Response.json({ message: "Resource not accessible by integration" }, { status: 403 });
+    }
 
     if (path === `/commits/${HEAD_SHA}/check-runs`) {
+      const runs = pull.runs ?? [
+        { name: "build", status: "completed", conclusion: pull.conclusion },
+      ];
+
+      return Response.json({ total_count: runs.length, check_runs: runs });
+    }
+
+    if (path === `/commits/${HEAD_SHA}/check-suites` && pull.suites !== undefined) {
       return Response.json({
-        total_count: 1,
-        check_runs: [{ name: "build", status: "completed", conclusion: pull.conclusion }],
+        total_count: pull.suites.length,
+        check_suites: pull.suites.map((suite) => ({
+          status: suite.status,
+          app: { slug: suite.slug },
+          latest_check_runs_count: suite.runs,
+        })),
       });
+    }
+
+    if (path === "/rules/branches/main" && pull.required !== undefined) {
+      return Response.json([
+        { type: "pull_request", parameters: { required_approving_review_count: 0 } },
+        {
+          type: "required_status_checks",
+          parameters: {
+            required_status_checks: pull.required.map((context) => ({ context })),
+            strict_required_status_checks_policy: false,
+          },
+        },
+      ]);
+    }
+
+    if (path === "/actions/workflows" && pull.workflows !== undefined) {
+      return Response.json({ total_count: pull.workflows, workflows: [] });
     }
 
     if (path === `/commits/${HEAD_SHA}/status`) {
@@ -209,11 +300,11 @@ function delivery(
 
 const repository = { full_name: RELAY_FULL_NAME, private: true };
 
-function pullRequestDelivery(action: string, ref: string) {
-  return { action, repository, pull_request: { number: 41, title: "Ignored", head: { ref } } };
+function pullRequestDelivery(action: string, ref: string, number = 41) {
+  return { action, repository, pull_request: { number, title: "Ignored", head: { ref } } };
 }
 
-const openAgent = (pull: PullRequestFixture) =>
+const openAgent = (pull: PullRequestFixture, number = 41) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
     yield* connectAgentApiKeys(owner);
@@ -247,7 +338,13 @@ const openAgent = (pull: PullRequestFixture) =>
 
     const ref = `agent/teammate-invitations-${randomUUID()}`;
     yield* updateAgentBranch(owner, agent.id, ref);
-    const github = githubReaching([installation], undefined, undefined, relayRepository(pull, ref));
+
+    const github = githubReaching(
+      [installation],
+      undefined,
+      undefined,
+      relayRepository(pull, ref, number),
+    );
 
     const kept = (): Effect.Effect<
       AgentPullRequest | null | undefined,
@@ -554,6 +651,951 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         yield* openRunningTurn(agent, []);
 
         assert.equal(yield* reviewed(5_002), 0);
+      }),
+  );
+  it("classifies CI and PR-check wakeup prompts conservatively", () => {
+    for (const prompt of [
+      "Read the checks on pull request #41",
+      "Read the checks.",
+      "Check CI status on PR #41",
+      "Poll GitHub Actions on branch agent/fix",
+      "Wait for check runs to finish",
+      "Verify status checks on #41",
+      "Run gh pr checks on #41",
+      "Check if all checks are green",
+    ]) {
+      expect(isCiCheckWakeupPrompt(prompt)).toBe(true);
+    }
+
+    for (const prompt of [
+      "Remind the developer about the deploy window",
+      "Follow up on Slack if Dean has not replied",
+      "Check if PR #41 was reviewed by @alice",
+      "Check if PR #41 has been merged",
+      "Run health checks on staging",
+      "Check Vercel deployment logs",
+      "Check if the production migration finished",
+    ]) {
+      expect(isCiCheckWakeupPrompt(prompt)).toBe(false);
+    }
+  });
+  it.effect(
+    "skips green checks-completed wakes only when auto-merge is armed, and cancels CI wakeups while preserving unrelated timers",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          autoMerge: true,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        const due = new Date(now + 300_000);
+        const dueSince = new Date(now);
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const suitePayload = (conclusion: string) => ({
+          action: "completed",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          check_suite: {
+            head_branch: ref,
+            head_sha: HEAD_SHA,
+            conclusion,
+            updated_at: "2026-11-13T12:00:00Z",
+            app: { slug: "github-actions", id: 15_368 },
+            pull_requests: [{ number: 41 }],
+          },
+        });
+
+        const wakeCompleted = (conclusion: string) => {
+          const wake = checksCompletedWakeOf("check_suite", suitePayload(conclusion), now);
+
+          if (wake === undefined) throw new Error("expected checks-completed wake");
+
+          return wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+        };
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Read the checks on pull request #41",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(0);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Follow up on Slack about the deploy window",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(0);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(true);
+
+        pull.autoMerge = false;
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI status on PR #41",
+        });
+
+        expect(yield* wakeCompleted("success")).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        pull.autoMerge = true;
+        pull.conclusion = "failure";
+        expect(yield* wakeCompleted("failure")).toBe(1);
+      }),
+  );
+  it.effect(
+    "tells the agent when open review threads keep an armed pull request with green checks out of the queue",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          autoMerge: false,
+          unresolvedThreads: 2,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const wake = checksCompletedWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "success",
+              updated_at: "2026-12-15T19:50:13Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: 41 }],
+            },
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        const woken = () =>
+          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        expect(yield* woken()).toBe(1);
+        pull.autoMerge = true;
+        expect(yield* woken()).toBe(1);
+
+        const [unarmed, held] = (yield* agentQueueNow(agent.id)).messages;
+        expect(unarmed?.text).not.toContain("review threads");
+        expect(held?.text).toContain("None failed, but 2 review threads are still open");
+        expect(held?.text).toContain("resolveReviewThread");
+      }),
+  );
+  it.effect(
+    "queues an armed pull request with green checks that GitHub left unqueued once its recheck comes due",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          autoMerge: true,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+        const armed: DueCheck[] = [];
+        const services = Layer.mergeAll(github.layer, HARNESS.layer);
+
+        const wake = checksCompletedWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "success",
+              updated_at: "2026-12-15T19:50:13Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: 41 }],
+            },
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        expect(
+          yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provideService(DueCheckListener, {
+              heard: (check) => Effect.sync(() => void armed.push(check)),
+            }),
+            Effect.provide(services),
+          ),
+        ).toBe(0);
+
+        const [recheck] = armed;
+        expect(armed).toHaveLength(1);
+        expect(recheck?.kind).toBe(DUE_CHECK_KIND.UNQUEUED_PULL_REQUEST);
+        expect(recheck?.dueAt).toBeGreaterThanOrEqual(now + 180_000);
+
+        if (recheck === undefined) throw new Error("expected an armed recheck");
+
+        const enqueues = () =>
+          github.sent.filter((sent) => sent.body.includes("enqueuePullRequest"));
+
+        const recheckOutcome = Effect.map(
+          Effect.provide(unqueuedPullRequestDueCheck.handle(recheck.id, recheck.dueAt), services),
+          (answered) => answered.outcome,
+        );
+
+        pull.mergeStateStatus = "BLOCKED";
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.mergeStateStatus = "CLEAN";
+        pull.queued = true;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.queued = false;
+        pull.headBranch = "agent/someone-elses-branch";
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.headBranch = ref;
+        pull.autoMerge = false;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        expect(enqueues()).toHaveLength(0);
+        pull.autoMerge = true;
+        pull.githubDown = true;
+        expect(yield* Effect.exit(recheckOutcome)).toSatisfy(Exit.isFailure);
+        pull.githubDown = false;
+        pull.enqueueAnswered = false;
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.SETTLED);
+        pull.enqueueAnswered = true;
+        github.sent.length = 0;
+
+        expect(yield* recheckOutcome).toBe(DUE_CHECK_OUTCOME.ACTED);
+
+        const [enqueue] = enqueues();
+        expect(enqueues()).toHaveLength(1);
+        expect(JSON.parse(enqueue?.body ?? "{}").variables).toEqual({
+          pullRequestId: "PR_41",
+          expectedHeadOid: HEAD_SHA,
+        });
+      }),
+  );
+  it.effect("arms no queue recheck for a pull request without auto-merge armed", () =>
+    Effect.gen(function* () {
+      const pull: PullRequestFixture = { state: "open", merged: false, conclusion: "success" };
+      const { github, ref, agent } = yield* openAgent(pull);
+      const now = yield* Clock.currentTimeMillis;
+      yield* beginAgentBoot(agent.id, new Date(now), undefined);
+      yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+      const armed: DueCheck[] = [];
+
+      const wake = checksCompletedWakeOf(
+        "check_suite",
+        {
+          action: "completed",
+          repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+          check_suite: {
+            head_branch: ref,
+            head_sha: HEAD_SHA,
+            conclusion: "success",
+            updated_at: "2026-12-15T19:50:13Z",
+            app: { slug: "github-actions", id: 15_368 },
+            pull_requests: [{ number: 41 }],
+          },
+        },
+        now,
+      );
+
+      if (wake === undefined) throw new Error("expected checks-completed wake");
+
+      expect(
+        yield* wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+          Effect.provideService(DueCheckListener, {
+            heard: (check) => Effect.sync(() => void armed.push(check)),
+          }),
+          Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+        ),
+      ).toBe(1);
+
+      expect(armed).toHaveLength(0);
+      expect(github.sent.filter((sent) => sent.body.includes("enqueuePullRequest"))).toHaveLength(
+        0,
+      );
+    }),
+  );
+  it.effect(
+    "waits for the head's real CI before telling the agent every check finished, then tells it once",
+    () =>
+      Effect.gen(function* () {
+        const reviewers = [
+          { name: "CodeRabbit", status: "completed", conclusion: "neutral" },
+          { name: "cubic · AI code reviewer", status: "completed", conclusion: "neutral" },
+        ];
+
+        const reviewerSuites = [
+          { slug: "coderabbitai", status: "completed", runs: 1 },
+          { slug: "cubic-dev-ai", status: "completed", runs: 1 },
+          { slug: "greptile-apps", status: "queued", runs: 0 },
+        ];
+
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          runs: reviewers,
+          suites: reviewerSuites,
+          required: ["CI"],
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const wake = checksCompletedWakeOf(
+          "check_run",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_run: {
+              head_sha: HEAD_SHA,
+              completed_at: "2026-12-16T11:22:12Z",
+              app: { slug: "coderabbitai", id: 347_564 },
+              check_suite: { head_branch: ref },
+              pull_requests: [{ number: 41, head: { ref } }],
+            },
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        const woken = () =>
+          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        expect(yield* woken()).toBe(0);
+
+        pull.suites = [...reviewerSuites, { slug: "github-actions", status: "queued", runs: 0 }];
+        expect(yield* woken()).toBe(0);
+
+        pull.runs = [
+          ...reviewers,
+          { name: "Turnstile Select plan", status: "completed", conclusion: "success" },
+        ];
+        pull.suites = [
+          ...reviewerSuites,
+          { slug: "github-actions", status: "in_progress", runs: 1 },
+        ];
+        expect(yield* woken()).toBe(0);
+        expect((yield* agentQueueNow(agent.id)).messages).toHaveLength(0);
+
+        pull.runs = [
+          ...pull.runs,
+          { name: "Lint", status: "completed", conclusion: "success" },
+          { name: "CI", status: "completed", conclusion: "success" },
+        ];
+        pull.suites = [...reviewerSuites, { slug: "github-actions", status: "completed", runs: 3 }];
+        yield* woken();
+        yield* woken();
+
+        const told = (yield* agentQueueNow(agent.id)).messages;
+        expect(told).toHaveLength(1);
+        expect(told[0]?.text).toContain(HEAD_SHA);
+      }),
+  );
+  it.effect(
+    "without required checks, waits for a GitHub Actions suite where the repository runs workflows",
+    () =>
+      Effect.gen(function* () {
+        const reviewer = { name: "CodeRabbit", status: "completed", conclusion: "neutral" };
+
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          runs: [reviewer],
+          suites: [{ slug: "coderabbitai", status: "completed", runs: 1 }],
+          workflows: 2,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const wake = checksCompletedWakeOf(
+          "status",
+          {
+            state: "success",
+            sha: HEAD_SHA,
+            updated_at: "2026-12-16T11:22:12Z",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            sender: { login: "octo-member", id: 4242 },
+            branches: [{ name: ref }],
+          },
+          now,
+        );
+
+        if (wake === undefined) throw new Error("expected checks-completed wake");
+
+        const woken = () =>
+          wakeAgents(routedSessions, wake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        expect(yield* woken()).toBe(0);
+
+        pull.runs = [reviewer, { name: "build", status: "completed", conclusion: "success" }];
+        pull.suites = [
+          { slug: "coderabbitai", status: "completed", runs: 1 },
+          { slug: "github-actions", status: "completed", runs: 1 },
+        ];
+        expect(yield* woken()).toBe(1);
+      }),
+  );
+  it.effect(
+    "cancels only CI wakeups on check-failed and cancels all pending wakeups on merged or closed without skipping wakes",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "failure",
+          autoMerge: true,
+        };
+
+        const { github, ref, agent } = yield* openAgent(pull);
+        const now = yield* Clock.currentTimeMillis;
+        const due = new Date(now + 300_000);
+        const dueSince = new Date(now);
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+
+        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+
+        const failWake = agentWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "failure",
+              updated_at: "2026-11-13T12:00:00Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: 41 }],
+            },
+          },
+          now,
+        );
+
+        if (failWake === undefined) throw new Error("expected check-failed wake");
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Check CI on PR #41",
+        });
+
+        expect(
+          yield* wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Remind the developer about the deploy window",
+        });
+
+        expect(
+          yield* wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(true);
+
+        const endWake = (merged: boolean) =>
+          agentWakeOf(
+            "pull_request",
+            {
+              action: "closed",
+              repository,
+              sender: { login: "octo-member", id: 4242 },
+              pull_request: {
+                number: 41,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41`,
+                state: "closed",
+                merged,
+                closed_at: "2026-11-13T12:05:00Z",
+                head: { ref },
+              },
+            },
+            now,
+          );
+
+        const mergedWake = endWake(true);
+
+        if (mergedWake === undefined) throw new Error("expected merged wake");
+        expect(
+          yield* wakeAgents(routedSessions, mergedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+
+        yield* bookAgentWakeup(agent.id, {
+          at: due,
+          prompt: "Follow up on Slack if Dean has not replied",
+        });
+
+        const closedWake = endWake(false);
+
+        if (closedWake === undefined) throw new Error("expected closed wake");
+        expect(
+          yield* wakeAgents(routedSessions, closedWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          ),
+        ).toBe(1);
+        expect(yield* agentWakeupBooked(agent.id, dueSince)).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "strictly allowlists known boilerplate [bot] issue_comment wakes while never filtering failed deploys, actionable bot comments, human comments, or pull_request_review findings",
+    () =>
+      Effect.sync(() => {
+        const now = Date.parse("2026-12-11T12:00:00Z");
+
+        const prComment = (login: string, body: string) =>
+          agentWakeOf(
+            "issue_comment",
+            {
+              action: "created",
+              repository,
+              sender: { login },
+              comment: {
+                id: 901,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41#issuecomment-901`,
+                created_at: "2026-12-11T12:00:00Z",
+                body,
+              },
+              issue: { number: 41, pull_request: { url: "ignored" } },
+            },
+            now,
+          );
+
+        expect(
+          prComment(
+            "coderabbitai[bot]",
+            "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n## Walkthrough\nChanges summary.",
+          ),
+        ).toBeUndefined();
+
+        expect(
+          prComment(
+            "coderabbitai[bot]",
+            "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n> [!IMPORTANT]\n> ## Review skipped",
+          ),
+        ).toBeUndefined();
+
+        expect(
+          prComment(
+            "cubic-dev-ai[bot]",
+            "<!-- cubic:review-summary:start -->\n**All reported issues were addressed** across 4 files\n<!-- cubic:review-summary:end -->",
+          ),
+        ).toBeUndefined();
+
+        expect(
+          prComment(
+            "vercel[bot]",
+            "[vc]: #abc123\nThe latest updates on your projects. Learn more about [Vercel for GitHub](https://vercel.link/github-learn-more).\n| Project | Deployment | Actions |\n| vespin | ![Ready](https://vercel.com/static/status/ready.svg) [Ready](https://vercel.com/stage-review/vespin/abc) | [Preview](https://vespin-git-fix-error-handling.vercel.app) |",
+          ),
+        ).toBeUndefined();
+
+        expect(
+          prComment(
+            "vercel[bot]",
+            "[vc]: #abc123\nThe latest updates on your projects. Learn more about [Vercel for GitHub](https://vercel.link/github-learn-more).\n| Project | Deployment |\n| vespin | ![Error](https://vercel.com/static/status/error.svg) [Error](https://vercel.com/stage-review/vespin/abc) |",
+          ),
+        ).toBeDefined();
+
+        expect(
+          prComment(
+            "vercel[bot]",
+            "[vc]: #abc123\nThe latest updates on your projects. Learn more about [Vercel for GitHub](https://vercel.link/github-learn-more).\n| app | ![Ready](https://vercel.com/static/status/ready.svg) |\n| docs | ![Error](https://vercel.com/static/status/error.svg) |",
+          ),
+        ).toBeDefined();
+
+        expect(
+          prComment(
+            "coderabbitai[bot]",
+            "Good question — the retry loop uses exponential backoff with jitter.",
+          ),
+        ).toBeDefined();
+
+        expect(
+          prComment("cubic-dev-ai[bot]", "Found a race condition in the webhook handler."),
+        ).toBeDefined();
+
+        expect(
+          prComment("sentry[bot]", "New unresolved issue detected on this branch."),
+        ).toBeDefined();
+
+        expect(
+          prComment(
+            "dean",
+            "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n## Walkthrough",
+          ),
+        ).toBeDefined();
+
+        expect(
+          agentWakeOf(
+            "pull_request_review",
+            {
+              action: "submitted",
+              repository,
+              sender: { login: "coderabbitai[bot]" },
+              review: {
+                id: 7001,
+                state: "COMMENTED",
+                body: "Potential null dereference on line 42.",
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41#pullrequestreview-7001`,
+                submitted_at: "2026-12-11T12:00:00Z",
+              },
+              pull_request: { number: 41, head: { ref: "agent/test" } },
+            },
+            now,
+          ),
+        ).toBeDefined();
+      }),
+  );
+
+  it.effect(
+    "caps [bot] review wakes at 3 rounds per PR, notifies the task's Manager once per capped cycle, and resets on human comment or review without capping humans",
+    () =>
+      Effect.gen(function* () {
+        const pull = { state: "open", merged: false, conclusion: "success" } as const;
+        const prNumber = 41_042;
+        const { github, ref, owner, agent, task } = yield* openAgent({ ...pull }, prNumber);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* updateTask(owner, task.id, { managerAgentId: manager.id });
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        const appLogin = `${GITHUB_FIXTURE.SLUG}[bot]`;
+
+        const sendReview = (login: string, id: number, deliveryId: string = randomUUID()) => {
+          const wake = agentWakeOf(
+            "pull_request_review",
+            {
+              action: "submitted",
+              repository,
+              sender: { login },
+              review: {
+                id,
+                state: "COMMENTED",
+                body: `Review ${id}`,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${prNumber}#pullrequestreview-${id}`,
+                submitted_at: "2026-12-11T12:00:00Z",
+              },
+              pull_request: { number: prNumber, head: { ref } },
+            },
+            now,
+          );
+
+          if (wake === undefined) throw new Error("expected wake");
+
+          return wakeAgents(routedSessions, wake, deliveryId, appLogin).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+        };
+
+        const sendComment = (login: string, id: number, body: string) => {
+          const wake = agentWakeOf(
+            "issue_comment",
+            {
+              action: "created",
+              repository,
+              sender: { login },
+              comment: {
+                id,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${prNumber}#issuecomment-${id}`,
+                created_at: "2026-12-11T12:05:00Z",
+                body,
+              },
+              issue: { number: prNumber, pull_request: { url: "ignored" } },
+            },
+            now,
+          );
+
+          if (wake === undefined) throw new Error("expected wake");
+
+          return wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+        };
+
+        const managerMessages = () =>
+          Database.use((db) =>
+            db
+              .select({ id: messages.id, clientId: messages.clientId })
+              .from(messages)
+              .where(eq(messages.conversationId, manager.conversationId)),
+          );
+
+        const round3Delivery = randomUUID();
+        expect(yield* sendReview("coderabbitai[bot]", 8_001)).toBe(1);
+        expect(yield* sendReview("coderabbitai[bot]", 8_002)).toBe(1);
+        expect(yield* sendReview("coderabbitai[bot]", 8_003, round3Delivery)).toBe(1);
+
+        expect(yield* sendReview("coderabbitai[bot]", 8_003, round3Delivery)).toBe(1);
+        expect(yield* managerMessages()).toHaveLength(0);
+
+        expect(yield* sendReview("coderabbitai[bot]", 8_004)).toBe(0);
+        expect(yield* managerMessages()).toHaveLength(1);
+
+        expect(yield* sendReview("cubic-dev-ai[bot]", 8_005)).toBe(0);
+        expect(yield* managerMessages()).toHaveLength(1);
+
+        expect(yield* sendReview("dean", 8_006)).toBe(1);
+
+        expect(yield* sendReview("coderabbitai[bot]", 8_007)).toBe(1);
+        expect(yield* sendReview("coderabbitai[bot]", 8_008)).toBe(1);
+        expect(yield* sendReview("coderabbitai[bot]", 8_009)).toBe(1);
+        expect(yield* sendReview("coderabbitai[bot]", 8_010)).toBe(0);
+        expect(yield* managerMessages()).toHaveLength(2);
+
+        expect(yield* sendComment("dean", 8_011, "Please take another look.")).toBe(1);
+        expect(yield* sendReview("coderabbitai[bot]", 8_012)).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "tells the task's Manager once per head when a check fails on an archived agent's open pull request",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = { state: "open", merged: false, conclusion: "failure" };
+        const prNumber = 41_077;
+        const { github, ref, owner, agent, task } = yield* openAgent(pull, prNumber);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* updateTask(owner, task.id, { managerAgentId: manager.id });
+        yield* archiveAgent(owner, agent.id, true);
+        const now = yield* Clock.currentTimeMillis;
+
+        const failWake = agentWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "failure",
+              updated_at: "2026-12-15T12:00:00Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: prNumber }],
+            },
+          },
+          now,
+        );
+
+        if (failWake === undefined) throw new Error("expected check-failed wake");
+
+        const sendFailure = () =>
+          wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        const managerWords = () =>
+          Database.use((db) =>
+            db
+              .select({ parts: messages.parts })
+              .from(messages)
+              .where(eq(messages.conversationId, manager.conversationId)),
+          );
+
+        pull.conclusion = "success";
+        expect(yield* sendFailure()).toBe(0);
+        expect(yield* managerWords()).toHaveLength(0);
+
+        pull.conclusion = "failure";
+        expect(yield* sendFailure()).toBe(1);
+        expect(yield* sendFailure()).toBe(1);
+        const told = yield* managerWords();
+        expect(told).toHaveLength(1);
+        const words = JSON.stringify(told[0]?.parts);
+        expect(words).toContain(`#${prNumber}`);
+        expect(words).toContain("- build");
+
+        expect(
+          yield* claimedRedPullRequestNotice({
+            organizationId: agent.organizationId,
+            repository: RELAY_FULL_NAME.toLowerCase(),
+            number: prNumber,
+            managerAgentId: manager.id,
+            at: new Date(yield* Clock.currentTimeMillis),
+          }),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "still tells the task's Manager when the archived agent's head checks cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const pull: PullRequestFixture = {
+          state: "open",
+          merged: false,
+          conclusion: "success",
+          checksForbidden: true,
+        };
+
+        const prNumber = 41_078;
+        const { github, ref, owner, agent, task } = yield* openAgent(pull, prNumber);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        yield* updateTask(owner, task.id, { managerAgentId: manager.id });
+        yield* archiveAgent(owner, agent.id, true);
+        const now = yield* Clock.currentTimeMillis;
+
+        const failWake = agentWakeOf(
+          "check_suite",
+          {
+            action: "completed",
+            repository: { ...repository, html_url: `https://github.com/${RELAY_FULL_NAME}` },
+            check_suite: {
+              head_branch: ref,
+              head_sha: HEAD_SHA,
+              conclusion: "failure",
+              updated_at: "2026-12-15T12:00:00Z",
+              app: { slug: "github-actions", id: 15_368 },
+              pull_requests: [{ number: prNumber }],
+            },
+          },
+          now,
+        );
+
+        if (failWake === undefined) throw new Error("expected check-failed wake");
+
+        const sendFailure = () =>
+          wakeAgents(routedSessions, failWake, randomUUID(), undefined).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+
+        const managerWords = () =>
+          Database.use((db) =>
+            db
+              .select({ parts: messages.parts })
+              .from(messages)
+              .where(eq(messages.conversationId, manager.conversationId)),
+          );
+
+        expect(yield* sendFailure()).toBe(1);
+        expect(yield* managerWords()).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "counts committed PR review wakes in messages, caps cleanly when the task has no Manager, and resets on a committed human comment",
+    () =>
+      Effect.gen(function* () {
+        const pull = { state: "open", merged: false, conclusion: "success" } as const;
+        const { github, ref, agent } = yield* openAgent({ ...pull });
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        const appLogin = `${GITHUB_FIXTURE.SLUG}[bot]`;
+        const writer = yield* storeWriter({ tools: {} });
+        const target = { userId: agent.userId, conversationId: agent.conversationId };
+
+        const writeWakeLine = (
+          clientKey: string,
+          event: typeof GITHUB_LINE_EVENT.REVIEW | typeof GITHUB_LINE_EVENT.COMMENT,
+          by: string,
+        ) =>
+          writer.writeAwaitingLine(
+            target,
+            {
+              text: `${event} by ${by}`,
+              clientKey,
+              sender: { kind: MESSAGE_SENDER.GITHUB, login: by },
+              metadata: {
+                channel: MESSAGE_CHANNEL.GITHUB,
+                event,
+                repository: RELAY_FULL_NAME,
+                number: 41,
+                url: `https://github.com/${RELAY_FULL_NAME}/pull/41`,
+                by,
+                outside_words: false,
+              },
+            },
+            Effect.succeed(true),
+          );
+
+        const sendBotReview = (id: number) => {
+          const wake = agentWakeOf(
+            "pull_request_review",
+            {
+              action: "submitted",
+              repository,
+              sender: { login: "coderabbitai[bot]" },
+              review: {
+                id,
+                state: "COMMENTED",
+                body: `Review ${id}`,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41#pullrequestreview-${id}`,
+                submitted_at: "2026-12-11T12:00:00Z",
+              },
+              pull_request: { number: 41, head: { ref } },
+            },
+            now,
+          );
+
+          if (wake === undefined) throw new Error("expected wake");
+
+          return wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+        };
+
+        yield* writeWakeLine("committed-1", GITHUB_LINE_EVENT.REVIEW, "coderabbitai[bot]");
+        yield* writeWakeLine("committed-2", GITHUB_LINE_EVENT.REVIEW, "coderabbitai[bot]");
+        yield* writeWakeLine("committed-3", GITHUB_LINE_EVENT.REVIEW, "cubic-dev-ai[bot]");
+
+        expect(yield* sendBotReview(9_004)).toBe(0);
+
+        yield* writeWakeLine("committed-human", GITHUB_LINE_EVENT.COMMENT, "dean");
+        expect(yield* sendBotReview(9_005)).toBe(1);
       }),
   );
 });

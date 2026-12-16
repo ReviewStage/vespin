@@ -28,10 +28,8 @@ type AuthMarkParty =
       mcpClient: true;
     };
 
-function partyArt({ provider, mcpClient }: AuthMarkParty): React.JSX.Element {
-  if (mcpClient === true) return <McpIcon />;
-
-  if (provider === undefined) return <ProductMark inherit />;
+function partyArt({ provider }: { provider?: MarkProvider | undefined }): React.JSX.Element {
+  if (provider === undefined) return <McpIcon />;
 
   return <ProviderMark provider={provider} size={PROVIDER_MARK_SIZE.SLOT} />;
 }
@@ -56,6 +54,15 @@ export function AuthMark({
 }: AuthMarkParty & {
   tone?: LandingTone | undefined;
 }): React.JSX.Element {
+  if (party.provider === undefined && party.mcpClient === undefined) {
+    return (
+      <span className="ui-auth-own relative inline-flex size-auth-mark">
+        <ProductMark fill />
+        <AuthBadge tone={tone} />
+      </span>
+    );
+  }
+
   return (
     <span className="ui-auth-ring relative inline-grid place-items-center size-auth-ring box-border border border-border rounded-ui-full bg-surface text-foreground">
       {partyArt(party)}

@@ -31,6 +31,7 @@ import {
   AGENT_INBOX_WRITE_RENAMES,
   AGENT_NOT_FOUND_RENAMES,
   AGENT_RENAMES,
+  AGENT_REWIND_RENAMES,
   AGENT_START_RENAMES,
   type AgentAgentAnswer,
   type AgentApprovalAnswerView,
@@ -45,6 +46,7 @@ import {
   type AgentInboxAttachmentView,
   type AgentInboxItemHomeView,
   type AgentInboxMessagedView,
+  type AgentInboxRankNowView,
   type AgentInboxReadAllView,
   type AgentInboxReadStateView,
   type AgentInboxTakenBackView,
@@ -65,6 +67,7 @@ import {
   type AgentWorkspaceToolsAnswerView,
   type AllowedCommandsAnswerView,
   type AllowedCommandsWriteAnswerView,
+  type AttachmentUploadAnswerView,
   type ChaptersProviderAnswer,
   type ChatGptDeviceLoginParams,
   type ChatGptDevicePollAnswerView,
@@ -94,10 +97,12 @@ import {
   type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
   type ManagerChatThreadDeleteAnswerView,
+  type ManagerChatVersionsAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
   type MemorySaveAnswerView,
   type MemorySaveParams,
+  type MessagePreviewAnswerView,
   type PlanUsageRefreshParams,
   type ProviderKeyForAgentsParams,
   type ProviderKeyRemoveParams,
@@ -110,10 +115,8 @@ import {
   type PushDeviceNotifyParams,
   type PushDeviceRegisterParams,
   type PushDeviceStatusAnswerView,
-  type ReplyButtonAnswerView,
-  type ReplyButtonParams,
-  type ReplyButtonPressAnswerView,
-  type ReplyButtonPressParams,
+  type SentListAnswerView,
+  type SentListParams,
   type SlackConfigTokenAnswerView,
   type SlackConfigTokenParams,
   type SlackConfigTokenSaveParams,
@@ -122,7 +125,8 @@ import {
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
   type SlackManagerAppListParams,
-  type SlackManagerAppParams,
+  type SlackManagerAppRenameAnswerView,
+  type SlackManagerAppRenameParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -155,6 +159,7 @@ import {
   type AgentRenameRequest,
   type AgentServersRequest,
   type AgentStartRequest,
+  type AttachmentUploadRequest,
   agentChatSendRequestSchema,
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
@@ -163,6 +168,7 @@ import {
   agentRenameRequestSchema,
   agentServersRequestSchema,
   agentStartRequestOnWire,
+  attachmentUploadRequestSchema,
   type LocalAgentRefusal,
   type RefusedDevice,
   TRANSCRIPT_PARTS_QUERY,
@@ -179,6 +185,15 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
+import type {
+  ComposerDraftFileParams,
+  ComposerDraftFileView,
+  ComposerDraftPutParams,
+  ComposerDraftRemovedView,
+  ComposerDraftRemoveParams,
+  ComposerDraftWrittenView,
+} from "./composer-draft-view.js";
+import { COMPOSER_DRAFT_QUERY } from "./composer-draft-wire.js";
 import { agentsContract } from "./contract/agents.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -203,6 +218,7 @@ import {
   INBOX_FILE_TYPE,
   type InboxAcknowledgeRequest,
   type InboxCloseRequest,
+  type InboxHandOffRequest,
   type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
@@ -212,7 +228,9 @@ import {
   type InboxTakeBackRequest,
   inboxAcknowledgeRequestSchema,
   inboxCloseRequestSchema,
+  inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
+  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -243,6 +261,7 @@ import {
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
+import type { LinkedMessageKey } from "./message-preview-wire.js";
 import {
   agentDefaultWriteSchema,
   type ModelChoice,
@@ -271,6 +290,7 @@ import {
 } from "./push-device-wire.js";
 import type { ReadMark } from "./read-mark.js";
 import type { RepositoryUnreached } from "./repository-reach-wire.js";
+import { SENT_QUERY, sentRequestSchema } from "./sent-wire.js";
 import { imageAnswerOf, servedGitHubImage, servedRefusal, unansweredCall } from "./served-bytes.js";
 import { agentGitHubImagePath, agentPicturePath, inboxAttachmentPath } from "./service-paths.js";
 import {
@@ -288,7 +308,7 @@ import {
   SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
-  slackManagerAppRequestSchema,
+  slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
@@ -662,6 +682,44 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
   }
 
+  putComposerDraft(
+    params: ComposerDraftPutParams,
+    key?: string,
+  ): Effect.Effect<ComposerDraftWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.composerDrafts.put, params, keyed(key));
+  }
+
+  readComposerDraftFile({
+    workspaceId,
+    fileId,
+  }: ComposerDraftFileParams): Effect.Effect<ComposerDraftFileView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.composerDrafts.file, {
+      query: {
+        [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
+        [COMPOSER_DRAFT_QUERY.FILE_ID]: fileId,
+      },
+    });
+  }
+
+  removeComposerDraft(
+    { workspaceId, placeKey, updatedAt }: ComposerDraftRemoveParams,
+    key?: string,
+  ): Effect.Effect<ComposerDraftRemovedView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.composerDrafts.remove,
+      {
+        query: {
+          [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
+          [COMPOSER_DRAFT_QUERY.PLACE_KEY]: placeKey,
+          ...(updatedAt === undefined
+            ? undefined
+            : { [COMPOSER_DRAFT_QUERY.UPDATED_AT]: String(updatedAt) }),
+        },
+      },
+      keyed(key),
+    );
+  }
+
   readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.account.providerKeys, undefined);
   }
@@ -978,6 +1036,18 @@ export class HostedAgentClient {
     });
   }
 
+  listSent(
+    params: SentListParams,
+  ): Effect.Effect<SentListAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(sentRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.sent.list, {
+      [SENT_QUERY.WORKSPACE_ID]: admitted.workspaceId,
+    });
+  }
+
   createSlackManagerApp(
     params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppCreateAnswerView, never, HttpClient.HttpClient> {
@@ -989,13 +1059,27 @@ export class HostedAgentClient {
   }
 
   slackManagerAppInstallUrl(
-    params: SlackManagerAppParams,
+    params: SlackManagerAppCreateParams,
   ): Effect.Effect<SlackManagerAppInstallUrlAnswerView, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(readEither(slackManagerAppRequestSchema)(params));
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppCreateRequestSchema)(params));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
-    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted);
+    return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
+  }
+
+  renameSlackManagerApp(
+    params: SlackManagerAppRenameParams,
+  ): Effect.Effect<SlackManagerAppRenameAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppRenameRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.rename, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
   }
 
   list(
@@ -1164,6 +1248,16 @@ export class HostedAgentClient {
     );
   }
 
+  attachmentUpload(
+    request: AttachmentUploadRequest,
+  ): Effect.Effect<AttachmentUploadAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(attachmentUploadRequestSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.messages.attachmentUpload, admitted);
+  }
+
   chatSend(
     agentId: string,
     request: AgentChatSendRequest,
@@ -1209,6 +1303,27 @@ export class HostedAgentClient {
       { params: { id: agentId, message: messageId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );
+  }
+
+  chatVersions(
+    agentId: string,
+    messageId: string,
+  ): Effect.Effect<ManagerChatVersionsAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.chatVersions, { id: agentId, message: messageId });
+  }
+
+  messagePreview(
+    agentId: string,
+    messageId: string,
+    holder?: LinkedMessageKey,
+  ): Effect.Effect<MessagePreviewAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.messages.preview, {
+      id: agentId,
+      message: messageId,
+      ...(holder === undefined
+        ? undefined
+        : { holderAgent: holder.agentId, holder: holder.messageId }),
+    });
   }
 
   chatEdit(
@@ -1566,25 +1681,6 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.agents.warm, { id: agentId, ...hold });
   }
 
-  replyButton(
-    params: ReplyButtonParams,
-  ): Effect.Effect<ReplyButtonAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.agents.readButton, {
-      id: params.agentId,
-      button: params.buttonId,
-    });
-  }
-
-  pressReplyButton(
-    params: ReplyButtonPressParams,
-  ): Effect.Effect<ReplyButtonPressAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.agents.pressButton,
-      { params: { id: params.agentId, button: params.buttonId }, body: params.sent },
-      { deadline: HOSTED_DEADLINE.START },
-    );
-  }
-
   rewind(
     agentId: string,
     messageId: string,
@@ -1597,7 +1693,7 @@ export class HostedAgentClient {
         body: { messageId, ...(restoreFiles ? { restoreFiles: true } : undefined) },
       },
       {
-        as: AGENT_NOT_FOUND_RENAMES,
+        as: AGENT_REWIND_RENAMES,
         deadline: restoreFiles ? HOSTED_DEADLINE.REWIND_FILES : HOSTED_DEADLINE.STEER,
       },
     );
@@ -1738,6 +1834,25 @@ export class HostedAgentClient {
     );
   }
 
+  handOffInbox(
+    itemId: string,
+    request: InboxHandOffRequest,
+    key?: string,
+  ): Effect.Effect<AgentInboxAnsweredView, never, HttpClient.HttpClient> {
+    const body = wireRequestOf(inboxHandOffRequestSchema, request);
+
+    if (body === undefined) return Effect.succeed(UNANSWERED);
+
+    return Effect.map(
+      hostedCall(
+        this.#hosted.inbox.handOff,
+        { params: { id: itemId }, body },
+        inboxWrite(HOSTED_DEADLINE.STEER, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
   takeBackInbox(
     itemId: string,
     request: InboxTakeBackRequest,
@@ -1780,6 +1895,16 @@ export class HostedAgentClient {
     if (body === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.inbox.start, body, { deadline: HOSTED_DEADLINE.STEER });
+  }
+
+  rankInboxNow(
+    request: typeof inboxRankNowRequestSchema.Type,
+  ): Effect.Effect<AgentInboxRankNowView, never, HttpClient.HttpClient> {
+    const body = wireRequestOf(inboxRankNowRequestSchema, request);
+
+    if (body === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.inbox.rankNow, body);
   }
 
   inboxItemHome(

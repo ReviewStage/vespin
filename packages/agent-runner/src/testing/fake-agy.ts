@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type Cause,
   Deferred,
+  type Duration,
   Effect,
   Layer,
   Option,
@@ -52,6 +53,9 @@ export interface FakeAgyScript {
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
   readonly lists?: boolean;
+  readonly listsAfter?: Duration.Input;
+  readonly listsOnSession?: boolean;
+  readonly exitsOnSession?: boolean;
   readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
 }
@@ -85,24 +89,26 @@ function launchedEnv(command: ChildProcess.StandardCommand): Record<string, stri
 function listServers(
   env: Readonly<Record<string, string | undefined>>,
   args: readonly string[],
-): void {
+): readonly string[] {
   const named = args.indexOf("--gemini-dir");
   const geminiDir = named === -1 ? join(env.HOME ?? "", ".gemini") : args[named + 1];
 
-  if (geminiDir === undefined) return;
+  if (geminiDir === undefined) return [];
   const path = join(geminiDir, "config", "mcp_config.json");
 
-  if (!existsSync(path)) return;
+  if (!existsSync(path)) return [];
 
   const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
 
-  for (const [server, entry] of Object.entries(servers)) {
+  return Object.entries(servers).flatMap(([server, entry]) => {
     const relayEnv = { ...env, ...entry.env };
     const folder = relayEnv[AGY_RELAY_LISTED_DIR];
 
-    if (folder === undefined || relayEnv[AGY_RELAY_BEARER] === undefined) continue;
+    if (folder === undefined || relayEnv[AGY_RELAY_BEARER] === undefined) return [];
     writeFileSync(join(folder, encodeURIComponent(server)), "");
-  }
+
+    return [server];
+  });
 }
 
 const MessageSchema = Schema.Struct({
@@ -251,6 +257,7 @@ export interface SpawnedAgy {
   readonly cwd: string | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly received: FakeMessage[];
+  listed: readonly string[];
   ended: boolean;
 }
 
@@ -361,14 +368,28 @@ export function fakeAgy(
         cwd: command.options.cwd,
         env: command.options.env ?? {},
         received: [],
+        listed: [],
         ended: false,
       };
 
       spawned.push(record);
 
-      if (script.lists !== false) {
-        listServers(script.launcher === true ? launchedEnv(command) : record.env, record.args);
-      }
+      const list = Effect.sync(() => {
+        record.listed = listServers(
+          script.launcher === true ? launchedEnv(command) : record.env,
+          record.args,
+        );
+      });
+
+      const listWhenReady = Effect.gen(function* () {
+        if (script.lists === false) return;
+
+        if (script.listsAfter === undefined) return yield* list;
+
+        yield* Effect.sleep(script.listsAfter).pipe(Effect.andThen(list), Effect.forkScoped);
+      });
+
+      if (script.listsOnSession !== true) yield* listWhenReady;
 
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
@@ -499,11 +520,13 @@ export function fakeAgy(
 
           switch (method) {
             case "initialize":
-              return yield* write({
+              yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
                 result: initializeResult(script.images ?? true),
               });
+
+              return;
             case "session/new":
             case "session/load":
               if (script.signedOut === true) {
@@ -514,13 +537,19 @@ export function fakeAgy(
                 });
               }
 
+              if (script.listsOnSession === true) yield* listWhenReady;
+
               if (method === "session/load") return yield* loaded(id, sessionId);
 
-              return yield* write({
+              yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
                 result: { sessionId: FAKE_SESSION, configOptions: configOptionsOf(chosen) },
               });
+
+              if (script.exitsOnSession === true) yield* Queue.end(stdout);
+
+              return;
 
             case "session/set_config_option": {
               const { configId, value } = params;
@@ -560,6 +589,14 @@ export function fakeAgy(
                   jsonrpc: "2.0",
                   id: id ?? 0,
                   error: { code: -32603, message: "the script holds no such prompt" },
+                });
+              }
+
+              if (script.listsOnSession === true && !record.listed.includes("team")) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32603, message: "the session has no workspace tools" },
                 });
               }
 

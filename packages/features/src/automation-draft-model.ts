@@ -38,7 +38,11 @@ import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import type { AutomationProposal } from "./setup-proposal-wire.js";
 import {
+  INTEGRATION_TRIGGER_FILTER,
+  LINEAR_TRIGGER_EVENT,
+  type LinearTriggerEvent,
   SENTRY_TRIGGER_EVENT,
   type SentryTriggerEvent,
   SLACK_TRIGGER_EVENT,
@@ -66,6 +70,7 @@ export const TRIGGER_CHOICE = {
   WEBHOOK: AUTOMATION_TRIGGER.WEBHOOK,
   SENTRY: TRIGGER_PROVIDER.SENTRY,
   SLACK: TRIGGER_PROVIDER.SLACK,
+  LINEAR: TRIGGER_PROVIDER.LINEAR,
 } as const;
 
 export type TriggerChoice = (typeof TRIGGER_CHOICE)[keyof typeof TRIGGER_CHOICE];
@@ -111,7 +116,6 @@ export interface AutomationDraft {
   readonly agentId: string | null;
   readonly choice: ModelChoice | null;
   readonly archiveSuccessful: boolean;
-  readonly slackDelivery: boolean;
   readonly disabledServers: readonly string[];
 }
 
@@ -259,10 +263,7 @@ function sameIntegrationTrigger(one: IntegrationTrigger, other: IntegrationTrigg
   return (
     one.provider === other.provider &&
     one.event === other.event &&
-    sameSet(ones.project, others.project) &&
-    sameSet(ones.environment, others.environment) &&
-    sameSet(ones.level, others.level) &&
-    sameSet(ones.channel, others.channel)
+    Object.values(INTEGRATION_TRIGGER_FILTER).every((field) => sameSet(ones[field], others[field]))
   );
 }
 
@@ -274,9 +275,7 @@ export function filterAdmitted(values: readonly string[] = []): boolean {
 }
 
 function filtersAdmitted(filters: IntegrationTriggerFilters): boolean {
-  return [filters.project, filters.environment, filters.level, filters.channel].every(
-    filterAdmitted,
-  );
+  return Object.values(INTEGRATION_TRIGGER_FILTER).every((field) => filterAdmitted(filters[field]));
 }
 
 export function draftTrigger(draft: AutomationDraft): AutomationTrigger {
@@ -418,8 +417,19 @@ function cronOf(schedule: ScheduleDraft): string {
   }
 }
 
+export function defaultTargetForTrigger(choice: TriggerChoice): AutomationTargetKind {
+  return choice === TRIGGER_CHOICE.SCHEDULE
+    ? AUTOMATION_TARGET.SAME_AGENT
+    : AUTOMATION_TARGET.NEW_AGENT;
+}
+
+type DraftSource = Pick<
+  AutomationSummary,
+  "name" | "trigger" | "action" | "repositories" | "scope" | "target" | "archiveSuccessful"
+>;
+
 export function automationDraft(
-  automation: AutomationSummary | undefined,
+  automation: DraftSource | undefined,
   defaults: DraftDefaults,
 ): AutomationDraft {
   if (automation === undefined) {
@@ -440,7 +450,6 @@ export function automationDraft(
       agentId: null,
       choice: null,
       archiveSuccessful: true,
-      slackDelivery: false,
       disabledServers: [],
     };
   }
@@ -477,9 +486,18 @@ export function automationDraft(
       automation.target?.kind === AUTOMATION_TARGET.SAME_AGENT ? automation.target.agentId : null,
     choice: automation.action.choice ?? null,
     archiveSuccessful: automation.archiveSuccessful ?? false,
-    slackDelivery: automation.slackDelivery ?? false,
     disabledServers: automation.action.disabledServers ?? [],
   };
+}
+
+export function proposedDraft(
+  request: AutomationProposal["request"],
+  defaults: DraftDefaults,
+): AutomationDraft {
+  return automationDraft(
+    { ...request, archiveSuccessful: request.archiveSuccessful ?? true },
+    defaults,
+  );
 }
 
 export function repositoryHeld(automation: AutomationSummary | undefined): boolean {
@@ -599,10 +617,24 @@ export function createRequestOf(
     scope: draft.owner,
     target: targetOf(draft),
     archiveSuccessful: draft.archiveSuccessful,
-    slackDelivery: draft.slackDelivery,
   } as const;
 
   return { ...made, repositories: draftRepositories(draft) };
+}
+
+export function proposedCreateRequestOf(
+  draft: AutomationDraft,
+  workspaceId: string,
+  proposed: { readonly subject: string; readonly request: AutomationProposal["request"] },
+): AutomationCreateParams {
+  const { guards, slackDelivery } = proposed.request;
+
+  return {
+    ...createRequestOf(draft, workspaceId),
+    ...(guards === undefined ? undefined : { guards }),
+    ...(slackDelivery === undefined ? undefined : { slackDelivery }),
+    proposal: proposed.subject,
+  };
 }
 
 export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean {
@@ -623,8 +655,7 @@ export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean
     landingAgent(one) === landingAgent(other) &&
     sameChoice(one.choice, other.choice) &&
     sameSet(one.disabledServers, other.disabledServers) &&
-    one.archiveSuccessful === other.archiveSuccessful &&
-    one.slackDelivery === other.slackDelivery
+    one.archiveSuccessful === other.archiveSuccessful
   );
 }
 
@@ -671,8 +702,6 @@ export function changeOf(
   if (draft.archiveSuccessful !== was.archiveSuccessful) {
     change.archiveSuccessful = draft.archiveSuccessful;
   }
-
-  if (draft.slackDelivery !== was.slackDelivery) change.slackDelivery = draft.slackDelivery;
 
   if (repositoryMoved) change.repositories = draftRepositories(draft);
 
@@ -735,6 +764,12 @@ function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
   return SLACK_EVENTS.has(event);
 }
 
+const LINEAR_EVENTS: ReadonlySet<TriggerEvent> = new Set(Object.values(LINEAR_TRIGGER_EVENT));
+
+function isLinearEvent(event: TriggerEvent): event is LinearTriggerEvent {
+  return LINEAR_EVENTS.has(event);
+}
+
 function keptFilters<Filters extends IntegrationTriggerFilters>(
   filters: Filters,
 ): { readonly filters?: Filters } {
@@ -779,6 +814,21 @@ function integrationTriggerOf(
         ...keptFilters(channel === undefined ? {} : { channel }),
       };
     }
+
+    case TRIGGER_PROVIDER.LINEAR: {
+      const { team, label, status } = filters;
+
+      return {
+        kind,
+        provider,
+        event: isLinearEvent(event) ? event : LINEAR_TRIGGER_EVENT.ISSUE_CREATED,
+        ...keptFilters({
+          ...(team === undefined ? undefined : { team }),
+          ...(label === undefined ? undefined : { label }),
+          ...(status === undefined ? undefined : { status }),
+        }),
+      };
+    }
   }
 }
 
@@ -788,20 +838,27 @@ export function draftTriggerChoice(draft: AutomationDraft): TriggerChoice {
     : draft.triggerKind;
 }
 
-export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice): AutomationDraft {
+export function withTriggerChoice(
+  draft: AutomationDraft,
+  choice: TriggerChoice,
+  followRunnerDefault = false,
+): AutomationDraft {
+  const target = followRunnerDefault ? defaultTargetForTrigger(choice) : draft.target;
+
   switch (choice) {
     case TRIGGER_CHOICE.SENTRY:
-    case TRIGGER_CHOICE.SLACK: {
+    case TRIGGER_CHOICE.SLACK:
+    case TRIGGER_CHOICE.LINEAR: {
       const had = draft.integrationTrigger;
 
       const integrationTrigger =
         had.provider === choice ? had : integrationTriggerOf(choice, had.event, {});
 
-      return { ...draft, triggerKind: AUTOMATION_TRIGGER.INTEGRATION, integrationTrigger };
+      return { ...draft, triggerKind: AUTOMATION_TRIGGER.INTEGRATION, integrationTrigger, target };
     }
 
     default:
-      return { ...draft, triggerKind: choice };
+      return { ...draft, triggerKind: choice, target };
   }
 }
 
@@ -865,6 +922,7 @@ export function triggerChoiceMark(choice: TriggerChoice): FiringMark {
       return { kind: FIRING_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.GITHUB };
     case TRIGGER_CHOICE.SENTRY:
     case TRIGGER_CHOICE.SLACK:
+    case TRIGGER_CHOICE.LINEAR:
       return { kind: FIRING_MARK.PROVIDER, provider: choice };
   }
 }

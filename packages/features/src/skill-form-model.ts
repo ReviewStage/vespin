@@ -17,7 +17,7 @@ import {
 import { readSkillFile, SKILL_NAME_RULE } from "./skill-file.js";
 import { type SkillForm, skillFormOf } from "./skill-form.js";
 import { parseSkillPaste } from "./skill-paste.js";
-import { everyoneIn, failureLine, SKILLS_LINE } from "./skills-settings-words.js";
+import { everyoneIn, failureLine, noSkillsIn, SKILLS_LINE } from "./skills-settings-words.js";
 import { readFailedWords } from "./words.js";
 import type { Workspace } from "./workspace-wire.js";
 
@@ -159,7 +159,7 @@ export function draftState(view: InstalledSkillDraftView | undefined): DraftStat
       return view.skills.length === 0
         ? {
             kind: DRAFT_STATE.FAILED,
-            line: `No skills found in ${view.owner}/${view.repo}.`,
+            line: noSkillsIn(view.owner, view.repo),
             retries: false,
           }
         : { kind: DRAFT_STATE.CHOOSE, source: `${view.owner}/${view.repo}`, skills: view.skills };

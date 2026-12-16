@@ -1,8 +1,15 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { handedServers, type NamedServer } from "@repo/features/agent-servers-model";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import {
+  PRODUCT_MENTION_SOURCE,
+  PRODUCT_SURFACE_EVENT,
+  productMentionKind,
+} from "@repo/features/analytics";
+import { bareMentionMatches } from "@repo/features/bare-mention";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
+import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
@@ -13,12 +20,14 @@ import {
   isKindChoice,
   MENTION_NO_MATCH,
   MENTION_OFFER_KIND,
+  MENTION_SUGGESTED_GROUP,
   type MentionCandidate,
   type MentionOffered,
   type MentionOfferFrom,
   type MentionOfferKind,
   type MentionOfferRow,
   type MentionSources,
+  mentionEmptyHidden,
   mentionOffer,
   mentionPaths,
   type PlacedPage,
@@ -28,9 +37,9 @@ import {
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
-import { agentName } from "@repo/features/model-label";
+import { agentName, providerOf } from "@repo/features/model-label";
 import { PAGE_OWNER, type PageLine, type PagePlace } from "@repo/features/page-wire";
-import type { Pill } from "@repo/features/pill-words";
+import { mentionPill, type Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
@@ -38,8 +47,10 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
 import {
+  type BareMentionOffer,
   BUZZ,
   buzz,
+  type CaretBareContext,
   CHIP_MARK,
   type ChipMark,
   GLYPH,
@@ -49,15 +60,17 @@ import {
   type MentionSuggestion,
   type MentionSuggestionGroup,
   mentionPickOf,
+  type NativeBareHighlight,
+  type NativeWord,
   PULL_REQUEST_LOOK,
   placeMentionSources,
   type SharedAgentMention,
   useChipMarkOf,
 } from "@repo/ui-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
-import { useHostActs } from "./host/host-provider.js";
+import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMentionSource } from "./mention-source.js";
@@ -86,6 +99,7 @@ const KIND_GLYPH = {
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 const FROM_GLYPH = {
+  [MENTION_FROM.MANAGERS]: GLYPH.MANAGER,
   [MENTION_FROM.AGENTS]: GLYPH.AGENT,
   [MENTION_FROM.TASKS]: GLYPH.TASK,
   [MENTION_FROM.PEOPLE]: GLYPH.PEOPLE,
@@ -138,17 +152,40 @@ const AGENT_SEARCH_PAUSE_MS = 250;
 
 const NO_FOUND: readonly SharedAgentMention[] = [];
 
-function mentionTerm(query: string): string {
+const KNOWN_MENTION_FROM: ReadonlySet<string> = new Set(Object.values(MENTION_FROM));
+
+const AGENT_SEARCH_FROM: ReadonlySet<string> = new Set([
+  MENTION_FROM.AGENTS,
+  MENTION_FROM.MANAGERS,
+]);
+
+function knownTypedKind(
+  query: string,
+  servers: readonly NamedServer[] | undefined,
+): ReturnType<typeof typedMentionKind> {
   const typed = typedMentionKind(query);
+
+  if (typed === undefined) return undefined;
+
+  if (KNOWN_MENTION_FROM.has(typed.word)) return typed;
+
+  return servers?.some((server) => server.provider === typed.word) ? typed : undefined;
+}
+
+function mentionTerm(query: string, servers: readonly NamedServer[] | undefined): string {
+  const typed = knownTypedKind(query, servers);
 
   return (typed === undefined ? query : query.slice(typed.entry.length)).trim();
 }
 
-function agentSearchWords(query: string): string | undefined {
-  const typed = typedMentionKind(query);
+function agentSearchWords(
+  query: string,
+  servers: readonly NamedServer[] | undefined,
+): string | undefined {
+  const typed = knownTypedKind(query, servers);
 
-  if (typed !== undefined && typed.word !== MENTION_FROM.AGENTS) return undefined;
-  const words = mentionTerm(query);
+  if (typed !== undefined && !AGENT_SEARCH_FROM.has(typed.word)) return undefined;
+  const words = mentionTerm(query, servers);
 
   return words === "" ? undefined : words.slice(0, AGENT_BOUNDS.MAX_SEARCH_CHARS);
 }
@@ -210,6 +247,7 @@ function useFoundAgents(
               ),
               taskId: agent.taskId ?? undefined,
               archived: agent.archivedAt !== undefined && agent.archivedAt !== null,
+              summary: agent,
             }),
           ),
     [words, step, data, models, tasks],
@@ -220,7 +258,7 @@ const selectNoPages = (): undefined => undefined;
 
 const selectPagePool = (state: AppStateSnapshot) => state[LIVE_READ.PAGES];
 
-const NO_OFFER: MentionOffered = { narrowed: undefined, groups: [] };
+const NO_OFFER: MentionOffered = { narrowed: undefined, groups: [], term: "" };
 
 const NONE_PENDING: ReadonlySet<MentionOfferFrom> = new Set();
 
@@ -257,8 +295,9 @@ export interface MentionsOffered {
 
 export interface MentionPills {
   readonly word: { readonly query: string } | undefined;
+  readonly bareWord?: CaretBareContext | undefined;
   readonly focused?: boolean | undefined;
-  readonly pick: (pill: Pill) => void;
+  readonly pick: (pill: Pill, word?: NativeWord | undefined) => void;
   readonly rewrite: (words: string) => void;
 }
 
@@ -284,6 +323,7 @@ function useMentionState(
   const building = asking || (settled && reading);
   const shared = useMentionSource(workspaceId, reading, building);
   const acts = useHostActs();
+  const count = useHostCount();
   const readTask = reading ? taskId : undefined;
   const readAgent = reading && taskId === undefined ? agentId : undefined;
 
@@ -374,9 +414,34 @@ function useMentionState(
 
   const deferred = useDeferredValue(word?.query);
   const query = deferred ?? (word === undefined ? undefined : "");
-  const agentWords = asking && query !== undefined ? agentSearchWords(query) : undefined;
+  const agentWords = asking && query !== undefined ? agentSearchWords(query, servers) : undefined;
   const found = useFoundAgents(workspaceId, shared?.rows.step, agentWords, shared?.tasks);
-  const typed = query !== undefined && mentionTerm(query) !== "";
+  const typed = query !== undefined && mentionTerm(query, servers) !== "";
+
+  const foundMarks = useMemo(() => {
+    const built = new Map<string, ChipMark>();
+
+    for (const agent of found) {
+      const summary = agent.summary;
+
+      if (summary === undefined) continue;
+
+      if (summary.face !== undefined) {
+        built.set(agent.target, {
+          kind: CHIP_MARK.MANAGER,
+          face: summary.face,
+          working:
+            summary.status !== undefined && agentGlyphState(summary.status) === GLYPH_STATE.WORKING,
+        });
+      } else {
+        const harness = summary.model === undefined ? undefined : providerOf(summary.model);
+
+        if (harness !== undefined) built.set(agent.target, { kind: CHIP_MARK.HARNESS, harness });
+      }
+    }
+
+    return built;
+  }, [found]);
 
   const foundNamed = useMemo(
     () =>
@@ -519,67 +584,173 @@ function useMentionState(
     return mentionOffer({ ...candidates.sources, description: sections, dates }, query);
   }, [candidates, step, query, description, taskId, describedName, describedNumber, workspaceName]);
 
-  const bareOffer = useMemo(
-    (): MentionOffered =>
-      candidates === undefined
-        ? NO_OFFER
-        : mentionOffer({ ...candidates.sources, description: [], dates: () => [] }, ""),
-    [candidates],
+  const bareOffer = useMemo((): MentionOffered => {
+    if (candidates === undefined || step === undefined) return NO_OFFER;
+
+    const sections =
+      description === undefined || taskId === undefined || describedName === undefined
+        ? []
+        : descriptionCandidates(
+            {
+              taskId,
+              name: describedName,
+              key:
+                workspaceName === undefined || describedNumber === undefined
+                  ? undefined
+                  : taskKey(workspaceName, describedNumber),
+            },
+            description,
+            { workspace: step, repository: null },
+          );
+
+    return mentionOffer({ ...candidates.sources, description: sections, dates: () => [] }, "");
+  }, [candidates, step, description, taskId, describedName, describedNumber, workspaceName]);
+
+  const pillsRef = useRef(pills);
+  const countRef = useRef(count);
+
+  useEffect(() => {
+    pillsRef.current = pills;
+    countRef.current = count;
+  });
+
+  const markOfRow = useCallback(
+    (row: MentionCandidate): ChipMark | undefined => {
+      const own = candidates?.marks.get(row.target) ?? shared?.marks.get(row.target);
+
+      if (own !== undefined) return own;
+      const destination = shared?.named.get(row.target) ?? foundNamed.get(row.target);
+
+      const resolved =
+        destination === undefined ? undefined : markOf(entityOfDestination(destination));
+
+      const fallback = resolved ?? foundMarks.get(row.target);
+
+      if (fallback !== undefined) return fallback;
+
+      return row.mention === undefined ? undefined : markOf(row.mention);
+    },
+    [candidates, shared, foundNamed, foundMarks, markOf],
   );
 
-  const markOfTarget = (target: string): ChipMark | undefined => {
-    const own = candidates?.marks.get(target) ?? shared?.marks.get(target);
+  const offeredOf = useCallback(
+    (offered: MentionOffered, words: string): MentionsOffered | undefined => {
+      const { groups, narrowed, term } = offered;
 
-    if (own !== undefined) return own;
-    const destination = shared?.named.get(target) ?? foundNamed.get(target);
+      if (groups.length === 0 && mentionEmptyHidden(term)) return undefined;
+      const narrowedBy = typedMentionKind(words);
 
-    return destination === undefined ? undefined : markOf(entityOfDestination(destination));
-  };
+      const crumb =
+        narrowed === undefined || narrowedBy === undefined
+          ? undefined
+          : {
+              name: narrowed.name,
+              glyph: FROM_GLYPH[narrowed.from],
+              mark:
+                narrowed.provider === undefined
+                  ? undefined
+                  : ({ kind: CHIP_MARK.PROVIDER, provider: narrowed.provider } as const),
+              onBack: () =>
+                pillsRef.current.rewrite(
+                  `${MENTION_SIGIL}${narrowed.back ?? words.slice(narrowedBy.entry.length)}`,
+                ),
+            };
 
-  const markOfRow = (row: MentionCandidate): ChipMark | undefined =>
-    markOfTarget(row.target) ?? (row.mention === undefined ? undefined : markOf(row.mention));
+      return {
+        query: words,
+        groups: groups.map((group) => ({
+          title: group.title,
+          rows: group.rows.map((row) => suggestion(row, markOfRow)),
+        })),
+        empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
+        crumb,
+        pick: (title, id) => {
+          const picked = mentionPickOf(offered, title, id);
 
-  const offeredOf = (offered: MentionOffered, words: string): MentionsOffered | undefined => {
-    const { groups, narrowed } = offered;
+          if (picked === undefined) return;
+          buzz(BUZZ.SELECTION);
 
-    if (groups.length === 0 && words.includes(" ")) return undefined;
-    const narrowedBy = typedMentionKind(words);
+          if (picked.offerKind !== undefined) {
+            countRef.current(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+              mention_kind: productMentionKind(picked.offerKind),
+              mention_source:
+                offered.narrowed !== undefined
+                  ? PRODUCT_MENTION_SOURCE.NARROWED
+                  : title === MENTION_SUGGESTED_GROUP
+                    ? PRODUCT_MENTION_SOURCE.SUGGESTED
+                    : PRODUCT_MENTION_SOURCE.SEARCH,
+              had_query: term.trim() !== "",
+            });
+          }
 
-    const crumb =
-      narrowed === undefined || narrowedBy === undefined
-        ? undefined
-        : {
-            name: narrowed.name,
-            glyph: FROM_GLYPH[narrowed.from],
-            onBack: () =>
-              pills.rewrite(
-                `${MENTION_SIGIL}${narrowed.back ?? words.slice(narrowedBy.entry.length)}`,
-              ),
-          };
+          if (picked.kind === MENTION_PICK.REWRITE) return pillsRef.current.rewrite(picked.words);
+          pillsRef.current.pick(picked.pill);
+        },
+      };
+    },
+    [markOfRow],
+  );
+
+  const offered = useMemo(
+    () => (!asking || query === undefined ? undefined : offeredOf(offer, query)),
+    [asking, query, offer, offeredOf],
+  );
+
+  const bare = useMemo(
+    () => (candidates === undefined ? undefined : offeredOf(bareOffer, "")),
+    [candidates, bareOffer, offeredOf],
+  );
+
+  const bareContext = pills.focused === true && word === undefined ? pills.bareWord : undefined;
+  const readerId = shared?.rows.readerId;
+
+  const bareMatched = useMemo(() => {
+    if (bareContext === undefined || candidates === undefined) return undefined;
+
+    return bareMentionMatches(
+      [...candidates.sources.people, ...candidates.sources.managers],
+      bareContext.before,
+      bareContext.after,
+      readerId,
+    );
+  }, [bareContext, candidates, readerId]);
+
+  const bareHighlight = useMemo((): NativeBareHighlight | undefined => {
+    if (bareContext === undefined || bareMatched === undefined) return undefined;
+    const start = bareContext.caret - bareMatched.word.length;
+
+    return start < 0 ? undefined : { start, length: bareMatched.word.length };
+  }, [bareContext, bareMatched]);
+
+  const bareSuggestion = useMemo((): BareMentionOffer | undefined => {
+    if (bareContext === undefined || bareMatched === undefined) return undefined;
+    const start = bareContext.caret - bareMatched.word.length;
+
+    if (start < 0) return undefined;
+    const targetWord: NativeWord = { start, text: bareMatched.word.query };
 
     return {
-      query: words,
-      groups: groups.map((group) => ({
-        title: group.title,
-        rows: group.rows.map((row) => suggestion(row, markOfRow)),
-      })),
-      empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
-      crumb,
-      pick: (title, id) => {
-        const picked = mentionPickOf(offered, title, id);
+      suggestions: bareMatched.rows.map((row) => suggestion(row, markOfRow)),
+      pick: (id) => {
+        const row = bareMatched.rows.find((each) => each.id === id);
 
-        if (picked === undefined) return;
+        if (row === undefined) return;
         buzz(BUZZ.SELECTION);
-
-        if (picked.kind === MENTION_PICK.REWRITE) return pills.rewrite(picked.words);
-        pills.pick(picked.pill);
+        countRef.current(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+          mention_kind: productMentionKind(row.kind),
+          mention_source: PRODUCT_MENTION_SOURCE.SUGGESTED,
+          had_query: true,
+        });
+        pillsRef.current.pick(mentionPill(row.written ?? row.name, row.target), targetWord);
       },
     };
-  };
+  }, [bareContext, bareMatched, markOfRow]);
 
   return {
-    offered: !asking || query === undefined ? undefined : offeredOf(offer, query),
-    bare: candidates === undefined ? undefined : offeredOf(bareOffer, ""),
+    offered,
+    bare,
+    bareSuggestion,
+    bareHighlight,
     typed: word?.query,
   };
 }
@@ -592,6 +763,8 @@ export interface MentionSkills {
 export interface MentionsState {
   readonly offered: MentionsOffered | undefined;
   readonly bare: MentionsOffered | undefined;
+  readonly bareSuggestion: BareMentionOffer | undefined;
+  readonly bareHighlight: NativeBareHighlight | undefined;
   readonly typed: string | undefined;
 }
 

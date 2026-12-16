@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AUTOMATION_SCOPE, type AutomationScope } from "@repo/features/automation-wire";
+import type { InstalledSkillScope } from "@repo/features/installed-skill-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACTOR_KIND, accountActor, SOMEONE_REASON } from "@repo/ui/actor-model";
 
@@ -20,7 +21,7 @@ export function OwnerMark({
   mine,
   size,
 }: {
-  owner: AutomationScope;
+  owner: AutomationScope | InstalledSkillScope;
   workspace: Workspace | undefined;
   mine: boolean;
   size: OwnerMarkSize;

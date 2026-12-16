@@ -22,8 +22,8 @@ export const WORKSPACE_AGENTS_LIST_LIMIT = 50;
 
 export const AGENT_LIST_FILTER_REFUSAL = {
   UNREADABLE:
-    "Not run: narrow the list by a taskId, by words of an agent's title or its " +
-    `task's name of at most ${AGENT_BOUNDS.MAX_SEARCH_CHARS} characters, by archived, ` +
+    "Not run: narrow the list by a taskId, by a repository as owner/name, by words of an agent's title, its " +
+    `task's name, or its repository of at most ${AGENT_BOUNDS.MAX_SEARCH_CHARS} characters, by archived, ` +
     "startedBy, manager, automation, automationId, a task status, or a pullRequest (its repository as " +
     "owner/name and its number), and page it by an offset of 0 or more.",
   THIS_TASK_KEY:
@@ -47,8 +47,16 @@ export const AGENT_LIST_INPUT = Schema.Struct({
   words: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(AGENT_BOUNDS.MAX_SEARCH_CHARS)),
-      "Only the agents whose title or task's name holds each of these words, whatever their " +
-        "case, to search the workspace by; leave it out for every agent.",
+      "Only the agents whose title, task's name, repository, or (for a Manager) instructions " +
+        "hold each of these words, " +
+        "whatever their case and punctuation, so a project's name finds its Manager and tasks; " +
+        "leave it out for every agent.",
+    ),
+  ),
+  repository: Schema.optionalKey(
+    describeWire(
+      githubRepositoryFullNameSchema,
+      "Only the agents working in this repository, as owner/name; leave it out for every repository.",
     ),
   ),
   archived: Schema.optionalKey(
@@ -121,6 +129,7 @@ export interface WorkspaceAgents {
 export interface AgentListFilter {
   readonly taskId: string | undefined;
   readonly words: string | undefined;
+  readonly repository: string | undefined;
   readonly archived: boolean | undefined;
   readonly startedBy: string | undefined;
   readonly manager: boolean | undefined;
@@ -155,6 +164,7 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   return Result.succeed({
     taskId: narrowed.taskId,
     words: narrowed.words,
+    repository: narrowed.repository,
     archived: narrowed.archived,
     startedBy: starter,
     manager: narrowed.manager,
@@ -167,11 +177,20 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
 }
 
 function storeNarrowingOf(filter: AgentListFilter) {
-  const { archived, startedBy, manager, automation, automationId, taskStatus, pullRequest } =
-    filter;
+  const {
+    archived,
+    repository,
+    startedBy,
+    manager,
+    automation,
+    automationId,
+    taskStatus,
+    pullRequest,
+  } = filter;
 
   return {
     includeArchived: archived !== false,
+    ...(repository === undefined ? undefined : { repository }),
     ...(archived === true ? { archivedOnly: true } : undefined),
     ...(startedBy === undefined ? undefined : { startedBy }),
     ...(manager === undefined ? undefined : { manager }),

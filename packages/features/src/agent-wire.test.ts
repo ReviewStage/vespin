@@ -141,6 +141,17 @@ test("a message carries a binary file as a file of any other kind, never as a te
   assert.equal(decode([{ name: "notes.zip", mediaType: "text/plain", data: zip }])._tag, "None");
 });
 
+test("a message carries a video only as whole base64 a player can decode", () => {
+  const decode = Schema.decodeUnknownOption(agentAttachmentsSchema);
+  const video = btoa(String.fromCharCode(0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02));
+
+  assert.equal(decode([{ name: "demo.webm", mediaType: "video/webm", data: video }])._tag, "Some");
+  assert.equal(
+    decode([{ name: "demo.webm", mediaType: "video/webm", data: `${video}A` }])._tag,
+    "None",
+  );
+});
+
 test.each([
   ["AA==", 1],
   ["AAA=", 2],

@@ -181,8 +181,7 @@ function sentryOptions(
     profileLifecycle: "trace",
     enableRuntimeChannelInjection: false,
     sendClientReports: false,
-    tracesSampler: ({ attributes, inheritOrSampleWith }) =>
-      attributes?.[ATTRIBUTE.HARNESS] === RUNNER_HARNESS.GEMINI ? 1 : inheritOrSampleWith(0),
+    tracesSampler: ({ inheritOrSampleWith }) => inheritOrSampleWith(0),
     beforeSend: () => null,
     beforeSendSpan: (span) => ({ ...span, attributes: keptAttributes(span.attributes) }),
   };

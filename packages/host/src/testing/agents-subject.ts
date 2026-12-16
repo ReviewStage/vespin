@@ -19,8 +19,6 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
-  type ReplyButtonAnswerView,
-  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -35,6 +33,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
@@ -49,6 +48,7 @@ import {
 import {
   INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
@@ -56,6 +56,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LATER_READ } from "@repo/features/later-live";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL_URL,
@@ -87,7 +88,7 @@ import {
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Predicate } from "effect";
+import { Duration, Effect, Option, Predicate, Schema, type Scope, type Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppAgentTurnChanges,
@@ -111,8 +112,8 @@ import {
   type PullRequestClient,
 } from "../compose-agents.js";
 import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
-import type { HeldKeptStore } from "../held-kept.js";
-import type { InboxKeeping } from "../inbox-collections.js";
+import type { HeldKeptStore, Reaches } from "../held-kept.js";
+import type { InboxKeeping, PlacedInboxItem } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
 import type { TurnsPool } from "../turns-pool.js";
@@ -247,10 +248,15 @@ const SAID = {
 
 type CommittedIn = { readonly txid?: string };
 
+const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
+
 function fakeService() {
   const asked: string[] = [];
   const itemsAsked: (string | undefined)[] = [];
   const itemsPaged: boolean[] = [];
+  const settledFromAsked: (string | undefined)[] = [];
+  let settledSince = 0;
+  let itemsGate: Effect.Effect<void> = Effect.void;
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
   let scopeBySync: ((sync: string) => Effect.Effect<unknown>) | undefined;
@@ -302,6 +308,7 @@ function fakeService() {
     managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
+    composerDrafts: polledLive<"drafts", { readonly failure: string }>(["drafts"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -309,7 +316,7 @@ function fakeService() {
     })),
   };
 
-  const olderPages = new Map<string, OlderPage>();
+  const olderPages = new Map<string, { page: OlderPage; gate: Effect.Effect<void> }>();
 
   const searchHits = new Map<
     string,
@@ -356,8 +363,6 @@ function fakeService() {
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
-  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeGate: Effect.Effect<void> = Effect.void;
   let commandAddGate: Effect.Effect<void> = Effect.void;
@@ -531,6 +536,7 @@ function fakeService() {
         readonly before?: string;
         readonly query?: string;
         readonly [INBOX_THREADS.QUERY]?: string;
+        readonly [INBOX_RECENT.SETTLED_FROM]?: string;
       },
       poll?: { readonly after?: string | undefined },
     ) =>
@@ -577,6 +583,8 @@ function fakeService() {
             return answered(live.managerThreads);
           case LATER_READ.name:
             return answered(live.later);
+          case COMPOSER_DRAFTS_READ.name:
+            return answered(live.composerDrafts);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -598,19 +606,31 @@ function fakeService() {
           case ACCOUNT_INBOX_READ.name:
             return accountInboxLive(params.userId, poll !== undefined, poll?.after);
           case INBOX_ITEMS_READ.name:
-            return accountItemsLive(
-              params.userId,
-              params.sync,
-              params[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED,
-              params.page,
+            settledFromAsked.push(params[INBOX_RECENT.SETTLED_FROM]);
+
+            return Effect.map(
+              Effect.andThen(
+                itemsGate,
+                accountItemsLive(
+                  params.userId,
+                  params.sync,
+                  params[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED,
+                  params.page,
+                ),
+              ),
+              (answer) =>
+                Option.match(decodeFields(answer), {
+                  onNone: () => answer,
+                  onSome: (fields) => ("failure" in fields ? fields : { ...fields, settledSince }),
+                }),
             );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
-            const page = olderPages.get(params.before ?? "");
+            const older = olderPages.get(params.before ?? "");
 
-            return Effect.succeed(
-              page === undefined ? { failure: AGENT_CALL_FAILURE.UNANSWERED } : olderAnswer(page),
-            );
+            return older === undefined
+              ? Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED })
+              : Effect.as(older.gate, olderAnswer(older.page));
           }
 
           case INBOX_SEARCH_READ.name: {
@@ -689,6 +709,7 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
+    attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
         Effect.suspend(() => pageGate),
@@ -750,6 +771,18 @@ function fakeService() {
         asked.push(`chatEdit:${agentId}:${messageId}:${request.text}`);
 
         return editAnswer;
+      }),
+    chatVersions: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatVersions:${agentId}:${messageId}`);
+
+        return { versions: [] };
+      }),
+    messagePreview: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`messagePreview:${agentId}:${messageId}`);
+
+        return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
       }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {
@@ -868,8 +901,6 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.sync(() => buttonAnswer),
-    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1034,9 +1065,11 @@ function fakeService() {
     saveSlackConfigToken: () => Effect.succeed({ saved: true }),
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
+    listSent: () => Effect.succeed({ messages: [] }),
     createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
+    renameSlackManagerApp: () => Effect.succeed({ handle: null, failure: "token_missing" }),
     readSound: () => Effect.succeed({ clip: null }),
     addSound: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSound: () =>
@@ -1050,6 +1083,9 @@ function fakeService() {
     putLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     changeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    putComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    removeComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    readComposerDraftFile: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),
@@ -1102,6 +1138,12 @@ function fakeService() {
         asked.push(`inbox-home:${itemId}`);
 
         return { agentId: ITEM.agentId, taskId: TASK_ID, workspaceId: "workspace-1" };
+      }),
+    rankInboxNow: ({ workspaceId }) =>
+      Effect.sync(() => {
+        asked.push(`inbox-rank-now:${workspaceId}`);
+
+        return { queued: true };
       }),
     markInboxItemUnread: (itemId) =>
       Effect.sync(() => {
@@ -1233,6 +1275,19 @@ function fakeService() {
 
         return { item: { ...ITEM, revision: 3, status: INBOX_STATUS.ANSWERED }, taken: true };
       }),
+    handOffInbox: (itemId, request) =>
+      Effect.sync(() => {
+        asked.push(`hand-off:${itemId}:${request.revision}:${request.clientKey}`);
+
+        return {
+          item: {
+            ...ITEM,
+            status: INBOX_STATUS.CLOSED,
+            closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+          },
+          taken: true,
+        };
+      }),
     takeBackInbox: (itemId, request) =>
       Effect.sync(() => {
         asked.push(`take-back:${itemId}:${request.clientKey}`);
@@ -1246,6 +1301,10 @@ function fakeService() {
     asked,
     itemsAsked,
     itemsPaged,
+    settledFromAsked,
+    answerSettledSince: (at: number) => {
+      settledSince = at;
+    },
     queueChanges,
     live,
     sealTranscript: (
@@ -1295,11 +1354,6 @@ function fakeService() {
       chatAnswer = answer;
       chatSendGate = gate;
     },
-    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
-      buttonAnswer = read;
-
-      if (press !== undefined) pressAnswer = press;
-    },
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
     },
@@ -1326,14 +1380,21 @@ function fakeService() {
     sealAccount: (next: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined) => {
       accountLive = next;
     },
-    answerOlder: (before: string | undefined, page: OlderPage) => {
-      olderPages.set(before ?? "", page);
+    answerOlder: (
+      before: string | undefined,
+      page: OlderPage,
+      gate: Effect.Effect<void> = Effect.void,
+    ) => {
+      olderPages.set(before ?? "", { page, gate });
     },
     answerSearch: (query: string, page: OlderPage, gate: Effect.Effect<void> = Effect.void) => {
       searchHits.set(query, { page, gate });
     },
     sealItems: (next: typeof LIVE_ANSWERED | undefined) => {
       itemsLive = next;
+    },
+    gateItems: (gate: Effect.Effect<void>) => {
+      itemsGate = gate;
     },
     pageItems: (
       pages:
@@ -1563,6 +1624,7 @@ function olderAnswer(page: OlderPage) {
 const NO_PULL_REQUESTS: PullRequestClient = {
   pullRequest: () => Effect.succeed(UNANSWERED_CALL),
   changes: () => Effect.succeed(UNANSWERED_CALL),
+  editHistory: () => Effect.succeed(UNANSWERED_CALL),
   overviewPullRequest: () => Effect.succeed(UNANSWERED_CALL),
   overviewChecks: () => Effect.succeed(UNANSWERED_CALL),
   overviewConversation: () => Effect.succeed(UNANSWERED_CALL),
@@ -1617,6 +1679,9 @@ export function subject(
       agentId: string,
     ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
+    reaches?: Reaches;
+    itemHome?: (row: PlacedInboxItem) => string | undefined;
+    taskListMoves?: Effect.Effect<Stream.Stream<unknown>, never, Scope.Scope>;
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
@@ -1696,6 +1761,11 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
+      ...(options.reaches === undefined ? undefined : { reaches: options.reaches }),
+      ...(options.itemHome === undefined ? undefined : { itemHome: options.itemHome }),
+      ...(options.taskListMoves === undefined
+        ? undefined
+        : { taskListMoves: options.taskListMoves }),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1772,6 +1842,8 @@ export function subject(
       asked: service.asked,
       itemsAsked: service.itemsAsked,
       itemsPaged: service.itemsPaged,
+      settledFromAsked: service.settledFromAsked,
+      answerSettledSince: service.answerSettledSince,
       queueChanges: service.queueChanges,
       startCommits: service.startCommits,
       leaveStartsUnanswered: service.leaveStartsUnanswered,
@@ -1802,12 +1874,12 @@ export function subject(
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
       holdAgentPage: service.holdAgentPage,
-      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       answerScopeBySync: service.answerScopeBySync,
       sealAccount: service.sealAccount,
       sealItems: service.sealItems,
+      gateItems: service.gateItems,
       pageItems: service.pageItems,
       answerOlder: service.answerOlder,
       answerSearch: service.answerSearch,
@@ -1832,6 +1904,10 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_STARTS_CHANGED ? [event.payload] : [],
         ),
+      messageSends: () =>
+        events.flatMap((event) =>
+          event.kind === GATEWAY_EVENT.MESSAGE_SENDS_CHANGED ? [event.payload] : [],
+        ),
       lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
@@ -1848,9 +1924,9 @@ export function subject(
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
+      composerDrafts: () => toldLive(LIVE_READ.COMPOSER_DRAFTS),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
-      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
       turnChanges: (): readonly AppAgentTurnChanges[] =>
         // SAFETY: the held turn changes are the host's own, told as built.

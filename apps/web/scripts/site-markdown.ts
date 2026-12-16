@@ -81,7 +81,7 @@ export async function drawnBySite<Drawn>(draw: (site: SiteMarkdown) => Drawn): P
     appType: "custom",
     server: { middlewareMode: true, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true, include: [] },
-    esbuild: { jsx: "automatic" },
+    oxc: { jsx: { runtime: "automatic" } },
   });
 
   try {

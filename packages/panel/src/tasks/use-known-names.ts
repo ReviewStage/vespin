@@ -6,6 +6,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { agentName, modelLabel } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
+import { storedTitle } from "@repo/features/plain-words";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
 import { taskKey } from "@repo/features/workspace-key";
@@ -74,9 +75,7 @@ const selectPlaceNames = memoizedSelect(
   (state) => [state[LIVE_READ.PAGES], state.inbox],
   (pages, inbox): PlaceNames => ({
     pages: pageNamesOf(pages),
-    inboxItems: new Map(
-      inbox.waiting.flatMap((task) => task.items).map((item) => [item.id, item.title]),
-    ),
+    inboxItems: itemTitlesIn(inbox),
   }),
 );
 
@@ -107,7 +106,13 @@ function itemTitlesIn(inbox: AppStateSnapshot["inbox"]): ReadonlyMap<string, str
   if (kept !== undefined) return kept;
 
   const titles = new Map(
-    inbox.waiting.flatMap((task) => task.items).map((item) => [item.id, item.title]),
+    inbox.waiting
+      .flatMap((task) => task.items)
+      .flatMap((item) => {
+        const name = storedTitle(item.title);
+
+        return name === "" ? [] : [[item.id, name] as const];
+      }),
   );
 
   ITEM_TITLES.set(inbox, titles);

@@ -21,6 +21,7 @@ import {
   HarnessMark,
   PlusIcon,
   TaskStatusMark,
+  useFacesShowWork,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -31,7 +32,7 @@ import type { TaskListRows } from "../task-list-collections.js";
 import { providerOf } from "./agent-model.js";
 import { fileLook } from "./file-look.js";
 import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
-import { type RunTabLook, runActionGlyph } from "./run-action-shells.js";
+import { type RunTabLook, runActionGlyph, runningGlyph } from "./run-action-shells.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB } from "./task-tab-model.js";
 import { SIDE_PANEL_TAB_KIND } from "./use-side-panel.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -111,6 +112,7 @@ export type TabSubject =
 export interface KindLook {
   readonly icon: React.JSX.Element;
   readonly label: string;
+  readonly labelReplayPrivate?: boolean;
 }
 
 export function PlanGlyph({ status }: { status: TaskStatus | undefined }) {
@@ -172,7 +174,9 @@ export function ManagerGlyph({
   face: ManagerFaceValue;
   status: AgentStatus | undefined;
 }): React.JSX.Element {
-  const state = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
+  const showsWork = useFacesShowWork();
+  const given = status === undefined ? GLYPH_STATE.REST : agentGlyphState(status);
+  const state = given === GLYPH_STATE.WORKING && !showsWork ? GLYPH_STATE.REST : given;
   const working = state === GLYPH_STATE.WORKING;
 
   const drawn = <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} working={working} />;
@@ -211,7 +215,11 @@ export function agentEndMark(
 }
 
 function terminalGlyph(run: RunTabLook | undefined): React.JSX.Element {
-  return run === undefined ? <GLYPH.TERMINAL /> : runActionGlyph(run.action.icon);
+  return run === undefined ? (
+    <GLYPH.TERMINAL />
+  ) : (
+    runningGlyph(runActionGlyph(run.action.icon), run)
+  );
 }
 
 export function tabLook(subject: TabSubject): KindLook {
@@ -220,7 +228,11 @@ export function tabLook(subject: TabSubject): KindLook {
       const { tab, plan } = subject;
 
       if (tab === SIDE_PANEL_TAB.DESCRIPTION && plan !== undefined) {
-        return { icon: <PlanGlyph status={plan.status} />, label: plan.name };
+        return {
+          icon: <PlanGlyph status={plan.status} />,
+          label: plan.name,
+          labelReplayPrivate: true,
+        };
       }
 
       if (tab === SIDE_PANEL_TAB.INBOX && subject.thread === true) {
@@ -233,7 +245,11 @@ export function tabLook(subject: TabSubject): KindLook {
     }
 
     case TAB_KIND.PLAN:
-      return { icon: <PlanGlyph status={subject.status} />, label: subject.name };
+      return {
+        icon: <PlanGlyph status={subject.status} />,
+        label: subject.name,
+        labelReplayPrivate: true,
+      };
     case TAB_KIND.INBOX:
       return { icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />, label: TAB_WORDS.INBOX };
     case TAB_KIND.DRAFT:

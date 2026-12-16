@@ -16,7 +16,6 @@ export const AGENT_TOOL = {
   READ_AGENT_CHANGES: "read_agent_changes",
   MESSAGE_AGENT: AGENT_MESSAGE_TOOL,
   START_AGENT: "start_agent",
-  ADD_SUGGESTION: "add_suggestion",
   STOP_AGENT: "stop_agent",
   UPDATE_AGENT: "update_agent",
   ARCHIVE_AGENT: "archive_agent",
@@ -83,8 +82,14 @@ export const AGENT_TOOL = {
   READ_CHAT_THREAD: "chat_read_thread",
   SEARCH_CHAT: "chat_search",
   REACT_CHAT: "chat_react",
+  REACT_TO_AGENT: "react_to_agent",
   EDIT_CHAT: "chat_edit",
   CREATE_MANAGER: "create_manager",
+  LIST_OPEN_ASKS: "list_open_asks",
+  RANK_INBOX: "rank_inbox",
+  SETTINGS: "settings",
+  SKILLS: "skills",
+  WORKSPACE_SETUP: "workspace_setup",
   SLEEP: "sleep",
 } as const;
 
@@ -146,6 +151,7 @@ export const RETIRED_TOOL = {
   READ_CHAT_MESSAGES: "read_chat_messages",
   READ_CHAT_THREAD: "read_chat_thread",
   SEARCH_CHAT: "search_chat",
+  ADD_SUGGESTION: "add_suggestion",
 } as const;
 
 export const RENAMED_TOOL: ReadonlyMap<string, AgentTool> = new Map([
@@ -199,6 +205,7 @@ export const CODEX_TOOL = {
   TODO_LIST: "todoList",
   SUBAGENT: "collabAgentToolCall",
   IMAGE_VIEW: "imageView",
+  SLEEP: "clockSleep",
 } as const;
 
 export const CURSOR_TOOL = {

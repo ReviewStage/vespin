@@ -2,12 +2,18 @@
 
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentSummary,
+  type ListedAgent,
+  MANAGER_ROLE,
+} from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { listedRowSubject } from "../tasks/agent-ref.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
@@ -111,4 +117,46 @@ test("a sidebar agent row whose message was refused is marked Not delivered unti
   assert.equal(marked(REFUSED), true);
   assert.equal(marked(OPEN), false, "the open agent shows its refusal on the line itself");
   assert.equal(marked(DELIVERED), false);
+});
+
+test("the Chief of Staff's sidebar row offers a new agent in it, as every Manager's row does", () => {
+  const chief: ListedAgent = {
+    ...coder("7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2f10", "Chief of Staff"),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    workspaceId: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    repository: null,
+  };
+
+  writeAppState(stateWith({}, {}));
+  const agents = agentsControl();
+  const container = document.body.appendChild(document.createElement("ul"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(AgentListRow, {
+          agent: chief,
+          agents,
+          shown: true,
+          subject: listedRowSubject(chief, AT, agents),
+          at: AT,
+          card: undefined,
+          pullRequest: undefined,
+          chosen: undefined,
+          current: false,
+          look: AGENT_ROW_LOOK.SIDEBAR,
+          onPress: () => undefined,
+          onOpenPullRequest: () => undefined,
+        }),
+      ),
+    ),
+  );
+
+  expect(
+    container.querySelector('button[aria-label="New agent in Chief of Staff"]'),
+  ).not.toBeNull();
 });

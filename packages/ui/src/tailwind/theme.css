@@ -70,6 +70,7 @@
   --radius-control: var(--ui-control-radius);
   --radius-menu-row: var(--ui-menu-row-radius);
   --color-fill-strong: var(--ui-color-fill-strong);
+  --color-selection: var(--ui-color-selection);
   --color-fill-pressed: var(--ui-color-fill-pressed);
   --color-border-selected: var(--ui-color-border-selected);
   --color-accent-ink: var(--ui-color-accent-text);
@@ -301,7 +302,12 @@
   --container-dialog-composer-reach: calc(100% + 2 * var(--ui-space-12));
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
   --spacing-dialog-sections-height: var(--ui-dialog-sections-height);
+  --spacing-dialog-history-min: var(--ui-dialog-history-min-height);
+  --spacing-dialog-history-max: var(--ui-dialog-history-max-height);
   --grid-template-columns-dialog-sections: var(--ui-dialog-sections-list-width) minmax(0, 1fr);
+  --container-dialog-split: min(var(--ui-dialog-split-width), 100%);
+  --spacing-dialog-split-height: var(--ui-dialog-split-height);
+  --grid-template-columns-dialog-split: var(--ui-dialog-split-start) minmax(0, 1fr);
   --container-dialog-media-min: min(var(--ui-dialog-media-min-width), 100%);
   --container-dialog-media-max: min(var(--ui-dialog-media-max-width), 100%);
   --container-dialog-command: min(560px, 100%);
@@ -599,6 +605,7 @@
   --spacing-corner-badge: var(--ui-space-16);
   --spacing-corner-badge-glyph: 10px;
   --spacing-section-icon-scroll: 280px;
+  --spacing-section-icon-hug: 136px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /
@@ -871,7 +878,6 @@
   --spacing-popover-narrow: var(--ui-popover-width-narrow);
   --spacing-popover-wide: var(--ui-popover-width-wide);
   --spacing-resource-nest: calc(var(--resource-depth, 0) * var(--ui-space-12));
-  --spacing-page-versions-end: calc(var(--ui-control-gap) - var(--ui-space-2));
   --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
   --spacing-picture-held: var(--picture-held-height);
@@ -879,6 +885,12 @@
     var(--picture-box-width),
     calc(var(--spacing-picture-most) * var(--picture-box-ratio))
   );
+  --spacing-picture-chat-box: min(
+    var(--picture-box-width),
+    var(--spacing-picture-chat-wide),
+    calc(var(--spacing-picture-chat-tall) * var(--picture-box-ratio))
+  );
+  --spacing-picture-chat-most: var(--spacing-picture-chat-tall);
   --aspect-picture-box: var(--picture-box-ratio);
   --color-status-letter: color-mix(in srgb, currentcolor 14%, transparent);
   --color-voice-app: var(--voice-app);
@@ -938,6 +950,10 @@
   --color-chart-2: var(--ui-color-chart-2);
   --color-chart-3: var(--ui-color-chart-3);
   --spacing-picture-most: 520px;
+  --spacing-picture-chat-tall: 300px;
+  --spacing-picture-chat-wide: 480px;
+  --spacing-picture-pair: min(720px, 100%);
+  --spacing-picture-pair-least: 160px;
   --spacing-picture-stand-in: 480px;
   --spacing-picture-failed-w: 240px;
   --spacing-picture-failed-h: 136px;
@@ -949,7 +965,6 @@
   --spacing-page-embed-stand-in: 240px;
   --spacing-page-embed: min(var(--page-embed-height), 20000px);
   --spacing-page-embed-fill: 640px;
-  --grid-template-columns-picture-row: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);

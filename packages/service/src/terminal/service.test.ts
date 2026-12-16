@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { it } from "@effect/vitest";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { TERMINAL_RELAY, TERMINAL_RELAY_CLOSE } from "@repo/features/terminal-wire";
 import { Effect, Option } from "effect";
 import { WebSocket } from "ws";
@@ -48,6 +49,7 @@ const ADA_AGENT_READ: RelayAgent = {
   repositoryCredential: Effect.die("no credential is minted before a sandbox stands"),
   memberToken: false,
   environment: Effect.succeed({}),
+  machine: AGENT_MACHINE.DEVICE,
 };
 
 function agents() {
@@ -60,12 +62,14 @@ function agents() {
     share: unused,
     unshare: unused,
     preview: unused,
+    revivePreview: unused,
     shared: unused,
     start: unused,
     rename: unused,
     kill: unused,
     run: unused,
     stop: unused,
+    output: unused,
     resume: unused,
     attach: unused,
     open: unused,
@@ -83,7 +87,7 @@ function agents() {
       }),
     sandbox,
     connect: unused,
-    touch: unused,
+    holdSandbox: unused,
     claimRenewal: unused,
     renewedAt: unused,
     releaseRenewal: unused,

@@ -1,15 +1,26 @@
 import { AGENT_ATTACHMENT_TYPE, base64Bytes } from "./agent-wire.js";
 import { isAudioType } from "./conversation-picture-wire.js";
 import { formatBytes } from "./number-format.js";
+import type { RecordingMark } from "./recording-wire.js";
 import { countWords } from "./words.js";
 
 const PEEK_CHARS = 1_000;
+
+export interface RecordingComparison {
+  readonly beforeUrl: string;
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+  readonly beforeMarks?: readonly RecordingMark[] | undefined;
+}
 
 export interface FileChip {
   readonly name: string;
   readonly mediaType: string;
   readonly url: string;
+  readonly mediaId?: string | undefined;
   readonly alt?: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparison | undefined;
 }
 
 export const ATTACHMENT_VIEW = {

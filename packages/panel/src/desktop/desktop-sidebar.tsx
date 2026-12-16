@@ -15,18 +15,19 @@ import {
 } from "@repo/features/task-sections-model";
 import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
-import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  commandKeyshortcuts,
   dropBelowStart,
+  EllipsisIcon,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   Fill,
   HoldPress,
   IconButton,
   joinRefs,
+  MENU_HINT_SHOWN,
   NAV_CURRENT,
   NavItem,
   NOTE_LINE_LOOK,
@@ -40,18 +41,18 @@ import {
   reachedKey,
   rovingItemIn,
   ScrollArea,
-  Shortcut,
   SidebarPlaces,
   SidebarRule,
-  STATUS_TONE,
   Tooltip,
   useMenu,
   useResizeEdge,
   useRovingKeys,
   useScrollKept,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
@@ -60,7 +61,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { MACHINES_WORDS } from "../history-titles.js";
+import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
@@ -69,18 +70,18 @@ import {
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
 } from "../panel-spans.js";
-import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   type AdminDoor,
   type AutomationsDoor,
   type BoardDoor,
+  type DraftsDoor,
   type InboxDoor,
   type SettingsDoor,
   useAdminDoor,
   useAutomationsDoor,
   useBoardDoor,
+  useDraftsDoor,
   useInboxDoor,
-  useMachinesDoor,
   useSettingsDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, useWindowPlaceOf } from "../places/routed-places.js";
@@ -149,6 +150,7 @@ import {
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
 import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
+import { useWorkspaceDrafts } from "./workspace-drafts.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 const WORK_RESERVE = 360;
@@ -323,107 +325,117 @@ function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   return { ...pane, inSight: sidebarInSight(sidebar) };
 }
 
-function SidebarTasksRow({
-  current,
-  disabled,
-  onOpen,
-  onOpenInTab,
-  onPreload,
-}: {
-  current: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-  onOpenInTab: (() => void) | undefined;
-  onPreload: (() => void) | undefined;
-}): React.JSX.Element {
-  const preload = usePlacePreload(disabled ? undefined : onPreload);
+const MORE_WORDS = {
+  ROW: "More",
+  MENU: "More places",
+  TASKS: "Tasks",
+  AUTOMATIONS: "Automations",
+} as const;
 
-  return (
-    <NavItem
-      icon={<EntityGlyph kind={ENTITY_KIND.BOARD} />}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.TASKS)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.TASKS].chord} />}
-      disabled={disabled}
-      onPointerEnter={preload}
-      onClick={onOpen}
-      onOpenInTab={onOpenInTab}
-    >
-      Tasks
-    </NavItem>
-  );
-}
+const DRAFT_NOUN = "draft";
 
-function SidebarAutomationsRow({
-  current,
+const DRAFTS_NOUN = "drafts";
+
+function SidebarMoreRow({
+  inSight,
+  workspaceId,
+  inDrafts,
+  inTasks,
+  inAutomations,
   failed,
   running,
   disabled,
-  onOpen,
-  onOpenInTab,
+  onDrafts,
+  onTasks,
+  onAutomations,
   onPreload,
 }: {
-  current: boolean;
+  inSight: boolean;
+  workspaceId: string | undefined;
+  inDrafts: boolean;
+  inTasks: boolean;
+  inAutomations: boolean;
   failed: boolean;
   running: number;
   disabled: boolean;
-  onOpen: () => void;
-  onOpenInTab: (() => void) | undefined;
+  onDrafts: () => void;
+  onTasks: () => void;
+  onAutomations: () => void;
   onPreload: (() => void) | undefined;
 }): React.JSX.Element {
   const preload = usePlacePreload(disabled ? undefined : onPreload);
+  const menu = useMenu(inSight && !disabled);
+  const drafts = useWorkspaceDrafts(workspaceId).length;
+
+  const groups: (readonly MenuAction[])[] = [
+    [
+      {
+        label: DRAFTS_AND_SENT_WORDS,
+        icon: <GLYPH.DRAFTS_AND_SENT />,
+        count: drafts,
+        countWords: `${drafts} ${drafts === 1 ? DRAFT_NOUN : DRAFTS_NOUN}`,
+        current: inDrafts,
+        command: APP_COMMAND.DRAFTS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
+        onSelect: onDrafts,
+      },
+      {
+        label: MORE_WORDS.TASKS,
+        icon: <EntityGlyph kind={ENTITY_KIND.BOARD} />,
+        current: inTasks,
+        command: APP_COMMAND.TASKS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
+        onSelect: onTasks,
+      },
+      {
+        label: MORE_WORDS.AUTOMATIONS,
+        icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
+        count: running,
+        countWords: `${running} ${RUNNING_NOUN}`,
+        current: inAutomations,
+        command: APP_COMMAND.AUTOMATIONS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
+        onSelect: onAutomations,
+      },
+    ],
+  ];
 
   return (
-    <NavItem
-      icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      count={{ value: running, noun: RUNNING_NOUN, tone: STATUS_TONE.WORKING }}
-      mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.AUTOMATIONS)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.AUTOMATIONS].chord} />}
-      disabled={disabled}
-      onPointerEnter={preload}
-      onClick={onOpen}
-      onOpenInTab={onOpenInTab}
-    >
-      Automations
-    </NavItem>
-  );
-}
-
-function SidebarMachinesRow({
-  current,
-  disabled,
-  onOpen,
-}: {
-  current: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-}): React.JSX.Element {
-  return (
-    <NavItem
-      icon={<EntityGlyph kind={ENTITY_KIND.MACHINE} />}
-      current={current ? NAV_CURRENT.PAGE : undefined}
-      disabled={disabled}
-      onClick={onOpen}
-    >
-      {MACHINES_WORDS}
-    </NavItem>
+    <>
+      <NavItem
+        icon={<EllipsisIcon />}
+        current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
+        count={{ value: drafts, noun: DRAFTS_NOUN }}
+        mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
+        disabled={disabled}
+        onPointerEnter={preload}
+        menu={menu.trigger(dropBelowStart)}
+      >
+        {MORE_WORDS.ROW}
+      </NavItem>
+      {menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={MORE_WORDS.MENU}
+          replayUnmasked
+          menu={menu.drawn}
+          groups={groups}
+          onClose={menu.close}
+        />
+      )}
+    </>
   );
 }
 
 const HeldInboxRow = memo(SidebarInboxRow);
-const HeldTasksRow = memo(SidebarTasksRow);
-const HeldAutomationsRow = memo(SidebarAutomationsRow);
-const HeldMachinesRow = memo(SidebarMachinesRow);
+const HeldMoreRow = memo(SidebarMoreRow);
 const HeldSidebarFoot = memo(SidebarFoot);
 
 interface PlaceDoors {
   readonly board: BoardDoor;
   readonly admin: AdminDoor;
   readonly automations: AutomationsDoor;
-  readonly machines: BoardDoor;
   readonly inbox: InboxDoor;
+  readonly drafts: DraftsDoor;
   readonly settings: SettingsDoor;
 }
 
@@ -438,8 +450,8 @@ function SidebarDoors({
     board: useBoardDoor(tasks),
     admin: useAdminDoor(tasks),
     automations: useAutomationsDoor(tasks),
-    machines: useMachinesDoor(tasks),
     inbox: useInboxDoor(tasks),
+    drafts: useDraftsDoor(tasks),
     settings: useSettingsDoor(tasks),
   };
 
@@ -535,8 +547,8 @@ interface SidebarColumnProps {
   sidebar: SidebarCollapse;
   tasks: SidebarTasksControl;
   placeStands: boolean;
-  tab: PanelTab;
-  onTabChange: (tab: PanelTab) => void;
+  tab: AppPanelTab;
+  onTabChange: (tab: AppPanelTab) => void;
   account: AccountSnapshot;
   updates: UpdateControl;
   onSignOut: () => Promise<void>;
@@ -582,14 +594,14 @@ function SidebarColumn({
 }: SidebarColumnProps): React.JSX.Element {
   const pins = useSteadyDoors(usePins(control.typedNamesNow));
   const tasks: SidebarTasks = useMemo(() => ({ ...control, ...pins }), [control, pins]);
-  const onTasks = tab === PANEL_TAB.TASKS;
+  const onTasks = tab === APP_PANEL_TAB.TASKS;
   const [carrying, setCarrying] = useState(false);
   const overlay = useFloatingSidebar(sidebar);
   useFirstUsableSpan(tasks);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const scrollPlace = useCallback(() => sidebar.scroll, [sidebar.scroll]);
-  useScrollKept(scroller, tab === PANEL_TAB.SETTINGS ? undefined : scrollPlace);
+  useScrollKept(scroller, tab === APP_PANEL_TAB.SETTINGS ? undefined : scrollPlace);
   const runs = useVirtualRuns();
   const finding = useFindOpen();
 
@@ -643,7 +655,7 @@ function SidebarColumn({
   const inAutomations = onTasks && automationsOpen;
   const inBoard = onTasks && !inAdmin && place === ROUTED_PLACE.BOARD;
   const inPerson = onTasks && !inAdmin && place === ROUTED_PLACE.PERSON;
-  const inMachines = onTasks && !inAdmin && place === ROUTED_PLACE.MACHINES;
+  const inDrafts = onTasks && !inAdmin && place === ROUTED_PLACE.DRAFTS;
 
   const { read: workspaceRuns } = useWorkspaceRuns(
     tasks.signedIn ? tasks.workspace?.id : undefined,
@@ -659,25 +671,34 @@ function SidebarColumn({
     sidebar.staged,
   );
 
-  const standingIn = inInbox || inAutomations || inBoard || inPerson || inMachines || inAdmin;
+  const standingIn = inInbox || inAutomations || inBoard || inPerson || inDrafts || inAdmin;
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 
-  const arriveFor = (door: () => void) =>
-    tasks.placeLeave.arrive(door, () => onTabChange(PANEL_TAB.TASKS));
+  const arriveFor = (door: () => void, landed?: () => void) =>
+    tasks.placeLeave.arrive(door, () => {
+      onTabChange(APP_PANEL_TAB.TASKS);
+      landed?.();
+    });
 
   const openInbox = () => doors.current?.inbox.open();
+  const openDrafts = () => doors.current?.drafts.open();
   const openBoard = () => doors.current?.board.open();
   const openAutomations = () => doors.current?.automations.open();
-  const openMachines = () => doors.current?.machines.open();
   const openAdmin = () => doors.current?.admin.open();
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
   const preloadAutomations = () => doors.current?.automations.preload();
+
+  const preloadMore = () => {
+    preloadBoard();
+    preloadAutomations();
+  };
+
   const preloadSettings = () => doors.current?.settings.preload();
 
-  const openManager = (agentId: string, home?: string) =>
-    arriveFor(() => tasks.agentView.onOpen(agentId, home));
+  const openManager = (agentId: string, home?: string, landed?: () => void) =>
+    arriveFor(() => tasks.agentView.onOpen(agentId, home), landed);
 
   const phone = room === SHELL_ROOM.NARROW;
   const placed = tasks.workspace !== undefined;
@@ -845,14 +866,11 @@ function SidebarColumn({
   const placeDoors = useSteadyDoors({
     onInbox: chosen(openInbox),
     onInboxInTab: inTab({ kind: LINK_DESTINATION.INBOX }),
+    onDrafts: chosen(openDrafts),
     onBoard: chosen(openBoard),
-    onBoardInTab: inTab({ kind: LINK_DESTINATION.BOARD }),
-    onBoardPreload: preloadBoard,
     onAutomations: chosen(openAutomations),
-    onAutomationsInTab: inTab({ kind: LINK_DESTINATION.AUTOMATIONS }),
-    onAutomationsPreload: preloadAutomations,
-    onMachines: chosen(openMachines),
-    onSettings: chosen(() => onTabChange(PANEL_TAB.SETTINGS)),
+    onMorePreload: preloadMore,
+    onSettings: chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS)),
     onSettingsPreload: preloadSettings,
     onSignOut,
   });
@@ -862,33 +880,27 @@ function SidebarColumn({
       <SidebarPlaces>
         {inboxOn ? (
           <HeldInboxRow
-            unread={inboxCount.value > 0}
+            count={inboxCount.count}
+            unread={inboxCount.unread}
             current={inInbox}
             disabled={!tasks.signedIn}
             onOpen={placeDoors.onInbox}
             onOpenInTab={placeDoors.onInboxInTab}
           />
         ) : null}
-        <HeldTasksRow
-          current={inBoard}
-          disabled={!tasks.signedIn}
-          onOpen={placeDoors.onBoard}
-          onOpenInTab={placeDoors.onBoardInTab}
-          onPreload={placed ? placeDoors.onBoardPreload : undefined}
-        />
-        <HeldAutomationsRow
-          current={inAutomations}
+        <HeldMoreRow
+          inSight={overlay.inSight}
+          workspaceId={tasks.workspace?.id}
+          inDrafts={inDrafts}
+          onDrafts={placeDoors.onDrafts}
+          inTasks={inBoard}
+          inAutomations={inAutomations}
           failed={automationFailed}
           running={automationsRunning}
           disabled={!tasks.signedIn}
-          onOpen={placeDoors.onAutomations}
-          onOpenInTab={placeDoors.onAutomationsInTab}
-          onPreload={placed ? placeDoors.onAutomationsPreload : undefined}
-        />
-        <HeldMachinesRow
-          current={inMachines}
-          disabled={!tasks.signedIn}
-          onOpen={placeDoors.onMachines}
+          onTasks={placeDoors.onBoard}
+          onAutomations={placeDoors.onAutomations}
+          onPreload={placed ? placeDoors.onMorePreload : undefined}
         />
       </SidebarPlaces>
       <SidebarRule />
@@ -925,7 +937,7 @@ function SidebarColumn({
               <PhoneAccount
                 tasks={tasks}
                 account={account}
-                onSettings={chosen(() => onTabChange(PANEL_TAB.SETTINGS))}
+                onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
                 onSignOut={onSignOut}
               />
             ) : null
@@ -989,6 +1001,7 @@ function SidebarColumn({
                   inSight={overlay.inSight}
                   runs={runsPlace}
                   newSection={newSection}
+                  foldered={lists.sections.length > 0}
                   onOpen={onOpenManager}
                 />
                 <HeldOtherAgents
@@ -1015,7 +1028,7 @@ function SidebarColumn({
             account={account}
             updates={updates}
             shown={overlay.inSight}
-            settingsOpen={tab === PANEL_TAB.SETTINGS}
+            settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
             callDocked={!sidebar.collapsed}
             onSettings={placeDoors.onSettings}
             onSettingsPreload={placeDoors.onSettingsPreload}

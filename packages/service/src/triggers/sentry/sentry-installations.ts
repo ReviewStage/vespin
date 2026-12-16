@@ -19,7 +19,7 @@ const workspaceSentry = Effect.fn("web/workspaceSentry")(function* (
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSentry, HostedRefusal, DatabaseServices | SentryApp> {
   const app = yield* SentryApp;
-  const configured = Result.isSuccess(yield* Effect.result(app.settings));
+  const configured = Result.isSuccess(yield* Effect.result(app.workspaceSettings(workspaceId)));
   const rows = yield* hostedStoreOrUnavailable(workspaceIntegrationInstallations(workspaceId));
 
   const installations = rows

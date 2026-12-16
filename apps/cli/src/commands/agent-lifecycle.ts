@@ -55,7 +55,7 @@ export const deleteCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Delete without asking; needed where there is no terminal to ask"),
+      Flag.withDescription("Delete without asking; required when stdin is not a terminal"),
     ),
   },
   ({ agent: id, yes }) =>

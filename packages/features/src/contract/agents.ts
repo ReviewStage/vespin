@@ -8,6 +8,7 @@ import {
 } from "../agent-approval-wire.js";
 import {
   AGENT_BOUNDS,
+  AGENT_LIST_KIND,
   AGENT_LIST_QUERY,
   AGENT_WORKSPACE_QUERY,
   agentAnswerSchema,
@@ -18,7 +19,6 @@ import {
   agentFaceRequestSchema,
   agentInstructionsRequestSchema,
   agentListAnswerSchema,
-  agentMoveRequestSchema,
   agentPageAnswerSchema,
   agentPinRequestSchema,
   agentReadRequestSchema,
@@ -41,7 +41,9 @@ import { modelChoiceSchema } from "../models-wire.js";
 import { replyButtonSentSchema, replyButtonViewSchema } from "../reply-button-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
+import { taskStatusSchema } from "../task-wire.js";
 import {
+  runActionOutputAnswerSchema,
   sandboxResumedAnswerSchema,
   terminalCreatedAnswerSchema,
   terminalCreateRequestSchema,
@@ -127,6 +129,7 @@ const START_REFUSALS = [
   HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE,
   HOSTED_API_ERROR.PERMISSION_MODE_REFUSED,
   HOSTED_API_ERROR.ID_TAKEN,
+  HOSTED_API_ERROR.UPLOAD_NOT_KEPT,
 ] as const;
 
 const AGENT_PATH = `${HOSTED_SERVICE_PATH.AGENTS}/{id}` as const;
@@ -174,6 +177,14 @@ const offsetQuery = EffectSchema.NumberFromString.pipe(
 
 const archivedQuery = EffectSchema.optionalKey(EffectSchema.String);
 
+const pullRequestNumberQuery = EffectSchema.NumberFromString.pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Int.check(
+      EffectSchema.isBetween({ minimum: 1, maximum: AGENT_BOUNDS.MAX_PULL_REQUEST_NUMBER }),
+    ),
+  ),
+);
+
 const agentChangeRequestSchema = EffectSchema.Union([
   agentRenameRequestSchema,
   agentArchiveRequestSchema,
@@ -201,6 +212,16 @@ export const agentsContract = {
         [AGENT_WORKSPACE_QUERY.REPOSITORY]: EffectSchema.optionalKey(EffectSchema.String),
         [AGENT_WORKSPACE_QUERY.WORDS]: EffectSchema.optionalKey(EffectSchema.String),
         [AGENT_WORKSPACE_QUERY.ARCHIVED]: archivedQuery,
+        [AGENT_WORKSPACE_QUERY.KIND]: EffectSchema.optionalKey(
+          EffectSchema.Literals(Object.values(AGENT_LIST_KIND)),
+        ),
+        [AGENT_WORKSPACE_QUERY.STARTED_BY]: EffectSchema.optionalKey(EffectSchema.String),
+        [AGENT_WORKSPACE_QUERY.TASK_STATUS]: EffectSchema.optionalKey(taskStatusSchema),
+        [AGENT_WORKSPACE_QUERY.PULL_REQUEST_REPOSITORY]: EffectSchema.optionalKey(
+          EffectSchema.String,
+        ),
+        [AGENT_WORKSPACE_QUERY.PULL_REQUEST_NUMBER]:
+          EffectSchema.optionalKey(pullRequestNumberQuery),
         [AGENT_WORKSPACE_QUERY.OFFSET]: EffectSchema.optionalKey(offsetQuery),
       }),
     )
@@ -338,26 +359,6 @@ export const agentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${AGENT_PATH}/clear` }))
     .input(idParams)
     .output(EffectSchema.flip(agentAnswerSchema)),
-  move: declaredProcedure
-    .errors(
-      refuses(
-        HOSTED_API_ERROR.NOT_FOUND,
-        HOSTED_API_ERROR.NOT_PERMITTED,
-        HOSTED_API_ERROR.AGENT_NOT_READY,
-        HOSTED_API_ERROR.INVALID_REQUEST,
-        HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
-        HOSTED_API_ERROR.DEVICE_REMOVED,
-      ),
-    )
-    .meta(
-      openapi({
-        method: HTTP_METHOD.POST,
-        path: `${AGENT_PATH}/move`,
-        inputStructure: "detailed",
-      }),
-    )
-    .input(exactBodyInput(idParams, agentMoveRequestSchema))
-    .output(EffectSchema.flip(agentAnswerSchema)),
   boot: declaredProcedure
     .errors(
       refuses(
@@ -386,6 +387,8 @@ export const agentsContract = {
         HOSTED_API_ERROR.NOT_FOUND,
         HOSTED_API_ERROR.NOT_PERMITTED,
         HOSTED_API_ERROR.CHECKOUT_SNAPSHOT_MISSING,
+        HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
+        HOSTED_API_ERROR.DEVICE_REMOVED,
       ),
     )
     .meta(bodyCap(CHOICE_BODY_BYTES))
@@ -481,6 +484,15 @@ export const agentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${RUN_ACTION_PATH}/stop` }))
     .input(runActionParams)
     .output(EffectSchema.flip(terminalsAnswerSchema)),
+  runActionOutput: shellProcedure
+    .meta(openapi({ method: HTTP_METHOD.GET, path: `${RUN_ACTION_PATH}/output` }))
+    .input(
+      EffectSchema.Struct({
+        ...runActionParams.fields,
+        at: EffectSchema.optionalKey(offsetQuery),
+      }),
+    )
+    .output(EffectSchema.flip(runActionOutputAnswerSchema)),
   endTerminal: shellProcedure
     .meta(openapi({ method: HTTP_METHOD.DELETE, path: `${TERMINALS_PATH}/{terminal}` }))
     .input(terminalParams)

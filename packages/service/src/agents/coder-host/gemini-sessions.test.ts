@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { PERMISSION_MODE, RUNNER_ENV, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import {
+  INPUT_LINE,
+  PERMISSION_MODE,
+  RUNNER_ENV,
+  RUNNER_HARNESS,
+} from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   type Agent,
@@ -11,6 +16,7 @@ import {
   runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import {
   type KeyRing,
   parseKeyRing,
@@ -21,31 +27,37 @@ import {
   saveProviderKey,
   setProviderKeyStatus,
 } from "@repo/database/models/provider-key-store";
+import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { TURN_STATUS, type WireRecord } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { afterEach, vi } from "vitest";
+import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { AfterResponse } from "../../http/after-response.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { instructionsHolding } from "../../testing/runner-rig.js";
 import {
   launchRead,
+  pulledInputLines,
   readGeminiConfig,
   runnerSandboxApi,
   runnerTook,
@@ -55,7 +67,9 @@ import { PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.j
 import { AgentImage } from "./agent-image.js";
 import { geminiSessions } from "./gemini-sessions.js";
 import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
+import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -104,7 +118,7 @@ function ring(): KeyRing {
 }
 
 function services(api: ReturnType<typeof runnerSandboxApi>) {
-  const http = Layer.provideMerge(vercelSandboxOver(api.respond), fakeHttpClientLayer(api.respond));
+  const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
 
   return Layer.mergeAll(
     http,
@@ -112,26 +126,28 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
-      reference: Effect.succeed("agent-image:fixture"),
-      runner: Effect.succeed([]),
+      ...fixtureAgentImage(),
     }),
   );
 }
 
-const rulesOn = (api: ReturnType<typeof runnerSandboxApi>, host: string) => {
-  // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-  const policy = api.policies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
-
-  return policy?.allow?.[host];
-};
-
-const openAgent = (credentials: Credentials = { key: true }) =>
+const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
       db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
     );
     const task = yield* startTask(userId, { name: "Teammate invitations" });
+    const deviceId = randomUUID();
+
+    if (onHostVm) {
+      yield* registerDevice(userId, {
+        id: deviceId,
+        name: "Studio",
+        ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+      });
+    }
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -144,6 +160,9 @@ const openAgent = (credentials: Credentials = { key: true }) =>
       runtime: CONVERSATION_RUNTIME.GEMINI,
       payer: AGENT_PAYER.API_KEY,
       permissionMode: AGENT_PERMISSION_MODE.AUTO,
+      ...(onHostVm
+        ? { machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider: SANDBOX_PROVIDER.HOST }
+        : undefined),
     });
 
     assert.ok(Option.isSome(started));
@@ -210,7 +229,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([]),
     agyToolLists: () => Effect.succeed({}),
-    instructions: () => Effect.succeed(INSTRUCTIONS),
+    instructions: () => Effect.succeed(instructionsHolding(INSTRUCTIONS)),
     nextSequence: () => Effect.sync(() => sequence.next),
   });
 }
@@ -233,16 +252,57 @@ const writtenLine = (agent: Agent, text: string) =>
     };
   });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
+  it.effect.each([
+    { caseName: "reoffers the original line if the first runner missed it", took: false },
+    { caseName: "does not reoffer a line the first runner took", took: true },
+  ])("Gemini checks pickup after a cold cloud launch and $caseName", ({ took }) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openAgent();
+      const api = runnerSandboxApi();
+      const sequence = { next: 1 };
+      const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+      const line = yield* writtenLine(agent, "Fix the invitations.");
+      const opened = yield* sessions.open(line);
+
+      if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+        return yield* Effect.die("the agent did not accept the message");
+      }
+
+      expect(yield* sessions.deliverTurn(opened.sessionId, agent.conversationId)).toBe(
+        TURN_HANDOVER.AWAITED,
+      );
+
+      if (took) yield* runnerTook(agent.id);
+      yield* TestClock.adjust(TURN_DELIVERY.TAKE_GRACE);
+      sequence.next = 2;
+
+      expect(yield* sessions.deliverTurn(opened.sessionId, agent.conversationId)).toBe(
+        TURN_HANDOVER.HANDED,
+      );
+
+      const launched = (yield* launchRead(api.commands.at(-1), readGeminiConfig)).config;
+
+      const offered = yield* runnerLinesPast(userId, agent.id, {
+        after: 0,
+        launch: launched.firstSequence,
+        limit: 20,
+      });
+
+      expect(launched.firstSequence).toBe(took ? 1 : 2);
+
+      const messages = pulledInputLines(offered.map(({ text }) => text)).flatMap((input) =>
+        input.type === INPUT_LINE.MESSAGE ? [input.uuid] : [],
+      );
+
+      expect(messages).toEqual(took ? [] : [line.lineId]);
+    }),
+  );
+
   it.effect(
-    "an agent on its starter's Gemini key launches with a placeholder as GEMINI_API_KEY, the key swapped in at the firewall on Google's Gemini API, resumes agy's session from the sandbox's own drive, after a stop too",
+    "an agent on its starter's Gemini key launches with the key as GEMINI_API_KEY and nowhere else, resumes agy's session from the sandbox's own drive, after a stop too",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgent();
         const api = runnerSandboxApi();
         const sequence = { next: 0 };
@@ -264,17 +324,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const [first] = api.commands;
         assert.ok(first !== undefined);
-        const placeholder = first.env[RUNNER_ENV.GEMINI_API_KEY];
-        assert.ok(placeholder !== undefined && placeholder.length > 20);
-
-        assert.deepEqual(rulesOn(api, "generativelanguage.googleapis.com"), [
-          {
-            match: {
-              headers: [{ key: { exact: "x-goog-api-key" }, value: { exact: placeholder } }],
-            },
-            transform: [{ headers: { "x-goog-api-key": API_KEY } }],
-          },
-        ]);
+        assert.equal(first.env[RUNNER_ENV.GEMINI_API_KEY], API_KEY);
 
         const launched = (yield* launchRead(first, readGeminiConfig)).config;
         assert.equal(launched.harness, RUNNER_HARNESS.GEMINI);
@@ -282,7 +332,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(launched.session, undefined);
         assert.equal(launched.permissionMode, PERMISSION_MODE.AUTO);
         assert.equal(launched.instructions, INSTRUCTIONS);
-        assert.equal(JSON.stringify([first, api.sandboxes]).includes(API_KEY), false);
+        assert.equal(JSON.stringify([first.args, api.sandboxes]).includes(API_KEY), false);
 
         assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
@@ -331,10 +381,9 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
-    "an agent on its starter's Google AI plan, ahead of the key, launches on agy's sign-in written under the agent's own home, with no key, no swap, and its config on the plan",
+    "an agent on its starter's Google AI plan, ahead of the key, launches with agy's sign-in handed to its runner to write, with no key, no sandbox write of it, and its config on the plan",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgent({ plan: "standing", key: true });
         const api = runnerSandboxApi();
 
@@ -348,29 +397,33 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const [first] = api.commands;
         assert.ok(first !== undefined);
-        assert.equal(first.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
-        assert.equal(rulesOn(api, "generativelanguage.googleapis.com"), undefined);
-        assert.equal((yield* launchRead(first, readGeminiConfig)).config.plan, true);
+        const read = yield* launchRead(first, readGeminiConfig);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
-        assert.equal(routing.payer, AGENT_PAYER.GEMINI_SUBSCRIPTION);
-
         const staged = api.uploads.flatMap((upload) => [...upload.values()]);
-        assert.deepEqual(
-          [staged.includes(PLAN_TOKEN), staged.includes(PLAN_AUTH_STATE)],
-          [true, true],
-        );
 
-        const copy = api.runs.find((run) =>
-          run.args.includes(".gemini/antigravity-cli/antigravity-oauth-token"),
-        );
-
-        assert.ok(copy?.args.includes(".gemini/antigravity-cli/cache/acp-auth-state.json"));
-        assert.equal(
-          JSON.stringify([api.commands, api.runs, api.policies, api.sandboxes]).includes(
-            "fixture-plan",
-          ),
-          false,
-        );
+        expect({
+          key: first.env[RUNNER_ENV.GEMINI_API_KEY],
+          token: first.env[RUNNER_ENV.AGY_TOKEN],
+          authState: first.env[RUNNER_ENV.AGY_AUTH_STATE],
+          plan: read.config.plan,
+          payer: routing.payer,
+          staged: staged.some((each) => each.includes("fixture-plan")),
+          config: JSON.stringify(read.config).includes("fixture-plan"),
+          elsewhere: JSON.stringify([
+            api.commands.map(({ args }) => args),
+            api.runs,
+            api.sandboxes,
+          ]).includes("fixture-plan"),
+        }).toEqual({
+          key: undefined,
+          token: PLAN_TOKEN,
+          authState: PLAN_AUTH_STATE,
+          plan: true,
+          payer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+          staged: false,
+          config: false,
+          elsewhere: false,
+        });
       }),
   );
 
@@ -378,11 +431,9 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out and nothing is launched",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-
-        const outcomeOf = (credentials: Credentials) =>
+        const outcomeOf = (credentials: Credentials, onHostVm = false) =>
           Effect.gen(function* () {
-            const { userId, agent } = yield* openAgent(credentials);
+            const { userId, agent } = yield* openAgent(credentials, onHostVm);
             const api = runnerSandboxApi();
 
             const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
@@ -404,6 +455,10 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           SESSION_SEND_OUTCOME.ACCEPTED,
           true,
         ]);
+        assert.deepEqual(yield* outcomeOf({ key: true }, true), [
+          SESSION_SEND_OUTCOME.ACCEPTED,
+          true,
+        ]);
         assert.deepEqual(yield* outcomeOf({ plan: "refused" }), [
           SESSION_SEND_OUTCOME.FAILED,
           PLAN_REFUSAL.SIGNED_OUT,
@@ -413,10 +468,42 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
+    "a message to an agent running on its plan writes agy's sign-in back before the runner is handed it, not after the answer",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* openAgent({ plan: "standing" });
+        const api = runnerSandboxApi();
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* runnerTook(agent.id);
+
+        const signIns = () =>
+          api.uploads.filter((upload) => [...upload.values()].includes(PLAN_TOKEN));
+
+        const before = signIns().length;
+        const launches = api.commands.length;
+
+        const sent = yield* sessions
+          .send(opened.sessionId, yield* writtenLine(agent, "Go on."))
+          .pipe(Effect.provideService(AfterResponse, { keep: () => Effect.void }));
+
+        assert.deepEqual(
+          [sent.outcome, api.commands.length, signIns().length],
+          [SESSION_SEND_OUTCOME.ACCEPTED, launches, before + 1],
+        );
+      }),
+  );
+
+  it.effect(
     "a message to an agent running on its plan is refused as ineligible once a turn found the plan ineligible, as a launch on it would be",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgent({ plan: "standing" });
         const api = runnerSandboxApi();
 

@@ -1,6 +1,6 @@
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { KeyedCommand } from "@repo/settings/shortcuts";
-import type { MouseEvent, ReactNode, Ref } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useState } from "react";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -12,6 +12,7 @@ import {
 } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
+import { KeptShownWithin } from "../kept-pane/kept-pane.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
@@ -95,7 +96,18 @@ function foldPress(event: MouseEvent<HTMLElement>, toggle: () => void): void {
 
   if (window.getSelection()?.isCollapsed === false) return;
 
+  event.stopPropagation();
   toggle();
+}
+
+function cardPress(event: MouseEvent<HTMLElement>, onPress: () => void): void {
+  if (event.defaultPrevented) return;
+
+  if (!pressOnBareGround(event)) return;
+
+  if (window.getSelection()?.isCollapsed === false) return;
+
+  onPress();
 }
 
 function FeedCardFrame({
@@ -104,6 +116,7 @@ function FeedCardFrame({
   washed = false,
   current = false,
   fold,
+  onPress,
   body,
   children,
 }: {
@@ -112,10 +125,15 @@ function FeedCardFrame({
   washed?: boolean | undefined;
   current?: boolean | undefined;
   fold?: FeedCardFold | undefined;
+  onPress?: (() => void) | undefined;
   body?: { readonly drawn: boolean; readonly rest: Ref<HTMLDivElement> } | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const folded = fold !== undefined && !fold.open;
+  const drawn = body?.drawn ?? !folded;
+  const [kept, setKept] = useState(!folded);
+
+  if (!folded && !kept) setKept(true);
 
   return (
     <Card
@@ -124,23 +142,28 @@ function FeedCardFrame({
       padding={CARD_PADDING.FLUSH}
       inert={inert}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's bare ground opens its subject for the pointer alone; controls inside hold the keyboard's. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the card leaves to the control. */}
       <div
-        className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}
+        className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
+        onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-center gap-ui-8 px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
           onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
         >
           {head}
         </div>
-        {(body?.drawn ?? !folded) ? (
-          <div ref={body?.rest} className="ui-feed-card-rest">
-            <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
-              {children}
+        {drawn || kept ? (
+          <div hidden={!drawn}>
+            <div ref={body?.rest} className="ui-feed-card-rest">
+              <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
+                <KeptShownWithin shown={!folded}>{children}</KeptShownWithin>
+              </div>
             </div>
           </div>
         ) : null}
@@ -155,13 +178,21 @@ function FeedCardFrame({
   );
 }
 
-function FeedCardTitle({ title }: { title: string }): React.JSX.Element {
+function FeedCardTitle({
+  title,
+  words,
+}: {
+  title: ReactNode;
+  words: string | undefined;
+}): React.JSX.Element {
   return (
     <>
       <span className="text-muted-foreground" aria-hidden="true">
         ·
       </span>
-      <OneLine className="ui-feed-card-title text-foreground">{title}</OneLine>
+      <OneLine className="ui-feed-card-title text-foreground" words={words}>
+        {title}
+      </OneLine>
     </>
   );
 }
@@ -169,28 +200,34 @@ function FeedCardTitle({ title }: { title: string }): React.JSX.Element {
 export function FeedCard({
   place,
   title,
+  titleWords,
   glyph,
   onOpenPlace,
   unread = false,
   need,
+  mark,
   reminder,
   actions,
   current,
   standing,
   fold,
+  onPress,
   children,
 }: {
   place: string;
-  title?: string | undefined;
+  title?: ReactNode;
+  titleWords?: string | undefined;
   glyph?: ReactNode;
-  onOpenPlace: () => void;
+  onOpenPlace?: (() => void) | undefined;
   unread?: boolean | undefined;
   need?: string | undefined;
+  mark?: ReactNode;
   reminder?: FeedCardReminder | undefined;
   actions?: ReactNode;
   current?: boolean | undefined;
   standing?: FeedCardStanding | undefined;
   fold?: FeedCardFold | undefined;
+  onPress?: (() => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const found = useDisclosureFound<HTMLDivElement>(
@@ -206,10 +243,15 @@ export function FeedCard({
       washed={reminder !== undefined}
       current={current}
       fold={shown}
+      onPress={onPress}
       body={found}
       head={
         <>
-          {standing === undefined ? null : <StandingMark standing={standing} />}
+          {standing === undefined ? null : (
+            <span className="inline-flex w-channel-avatar flex-none items-center justify-center">
+              <StandingMark standing={standing} />
+            </span>
+          )}
           <span
             className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
           >
@@ -229,7 +271,10 @@ export function FeedCard({
                 hint={false}
               />
             </span>
-            {title === undefined ? null : <FeedCardTitle title={title} />}
+            {title === undefined ? null : <FeedCardTitle title={title} words={titleWords} />}
+            {mark === undefined || mark === null ? null : (
+              <span className="ui-feed-card-mark flex flex-none items-center">{mark}</span>
+            )}
             {reminder === undefined ? null : (
               <>
                 <span className="text-muted-foreground" aria-hidden="true">

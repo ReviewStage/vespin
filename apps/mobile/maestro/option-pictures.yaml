@@ -1,0 +1,39 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Chief of Staff|Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000006"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Pick any"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- tapOn:
+    text: "On a desktop"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "picture-viewer-close"
+    timeout: 10000
+- assertNotVisible: "Could not open that. Try again."
+- waitForAnimationToEnd
+- takeScreenshot: option-picture-viewer
+- tapOn:
+    id: "picture-viewer-close"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "composer-field"

@@ -10,6 +10,8 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentFile,
   type DescriptionCommentThread,
+  mediaRegionSchema,
+  mediaTimestampMsSchema,
 } from "./description-comment-wire.js";
 import {
   LIVE_MODE,
@@ -39,6 +41,9 @@ const THREADS = liveRows({
     pageId: EffectSchema.NullOr(EffectSchema.String),
     pageVersion: EffectSchema.NullOr(pageVersionNumberSchema),
     pageElement: EffectSchema.NullOr(EffectSchema.String),
+    mediaId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+    mediaRegion: EffectSchema.optionalKey(EffectSchema.NullOr(mediaRegionSchema)),
+    mediaTimestampMs: EffectSchema.optionalKey(EffectSchema.NullOr(mediaTimestampMsSchema)),
     status: literalsReadingUnknown(
       Object.values(DESCRIPTION_COMMENT_STATUS),
       DESCRIPTION_COMMENT_STATUS.OPEN,
@@ -103,7 +108,36 @@ const FILES = liveRows({
 export const TASK_COMMENTS_READ = liveRead({
   name: "taskComments",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_COMMENTS,
-  params: { id: LIVE_PARAM.ID, page: LIVE_PARAM.OPTIONAL_ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
+  params: {
+    id: LIVE_PARAM.ID,
+    page: LIVE_PARAM.OPTIONAL_ID,
+    media: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: { threads: THREADS, entries: ENTRIES, files: FILES },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+export const MEDIA_COMMENTS_READ = liveRead({
+  name: "mediaComments",
+  path: HOSTED_SERVICE_PATH.LIVE_MEDIA_COMMENTS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.DELTA,
+  parts: { threads: THREADS, entries: ENTRIES, files: FILES },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+export const PAGE_COMMENTS_READ = liveRead({
+  name: "pageComments",
+  path: HOSTED_SERVICE_PATH.LIVE_PAGE_COMMENTS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
   mode: LIVE_MODE.DELTA,
   parts: { threads: THREADS, entries: ENTRIES, files: FILES },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
@@ -186,12 +220,28 @@ function threadOf(
       ? undefined
       : { page: { id: row.pageId, version: row.pageVersion, ...element } };
 
+  const media =
+    row.mediaId === null || row.mediaId === undefined
+      ? undefined
+      : {
+          media: {
+            id: row.mediaId,
+            ...(row.mediaRegion === null || row.mediaRegion === undefined
+              ? undefined
+              : { region: row.mediaRegion }),
+            ...(row.mediaTimestampMs === null || row.mediaTimestampMs === undefined
+              ? undefined
+              : { timestampMs: row.mediaTimestampMs }),
+          },
+        };
+
   return {
     id: row.id,
     scope: row.scope,
     quote: row.quote,
     ...anchor,
     ...page,
+    ...media,
     section: row.section,
     status: row.status,
     entries: entries.map((entry) => entryOf(entry, filesOf.get(entry.id) ?? [])),

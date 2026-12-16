@@ -111,13 +111,11 @@ const route = (
   ask: {
     readonly kind?: MachineCommandKind;
     readonly machine?: string;
-    readonly account?: boolean;
   },
 ) =>
   routeOf(target, {
     kind: ask.kind ?? MACHINE_COMMAND_KIND.SHELL,
     machine: ask.machine,
-    accountListening: () => Effect.succeed(ask.account ?? false),
     noMachine: NO_MACHINE,
   });
 

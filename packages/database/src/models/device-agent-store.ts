@@ -99,6 +99,10 @@ function answerBytes(answer: DeviceAgentAnswer): Uint8Array | null {
     return encoder.encode(answer.uploaded ? UPLOADED_MARK : "");
   }
 
+  if (answer.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE) {
+    return encoder.encode(answer.fetched ? UPLOADED_MARK : "");
+  }
+
   if (answer.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) {
     const size = encoder.encode(`${answer.size ?? ""}\n`);
     const kept = new Uint8Array(size.byteLength + answer.head.byteLength);
@@ -128,6 +132,11 @@ interface UploadAnswerRead {
   readonly uploaded: boolean;
 }
 
+interface FetchAnswerRead {
+  readonly kind: typeof DEVICE_AGENT_REQUEST_KIND.FETCH_FILE;
+  readonly fetched: boolean;
+}
+
 function probeOf(kept: Uint8Array): ProbeAnswerRead {
   const line = kept.indexOf(ANSWER_LINE_END);
   const head = new TextDecoder().decode(line === -1 ? kept : kept.subarray(0, line));
@@ -142,13 +151,22 @@ function probeOf(kept: Uint8Array): ProbeAnswerRead {
 
 function answerOf(
   row: typeof AnswerRowSchema.Type,
-): typeof AnswerRowSchema.Type | DiffAnswerRead | ProbeAnswerRead | UploadAnswerRead {
+):
+  | typeof AnswerRowSchema.Type
+  | DiffAnswerRead
+  | ProbeAnswerRead
+  | UploadAnswerRead
+  | FetchAnswerRead {
   const bytes = row.bytes ?? new Uint8Array();
 
   if (row.kind === DEVICE_AGENT_REQUEST_KIND.PROBE_FILE) return probeOf(bytes);
 
   if (row.kind === DEVICE_AGENT_REQUEST_KIND.UPLOAD_FILE) {
     return { kind: row.kind, uploaded: new TextDecoder().decode(bytes) === UPLOADED_MARK };
+  }
+
+  if (row.kind === DEVICE_AGENT_REQUEST_KIND.FETCH_FILE) {
+    return { kind: row.kind, fetched: new TextDecoder().decode(bytes) === UPLOADED_MARK };
   }
 
   if (row.kind !== DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) return row;
@@ -171,6 +189,7 @@ function pinnedAgent(userId: string, agentId: string) {
     eq(agentTable.id, agentId),
     eq(agentTable.userId, userId),
     eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+    isNull(agentTable.sandboxProvider),
     eq(device.userId, userId),
   );
 }
@@ -235,6 +254,7 @@ const findPinOfSession = SqlSchema.findOneOption({
           and(
             eq(conversations.runtimeSessionId, runtimeSessionId),
             eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+            isNull(agentTable.sandboxProvider),
           ),
         )
         .limit(1),
@@ -249,7 +269,13 @@ const findPin = SqlSchema.findOneOption({
       db
         .select(PIN_COLUMNS)
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), eq(agentTable.machine, AGENT_MACHINE.DEVICE))),
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.machine, AGENT_MACHINE.DEVICE),
+            isNull(agentTable.sandboxProvider),
+          ),
+        ),
     ),
 });
 

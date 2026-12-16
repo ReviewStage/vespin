@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { AGENT_CALL_FAILURE, type AgentAgentAnswer } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentAgentAnswer,
+  type AgentCallFailure,
+} from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
   AGENT_STATUS,
@@ -9,13 +13,16 @@ import {
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
+import { mp4Bytes } from "@repo/wire/testing";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { fakeAppBridge } from "../testing/app-bridge.js";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -27,7 +34,7 @@ import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { menuItem } from "../testing/desktop-inbox.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -106,7 +113,7 @@ async function drawnTab(
 ) {
   fakeAppBridge({});
   const answers: ((answer: AgentAgentAnswer) => void)[] = [];
-  const sent: { text: string; clientKey: string }[] = [];
+  const sent: { text: string; clientKey: string; attachments?: unknown }[] = [];
   let release: () => void = () => undefined;
 
   const released = new Promise<void>((resolve) => {
@@ -130,8 +137,8 @@ async function drawnTab(
 
   const control = agentsControl({
     agents: [agent],
-    onMessage: (_agentId, { text, clientKey }) => {
-      sent.push({ text, clientKey });
+    onMessage: (_agentId, { text, clientKey, attachments }) => {
+      sent.push({ text, clientKey, ...(attachments === undefined ? undefined : { attachments }) });
 
       return new Promise((resolve) => answers.push(resolve));
     },
@@ -174,6 +181,27 @@ async function drawnTab(
     send: async (words: string) => {
       typeInComposer(container, words);
       pressInComposer(container, "Enter");
+      await settle();
+    },
+    paste: async (
+      files: readonly File[],
+      words = "",
+      flavors: ReadonlyMap<string, string> = new Map(),
+    ) => {
+      const pasting = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+        clipboardData: {
+          files,
+          types: files.length === 0 ? ["text/plain", ...flavors.keys()] : ["Files"],
+          getData: (type: string) => flavors.get(type) ?? (type === "text/plain" ? words : ""),
+        },
+      });
+
+      act(() => void composerEditor(container).dispatchEvent(pasting));
+
+      for (let turn = 0; turn < 8; turn += 1) {
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      }
+
       await settle();
     },
     answer: async (index: number, answer: AgentAgentAnswer) => {
@@ -300,6 +328,58 @@ test("a message refused stays where it went, marked Not delivered, the box empty
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
 });
 
+test("a refused message carrying a video sent by upload sends the same upload again on Try again, and names the file only where its upload was not kept", async () => {
+  const tab = await drawnTab([]);
+  const video = new Uint8Array(4_000_000);
+  video.set(mp4Bytes(4, 3));
+
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: () =>
+      Promise.resolve({ upload: "signed-upload", url: "https://blob.test/put", headers: {} }),
+  });
+
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+  await tab.paste([new File([video], "Screen Recording.mov", { type: "video/quicktime" })]);
+  await tab.send("Watch the recording");
+  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+  await tab.pick("Watch the recording", "Try again");
+
+  const upload = {
+    name: "Screen Recording.mov",
+    mediaType: "video/mp4",
+    upload: "signed-upload",
+    byteCount: video.byteLength,
+  };
+
+  assert.deepEqual(
+    tab.sent.map((each) => each.attachments),
+    [[upload], [upload]],
+  );
+
+  const why = async (at: number, failure: AgentCallFailure) => {
+    await tab.answer(at, { failure });
+    const line = tab.lines("Watch the recording")[0];
+    const mark = line?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]');
+    await act(async () => mark?.click());
+    const words = document.body.textContent ?? "";
+    await act(async () => mark?.click());
+
+    return words;
+  };
+
+  const refusedChoice = await why(1, AGENT_CALL_FAILURE.INVALID_CHOICE);
+  assert.ok(refusedChoice.includes("The message could not be sent."), refusedChoice);
+  assert.ok(
+    !refusedChoice.includes("couldn't be uploaded"),
+    "a refused choice never blames the upload",
+  );
+
+  await tab.pick("Watch the recording", "Try again");
+  const lostUpload = await why(2, AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT);
+  assert.ok(lostUpload.includes("Screen Recording.mov couldn't be uploaded."), lostUpload);
+});
+
 test("Edit takes a message that did not go back into the box, ahead of the words written since, and lets its line go", async () => {
   const tab = await drawnTab([]);
   await tab.send("Rebase on main");
@@ -316,4 +396,87 @@ test("Edit takes a message that did not go back into the box, ahead of the words
     ["Rebase on main", "Rebase on main\n\nThen fix CI"],
   );
   assert.notEqual(tab.sent[1]?.clientKey, tab.sent[0]?.clientKey, "as a message of its own");
+});
+
+test("a file pasted over the whole message stands as a chip in its words, and words pasted over the whole message send without it", async () => {
+  const tab = await drawnTab([]);
+  const editor = composerEditor(tab.container);
+  const selectAll = () => act(() => void editor.editor?.commands.selectAll());
+
+  typeInComposer(tab.container, "Old words");
+  selectAll();
+  await tab.paste([new File(["# Notes"], "notes.md", { type: "text/markdown" })]);
+
+  assert.ok(editor.textContent?.includes("notes.md"), "the file stands in the words");
+  assert.equal(
+    tab.container.querySelector('[aria-label="Attached files"]:not([hidden])'),
+    null,
+    "and nowhere beside them",
+  );
+
+  selectAll();
+  await tab.paste([], "Fresh words");
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  assert.deepEqual(tab.sent, [{ text: "Fresh words", clientKey: tab.sent[0]?.clientKey }]);
+});
+
+test("words pasted with carriage-return line breaks send on their own lines, their indentation kept", async () => {
+  const tab = await drawnTab([]);
+
+  await tab.paste([], "Ada:\r\tCan you set it up?\r\rBot:\r\tI can.");
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    "Ada:\n\tCan you set it up?\n\nBot:\n\tI can.",
+  ]);
+});
+
+test("words copied from a line with a chip paste back into the box as that chip, and read as plain words elsewhere", async () => {
+  await loadMarkdown();
+  const digest = `https://vespin.dev/stage/agent/${AGENT}`;
+  const task = `https://vespin.dev/stage/task/${TASK}`;
+  const written = `Ask [@Digest](${digest}) about [the tile](${task})`;
+
+  const tab = await drawnTab([
+    {
+      id: "turn-2",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "step-start" }, { type: "text", text: written }],
+      startedAt: 81_000,
+      finishedAt: 82_000,
+    },
+  ]);
+
+  await tab.landRow();
+
+  const words =
+    tab.container.querySelector(".ui-inline-ref")?.closest("p") ?? assert.fail("the chip is drawn");
+
+  const range = document.createRange();
+  range.selectNodeContents(words);
+  document.getSelection()?.removeAllRanges();
+  document.getSelection()?.addRange(range);
+  const copied = new Map<string, string>();
+
+  const copying = Object.assign(new Event("copy", { bubbles: true, cancelable: true }), {
+    clipboardData: {
+      setData: (type: string, data: string) => void copied.set(type, data),
+      getData: (type: string) => copied.get(type) ?? "",
+    },
+  });
+
+  act(() => void words.dispatchEvent(copying));
+
+  expect(copied.get("text/plain")).toBe("Ask Digest about the tile");
+
+  await tab.paste([], copied.get("text/plain"), copied);
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    `Ask [@Digest](${digest}) about [@the tile](${task})`,
+  ]);
 });

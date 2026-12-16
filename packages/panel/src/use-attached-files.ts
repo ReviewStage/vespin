@@ -2,6 +2,11 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
+  base64Bytes,
+  isUploadedAttachment,
+  spellsText,
+  type UploadedAttachment,
+  type UploadedAttachmentType,
 } from "@repo/features/agent-wire";
 import { PRODUCT_ATTACHMENT_KIND } from "@repo/features/analytics";
 import { base64Of } from "@repo/features/attached-files";
@@ -15,24 +20,14 @@ import {
 import { isStillGif } from "@repo/features/gif-frames";
 import { pastedFile } from "@repo/features/long-paste";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { useRef, useState } from "react";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import { useEffect, useRef, useState } from "react";
 import { attachmentKindOf, countAttachmentTooLarge } from "./attachment-too-large.js";
+import { uploadedTypeOf } from "./attachment-upload.js";
 import { reportShownFailure } from "./failure-report.js";
 import { encodeImage } from "./feedback-images.js";
 import { isPictureFile } from "./picture-files.js";
 import { type FileDrop, useFileDrop } from "./use-file-drop.js";
-
-function spellsText(bytes: Uint8Array): boolean {
-  if (bytes.includes(0)) return false;
-
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const FILE_GONE_ERRORS: ReadonlySet<string> = new Set(["NotFoundError", "NotReadableError"]);
 
@@ -40,7 +35,15 @@ function isFileGone(cause: unknown): boolean {
   return cause instanceof DOMException && FILE_GONE_ERRORS.has(cause.name);
 }
 
-type FileRead = { readonly attachment: AgentAttachment } | { readonly refusal: string };
+type Held<Uploaded> = AgentAttachment | Uploaded;
+
+type FileRead<Uploaded> = { readonly attachment: Held<Uploaded> } | { readonly refusal: string };
+
+export type FileUploader<Uploaded extends UploadedAttachment> = (
+  file: File,
+  name: string,
+  mediaType: UploadedAttachmentType,
+) => Promise<Uploaded | undefined>;
 
 async function stillGifOf(file: File): Promise<string | undefined> {
   if (file.type !== AGENT_ATTACHMENT_TYPE.GIF || file.size > AGENT_BOUNDS.MAX_IMAGE_BYTES) {
@@ -55,7 +58,56 @@ async function stillGifOf(file: File): Promise<string | undefined> {
   return bytes !== undefined && isStillGif(bytes) ? base64Of(bytes) : undefined;
 }
 
-async function attachmentOf(file: File): Promise<FileRead> {
+interface Room {
+  readonly most: number;
+  readonly held: number;
+  readonly inlineBytes: number;
+}
+
+function inlineBytesOf(file: AgentAttachment | UploadedAttachment): number {
+  return isUploadedAttachment(file) ? 0 : base64Bytes(file.data);
+}
+
+function roomOf(held: readonly (AgentAttachment | UploadedAttachment)[], most: number): Room {
+  const inline = held.reduce((sum, file) => sum + inlineBytesOf(file), 0);
+
+  return { most, held: held.length, inlineBytes: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES - inline };
+}
+
+async function uploadOf<Uploaded extends UploadedAttachment>(
+  file: File,
+  upload: FileUploader<Uploaded> | undefined,
+  inlineBytes: number,
+): Promise<FileRead<Uploaded> | undefined> {
+  if (upload === undefined || isPictureFile(file)) return undefined;
+
+  if (file.size <= Math.min(AGENT_BOUNDS.MAX_FILE_BYTES, inlineBytes)) return undefined;
+  const mediaType = await uploadedTypeOf(file);
+
+  if (mediaType === undefined) return undefined;
+  const { name } = file;
+
+  if (file.size > MAX_MEDIA_FILE_BYTES) {
+    countAttachmentTooLarge(attachmentKindOf(file), file.size);
+
+    return { refusal: REFUSAL.MEDIA_TOO_LARGE(name) };
+  }
+
+  const uploaded = await upload(file, name, mediaType);
+
+  return uploaded === undefined
+    ? { refusal: REFUSAL.NOT_UPLOADED(name) }
+    : { attachment: uploaded };
+}
+
+async function attachmentOf<Uploaded extends UploadedAttachment>(
+  file: File,
+  upload: FileUploader<Uploaded> | undefined,
+  inlineBytes: number,
+): Promise<FileRead<Uploaded>> {
+  const uploaded = await uploadOf(file, upload, inlineBytes);
+
+  if (uploaded !== undefined) return uploaded;
   const { name } = file;
   const gif = await stillGifOf(file);
 
@@ -114,38 +166,92 @@ async function attachmentOf(file: File): Promise<FileRead> {
   return { attachment: { name, mediaType, data: base64Of(bytes) } };
 }
 
-interface FilesRead {
-  readonly attachments: readonly AgentAttachment[];
+interface FilesRead<Uploaded> {
+  readonly attachments: readonly Held<Uploaded>[];
   readonly refusal: string | undefined;
 }
 
-async function readFiles(
+async function readFiles<Uploaded extends UploadedAttachment>(
   files: readonly File[],
   names: readonly string[] | undefined,
-): Promise<FilesRead> {
-  const attachments: AgentAttachment[] = [];
+  upload: FileUploader<Uploaded> | undefined,
+  room: Room,
+): Promise<FilesRead<Uploaded>> {
+  const attachments: Held<Uploaded>[] = [];
   let refusal: string | undefined;
+  let inlineBytes = room.inlineBytes;
 
   for (const [at, file] of files.entries()) {
-    if (attachments.length >= AGENT_BOUNDS.MAX_ATTACHMENTS) {
-      refusal ??= REFUSAL.FULL(AGENT_BOUNDS.MAX_ATTACHMENTS);
+    if (room.held + attachments.length >= room.most) {
+      refusal ??= REFUSAL.FULL(room.most);
       break;
     }
 
-    const read = await attachmentOf(file);
+    const read = await attachmentOf(file, upload, inlineBytes);
 
-    if ("refusal" in read) refusal ??= read.refusal;
-    else attachments.push({ ...read.attachment, name: names?.[at] ?? read.attachment.name });
+    if ("refusal" in read) {
+      refusal ??= read.refusal;
+      continue;
+    }
+
+    attachments.push({ ...read.attachment, name: names?.[at] ?? read.attachment.name });
+    inlineBytes -= inlineBytesOf(read.attachment);
   }
 
   return { attachments, refusal };
 }
 
-function withFiles(
-  held: readonly AgentAttachment[],
-  read: FilesRead,
+async function fittedOf<Uploaded extends UploadedAttachment>(
+  file: Held<Uploaded>,
+  upload: FileUploader<Uploaded>,
+  inlineBytes: number,
+): Promise<FileRead<Uploaded>> {
+  if (
+    isUploadedAttachment(file) ||
+    base64Bytes(file.data) <= Math.min(AGENT_BOUNDS.MAX_FILE_BYTES, inlineBytes)
+  ) {
+    return { attachment: file };
+  }
+
+  const bytes = Uint8Array.from(atob(file.data), (character) => character.charCodeAt(0));
+
+  const uploaded = await uploadOf(
+    new File([bytes], file.name, { type: file.mediaType }),
+    upload,
+    inlineBytes,
+  );
+
+  return uploaded ?? { attachment: file };
+}
+
+export async function fittedAttachments<Uploaded extends UploadedAttachment>(
+  files: readonly Held<Uploaded>[],
+  upload: FileUploader<Uploaded>,
+): Promise<FilesRead<Uploaded>> {
+  const attachments: Held<Uploaded>[] = [];
+  let refusal: string | undefined;
+  let inlineBytes = AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES;
+
+  for (const file of files) {
+    const read = await fittedOf(file, upload, inlineBytes);
+
+    if ("refusal" in read) {
+      refusal ??= read.refusal;
+      continue;
+    }
+
+    attachments.push(read.attachment);
+    inlineBytes -= inlineBytesOf(read.attachment);
+  }
+
+  return { attachments, refusal };
+}
+
+function withFiles<Uploaded extends UploadedAttachment>(
+  held: readonly Held<Uploaded>[],
+  read: FilesRead<Uploaded>,
   most: number = AGENT_BOUNDS.MAX_ATTACHMENTS,
-): FilesRead {
+): FilesRead<Uploaded> {
   const taken = takeWithinBounds(held, read.attachments, {
     most,
     totalBytes: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
@@ -161,9 +267,9 @@ export interface PendingFile {
   readonly file: Promise<File | undefined>;
 }
 
-interface AttachedFilesHolder {
-  readonly attachments: readonly AgentAttachment[];
-  readonly update: (next: (was: readonly AgentAttachment[]) => readonly AgentAttachment[]) => void;
+interface AttachedFilesHolder<Uploaded> {
+  readonly attachments: readonly Held<Uploaded>[];
+  readonly update: (next: (was: readonly Held<Uploaded>[]) => readonly Held<Uploaded>[]) => void;
 }
 
 interface AttachedInWords {
@@ -171,36 +277,38 @@ interface AttachedInWords {
   readonly remove: (names: readonly string[]) => void;
 }
 
-export interface AttachedFilesOptions {
+export interface AttachedFilesOptions<Uploaded extends UploadedAttachment = never> {
   readonly onRefusal: (words: string | undefined) => void;
-  readonly holder?: AttachedFilesHolder | undefined;
+  readonly holder?: NoInfer<AttachedFilesHolder<Uploaded>> | undefined;
   readonly most?: number | undefined;
   readonly held?: boolean | undefined;
   readonly inWords?: AttachedInWords | undefined;
   readonly words?: string | undefined;
+  readonly upload?: FileUploader<Uploaded> | undefined;
 }
 
-export interface AttachedFiles {
-  readonly attachments: readonly AgentAttachment[];
+export interface AttachedFiles<Uploaded extends UploadedAttachment = never> {
+  readonly attachments: readonly Held<Uploaded>[];
   readonly reading: boolean;
   readonly attach: (files: readonly File[]) => void;
   readonly paste: (files: readonly File[]) => boolean;
   readonly adopt: (files: readonly PendingFile[]) => readonly string[] | undefined;
-  readonly known: (name: string) => AgentAttachment | undefined;
+  readonly known: (name: string) => Held<Uploaded> | undefined;
   readonly pasteText: (words: string) => boolean;
-  readonly remove: (index: number) => void;
-  readonly now: () => readonly AgentAttachment[];
-  readonly set: (attachments: readonly AgentAttachment[]) => void;
+  readonly now: () => readonly Held<Uploaded>[];
+  readonly set: (attachments: readonly Held<Uploaded>[]) => void;
   readonly drop: FileDrop;
   readonly follow: (words: string) => void;
   readonly settle: () => void;
 }
 
-export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
-  const [own, setOwn] = useState<readonly AgentAttachment[]>([]);
+export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
+  options: AttachedFilesOptions<Uploaded>,
+): AttachedFiles<Uploaded> {
+  const [own, setOwn] = useState<readonly Held<Uploaded>[]>([]);
   const ownNow = useRef(own);
 
-  const ownHolder: AttachedFilesHolder = {
+  const ownHolder: AttachedFilesHolder<Uploaded> = {
     attachments: own,
     update: (next) => {
       ownNow.current = next(ownNow.current);
@@ -219,10 +327,19 @@ export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
   );
 
   const placed = useRef(opened);
-  const stashed = useRef(new Map<string, AgentAttachment>());
+  const stashed = useRef(new Map<string, Held<Uploaded>>());
   const minted = useRef(new Set<string>());
   const settling = useRef(false);
   const wordsNow = useRef(options.words ?? "");
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const usedNames = () =>
     new Set([...heldNow().map((file) => file.name), ...stashed.current.keys(), ...minted.current]);
@@ -244,7 +361,7 @@ export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
     });
   };
 
-  const take = (read: FilesRead, chipped: readonly string[]) => {
+  const take = (read: FilesRead<Uploaded>, chipped: readonly string[]) => {
     const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, onRefusal } = latest.current;
     const marked = new Set(writtenMarkers(wordsNow.current).map((marker) => marker.name));
 
@@ -252,8 +369,21 @@ export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
       (file) => chipped.includes(file.name) && !marked.has(file.name),
     );
 
+    const unplaced =
+      latest.current.inWords === undefined
+        ? []
+        : read.attachments.filter((file) => !chipped.includes(file.name) && !marked.has(file.name));
+
     for (const file of out) stashed.current.set(file.name, file);
-    const kept = { ...read, attachments: read.attachments.filter((file) => !out.includes(file)) };
+
+    const kept = {
+      attachments: read.attachments.filter(
+        (file) => !out.includes(file) && !unplaced.includes(file),
+      ),
+      refusal:
+        read.refusal ?? (unplaced[0] === undefined ? undefined : REFUSAL.NO_ROOM(unplaced[0].name)),
+    };
+
     const taken = withFiles(heldNow(), kept, most);
     holderNow().update((now) => withFiles(now, kept, most).attachments);
     onRefusal(taken.refusal);
@@ -265,16 +395,28 @@ export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
     if (gone.length > 0) latest.current.inWords?.remove(gone);
   };
 
-  const attach = (files: readonly File[]) => {
-    if (files.length === 0 || latest.current.held === true) return;
-    const place = latest.current.inWords?.place();
-    const names = place === undefined ? undefined : named(files);
+  const attach = (chosen: readonly File[]) => {
+    if (chosen.length === 0 || latest.current.held === true) return;
+    const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload, inWords, onRefusal } = latest.current;
+    const files = chosen.slice(0, Math.max(0, most - heldNow().length));
+    const full = files.length < chosen.length ? REFUSAL.FULL(most) : undefined;
+    const place = inWords?.place();
+    const names = place === undefined || files.length === 0 ? undefined : named(files);
     const chipped = names !== undefined && place?.(names) === true ? names : [];
+
+    if (files.length === 0 || (inWords !== undefined && chipped.length === 0)) {
+      onRefusal(full ?? REFUSAL.NO_ROOM(files[0]?.name ?? ""));
+
+      return;
+    }
 
     for (const name of chipped) placed.current.add(name);
     setReading((count) => count + 1);
-    void readFiles(files, names)
-      .then((read) => take(read, chipped))
+
+    void readFiles(files, names, upload, roomOf(heldNow(), most))
+      .then((read) => {
+        if (mounted.current) take({ ...read, refusal: read.refusal ?? full }, chipped);
+      })
       .finally(() => setReading((count) => count - 1));
   };
 
@@ -302,12 +444,18 @@ export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
         .then(async (files) => {
           const kept = files.flatMap((file, at) => (file === undefined ? [] : [at]));
 
+          const { most = AGENT_BOUNDS.MAX_ATTACHMENTS, upload } = latest.current;
+
           const done = await readFiles(
             kept.flatMap((at) => files[at] ?? []),
             kept.map((at) => names[at] ?? ""),
+            upload,
+            roomOf(heldNow(), most),
           );
 
           const lost = names.find((_, at) => files[at] === undefined);
+
+          if (!mounted.current) return;
           take(
             { ...done, refusal: lost === undefined ? done.refusal : REFUSAL.UNREADABLE(lost) },
             names,
@@ -328,17 +476,15 @@ export function useAttachedFiles(options: AttachedFilesOptions): AttachedFiles {
       const read = { attachments: [file], refusal: undefined };
 
       if (withFiles(heldNow(), read, most).refusal !== undefined) return false;
+      const { inWords } = latest.current;
+
+      if (inWords !== undefined && inWords.place()?.([file.name]) !== true) return false;
       latest.current.onRefusal(undefined);
       minted.current.add(file.name);
+      placed.current.add(file.name);
       holderNow().update((now) => withFiles(now, read, most).attachments);
 
-      if (latest.current.inWords?.place()?.([file.name]) === true) placed.current.add(file.name);
-
       return true;
-    },
-    remove: (index) => {
-      latest.current.onRefusal(undefined);
-      holderNow().update((was) => was.filter((_, at) => at !== index));
     },
     now: heldNow,
     set: (next) => {

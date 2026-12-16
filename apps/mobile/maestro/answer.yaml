@@ -1,18 +1,13 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
@@ -40,12 +35,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -93,12 +84,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -118,14 +105,20 @@ env:
 - repeat:
     times: 3
     while:
-      notVisible: "Email the sender when an invite is accepted, Optional"
+      notVisible: "No"
     commands:
       - swipe:
           from:
             text: "Every member.*|Admins"
           direction: UP
-- tapOn: "Email the sender when an invite is accepted, Optional"
-- assertVisible: "Email the sender when an invite is accepted, Optional, ticked"
+- assertVisible: "Email the sender when an invite is accepted.*"
+- assertVisible:
+    text: "Yes"
+    selected: false
+- tapOn: "Yes"
+- assertVisible:
+    text: "Yes"
+    selected: true
 - swipe:
     from:
       text: "Every member.*|Admins"
@@ -185,18 +178,14 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
-- assertVisible: "Mark done"
+- assertVisible: "Select all"
 - tapOn: ".*Add the three DNS records.*"
 - assertVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd
@@ -205,15 +194,11 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - swipe:
-          start: "50%, 78%"
-          end: "50%, 62%"
-          duration: 1000
       - repeat:
           times: 6
           while:
             notVisible:
-              text: "Mark done"
+              text: "Select all"
               above:
                 id: "composer-field"
           commands:
@@ -221,26 +206,19 @@ env:
                 start: "50%, 78%"
                 end: "50%, 62%"
                 duration: 1000
-- tapOn: "Mark done"
-- assertVisible:
-    text: "Mark done"
-    selected: true
+- tapOn: "Select all"
+- assertVisible: "Select none"
+- assertVisible: ".*the provider's login.*, ticked"
+- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: "Press .*Verify.* once they've spread.*, ticked"
 - assertVisible:
     text: "Send"
     enabled: true
-- takeScreenshot: answer-do-pressed
+- takeScreenshot: answer-do-all
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible:
-      text: "Mark done"
-      enabled: false
+    visible: "Done"
     timeout: 5000
-- assertVisible:
-    text: "Mark done"
-    selected: true
-- assertVisible:
-    text: "Couldn't do it"
-    enabled: false
 - assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"
@@ -251,12 +229,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -285,12 +259,8 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -316,25 +286,14 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - extendedWaitUntil:
-          visible: "Next inbox item"
-          timeout: 10000
 - runFlow:
     file: subflows/bar-act.yaml
     env:
@@ -351,12 +310,8 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
+    visible: "Chief of Staff|Weekly digest email"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml

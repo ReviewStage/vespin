@@ -3,6 +3,8 @@ import { Predicate } from "effect";
 import {
   type CSSProperties,
   createContext,
+  type DragEvent,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEventHandler,
@@ -28,9 +30,15 @@ import { useClipped } from "../../use-clipped.js";
 import { BUTTON_SIZE } from "../button/button.js";
 import { CARD_CORNER, CARD_PADDING, CARD_SHADOW, Card } from "../card/card.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
+import { InlineRefStillScope } from "../inline-ref/inline-ref-fit.js";
 import { withContextMenu } from "../menu/context-menu.js";
 import { useLinkAddress } from "../menu/link-address.js";
-import { rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
+import {
+  ROVING_STOP,
+  type RovingStop,
+  rovingItem,
+  useRovingKeys,
+} from "../roving-keys/roving-keys.js";
 import { type ListRowMenu, useRowMenu } from "../row-menu/row-menu.js";
 import {
   holdRun,
@@ -79,6 +87,13 @@ export const LIST_ROW_META = {
 
 export type ListRowMeta = (typeof LIST_ROW_META)[keyof typeof LIST_ROW_META];
 
+export const LIST_ROW_LEADING_AT = {
+  HEAD: "head",
+  SIDE: "side",
+} as const;
+
+export type ListRowLeadingAt = (typeof LIST_ROW_LEADING_AT)[keyof typeof LIST_ROW_LEADING_AT];
+
 export const LIST_ROW_TITLE_LINES = {
   ONE: "one",
   TWO: "two",
@@ -109,12 +124,43 @@ export interface ListRowLead {
 export interface ListRowFold {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenAll?: ((open: boolean) => void) | undefined;
   readonly label: string;
+}
+
+function foldAsked(fold: ListRowFold, open: boolean, every: boolean): void {
+  if (every && fold.onOpenAll !== undefined) fold.onOpenAll(open);
+  else fold.onOpenChange(open);
 }
 
 export interface ListRowShortcut {
   readonly chord: ReactNode;
   readonly keys: string;
+}
+
+export interface ListRowDrop {
+  readonly over: boolean;
+  readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
+  readonly onDragLeave: (event: DragEvent<HTMLElement>) => void;
+  readonly onDrop: (event: DragEvent<HTMLElement>) => void;
+}
+
+export interface ListRowDropProps {
+  readonly "data-drop-target"?: "true" | undefined;
+  readonly onDragOver?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+  readonly onDragLeave?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+  readonly onDrop?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+}
+
+export function rowDropProps(drop: ListRowDrop | undefined): ListRowDropProps {
+  if (drop === undefined) return {};
+
+  return {
+    "data-drop-target": drop.over ? "true" : undefined,
+    onDragOver: drop.onDragOver,
+    onDragLeave: drop.onDragLeave,
+    onDrop: drop.onDrop,
+  };
 }
 
 export interface ListRowNest {
@@ -251,6 +297,12 @@ export interface ListRun {
   readonly row: (index: number, place: VirtualRowPlace) => ReactNode;
 }
 
+const PLACE_KEY_SELECTOR = "[data-place-key]";
+
+function placeKeyOf(item: HTMLElement): string | undefined {
+  return item.closest<HTMLElement>(PLACE_KEY_SELECTOR)?.dataset["placeKey"];
+}
+
 export function List({
   id,
   label,
@@ -261,6 +313,8 @@ export function List({
   joinsWalk = false,
   selection,
   onPointerDown,
+  onStepTo,
+  rovingStop = ROVING_STOP.HELD,
   run,
   children,
 }: {
@@ -273,6 +327,8 @@ export function List({
   joinsWalk?: boolean;
   selection?: ListSelection | undefined;
   onPointerDown?: PointerEventHandler<HTMLElement> | undefined;
+  onStepTo?: ((placeKey: string) => void) | undefined;
+  rovingStop?: RovingStop;
   run?: ListRun | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
@@ -285,8 +341,17 @@ export function List({
     [handle],
   );
 
+  const stepTo = (item: HTMLElement) => {
+    item.focus();
+    const key = placeKeyOf(item);
+
+    if (key !== undefined) onStepTo?.(key);
+  };
+
   const roving = useRovingKeys<HTMLElement>({
-    reach: keys === undefined ? undefined : reachInRun(handle),
+    stop: rovingStop,
+    moveTo: stepTo,
+    reach: keys === undefined ? undefined : reachInRun(handle, stepTo),
   });
 
   const order = useMemo(() => (keys === undefined ? undefined : [keys]), [keys]);
@@ -294,6 +359,10 @@ export function List({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!chooser.onKeyDown(event) && !joinsWalk) roving.onKeyDown(event);
+  };
+
+  const onFocus = (event: FocusEvent<HTMLElement>) => {
+    if (!joinsWalk) roving.onFocus(event);
   };
 
   const contexts = (rows: ReactNode) => (
@@ -324,6 +393,7 @@ export function List({
             ...(!joinsWalk && roving),
             id,
             onKeyDown,
+            onFocus,
             ...selectionRoot(),
             "data-variant": variant,
             "data-density": density,
@@ -342,6 +412,7 @@ export function List({
     <ul
       {...(joinsWalk ? {} : roving)}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
       id={id}
       className={LIST_CLASS}
       {...selectionRoot()}
@@ -453,6 +524,7 @@ export function ListRow({
   titleReplayMasked = false,
   description,
   descriptionReplayMasked = false,
+  descriptionWraps = false,
   foot,
   lead,
   leadAt = LIST_ROW_LEAD.DESCRIPTION,
@@ -460,6 +532,7 @@ export function ListRow({
   attachmentsOpen = false,
   meta,
   metaAt = LIST_ROW_META.MIDDLE,
+  leadingAt = LIST_ROW_LEADING_AT.HEAD,
   metaPresses = false,
   titleLines = LIST_ROW_TITLE_LINES.ONE,
   actions,
@@ -499,6 +572,7 @@ export function ListRow({
   unreadWords,
   place,
   placeKey,
+  drop,
 }: {
   leading?: ReactNode;
   leadingControl?: boolean | undefined;
@@ -506,6 +580,7 @@ export function ListRow({
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   descriptionReplayMasked?: boolean | undefined;
+  descriptionWraps?: boolean | undefined;
   foot?: ReactNode;
   lead?: ListRowLead | undefined;
   leadAt?: ListRowLeadAt | undefined;
@@ -513,6 +588,7 @@ export function ListRow({
   attachmentsOpen?: boolean | undefined;
   meta?: ReactNode;
   metaAt?: ListRowMeta;
+  leadingAt?: ListRowLeadingAt | undefined;
   metaPresses?: boolean | undefined;
   titleLines?: ListRowTitleLines;
   actions?: ReactNode;
@@ -552,6 +628,7 @@ export function ListRow({
   unreadWords?: string | undefined;
   place?: VirtualRowPlace | undefined;
   placeKey?: string | undefined;
+  drop?: ListRowDrop | undefined;
 }): React.JSX.Element {
   const linkAddress = useLinkAddress(linkHref);
   const pressElement = useRef<HTMLButtonElement | null>(null);
@@ -595,9 +672,11 @@ export function ListRow({
     if (fold === undefined) return;
     const asked = FOLD_KEY_OPENS.get(event.key);
 
-    if (asked === undefined || asked === fold.open) return;
+    const every = event.altKey && fold.onOpenAll !== undefined;
+
+    if (asked === undefined || (asked === fold.open && !every)) return;
     event.preventDefault();
-    fold.onOpenChange(asked);
+    foldAsked(fold, asked, every);
   };
 
   const named = plainWords(title);
@@ -641,7 +720,9 @@ export function ListRow({
       {unread === true && unreadWords !== undefined ? (
         <VisuallyHidden>{unreadWords}</VisuallyHidden>
       ) : null}
-      <ReplayWords masked={titleReplayMasked}>{title}</ReplayWords>
+      <ReplayWords masked={titleReplayMasked}>
+        {onPress === undefined ? title : <InlineRefStillScope>{title}</InlineRefStillScope>}
+      </ReplayWords>
     </span>
   );
 
@@ -763,16 +844,25 @@ export function ListRow({
             ref={descriptionMeasured}
             className="ui-list-row-description"
             data-overflow={String(descriptionClipped)}
+            data-wrap={descriptionWraps ? "true" : undefined}
           >
             {above ? null : leadMark}
             {leadAt === LIST_ROW_LEAD.INLINE && lead !== undefined && said(description)
               ? LEAD_SEPARATOR
               : null}
-            <ReplayWords masked={descriptionReplayMasked}>{description}</ReplayWords>
+            <ReplayWords masked={descriptionReplayMasked}>
+              {onPress === undefined ? (
+                description
+              ) : (
+                <InlineRefStillScope>{description}</InlineRefStillScope>
+              )}
+            </ReplayWords>
           </span>
         ) : null}
         {said(foot) ? (
-          <span className="ui-list-row-description ui-list-row-foot">{foot}</span>
+          <span className="ui-list-row-description ui-list-row-foot">
+            {onPress === undefined ? foot : <InlineRefStillScope>{foot}</InlineRefStillScope>}
+          </span>
         ) : null}
         {metaPlace === LIST_ROW_META.LAST ? end : null}
       </span>
@@ -833,7 +923,7 @@ export function ListRow({
           className={FOLD_CLASS}
           aria-label={fold.label}
           aria-expanded={fold.open}
-          onClick={() => fold.onOpenChange(!fold.open)}
+          onClick={(event) => foldAsked(fold, !fold.open, event.altKey)}
           onFocus={(event) => setFoldHeld(event.currentTarget.matches(":focus-visible"))}
           onBlur={() => setFoldHeld(false)}
         >
@@ -923,6 +1013,7 @@ export function ListRow({
         className={ROW_CLASS}
         data-meta={metaPlace === LIST_ROW_META.MIDDLE ? undefined : metaPlace}
         data-lead={above ? LIST_ROW_LEAD.ABOVE : undefined}
+        data-leading-at={leadingAt === LIST_ROW_LEADING_AT.SIDE ? leadingAt : undefined}
         data-actions={actsOnHover ? LIST_ROW_ACTIONS.HOVER : undefined}
         data-current={current === undefined ? undefined : "true"}
         data-current-look={currentLook}
@@ -947,6 +1038,7 @@ export function ListRow({
         data-end-apart={apart ? "true" : undefined}
         data-attachments={said(attachments) ? "true" : undefined}
         data-place-key={placeKey}
+        {...rowDropProps(drop)}
         onKeyDown={rowMenu.onKeyDown}
         {...withContextMenu(rowMenu.doors, {})}
         style={{ ...place?.style, ...rowProperties(depth) }}

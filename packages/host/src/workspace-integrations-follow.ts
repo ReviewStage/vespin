@@ -1,6 +1,9 @@
+import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import type {
+  TasksWorkspaceLinearAnswer,
+  TasksWorkspaceLinearDisconnectParams,
   TasksWorkspaceParams,
   TasksWorkspaceSentryAnswer,
   TasksWorkspaceSentryDisconnectParams,
@@ -10,6 +13,7 @@ import type {
 } from "@repo/features/tasks-view";
 import {
   type IntegrationsConfigured,
+  type LinearOrganizationLiveRow,
   type SentryInstallationLiveRow,
   type SlackInstallationLiveRow,
   WORKSPACE_INTEGRATIONS_READ,
@@ -42,6 +46,8 @@ import {
   type TxWait,
 } from "./live-follow.js";
 
+const LINEAR_ORGANIZATION = fieldKind((row: LinearOrganizationLiveRow) => row.organizationId);
+
 const SENTRY_INSTALLATION = fieldKind((row: SentryInstallationLiveRow) => row.installationId);
 
 interface SlackBotRow extends SlackInstallationLiveRow {
@@ -69,6 +75,7 @@ export interface WorkspaceIntegrationsDependencies {
 const KEPT_WORKSPACES = 16;
 
 const keptWorkspaceIntegrationsSchema = Schema.Struct({
+  linear: workspaceLinearAnswerSchema,
   sentry: workspaceSentryAnswerSchema,
   slack: Schema.Struct({
     configured: Schema.Boolean,
@@ -79,13 +86,17 @@ const keptWorkspaceIntegrationsSchema = Schema.Struct({
 });
 
 function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
-  return { sentryConfigured: read.sentryConfigured, slackConfigured: read.slackConfigured };
+  return {
+    linearConfigured: read.linearConfigured,
+    sentryConfigured: read.sentryConfigured,
+    slackConfigured: read.slackConfigured,
+  };
 }
 
 function keptWorkspaceIntegrations(store: HeldKeptStore): HeldKept<string, WorkspaceIntegrations> {
   return keptHeld(store, {
     read: "workspaceIntegrations",
-    version: 1,
+    version: 2,
     entries: KEPT_WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: keptWorkspaceIntegrationsSchema,
@@ -112,6 +123,7 @@ function slackBotRowOf(rows: WorkspaceIntegrationsLiveRows): readonly SlackBotRo
 
 function integrationsOf(
   configured: IntegrationsConfigured,
+  linear: HeldRows<LinearOrganizationLiveRow>,
   sentry: HeldRows<SentryInstallationLiveRow>,
   slack: HeldRows<SlackBotRow>,
   confirmed = false,
@@ -119,6 +131,7 @@ function integrationsOf(
   const bots = confirmed ? slack.synced() : slack.rows();
 
   return workspaceIntegrationsOfLive(configured, {
+    linearOrganizations: confirmed ? linear.synced() : linear.rows(),
     sentryInstallations: confirmed ? sentry.synced() : sentry.rows(),
     slackInstallation: bots,
     slackChannelRepositories: bots.flatMap((bot) =>
@@ -165,8 +178,8 @@ function followIntegrations(
 
       const drawn: Effect.Effect<void> = Effect.sync(() => {
         if (answered) {
-          answers.answered(integrationsOf(configured, sentry, slack), () =>
-            integrationsOf(configured, sentry, slack, true),
+          answers.answered(integrationsOf(configured, linear, sentry, slack), () =>
+            integrationsOf(configured, linear, sentry, slack, true),
           );
         }
       });
@@ -181,6 +194,7 @@ function followIntegrations(
         },
       };
 
+      const linear = yield* dependencies.pool.stand(LINEAR_ORGANIZATION, read);
       const sentry = yield* dependencies.pool.stand(SENTRY_INSTALLATION, read);
       const slack = yield* dependencies.pool.stand(SLACK_BOT, read);
 
@@ -207,6 +221,7 @@ function followIntegrations(
         WORKSPACE_INTEGRATIONS_READ.rows,
         (rows) =>
           Effect.gen(function* () {
+            yield* linear.answer(rows.linearOrganizations);
             yield* sentry.answer(rows.sentryInstallations);
             yield* slack.answer(slackBotRowOf(rows));
             const now = rows.slackInstallation[0]?.teamId ?? null;
@@ -263,6 +278,13 @@ export function heldWorkspaceIntegrations(
   });
 }
 
+function linearAnswered(answer: TasksWorkspaceLinearAnswer): TasksWorkspaceLinearAnswer {
+  if (!("linear" in answer)) return answer;
+  const { txid: _txid, ...linear } = answer.linear;
+
+  return { linear };
+}
+
 function sentryAnswered(answer: TasksWorkspaceSentryAnswer): TasksWorkspaceSentryAnswer {
   if (!("sentry" in answer)) return answer;
   const { txid: _txid, ...sentry } = answer.sentry;
@@ -270,9 +292,7 @@ function sentryAnswered(answer: TasksWorkspaceSentryAnswer): TasksWorkspaceSentr
   return { sentry };
 }
 
-export function slackBotAnswered(
-  answer: TasksWorkspaceSlackBotAnswer,
-): TasksWorkspaceSlackBotAnswer {
+function slackBotAnswered(answer: TasksWorkspaceSlackBotAnswer): TasksWorkspaceSlackBotAnswer {
   if (!("slackBot" in answer)) return answer;
   const { txid: _txid, ...slackBot } = answer.slackBot;
 
@@ -283,6 +303,27 @@ function slackBotWritten(answer: TasksWorkspaceSlackBotAnswer) {
   return "slackBot" in answer
     ? { answer: slackBotAnswered(answer), txid: answer.slackBot.txid }
     : { refused: slackBotAnswered(answer) };
+}
+
+export function linearDisconnect(
+  send: (params: TasksWorkspaceLinearDisconnectParams) => Effect.Effect<TasksWorkspaceLinearAnswer>,
+): WriteDeclaration<
+  LinearOrganizationLiveRow,
+  FieldChange<LinearOrganizationLiveRow>,
+  TasksWorkspaceLinearDisconnectParams,
+  TasksWorkspaceLinearAnswer
+> {
+  return {
+    kind: LINEAR_ORGANIZATION,
+    keys: (params) => [params.organizationId],
+    change: () => () => ROW_GONE,
+    send: (params) =>
+      Effect.map(send(params), (answer) =>
+        "linear" in answer
+          ? { answer: linearAnswered(answer), txid: answer.linear.txid }
+          : { refused: linearAnswered(answer) },
+      ),
+  };
 }
 
 export function sentryDisconnect(

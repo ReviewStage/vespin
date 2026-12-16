@@ -35,6 +35,7 @@ import {
   presentationDetents,
   presentationDragIndicator,
   resizable,
+  scrollDismissesKeyboard,
   scrollPosition,
   scrollTargetLayout,
   strokeBorder,
@@ -47,6 +48,7 @@ import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { headerMenu } from "./interactions.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
 import { MENU_ICON, MENU_NODE, type MenuNode } from "./row-menu-model.js";
@@ -508,7 +510,11 @@ function IconPickerPage(props: IconPickerSheetProps) {
   useEffect(() => {
     latestPick.current = props.onPick;
   });
-  const onPick = useCallback<PickChoice>((group, key) => latestPick.current(group, key), []);
+
+  const onPick = useCallback<PickChoice>((group, key) => {
+    buzz(BUZZ.SELECTION);
+    latestPick.current(group, key);
+  }, []);
 
   const rebuild = () => {
     position.value = null;
@@ -590,6 +596,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
                 key={built}
                 bar={SCROLL_BAR.APART}
                 modifiers={[
+                  scrollDismissesKeyboard("interactively"),
                   scrollPosition(position, {
                     anchor: "top",
                     onChange: (key) => setLeading(key ?? undefined),
@@ -642,6 +649,12 @@ function IconPickerPage(props: IconPickerSheetProps) {
 }
 
 export function IconPickerSheet(props: IconPickerSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
   return (
     <ElevatedGround>
       <IconPickerHost {...props} />

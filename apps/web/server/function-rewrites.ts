@@ -46,6 +46,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     query: "id=$1&attachment=$2",
   },
   {
+    src: "/api/comments/files/([^/]+)",
+    route: "comments/file",
+    query: "attachment=$1",
+  },
+  {
     src: "/api/agents/([^/]+)/subagents/([^/]+)/pictures/([^/]+)",
     route: "agents/picture",
     query: "id=$1&call=$2&picture=$3",
@@ -80,11 +85,21 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     route: "slack/managers/interactivity",
     query: "id=$1",
   },
+  {
+    src: "/api/ios/updates/(.*)",
+    route: "ios/updates",
+    query: `${DISPATCH_QUERY.PATH}=ios/updates/$1`,
+  },
   { src: "/api/agents/mcp", route: "agents/mcp", query: `${DISPATCH_QUERY.PATH}=agents/mcp` },
   {
     src: "/api/agents/mcp/integrations/([^/]+)",
     route: "agents/mcp",
     query: `${DISPATCH_QUERY.PATH}=agents/mcp/integrations/$1`,
+  },
+  {
+    src: "/api/sandbox/git-proxy/(.*)",
+    route: "sandbox/git-proxy",
+    query: `${DISPATCH_QUERY.PATH}=sandbox/git-proxy/$1`,
   },
 ];
 

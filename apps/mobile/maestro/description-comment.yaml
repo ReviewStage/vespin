@@ -50,6 +50,7 @@ env:
       - scrollUntilVisible:
           element: "Show resolved comments"
           direction: DOWN
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

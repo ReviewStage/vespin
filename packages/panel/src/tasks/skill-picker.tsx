@@ -207,7 +207,7 @@ export function useSkillPicker({
   commands,
   side = MENTION_MENU_SIDE.ABOVE,
 }: {
-  editor: RefObject<ComposerEditorHandle | undefined>;
+  editor: RefObject<Pick<ComposerEditorHandle, "chooseSkill"> | undefined>;
   room: RefObject<HTMLElement | null>;
   words: BoxWords;
   source: SkillSource | undefined;

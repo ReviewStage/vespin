@@ -10,7 +10,7 @@ import {
 } from "@orpc/contract";
 import { getOpenAPIMeta, openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { HOSTED_API_ERROR, IDEMPOTENCY_KEY } from "@repo/features";
 import {
   bodyCap,
   HOSTED_ERRORS,
@@ -139,28 +139,68 @@ function proceduresOf(node: RouterContract, at: readonly string[]) {
   );
 }
 
+const queuedContract = {
+  agents: {
+    start: oc
+      .meta(openapi({ method: HTTP_METHOD.POST, path: "/api/tasks/{id}/agents" }))
+      .input(Schema.Struct({ id: Schema.String }))
+      .output(Schema.flip(itemSchema)),
+  },
+};
+
+const queued = implement(queuedContract).$context<HostedContext>();
+
+const queuedRouter = queued.router({
+  agents: { start: queued.agents.start.handler(({ input }) => ({ name: input.id })) },
+});
+
 it.effect(
-  "a build naming an API version below the floor is refused as needing an update, and one naming none is answered a path the router does not serve",
+  "a build naming an API version below the floor is refused as needing an update but for a write it queues, answered a bare 503 it keeps, and one naming none is answered a path the router does not serve",
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
       const services = Context.empty() as Context.Context<WebServices>;
-      const handle = hostedFetch(testRouter);
+      const handle = hostedFetch(queuedRouter);
 
-      const below = yield* Effect.promise(() =>
-        handle(
-          new Request(new URL("/api/tasks/ABC/edits", ORIGIN), {
-            headers: { [CLIENT_HEADER.CLIENT]: "ios/0.1.0", [CLIENT_HEADER.API_VERSION]: "10" },
-          }),
-          services,
-        ),
-      );
+      const asked = (path: string, method: string, headers: Record<string, string> = {}) =>
+        Effect.promise(() =>
+          handle(
+            new Request(new URL(path, ORIGIN), {
+              method,
+              headers: {
+                [CLIENT_HEADER.CLIENT]: "ios/0.1.0",
+                [CLIENT_HEADER.API_VERSION]: "20",
+                ...headers,
+              },
+            }),
+            services,
+          ),
+        );
+
+      const below = yield* asked("/api/tasks/ABC/edits", HTTP_METHOD.GET);
+
+      const keyed = yield* asked("/api/tasks/ABC/edits", HTTP_METHOD.GET, {
+        [IDEMPOTENCY_KEY.HEADER]: "write-1",
+      });
+
+      const started = yield* asked("/api/tasks/ABC/agents", HTTP_METHOD.POST);
 
       assert.deepEqual(
-        [below.status, yield* Effect.promise(() => below.json())],
+        [
+          below.status,
+          yield* Effect.promise(() => below.json()),
+          keyed.status,
+          yield* Effect.promise(() => keyed.text()),
+          started.status,
+          yield* Effect.promise(() => started.text()),
+        ],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "11" },
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "21" },
+          HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+          "",
+          HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
+          "",
         ],
       );
 

@@ -4,11 +4,13 @@ import {
   Group,
   HStack,
   Image,
+  Menu,
   Spacer,
   Toolbar,
   ToolbarItem,
   useNativeState,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -27,6 +29,8 @@ import {
   frame,
   id,
   lineLimit,
+  menuIndicator,
+  menuStyle,
   monospacedDigit,
   onDisappear,
   onGeometryChange,
@@ -37,15 +41,19 @@ import {
   scrollPosition,
   scrollTargetLayout,
   strikethrough,
+  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { repliesWords } from "@repo/features/manager-chat-view";
+import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { MadeThing } from "@repo/features/message-made-model";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import {
   Fragment,
   type ReactNode,
@@ -63,11 +71,14 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
+import { agentTitleMark } from "./bar-title-model.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { Card } from "./card.js";
+import { NewRule } from "./channel-row.js";
 import {
   ASK_SEEN_REACH,
   DockLatestProvider,
@@ -77,18 +88,25 @@ import {
   useOfferAsk,
   useOfferLatest,
 } from "./dock-latest.js";
+import {
+  EarlierRepliesRow,
+  type FeedCardEarlier,
+  hasEarlierReplies,
+} from "./earlier-replies-row.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import {
-  CopyWordsSwiftMenu,
+  type HeldAct,
+  MessageSwiftMenu,
   MessageWords,
   PictureOriginProvider,
   PictureSetProvider,
 } from "./held-menu.js";
 import { HostedRoom, HostedViews } from "./hosted-views.js";
+import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -98,6 +116,7 @@ import {
 } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
+import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
@@ -109,16 +128,28 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
   type BarFootItem,
   type BarMenu,
+  BarMenuContent,
   BarMenuItem,
   barActItems,
   PathTitle,
 } from "./split-view.js";
 import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
+import {
+  fromEndOf,
+  openedPin,
+  pinnedToEnd,
+  pinOnPhase,
+  readerScrolls,
+  sizeChangeAnchor,
+  type ThreadPin,
+} from "./thread-scroll-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   GLYPH_GAP,
   MARK_SIZE,
+  PRESS_SIZE,
   RADIUS_OFF_GRID,
   READING_WIDTH,
   SPACE,
@@ -126,6 +157,7 @@ import {
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
+import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
 
 const EDITED_WORDS = "edited";
@@ -153,6 +185,10 @@ const THREAD_REPLIES = "thread-replies";
 const THREAD_MORE = "thread-more";
 
 const THREAD_OLDER = "thread-older";
+
+const THREAD_NEW = "thread-new";
+
+const CATCH_UP_PILL_ID = "catch-up-pill";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE_OFF_GRID.S2_5 },
@@ -185,6 +221,7 @@ export type ThreadMedia =
       readonly source: PictureRef | null | undefined;
       readonly onRetry?: (() => void) | undefined;
       readonly label: string;
+      readonly marks?: readonly RecordingMark[] | undefined;
       readonly onOpenElsewhere?: (() => void) | undefined;
     }
   | {
@@ -206,15 +243,18 @@ export type ThreadMedia =
 
 type ThreadWriter = Face & {
   readonly agent: boolean;
+  readonly via?: WriteVia | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
 };
 
+type ThreadOpenWriter = ThreadWriter & {
+  readonly onOpen?: (() => void) | undefined;
+};
+
 export type ThreadMessage = {
   readonly id: string;
-  readonly writer: ThreadWriter & {
-    readonly onOpen?: (() => void) | undefined;
-  };
+  readonly writer: ThreadOpenWriter;
   readonly at: number;
   readonly words: string;
   readonly typed: boolean;
@@ -233,8 +273,11 @@ export type ThreadMessage = {
   readonly pending?: boolean | undefined;
   readonly reactions?: readonly ReactionPill[] | undefined;
   readonly edited?: boolean | undefined;
+  readonly link?: string | undefined;
+  readonly more?: readonly HeldAct[] | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly reminded?: MessageReminded | undefined;
+  readonly made?: readonly MadeThing[] | undefined;
 };
 
 type ThreadOlderLine = {
@@ -247,10 +290,17 @@ type ThreadOlderLine = {
 
 export type ThreadEvent = {
   readonly key: string;
-  readonly who: ThreadWriter;
+  readonly who: ThreadOpenWriter;
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
+  readonly ask?: ReactNode | undefined;
+};
+
+type ThreadReplies = {
+  readonly root: string;
+  readonly count: number;
+  readonly onPress?: (() => void) | undefined;
 };
 
 type ThreadPageProps = {
@@ -262,7 +312,7 @@ type ThreadPageProps = {
   readonly title: string;
   readonly quoted?: boolean | undefined;
   readonly messages: readonly ThreadMessage[];
-  readonly replies?: { readonly root: string; readonly count: number } | undefined;
+  readonly replies?: ThreadReplies | undefined;
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly repository?: string | null | undefined;
   readonly githubWords?: boolean | undefined;
@@ -272,6 +322,7 @@ type ThreadPageProps = {
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
+  readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly now?: number | undefined;
   readonly standing?: string | undefined;
   readonly excerpt?: ReactNode | undefined;
@@ -282,6 +333,7 @@ type ThreadPageProps = {
   readonly menu?: BarMenu | undefined;
   readonly foot?: ReactNode | undefined;
   readonly asking?: ThreadAsking | undefined;
+  readonly focusMessage?: string | undefined;
 };
 
 export type ThreadAsking = {
@@ -330,19 +382,19 @@ function AskInThread({
   onFrame,
 }: {
   readonly card: ReactNode;
-  readonly onFrame: (frame: AskFrame) => void;
+  readonly onFrame: ((frame: AskFrame) => void) | undefined;
 }) {
-  const seen = useMemo(() => onGeometryChange(onFrame), [onFrame]);
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
+      id(ASK_IN_THREAD_ID),
+      ...(onFrame === undefined ? [] : [onGeometryChange(onFrame)]),
+    ],
+    [onFrame],
+  );
 
   return (
-    <VStack
-      alignment="leading"
-      modifiers={[
-        padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
-        id(ASK_IN_THREAD_ID),
-        seen,
-      ]}
-    >
+    <VStack alignment="leading" modifiers={modifiers}>
       <Card>{card}</Card>
     </VStack>
   );
@@ -499,6 +551,7 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
         <Video
           source={media.source}
           label={media.label}
+          marks={media.marks}
           onOpenElsewhere={media.onOpenElsewhere}
           onRetry={media.onRetry}
         />
@@ -560,21 +613,143 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-export function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+function WriterFace({
+  writer,
+  size = MARK_SIZE.MESSAGE_FACE,
+}: {
+  readonly writer: ThreadWriter;
+  readonly size?: number | undefined;
+}) {
   return writer.agent ? (
     <AgentTile
       harness={writer.harness}
       face={writer.manager?.face}
       working={writer.manager?.working}
-      size={MARK_SIZE.MESSAGE_FACE}
+      size={size}
+      look={AGENT_TILE_LOOK.BARE}
     />
   ) : (
-    <Avatar
-      name={writer.name}
-      id={writer.id}
-      picture={writer.picture}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
+    <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />
+  );
+}
+
+export function WriterSeat({
+  writer,
+  size = MARK_SIZE.MESSAGE_FACE,
+}: {
+  readonly writer: ThreadOpenWriter;
+  readonly size?: number | undefined;
+}) {
+  const face = <WriterFace writer={writer} size={size} />;
+
+  return writer.onOpen === undefined ? (
+    <HStack modifiers={[accessibilityHidden()]}>{face}</HStack>
+  ) : (
+    <Button
+      onPress={writer.onOpen}
+      modifiers={[
+        buttonStyle("plain"),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        accessibilityHidden(),
+      ]}
+    >
+      {face}
+    </Button>
+  );
+}
+
+export function WriterHead({
+  writer,
+  settles,
+  pending,
+  time,
+  timeHeard,
+  identifier,
+}: {
+  readonly writer: ThreadOpenWriter;
+  readonly settles?: SettledSaid | undefined;
+  readonly pending?: boolean | undefined;
+  readonly time: ReactNode;
+  readonly timeHeard?: string | undefined;
+  readonly identifier?: string | undefined;
+}) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+
+  const named = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+        foregroundStyle(colors.TEXT),
+        lineLimit(large ? 3 : 1),
+      ]}
+    >
+      {writer.name}
+    </Text>
+  );
+
+  const via = writer.agent ? undefined : writer.via;
+
+  const name =
+    settles === undefined && via === undefined ? (
+      named
+    ) : (
+      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+        {named}
+        {via === undefined ? null : <ViaMark via={via} />}
+        {settles === undefined ? null : <SettledDid settles={settles} />}
+      </HStack>
+    );
+
+  const pendingTag = pending === true ? <PendingTag /> : null;
+
+  const nameLine = large ? (
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+      {name}
+      {pendingTag}
+      {time}
+    </VStack>
+  ) : (
+    <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+      {name}
+      {pendingTag}
+      {time}
+    </HStack>
+  );
+
+  const writerWords = `${writer.name}${writeViaWords(via)}`;
+  const heard = settles === undefined ? writerWords : `${writerWords} ${SETTLED_DID[settles]}`;
+  const who = pending === true ? `${heard}, ${PENDING_WORD}` : heard;
+
+  const writerHeard =
+    timeHeard === undefined
+      ? [accessibilityElement("combine"), accessibilityAddTraits(["isHeader"])]
+      : [
+          accessibilityElement("ignore"),
+          accessibilityLabel(`${who}, ${timeHeard}`),
+          accessibilityAddTraits(["isHeader"]),
+        ];
+
+  return (
+    <HStack>
+      {writer.onOpen === undefined ? (
+        <HStack modifiers={writerHeard}>{nameLine}</HStack>
+      ) : (
+        <Button
+          onPress={writer.onOpen}
+          modifiers={[
+            buttonStyle("plain"),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+            ...writerHeard,
+            accessibilityHint(WRITER_HINT),
+            ...(identifier === undefined ? [] : [accessibilityIdentifier(identifier)]),
+          ]}
+        >
+          {nameLine}
+        </Button>
+      )}
+      <Spacer />
+    </HStack>
   );
 }
 
@@ -600,55 +775,90 @@ function EventLine({
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
 
+  const headline = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.WRITER }),
+        foregroundStyle(colors.TEXT_MUTED),
+        ...(event.ask === undefined && event.who.onOpen === undefined
+          ? []
+          : [accessibilityElement("ignore"), accessibilityLabel(heard)]),
+      ]}
+    >
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+          foregroundStyle(colors.TEXT),
+        ]}
+      >
+        {event.who.name}
+      </Text>
+      {` ${event.did}`}
+      {when === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.TIME }),
+            monospacedDigit(),
+            foregroundStyle(colors.TEXT_MUTED),
+          ]}
+        >
+          {`${EVENT_TIME_GAP}${when}`}
+        </Text>
+      )}
+    </Text>
+  );
+
   return (
     <VStack
       alignment="leading"
       spacing={SPACE.S1}
       modifiers={[
         padding({ horizontal: SPACE.S4 }),
-        accessibilityElement("ignore"),
-        accessibilityLabel(heard),
+        ...(event.ask === undefined && event.who.onOpen === undefined
+          ? [accessibilityElement("ignore"), accessibilityLabel(heard)]
+          : []),
       ]}
     >
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
-        <WriterFace writer={event.who} />
-        <VStack alignment="leading" spacing={SPACE.S1}>
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            <Text
+        <WriterSeat writer={event.who} />
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S1}
+          modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+        >
+          {event.who.onOpen === undefined ? (
+            headline
+          ) : (
+            <Button
+              onPress={event.who.onOpen}
               modifiers={[
-                font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
-                foregroundStyle(colors.TEXT),
+                buttonStyle("plain"),
+                SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+                accessibilityHint(WRITER_HINT),
               ]}
             >
-              {event.who.name}
-            </Text>
-            {` ${event.did}`}
-            {when === undefined ? null : (
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME }),
-                  monospacedDigit(),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {`${EVENT_TIME_GAP}${when}`}
-              </Text>
-            )}
-          </Text>
+              {headline}
+            </Button>
+          )}
           {event.reason === undefined ? null : (
             <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT)]}>
               {event.reason}
             </Text>
           )}
+          {event.ask}
         </VStack>
       </HStack>
     </VStack>
   );
 }
 
-function RepliesRule({ count }: { readonly count: number }) {
+function RepliesRule({
+  count,
+  onPress,
+}: {
+  readonly count: number;
+  readonly onPress?: (() => void) | undefined;
+}) {
   const colors = useColors();
   const words = repliesWords(count);
 
@@ -657,6 +867,45 @@ function RepliesRule({ count }: { readonly count: number }) {
       <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
     </VStack>
   );
+
+  const label = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+        foregroundStyle(onPress === undefined ? colors.TEXT_MUTED : colors.TEXT),
+      ]}
+    >
+      {words}
+    </Text>
+  );
+
+  if (onPress !== undefined) {
+    return (
+      <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[padding({ horizontal: SPACE.S4 })]}>
+        {hairline}
+        <Button
+          onPress={onPress}
+          modifiers={[
+            buttonStyle("plain"),
+            accessibilityAddTraits(["isLink"]),
+            accessibilityLabel(words),
+            id(THREAD_REPLIES),
+          ]}
+        >
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {label}
+            <Image
+              {...glyphImage(GLYPH.DISCLOSURE)}
+              size={MARK_SIZE.SMALL_GLYPH}
+              color={colors.TEXT_MUTED}
+              modifiers={[accessibilityHidden(true)]}
+            />
+          </HStack>
+        </Button>
+        {hairline}
+      </HStack>
+    );
+  }
 
   return (
     <HStack
@@ -669,14 +918,7 @@ function RepliesRule({ count }: { readonly count: number }) {
       ]}
     >
       {hairline}
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT_MUTED),
-        ]}
-      >
-        {words}
-      </Text>
+      {label}
       {hairline}
     </HStack>
   );
@@ -789,10 +1031,12 @@ export function MessageBody({
         ),
       )}
       {message.words.trim() === "" ? null : (
-        <MessageWords>
+        <MessageWords look={MARKDOWN_LOOK.CONVERSATION}>
           <Markdown
             look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
+            quoteLines
+            linkCards
             repository={drawing.repository}
             githubWords={drawing.githubWords}
             onOpenLink={drawing.onOpenLink}
@@ -841,6 +1085,7 @@ export type ThreadDrawing = Pick<
   | "onRetryPicture"
   | "videoAt"
   | "linkStanding"
+  | "workspaceStepOf"
   | "now"
 >;
 
@@ -855,38 +1100,16 @@ function MessageView({
   onRetryPicture,
   videoAt,
   linkStanding,
+  workspaceStepOf,
   now,
 }: ThreadDrawing & {
   readonly message: ThreadMessage;
   readonly head: boolean;
 }) {
   const colors = useColors();
-  const large = useAccessibilitySize();
   const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
   const { writer } = message;
   const moment = now ?? Date.now();
-
-  const named = (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
-        foregroundStyle(colors.TEXT),
-        lineLimit(large ? 3 : 1),
-      ]}
-    >
-      {writer.name}
-    </Text>
-  );
-
-  const name =
-    message.settles === undefined ? (
-      named
-    ) : (
-      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
-        {named}
-        <SettledDid settles={message.settles} />
-      </HStack>
-    );
 
   const time = (
     <Text
@@ -900,67 +1123,27 @@ function MessageView({
     </Text>
   );
 
-  const face = <WriterFace writer={writer} />;
-
-  const pending = message.pending === true ? <PendingTag /> : null;
-
-  const nameLine = large ? (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-      {name}
-      {pending}
-      {time}
-    </VStack>
-  ) : (
-    <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
-      {name}
-      {pending}
-      {time}
-    </HStack>
-  );
-
-  const heard =
-    message.settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[message.settles]}`;
-
-  const who = message.pending === true ? `${heard}, ${PENDING_WORD}` : heard;
-
-  const writerHeard = [
-    accessibilityElement("ignore"),
-    accessibilityLabel(`${who}, ${sinceHeard(message.at, moment)}`),
-    accessibilityAddTraits(["isHeader"]),
-  ];
-
-  const seat =
-    writer.onOpen === undefined ? (
-      <HStack modifiers={[accessibilityHidden()]}>{face}</HStack>
-    ) : (
-      <Button onPress={writer.onOpen} modifiers={[buttonStyle("plain"), accessibilityHidden()]}>
-        {face}
-      </Button>
-    );
+  const seat = <WriterSeat writer={writer} />;
 
   const writerHead = (
-    <HStack>
-      {writer.onOpen === undefined ? (
-        <HStack modifiers={writerHeard}>{nameLine}</HStack>
-      ) : (
-        <Button
-          onPress={writer.onOpen}
-          modifiers={[
-            buttonStyle("plain"),
-            ...writerHeard,
-            accessibilityHint(WRITER_HINT),
-            accessibilityIdentifier(WRITER_ID),
-          ]}
-        >
-          {nameLine}
-        </Button>
-      )}
-      <Spacer />
-    </HStack>
+    <WriterHead
+      writer={writer}
+      settles={message.settles}
+      pending={message.pending}
+      time={time}
+      timeHeard={sinceHeard(message.at, moment)}
+      identifier={WRITER_ID}
+    />
   );
 
   return (
-    <CopyWordsSwiftMenu words={message.words} groups={message.menu}>
+    <MessageSwiftMenu
+      words={message.words}
+      at={message.at}
+      link={message.link}
+      more={message.more}
+      groups={message.menu}
+    >
       <VStack
         alignment="leading"
         spacing={SPACE.S1}
@@ -998,7 +1181,20 @@ function MessageView({
               {head ? writerHead : null}
               <MessageAnswer message={message} />
               <HostedViews matchContents={{ vertical: true }}>
-                <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+                <PictureOriginProvider
+                  origin={{
+                    by: writer.name,
+                    at: message.at,
+                    mark: writer.agent
+                      ? agentTitleMark({
+                          face: writer.manager?.face,
+                          harness: writer.harness,
+                          working: writer.manager?.working ?? false,
+                          fallbackAgent: true,
+                        })
+                      : undefined,
+                  }}
+                >
                   <MessageBody
                     message={message}
                     drawing={{
@@ -1041,12 +1237,108 @@ function MessageView({
                   {EDITED_WORDS}
                 </Text>
               ) : null}
+              {message.made === undefined ||
+              message.made.length === 0 ||
+              workspaceStepOf === undefined ? null : (
+                <HostedViews matchContents={{ vertical: true }}>
+                  <MessageMadeChips
+                    made={message.made}
+                    stepOf={workspaceStepOf}
+                    onOpenLink={onOpenLink}
+                  />
+                </HostedViews>
+              )}
             </VStack>
           </HostedRoom>
         </HStack>
       </VStack>
-    </CopyWordsSwiftMenu>
+    </MessageSwiftMenu>
   );
+}
+
+function NewLine() {
+  const bound = useFirstMeasureBound(SPACE.S8);
+
+  return (
+    <HStack modifiers={[padding({ horizontal: SPACE.S4 }), id(THREAD_NEW)]}>
+      <HostedViews matchContents={{ vertical: true }}>
+        <View style={bound}>
+          <NewRule words={CHAT_NEW_WORDS} />
+        </View>
+      </HostedViews>
+    </HStack>
+  );
+}
+
+function ThreadRunViews({
+  runs,
+  drawing,
+  asking,
+  replies,
+  earlier,
+  older,
+  root,
+  newFrom,
+  onAskRun,
+  onAskFrame,
+  onOlderStanding,
+}: {
+  readonly runs: readonly (readonly ThreadMessage[])[];
+  readonly drawing: ThreadDrawing;
+  readonly asking: ThreadAsking | undefined;
+  readonly replies: ThreadPageProps["replies"];
+  readonly earlier?: FeedCardEarlier | undefined;
+  readonly older: ThreadOlderLine | undefined;
+  readonly root: string | undefined;
+  readonly newFrom: string | undefined;
+  readonly onAskRun: ((frame: AskFrame) => void) | undefined;
+  readonly onAskFrame: ((frame: AskFrame) => void) | undefined;
+  readonly onOlderStanding: (shown: boolean) => void;
+}) {
+  const showsEarlier = hasEarlierReplies(earlier);
+
+  return runs.map((run) => {
+    const first = run[0];
+
+    if (first === undefined) return null;
+    const asks = asking !== undefined && asking.messageId === first.id;
+
+    return (
+      <Fragment key={first.id}>
+        {first.id === newFrom ? <NewLine /> : null}
+        <ThreadRun runId={first.id} onFrame={asks ? onAskRun : undefined}>
+          {run.map((message, index) => (
+            <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
+              <MessageView message={message} head={index === 0} {...drawing} />
+              {(message.after ?? []).map((event) => (
+                <EventLine key={event.key} event={event} now={drawing.now} />
+              ))}
+            </VStack>
+          ))}
+        </ThreadRun>
+        {asks ? <AskInThread card={asking.card} onFrame={onAskFrame} /> : null}
+        {showsEarlier && first.id === root ? (
+          <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
+            <EarlierRepliesRow earlier={earlier} />
+          </HStack>
+        ) : null}
+        {!showsEarlier &&
+        replies !== undefined &&
+        replies.count > 0 &&
+        first.id === replies.root ? (
+          <RepliesRule count={replies.count} onPress={replies.onPress} />
+        ) : null}
+        {!showsEarlier && older?.words !== undefined && first.id === root ? (
+          <OlderLine
+            words={older.words}
+            failed={older.failed}
+            onRetry={older.onRetry}
+            onStanding={onOlderStanding}
+          />
+        ) : null}
+      </Fragment>
+    );
+  });
 }
 
 function ThreadPageBody(props: ThreadPageProps) {
@@ -1070,6 +1362,7 @@ function ThreadPageBody(props: ThreadPageProps) {
     standing,
     gone,
     asking,
+    focusMessage,
     ...drawing
   } = props;
 
@@ -1084,9 +1377,17 @@ function ThreadPageBody(props: ThreadPageProps) {
   const leads = older?.from;
   const askingId = asking?.messageId;
 
+  const runLeads = useMemo(
+    () => [
+      ...(leads === undefined ? [] : [leads]),
+      ...(focusMessage === undefined ? [] : [focusMessage]),
+    ],
+    [leads, focusMessage],
+  );
+
   const runs = useMemo(
-    () => threadRuns(messages, root, leads, askingId),
-    [messages, root, leads, askingId],
+    () => threadRuns(messages, root, runLeads, askingId),
+    [messages, root, runLeads, askingId],
   );
 
   const [olderSeen, showOlder] = useState(false);
@@ -1103,14 +1404,18 @@ function ThreadPageBody(props: ThreadPageProps) {
   const landed = useLandedBelow(keys, away);
 
   const [followsSent, setFollowsSent] = useState(false);
+  const [pin, setPin] = useState<ThreadPin>(() => openedPin(focusMessage === undefined));
 
   const settled = useMemo(
     () =>
       onScrollPhaseChange((phase, at) => {
-        if (phase === "interacting") setFollowsSent(false);
+        const fromEnd = fromEndOf(at);
+
+        if (readerScrolls(phase)) setFollowsSent(false);
+        setPin((was) => pinOnPhase(was, phase, fromEnd));
 
         if (phase !== "idle") return;
-        setAway(at.contentHeight - at.contentOffsetY - at.containerHeight > LATEST_REACH);
+        setAway(fromEnd > LATEST_REACH);
       }),
     [],
   );
@@ -1137,6 +1442,7 @@ function ThreadPageBody(props: ThreadPageProps) {
 
   const jumpToLatest = useCallback(() => {
     setAway(false);
+    setPin(pinnedToEnd());
 
     if (!aimedAway) {
       position.value = THREAD_END;
@@ -1186,6 +1492,7 @@ function ThreadPageBody(props: ThreadPageProps) {
           windowHeight - footRoom - ASK_SEEN_REACH;
 
         setFollowsSent(false);
+        setPin(openedPin(false));
         setAim((was) =>
           fits
             ? { anchor: SCROLL_ANCHOR.TOP, to: askingId, serial: was.serial + 1 }
@@ -1236,6 +1543,21 @@ function ThreadPageBody(props: ThreadPageProps) {
   }, [offerLatest, away, jumpToLatest, landed]);
 
   const shown = useDeferredValue(runs, newestRuns(runs, FIRST_DRAWN));
+  const focusedRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (focusMessage === undefined || focusedRef.current === focusMessage) return;
+
+    if (!shown.some((run) => run[0]?.id === focusMessage)) return;
+    focusedRef.current = focusMessage;
+    setFollowsSent(false);
+    setPin(openedPin(false));
+    setAim((was) => ({
+      anchor: SCROLL_ANCHOR.CENTER,
+      to: focusMessage,
+      serial: was.serial + 1,
+    }));
+  }, [focusMessage, shown]);
 
   const pathTitle = (
     <PathTitle
@@ -1256,7 +1578,7 @@ function ThreadPageBody(props: ThreadPageProps) {
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
-              defaultScrollAnchorForRole(away && !olderShown ? "top" : "bottom", "sizeChanges"),
+              defaultScrollAnchorForRole(sizeChangeAnchor(pin, olderShown), "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
               scrollPosition(position, { anchor: aim.anchor }),
               settled,
@@ -1287,39 +1609,18 @@ function ThreadPageBody(props: ThreadPageProps) {
               {(opening ?? []).map((event) => (
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
-              {shown.map((run) => {
-                const first = run[0];
-
-                if (first === undefined) return null;
-                const asks = asking !== undefined && asking.messageId === first.id;
-
-                return (
-                  <Fragment key={first.id}>
-                    <ThreadRun runId={first.id} onFrame={asks ? measureAskRun : undefined}>
-                      {run.map((message, index) => (
-                        <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
-                          <MessageView message={message} head={index === 0} {...drawing} />
-                          {(message.after ?? []).map((event) => (
-                            <EventLine key={event.key} event={event} now={drawing.now} />
-                          ))}
-                        </VStack>
-                      ))}
-                    </ThreadRun>
-                    {asks ? <AskInThread card={asking.card} onFrame={askFramed} /> : null}
-                    {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
-                      <RepliesRule count={replies.count} />
-                    ) : null}
-                    {older?.words !== undefined && first.id === root ? (
-                      <OlderLine
-                        words={older.words}
-                        failed={older.failed}
-                        onRetry={older.onRetry}
-                        onStanding={showOlder}
-                      />
-                    ) : null}
-                  </Fragment>
-                );
-              })}
+              <ThreadRunViews
+                runs={shown}
+                drawing={drawing}
+                asking={asking}
+                replies={replies}
+                older={older}
+                root={root}
+                newFrom={undefined}
+                onAskRun={measureAskRun}
+                onAskFrame={askFramed}
+                onOlderStanding={showOlder}
+              />
               {more === undefined ? null : (
                 <HStack
                   modifiers={[
@@ -1369,5 +1670,250 @@ export function ThreadPage(props: ThreadPageProps) {
     <DockLatestProvider>
       <ThreadPageBody {...props} />
     </DockLatestProvider>
+  );
+}
+
+const PILL_PART = " · ";
+
+export type CatchUpPill = {
+  readonly writer: ThreadWriter;
+  readonly names: readonly string[];
+  readonly menu?: BarMenu | undefined;
+};
+
+type CatchUpCardProps = ThreadDrawing & {
+  readonly pill: CatchUpPill;
+  readonly title?: string | undefined;
+  readonly opening?: readonly ThreadEvent[] | undefined;
+  readonly messages: readonly ThreadMessage[];
+  readonly replies?: Pick<ThreadReplies, "root"> | undefined;
+  readonly earlier?: FeedCardEarlier | undefined;
+  readonly newFrom?: string | undefined;
+  readonly older?: ThreadOlderLine | undefined;
+  readonly asking?: ThreadAsking | undefined;
+  readonly at?: string | undefined;
+  readonly onAt?: ((at: string | undefined) => void) | undefined;
+  readonly foot?: ReactNode | undefined;
+};
+
+const PILL_MENU_MODIFIERS = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
+
+function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
+  const colors = useColors();
+  const words = pill.names.join(PILL_PART);
+
+  const label = (
+    <HStack
+      spacing={GLYPH_GAP.ROW}
+      modifiers={[
+        padding({
+          leading: SPACE_OFF_GRID.S1_5,
+          trailing: SPACE_OFF_GRID.S2_5,
+          vertical: SPACE.S1,
+        }),
+        background(colors.DECK_PILL, SwiftModifiers.shapes.capsule()),
+        strokeBorder({
+          content: colors.DECK_PILL_EDGE,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "capsule",
+          style: { lineWidth: CARD_SIZE.EDGE },
+        }),
+      ]}
+    >
+      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+          foregroundStyle(colors.TEXT),
+          lineLimit(1),
+        ]}
+      >
+        {words}
+      </Text>
+    </HStack>
+  );
+
+  if (pill.menu === undefined) {
+    return (
+      <HStack
+        modifiers={[
+          accessibilityElement("ignore"),
+          accessibilityLabel(words),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        {label}
+      </HStack>
+    );
+  }
+
+  return (
+    <Menu
+      label={label}
+      modifiers={[
+        ...PILL_MENU_MODIFIERS,
+        accessibilityLabel(words),
+        accessibilityIdentifier(CATCH_UP_PILL_ID),
+      ]}
+    >
+      <BarMenuContent menu={pill.menu} />
+    </Menu>
+  );
+}
+
+function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <VStack spacing={0}>
+      <ZStack
+        modifiers={[
+          frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
+          padding({ horizontal: SPACE.S3, vertical: SPACE.S2 }),
+          ...(insets.left > 0 || insets.right > 0
+            ? [padding({ leading: insets.left, trailing: insets.right })]
+            : []),
+        ]}
+      >
+        <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
+          <Spacer />
+          <CatchUpPillView pill={pill} />
+          <Spacer />
+        </HStack>
+      </ZStack>
+      <Divider modifiers={[overlay({ color: colors.DECK_DIVIDER })]} />
+    </VStack>
+  );
+}
+
+function openingHeld(
+  opening: string | undefined,
+  { newFrom, root }: { readonly newFrom: string | undefined; readonly root: string | undefined },
+) {
+  if (opening === THREAD_NEW) return newFrom;
+
+  return opening === THREAD_OLDER ? root : opening;
+}
+
+export function CatchUpCard(props: CatchUpCardProps) {
+  const {
+    pill,
+    title,
+    opening: openingEvents,
+    messages,
+    replies,
+    earlier,
+    newFrom,
+    older,
+    asking,
+    at,
+    onAt,
+    foot,
+    ...drawing
+  } = props;
+
+  const reduceMotion = useReduceMotion();
+
+  const root =
+    replies?.root ?? (older === undefined && earlier === undefined ? undefined : messages[0]?.id);
+
+  const olderFrom = older?.from;
+  const askingId = asking?.messageId;
+
+  const [opening] = useState(() => at ?? (newFrom === undefined ? undefined : THREAD_NEW));
+  const position = useNativeState<string | null>(null);
+
+  const runs = useMemo(
+    () =>
+      threadRuns(
+        messages,
+        root,
+        [olderFrom, newFrom, opening].filter((lead) => lead !== undefined),
+        askingId,
+      ),
+    [messages, root, olderFrom, newFrom, opening, askingId],
+  );
+
+  const shown = useDeferredValue(
+    runs,
+    newestRuns(runs, FIRST_DRAWN, openingHeld(opening, { newFrom, root })),
+  );
+
+  const [olderSeen, showOlder] = useState(false);
+  const olderShown = olderSeen && older?.words !== undefined;
+  const onOlderShown = older?.onShown;
+
+  useEffect(() => {
+    if (olderShown) onOlderShown?.();
+  }, [olderShown, onOlderShown]);
+
+  useEffect(() => {
+    if (opening === undefined) return;
+
+    const frame = requestAnimationFrame(() => {
+      position.value = opening;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [opening, position]);
+
+  const reported = useMemo(
+    () =>
+      scrollPosition(position, {
+        anchor: SCROLL_ANCHOR.TOP,
+        onChange: (leading) => onAt?.(leading ?? undefined),
+      }),
+    [position, onAt],
+  );
+
+  return (
+    <PictureSetProvider>
+      <VStack spacing={0}>
+        <CatchUpCardHead pill={pill} />
+        <Scroll
+          bar={SCROLL_BAR.APART}
+          modifiers={[
+            scrollDismissesKeyboard("interactively"),
+            defaultScrollAnchorForRole(opening === undefined ? "bottom" : "top", "initialOffset"),
+            defaultScrollAnchorForRole("bottom", "sizeChanges"),
+            defaultScrollAnchorForRole("top", "alignment"),
+            reported,
+          ]}
+        >
+          <VStack
+            alignment="leading"
+            spacing={PAGE_GAP}
+            modifiers={[
+              padding({ top: SPACE.S2 }),
+              scrollTargetLayout(),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
+            ]}
+          >
+            {title === undefined ? null : <ThreadHead title={title} />}
+            {(openingEvents ?? []).map((event) => (
+              <EventLine key={event.key} event={event} now={drawing.now} />
+            ))}
+            <ThreadRunViews
+              runs={shown}
+              drawing={drawing}
+              asking={undefined}
+              replies={undefined}
+              earlier={earlier}
+              older={older}
+              root={root}
+              newFrom={newFrom}
+              onAskRun={undefined}
+              onAskFrame={undefined}
+              onOlderStanding={showOlder}
+            />
+            {asking === undefined ? null : <AskInThread card={asking.card} onFrame={undefined} />}
+            <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
+          </VStack>
+        </Scroll>
+        {foot}
+      </VStack>
+    </PictureSetProvider>
   );
 }

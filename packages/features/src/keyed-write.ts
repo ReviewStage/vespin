@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from "@repo/wire";
 import { CALL_FAULT } from "./account-call.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
@@ -26,6 +27,8 @@ export function writeUntakenOf(facts: FailureFacts | undefined): WriteUntaken {
   }
 
   const { status } = facts;
+
+  if (status === HTTP_STATUS.UPGRADE_REQUIRED) return WRITE_UNTAKEN.UNANSWERED;
 
   const refused =
     status !== undefined && status >= CLIENT_ERROR.FIRST && status <= CLIENT_ERROR.LAST;

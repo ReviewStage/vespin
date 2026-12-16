@@ -58,6 +58,21 @@ export function memoryBlobStore(): MemoryBlobStore {
         writes += 1;
         objects.set(pathname, { bytes: bytes.slice(), contentType, etag: `"${writes}"` });
       }),
+    putStream: (pathname, stream, contentType) =>
+      Effect.tryPromise({
+        try: async () => {
+          const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+          writes += 1;
+          objects.set(pathname, { bytes, contentType, etag: `"${writes}"` });
+        },
+        catch: (cause) =>
+          new BlobStoreFailure({
+            operation: BLOB_STORE_OPERATION.PUT,
+            reason: BLOB_STORE_FAILURE.REQUEST,
+            pathnames: [pathname],
+            cause,
+          }),
+      }),
     head: (pathname) =>
       Effect.sync(() =>
         Option.map(Option.fromNullishOr(objects.get(pathname)), (found) => ({

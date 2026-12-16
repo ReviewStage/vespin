@@ -13,6 +13,8 @@ import {
   BROWSER_LIVE_MOUSE_ACTION,
   BROWSER_LIVE_REFUSAL,
   BROWSER_LIVE_SERVER,
+  BROWSER_VIEWPORT_PRESET,
+  BROWSER_VIEWPORT_PRESET_SIZE,
   type BrowserLiveBox,
   type BrowserLiveClientMessage,
   type BrowserLiveCloseReason,
@@ -44,6 +46,7 @@ import type {
   CdpFailure,
   CdpSession,
 } from "../agents/browser/browser-cdp.js";
+import { DESKTOP_LIVE } from "../agents/desktop/desktop-live-bridge.js";
 import { EXCESS_KEYS, type UnparsedWireValue } from "../core.js";
 import type { ServerAgentTool } from "../events/server-events.js";
 import { SERVER_AGENT_TOOL } from "../events/server-events.js";
@@ -89,6 +92,7 @@ export interface BrowserLiveDependencies {
     now: Date,
   ) => Effect.Effect<boolean, unknown>;
   readonly handBack: (tabId: string, userId: string) => Effect.Effect<boolean, unknown>;
+  readonly letGo: (cdp: CdpSession, sessionId: string) => Effect.Effect<void>;
   readonly counted: (userId: string, agentId: string, tool: ServerAgentTool) => Effect.Effect<void>;
   readonly holdSandbox: (sessionId: string, holder: string) => Effect.Effect<void>;
   readonly releaseSandbox: (sessionId: string, holder: string) => Effect.Effect<void>;
@@ -110,7 +114,9 @@ interface LiveTarget {
 
 type QueuedInput =
   | { readonly command: CdpCommand; readonly move: boolean }
-  | { readonly step: -1 | 1; readonly move: false };
+  | { readonly step: -1 | 1; readonly move: false }
+  | { readonly activate: true; readonly move: false }
+  | { readonly letGo: true; readonly move: false };
 
 const MOUSE_EVENT = {
   [BROWSER_LIVE_MOUSE_ACTION.MOVE]: "mouseMoved",
@@ -132,6 +138,8 @@ const CDP_METHOD = {
   RELOAD: "Page.reload",
   HISTORY: "Page.getNavigationHistory",
   HISTORY_ENTRY: "Page.navigateToHistoryEntry",
+  SET_DEVICE_METRICS: "Emulation.setDeviceMetricsOverride",
+  CLEAR_DEVICE_METRICS: "Emulation.clearDeviceMetricsOverride",
 } as const;
 
 const read = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
@@ -158,6 +166,7 @@ const readTargetInfo = read(
 const readTargetId = read(Schema.Struct({ targetId: Schema.String }));
 const readFrameId = read(Schema.Struct({ frameId: Schema.String }));
 const readSessionId = read(Schema.Struct({ sessionId: Schema.String }));
+const readDesktopWindows = read(Schema.Struct({ empty: Schema.Boolean }));
 
 const readHistory = read(
   Schema.Struct({
@@ -194,6 +203,7 @@ type InputMessage = Exclude<
       | typeof BROWSER_LIVE_CLIENT.TAKE_OVER
       | typeof BROWSER_LIVE_CLIENT.HAND_BACK
       | typeof BROWSER_LIVE_CLIENT.VIEWPORT
+      | typeof BROWSER_LIVE_CLIENT.VIEWPORT_PRESET
       | typeof BROWSER_LIVE_CLIENT.NAVIGATE
       | typeof BROWSER_LIVE_CLIENT.HISTORY
       | typeof BROWSER_LIVE_CLIENT.WATCHING
@@ -204,13 +214,34 @@ type InputMessage = Exclude<
 
 type SteerMessage = Extract<
   BrowserLiveClientMessage,
-  { readonly type: typeof BROWSER_LIVE_CLIENT.NAVIGATE | typeof BROWSER_LIVE_CLIENT.HISTORY }
+  {
+    readonly type:
+      | typeof BROWSER_LIVE_CLIENT.NAVIGATE
+      | typeof BROWSER_LIVE_CLIENT.HISTORY
+      | typeof BROWSER_LIVE_CLIENT.VIEWPORT_PRESET;
+  }
 >;
 
 function steeringOf(message: SteerMessage): QueuedInput {
   if (message.type === BROWSER_LIVE_CLIENT.NAVIGATE) {
     return {
       command: { method: CDP_METHOD.NAVIGATE, params: { url: message.address } },
+      move: false,
+    };
+  }
+
+  if (message.type === BROWSER_LIVE_CLIENT.VIEWPORT_PRESET) {
+    if (message.preset === BROWSER_VIEWPORT_PRESET.DESKTOP) {
+      return { command: { method: CDP_METHOD.CLEAR_DEVICE_METRICS }, move: false };
+    }
+
+    const { width, height, mobile } = BROWSER_VIEWPORT_PRESET_SIZE[message.preset];
+
+    return {
+      command: {
+        method: CDP_METHOD.SET_DEVICE_METRICS,
+        params: { width, height, deviceScaleFactor: 1, mobile },
+      },
       move: false,
     };
   }
@@ -325,6 +356,7 @@ interface LiveView {
   readonly reached: ReachedBrowserTab;
   readonly deps: BrowserLiveDependencies;
   readonly driving: Ref.Ref<number | undefined>;
+  readonly emulated: Ref.Ref<boolean>;
   readonly releasePending: Ref.Ref<boolean>;
   readonly lastDriver: Ref.Ref<
     { readonly userId: string; readonly heldUntil: number } | null | undefined
@@ -374,6 +406,7 @@ function openView(
       reached,
       deps,
       driving: yield* Ref.make<number | undefined>(undefined),
+      emulated: yield* Ref.make(false),
       releasePending: yield* Ref.make(false),
       lastDriver: yield* Ref.make<
         { readonly userId: string; readonly heldUntil: number } | null | undefined
@@ -404,6 +437,14 @@ function isYours(view: LiveView, driver: { readonly userId: string } | null | un
   return driver?.userId === view.ask.userId;
 }
 
+function stopDriving(view: LiveView): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const wrote = yield* Ref.getAndSet(view.driving, undefined);
+
+    if (wrote !== undefined) yield* Queue.offer(view.inputs, { letGo: true, move: false });
+  });
+}
+
 function publishDriver(view: LiveView, row: ReachedBrowserTab): Effect.Effect<void> {
   return Effect.gen(function* () {
     const found = browserTabDriver(row.tab, yield* DateTime.nowAsDate);
@@ -411,7 +452,7 @@ function publishDriver(view: LiveView, row: ReachedBrowserTab): Effect.Effect<vo
     const driver =
       found === null ? null : { userId: found.userId, heldUntil: found.heldUntil.getTime() };
 
-    if (driver?.userId !== view.ask.userId) yield* Ref.set(view.driving, undefined);
+    if (driver?.userId !== view.ask.userId) yield* stopDriving(view);
     const last = yield* Ref.get(view.lastDriver);
 
     const same =
@@ -487,7 +528,7 @@ function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
 
     const standing = (yield* Ref.get(view.driving)) !== undefined || (yield* adoptable(view, at));
     const took = Result.isSuccess(taken) && taken.success;
-    yield* Ref.set(view.driving, took ? at.getTime() : undefined);
+    yield* took ? Ref.set(view.driving, at.getTime()) : stopDriving(view);
 
     if (took && !standing) {
       yield* view.deps.counted(
@@ -496,6 +537,8 @@ function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
         SERVER_AGENT_TOOL.BROWSER_TAKEOVER,
       );
     }
+
+    if (took) yield* Queue.offer(view.inputs, { activate: true, move: false });
 
     yield* checkTab(view);
   });
@@ -516,7 +559,7 @@ function handBack(view: LiveView, at: Date): Effect.Effect<void> {
     const pending = yield* Ref.get(view.releasePending);
 
     if (!wrote && !pending && !(yield* adoptable(view, at))) return;
-    yield* Ref.set(view.driving, undefined);
+    yield* stopDriving(view);
     const released = yield* Effect.result(view.deps.handBack(view.reached.tab.id, view.ask.userId));
     yield* Ref.set(view.releasePending, Result.isFailure(released));
 
@@ -585,7 +628,7 @@ function holding(view: LiveView, at: Date): Effect.Effect<boolean> {
       return true;
     }
 
-    yield* Ref.set(view.driving, undefined);
+    yield* stopDriving(view);
     yield* checkTab(view);
 
     return false;
@@ -665,6 +708,7 @@ function onMessage(view: LiveView, message: BrowserLiveClientMessage): Effect.Ef
         return yield* Ref.set(view.viewport, { width: message.width, height: message.height });
       case BROWSER_LIVE_CLIENT.NAVIGATE:
       case BROWSER_LIVE_CLIENT.HISTORY:
+      case BROWSER_LIVE_CLIENT.VIEWPORT_PRESET:
         return yield* steer(view, message, at);
       case BROWSER_LIVE_CLIENT.WATCHING:
         return;
@@ -695,11 +739,40 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
       const batch = yield* Queue.takeAll(view.inputs);
 
       for (const input of foldMoves(batch)) {
-        if (!(yield* standsAt(view, yield* Clock.currentTimeMillis))) return;
+        if ("letGo" in input) {
+          if (yield* Ref.getAndSet(view.emulated, false)) {
+            yield* Effect.ignore(
+              target.cdp.send({
+                method: CDP_METHOD.CLEAR_DEVICE_METRICS,
+                sessionId: target.sessionId,
+              }),
+            );
+          }
+
+          yield* view.deps.letGo(target.cdp, target.sessionId);
+          continue;
+        }
+
+        if (!(yield* standsAt(view, yield* Clock.currentTimeMillis))) continue;
+
+        if ("activate" in input) {
+          const targetId = yield* Ref.get(view.targetId);
+          yield* Effect.ignore(
+            target.cdp.send({ method: "Target.activateTarget", params: { targetId } }),
+          );
+          continue;
+        }
 
         if ("step" in input) yield* stepHistory(target, input.step);
-        else
+        else {
+          if (input.command.method === CDP_METHOD.SET_DEVICE_METRICS) {
+            yield* Ref.set(view.emulated, true);
+          } else if (input.command.method === CDP_METHOD.CLEAR_DEVICE_METRICS) {
+            yield* Ref.set(view.emulated, false);
+          }
+
           yield* Effect.ignore(target.cdp.send({ ...input.command, sessionId: target.sessionId }));
+        }
       }
     }),
   );
@@ -882,6 +955,17 @@ function onEvent(view: LiveView, event: CdpEvent): Effect.Effect<void> {
         });
       }
 
+      case DESKTOP_LIVE.WINDOWS_CHANGED: {
+        const windows = readDesktopWindows(event.params);
+
+        if (Result.isFailure(windows) || event.sessionId !== target?.sessionId) return;
+
+        return yield* send(view, {
+          type: BROWSER_LIVE_SERVER.DESKTOP,
+          empty: windows.success.empty,
+        });
+      }
+
       case CDP_METHOD.TARGET_DESTROYED: {
         const destroyed = readTargetId(event.params);
 
@@ -939,6 +1023,7 @@ function castTab(
     yield* Effect.addFinalizer(() => endCast(target));
     yield* Ref.set(view.live, target);
     yield* cdp.send({ method: "Page.enable", sessionId: target.sessionId });
+    yield* cdp.send({ method: "Target.activateTarget", params: { targetId } });
     const screencast = { ...BROWSER_LIVE_BOUNDS.SCREENCAST, everyNthFrame: 1 };
     yield* cdp.send({
       method: "Page.startScreencast",

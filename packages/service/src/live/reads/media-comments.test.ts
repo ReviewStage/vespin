@@ -1,0 +1,131 @@
+import { randomUUID } from "node:crypto";
+import { expect, it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
+import {
+  actOnCommentThread,
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentWriterRef,
+  readMediaCommentThreads,
+  startMediaCommentThread,
+} from "@repo/database/models/description-comments";
+import { TOPIC } from "@repo/database/sync/notification";
+import {
+  expectTopicsFire,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openChiefOfStaff,
+  openManagerAgent,
+  openWorkspace,
+  storedAttachmentOf,
+} from "@repo/database/testing";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { MEDIA_COMMENTS_READ, threadsOfLiveRows } from "@repo/features/description-comment-live";
+import {
+  DESCRIPTION_COMMENT_ACTION,
+  DESCRIPTION_COMMENT_ACTOR,
+} from "@repo/features/description-comment-wire";
+import { Effect, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { mediaCommentsRead } from "./media-comments.js";
+
+const member = (userId: string): DescriptionCommentWriterRef => ({
+  actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+  userId,
+});
+
+const keepPicture = (userId: string, conversationId: string) =>
+  Effect.map(
+    keepConversationPicture(
+      { userId, conversationId },
+      {
+        stored: storedAttachmentOf(1_000),
+        sha256: randomUUID().replaceAll("-", "").repeat(2),
+        contentType: CONVERSATION_MEDIA_TYPE.PNG,
+        width: 1200,
+        height: 720,
+      },
+    ),
+    (kept) => Option.getOrThrow(kept).id,
+  );
+
+const startedOn = (userId: string, mediaId: string, words: string) =>
+  Effect.map(
+    startMediaCommentThread(member(userId), {
+      clientKey: randomUUID(),
+      media: { id: mediaId, timestampMs: 1_500 },
+      words,
+    }),
+    (outcome) => {
+      if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE || !("thread" in outcome.answer)) {
+        throw new Error(JSON.stringify(outcome));
+      }
+
+      return outcome.answer.thread.id;
+    },
+  );
+
+const runLive = (statement: LiveStatement) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
+
+const liveThreadsOf = (userId: string, id: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(mediaCommentsRead.statements({ userId, id }));
+
+    const rows = yield* Schema.decodeUnknownEffect(MEDIA_COMMENTS_READ.rows)({
+      threads: yield* runLive(statements.threads),
+      entries: yield* runLive(statements.entries),
+      files: yield* runLive(statements.files),
+    });
+
+    return threadsOfLiveRows(rows);
+  });
+
+it.layer(getTestDB())("a picture's comments followed live", (it) => {
+  it.effect(
+    "a Manager chat picture's threads notify on the picture and read live as the model reads them, for whoever sees the Manager alone",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const outsider = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const manager = yield* openManagerAgent(owner, workspace);
+        const chief = yield* openChiefOfStaff(owner, workspace);
+        const picture = yield* keepPicture(owner, manager.conversationId);
+        const hidden = yield* keepPicture(owner, chief.conversationId);
+        const onPicture = [TOPIC.ATTACHMENT, picture] as const;
+
+        const { value: threadId } = yield* expectTopicsFire(
+          startedOn(teammate, picture, "Why is this blurry?"),
+          [onPicture],
+        );
+
+        yield* expectTopicsFire(
+          actOnCommentThread(member(owner), threadId, {
+            action: DESCRIPTION_COMMENT_ACTION.REPLY,
+            clientKey: randomUUID(),
+            words: "Retaken.",
+          }),
+          [onPicture],
+        );
+        yield* startedOn(owner, hidden, "Only mine.");
+
+        expect(yield* mediaCommentsRead.topics({ userId: teammate, id: picture })).toEqual(
+          expect.arrayContaining([onPicture, [TOPIC.AGENT, manager.id]]),
+        );
+        expect(yield* liveThreadsOf(teammate, picture)).toEqual(
+          Option.getOrThrow(yield* readMediaCommentThreads(teammate, picture)),
+        );
+        expect(
+          (yield* liveThreadsOf(teammate, picture)).flatMap((thread) =>
+            thread.entries.map((entry) => entry.words),
+          ),
+        ).toEqual(["Why is this blurry?", "Retaken."]);
+        expect(yield* liveThreadsOf(outsider, picture)).toEqual([]);
+        expect(yield* liveThreadsOf(teammate, hidden)).toEqual([]);
+      }),
+  );
+});

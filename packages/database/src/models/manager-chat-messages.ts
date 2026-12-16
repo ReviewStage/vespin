@@ -3,7 +3,9 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
+  type ManagerChatIntent,
   managerChatAttachmentSchema,
+  managerChatIntentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { MESSAGE_CHANNEL } from "@repo/wire";
@@ -24,10 +26,9 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, queryBuilder } from "../core/query.js";
+import { Database, inTransaction, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
@@ -39,14 +40,14 @@ import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
+import { keepInboxMessageVersions } from "./inbox-message-versions.js";
+import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
   EDITED: "edited",
   NO_MESSAGE: "no-message",
   NOT_OWN: "not-own",
-  ASKED: "asked",
-  REPLIED: "replied",
   GROWING: "growing",
   SPOKEN: "spoken",
 } as const;
@@ -77,10 +78,13 @@ const ManagerChatMessageSchema = Schema.Struct({
   authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
   authorUserId: Schema.NullOr(Schema.String),
   authorName: Schema.String,
+  viaClientId: Schema.NullOr(Schema.String),
+  viaName: Schema.NullOr(Schema.String),
   text: Schema.String,
   attachments: Schema.Array(managerChatAttachmentSchema),
   threadRoot: Schema.NullOr(Schema.String),
   broadcast: Schema.Boolean,
+  intent: Schema.NullOr(managerChatIntentSchema),
   turnId: Schema.NullOr(Schema.String),
   lineId: Schema.NullOr(Schema.String),
   inboxMessageId: Schema.NullOr(Schema.String),
@@ -97,10 +101,12 @@ export interface ManagerChatWrite {
   readonly authorKind: ManagerChatMessage["authorKind"];
   readonly authorUserId: string | null;
   readonly authorName: string;
+  readonly viaClientId?: string | null;
   readonly text: string;
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo: string | null;
   readonly broadcast: boolean;
+  readonly intent?: ManagerChatIntent | null | undefined;
   readonly turnId: string | null;
   readonly lineId: string | null;
   readonly inboxMessageId?: string | null | undefined;
@@ -142,10 +148,13 @@ const MESSAGE_COLUMNS = {
   authorKind: chatColumns.authorKind,
   authorUserId: chatColumns.authorUserId,
   authorName: sql<string>`${chatColumns.authorName}`,
+  viaClientId: chatColumns.viaClientId,
+  viaName: chatColumns.viaName,
   text: chatColumns.text,
   attachments: chatColumns.attachments,
   threadRoot: chatColumns.threadRoot,
   broadcast: chatColumns.broadcast,
+  intent: chatColumns.intent,
   turnId: chatColumns.turnId,
   lineId: chatColumns.lineId,
   inboxMessageId: chatColumns.inboxMessageId,
@@ -295,10 +304,12 @@ const insertMessage = SqlSchema.findAll({
     authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
     authorUserId: Schema.NullOr(Schema.String),
     authorName: Schema.String,
+    viaClientId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     text: Schema.String,
     attachments: Schema.Array(managerChatAttachmentSchema),
     threadRoot: Schema.NullOr(Schema.String),
     broadcast: Schema.Boolean,
+    intent: Schema.NullOr(managerChatIntentSchema),
     turnId: Schema.NullOr(Schema.String),
     lineId: Schema.NullOr(Schema.String),
     inboxMessageId: Schema.NullOr(Schema.String),
@@ -313,6 +324,7 @@ const insertMessage = SqlSchema.findAll({
     authorKind,
     authorUserId,
     authorName,
+    viaClientId = null,
     attachments,
     inboxMessageId,
     ...row
@@ -335,6 +347,7 @@ const insertMessage = SqlSchema.findAll({
               clientKey,
               author: CHAT_AUTHOR_STORED[authorKind],
               userId: authorUserId,
+              viaClientId,
               text: wellFormedText(text),
               createdAt: now,
             })
@@ -412,27 +425,6 @@ const findCallOn = SqlSchema.findAll({
     ),
 });
 
-const replyOfSaid = alias(inboxMessage, "reply_of_said");
-
-const saidAskedSql = exists(
-  queryBuilder
-    .select({ one: inboxItem.id })
-    .from(inboxItem)
-    .where(and(eq(inboxItem.agentId, inboxMessage.agentId), eq(inboxItem.key, chatColumns.id))),
-);
-
-const saidRepliedSql = exists(
-  queryBuilder
-    .select({ one: replyOfSaid.id })
-    .from(replyOfSaid)
-    .where(
-      and(
-        eq(replyOfSaid.agentId, inboxMessage.agentId),
-        eq(replyOfSaid.threadRoot, inboxMessage.chatId),
-      ),
-    ),
-);
-
 const saidSpokenSql = exists(
   queryBuilder
     .select({ one: messages.id })
@@ -447,6 +439,26 @@ const saidSpokenSql = exists(
     ),
 );
 
+function keptThenEdited(where: SQL | undefined, text: string, now: Date) {
+  const edited = where ?? sql`false`;
+
+  return Effect.andThen(
+    keepInboxMessageVersions(edited, text, now),
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({
+          text,
+          itemText: sql`case when ${inboxMessage.itemText} is null then null else ${text} end`,
+          editedAt: now,
+          attachments: sql`(select coalesce(jsonb_agg(placed - 'at'), '[]'::jsonb) from jsonb_array_elements(${inboxMessage.attachments}) as placed)`,
+        })
+        .where(edited)
+        .returning(MESSAGE_COLUMNS),
+    ),
+  );
+}
+
 const editSaidText = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -455,31 +467,21 @@ const editSaidText = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ agentId, id, text, now }) =>
-    Database.use((db) =>
-      db
-        .update(inboxMessage)
-        .set({ text: wellFormedText(text), editedAt: now })
-        .where(
-          and(
-            eq(chatColumns.agentId, agentId),
-            eq(chatColumns.id, id),
-            eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
-            eq(inboxMessage.growing, false),
-            isNull(inboxMessage.itemId),
-            not(saidAskedSql),
-            not(saidRepliedSql),
-            not(saidSpokenSql),
-          ),
-        )
-        .returning(MESSAGE_COLUMNS),
-    ),
+  execute: ({ agentId, id, text, now }) => {
+    const where = and(
+      eq(chatColumns.agentId, agentId),
+      eq(chatColumns.id, id),
+      eq(inboxMessage.author, CHAT_AUTHOR_STORED[MANAGER_CHAT_AUTHOR.AGENT]),
+      eq(inboxMessage.growing, false),
+      not(saidSpokenSql),
+    );
+
+    return keptThenEdited(where, wellFormedText(text), now);
+  },
 });
 
 const SaidStandingSchema = Schema.Struct({
   authorKind: Schema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
-  asked: Schema.Boolean,
-  replied: Schema.Boolean,
   growing: Schema.Boolean,
   spoken: Schema.Boolean,
 });
@@ -492,8 +494,6 @@ const findSaidStanding = SqlSchema.findOneOption({
       db
         .select({
           authorKind: chatColumns.authorKind,
-          asked: sql<boolean>`${inboxMessage.itemId} is not null or ${saidAskedSql}`,
-          replied: sql<boolean>`${saidRepliedSql}`,
           growing: inboxMessage.growing,
           spoken: sql<boolean>`${saidSpokenSql}`,
         })
@@ -523,33 +523,28 @@ const editOwnText = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ userId, agentId, id, text, now }) =>
-    Database.use((db) =>
-      db
-        .update(inboxMessage)
-        .set({ text: wellFormedText(text), editedAt: now })
-        .where(
-          and(
-            eq(chatColumns.agentId, agentId),
-            eq(chatColumns.id, id),
-            eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
-            eq(chatColumns.authorUserId, userId),
-            exists(
-              queryBuilder
-                .select({ one: agentTable.id })
-                .from(agentTable)
-                .where(
-                  and(
-                    eq(agentTable.id, chatColumns.agentId),
-                    eq(agentTable.kind, AGENT_KIND.MANAGER),
-                    agentReachableBy(userId),
-                  ),
-                ),
+  execute: ({ userId, agentId, id, text, now }) => {
+    const where = and(
+      eq(chatColumns.agentId, agentId),
+      eq(chatColumns.id, id),
+      eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
+      eq(chatColumns.authorUserId, userId),
+      exists(
+        queryBuilder
+          .select({ one: agentTable.id })
+          .from(agentTable)
+          .where(
+            and(
+              eq(agentTable.id, chatColumns.agentId),
+              eq(agentTable.kind, AGENT_KIND.MANAGER),
+              agentReachableBy(userId),
             ),
           ),
-        )
-        .returning(MESSAGE_COLUMNS),
-    ),
+      ),
+    );
+
+    return keptThenEdited(where, wellFormedText(text), now);
+  },
 });
 
 function droppedOf(
@@ -724,6 +719,7 @@ const deleteChatRows = SqlSchema.void({
 });
 
 const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema.Type) {
+  yield* deleteChatThreadsQuotes(threads.agentId, threads.ids);
   yield* deleteKeptReactions(threads);
   yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);
@@ -819,6 +815,7 @@ const insertedLine = Effect.fnUntraced(function* (
       attachments: [],
       threadRoot: null,
       broadcast: false,
+      intent: null,
       turnId: null,
       lineId: null,
       inboxMessageId: null,
@@ -873,7 +870,7 @@ export function writeManagerChatMessage(
   userId: string,
   write: ManagerChatWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
-  const { agentId, inReplyTo, inboxMessageId = null, now, ...row } = write;
+  const { agentId, inReplyTo, inboxMessageId = null, intent = null, now, ...row } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -904,6 +901,7 @@ export function writeManagerChatMessage(
         const [inserted] = yield* insertMessage({
           ...row,
           agentId,
+          intent,
           threadRoot,
           inboxMessageId,
           now,
@@ -1006,22 +1004,20 @@ export function editManagerChatMessage(
 ): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
   const { agentId, messageId, text, now } = edit;
 
-  return Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
-    Option.fromNullishOr(rows[0]),
+  return inTransaction(
+    Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
+      Option.fromNullishOr(rows[0]),
+    ),
   );
 }
 
 function saidRefusalOf(standing: Option.Option<typeof SaidStandingSchema.Type>): ManagerSaidEdit {
   if (Option.isNone(standing)) return { status: MANAGER_SAID_EDIT.NO_MESSAGE };
-  const { authorKind, asked, replied, growing, spoken } = standing.value;
+  const { authorKind, growing, spoken } = standing.value;
 
   if (authorKind !== MANAGER_CHAT_AUTHOR.AGENT) return { status: MANAGER_SAID_EDIT.NOT_OWN };
 
   if (spoken) return { status: MANAGER_SAID_EDIT.SPOKEN };
-
-  if (asked) return { status: MANAGER_SAID_EDIT.ASKED };
-
-  if (replied) return { status: MANAGER_SAID_EDIT.REPLIED };
 
   if (growing) return { status: MANAGER_SAID_EDIT.GROWING };
 
@@ -1088,6 +1084,7 @@ export function readManagerChatPage(
 
 export interface ManagerChatQuery {
   readonly top?: boolean;
+  readonly threadRoot?: string;
   readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
   readonly words?: readonly string[];
   readonly takenBy?: string;
@@ -1104,6 +1101,7 @@ const findQueried = SqlSchema.findAll({
   Request: Schema.Struct({
     ...ChatKeySchema.fields,
     top: Schema.optionalKey(Schema.Boolean),
+    threadRoot: Schema.optionalKey(Schema.String),
     manager: Schema.optionalKey(Schema.Boolean),
     name: Schema.optionalKey(Schema.String),
     words: Schema.Array(Schema.String),
@@ -1136,6 +1134,9 @@ const findQueried = SqlSchema.findAll({
               : query.top
                 ? atTop
                 : sql`${chatColumns.threadRoot} is not null`,
+            query.threadRoot === undefined
+              ? undefined
+              : eq(chatColumns.threadRoot, query.threadRoot),
             query.manager === undefined
               ? undefined
               : eq(

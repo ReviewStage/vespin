@@ -1,42 +1,6 @@
 name: iOS simulators
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - apps/mobile/**
-      - packages/agent-runner/**
-      - packages/brand/**
-      - packages/credentials/**
-      - packages/features/**
-      - packages/gateway/**
-      - packages/host/**
-      - packages/runtime/**
-      - packages/settings/**
-      - packages/sync/**
-      - packages/ui-native/**
-      - packages/wire/**
-      - patches/**
-      - pnpm-lock.yaml
-      - .github/workflows/ios-simulators.yml
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, closed, converted_to_draft]
-    paths:
-      - apps/mobile/**
-      - packages/agent-runner/**
-      - packages/brand/**
-      - packages/credentials/**
-      - packages/features/**
-      - packages/gateway/**
-      - packages/host/**
-      - packages/runtime/**
-      - packages/settings/**
-      - packages/sync/**
-      - packages/ui-native/**
-      - packages/wire/**
-      - patches/**
-      - .github/workflows/ios-simulators.yml
   schedule:
     - cron: "17 10 * * *"
   workflow_dispatch:
@@ -54,19 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: >-
-    ${{ github.workflow }}-${{ github.event.pull_request && 'pull_request' || github.event_name }}-${{
-      (!github.event.pull_request
-        || github.event.action == 'closed'
-        || (github.event.action == 'converted_to_draft' && !contains(github.event.pull_request.labels.*.name, 'simulators'))
-        || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'simulators'))
-          && !(github.event.sender.type == 'Bot' && github.event.sender.login != 'vespin-agent[bot]')
-          && (contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
-            || (github.event.action == 'edited' && github.event.changes.base)
-            || (github.event.action == 'labeled' && github.event.label.name == 'simulators' && github.event.pull_request.draft))))
-      && (github.event.pull_request && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref)
-      || github.run_id }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   XCODE_VERSION: "27.2"
@@ -74,46 +27,20 @@ env:
 jobs:
   shards:
     name: Shards to run
-    if: >-
-      ${{ !github.event.pull_request
-        || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'simulators'))
-          && !(github.event.sender.type == 'Bot' && github.event.sender.login != 'vespin-agent[bot]')
-          && (contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
-            || (github.event.action == 'edited' && github.event.changes.base)
-            || (github.event.action == 'labeled' && github.event.label.name == 'simulators' && github.event.pull_request.draft))) }}
     runs-on: ubuntu-24.04
     outputs:
       list: ${{ steps.list.outputs.list }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 2
-          sparse-checkout: |
-            apps/mobile/maestro
-            apps/mobile/scripts
+          sparse-checkout: apps/mobile/maestro
       - id: flows
         env:
           FLOWS: ${{ inputs.flows }}
           SIMULATORS: ${{ inputs.simulators }}
         run: |
           simulators=${SIMULATORS:-$(jq -r '[.simulators.devices[].name] | join(",")' apps/mobile/maestro/affected-flows.json)}
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            flows=
-          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            git diff --name-only HEAD^1 HEAD > changed.txt
-            flows=$(apps/mobile/scripts/affected-flows.sh < changed.txt 2> notes.txt)
-            simulators=$(apps/mobile/scripts/affected-flows.sh --simulators < changed.txt 2> /dev/null)
-            {
-              echo "### Flows this change runs"
-              echo
-              echo "${flows:-None: it changed nothing a flow covers.}"
-              echo
-              echo "On: $simulators"
-              echo
-              sed 's/^/    /' notes.txt
-            } >> "$GITHUB_STEP_SUMMARY"
-            cat notes.txt
-          elif [ -n "$FLOWS" ]; then
+          if [ -n "$FLOWS" ]; then
             flows=$FLOWS
           else
             flows=$(cd apps/mobile/maestro && ls -- *.yaml | sed '/^config\.yaml$/d; s/\.yaml$//' && echo notification)
@@ -144,7 +71,7 @@ jobs:
   build:
     name: Build the app for the simulator
     needs: shards
-    if: ${{ needs.shards.outputs.list != '[]' || github.event_name == 'push' }}
+    if: ${{ needs.shards.outputs.list != '[]' }}
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
@@ -167,7 +94,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ steps.native.outputs.name }}
-          BRANCH: ${{ github.base_ref || github.ref_name }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" --jq '
             [.artifacts[] | select((.expired | not)
@@ -181,14 +108,14 @@ jobs:
             echo "No build of $NAME on $BRANCH: building it"
           fi
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
+        if: ${{ steps.base.outputs.run != '' }}
         with:
           name: ${{ steps.native.outputs.name }}
           run-id: ${{ steps.base.outputs.run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/base
       - name: Put this checkout's JavaScript into the base branch's build
-        if: ${{ steps.base.outputs.run != '' && github.event_name != 'push' }}
+        if: ${{ steps.base.outputs.run != '' }}
         run: |
           tar -xzf "$RUNNER_TEMP/base/Vespin.app.tgz" -C "$RUNNER_TEMP/base"
           apps/mobile/scripts/simulator-bundle.sh "$RUNNER_TEMP/base/Vespin.app" "$RUNNER_TEMP/Vespin.app"
@@ -201,8 +128,8 @@ jobs:
       - name: Check the app against iOS 26.5's frameworks
         if: ${{ steps.base.outputs.run == '' }}
         run: apps/mobile/scripts/ios26-audit.sh "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator/Vespin.app"
-      - name: Keep the build for pull requests
-        if: ${{ steps.base.outputs.run == '' && github.event_name != 'pull_request' }}
+      - name: Keep the build for later runs
+        if: ${{ steps.base.outputs.run == '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.native.outputs.name }}
@@ -211,7 +138,6 @@ jobs:
           compression-level: 0
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ github.event_name != 'push' }}
         with:
           name: mobile-app
           path: ${{ runner.temp }}/Vespin.app.tgz

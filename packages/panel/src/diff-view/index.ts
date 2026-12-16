@@ -19,7 +19,14 @@ import { MOTION_DELAY_MS } from "@repo/brand";
 import { DIFF_LAYOUT } from "@repo/settings/diff-view";
 import { onDrawnThemeChange } from "@repo/ui/appearance";
 import { LANDED, LANDED_ANIMATION, LANDED_ATTRIBUTE, land } from "@repo/ui/landed";
-import { FONT_STACK, LIGATURES, LINE_HEIGHT_RATIO } from "../code-type.js";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import {
+  DIFF_LIST,
+  diffLineHeight,
+  FONT_STACK,
+  LIGATURES,
+  LINE_HEIGHT_RATIO,
+} from "../code-type.js";
 import { FIND_SHADOW_ATTRIBUTE } from "../find-matches.js";
 import {
   ANNOTATION_BAND,
@@ -65,7 +72,7 @@ import {
 import { adoptShadowStyles } from "./inline-styles.js";
 import { markLineIndents } from "./line-indents.js";
 import { pressedOnCode, selectedLines, selectionRect } from "./text-selection.js";
-import { wholeOf } from "./whole-diff.js";
+import { openableOf, wholeOf } from "./whole-diff.js";
 
 const MAX_LINE_DIFF_LENGTH = 1000;
 
@@ -284,6 +291,11 @@ const LOOK_CSS = `
     background-color: var(--ui-color-find-current);
     color: var(--ui-color-on-find-current);
   }
+  @media not (forced-colors: active) {
+    ::selection {
+      background-color: var(--ui-color-selection);
+    }
+  }
 }
 `;
 
@@ -310,11 +322,7 @@ const FILL_CSS = `
 }
 `;
 
-const LIST_HEADER_HEIGHT = 37;
-
 const LIST_GAP_HEIGHT = 24;
-
-const LIST_FILE_GAP = 12;
 
 const LIST_CSS = `
 @layer unsafe {
@@ -416,6 +424,7 @@ function optionsOf(props: DiffViewProps): FileDiffOptions<string, undefined> {
   return {
     ...sharedOptions(props.look),
     hunkSeparators: props.excerpt === true ? "simple" : "line-info-basic",
+    ...(props.whole !== undefined && { expansionLineCount: GAP_LINES }),
     disableFileHeader: true,
     onPostRender: (node: HTMLElement, _instance, phase: PostRenderPhase) => {
       if (phase !== "unmount" && node.shadowRoot !== null && props.look.wrap)
@@ -437,6 +446,7 @@ function typeset(container: HTMLElement, drawn: DiffLook): void {
 }
 
 function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
+  host.classList.add(REPLAY_PRIVATE);
   const container = document.createElement("diffs-container");
   container.setAttribute(FIND_SHADOW_ATTRIBUTE, FIND_SKIPPED);
   host.append(container);
@@ -444,11 +454,20 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
   const release = adoptShadowStyles(root, lookSheets().fill);
   typeset(container, props.look);
   const highlighting = props.pooled === true ? listHighlighting(props.look) : undefined;
-  const read = highlighting === undefined ? getSingularPatch : readPatch;
+  const readPatchOf = highlighting === undefined ? getSingularPatch : readPatch;
+
+  const read = (next: DiffViewProps) => {
+    const patched = readPatchOf(next.patch);
+
+    return next.whole === undefined ? patched : openableOf(patched, next.whole);
+  };
+
   const view = new PierreFileDiff<string, undefined>(optionsOf(props), highlighting?.pool);
+  const stopGaps = watchGapControls(root);
   let patch = props.patch;
+  let whole = props.whole;
   let look = props.look;
-  let fileDiff = read(patch);
+  let fileDiff = read(props);
   view.render({
     fileDiff,
     fileContainer: container,
@@ -458,9 +477,10 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
 
   return {
     update: (next) => {
-      if (next.patch !== patch) {
+      if (next.patch !== patch || next.whole !== whole) {
         patch = next.patch;
-        fileDiff = read(patch);
+        whole = next.whole;
+        fileDiff = read(next);
       }
 
       if (highlighting !== undefined && !sameLook(next.look, look))
@@ -477,6 +497,7 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
       view.setSelectedLines(next.selected ?? null);
     },
     unmount: () => {
+      stopGaps();
       view.cleanUp();
       release();
       container.remove();
@@ -485,10 +506,6 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
 }
 
 const REVEAL_LINES_ABOVE = 3;
-
-function lineHeightOf(look: DiffLook): number {
-  return Number(look.fontSize) * Number(LINE_HEIGHT_RATIO[look.lineHeight]);
-}
 
 const SCROLL_GLIDE = { TOKEN: "--ui-scroll-glide", AT_ONCE: "auto" } as const;
 
@@ -599,14 +616,14 @@ function listOptions(
     hunkSeparators: "line-info-basic",
     stickyHeaders: true,
     itemMetrics: {
-      lineHeight: lineHeightOf(drawn),
-      diffHeaderHeight: LIST_HEADER_HEIGHT,
+      lineHeight: diffLineHeight(drawn),
+      diffHeaderHeight: DIFF_LIST.HEADER_HEIGHT,
       hunkSeparatorHeight: LIST_GAP_HEIGHT,
     },
     layout: {
-      paddingTop: LIST_FILE_GAP + (latest().topRoom ?? 0),
-      paddingBottom: LIST_FILE_GAP,
-      gap: LIST_FILE_GAP,
+      paddingTop: DIFF_LIST.FILE_GAP + (latest().topRoom ?? 0),
+      paddingBottom: DIFF_LIST.FILE_GAP,
+      gap: DIFF_LIST.FILE_GAP,
     },
     renderCustomHeader: (
       _drawn: FileDiffMetadata | FileContents,
@@ -695,6 +712,7 @@ function watchTextSelection(
 }
 
 function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
+  host.classList.add(REPLAY_PRIVATE);
   let latest = props;
   const drawnFiles = new Map<string, DrawnFile>();
   const paths = new WeakMap<FileDiffMetadata, string>();
@@ -922,7 +940,7 @@ function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
       id: path,
       range: lines,
       align: "start",
-      offset: lineHeightOf(latest.look) * REVEAL_LINES_ABOVE,
+      offset: diffLineHeight(latest.look) * REVEAL_LINES_ABOVE,
       behavior: glideOf(host),
     });
   };
@@ -964,7 +982,7 @@ function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
         lineNumber: line,
         side,
         align: "start",
-        offset: lineHeightOf(latest.look) * REVEAL_LINES_ABOVE,
+        offset: diffLineHeight(latest.look) * REVEAL_LINES_ABOVE,
         behavior: glideOf(host),
       }),
     revealLines,
@@ -1054,7 +1072,7 @@ function wholeFileOptions(
     enableLineSelection: true,
     lineHoverHighlight: "number",
     onLineSelectionEnd: pick,
-    itemMetrics: { lineHeight: lineHeightOf(drawn) },
+    itemMetrics: { lineHeight: diffLineHeight(drawn) },
     layout: { paddingTop: WHOLE_FILE_EDGE, paddingBottom: WHOLE_FILE_EDGE, gap: 0 },
     renderAnnotation: (note: { metadata: string }) => latest().renderAnnotation(note.metadata),
     onPostRender: (node: HTMLElement, _instance, phase: PostRenderPhase) => dress(node, phase),
@@ -1062,6 +1080,7 @@ function wholeFileOptions(
 }
 
 function mountFile(host: HTMLElement, props: FileViewProps): FileViewHandle {
+  host.classList.add(REPLAY_PRIVATE);
   let latest = props;
   const releases: Array<() => void> = [];
   const dressed = new WeakSet<HTMLElement>();

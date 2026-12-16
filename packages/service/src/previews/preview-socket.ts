@@ -2,12 +2,14 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders } from "node:http"
 import https from "node:https";
 import type { Duplex } from "node:stream";
 import { Clock, Duration, Effect, FiberSet, type Scope } from "effect";
+import { proxiedOver } from "../agents/sandbox-port-proxy.js";
 import { PREVIEW_ORIGIN_HEADER } from "../agents/terminal/preview-relay.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   RELAY_UPGRADE_STATUS,
   type RelayServer,
   refuseUpgrade,
+  relayRequestUrl,
   relayServer,
 } from "../http/relay-upgrade.js";
 import type { PageSandbox } from "../pages/page-links.js";
@@ -33,7 +35,9 @@ const DROPPED_UPGRADE_HEADERS: ReadonlySet<string> = new Set([
 
 const HANDSHAKE_DEADLINE = Duration.seconds(30);
 
-export type PreviewUpstream = { readonly url: string } | { readonly status: number };
+export type PreviewUpstream =
+  | { readonly url: string; readonly headers: Readonly<Record<string, string>> }
+  | { readonly status: number };
 
 interface PreviewUpgrade {
   readonly name: PreviewName;
@@ -43,8 +47,11 @@ interface PreviewUpgrade {
 }
 
 function askedPathOf(url: string | undefined): string | undefined {
+  const parsed = relayRequestUrl(url);
+
+  if (parsed === null) return undefined;
   const marker = `${PREVIEW_LINK.SOCKET_PATH_QUERY}=`;
-  const parts = new URL(url ?? "/", "http://localhost").search.slice(1).split("&");
+  const parts = parsed.search.slice(1).split("&");
   const carried = parts.find((part) => part.startsWith(marker));
 
   if (carried === undefined) return undefined;
@@ -113,10 +120,10 @@ const passedThrough = (
   socket: Duplex,
   head: Buffer,
   upgrade: PreviewUpgrade,
-  upstream: string,
+  upstream: Extract<PreviewUpstream, { readonly url: string }>,
 ) =>
   Effect.callback<void>((resume) => {
-    const routeOrigin = new URL(upstream).origin;
+    const routeOrigin = new URL(upstream.url).origin;
     const target = new URL(`${routeOrigin}${upgrade.asked}`);
 
     if (target.origin !== routeOrigin) {
@@ -142,7 +149,7 @@ const passedThrough = (
 
     const asking = client.request(target, {
       method: request.method,
-      headers: upstreamHeaders(request, upgrade.origin),
+      headers: proxiedOver(upstreamHeaders(request, upgrade.origin), upstream.headers),
     });
 
     const deadline = setTimeout(() => {
@@ -237,7 +244,7 @@ export function standPreviewSocket(
           return;
         }
 
-        yield* passedThrough(request, socket, head, upgrade, upstream.url);
+        yield* passedThrough(request, socket, head, upgrade, upstream);
       });
 
     yield* Effect.acquireRelease(

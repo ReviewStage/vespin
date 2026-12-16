@@ -1,6 +1,7 @@
 import { deviceAgentsFolder } from "@repo/features/device-agent-wire";
-import { Effect, Exit, Path } from "effect";
+import { Effect, Exit, Option, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { removeHostDevice } from "../host-device-record.js";
 import { ownedAgents } from "../local-agent-state.js";
 import { leaveHostDevice } from "./host-leave.js";
 
@@ -9,6 +10,8 @@ export interface BundledHostUninstallInput {
   readonly home: string;
   readonly version: string;
   readonly removeAgentFolders: boolean;
+  readonly vmsGone: boolean;
+  readonly leaves: boolean;
 }
 
 const STATE_REMOVAL_TRIES = 3;
@@ -24,7 +27,11 @@ const removedIfEmpty = (folder: string) =>
 export const uninstallBundledHost = Effect.fnUntraced(function* (input: BundledHostUninstallInput) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const left = yield* leaveHostDevice({ stateRoot: input.stateRoot, version: input.version });
+
+  const left = input.leaves
+    ? Option.some(yield* leaveHostDevice({ stateRoot: input.stateRoot, version: input.version }))
+    : Option.none();
+
   const agents = deviceAgentsFolder(input.home);
   const folders = input.removeAgentFolders ? yield* ownedAgents(input.stateRoot) : [];
 
@@ -37,9 +44,14 @@ export const uninstallBundledHost = Effect.fnUntraced(function* (input: BundledH
     yield* removedIfEmpty(path.dirname(agents));
   }
 
-  yield* fileSystem
-    .remove(input.stateRoot, { recursive: true, force: true })
-    .pipe(Effect.retry({ times: STATE_REMOVAL_TRIES }));
+  if (input.vmsGone) {
+    yield* fileSystem
+      .remove(input.stateRoot, { recursive: true, force: true })
+      .pipe(Effect.retry({ times: STATE_REMOVAL_TRIES }));
+  } else {
+    yield* removeHostDevice(input.stateRoot);
+  }
+
   const stood = removals.find(Exit.isFailure);
 
   if (stood !== undefined) return yield* Effect.failCause(stood.cause);

@@ -54,7 +54,7 @@ export interface TaskListTasks {
 }
 
 function mainOf<Row>(row: Row | undefined): Row {
-  if (row === undefined) throw new Error("A full join answered a row its where let go.");
+  if (row === undefined) throw new Error("Full join returned no main row.");
 
   return row;
 }

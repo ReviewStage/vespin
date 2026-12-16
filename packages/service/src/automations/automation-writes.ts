@@ -7,6 +7,7 @@ import {
   type AutomationChanges,
   type AutomationRunInHistory,
   automationRunByKey,
+  automationRunPayload,
   automationRunsOn,
   createAutomationCommitted,
   deleteAutomationCommitted,
@@ -28,6 +29,7 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  AUTOMATION_WEBHOOK,
   type AutomationAction,
   type AutomationRunSummary,
   type AutomationScope,
@@ -37,7 +39,7 @@ import {
   type automationChangeRequestSchema,
   type automationCreateRequestSchema,
 } from "@repo/features/automation-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { acceptedAgentChoice } from "../agents/coder-host/start.js";
@@ -208,7 +210,6 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
         ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: automation.targetAgentId }
         : { kind: AUTOMATION_TARGET.NEW_AGENT },
     archiveSuccessful: automation.archiveSuccessful,
-    slackDelivery: automation.slackDelivery,
     preset: automation.preset,
     runsOn: automationRunsOn(automation),
     mine: automation.userId === userId,
@@ -307,7 +308,7 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly changes: AutomationChanges; readonly webhookSecret: string | undefined },
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   const now = yield* Clock.currentTimeMillis;
 
@@ -376,7 +377,6 @@ const changesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(asked.archiveSuccessful === undefined
       ? undefined
       : { archiveSuccessful: asked.archiveSuccessful }),
-    ...(asked.slackDelivery === undefined ? undefined : { slackDelivery: asked.slackDelivery }),
   };
 
   return { changes, webhookSecret: webhook?.secret };
@@ -396,7 +396,7 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   const now = yield* Clock.currentTimeMillis;
   const nextRunAt = yield* firstDue(made.trigger, now, true);
@@ -431,7 +431,6 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
       scope,
       ...target,
       archiveSuccessful: made.archiveSuccessful ?? true,
-      slackDelivery: made.slackDelivery ?? false,
       preset: made.preset ?? null,
       runsOn,
     }),
@@ -514,7 +513,7 @@ export const changeAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AutomationWritten,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
   if (asked.takeOver === true) return yield* takenOverAs(userId, standing, asked, source);
   const { changes, webhookSecret } = yield* changesOf(userId, standing, asked);
@@ -589,6 +588,52 @@ export const memberAskedRun = (userId: string) => (runId: string) =>
     Effect.catchTag("OriginSourceGone", () => Effect.void),
   );
 
+export interface RunAutomationNowInput {
+  readonly payload?: string | undefined;
+  readonly replayRunId?: string | undefined;
+}
+
+const resolvedWebhookBody = Effect.fnUntraced(function* (
+  userId: string,
+  automation: Automation,
+  input: RunAutomationNowInput | undefined,
+): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
+  if (input?.payload === undefined && input?.replayRunId === undefined) return undefined;
+
+  if (input.payload !== undefined && input.replayRunId !== undefined) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  if (automation.trigger.kind !== AUTOMATION_TRIGGER.WEBHOOK) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  if (input.payload !== undefined) {
+    if (
+      input.payload.includes("\u0000") ||
+      Buffer.byteLength(input.payload, "utf8") > AUTOMATION_WEBHOOK.MAX_BODY_BYTES
+    ) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+
+    return input.payload;
+  }
+
+  const { replayRunId } = input;
+
+  if (replayRunId === undefined) return undefined;
+
+  const found = yield* hostedStoreOrUnavailable(
+    automationRunPayload(userId, automation.id, replayRunId),
+  );
+
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  if (found.value === null) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return found.value;
+});
+
 export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   automation: Automation,
@@ -596,19 +641,34 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionsFor: SessionsForAccount,
   linkCaller: (runId: string) => Effect.Effect<void, StoreFailure, DatabaseServices> = () =>
     Effect.void,
+  input?: RunAutomationNowInput,
 ): Effect.fn.Return<
   AutomationRanNow,
   HostedRefusal,
-  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox
+  DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | SandboxRegistry
 > {
+  const webhookBody = yield* resolvedWebhookBody(userId, automation, input);
   const firedAt = yield* DateTime.nowAsDate;
 
   const recorded = yield* hostedStoreOrUnavailable(
-    recordAutomationRun(automation, {
-      dedupeKey: key,
-      firing: { kind: AUTOMATION_FIRING.MANUAL, userId },
-      firedAt,
-    }),
+    recordAutomationRun(
+      automation,
+      webhookBody === undefined
+        ? {
+            dedupeKey: key,
+            firing: { kind: AUTOMATION_FIRING.MANUAL, userId },
+            firedAt,
+          }
+        : {
+            dedupeKey: key,
+            firing: {
+              kind: AUTOMATION_FIRING.WEBHOOK,
+              bytes: Buffer.byteLength(webhookBody, "utf8"),
+            },
+            payload: webhookBody,
+            firedAt,
+          },
+    ),
   );
 
   if (Option.isSome(recorded)) {
@@ -617,7 +677,7 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
         Effect.logWarning(`a run's caller was not linked to it: ${failure._tag}`),
       ),
     );
-    yield* executeAutomationRun(sessionsFor, recorded.value);
+    yield* executeAutomationRun(sessionsFor, recorded.value, { bypassPause: true });
   }
 
   const run = yield* hostedStoreOrUnavailable(automationRunByKey(userId, automation.id, key));

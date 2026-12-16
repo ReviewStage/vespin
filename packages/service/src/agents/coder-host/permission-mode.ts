@@ -8,6 +8,7 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { modeTakenOn, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
+import { AGENT_KIND, type AgentKind } from "@repo/features/agent-wire";
 import { Effect } from "effect";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 
@@ -17,12 +18,23 @@ const RUNNER_MODE_OF = {
   [AGENT_PERMISSION_MODE.AUTO]: PERMISSION_MODE.AUTO,
 } as const satisfies Record<AgentPermissionMode, PermissionMode>;
 
-export function permissionModeOf(agent: Pick<Agent, "permissionMode">): AgentPermissionMode {
-  return agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS;
+export function permissionModeOf(
+  agent: Pick<Agent, "permissionMode" | "kind">,
+): AgentPermissionMode {
+  return agent.kind === AGENT_KIND.MANAGER
+    ? AGENT_PERMISSION_MODE.FULL_ACCESS
+    : (agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS);
+}
+
+export function permissionModeFor(
+  kind: AgentKind | undefined,
+  asked: AgentPermissionMode,
+): AgentPermissionMode {
+  return kind === AGENT_KIND.MANAGER ? AGENT_PERMISSION_MODE.FULL_ACCESS : asked;
 }
 
 export function launchModeOn(
-  agent: Pick<Agent, "permissionMode">,
+  agent: Pick<Agent, "permissionMode" | "kind">,
   layout: Pick<MachineLayout, "permissionModes">,
   harness: Harness,
 ): Effect.Effect<{ readonly permissionMode: PermissionMode } | undefined, LaunchRefused> {
@@ -58,8 +70,9 @@ export function startingPermissionMode(
   runtime: ConversationRuntime,
   chosen: AgentPermissionMode | undefined,
   automated: boolean,
+  kind: AgentKind | undefined,
 ): AgentPermissionMode | undefined {
-  const mode = automated ? undefined : chosen;
+  const mode = automated || kind === AGENT_KIND.MANAGER ? undefined : chosen;
 
   return mode === undefined ? AGENT_PERMISSION_MODE.FULL_ACCESS : modeTakenOn(runtime, mode);
 }

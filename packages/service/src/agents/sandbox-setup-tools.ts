@@ -1,6 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { workspaceInstallScriptPutRequestSchema } from "@repo/features/workspace-sandbox-setup-wire";
+import {
+  SETUP_SCRIPT_TARGET,
+  type SetupScriptTarget,
+  type WorkspaceSandboxSetupAnswer,
+  workspaceInstallScriptPutRequestSchema,
+} from "@repo/features/workspace-sandbox-setup-wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
 import {
@@ -23,25 +28,18 @@ import {
 } from "../workspace-sandbox-setup/workspace-sandbox-setup.js";
 import { agentToolRejected } from "./agent-tools.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { SETUP_NOT_PERMITTED } from "./tool-catalog/gates.js";
 
 const SETUP_TOOL_REFUSAL = {
   UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
   NOT_FOUND: "Not run: the member who started you is no longer in your workspace.",
-  NOT_PERMITTED:
-    "Not saved: only an owner or an admin of the workspace saves its cloud setup, and the " +
-    "member who started you is neither. Give them what you would save, to save in Settings › " +
-    "Cloud environment.",
+  NOT_PERMITTED: SETUP_NOT_PERMITTED,
   NO_ACTION:
     "Not saved: your repository has no run action of that id, or the member who started you " +
     `is no longer in your workspace; ${AGENT_TOOL.READ_SANDBOX_SETUP} lists its actions.`,
   UNAVAILABLE:
     "Not run: the service could not reach the workspace's cloud setup just now. The call may be " +
     "made again.",
-} as const;
-
-const SETUP_SCRIPT_TARGET = {
-  INSTALL: "install",
-  SETUP: "setup",
 } as const;
 
 const READ_SANDBOX_SETUP_INPUT = Schema.Struct({});
@@ -131,6 +129,37 @@ function answered<A extends WireRecord>(
   );
 }
 
+function sameRepository(first: string, second: string): boolean {
+  return first.toLowerCase() === second.toLowerCase();
+}
+
+function replacedScript(
+  standing: WorkspaceSandboxSetupAnswer,
+  target: SetupScriptTarget,
+  repository: string,
+): WireRecord {
+  const script =
+    target === SETUP_SCRIPT_TARGET.INSTALL
+      ? standing.install?.script
+      : standing.setups.find((setup) => sameRepository(setup.repository, repository))?.script;
+
+  return { replaced: script ?? null };
+}
+
+function replacedAction(
+  standing: WorkspaceSandboxSetupAnswer,
+  repository: string,
+  actionId: string | undefined,
+): WireRecord {
+  if (actionId === undefined) return {};
+
+  const action = standing.runActions
+    ?.find((list) => sameRepository(list.repository, repository))
+    ?.actions.find((each) => each.id === actionId);
+
+  return action === undefined ? {} : { replaced: { ...action } };
+}
+
 export function runReadSandboxSetup(
   reach: SetupReach,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
@@ -150,9 +179,20 @@ export function runEditSandboxSetup(
   const { target, script } = asked.success;
 
   return answered(
-    target === SETUP_SCRIPT_TARGET.INSTALL
-      ? saveInstallScript(reach.userId, reach.workspaceId, script)
-      : saveRepositorySetup(reach.userId, reach.workspaceId, reach.repository, script),
+    Effect.gen(function* () {
+      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+
+      const saved =
+        target === SETUP_SCRIPT_TARGET.INSTALL
+          ? yield* saveInstallScript(reach.userId, reach.workspaceId, script)
+          : yield* saveRepositorySetup(reach.userId, reach.workspaceId, reach.repository, script);
+
+      return {
+        ...saved,
+        ...(target === SETUP_SCRIPT_TARGET.SETUP ? { repository: reach.repository } : undefined),
+        ...replacedScript(standing, target, reach.repository),
+      };
+    }),
     true,
   );
 }
@@ -172,11 +212,23 @@ export function runEditRunAction(
     return Effect.succeed(agentToolRejected(SETUP_TOOL_REFUSAL.UNREADABLE));
   }
 
+  const edit = runActionEdit(asked.success.edit);
+
   return answered(
-    editRunAction(reach.userId, reach.workspaceId, {
-      ...runActionEdit(asked.success.edit),
-      repository: reach.repository,
-      workspaceId: reach.workspaceId,
+    Effect.gen(function* () {
+      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
+
+      const edited = yield* editRunAction(reach.userId, reach.workspaceId, {
+        ...edit,
+        repository: reach.repository,
+        workspaceId: reach.workspaceId,
+      });
+
+      return {
+        ...edited,
+        repository: reach.repository,
+        ...replacedAction(standing, reach.repository, edit.actionId),
+      };
     }),
     true,
     RUN_ACTION_REFUSAL_WORDS,

@@ -1,4 +1,4 @@
-import { taskFollowerSchema } from "@repo/wire";
+import { optionalReadingUnknown, taskFollowerSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
 import { agentAtWork } from "./agent-status.js";
@@ -18,7 +18,9 @@ import {
 } from "./description-attachment-wire.js";
 import {
   descriptionCommentActionRequestSchema,
+  descriptionCommentMediaCountsAnswerSchema,
   descriptionCommentStartRequestSchema,
+  mediaCommentCountsRequestSchema,
 } from "./description-comment-wire.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -32,6 +34,10 @@ import {
   workspaceTokenRepositoriesAnswerSchema,
 } from "./github-repositories-wire.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
+import {
+  workspaceLinearAnswerSchema,
+  workspaceLinearDisconnectRequestSchema,
+} from "./linear-install-wire.js";
 import {
   pagePlaceSchema,
   pageVersionNumberSchema,
@@ -404,7 +410,7 @@ export const tasksStartAnswerSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     failure: EffectSchema.Literals(START_CALL_FAILURES),
-    localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+    localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
     cause: EffectSchema.optionalKey(failureFactsSchema),
   }),
 ]);
@@ -838,6 +844,18 @@ const tasksWorkspaceAnswerSchema = EffectSchema.Union([
 
 export type TasksWorkspaceAnswer = typeof tasksWorkspaceAnswerSchema.Type;
 
+export const tasksWorkspaceLinearDisconnectParamsSchema = workspaceLinearDisconnectRequestSchema;
+
+export type TasksWorkspaceLinearDisconnectParams =
+  typeof tasksWorkspaceLinearDisconnectParamsSchema.Type;
+
+const tasksWorkspaceLinearAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ linear: workspaceLinearAnswerSchema }),
+  workspaceCallFailureSchema,
+]);
+
+export type TasksWorkspaceLinearAnswer = typeof tasksWorkspaceLinearAnswerSchema.Type;
+
 export const tasksWorkspaceSentryDisconnectParamsSchema = workspaceSentryDisconnectRequestSchema;
 
 export type TasksWorkspaceSentryDisconnectParams =
@@ -947,24 +965,26 @@ export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(descriptionComments
 export const COMMENT_SUBJECT = {
   DESCRIPTION: "description",
   PAGE: "page",
+  MEDIA: "media",
 } as const;
 
 export const tasksCommentsFollowSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   pageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  mediaId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type TasksCommentsFollow = typeof tasksCommentsFollowSchema.Type;
 
 export const tasksCommentStartParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   start: descriptionCommentStartRequestSchema,
 });
 
 export type TasksCommentStartParams = typeof tasksCommentStartParamsSchema.Type;
 
 export const tasksCommentActParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   threadId: EffectSchema.NonEmptyString,
   action: descriptionCommentActionRequestSchema,
 });
@@ -977,3 +997,16 @@ export const tasksCommentAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;
+
+export const tasksMediaCommentCountsParamsSchema = mediaCommentCountsRequestSchema;
+
+export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
+  descriptionCommentMediaCountsAnswerSchema,
+  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswerSchema.Type;
+
+export const tasksCommentFileParamsSchema = EffectSchema.Struct({
+  fileId: EffectSchema.NonEmptyString,
+});

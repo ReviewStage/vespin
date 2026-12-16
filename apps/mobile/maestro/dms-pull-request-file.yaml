@@ -18,11 +18,12 @@ env:
     env:
       ROW: "Release manager"
 - extendedWaitUntil:
-    visible: "Left before it ships.*"
+    visible: "Clear the release backlog.*"
     timeout: 15000
+- tapOn: "Details"
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "Pull requests(, \\d+)?"
+    visible: "Agents(, \\d+)?"
     timeout: 10000
 - runFlow:
     file: subflows/open-row.yaml
