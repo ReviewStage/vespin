@@ -47,7 +47,15 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, usePathname, useRouter } from "expo-router";
-import { type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
@@ -142,12 +150,15 @@ function newSectionAct(placing: TaskPlacing): RowAction | undefined {
 function useNewManagerAct(): RowAction {
   const router = useRouter();
 
-  return {
-    label: AGENTS_WORDS.NEW_MANAGER,
-    symbol: GLYPH.ADD,
-    tone: ROW_ACTION_TONE.NEUTRAL,
-    onPress: () => router.push(NEW_MANAGER_ROUTE),
-  };
+  return useMemo(
+    () => ({
+      label: AGENTS_WORDS.NEW_MANAGER,
+      symbol: GLYPH.ADD,
+      tone: ROW_ACTION_TONE.NEUTRAL,
+      onPress: () => router.push(NEW_MANAGER_ROUTE),
+    }),
+    [router],
+  );
 }
 
 function useAgentListActs(dms: DmsShown, placing: TaskPlacing): HeadActs {
@@ -545,32 +556,53 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
   );
 }
 
-function DmsStackScreen() {
+const HomeBar = memo(function HomeBar({
+  show,
+  onShow,
+}: {
+  readonly show: DmsShow;
+  readonly onShow: (next: DmsShow) => void;
+}) {
   const router = useRouter();
   const own = useOwnTab();
   const newManager = useNewManagerAct();
-  const [show, setShow] = useState<DmsShow>(DMS_SHOW.ALL);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const standingCall = useStandingCallCard();
   const title = homeTitle(switcher?.chosen.name);
   const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
 
+  const trailing = useMemo(
+    () => [
+      railSwitcher,
+      <Stack.Toolbar.Button
+        key={IOS_PLACE_WORDS.SEARCH}
+        accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
+        onPress={() => router.push(own === undefined ? "/search" : `/(${own})/search`)}
+      >
+        <Stack.Toolbar.Label>{IOS_PLACE_WORDS.SEARCH}</Stack.Toolbar.Label>
+        <Stack.Toolbar.Icon {...glyphIcon(GLYPH.SEARCH)} />
+      </Stack.Toolbar.Button>,
+      stackBarMenu(dmsBarMenu(newManager, show, onShow)),
+    ],
+    [railSwitcher, router, own, newManager, show, onShow],
+  );
+
   return (
-    <FaceAsking>
+    <>
       <Stack.Screen options={barOptions} />
       <TitledBarLead title={title} switcher={switcher} />
-      <Stack.Toolbar placement="right">
-        {railSwitcher}
-        <Stack.Toolbar.Button
-          accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
-          onPress={() => router.push(own === undefined ? "/search" : `/(${own})/search`)}
-        >
-          <Stack.Toolbar.Label>{IOS_PLACE_WORDS.SEARCH}</Stack.Toolbar.Label>
-          <Stack.Toolbar.Icon {...glyphIcon(GLYPH.SEARCH)} />
-        </Stack.Toolbar.Button>
-        {stackBarMenu(dmsBarMenu(newManager, show, setShow))}
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{trailing}</Stack.Toolbar>
+    </>
+  );
+});
+
+function DmsStackScreen() {
+  const [show, setShow] = useState<DmsShow>(DMS_SHOW.ALL);
+  const standingCall = useStandingCallCard();
+
+  return (
+    <FaceAsking>
+      <HomeBar show={show} onShow={setShow} />
       {standingCall === undefined ? null : (
         <Stack.Toolbar placement="bottom">
           <Stack.Toolbar.View>
