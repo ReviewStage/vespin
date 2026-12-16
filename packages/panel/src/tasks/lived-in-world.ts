@@ -54,6 +54,7 @@ import {
   type LivedInPersonKey,
   refOf,
 } from "./lived-in-people.js";
+import { SCRIPTED_AGENT } from "./lived-in-script.js";
 import {
   type InboxSpec,
   LIVED_IN_MANAGER_KEY,
@@ -658,17 +659,19 @@ function plainWords(text: string): string {
     .trim();
 }
 
-const NO_SCRIPT = "On it. I'll look into it and report back here.";
-
-export function livedInReplyTo(agentId: string, text: string): string {
+export function livedInReplyTo(agentId: string, text: string): string | undefined {
+  if (agentId !== CHIEF_OF_STAFF_ID) return undefined;
   const asked = plainWords(text);
+  const exchange = LIVED_IN_CHIEF_EXCHANGES.find((each) => plainWords(each.ask) === asked);
 
-  const exchange =
-    agentId === CHIEF_OF_STAFF_ID
-      ? LIVED_IN_CHIEF_EXCHANGES.find((each) => plainWords(each.ask) === asked)
-      : undefined;
+  return exchange === undefined ? undefined : answerOf(exchange);
+}
 
-  return exchange === undefined ? NO_SCRIPT : answerOf(exchange);
+export function livedInChatAgentId(key: string): string | undefined {
+  if (key === SCRIPTED_AGENT.CHIEF_OF_STAFF) return CHIEF_OF_STAFF_ID;
+  const manager = CAST.managers.find((each) => each.key === key);
+
+  return manager === undefined ? undefined : managerIdOf(manager);
 }
 
 function asked(

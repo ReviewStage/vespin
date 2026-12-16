@@ -1,7 +1,20 @@
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { INBOX_TAKE_BACK, type InboxItem } from "@repo/features/inbox-wire";
-import { acknowledgedNow, closedNow, takenBackNow } from "@repo/features/inbox-writes";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_TAKE_BACK,
+  type InboxItem,
+  type InboxMessage,
+} from "@repo/features/inbox-wire";
+import {
+  acknowledgedNow,
+  answeredNow,
+  asksOpen,
+  closedNow,
+  repliedNow,
+  takenBackNow,
+} from "@repo/features/inbox-writes";
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -24,6 +37,19 @@ import {
   LIVED_IN_WORKSPACES,
 } from "./lived-in-people.js";
 import {
+  playChat,
+  playedAgentInboxes,
+  playedAgentPullRequests,
+  playedAgents,
+  playedAsk,
+  playedChatLines,
+  playedItem,
+  playedRevision,
+  playedTaskPullRequests,
+  playedTasks,
+  playInboxAnswer,
+} from "./lived-in-player.js";
+import {
   LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,
   LIVED_IN_ME_REF,
@@ -33,14 +59,12 @@ import {
   LIVED_IN_TASK_PULL_REQUESTS,
   LIVED_IN_TASKS,
   LIVED_IN_TRANSCRIPTS,
-  type LivedInChatLine,
   livedInAgentInboxes,
   livedInAutomations,
   livedInDocument,
   livedInInbox,
   livedInItem,
   livedInManagerChats,
-  livedInReplyTo,
   livedInTaskInboxes,
 } from "./lived-in-world.js";
 
@@ -52,32 +76,38 @@ let opened: string | undefined;
 
 const LAID_LISTS = new WeakMap<
   ListedTasksView,
-  { readonly opened: string | undefined; readonly laid: ListedTasksView }
+  {
+    readonly opened: string | undefined;
+    readonly played: number;
+    readonly laid: ListedTasksView;
+  }
 >();
 
 export function livedInTasksView(profile: string, list: ListedTasksView): ListedTasksView {
   if (!isLivedIn(profile)) return list;
   const kept = LAID_LISTS.get(list);
 
-  if (kept !== undefined && kept.opened === opened) return kept.laid;
+  const played = playedRevision();
+
+  if (kept !== undefined && kept.opened === opened && kept.played === played) return kept.laid;
   const { activeTaskId: _open, ...rest } = list;
 
   const laid: ListedTasksView = {
     ...rest,
-    tasks: LIVED_IN_TASKS,
+    tasks: playedTasks(LIVED_IN_TASKS),
     listed: true,
     listStatus: TASKS_READ.READY,
     listAnswered: true,
-    taskAgents: LIVED_IN_AGENTS,
+    taskAgents: playedAgents(LIVED_IN_AGENTS),
     taskAgentPins: LIVED_IN_PINS,
     taskSections: LIVED_IN_SECTIONS,
     workspaces: LIVED_IN_WORKSPACES,
-    taskPullRequests: LIVED_IN_TASK_PULL_REQUESTS,
-    agentPullRequests: LIVED_IN_AGENT_PULL_REQUESTS,
+    taskPullRequests: playedTaskPullRequests(LIVED_IN_TASK_PULL_REQUESTS),
+    agentPullRequests: playedAgentPullRequests(LIVED_IN_AGENT_PULL_REQUESTS),
     ...(opened === undefined ? undefined : { activeTaskId: opened }),
   };
 
-  LAID_LISTS.set(list, { opened, laid });
+  LAID_LISTS.set(list, { opened, played, laid });
 
   return laid;
 }
@@ -143,9 +173,6 @@ const REPOSITORIES = {
 
 const SETTLED = new Map<string, InboxItem>();
 
-const SENT = new Map<string, readonly LivedInChatLine[]>();
-
-const REPLY_DELAY_MS = 2400;
 let revision = 0;
 
 function settle(item: InboxItem): InboxItem {
@@ -155,12 +182,6 @@ function settle(item: InboxItem): InboxItem {
   return item;
 }
 
-function hear(agentId: string, line: LivedInChatLine): void {
-  SENT.set(agentId, [...(SENT.get(agentId) ?? []), line]);
-  revision += 1;
-  fixtureMoved();
-}
-
 function openedTasks(tasks: AppStateSnapshot["tasks"]): AppStateSnapshot["tasks"] {
   const { activeTaskId: _open, ...rest } = tasks;
 
@@ -168,12 +189,39 @@ function openedTasks(tasks: AppStateSnapshot["tasks"]): AppStateSnapshot["tasks"
 }
 
 function settledItems(items: readonly InboxItem[]): readonly InboxItem[] {
-  return items.map((item) => SETTLED.get(item.id) ?? item);
+  return items.map((item) => playedItem(SETTLED.get(item.id) ?? item));
+}
+
+function repliedTo(
+  held: InboxItem,
+  sent: { readonly key: string; readonly text: string; readonly revision: number | undefined },
+  now: number,
+): InboxItem {
+  const reply: InboxMessage = {
+    id: sent.key,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: LIVED_IN_ME_REF,
+    text: sent.text,
+    clientKey: sent.key,
+    createdAt: now,
+  };
+
+  const replied = repliedNow(held, sent.revision, LIVED_IN_ME_REF, now);
+
+  return { ...replied, thread: [...(held.thread ?? []), reply] };
+}
+
+function heard(held: InboxItem, key: string): boolean {
+  return (held.thread ?? []).some((message) => message.id === key || message.clientKey === key);
+}
+
+function heldItem(itemId: string): InboxItem | undefined {
+  return SETTLED.get(itemId) ?? playedAsk(itemId) ?? livedInItem(itemId);
 }
 
 const LAID_STATES = new WeakMap<
   AppStateSnapshot,
-  { readonly revision: number; readonly laid: AppStateSnapshot }
+  { readonly revision: number; readonly played: number; readonly laid: AppStateSnapshot }
 >();
 
 function threadReads(
@@ -196,17 +244,22 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
   if (!isLivedIn(state.run.profile)) return state;
   const kept = LAID_STATES.get(state);
 
-  if (kept?.revision === revision) return kept.laid;
+  const played = playedRevision();
+
+  if (kept?.revision === revision && kept.played === played) return kept.laid;
 
   const taskInboxes = new Map(
     [...livedInTaskInboxes()].map(([taskId, items]) => [taskId, settledItems(items)]),
   );
 
   const agentInboxes = Object.fromEntries(
-    Object.entries(livedInAgentInboxes()).map(([agentId, items]) => [agentId, settledItems(items)]),
+    Object.entries(playedAgentInboxes(livedInAgentInboxes())).map(([agentId, items]) => [
+      agentId,
+      settledItems(items),
+    ]),
   );
 
-  const chats = Object.entries(livedInManagerChats(SENT));
+  const chats = Object.entries(livedInManagerChats(playedChatLines()));
 
   const documents = Object.fromEntries(
     LIVED_IN_TASKS.flatMap((task) => {
@@ -320,7 +373,7 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     },
   };
 
-  LAID_STATES.set(state, { revision, laid });
+  LAID_STATES.set(state, { revision, played, laid });
 
   return laid;
 }
@@ -366,11 +419,7 @@ export function livedInActAnswer(
     const agent = LIVED_IN_AGENTS.find((each) => each.id === agentId);
 
     if (agent === undefined || threadRoot !== undefined) return undefined;
-    hear(agentId, { ago: 0, at: Date.now(), text, from: "DEAN", clientKey });
-    setTimeout(
-      () => hear(agentId, { ago: 0, at: Date.now(), text: livedInReplyTo(agentId, text) }),
-      REPLY_DELAY_MS,
-    );
+    playChat(agentId, text, clientKey);
 
     return { answer: { agent, messageId: clientKey } };
   }
@@ -386,7 +435,7 @@ export function livedInActAnswer(
   if (kind === ACT_KIND.AGENTS_INBOX_CLOSE) {
     // SAFETY: the act port pairs each kind with its own payload, and the kind is a close's.
     const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_CLOSE>;
-    const held = livedInItem(itemId);
+    const held = heldItem(itemId);
 
     return held === undefined
       ? undefined
@@ -396,13 +445,41 @@ export function livedInActAnswer(
   if (kind === ACT_KIND.AGENTS_INBOX_ANSWER) {
     // SAFETY: as above, the kind is an answer's.
     const { itemId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_ANSWER>;
-    const held = livedInItem(itemId);
+    const held = heldItem(itemId);
 
-    return held === undefined
-      ? undefined
-      : {
-          answer: { item: settle(acknowledgedNow(held, LIVED_IN_ME_REF, Date.now())), taken: true },
-        };
+    if (held === undefined) return undefined;
+    const item = settle(acknowledgedNow(held, LIVED_IN_ME_REF, Date.now()));
+
+    if (held.status === INBOX_STATUS.OPEN) playInboxAnswer(item, []);
+
+    return { answer: { item, taken: true } };
+  }
+
+  if (kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    // SAFETY: as above, the kind is an Inbox reply's.
+    const { itemId, clientKey, text, answers, revision } = payload as PortActPayload<
+      typeof ACT_KIND.AGENTS_INBOX_MESSAGE
+    >;
+
+    const held = heldItem(itemId);
+
+    if (held === undefined) return undefined;
+
+    if (heard(held, clientKey)) return { answer: { item: held } };
+
+    if (answers !== undefined && !asksOpen(held, answers.ask)) return { answer: { item: held } };
+    const now = Date.now();
+
+    const item = settle(
+      answers === undefined
+        ? repliedTo(held, { key: clientKey, text, revision }, now)
+        : answeredNow(held, { key: clientKey, text, answers }, LIVED_IN_ME_REF, now),
+    );
+
+    playInboxAnswer(item, answers?.choices ?? []);
+    fixtureMoved();
+
+    return { answer: { item } };
   }
 
   if (kind === ACT_KIND.AGENTS_INBOX_TAKE_BACK) {

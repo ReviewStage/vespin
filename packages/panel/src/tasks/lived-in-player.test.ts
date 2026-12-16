@@ -1,0 +1,139 @@
+import { AGENT_STATUS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  playChat,
+  playedAgentInboxes,
+  playedAgentPullRequests,
+  playedAgents,
+  playedChatLines,
+  playedItem,
+  playInboxAnswer,
+} from "./lived-in-player.js";
+import {
+  LIVED_IN_OFF_SCRIPT_CHAT_REPLIES,
+  MERGEABLE_ASK_TITLE,
+  SCRIPTED_AGENT,
+} from "./lived-in-script.js";
+import {
+  LIVED_IN_AGENT_PULL_REQUESTS,
+  LIVED_IN_AGENTS,
+  livedInAgentInboxes,
+  livedInChatAgentId,
+  livedInTaskInboxes,
+} from "./lived-in-world.js";
+
+const CHIEF = livedInChatAgentId(SCRIPTED_AGENT.CHIEF_OF_STAFF) ?? "";
+
+function lastWords(agentId: string): string | undefined {
+  return playedChatLines().get(agentId)?.at(-1)?.text;
+}
+
+function chiefStatus() {
+  return playedAgents(LIVED_IN_AGENTS).find((agent) => agent.id === CHIEF)?.status;
+}
+
+describe("the lived-in demo's scripted replies", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("answers the merge question loosely worded, working first, and puts its ask in the Inbox", async () => {
+    playChat(CHIEF, "hey, can we merge anything yet?", "sent-merge");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(chiefStatus()).toBe(AGENT_STATUS.RUNNING);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(lastWords(CHIEF)).toMatch(/^18 of your open PRs could merge now/u);
+    expect(chiefStatus()).toBe(AGENT_STATUS.COMPLETED);
+    expect(playedAgentInboxes(livedInAgentInboxes())[CHIEF]?.map((item) => item.title)).toContain(
+      MERGEABLE_ASK_TITLE,
+    );
+  });
+
+  it("gives an off-script message a plausible reply rather than none", async () => {
+    playChat(CHIEF, "What should we name the new office plant?", "sent-plant");
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(LIVED_IN_OFF_SCRIPT_CHAT_REPLIES).toContain(lastWords(CHIEF));
+  });
+
+  it("reads a beat's gist from what was written, not from a chip's name", async () => {
+    playChat(
+      CHIEF,
+      "[@Find the merge queue flakes](https://vespin.dev/stage/task/4d1e7a02) Investigate",
+      "sent-chip",
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(LIVED_IN_OFF_SCRIPT_CHAT_REPLIES).toContain(lastWords(CHIEF));
+  });
+
+  it("needs a beat's whole phrase, so a stray word of it gets an off-script reply", async () => {
+    playChat(CHIEF, "Why did the merge queue kick out my PR?", "sent-queue");
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(LIVED_IN_OFF_SCRIPT_CHAT_REPLIES).toContain(lastWords(CHIEF));
+  });
+
+  it("lets a second message wait for the first reply rather than cut it short", async () => {
+    playChat(CHIEF, "Anything we can merge right now?", "sent-first");
+    await vi.advanceTimersByTimeAsync(1500);
+    playChat(CHIEF, "And who is on call tonight?", "sent-second");
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(chiefStatus()).toBe(AGENT_STATUS.RUNNING);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    const said = (playedChatLines().get(CHIEF) ?? []).slice(-4).map((line) => line.text);
+
+    expect(said[0]).toBe("Anything we can merge right now?");
+    expect(said[1]).toBe("And who is on call tonight?");
+    expect(said[2]).toMatch(/^18 of your open PRs could merge now.*touched any PRs yet\.$/u);
+    expect(LIVED_IN_OFF_SCRIPT_CHAT_REPLIES).toContain(said[3]);
+  });
+
+  it("merges nothing when an approval is declined", async () => {
+    const item = [...livedInTaskInboxes().values()]
+      .flat()
+      .find((each) => each.title === "Merge #15189 and free 1.2 TB of snapshots?");
+
+    expect(item).toBeDefined();
+
+    if (item === undefined) return;
+    playInboxAnswer(item, ["Hold it"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(playedItem(item).thread?.at(-1)?.author).toBe(INBOX_MESSAGE_AUTHOR.AGENT);
+    expect(
+      playedAgentPullRequests(LIVED_IN_AGENT_PULL_REQUESTS).find(
+        (each) => each.agentId === item.agentId,
+      )?.pullRequest.state,
+    ).toBe(PULL_REQUEST_STATE.OPEN);
+  });
+
+  it("has the release agent reply Merged once its approval is answered, and merges its PR", async () => {
+    const item = [...livedInTaskInboxes().values()]
+      .flat()
+      .find((each) => each.title === "Ship v0.64.0 tonight?");
+
+    expect(item).toBeDefined();
+
+    if (item === undefined) return;
+    playInboxAnswer(item, ["Ship tonight"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(playedItem(item).thread?.at(-1)?.text).toMatch(/^Merged #15196/u);
+    expect(
+      playedAgentPullRequests(LIVED_IN_AGENT_PULL_REQUESTS).find(
+        (each) => each.agentId === item.agentId,
+      )?.pullRequest.state,
+    ).toBe(PULL_REQUEST_STATE.MERGED);
+  });
+});
