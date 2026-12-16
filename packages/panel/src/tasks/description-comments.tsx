@@ -302,9 +302,21 @@ function MarginSlot({
 }): React.JSX.Element | null {
   const shown = useDisclosure(!card.leaving);
   const { id } = card;
+  const pointing = useRef(false);
+  const unpoint = useRef(onPointed);
+  unpoint.current = onPointed;
   useEffect(() => {
     if (!shown.mounted) onGone(id);
   }, [shown.mounted, onGone, id]);
+  useEffect(() => {
+    if (!shown.mounted) return;
+
+    return () => {
+      if (!pointing.current) return;
+      pointing.current = false;
+      unpoint.current?.(undefined);
+    };
+  }, [shown.mounted]);
 
   if (!shown.mounted) return null;
 
@@ -320,9 +332,14 @@ function MarginSlot({
       inert={card.leaving}
       style={flows ? undefined : { transform: `translateY(${card.top}px)` }}
       onPointerEnter={(event) => {
-        if (event.pointerType !== "touch" && !card.leaving) onPointed?.(id);
+        if (event.pointerType === "touch" || card.leaving) return;
+        pointing.current = true;
+        onPointed?.(id);
       }}
-      onPointerLeave={() => onPointed?.(undefined)}
+      onPointerLeave={() => {
+        pointing.current = false;
+        onPointed?.(undefined);
+      }}
     >
       {children}
     </div>
