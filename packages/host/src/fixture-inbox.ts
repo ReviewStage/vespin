@@ -4977,14 +4977,17 @@ const PULL_REQUEST_CHIPS_LAID = [
 ] as const;
 
 function pullRequestChipsLaid(item: InboxItem): InboxItem {
-  return PULL_REQUEST_CHIPS_LAID.reduce((laid, { before, message }) => {
-    const thread = laid.thread ?? [];
-    const at = thread.findIndex((each) => each.id === before);
+  const thread = item.thread ?? [];
 
-    if (at < 0 || thread.some((each) => each.id === message.id)) return laid;
+  const laid = thread.flatMap((each) => {
+    const placed = PULL_REQUEST_CHIPS_LAID.find(({ before }) => before === each.id);
 
-    return { ...laid, thread: [...thread.slice(0, at), message, ...thread.slice(at)] };
-  }, item);
+    return placed === undefined || thread.some(({ id }) => id === placed.message.id)
+      ? [each]
+      : [placed.message, each];
+  });
+
+  return laid.length === thread.length ? item : { ...item, thread: laid };
 }
 
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {

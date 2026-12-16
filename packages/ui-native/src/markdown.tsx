@@ -1,7 +1,6 @@
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
 import { entityWordHeard } from "@repo/features/entity-kind";
-import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
@@ -28,17 +27,16 @@ import {
   StyleSheet,
   type TextLayoutEvent,
   type TextStyle,
-  useColorScheme,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
-import { useScaledSize, useSizeScale } from "./accessibility.js";
+import { useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
+import { type ChipPreview, useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
-import { useChipPullRequest } from "./chip-pull-requests.js";
 import { chipStanding, type StandingLook } from "./chip-standing-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
@@ -50,7 +48,6 @@ import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
-  useKeeping,
   useKeptActs,
   useLeadActs,
   usePicturesView,
@@ -94,15 +91,8 @@ import {
 } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
-import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
-import { type PreviewTree, previewTree, pullRequestChipPreview } from "./row-preview-model.js";
-import {
-  type BrandColors,
-  clearOf,
-  type StatusTone,
-  toneColor,
-  useColors,
-} from "./tokens/colors.js";
+import type { LongPressGroup } from "./row-menu-model.js";
+import { type BrandColors, clearOf, toneColor, useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
   LAYOUT_SIZE,
@@ -275,54 +265,20 @@ function useChipMenu(
   target: LinkTarget,
   onOpen: (() => void) | undefined,
 ): readonly LongPressGroup[] {
-  const keeping = useKeeping();
-
-  if (target.kind === LINK_TARGET.NONE || onOpen === undefined || keeping === undefined) return [];
-
-  const { href } = target;
-
-  return [
-    [
-      {
-        label: LINK_MENU_WORDS.OPEN,
-        symbol: GLYPH.OPEN_EXTERNALLY,
-        tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: onOpen,
-      },
-      {
-        label: LINK_MENU_WORDS.COPY,
-        symbol: GLYPH.LINK,
-        tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: () => keeping.copyWords(href),
-      },
-    ],
-  ];
+  return useLinkHoldMenu(target.kind === LINK_TARGET.NONE ? undefined : target.href, onOpen);
 }
 
 function useChipPreview(
   chip: MarkdownChip,
   drawing: Drawing,
   onOpen: (() => void) | undefined,
-): { readonly tree: PreviewTree; readonly onPress: () => void } | undefined {
-  const synced = useChipPullRequest(chip.github);
-  const scale = useSizeScale();
-  const dark = useColorScheme() === "dark";
-
-  if (chip.github === undefined || onOpen === undefined) return undefined;
-  const { colors } = drawing;
-
-  const preview = pullRequestChipPreview({
+): ChipPreview | undefined {
+  return usePullRequestHoldPreview({
     page: chip.github,
     written: chip.written,
-    standing: drawing.linkStanding(chip.github),
-    synced,
+    standing: chip.github === undefined ? undefined : drawing.linkStanding(chip.github),
+    onOpen,
   });
-
-  if (preview === undefined) return undefined;
-  const tone = (each: StatusTone) => toneColor(colors, each);
-  const look = { colors, tone, scale, dark, pixelRatio: PixelRatio.get() };
-
-  return { tree: previewTree(preview, look), onPress: onOpen };
 }
 
 function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
