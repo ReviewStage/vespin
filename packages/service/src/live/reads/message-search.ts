@@ -26,7 +26,7 @@ import {
 import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
-import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
 const FoundSchema = Schema.fromJsonString(Schema.Array(messageSearchHitSchema));
 
@@ -72,12 +72,9 @@ export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
         },
       },
       (selection) =>
-        ownOrder(
-          queryBuilder
-            .select(selection)
-            .from(sql`jsonb_to_recordset(${found === "" ? "[]" : found}::jsonb) as ${HIT_COLUMNS}`)
-            .orderBy(sql`hit.rank`),
-        ),
+        queryBuilder
+          .select(selection)
+          .from(sql`jsonb_to_recordset(${found === "" ? "[]" : found}::jsonb) as ${HIT_COLUMNS}`),
     ),
   }),
   serve: Effect.fnUntraced(function* ({ userId, query, filters, sort }) {
