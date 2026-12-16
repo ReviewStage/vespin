@@ -120,6 +120,7 @@ export function ChipPopover({
   };
 
   const drawn = useDisclosure(open);
+  const named = look === CHIP_POPOVER_LOOK.FILTER ? words : `${label}: ${words}`;
   const head = body.title === undefined ? undefined : { title: body.title, facts: body.facts };
   const popoverId = useId();
   const box = useRef<HTMLSpanElement>(null);
@@ -146,7 +147,7 @@ export function ChipPopover({
         chevron={look === CHIP_POPOVER_LOOK.FILTER}
         width={CHIP_WIDTH.AUTO}
         iconOnly={iconOnly}
-        aria-label={said === undefined ? `${label}: ${words}` : `${label}: ${words}, ${said}`}
+        aria-label={said === undefined ? named : `${named}, ${said}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
