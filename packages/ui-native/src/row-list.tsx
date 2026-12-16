@@ -75,7 +75,7 @@ import {
   useReduceMotion,
   useScaledSize,
 } from "./accessibility.js";
-import { type FieldMenu, FilterChip, type ListScopes, ScopeControl } from "./button.js";
+import { type FieldMenu, FilterChip, type ListScopes, ScopeControl, TextMenu } from "./button.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
@@ -336,10 +336,49 @@ export type ListFilter = {
 export type ListFilters = {
   readonly label: string;
   readonly filters: readonly ListFilter[];
+  readonly tally?: string | undefined;
+  readonly order?: Omit<ListFilter, "set"> | undefined;
 };
 
-function FilterRow({ filters }: { readonly filters: ListFilters }) {
+function TallyRow({
+  tally,
+  order,
+}: {
+  readonly tally: string | undefined;
+  readonly order: ListFilters["order"];
+}) {
+  const colors = useColors();
+
   return (
+    <HStack
+      alignment="center"
+      modifiers={[
+        padding({ horizontal: SPACE.S4, bottom: SPACE.S1 }),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+      ]}
+    >
+      {tally === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(colors.TEXT_MUTED),
+            monospacedDigit(),
+            lineLimit(1),
+          ]}
+        >
+          {tally}
+        </Text>
+      )}
+      <Spacer />
+      {order === undefined ? null : <TextMenu label={order.label} menu={order.menu} />}
+    </HStack>
+  );
+}
+
+function FilterRow({ filters }: { readonly filters: ListFilters }) {
+  const chips = (
     <HStack
       modifiers={[
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
@@ -363,6 +402,15 @@ function FilterRow({ filters }: { readonly filters: ListFilters }) {
         </HStack>
       </FadingScroll>
     </HStack>
+  );
+
+  if (filters.tally === undefined && filters.order === undefined) return chips;
+
+  return (
+    <>
+      {chips}
+      <TallyRow tally={filters.tally} order={filters.order} />
+    </>
   );
 }
 

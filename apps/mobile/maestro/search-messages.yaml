@@ -19,35 +19,24 @@ appId: dev.vespin.ios
 - inputText: "merge"
 - scrollUntilVisible:
     element:
-      text: "Manager chat · Release manager"
+      text: "Search messages for .merge."
     direction: DOWN
     timeout: 15000
+- assertNotVisible: "(Sort, )?Best match"
 - runFlow: subflows/lower-keyboard.yaml
 - scrollUntilVisible:
     element:
-      text: "Show all.*"
+      text: "Search messages for .merge."
     direction: DOWN
     timeout: 10000
-- takeScreenshot: search-messages-all
-- scrollUntilVisible:
-    element:
-      id: "Messages"
-    direction: UP
-    timeout: 10000
-- waitForAnimationToEnd
-- repeat:
-    times: 3
-    while:
-      notVisible: "(Sort, )?Best match"
-    commands:
-      - tapOn:
-          id: "Messages"
-      - waitForAnimationToEnd
+- takeScreenshot: search-messages-typing
+- tapOn: "Search messages for .merge."
 - extendedWaitUntil:
     visible: "(Sort, )?Best match"
-    timeout: 10000
-- assertVisible: "Inbox · Cut the release.*"
+    timeout: 15000
+- assertVisible: "(Type, )?Messages"
 - assertVisible: "(From, )?From"
+- assertVisible: "\\d+ results?"
 - assertVisible: "Release manager · thread"
 - assertVisible: "Ada Lovelace · thread"
 - takeScreenshot: search-messages-scope
@@ -55,13 +44,13 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Anyone"
     timeout: 10000
+- takeScreenshot: search-messages-menu
 - tapOn:
     text: "Agents"
     below: "Anyone"
 - waitForAnimationToEnd
 - assertVisible: "(From, )?From: Agents"
 - assertVisible: "merge from:agents"
-- takeScreenshot: search-messages-from
 - tapOn: "(From, )?From: Agents"
 - extendedWaitUntil:
     visible: "Anyone"
@@ -69,6 +58,28 @@ appId: dev.vespin.ios
 - tapOn: "Anyone"
 - waitForAnimationToEnd
 - assertVisible: "(From, )?From"
+- tapOn: "(Type, )?Messages"
+- extendedWaitUntil:
+    visible: "Automations"
+    timeout: 10000
+- tapOn:
+    text: "All"
+    below: "(Type, )?Messages"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "(Type, )?All"
+    timeout: 10000
+- assertNotVisible: "(From, )?From"
+- scrollUntilVisible:
+    element:
+      text: "Show all \\d+ messages"
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot: search-messages-all
+- tapOn: "Show all \\d+ messages"
+- extendedWaitUntil:
+    visible: "(Sort, )?Best match"
+    timeout: 10000
 - tapOn: "Ada Lovelace · thread"
 - extendedWaitUntil:
     visible: "On it\\. The invitations agent.*"

@@ -847,6 +847,40 @@ export function FilterChip({
   );
 }
 
+export function TextMenu({ label, menu }: { readonly label: string; readonly menu: FieldMenu }) {
+  const colors = useColors();
+  const glyphSize = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  return (
+    <Menu
+      label={
+        <HStack spacing={GLYPH_GAP.COMPACT}>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+              foregroundStyle(colors.ACCENT),
+              lineLimit(1),
+            ]}
+          >
+            {label}
+          </Text>
+          <Image {...glyphImage(GLYPH.FILTER_OPENS)} size={glyphSize} color={colors.ACCENT} />
+        </HStack>
+      }
+      modifiers={[
+        menuStyle("button"),
+        menuIndicator("hidden"),
+        buttonStyle("borderless"),
+        tint(colors.ACCENT),
+        fixedSize(),
+        accessibilityLabel(`${menu.label}, ${label}`),
+      ]}
+    >
+      {fieldMenuItems(menu, colors)}
+    </Menu>
+  );
+}
+
 export function StatusChip({
   status,
   menu,

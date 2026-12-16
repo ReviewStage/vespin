@@ -1,4 +1,3 @@
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MESSAGE_FILTER_WORDS,
   MESSAGE_SORT_WORDS,
@@ -6,11 +5,12 @@ import {
   messageFromMenu,
   messageInMenu,
 } from "@repo/features/message-search-filters-model";
-import { MESSAGE_SEARCH_FIELD } from "@repo/features/message-search-live";
 import {
+  MESSAGE_HIT_AUTHOR,
   MESSAGE_HIT_ICON,
   MESSAGE_HIT_OPENING,
   type MessageHitOpening,
+  messageHitAuthor,
   messageHitIcon,
   messageHitMarks,
   messageHitPlaceHeading,
@@ -20,13 +20,16 @@ import {
 } from "@repo/features/message-search-model";
 import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
 import { agentName, providerOf } from "@repo/features/model-label";
+import { agoText } from "@repo/features/time-format";
 import {
   type FieldMenu,
   GLYPH,
   type Glyph,
+  type ListFilter,
   type ListFilters,
   ListRow,
   ListSection,
+  ROW_AT_LOOK,
 } from "@repo/ui-native";
 import { type ComponentProps, useMemo } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
@@ -70,48 +73,67 @@ function hitLead(opened: OpenedMessageHit): HitLead {
   }
 }
 
-function MessageHitRow({
-  opened,
-  title,
-  wraps,
-  pictureOf,
-}: {
-  readonly opened: OpenedMessageHit;
-  readonly title: string;
-  readonly wraps: boolean;
-  readonly pictureOf: PictureOf;
-}) {
-  const { hit } = opened;
-  const userId = hit.authorUserId ?? undefined;
-  const author = hit.field === MESSAGE_SEARCH_FIELD.MESSAGE ? hit.authorName : null;
+function authorLead(opened: OpenedMessageHit, pictureOf: PictureOf): HitLead {
+  const author = messageHitAuthor(opened.hit);
 
-  return (
-    <ListRow
-      id={hit.id}
-      title={title}
-      summary={hit.snippet}
-      summaryMarks={messageHitMarks(hit)}
-      summaryWraps={wraps}
-      {...hitLead(opened)}
-      at={hit.at}
-      face={
-        author === null
-          ? undefined
-          : {
-              name: author,
-              id: userId,
-              picture: pictureOf(userId),
-              bot: hit.authorKind === MANAGER_CHAT_AUTHOR.AGENT,
-            }
-      }
-    />
-  );
+  if (author === undefined) return hitLead(opened);
+
+  switch (author.kind) {
+    case MESSAGE_HIT_AUTHOR.PERSON:
+      return {
+        lead: {
+          person: {
+            name: author.name ?? messageHitWho(opened.hit),
+            id: author.userId,
+            picture: pictureOf(author.userId),
+          },
+        },
+      };
+
+    case MESSAGE_HIT_AUTHOR.AGENT:
+      return {
+        lead: {
+          agent: {
+            face: author.face,
+            harness: author.model === undefined ? undefined : providerOf(author.model),
+          },
+        },
+      };
+  }
 }
 
 function hitHeading(opened: OpenedMessageHit, workspaceName: string | undefined): string {
   const [place] = messageHitPlaces([opened]);
 
   return place === undefined ? opened.hit.placeName : messageHitPlaceHeading(place, workspaceName);
+}
+
+function MessageHitRow({
+  opened,
+  wraps,
+  workspaceName,
+  pictureOf,
+}: {
+  readonly opened: OpenedMessageHit;
+  readonly wraps: boolean;
+  readonly workspaceName: string | undefined;
+  readonly pictureOf: PictureOf;
+}) {
+  const { hit } = opened;
+
+  return (
+    <ListRow
+      id={hit.id}
+      title={messageHitWho(hit)}
+      detail={`${hitHeading(opened, workspaceName)} · ${agoText(hit.at, Date.now())}`}
+      summary={hit.snippet}
+      summaryMarks={messageHitMarks(hit)}
+      summaryWraps={wraps}
+      {...authorLead(opened, pictureOf)}
+      at={hit.at}
+      atLook={ROW_AT_LOOK.CLOCK}
+    />
+  );
 }
 
 type SectionCut = Pick<ComponentProps<typeof ListSection>, "more" | "footer">;
@@ -133,46 +155,20 @@ export function MessageHitSections({
   readonly workspaceName: string | undefined;
   readonly pictureOf: PictureOf;
 }) {
-  const places = useMemo(() => messageHitPlaces(hits), [hits]);
-
   if (hits.length === 0) return null;
 
-  if (titled) {
-    return (
-      <ListSection title={title} count={total} {...cut}>
-        {hits.map((opened) => (
-          <MessageHitRow
-            key={opened.hit.id}
-            opened={opened}
-            title={hitHeading(opened, workspaceName)}
-            wraps={false}
-            pictureOf={pictureOf}
-          />
-        ))}
-      </ListSection>
-    );
-  }
-
   return (
-    <>
-      {places.map((place, at) => (
-        <ListSection
-          key={place.placeId}
-          title={messageHitPlaceHeading(place, workspaceName)}
-          {...(at === places.length - 1 ? cut : {})}
-        >
-          {place.hits.map((opened) => (
-            <MessageHitRow
-              key={opened.hit.id}
-              opened={opened}
-              title={messageHitWho(opened.hit)}
-              wraps
-              pictureOf={pictureOf}
-            />
-          ))}
-        </ListSection>
+    <ListSection title={titled ? title : undefined} count={total} {...cut}>
+      {hits.map((opened) => (
+        <MessageHitRow
+          key={opened.hit.id}
+          opened={opened}
+          wraps={!titled}
+          workspaceName={workspaceName}
+          pictureOf={pictureOf}
+        />
       ))}
-    </>
+    </ListSection>
   );
 }
 
@@ -187,18 +183,24 @@ function fieldMenu(menu: MessageFilterMenu, setQuery: (typed: string) => void): 
   };
 }
 
-export function useMessageFilters({
+export function useSearchFilters({
   query,
   setQuery,
   sort,
   setSort,
   workspaceId,
+  type,
+  tally,
+  messages,
 }: {
   readonly query: string;
   readonly setQuery: (typed: string) => void;
   readonly sort: MessageSearchSort;
   readonly setSort: (sort: MessageSearchSort) => void;
   readonly workspaceId: string | undefined;
+  readonly type: ListFilter;
+  readonly tally: string | undefined;
+  readonly messages: boolean;
 }): ListFilters {
   const members = useHeldMembers(workspaceId).members;
   const managers = useWorkspaceManagers(workspaceId);
@@ -214,23 +216,26 @@ export function useMessageFilters({
   const from = messageFromMenu(query, names);
   const into = messageInMenu(query, names);
 
+  if (!messages) return { label: MESSAGE_FILTER_WORDS.FILTERS, filters: [type], tally };
+
   return {
     label: MESSAGE_FILTER_WORDS.FILTERS,
     filters: [
-      {
-        label: MESSAGE_SORT_WORDS[sort],
-        set: sort !== MESSAGE_SEARCH_SORT.BEST,
-        menu: {
-          label: MESSAGE_FILTER_WORDS.SORT,
-          choices: SORTS.map((each) => ({
-            label: MESSAGE_SORT_WORDS[each],
-            on: each === sort,
-            onPress: () => setSort(each),
-          })),
-        },
-      },
+      type,
       { label: from.label, set: from.set, menu: fieldMenu(from, setQuery) },
       { label: into.label, set: into.set, menu: fieldMenu(into, setQuery) },
     ],
+    tally,
+    order: {
+      label: MESSAGE_SORT_WORDS[sort],
+      menu: {
+        label: MESSAGE_FILTER_WORDS.SORT,
+        choices: SORTS.map((each) => ({
+          label: MESSAGE_SORT_WORDS[each],
+          on: each === sort,
+          onPress: () => setSort(each),
+        })),
+      },
+    },
   };
 }

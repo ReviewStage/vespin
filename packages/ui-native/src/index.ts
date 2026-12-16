@@ -357,6 +357,7 @@ export {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
+  ROW_AT_LOOK,
   type RowAction,
   type RowActionTone,
   RowDisclosure,

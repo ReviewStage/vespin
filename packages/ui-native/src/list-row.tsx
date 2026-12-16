@@ -58,7 +58,7 @@ import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
+import { dueText, sinceHeard, sinceText, timeOfDayText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, type ReactElement, type ReactNode, useContext } from "react";
@@ -324,8 +324,17 @@ type RowLead =
         readonly harness?: ModelProvider | undefined;
       };
       readonly status?: undefined;
+      readonly person?: undefined;
     }
-  | { readonly agent?: undefined; readonly status: TaskStatus };
+  | { readonly agent?: undefined; readonly status: TaskStatus; readonly person?: undefined }
+  | { readonly agent?: undefined; readonly status?: undefined; readonly person: Face };
+
+export const ROW_AT_LOOK = {
+  SINCE: "since",
+  CLOCK: "clock",
+} as const;
+
+type RowAtLook = (typeof ROW_AT_LOOK)[keyof typeof ROW_AT_LOOK];
 
 export const THREAD_ROW_LOOK = {
   INBOX: "inbox",
@@ -345,6 +354,8 @@ type ListRowProps = RowActs & {
   readonly summaryWraps?: boolean | undefined;
   readonly glyph?: Glyph | undefined;
   readonly lead?: RowLead | undefined;
+  readonly detail?: string | undefined;
+  readonly atLook?: RowAtLook | undefined;
   readonly unread?: boolean | undefined;
   readonly done?: boolean | undefined;
   readonly face?: Face | undefined;
@@ -447,20 +458,27 @@ export function choiceContent(
   };
 }
 
-export function RowTime({ at }: { readonly at: number }) {
+export function RowTime({
+  at,
+  look = ROW_AT_LOOK.SINCE,
+}: {
+  readonly at: number;
+  readonly look?: RowAtLook | undefined;
+}) {
   const colors = useColors();
+  const clock = look === ROW_AT_LOOK.CLOCK;
 
   return (
     <Text
       modifiers={[
-        rowTime(at),
+        ...(clock ? [] : [rowTime(at)]),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
-      {sinceText(at, Date.now())}
+      {clock ? timeOfDayText(at) : sinceText(at, Date.now())}
     </Text>
   );
 }
@@ -1185,6 +1203,17 @@ function HolderMark({
 function LeadMark({ lead }: { readonly lead: RowLead }) {
   const leadWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
 
+  if (lead.person !== undefined) {
+    return (
+      <Avatar
+        name={lead.person.name}
+        id={lead.person.id}
+        picture={lead.person.picture}
+        size={leadWidth}
+      />
+    );
+  }
+
   if (lead.agent === undefined) return <TaskStatusMark status={lead.status} />;
 
   return (
@@ -1365,7 +1394,11 @@ export function ListRow(props: ListRowProps) {
       {face === undefined ? null : (
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
-      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
+      {due !== undefined ? (
+        <ReminderDue at={due} />
+      ) : at === undefined ? null : (
+        <RowTime at={at} look={props.atLook} />
+      )}
     </HStack>
   );
 
@@ -1375,7 +1408,8 @@ export function ListRow(props: ListRowProps) {
     lineLimit(lines.title),
   ];
 
-  const groupedTaskName = task?.name.trim() === "" ? undefined : task?.name;
+  const groupedLine = props.detail ?? task?.name;
+  const groupedTaskName = groupedLine?.trim() === "" ? undefined : groupedLine;
   const groupedSummary = props.summary?.trim() === "" ? undefined : props.summary?.trim();
 
   const row: ReactElement = grouped ? (
@@ -1496,6 +1530,7 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
     value: [
       unread && UNREAD_WORDS,
       asks && NEEDS_YOU.LABEL,
+      props.detail,
       summary?.trim(),
       task?.name,
       task?.status === undefined ? undefined : TASK_STATUS_WORDS[task.status],
