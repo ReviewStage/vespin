@@ -20,8 +20,8 @@ import {
   LIVED_IN_AGENT,
   LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,
-  LIVED_IN_BILLING_CHAT,
   LIVED_IN_CHIEF_CHAT,
+  LIVED_IN_MANAGER_CHATS,
   LIVED_IN_ME_REF,
   LIVED_IN_PINS,
   LIVED_IN_SECTIONS,
@@ -108,11 +108,12 @@ function healthyIntegrations(
 }
 
 const SLACK_CHANNELS = [
-  { id: "C0HARBORENG", name: "eng", private: false, member: true },
-  { id: "C0HARBORBILL", name: "billing", private: false, member: true },
-  { id: "C0HARBORMOB", name: "mobile", private: false, member: true },
-  { id: "G0HARBORINC", name: "incidents", private: true, member: true },
-  { id: "C0HARBORGEN", name: "general", private: false, member: false },
+  { id: "C0STAGEENG", name: "eng", private: false, member: true },
+  { id: "C0STAGEREL", name: "releases", private: false, member: true },
+  { id: "C0STAGEIOS", name: "ios", private: false, member: true },
+  { id: "C0STAGEFDBK", name: "feedback", private: false, member: true },
+  { id: "G0STAGEINC", name: "incidents", private: true, member: true },
+  { id: "C0STAGEGEN", name: "general", private: false, member: false },
 ] as const;
 
 const REPOSITORIES = {
@@ -214,8 +215,10 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     },
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
+      ...Object.fromEntries(
+        Object.entries(LIVED_IN_MANAGER_CHATS).map(([agentId, rows]) => [agentId, { rows }]),
+      ),
       [LIVED_IN_AGENT.CHIEF_OF_STAFF]: { rows: LIVED_IN_CHIEF_CHAT },
-      [LIVED_IN_AGENT.BILLING_MANAGER]: { rows: LIVED_IN_BILLING_CHAT },
     },
     [LIVE_READ.HELD_TASK]: { ...state[LIVE_READ.HELD_TASK], ...documents },
     [LIVE_READ.TRANSCRIPT]: { ...state[LIVE_READ.TRANSCRIPT], ...transcripts },
@@ -239,19 +242,19 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
         rows: {
           linear: {
             configured: true,
-            organizations: [{ organizationId: "linear-harbor", name: "Harbor" }],
+            organizations: [{ organizationId: "linear-stage", name: "Stage" }],
           },
           sentry: {
             configured: true,
-            installations: [{ installationId: "sentry-harbor", account: "harbor" }],
+            installations: [{ installationId: "sentry-stage", account: "stage" }],
           },
           slack: {
             configured: true,
-            team: { id: "T0HARBOR", name: "Harbor" },
-            defaultRepository: LIVED_IN_REPOSITORY.WEB,
+            team: { id: "T0STAGE", name: "Stage" },
+            defaultRepository: LIVED_IN_REPOSITORY.VESPIN,
             channelRepositories: {
-              C0HARBORENG: LIVED_IN_REPOSITORY.API,
-              C0HARBORMOB: LIVED_IN_REPOSITORY.IOS,
+              C0STAGEENG: LIVED_IN_REPOSITORY.VESPIN,
+              C0STAGEIOS: LIVED_IN_REPOSITORY.VESPIN,
             },
           },
         },

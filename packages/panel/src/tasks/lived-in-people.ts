@@ -4,16 +4,15 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 
-export const LIVED_IN_WORKSPACE_ID = "workspace-harbor";
+export const LIVED_IN_WORKSPACE_ID = "workspace-stage";
 
-const LIVED_IN_SLUG = "harbor";
+const LIVED_IN_SLUG = "stage";
 
-const LIVED_IN_ORG = "harbor-hq";
+const LIVED_IN_ORG = "ReviewStage";
 
 export const LIVED_IN_REPOSITORY = {
-  WEB: `${LIVED_IN_ORG}/web`,
-  IOS: `${LIVED_IN_ORG}/ios`,
-  API: `${LIVED_IN_ORG}/api`,
+  VESPIN: `${LIVED_IN_ORG}/vespin`,
+  HOMEBREW: `${LIVED_IN_ORG}/homebrew-tap`,
 } as const;
 
 function portrait(file: string): string {
@@ -36,7 +35,7 @@ function person(
 ): LivedInPerson {
   const first = name.split(" ")[0]?.toLowerCase() ?? userId;
 
-  return { userId, name, email: `${first}@harbor.example`, role, pictureUrl: portrait(file) };
+  return { userId, name, email: `${first}@stage.example`, role, pictureUrl: portrait(file) };
 }
 
 const LIVED_IN_PEOPLE = {
@@ -66,7 +65,7 @@ export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = Object.values(LIVED_
 
 export const LIVED_IN_WORKSPACE: Workspace = {
   id: LIVED_IN_WORKSPACE_ID,
-  name: "Harbor",
+  name: "Stage",
   slug: LIVED_IN_SLUG,
   role: WORKSPACE_ROLE.OWNER,
   github: { login: LIVED_IN_ORG, active: true },

@@ -22,6 +22,7 @@ import {
   profileNamed,
   REPOSITORY_ROOT,
   stageNamed,
+  variantNamed,
   WEB_ROOT,
   webFixtureUrl,
 } from "./see-fixture.ts";
@@ -63,6 +64,7 @@ interface ConsoleEntry {
 interface CapturePlan {
   readonly profile: RunProfile;
   readonly stage: FixtureStage | undefined;
+  readonly variant: number | undefined;
   readonly steps: readonly Step[];
   readonly viewports: readonly Viewport[];
   readonly themes: readonly Theme[];
@@ -72,7 +74,7 @@ interface CapturePlan {
 }
 
 const USAGE = `usage: pnpm see --list
-       pnpm see <profile> [--stage <name>] [--step "<dsl>"]...
+       pnpm see <profile> [--stage <name>] [--variant <n>] [--step "<dsl>"]...
                 [--viewport desktop|phone]... [--theme light|dark]...
                 [--video] [--sidebar] [--out <dir>]
 
@@ -148,7 +150,7 @@ async function captureShot(
       });
     });
 
-    await page.goto(webFixtureUrl(base, plan.profile, plan.stage), {
+    await page.goto(webFixtureUrl(base, plan.profile, plan.stage, plan.variant), {
       timeout: primary ? FIRST_LOAD_TIMEOUT_MS : READY_TIMEOUT_MS,
     });
     await waitForAppReady(page, problems);
@@ -253,6 +255,7 @@ async function main(): Promise<void> {
     options: {
       list: { type: "boolean", default: false },
       stage: { type: "string" },
+      variant: { type: "string" },
       step: { type: "string", multiple: true },
       viewport: { type: "string", multiple: true },
       theme: { type: "string", multiple: true },
@@ -286,14 +289,17 @@ async function main(): Promise<void> {
 
   const profile = profileNamed(profileArg);
   const stage = stageNamed(values.stage, profile);
+  const variant = variantNamed(values.variant);
   const steps = (values.step ?? []).map(parseStep);
   const viewports = wantedValues(values.viewport, VIEWPORTS, "viewport");
   const themes = wantedValues(values.theme, THEMES, "theme");
-  const outDir = path.resolve(values.out ?? path.join(DEFAULT_OUT_ROOT, profile));
+  const outName = variant === undefined ? profile : `${profile}-variant-${variant}`;
+  const outDir = path.resolve(values.out ?? path.join(DEFAULT_OUT_ROOT, outName));
 
   await runCapture({
     profile,
     stage,
+    variant,
     steps,
     viewports,
     themes,

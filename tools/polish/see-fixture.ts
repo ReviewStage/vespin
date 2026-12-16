@@ -52,10 +52,24 @@ export function webFixtureUrl(
   base: string,
   profile: RunProfile,
   stage: FixtureStage | undefined,
+  variant?: number,
 ): string {
   const params = new URLSearchParams({ fixture: profile });
 
   if (stage !== undefined) params.set("stage", stage);
 
+  if (variant !== undefined) params.set("variant", String(variant));
+
   return new URL(`app?${params}`, base).toString();
+}
+
+export function variantNamed(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const variant = Number(value);
+
+  if (!Number.isSafeInteger(variant) || variant < 0) {
+    throw new Error(`Unknown variant "${value}" (expected a whole number, 0 for the default)`);
+  }
+
+  return variant;
 }
