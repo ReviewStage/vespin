@@ -3,6 +3,7 @@ import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
+  AUTOMATION_PAUSED_REASON,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
@@ -27,6 +28,7 @@ import {
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
+import { TURN_STATUS } from "@repo/wire";
 import {
   and,
   asc,
@@ -51,7 +53,7 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, turns } from "../schemas/storage.js";
 import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -184,17 +186,23 @@ const RUN_COLUMNS = {
 const QueuedRunSchema = Schema.Struct({
   ...RunRowSchema.fields,
   payload: Schema.NullOr(Schema.String),
+  retryOf: Schema.NullOr(Schema.String),
 });
 
 export type QueuedRun = typeof QueuedRunSchema.Type;
 
-const QUEUED_RUN_COLUMNS = { ...RUN_COLUMNS, payload: automationRun.payload };
+const QUEUED_RUN_COLUMNS = {
+  ...RUN_COLUMNS,
+  payload: automationRun.payload,
+  retryOf: automationRun.retryOf,
+};
 
 export interface NewAutomationRun {
   readonly dedupeKey: string;
   readonly firing: AutomationFiring;
   readonly firedAt: Date;
   readonly payload?: string;
+  readonly retryOf?: string;
 }
 
 export type AutomationRunOutcome =
@@ -398,6 +406,7 @@ const writeAutomation = SqlSchema.findAll({
         .update(automation)
         .set({
           ...changes,
+          ...(changes.enabled === true ? { pausedFor: null } : undefined),
           ...(nextRunAt === undefined ? undefined : { nextRunAt }),
           ...(webhookSecretHash === undefined ? undefined : { webhookSecretHash }),
           ...(trigger === undefined
@@ -449,6 +458,7 @@ const insertRun = SqlSchema.findAll({
     firing: automationFiringSchema,
     payload: Schema.NullOr(Schema.String),
     firedAt: Schema.Date,
+    retryOf: Schema.NullOr(Schema.String),
   }),
   Result: Schema.Struct({ ...QueuedRunSchema.fields, txid: Schema.String }),
   execute: (row) =>
@@ -1205,6 +1215,7 @@ export function recordAutomationRun(
     firing: run.firing,
     payload: run.payload ?? null,
     firedAt: run.firedAt,
+    retryOf: run.retryOf ?? null,
     automationId: owner.id,
     userId: owner.userId,
   };
@@ -1517,4 +1528,188 @@ export function accountScheduledAutomations(
   userId: string,
 ): TaskStoreEffect<readonly (typeof ScheduledAutomationNameSchema.Type)[]> {
   return findAccountScheduledAutomations(userId);
+}
+
+const writeStartedRunFailed = SqlSchema.findAll({
+  Request: Schema.Struct({
+    id: Schema.String,
+    agentId: Schema.String,
+    reason: automationRunReasonSchema,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, agentId, reason, now }) =>
+    Database.use((db) =>
+      db
+        .update(automationRun)
+        .set({ status: AUTOMATION_RUN_STATUS.FAILED, reason, settledAt: now })
+        .where(
+          and(
+            eq(automationRun.id, id),
+            eq(automationRun.agentId, agentId),
+            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+            isNull(automationRun.claimedAt),
+          ),
+        )
+        .returning({ id: automationRun.id }),
+    ),
+});
+
+export function failStartedRun(
+  runId: string,
+  agentId: string,
+  reason: AutomationRunReason,
+): TaskStoreEffect<boolean> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(
+      writeStartedRunFailed({ id: runId, agentId, reason, now }),
+      (rows) => rows.length > 0,
+    ),
+  );
+}
+
+const StartedRunSchema = Schema.Struct({ id: Schema.String, firedAt: InstantColumnSchema });
+
+export type StartedRun = typeof StartedRunSchema.Type;
+
+const findStartedRunNeverCompleted = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: StartedRunSchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ id: automationRun.id, firedAt: automationRun.firedAt })
+        .from(automationRun)
+        .innerJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .where(
+          and(
+            eq(automationRun.agentId, agentId),
+            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
+            isNull(automationRun.claimedAt),
+            not(
+              exists(
+                queryBuilder
+                  .select({ id: turns.id })
+                  .from(turns)
+                  .where(
+                    and(
+                      eq(turns.conversationId, agentTable.conversationId),
+                      eq(turns.status, TURN_STATUS.SETTLED),
+                      gte(turns.settledAt, automationRun.settledAt),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(automationRun.settledAt))
+        .limit(1),
+    ),
+});
+
+export function startedRunNeverCompleted(
+  agentId: string,
+): TaskStoreEffect<Option.Option<StartedRun>> {
+  return findStartedRunNeverCompleted(agentId);
+}
+
+const FailedRunToRetrySchema = Schema.Struct({
+  id: Schema.String,
+  automationId: Schema.String,
+  firing: automationFiringSchema,
+  payload: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(automationRunReasonSchema),
+  retryOf: Schema.NullOr(Schema.String),
+});
+
+export type FailedRunToRetry = typeof FailedRunToRetrySchema.Type;
+
+const findFailedRun = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: FailedRunToRetrySchema,
+  execute: (id) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: automationRun.id,
+          automationId: automationRun.automationId,
+          firing: automationRun.firing,
+          payload: automationRun.payload,
+          reason: automationRun.reason,
+          retryOf: automationRun.retryOf,
+        })
+        .from(automationRun)
+        .where(
+          and(eq(automationRun.id, id), eq(automationRun.status, AUTOMATION_RUN_STATUS.FAILED)),
+        ),
+    ),
+});
+
+export function failedAutomationRun(
+  runId: string,
+): TaskStoreEffect<Option.Option<FailedRunToRetry>> {
+  return findFailedRun(runId);
+}
+
+const retriedRun = alias(automationRun, "retried_run");
+
+const writeFailingPaused = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, streak: Schema.Int, now: Schema.Date }),
+  Result: AutomationRowSchema,
+  execute: ({ id, streak, now }) =>
+    Database.use((db) => {
+      const latest = queryBuilder
+        .select({ status: automationRun.status })
+        .from(automationRun)
+        .where(
+          and(
+            eq(automationRun.automationId, id),
+            inArray(automationRun.status, [
+              AUTOMATION_RUN_STATUS.STARTED,
+              AUTOMATION_RUN_STATUS.FAILED,
+            ]),
+            isNull(automationRun.claimedAt),
+            gte(automationRun.settledAt, automation.updatedAt),
+            not(
+              exists(
+                queryBuilder
+                  .select({ id: retriedRun.id })
+                  .from(retriedRun)
+                  .where(eq(retriedRun.retryOf, automationRun.id)),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(automationRun.settledAt))
+        .limit(streak)
+        .as("latest");
+
+      const failedInARow = queryBuilder
+        .select({ count: sql<number>`count(*)` })
+        .from(latest)
+        .where(eq(latest.status, AUTOMATION_RUN_STATUS.FAILED));
+
+      return db
+        .update(automation)
+        .set({ enabled: false, pausedFor: AUTOMATION_PAUSED_REASON.FAILURES, updatedAt: now })
+        .where(
+          and(
+            eq(automation.id, id),
+            eq(automation.enabled, true),
+            sql`(${failedInARow}) >= ${streak}`,
+          ),
+        )
+        .returning(AUTOMATION_COLUMNS);
+    }),
+});
+
+export function pauseFailingAutomation(
+  automationId: string,
+  streak: number,
+): TaskStoreEffect<Option.Option<Automation>> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(writeFailingPaused({ id: automationId, streak, now }), (rows) =>
+      Option.fromUndefinedOr(rows[0]),
+    ),
+  );
 }

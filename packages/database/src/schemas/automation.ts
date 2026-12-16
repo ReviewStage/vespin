@@ -5,6 +5,7 @@ import {
   type AutomationActionJson,
   type AutomationFiring,
   type AutomationGuards,
+  type AutomationPausedReason,
   type AutomationRunReason,
   type AutomationRunStatus,
   type AutomationScope,
@@ -13,7 +14,16 @@ import {
   type AutomationTriggerKind,
 } from "@repo/features/automation-wire";
 import { sql } from "drizzle-orm";
-import { boolean, index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  type AnyPgColumn,
+  boolean,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -32,6 +42,7 @@ export const automation = pgTable(
     scope: text("scope").$type<AutomationScope>().notNull().default(AUTOMATION_SCOPE.PERSONAL),
     name: text("name").notNull(),
     enabled: boolean("enabled").notNull(),
+    pausedFor: text("paused_for").$type<AutomationPausedReason>(),
     triggerKind: text("trigger_kind").$type<AutomationTriggerKind>().notNull(),
     trigger: jsonb("trigger").$type<AutomationTrigger>().notNull(),
     action: jsonb("action").$type<AutomationActionJson>().notNull(),
@@ -89,6 +100,9 @@ export const automationRun = pgTable(
     taskId: uuid("task_id").references(() => task.id, { onDelete: "set null" }),
     archiveSettledAt: timestamptz("archive_settled_at"),
     slackDeliveredAt: timestamptz("slack_delivered_at"),
+    retryOf: uuid("retry_of").references((): AnyPgColumn => automationRun.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     uniqueIndex("automation_run_dedupe").on(table.automationId, table.dedupeKey),
@@ -101,5 +115,6 @@ export const automationRun = pgTable(
     index("automation_run_claimed")
       .on(table.automationId, table.settledAt)
       .where(sql`${table.claimedAt} is not null`),
+    index("automation_run_retry_of").on(table.retryOf).where(sql`${table.retryOf} is not null`),
   ],
 );

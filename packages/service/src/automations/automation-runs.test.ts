@@ -12,6 +12,7 @@ import {
 import {
   type Automation,
   type AutomationRun,
+  automationRunToAct,
   createAutomation,
   listAutomationRuns,
   readAutomationToRun,
@@ -45,6 +46,7 @@ import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
+  AUTOMATION_PAUSED_REASON,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TARGET,
@@ -59,7 +61,7 @@ import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
@@ -83,6 +85,7 @@ import { openedOnBoot } from "../testing/native-harness-fake.js";
 import { executeAutomationRun } from "./automation-runs.js";
 import { memberAskedRun } from "./automation-writes.js";
 import { reconsiderRunArchive } from "./run-archive.js";
+import { recordRunOutcomeAfterTurn } from "./run-failures.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -293,6 +296,53 @@ const agentOfRun = (agentSessions: ReturnType<typeof fakeAgentSessions>, run: Au
   Effect.map(
     executeAutomationRun(agentSessions.sessionsFor, run).pipe(Effect.provide(services)),
     (outcome) => (outcome?.status === AUTOMATION_RUN_STATUS.STARTED ? outcome.agentId : ""),
+  );
+
+const agentTurnFailed = (owner: string, agentId: string) =>
+  Effect.gen(function* () {
+    const agent = yield* readAgent(owner, agentId);
+    const { conversationId } = Option.getOrThrow(agent);
+    const settledAt = new Date(yield* Clock.currentTimeMillis);
+
+    const [turn] = yield* Database.use((db) =>
+      db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.conversationId, conversationId))
+        .orderBy(desc(turns.queuedAt))
+        .limit(1),
+    );
+
+    assert.ok(turn);
+    yield* Database.use((db) =>
+      db
+        .update(turns)
+        .set({ status: TURN_STATUS.FAILED, failure: "model", settledAt })
+        .where(eq(turns.id, turn.id)),
+    );
+    yield* recordRunOutcomeAfterTurn(
+      {
+        userId: owner,
+        conversationId,
+        turnId: turn.id,
+        status: TURN_STATUS.FAILED,
+        failure: "model",
+        failureDetail: null,
+        ranMs: 0,
+      },
+      agent,
+    );
+  });
+
+const runRow = (runId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ status: automationRun.status, reason: automationRun.reason })
+        .from(automationRun)
+        .where(eq(automationRun.id, runId)),
+    ),
+    ([row]) => row,
   );
 
 it.layer(SUITE)("an automation's runs", (it) => {
@@ -679,6 +729,61 @@ it.layer(SUITE)("an automation's runs", (it) => {
 
         assert.equal(Option.getOrThrow(yield* readAgent(owner, runAgentId)).archivedAt, null);
         assert.equal(run?.archiveSettledAt, null);
+      }),
+  );
+  it.effect(
+    "a run whose agent's every turn failed is marked failed and retried once, and three such runs in a row pause the automation for failures",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation } = yield* openAutomation();
+
+        const failedThroughRetry = Effect.gen(function* () {
+          const run = Option.getOrThrow(
+            yield* recordAutomationRun(automation, {
+              dedupeKey: randomUUID(),
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              firedAt: new Date(yield* Clock.currentTimeMillis),
+            }),
+          );
+
+          const agentId = yield* agentOfRun(agentSessions, run);
+          yield* agentTurnFailed(owner, agentId);
+
+          const retry = Option.getOrThrow(
+            yield* automationRunToAct(automation.id, JSON.stringify(["retry", run.id])),
+          );
+
+          const retryAgentId = yield* agentOfRun(agentSessions, retry);
+          yield* agentTurnFailed(owner, retryAgentId);
+
+          return [yield* runRow(run.id), yield* runRow(retry.id)];
+        });
+
+        const failed = {
+          status: AUTOMATION_RUN_STATUS.FAILED,
+          reason: AUTOMATION_RUN_REASON.MODEL,
+        };
+
+        assert.deepEqual(yield* failedThroughRetry, [failed, failed]);
+        yield* failedThroughRetry;
+
+        const pausedOf = Effect.map(
+          Database.use((db) =>
+            db
+              .select({ enabled: automationTable.enabled, pausedFor: automationTable.pausedFor })
+              .from(automationTable)
+              .where(eq(automationTable.id, automation.id)),
+          ),
+          ([row]) => row,
+        );
+
+        assert.deepEqual(yield* pausedOf, { enabled: true, pausedFor: null });
+        yield* failedThroughRetry;
+        assert.deepEqual(yield* pausedOf, {
+          enabled: false,
+          pausedFor: AUTOMATION_PAUSED_REASON.FAILURES,
+        });
       }),
   );
 });

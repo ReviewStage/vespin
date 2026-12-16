@@ -478,6 +478,13 @@ export const AUTOMATION_RUN_REASON = {
 export type AutomationRunReason =
   (typeof AUTOMATION_RUN_REASON)[keyof typeof AUTOMATION_RUN_REASON];
 
+export const AUTOMATION_PAUSED_REASON = {
+  FAILURES: "failures",
+} as const;
+
+export type AutomationPausedReason =
+  (typeof AUTOMATION_PAUSED_REASON)[keyof typeof AUTOMATION_PAUSED_REASON];
+
 export const automationRunStatusSchema = EffectSchema.Literals(
   Object.values(AUTOMATION_RUN_STATUS),
 );

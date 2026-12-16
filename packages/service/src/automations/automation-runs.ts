@@ -64,8 +64,12 @@ import { HOSTED_API_ERROR } from "../http/http.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
 import { leaverAutomationsPaused } from "./automation-cadence.js";
+import { automationRunFailed, reconcileRunOutcome } from "./run-failures.js";
 
-type ActedRun = AutomationRun & { readonly payload?: string | null };
+type ActedRun = AutomationRun & {
+  readonly payload?: string | null;
+  readonly retryOf?: string | null;
+};
 
 const PROMPT_BOUND = AGENT_BOUNDS.MAX_MESSAGE_CHARS;
 
@@ -338,7 +342,7 @@ function reasonOfSteerRefusal(refusal: HostedRefusal): AutomationRunReason {
 }
 
 const failedRun = Effect.fnUntraced(function* (run: ActedRun, reason: AutomationRunReason) {
-  yield* failClaimedRun(run.id, reason);
+  if (yield* failClaimedRun(run.id, reason)) yield* automationRunFailed(run.id);
   const outcome: AutomationRunOutcome = { status: AUTOMATION_RUN_STATUS.FAILED, reason };
 
   return outcome;
@@ -399,6 +403,7 @@ const steerClaimed = Effect.fnUntraced(function* (
   }
 
   yield* attachRunAgent(run.id, agentId);
+  yield* reconcileRunOutcome(automation.userId, agentId);
   const { taskId } = found.value;
 
   if (taskId !== null) yield* attachRunTask(run.id, taskId);
@@ -452,8 +457,8 @@ const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
           : ({ kind: DECISION.TAKEN } satisfies Decision);
       }
 
-      const paused =
-        !bypassPause && !automation.enabled && run.firing.kind !== AUTOMATION_FIRING.MANUAL;
+      const asked = run.firing.kind === AUTOMATION_FIRING.MANUAL && run.retryOf == null;
+      const paused = !bypassPause && !automation.enabled && !asked;
 
       const moved =
         run.firing.kind === AUTOMATION_FIRING.GITHUB &&
@@ -623,6 +628,7 @@ const startRunAgent = Effect.fnUntraced(function* (
 
   const replaced = adopted && Option.isSome(adopting) && adopting.value !== null;
   yield* attachRunAgent(run.id, agentId, replaced ? AUTOMATION_RUN_REASON.AGENT_REPLACED : null);
+  yield* reconcileRunOutcome(automation.userId, agentId);
   const outcome: AutomationRunOutcome = { status: AUTOMATION_RUN_STATUS.STARTED, agentId };
 
   return outcome;
