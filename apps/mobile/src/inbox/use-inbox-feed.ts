@@ -192,6 +192,16 @@ export function useInboxNeedsYou(): InboxNeedsYouRead {
   return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
 
+export function useAgentInboxStanding(agent: string): {
+  readonly read: boolean;
+  readonly holds: boolean;
+} {
+  const { entries, groupsRead, threads } = useFeedEntries({ failures: false, agent });
+  const read = groupsRead && standingHolds(threads);
+
+  return useMemo(() => ({ read, holds: entries.length > 0 }), [read, entries]);
+}
+
 export function useCatchUpCount(): number {
   const { entries, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
   const shown = useInboxShown();

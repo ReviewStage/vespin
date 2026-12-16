@@ -99,7 +99,7 @@ import {
   ThreadDoorsProvider,
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
-import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
+import { useManagerInboxStanding } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
 import {
@@ -583,13 +583,17 @@ function OwnAgentPage({
 
   const holder = useOwnAgentHolder(agent, agents);
   const { open: openItems, settled: settledItems } = inbox.board;
-  const inboxHolds = openItems.length + settledItems.length > 0;
-  const heldView = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
 
-  const view = managerViewOnInbox(heldView, {
-    read: inbox.drawn && !inbox.failed,
-    holds: inboxHolds,
+  const inboxStanding = useManagerInboxStanding({
+    on: manager,
+    readerId: tasks.me,
+    inbox,
+    holder,
+    managerId: agent.id,
   });
+
+  const heldView = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
+  const view = managerViewOnInbox(heldView, inboxStanding);
 
   useEffect(() => {
     if (view !== heldView) held.view.setState(() => view);
@@ -666,14 +670,6 @@ function OwnAgentPage({
   );
 
   const ids = useId();
-
-  const needsYou = useManagerNeedsYouCount({
-    on: manager,
-    readerId: tasks.me,
-    inbox,
-    holder,
-    managerId: agent.id,
-  });
 
   const panels = (value: ManagerView) => ({ tab: `${ids}tab-${value}`, panel: `${ids}panel` });
   const chat = manager && view === MANAGER_VIEW.MESSAGES;
@@ -906,8 +902,8 @@ function OwnAgentPage({
         <ManagerViewBar
           tasks={tasks}
           managerId={agent.id}
-          needsYou={needsYou}
-          inbox={inboxHolds}
+          needsYou={inboxStanding.needsYou}
+          inbox={inboxStanding.holds}
           waiting={threads?.waiting.length ?? 0}
           developer={developer}
           view={view}
