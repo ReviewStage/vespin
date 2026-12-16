@@ -7,7 +7,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
-import { threadComments, threadUnread } from "@repo/features/description-comment-model";
+import { threadComments, threadLookSends } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -25,7 +25,6 @@ import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
-import { READ_MARK } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -1422,16 +1421,7 @@ function useThreadLook(thread: DescriptionCommentThread, open: boolean, doors: T
       readMarkStay((id, readMark) => {
         if (look === undefined || me === undefined || shown.current.id !== id) return;
 
-        const thread = shown.current;
-        const newest = threadComments(thread).at(-1);
-
-        const fresh =
-          readMark === READ_MARK.SEEN &&
-          thread.readThrough !== undefined &&
-          newest !== undefined &&
-          !writtenByReader(newest, me);
-
-        if (fresh || threadUnread(thread, me) === true) look(id, readMark);
+        if (threadLookSends(shown.current, me, readMark)) look(id, readMark);
       }),
     [look, me],
   );
