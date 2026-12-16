@@ -141,6 +141,7 @@ export interface MenuAction {
   row?: string | undefined;
   card?: React.ReactNode;
   replayMasked?: boolean | undefined;
+  replayPrivate?: boolean | undefined;
   detailMasked?: boolean | undefined;
 }
 
@@ -628,13 +629,15 @@ function secondLine(action: MenuAction): boolean {
 
 function ItemWords({
   masked,
+  privately,
   children,
 }: {
   masked?: boolean | undefined;
+  privately?: boolean | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <ReplayWords unmasked={useContext(MenuReplayUnmasked)} masked={masked}>
+    <ReplayWords unmasked={useContext(MenuReplayUnmasked)} masked={masked} privately={privately}>
       {children}
     </ReplayWords>
   );
@@ -666,12 +669,16 @@ function ItemBody({
         {glyph}
         {action.tag === undefined ? (
           <OneLine className="ui-menu-item-label min-w-0 flex-1" words={action.label}>
-            <ItemWords masked={action.replayMasked}>{action.label}</ItemWords>
+            <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
+              {action.label}
+            </ItemWords>
           </OneLine>
         ) : (
           <span className="ui-menu-item-tagged flex min-w-0 flex-1 items-center gap-ui-8">
             <OneLine className="ui-menu-item-label min-w-0" words={action.label}>
-              <ItemWords masked={action.replayMasked}>{action.label}</ItemWords>
+              <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
+                {action.label}
+              </ItemWords>
             </OneLine>
             {action.tag}
           </span>
@@ -698,12 +705,16 @@ function ItemBody({
             className={cn("ui-menu-item-label min-w-0", beside ? "flex-initial" : "flex-none")}
             words={action.label}
           >
-            <ItemWords masked={action.replayMasked}>{action.label}</ItemWords>
+            <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
+              {action.label}
+            </ItemWords>
           </OneLine>
         ) : (
           <span className="ui-menu-item-tagged flex min-w-0 flex-none items-center gap-ui-8">
             <OneLine className="ui-menu-item-label min-w-0" words={action.label}>
-              <ItemWords masked={action.replayMasked}>{action.label}</ItemWords>
+              <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
+                {action.label}
+              </ItemWords>
             </OneLine>
             {action.tag}
           </span>

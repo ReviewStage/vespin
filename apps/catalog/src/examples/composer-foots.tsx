@@ -105,6 +105,20 @@ function ComposerFoots(): React.JSX.Element {
               }}
             />
             <Box
+              words="Group the crash reports by build number."
+              send={{
+                label: "Send",
+                empty: false,
+                menu: {
+                  label: "Drafts",
+                  "aria-haspopup": "menu",
+                  "aria-expanded": false,
+                  onClick: ignore,
+                  count: { shown: 3, words: "3 drafts in this chat" },
+                },
+              }}
+            />
+            <Box
               words="Not on the production database."
               send={{ label: "Deny", empty: false, inWords: true, tone: COMPOSER_SEND_TONE.DANGER }}
             />

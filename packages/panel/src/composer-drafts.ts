@@ -65,6 +65,7 @@ export const DRAFT_PLACE = {
   LINE_COMMENT: "lineComment",
   REVIEW_REPLY: "reviewReply",
   EDIT: "edit",
+  SAVED: "saved",
 } as const;
 
 const draftPlaceSchema = Schema.Union([
@@ -133,6 +134,13 @@ const draftPlaceSchema = Schema.Union([
     kind: Schema.Literal(DRAFT_PLACE.EDIT),
     agentId: Schema.String,
     messageId: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(DRAFT_PLACE.SAVED),
+    taskId: Schema.NullOr(Schema.String),
+    agentId: Schema.String,
+    thread: Schema.optionalKey(Schema.String),
+    savedId: Schema.String,
   }),
 ]);
 
@@ -206,6 +214,8 @@ export type BrowserNotePlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.BR
 export type LineCommentPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.LINE_COMMENT }>;
 
 export type EditPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.EDIT }>;
+
+export type SavedPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.SAVED }>;
 
 export const EMPTY_DRAFT: Draft = { text: "", attachments: [], choices: [], values: [] };
 
@@ -544,10 +554,29 @@ function cloudPlaceOf(place: DraftPlace): ComposerDraftPlace | undefined {
     };
   }
 
+  if (place.kind === DRAFT_PLACE.SAVED) {
+    if (place.agentId === "" || place.thread === "" || place.savedId === "") return undefined;
+
+    return place.thread === undefined
+      ? {
+          kind: COMPOSER_DRAFT_PLACE.SAVED,
+          taskId: place.taskId,
+          agentId: place.agentId,
+          savedId: place.savedId,
+        }
+      : {
+          kind: COMPOSER_DRAFT_PLACE.SAVED,
+          taskId: place.taskId,
+          agentId: place.agentId,
+          thread: place.thread,
+          savedId: place.savedId,
+        };
+  }
+
   return undefined;
 }
 
-function remotePlaceOf(place: ComposerDraftLiveRow["place"]): ListedDraftPlace | undefined {
+function remotePlaceOf(place: ComposerDraftLiveRow["place"]): CloudDraftPlace | undefined {
   if (place.kind === COMPOSER_DRAFT_PLACE.AGENT) {
     return place.thread === undefined
       ? { kind: DRAFT_PLACE.AGENT, taskId: place.taskId, agentId: place.agentId }
@@ -566,6 +595,23 @@ function remotePlaceOf(place: ComposerDraftLiveRow["place"]): ListedDraftPlace |
       agentId: place.agentId,
       itemId: place.itemId,
     };
+  }
+
+  if (place.kind === COMPOSER_DRAFT_PLACE.SAVED) {
+    return place.thread === undefined
+      ? {
+          kind: DRAFT_PLACE.SAVED,
+          taskId: place.taskId,
+          agentId: place.agentId,
+          savedId: place.savedId,
+        }
+      : {
+          kind: DRAFT_PLACE.SAVED,
+          taskId: place.taskId,
+          agentId: place.agentId,
+          thread: place.thread,
+          savedId: place.savedId,
+        };
   }
 
   return undefined;
@@ -763,7 +809,7 @@ function putParamsOf(
   };
 }
 
-function markDraftSynced(owner: Owner, place: ListedDraftPlace, updatedAt: number): void {
+function markDraftSynced(owner: Owner, place: CloudDraftPlace, updatedAt: number): void {
   const drafts = draftsOf(owner);
   const held = drafts.state;
   const at = held.findIndex((kept) => Equal.equals(kept.place, place));
@@ -889,7 +935,7 @@ function clearCloudFields(draft: KeptDraft): KeptDraft {
 
 function withCloudRow(
   local: KeptDraft | undefined,
-  place: ListedDraftPlace,
+  place: CloudDraftPlace,
   row: ComposerDraftLiveRow,
 ): KeptDraft {
   const base = local ?? { ...EMPTY_DRAFT, place };
@@ -941,7 +987,7 @@ function laidCloudFiles(
 
 function withCloudFiles(
   owner: Owner,
-  place: ListedDraftPlace,
+  place: CloudDraftPlace,
   draft: KeptDraft,
   row: ComposerDraftLiveRow,
 ): KeptDraft {
@@ -967,7 +1013,7 @@ function withCloudFiles(
 
 function fetchCloudFiles(
   owner: Owner,
-  place: ListedDraftPlace,
+  place: CloudDraftPlace,
   row: ComposerDraftLiveRow,
   missing: readonly string[],
 ): void {
@@ -1022,7 +1068,7 @@ function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): 
 
   const incomingByKey = new Map<
     string,
-    { readonly place: ListedDraftPlace; readonly row: ComposerDraftLiveRow }
+    { readonly place: CloudDraftPlace; readonly row: ComposerDraftLiveRow }
   >();
 
   for (const row of rows) {
@@ -2033,9 +2079,11 @@ export function useDraftedAgents(): readonly string[] {
   return useSelector(draftsStore, draftedAgents, { compare: Equal.equals });
 }
 
-type AgentDraftPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.AGENT }>;
+export type AgentDraftPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.AGENT }>;
 
 export type ListedDraftPlace = AgentDraftPlace | InboxPlace;
+
+type CloudDraftPlace = ListedDraftPlace | SavedPlace;
 
 function isListed(kept: KeptDraft): kept is KeptDraft<ListedDraftPlace> {
   return kept.place.kind === DRAFT_PLACE.AGENT || kept.place.kind === DRAFT_PLACE.INBOX;
@@ -2045,13 +2093,97 @@ function listedDrafts(drafts: readonly KeptDraft[]): readonly KeptDraft<ListedDr
   return drafts.filter(isListed).filter(holds).toReversed();
 }
 
-function sameListed(
-  one: readonly KeptDraft<ListedDraftPlace>[],
-  other: readonly KeptDraft<ListedDraftPlace>[],
+function sameListed<Place extends DraftPlace>(
+  one: readonly KeptDraft<Place>[],
+  other: readonly KeptDraft<Place>[],
 ): boolean {
   return one.length === other.length && one.every((kept, at) => kept === other[at]);
 }
 
 export function useListedDrafts(): readonly KeptDraft<ListedDraftPlace>[] {
   return useSelector(draftsStore, listedDrafts, { compare: sameListed });
+}
+
+function savedPlaceOf(place: AgentDraftPlace, savedId: string): SavedPlace {
+  return place.thread === undefined
+    ? { kind: DRAFT_PLACE.SAVED, taskId: place.taskId, agentId: place.agentId, savedId }
+    : {
+        kind: DRAFT_PLACE.SAVED,
+        taskId: place.taskId,
+        agentId: place.agentId,
+        thread: place.thread,
+        savedId,
+      };
+}
+
+function isSavedBeside(place: AgentDraftPlace) {
+  return (kept: KeptDraft): kept is KeptDraft<SavedPlace> =>
+    kept.place.kind === DRAFT_PLACE.SAVED &&
+    kept.place.agentId === place.agentId &&
+    kept.place.thread === place.thread &&
+    holds(kept);
+}
+
+function savedBeside(
+  drafts: readonly KeptDraft[],
+  place: AgentDraftPlace,
+): readonly KeptDraft<SavedPlace>[] {
+  return drafts
+    .filter(isSavedBeside(place))
+    .toSorted((one, other) => (other.updatedAt ?? 0) - (one.updatedAt ?? 0));
+}
+
+function movedDraft(draft: Draft): Draft {
+  return {
+    ...EMPTY_DRAFT,
+    text: draft.text,
+    attachments: draft.attachments.map((file) => (isUploadedAttachment(file) ? file : { ...file })),
+  };
+}
+
+const NO_SAVED: readonly KeptDraft<SavedPlace>[] = [];
+
+export interface SavedDrafts {
+  readonly saved: readonly KeptDraft<SavedPlace>[];
+  readonly boxHolds: boolean;
+  readonly save: () => void;
+  readonly pick: (place: SavedPlace) => void;
+}
+
+export function useSavedDrafts(place: AgentDraftPlace | undefined): SavedDrafts {
+  const saved = useSelector(
+    draftsStore,
+    (drafts) => (place === undefined ? NO_SAVED : savedBeside(drafts, place)),
+    { compare: sameListed },
+  );
+
+  const boxHolds = useSelector(draftsStore, (drafts) =>
+    place === undefined ? false : holds(draftIn(drafts, place)),
+  );
+
+  useStoreOnLeave();
+
+  return {
+    saved,
+    boxHolds,
+    save: () => {
+      if (place === undefined) return;
+      const box = draftIn(draftsStore.state, place);
+
+      if (!holds(box)) return;
+      changeOwned({ place: savedPlaceOf(place, crypto.randomUUID()), next: () => movedDraft(box) });
+      changeOwned({ place, next: () => EMPTY_DRAFT });
+    },
+    pick: (chosen) => {
+      if (place === undefined) return;
+      const picked = keptIn(draftsStore.state, chosen);
+
+      if (picked === undefined) return;
+      const box = draftIn(draftsStore.state, place);
+
+      if (holds(box)) changeOwned({ place: chosen, next: () => movedDraft(box) });
+      else changeOwned({ drop: (each) => Equal.equals(each, chosen) });
+      changeOwned({ place, next: () => movedDraft(picked) });
+    },
+  };
 }

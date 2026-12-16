@@ -35,9 +35,11 @@ import {
   EMPTY_DRAFT,
   heldLines,
   keptLines,
+  type SavedDrafts,
   useDraft,
   useDraftsCloudSync,
   useDraftsOwner,
+  useSavedDrafts,
 } from "./composer-drafts.js";
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
@@ -570,12 +572,14 @@ function cloudSyncHarness(
   };
 
   let latest: DraftControl | undefined;
+  let saving: SavedDrafts | undefined;
 
   const Host = () => {
     useDraftsOwner(account);
     // SAFETY: test stub provides the `get` lookup `useDraftsCloudSync` reads from `agents` and `tasks`.
     useDraftsCloudSync(account.id, collections as never);
     latest = useDraft(place);
+    saving = useSavedDrafts(place.kind === DRAFT_PLACE.AGENT ? place : undefined);
 
     return null;
   };
@@ -620,6 +624,17 @@ function cloudSyncHarness(
     update: (next: Parameters<DraftControl["update"]>[0]) => {
       act(() => {
         latest?.update(next);
+      });
+    },
+    saved: () => saving?.saved ?? [],
+    save: () => {
+      act(() => {
+        saving?.save();
+      });
+    },
+    pick: (chosen: Parameters<SavedDrafts["pick"]>[0]) => {
+      act(() => {
+        saving?.pick(chosen);
       });
     },
   };
@@ -940,6 +955,49 @@ it.effect("clearing a synced draft cancels pending puts and sends remove immedia
       placeKey: `agent:${INVITES.agent.id}`,
     });
   }),
+);
+
+it.effect(
+  "a draft saved from the box syncs under its own key, and picking it back swaps it with the box's words",
+  () =>
+    Effect.gen(function* () {
+      serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+      const place: DraftPlace = {
+        kind: DRAFT_PLACE.AGENT,
+        taskId: INVITES.plan.id,
+        agentId: INVITES.agent.id,
+      };
+
+      const harness = cloudSyncHarness(DEAN, place);
+
+      harness.update((was) => ({ ...was, text: "Ask about the invite limits" }));
+      harness.save();
+      expect(harness.draft().text).toBe("");
+      expect(harness.saved().map((kept) => kept.text)).toEqual(["Ask about the invite limits"]);
+
+      harness.update((was) => ({ ...was, text: "Ship the billing export" }));
+      leaveWindow();
+      yield* Effect.promise(settle);
+
+      const savedPut = harness.puts.find((put) => put.place.kind === COMPOSER_DRAFT_PLACE.SAVED);
+
+      expect(savedPut).toMatchObject({
+        text: "Ask about the invite limits",
+        place: { kind: COMPOSER_DRAFT_PLACE.SAVED, agentId: INVITES.agent.id },
+      });
+      expect(savedPut?.placeKey).not.toBe(`agent:${INVITES.agent.id}`);
+      expect(
+        harness.puts.findLast((put) => put.placeKey === `agent:${INVITES.agent.id}`)?.text,
+      ).toBe("Ship the billing export");
+
+      const [chosen] = harness.saved();
+
+      if (chosen === undefined) throw new Error("The saved draft was not kept.");
+      harness.pick(chosen.place);
+      expect(harness.draft().text).toBe("Ask about the invite limits");
+      expect(harness.saved().map((kept) => kept.text)).toEqual(["Ship the billing export"]);
+    }),
 );
 
 it.effect("browser notes stay local-only", () =>

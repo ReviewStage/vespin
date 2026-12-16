@@ -71,9 +71,14 @@ export interface DraftPicksInput {
   readonly press?: InboxReplyKind | undefined;
 }
 
+type ListedComposerDraftPlace = Exclude<
+  ComposerDraftPlace,
+  { readonly kind: typeof COMPOSER_DRAFT_PLACE.SAVED }
+>;
+
 export interface ListedComposerDraft extends DraftPicksInput {
   readonly placeKey: string;
-  readonly place: ComposerDraftPlace;
+  readonly place: ListedComposerDraftPlace;
   readonly text: string;
   readonly attachmentCount: number;
   readonly revision?: number | undefined;

@@ -4766,6 +4766,42 @@ const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
     revision: null,
     updatedAt: LANDED - 18 * MINUTE,
   },
+  {
+    id: "saved:triage-weekly",
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    placeKey: "saved:triage-weekly",
+    place: {
+      kind: COMPOSER_DRAFT_PLACE.SAVED,
+      taskId: null,
+      agentId: AGENT.TRIAGE_MANAGER,
+      savedId: "triage-weekly",
+    },
+    text: "Write up this week's top five crashes for Monday's review.",
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: null,
+    updatedAt: LANDED - 2 * HOUR,
+  },
+  {
+    id: "saved:triage-android",
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    placeKey: "saved:triage-android",
+    place: {
+      kind: COMPOSER_DRAFT_PLACE.SAVED,
+      taskId: null,
+      agentId: AGENT.TRIAGE_MANAGER,
+      savedId: "triage-android",
+    },
+    text: "Check whether the Android ANR spike lines up with the 4.2 rollout.",
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: null,
+    updatedAt: LANDED - 3 * HOUR,
+  },
 ];
 
 let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;

@@ -61,6 +61,7 @@ import {
   useMessageBox,
 } from "./message-box.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
+import { useSavedDraftsSend } from "./saved-drafts-menu.js";
 import type { SkillSource } from "./skill-picker.js";
 import { useMentionBox } from "./task-mentions.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
@@ -407,6 +408,11 @@ export function AgentComposer({
 
   const sendLabel = sendSays ?? wording?.send ?? BUTTON.SEND;
 
+  const savedDrafts = useSavedDraftsSend(
+    answer === undefined && !editingQueued && !closed ? composer.draftsAt : undefined,
+    () => ({ text: words.get(), attachments: heldFiles }),
+  );
+
   const refocus = useRef(false);
   const [sends, setSends] = useState(0);
   useEffect(() => {
@@ -643,6 +649,7 @@ export function AgentComposer({
           held: sendHeld,
           busy: composer.sending,
           busyLabel: BUTTON.SENDING,
+          menu: savedDrafts.menu,
         }}
         stop={
           showsStop
@@ -651,6 +658,7 @@ export function AgentComposer({
         }
         notes={[answer?.note, boxNote]}
       />
+      {savedDrafts.drawn}
     </ComposerCard>
   );
 }

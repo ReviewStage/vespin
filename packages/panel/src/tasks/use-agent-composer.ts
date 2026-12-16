@@ -30,9 +30,9 @@ import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentActAnswer } from "../act.js";
 import {
+  type AgentDraftPlace,
   DRAFT_PLACE,
   type Draft,
-  type DraftPlace,
   EMPTY_DRAFT,
   useDraftBeside,
   useDraftWords,
@@ -72,6 +72,7 @@ interface ComposerHeld {
 
 export interface AgentComposerControl {
   held: ComposerHeld;
+  draftsAt?: AgentDraftPlace | undefined;
   updateHeld: HeldUpdate;
   sending: boolean;
   note: ComposerNote | undefined;
@@ -203,7 +204,7 @@ export function agentDraftPlace(
   taskId: string | null,
   agentId: string,
   thread: string | undefined,
-): DraftPlace {
+): AgentDraftPlace {
   return thread === undefined
     ? { kind: DRAFT_PLACE.AGENT, taskId, agentId }
     : { kind: DRAFT_PLACE.AGENT, taskId, agentId, thread };
@@ -631,6 +632,7 @@ export function useAgentComposer(input: {
   return useSteadyDoors(
     {
       held: heldDrawn,
+      draftsAt: place,
       heldNow: () => (closed === undefined ? kept.now() : EMPTY_DRAFT),
       updateHeld,
       sending: false,

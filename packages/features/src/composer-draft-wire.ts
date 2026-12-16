@@ -14,6 +14,7 @@ import { workspaceIdSchema } from "./task-wire.js";
 export const COMPOSER_DRAFT_PLACE = {
   AGENT: "agent",
   INBOX: "inbox",
+  SAVED: "saved",
 } as const;
 
 const COMPOSER_DRAFT_PLACE_UNKNOWN = "unknown";
@@ -114,15 +115,26 @@ const inboxDraftPlaceSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
 });
 
+const savedDraftPlaceSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(COMPOSER_DRAFT_PLACE.SAVED),
+  taskId: EffectSchema.NullOr(EffectSchema.String),
+  agentId: EffectSchema.NonEmptyString,
+  thread: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  savedId: EffectSchema.NonEmptyString,
+});
+
 export const composerDraftPlaceSchema = EffectSchema.Union([
   agentDraftPlaceSchema,
   inboxDraftPlaceSchema,
+  savedDraftPlaceSchema,
 ]);
 
 export type ComposerDraftPlace = typeof composerDraftPlaceSchema.Type;
 
 export function composerDraftPlaceKey(place: ComposerDraftPlace): string {
   if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) return `${place.kind}:${place.itemId}`;
+
+  if (place.kind === COMPOSER_DRAFT_PLACE.SAVED) return `${place.kind}:${place.savedId}`;
 
   return place.thread === undefined
     ? `${place.kind}:${place.agentId}`
@@ -143,6 +155,14 @@ const inboxDraftPlaceRowSchema = EffectSchema.Struct({
   itemId: EffectSchema.String,
 });
 
+const savedDraftPlaceRowSchema = EffectSchema.Struct({
+  kind: itemKind(EffectSchema.Literal(COMPOSER_DRAFT_PLACE.SAVED)),
+  taskId: EffectSchema.NullOr(EffectSchema.String),
+  agentId: EffectSchema.String,
+  thread: EffectSchema.optionalKey(EffectSchema.String),
+  savedId: EffectSchema.String,
+});
+
 const unknownDraftPlaceRowSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(COMPOSER_DRAFT_PLACE_UNKNOWN),
 });
@@ -151,6 +171,7 @@ export const composerDraftPlaceRowSchema = readingUnknownAs(
   EffectSchema.Union([
     agentDraftPlaceRowSchema,
     inboxDraftPlaceRowSchema,
+    savedDraftPlaceRowSchema,
     unknownDraftPlaceRowSchema,
   ]),
   { kind: COMPOSER_DRAFT_PLACE_UNKNOWN },
