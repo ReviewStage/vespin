@@ -1331,7 +1331,7 @@ function feedSections(
 
   const needs = {
     key: FEED_SECTION.NEEDS_YOU,
-    title: INBOX_FEED_WORDS.NEEDS_YOU,
+    title: INBOX_FEED_WORDS.NEEDS_YOUR_CALL,
     count: feedNeedsYouCount(shown.needsYou),
     entries: shown.needsYou,
     quiet: needsFold.folded ? undefined : INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
@@ -1340,7 +1340,7 @@ function feedSections(
 
   const fresh = {
     key: FEED_SECTION.NEW,
-    title: INBOX_FEED_WORDS.NEW,
+    title: INBOX_FEED_WORDS.NEEDS_YOUR_LOOK,
     count: feedUnreadCount(shown.fresh),
     entries: shown.fresh,
     fold: foldOf(FEED_SECTION.NEW),

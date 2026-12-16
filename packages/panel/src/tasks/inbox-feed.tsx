@@ -2869,7 +2869,7 @@ function InboxSections({
         <ReplayUnmask>
           <GroupHeader
             look={GROUP_LOOK.SECTION}
-            label={FEED_WORDS.NEEDS_YOU}
+            label={FEED_WORDS.NEEDS_YOUR_CALL}
             count={needing === 0 ? undefined : { value: needing }}
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
@@ -2886,7 +2886,7 @@ function InboxSections({
           <ReplayUnmask>
             <GroupHeader
               look={GROUP_LOOK.SECTION}
-              label={FEED_WORDS.NEW}
+              label={FEED_WORDS.NEEDS_YOUR_LOOK}
               count={sectionCount(fresh)}
               fold={foldOf(FEED_SECTION.NEW)}
             >
