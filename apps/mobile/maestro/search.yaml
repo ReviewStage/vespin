@@ -85,7 +85,15 @@ onFlowComplete:
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Fix ledger rounding"
-- runFlow: subflows/lower-keyboard.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/lower-keyboard.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
@@ -151,6 +159,7 @@ onFlowComplete:
       - eraseText
       - inputText: "rounding"
       - assertVisible: "Fix ledger rounding"
+      - pressKey: Enter
       - scrollUntilVisible:
           element: "Search messages for .rounding."
           direction: DOWN
@@ -181,7 +190,15 @@ onFlowComplete:
 - takeScreenshot: search-recent
 - tapOn: "Search .+"
 - inputText: "rounding"
-- runFlow: subflows/lower-keyboard.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/lower-keyboard.yaml
 - scrollUntilVisible:
     element: "Search messages for .rounding."
     direction: DOWN
