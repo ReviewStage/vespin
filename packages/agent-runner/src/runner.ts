@@ -12,6 +12,7 @@ import { CommandPrefixSchema } from "@repo/wire";
 import { GOAL_ASK, GOAL_EVENT, goalAskOf } from "@repo/wire/ui-messages";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -41,6 +42,7 @@ import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
+import { reclaimStaleGitTemps } from "./git-temp-reclaim.js";
 import {
   harnessEnvOf,
   installedSkillsPath,
@@ -1195,6 +1197,11 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     cutOff,
     trace,
   };
+
+  if (!runsOnHost(env)) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* Effect.sync(() => reclaimStaleGitTemps(config.cwd, now));
+  }
 
   const outcome: LaunchOutcome =
     config.harness === RUNNER_HARNESS.CODEX

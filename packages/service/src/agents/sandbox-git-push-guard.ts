@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Option, Result, Schema } from "effect";
 
@@ -70,7 +71,7 @@ const REFUSAL_REASON = {
 
 const REFUSAL_MESSAGE = {
   [PUSH_REFUSAL.DELETE]: `${PRODUCT_NAME} refused deleting ${GUARDED_REF}, which holds every pull request's pictures. Check the refspec you pushed: an empty source side deletes the branch.`,
-  [PUSH_REFUSAL.NON_FAST_FORWARD]: `${PRODUCT_NAME} refused rewinding ${GUARDED_REF}, which holds every pull request's pictures. Fetch it, make your commit on top of its tip, and push that commit without --force.`,
+  [PUSH_REFUSAL.NON_FAST_FORWARD]: `${PRODUCT_NAME} refused rewinding ${GUARDED_REF}, which holds every pull request's pictures. Put a pull request's pictures up with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}, which needs no fetch: the branch is too large to fetch into a sandbox, whose disk it can fill.`,
 } as const;
 
 interface RefUpdate {
