@@ -1669,6 +1669,7 @@ export function withdrawDescriptionCommentAsk(
           )
           .returning({ threadId: descriptionComment.threadId }),
       );
+
       const now = yield* DateTime.nowAsDate;
 
       for (const threadId of new Set(removed.map((row) => row.threadId))) {
