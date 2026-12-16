@@ -6,6 +6,7 @@ import { type ClientIdentity, clientNamedOnService } from "./client-identity.js"
 import { fileMarker, fileMarkers, pictureName } from "./file-marker.js";
 import { SHARE_SEND_KIND, type ShareSend } from "./ios-share-send.js";
 import { mentionMarkdownLink } from "./link-grammar.js";
+import type { ManagerChatReactionPress } from "./manager-chat-live.js";
 import { PRODUCT_NAME } from "./product-name.js";
 
 export interface SharedRead {
@@ -132,6 +133,30 @@ export function sendShare(
     const went = yield* sent(send, agents).pipe(Effect.provideService(HttpClient.HttpClient, http));
 
     return { went, noToken: false };
+  });
+}
+
+export function reactShare(
+  agentId: string,
+  { messageId, kind, reacted }: ManagerChatReactionPress,
+  token: string | undefined,
+  service: ShareService,
+): Effect.Effect<boolean, never, HttpClient.HttpClient> {
+  if (token === undefined) return Effect.succeed(false);
+
+  const agents = new HostedAgentClient({
+    serviceBaseUrl: service.origin,
+    credential: fixedBearer(token),
+  });
+
+  return Effect.gen(function* () {
+    const http = clientNamedOnService(yield* HttpClient.HttpClient, service.client, service.origin);
+
+    const answer = yield* agents
+      .chatReact(agentId, messageId, { kind, reacted })
+      .pipe(Effect.provideService(HttpClient.HttpClient, http));
+
+    return !("failure" in answer);
   });
 }
 

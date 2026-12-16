@@ -1,5 +1,6 @@
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { type ShareChat, shareChatsRead } from "@repo/features/ios-share-chats";
 import {
   keptShare,
   SHARE_EXTENSION_WORDS,
@@ -20,12 +21,13 @@ import {
   shareSnapshotRead,
   suggestedSharePick,
 } from "@repo/features/ios-share-wire";
+import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
 import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
-import { extensionToken, sendFromExtension } from "./share-extension-send.js";
-import { SharePage, type SharePageBarProps } from "./share-page.js";
+import { extensionToken, reactFromExtension, sendFromExtension } from "./share-extension-send.js";
+import { SharePage } from "./share-page.js";
 
 const PAGE_PHASE = {
   READING: "reading",
@@ -36,17 +38,10 @@ const PAGE_PHASE = {
 
 type PagePhase = (typeof PAGE_PHASE)[keyof typeof PAGE_PHASE];
 
-function ExtensionBar({ onSearch }: SharePageBarProps) {
+function ExtensionBar() {
   useEffect(() => {
-    void shareExtensionModule.setBar(
-      SHARE_PAGE_WORDS.TITLE,
-      SHARE_PAGE_WORDS.SEARCH,
-      SHARE_PAGE_WORDS.CANCEL,
-    );
-    const listening = shareExtensionModule.addListener("onSearch", ({ text }) => onSearch(text));
-
-    return () => listening.remove();
-  }, [onSearch]);
+    void shareExtensionModule.setBar(SHARE_PAGE_WORDS.TITLE, SHARE_PAGE_WORDS.CANCEL);
+  }, []);
 
   return null;
 }
@@ -65,6 +60,10 @@ async function attachmentsOf(
     : undefined;
 }
 
+function sendingToken(origin: string): Promise<string | undefined> {
+  return extensionToken(origin, shareExtensionModule.accessToken()).catch(() => undefined);
+}
+
 function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
   const field = useRef<PillFieldHandle>(null);
 
@@ -81,6 +80,7 @@ function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
 
 export function ShareExtensionPage() {
   const [snapshot, setSnapshot] = useState<ShareSnapshotRead | undefined>(undefined);
+  const [chats, setChats] = useState<ReadonlyMap<string, ShareChat> | undefined>(undefined);
   const [suggestedPick, setSuggestedPick] = useState<string | undefined>(undefined);
   const [shared, setShared] = useState<SharedField>({ words: "", pictures: [] });
   const [words, setWords] = useState("");
@@ -112,6 +112,7 @@ export function ShareExtensionPage() {
       });
 
       setSnapshot(read);
+      setChats(json === null ? undefined : shareChatsRead(json));
       setSuggestedPick(suggestedSharePick(suggestedConversation ?? undefined, read?.destinations));
       setShared(field);
       setWords(field.words);
@@ -170,10 +171,7 @@ export function ShareExtensionPage() {
       return;
     }
 
-    const token = await extensionToken(
-      snapshot.service.origin,
-      shareExtensionModule.accessToken(),
-    ).catch(() => undefined);
+    const token = await sendingToken(snapshot.service.origin);
 
     const answer = await sendFromExtension(sending, token, {
       origin: snapshot.service.origin,
@@ -227,6 +225,17 @@ export function ShareExtensionPage() {
     setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);
   };
 
+  const onReact = async (agentId: string, press: ManagerChatReactionPress) => {
+    if (snapshot === undefined) return false;
+
+    const token = await sendingToken(snapshot.service.origin);
+
+    return reactFromExtension(agentId, press, token, {
+      origin: snapshot.service.origin,
+      client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
+    }).catch(() => false);
+  };
+
   const onSend = (to: string, sent: string) => {
     if (phase !== PAGE_PHASE.READY || snapshot === undefined) return false;
     setPhase(PAGE_PHASE.SENDING);
@@ -243,6 +252,9 @@ export function ShareExtensionPage() {
     <SharePage
       Bar={ExtensionBar}
       destinations={snapshot?.destinations}
+      chats={chats}
+      readerId={snapshot?.accountId}
+      onReact={onReact}
       words={words}
       onWords={setWords}
       pills={pills}

@@ -1,4 +1,7 @@
+import { selectInboxReader } from "@repo/host/app-state-reads";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import {
@@ -6,9 +9,17 @@ import {
   FIXTURE_SHARED_PICTURES,
   FIXTURE_SHARED_WORDS,
 } from "../share/share-page-fixture.js";
+import { useShareReact } from "../share/use-share-react.js";
+import { useShareChats, useShareDestinations } from "../share-sheet.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { usePillField } from "../use-pill-field.js";
 
 export function SharePageScreen() {
+  const barRoom = useBarRoom();
+  const react = useShareReact();
+  const destinations = useShareDestinations() ?? FIXTURE_DESTINATIONS;
+  const chats = useShareChats(destinations);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const [words, setWords] = useState(FIXTURE_SHARED_WORDS);
   const [attached, setAttached] = useState(FIXTURE_SHARED_PICTURES);
 
@@ -20,12 +31,16 @@ export function SharePageScreen() {
   return (
     <SharePage
       Bar={StackShareBar}
-      destinations={FIXTURE_DESTINATIONS}
+      barRoom={barRoom}
+      destinations={destinations}
+      chats={chats}
+      readerId={readerId}
       words={words}
       onWords={setWords}
       pills={field.pills}
       holdsPictures={attached.length > 0}
       onSend={() => false}
+      onReact={react}
       onCancel={() => undefined}
     />
   );

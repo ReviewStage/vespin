@@ -25,7 +25,7 @@ final class ShareReactDelegate: ExpoReactNativeFactoryDelegate {
   }
 }
 
-final class ShareViewController: UIViewController, ShareExtensionHost, UISearchResultsUpdating {
+final class ShareViewController: UIViewController, ShareExtensionHost {
   private let gate = ShareGate()
   private var factory: ExpoReactNativeFactory?
   private var factoryDelegate: ShareReactDelegate?
@@ -77,13 +77,6 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     gate.phase(.rootView)
     page.view.backgroundColor = .systemBackground
 
-    let search = UISearchController(searchResultsController: nil)
-    search.searchResultsUpdater = self
-    search.obscuresBackgroundDuringPresentation = false
-    search.hidesNavigationBarDuringPresentation = false
-    page.navigationItem.searchController = search
-    page.navigationItem.hidesSearchBarWhenScrolling = false
-    page.navigationItem.preferredSearchBarPlacement = .stacked
     page.navigationItem.largeTitleDisplayMode = .never
     page.navigationItem.leftBarButtonItem = UIBarButtonItem(
       systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.cancel() })
@@ -102,12 +95,6 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
       navigation.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
     navigation.didMove(toParent: self)
-  }
-
-  func updateSearchResults(for searchController: UISearchController) {
-    NotificationCenter.default.post(
-      name: ShareExtensionBridge.searched, object: nil,
-      userInfo: ["text": searchController.searchBar.text ?? ""])
   }
 
   func sharedItems() async -> [String: Any] {
@@ -163,9 +150,8 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     )
   }
 
-  func setBar(title: String, search: String, close: String) {
+  func setBar(title: String, close: String) {
     page?.navigationItem.title = title
-    page?.navigationItem.searchController?.searchBar.placeholder = search
     page?.navigationItem.leftBarButtonItem?.accessibilityLabel = close
   }
 

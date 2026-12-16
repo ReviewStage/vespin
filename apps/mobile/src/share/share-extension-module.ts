@@ -4,11 +4,7 @@ import { type NativeModule, requireNativeModule } from "expo";
 
 type SharedItems = Partial<SharedRead> & { readonly leftOut?: number };
 
-type ShareExtensionEvents = {
-  readonly onSearch: (event: { readonly text: string }) => void;
-};
-
-declare class ShareExtensionModule extends NativeModule<ShareExtensionEvents> {
+declare class ShareExtensionModule extends NativeModule {
   colorScheme(): "light" | "dark";
   readonly appVersion: string;
   sharedItems(): Promise<SharedItems>;
@@ -20,7 +16,7 @@ declare class ShareExtensionModule extends NativeModule<ShareExtensionEvents> {
   picture(path: string): Promise<string | null>;
   keepDraft(json: string, pictures: readonly string[]): Promise<boolean>;
   donateManager(donation: ManagerSuggestionDonation): Promise<void>;
-  setBar(title: string, search: string, close: string): Promise<void>;
+  setBar(title: string, close: string): Promise<void>;
   drawn(): Promise<void>;
   finish(): Promise<void>;
 }

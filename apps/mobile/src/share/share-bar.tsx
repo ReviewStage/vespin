@@ -4,7 +4,7 @@ import { Stack } from "expo-router";
 import { useMemo } from "react";
 import type { SharePageBarProps } from "./share-page.js";
 
-export function StackShareBar({ onSearch, onCancel }: SharePageBarProps) {
+export function StackShareBar({ onCancel }: SharePageBarProps) {
   const colors = useColors();
 
   const options = useMemo(
@@ -20,15 +20,7 @@ export function StackShareBar({ onSearch, onCancel }: SharePageBarProps) {
 
   return (
     <>
-      <Stack.Screen options={options}>
-        <Stack.SearchBar
-          placeholder={SHARE_PAGE_WORDS.SEARCH}
-          placement="stacked"
-          allowToolbarIntegration={false}
-          onChangeText={(event) => onSearch(event.nativeEvent.text)}
-          onCancelButtonPress={() => onSearch("")}
-        />
-      </Stack.Screen>
+      <Stack.Screen options={options} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.CLOSE)}

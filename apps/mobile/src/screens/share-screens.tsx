@@ -1,15 +1,20 @@
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
 import { shareSendOf } from "@repo/features/ios-share-send";
 import { SHARE_DESTINATION_KIND } from "@repo/features/ios-share-wire";
+import { selectInboxReader } from "@repo/host/app-state-reads";
+import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
+import { useShareReact } from "../share/use-share-react.js";
 import { useShareSend } from "../share/use-share-send.js";
-import { useShareDestinations } from "../share-sheet.js";
+import { useShareChats, useShareDestinations } from "../share-sheet.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useAttachedPictures } from "../use-attached-pictures.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { usePillField } from "../use-pill-field.js";
 
 export interface ShareDraftOpened {
@@ -28,7 +33,11 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const router = useRouter();
   const navigation = useNavigation();
   const destinations = useShareDestinations();
+  const chats = useShareChats(destinations);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const send = useShareSend();
+  const barRoom = useBarRoom();
+  const react = useShareReact();
   const [words, setWords] = useState(draft.prompt);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
@@ -102,7 +111,10 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   return (
     <SharePage
       Bar={StackShareBar}
+      barRoom={barRoom}
       destinations={destinations}
+      chats={chats}
+      readerId={readerId}
       words={words}
       onWords={setWords}
       pills={field.pills}
@@ -110,6 +122,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       initialPicks={draft.destinations}
       note={note ?? pictures.refusal}
       onSend={onSend}
+      onReact={react}
       onCancel={() => router.back()}
     />
   );
