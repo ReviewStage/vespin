@@ -4,10 +4,10 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { runningTurnIds } from "@repo/database/models/abandoned-turns";
 import {
   type AskedApprovalAnswer,
+  expireAskedApproval,
   lapseAskedApproval,
   readAskedApproval,
-  readLateAllowed,
-  recordApprovalAsked,
+  recordConnectionAsked,
   settleApprovalByRunner,
 } from "@repo/database/models/agent-approvals";
 import {
@@ -20,9 +20,10 @@ import {
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { cutText, type WireRecord } from "@repo/wire";
-import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
+import { DateTime, Duration, Effect, Option, Schedule } from "effect";
 import { keptApprovalInput } from "../agents/native-events/runner-approvals.js";
 import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
+import { fileConfirmThread, withdrawConfirmThread } from "./connection-confirm-inbox.js";
 import type { McpConfirmation } from "./mcp-tools.js";
 
 export const CONNECTION_CONFIRM = {
@@ -38,7 +39,9 @@ export const MEMBER_CHOICE = {
 
 export type MemberChoice =
   | { readonly kind: typeof MEMBER_CHOICE.ANSWERED; readonly choice: string | undefined }
-  | { readonly kind: typeof MEMBER_CHOICE.LAPSED; readonly approvalId: string };
+  | { readonly kind: typeof MEMBER_CHOICE.LAPSED };
+
+const LAPSED: MemberChoice = { kind: MEMBER_CHOICE.LAPSED };
 
 const UNANSWERED: MemberChoice = { kind: MEMBER_CHOICE.ANSWERED, choice: undefined };
 
@@ -87,15 +90,27 @@ function settledOf(read: Option.Option<AskedApprovalAnswer>): boolean {
   return Option.exists(read, (answer) => answer.status !== APPROVAL_STATUS.PENDING);
 }
 
-interface HoldLapsed {
-  readonly lapsed: string;
+const HOLD_LAPSED = "hold-lapsed";
+
+interface HeldAsk {
+  readonly admitted: AdmittedConversation;
+  readonly approvalId: string;
+  readonly requestId: string;
+  readonly provider: IntegrationProvider;
 }
 
 function answerOf(
-  conversationId: string,
-  requestId: string,
-): Effect.Effect<ApprovalStatus | HoldLapsed, StoreFailure, DatabaseServices> {
-  const read = readAskedApproval(conversationId, requestId);
+  held: HeldAsk,
+): Effect.Effect<ApprovalStatus | typeof HOLD_LAPSED, StoreFailure, DatabaseServices> {
+  const { conversationId } = held.admitted.target;
+  const read = readAskedApproval(conversationId, held.requestId);
+
+  const answer = Effect.map(read, (asked) =>
+    Option.match(asked, {
+      onNone: () => APPROVAL_STATUS.EXPIRED,
+      onSome: ({ status }) => status,
+    }),
+  );
 
   return Effect.gen(function* () {
     yield* read.pipe(
@@ -103,16 +118,25 @@ function answerOf(
       Effect.timeoutOption(CONNECTION_CONFIRM.WITHIN),
     );
 
-    const lapsed = yield* lapseAskedApproval(conversationId, requestId, yield* DateTime.nowAsDate);
+    if (settledOf(yield* read)) return yield* answer;
+    const filed = yield* fileConfirmThread(held.admitted, held.approvalId, held.provider);
 
-    if (Option.isSome(lapsed)) return { lapsed: lapsed.value };
+    if (!filed) {
+      yield* expireAskedApproval(conversationId, held.requestId, yield* DateTime.nowAsDate);
 
-    const answer = yield* read;
+      return yield* answer;
+    }
 
-    return Option.match(answer, {
-      onNone: () => APPROVAL_STATUS.EXPIRED,
-      onSome: ({ status }) => status,
-    });
+    const lapsed = yield* lapseAskedApproval(
+      conversationId,
+      held.requestId,
+      yield* DateTime.nowAsDate,
+    );
+
+    if (Option.isSome(lapsed)) return HOLD_LAPSED;
+    yield* withdrawConfirmThread(held.admitted, held.approvalId);
+
+    return yield* answer;
   });
 }
 
@@ -128,45 +152,40 @@ export function memberChoice(
     if (turnId === undefined) return UNANSWERED;
     const requestId = randomUUID();
     const at = yield* DateTime.nowAsDate;
-    const toolName = mcpToolName(call.connectionName, call.tool);
-    const input = keptApprovalInput(call.input);
 
-    const lateAllowed = yield* readLateAllowed({
-      conversationId,
-      connection: call.connectionName,
-      toolName,
-      input,
-      since: DateTime.toDateUtc(
+    const asked = yield* recordConnectionAsked(
+      {
+        conversationId,
+        turnId,
+        requestId,
+        toolUseId: call.toolUseId ?? requestId,
+        subagentId: null,
+        toolName: mcpToolName(call.connectionName, call.tool),
+        title: titleOf(call, confirming),
+        description: cutText(markdownPlainText(confirming.message), APPROVAL_BOUNDS.MAX_TEXT_CHARS),
+        input: keptApprovalInput(call.input),
+        commandPrefix: null,
+        connection: call.connectionName,
+        choices: confirming.choices,
+        at,
+      },
+      DateTime.toDateUtc(
         DateTime.subtractDuration(DateTime.fromDateUnsafe(at), CONNECTION_CONFIRM.LATE_ALLOW_KEPT),
       ),
-    });
+    );
 
-    const asked = yield* recordApprovalAsked({
-      conversationId,
-      turnId,
-      requestId,
-      toolUseId: call.toolUseId ?? requestId,
-      subagentId: null,
-      toolName,
-      title: titleOf(call, confirming),
-      description: cutText(markdownPlainText(confirming.message), APPROVAL_BOUNDS.MAX_TEXT_CHARS),
-      input,
-      commandPrefix: null,
-      connection: call.connectionName,
-      choices: confirming.choices,
-      at,
-    });
+    if (Option.isNone(asked.id)) return UNANSWERED;
 
-    if (!asked) return UNANSWERED;
+    const answered = Option.isSome(asked.lateAllowed)
+      ? asked.lateAllowed.value.status
+      : yield* answerOf({
+          admitted,
+          approvalId: asked.id.value,
+          requestId,
+          provider: call.provider,
+        });
 
-    const answered = Option.isSome(lateAllowed)
-      ? lateAllowed.value.status
-      : yield* answerOf(conversationId, requestId);
-
-    if (Predicate.isObject(answered)) {
-      return { kind: MEMBER_CHOICE.LAPSED, approvalId: answered.lapsed };
-    }
-
+    if (answered === HOLD_LAPSED) return LAPSED;
     const status = offeredStatus(answered, confirming);
 
     yield* settleApprovalByRunner({

@@ -6,7 +6,6 @@ import {
   releaseApprovalClaim,
 } from "@repo/database/models/agent-approvals";
 import type { Agent } from "@repo/database/models/agent-store";
-import type { StoreWriter } from "@repo/database/models/writer";
 import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model";
 import {
   type AgentPendingApproval,
@@ -18,7 +17,6 @@ import {
 } from "@repo/features/agent-approval-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
-import { afterResponse } from "../../http/after-response.js";
 import {
   approvalSettled,
   HOSTED_REFUSAL,
@@ -26,7 +24,6 @@ import {
   hostedStoreOrUnavailable,
   pathUuid,
 } from "../../http/http-effect.js";
-import { lapsedConfirmAnswered } from "../../inbox/confirm-thread.js";
 import { DECISION_OF_ANSWER } from "../native-events/runner-approvals.js";
 import { type ApprovalLine, RUNNER_ANSWER, runnerApprovalAnswered } from "./runtime-sessions.js";
 
@@ -49,13 +46,17 @@ const refusedAsItStands = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* Effect.fail(approvalSettled(now.value.status));
 });
 
+export interface ApprovalAnswered {
+  readonly answer: ApprovalAnswerAnswer;
+  readonly lapsedHold: ApprovalStatus | undefined;
+}
+
 export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
-  writer: Effect.Effect<StoreWriter>,
   userId: string,
   agent: Agent,
   id: string,
   request: ApprovalAnswerRequest,
-): Effect.fn.Return<ApprovalAnswerAnswer, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<ApprovalAnswered, HostedRefusal, DatabaseServices> {
   const approvalId = yield* pathUuid(id);
 
   const at = new Date(yield* Clock.currentTimeMillis);
@@ -73,24 +74,11 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(claimed)) return yield* refusedAsItStands(userId, agent.id, approvalId);
 
   if (claimed.value.ask.connection !== undefined) {
-    if (claimed.value.confirmedAt !== null) {
-      yield* afterResponse(
-        "a lapsed confirmation's Inbox answer",
-        lapsedConfirmAnswered(
-          writer,
-          userId,
-          agent,
-          claimed.value.id,
-          connectionStatusOf(claimed.value.ask, claimed.value.status),
-        ),
-      );
-    }
+    const status = connectionStatusOf(claimed.value.ask, claimed.value.status);
 
     return {
-      approval: {
-        id: claimed.value.id,
-        status: connectionStatusOf(claimed.value.ask, claimed.value.status),
-      },
+      answer: { approval: { id: claimed.value.id, status } },
+      lapsedHold: claimed.value.confirmedAt === null ? undefined : status,
     };
   }
 
@@ -125,7 +113,10 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (reached === RUNNER_ANSWER.WRITTEN) {
-    return { approval: { id: claimed.value.id, status: claimed.value.status } };
+    return {
+      answer: { approval: { id: claimed.value.id, status: claimed.value.status } },
+      lapsedHold: undefined,
+    };
   }
 
   if (reached === RUNNER_ANSWER.FAILED) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);

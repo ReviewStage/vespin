@@ -70,6 +70,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { lapsedConfirmAnswered } from "../inbox/confirm-thread.js";
 import {
   clearThreadReminders,
   messageInThread,
@@ -745,7 +746,17 @@ export function agentsProcedures(
     answerApproval: signedIn.answerApproval.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
 
-      return yield* answeredApproval(writer, userId, agent, input.params.approval, input.body);
+      const answered = yield* answeredApproval(userId, agent, input.params.approval, input.body);
+      const { answer, lapsedHold } = answered;
+
+      if (lapsedHold !== undefined) {
+        yield* afterResponse(
+          "a lapsed confirmation's Inbox answer",
+          lapsedConfirmAnswered(writer, userId, agent, answer.approval.id, lapsedHold),
+        );
+      }
+
+      return answer;
     }),
     stop: signedIn.stop.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);

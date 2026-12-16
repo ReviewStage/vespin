@@ -1,5 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { answerApproval, readApproval } from "@repo/database/models/agent-approvals";
+import {
+  answerApproval,
+  listPendingApprovals,
+  readApproval,
+} from "@repo/database/models/agent-approvals";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import { APPROVAL_PRESS_WORDS } from "@repo/features/agent-approval-model";
 import {
@@ -22,8 +26,8 @@ import { DateTime, Effect, Option, Result } from "effect";
 import type { AdmittedConversation } from "../agents/sessions/admitted-conversation.js";
 import { afterResponse } from "../http/after-response.js";
 import { inboxRerankArmed } from "../inbox/inbox-rerank.js";
-import { postInboxThread } from "../inbox/inbox-store.js";
-import { pushThreadPost } from "../push/inbox-pushes.js";
+import { closeInboxItem, postInboxThread } from "../inbox/inbox-store.js";
+import { pushThreadPost, pushThreadSettled } from "../push/inbox-pushes.js";
 
 const CONFIRM_KEY_PREFIX = "confirm-";
 
@@ -49,14 +53,6 @@ export function confirmThreadKey(approvalId: string): string {
   return `${CONFIRM_KEY_PREFIX}${approvalId}`;
 }
 
-export function approvalOfConfirmThread(key: string): string | undefined {
-  return key.startsWith(CONFIRM_KEY_PREFIX) ? key.slice(CONFIRM_KEY_PREFIX.length) : undefined;
-}
-
-export function confirmStatusOfLabel(label: string | undefined): ApprovalStatus | undefined {
-  return OFFERED.find((each) => each.label === label)?.status;
-}
-
 export function confirmLabelOfStatus(status: ApprovalStatus): string | undefined {
   return OFFERED.find((each) => each.status === status)?.label;
 }
@@ -77,26 +73,29 @@ function bodyOf(ask: AgentPendingApproval, provider: IntegrationProvider): strin
   ].join("\n\n");
 }
 
-export function postLapsedConfirm(
+const WITHDRAWN = "Answered on the agent's approval card before its hold ended.";
+
+function headerOf(admitted: AdmittedConversation) {
+  return readAgentHeaderOfConversation(admitted.caller, admitted.target.conversationId);
+}
+
+export function fileConfirmThread(
   admitted: AdmittedConversation,
   approvalId: string,
   provider: IntegrationProvider,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const agent = yield* readAgentHeaderOfConversation(
-      admitted.caller,
-      admitted.target.conversationId,
-    );
+    const agent = yield* headerOf(admitted);
 
-    if (Option.isNone(agent)) return;
+    if (Option.isNone(agent)) return false;
     const { id: agentId, userId, taskId, organizationId } = agent.value;
     const approval = yield* readApproval(userId, agentId, approvalId);
 
-    if (Option.isNone(approval)) return;
+    if (Option.isNone(approval)) return false;
     const { ask } = approval.value;
     const options = offeredOf(ask);
 
-    if (options.length < 2) return;
+    if (options.length < 2) return false;
 
     const posted = yield* postInboxThread(
       { userId, taskId, agentId },
@@ -110,9 +109,11 @@ export function postLapsedConfirm(
     ).pipe(Effect.catchTag("BlobStoreFailure", Effect.die));
 
     if (Result.isFailure(posted)) {
-      return yield* Effect.logWarning("a lapsed confirmation was not posted to the Inbox", {
+      yield* Effect.logWarning("a lapsed confirmation was not posted to the Inbox", {
         refusal: posted.failure,
       });
+
+      return false;
     }
 
     const item = posted.success;
@@ -128,6 +129,30 @@ export function postLapsedConfirm(
         inboxRerankArmed({ userId: waitsOn, workspaceId: organizationId }),
       );
     }
+
+    return true;
+  });
+}
+
+export function withdrawConfirmThread(
+  admitted: AdmittedConversation,
+  approvalId: string,
+): Effect.Effect<void, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const agent = yield* headerOf(admitted);
+
+    if (Option.isNone(agent)) return;
+    const { id: agentId, userId } = agent.value;
+
+    const closed = yield* closeInboxItem(
+      { userId, agentId },
+      confirmThreadKey(approvalId),
+      WITHDRAWN,
+    );
+
+    if (Option.isSome(closed)) {
+      yield* afterResponse("a withdrawn confirmation's push", pushThreadSettled(closed.value.id));
+    }
   });
 }
 
@@ -137,21 +162,28 @@ export function confirmThreadAnswered(
   ask: InboxAsk | undefined,
   answers: InboxAnswers,
 ) {
-  const approvalId = approvalOfConfirmThread(item.key);
-  const status = confirmStatusOfLabel(answers.choices?.[0]);
+  const label = answers.choices?.[0];
+  const status = OFFERED.find((each) => each.label === label)?.status;
 
-  if (approvalId === undefined || ask?.type !== INBOX_ASK.DECIDE || status === undefined) {
-    return Effect.void;
-  }
+  if (ask?.type !== INBOX_ASK.DECIDE || status === undefined) return Effect.void;
 
   return Effect.gen(function* () {
-    yield* answerApproval({
+    const pending = yield* listPendingApprovals(userId, item.agentId);
+    const held = pending.find((each) => confirmThreadKey(each.id) === item.key);
+
+    if (held === undefined) return;
+
+    const answered = yield* answerApproval({
       userId,
       agentId: item.agentId,
-      approvalId,
+      approvalId: held.id,
       status,
       at: yield* DateTime.nowAsDate,
     });
+
+    if (Option.isNone(answered)) {
+      yield* Effect.logWarning("a confirmation's Inbox answer found its card already settled");
+    }
   }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a confirmation's Inbox answer was not kept: ${failure._tag}`),

@@ -30,7 +30,7 @@ import { ALWAYS_ALLOW, alwaysAllowOf } from "@repo/features/agent-approval-model
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
-import { INBOX_ASK, openAskOf } from "@repo/features/inbox-wire";
+import { openAskOf } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -737,7 +737,9 @@ it.layer(SUITE)("the integrations' door", (it) => {
         const options = Option.map(thread, (item) => {
           const asked = openAskOf(item.thread ?? [])?.ask;
 
-          return asked?.type === INBOX_ASK.DECIDE ? asked.options.map((each) => each.label) : [];
+          return asked !== undefined && "options" in asked
+            ? asked.options.map((each) => each.label)
+            : [];
         });
 
         assert.deepEqual(options, Option.some(["Allow", "Deny"]));

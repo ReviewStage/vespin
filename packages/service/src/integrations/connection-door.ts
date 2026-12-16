@@ -22,7 +22,6 @@ import {
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { CONNECTION_CONFIRM, MEMBER_CHOICE, memberChoice } from "./connection-confirm.js";
-import { postLapsedConfirm } from "./connection-confirm-inbox.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
   grantAccessToken,
@@ -488,12 +487,6 @@ export function callConnectionTool(
           );
 
     if (answered?.kind === MEMBER_CHOICE.LAPSED) {
-      yield* postLapsedConfirm(admitted, answered.approvalId, provider).pipe(
-        Effect.catch((failure) =>
-          Effect.logWarning(`a lapsed confirmation reached no Inbox: ${failure._tag}`),
-        ),
-      );
-
       return Result.fail(refused(awaitingWords(provider), { connection: name }));
     }
 

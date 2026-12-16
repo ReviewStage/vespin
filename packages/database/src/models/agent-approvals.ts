@@ -10,7 +10,7 @@ import {
 import type { CommandPrefix } from "@repo/wire";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentApproval } from "../schemas/agent-approval.js";
@@ -215,6 +215,30 @@ const findAsked = SqlSchema.findAll({
     ),
 });
 
+const expireAsked = SqlSchema.findAll({
+  Request: Schema.Struct({ ...RequestKeySchema.fields, at: Schema.Date }),
+  Result: IdSchema,
+  execute: ({ conversationId, requestId, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentApproval)
+        .set({
+          status: APPROVAL_STATUS.EXPIRED,
+          settledBy: APPROVAL_SETTLED_BY.ENDED,
+          confirmedAt: at,
+          settledAt: at,
+        })
+        .where(
+          and(
+            eq(agentApproval.conversationId, conversationId),
+            eq(agentApproval.requestId, requestId),
+            pending,
+          ),
+        )
+        .returning({ id: agentApproval.id }),
+    ),
+});
+
 const lapseAsked = SqlSchema.findAll({
   Request: Schema.Struct({ ...RequestKeySchema.fields, at: Schema.Date }),
   Result: IdSchema,
@@ -402,12 +426,12 @@ const expireClaim = SqlSchema.findAll({
     ),
 });
 
-export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<boolean> {
+export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<Option.Option<string>> {
   return Effect.gen(function* () {
     const agents = yield* findAgentOfConversation({ conversationId: asked.conversationId });
     const agent = agents[0];
 
-    if (agent === undefined) return false;
+    if (agent === undefined) return Option.none();
     const id = randomUUID();
 
     const landed = yield* insertAsked({
@@ -433,7 +457,7 @@ export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<boolea
       at: asked.at,
     });
 
-    return landed.length > 0;
+    return Option.map(Option.fromNullishOr(landed[0]), (row) => row.id);
   });
 }
 
@@ -463,6 +487,14 @@ export function readAskedApproval(
   );
 }
 
+export function expireAskedApproval(
+  conversationId: string,
+  requestId: string,
+  at: Date,
+): ApprovalEffect<boolean> {
+  return Effect.map(expireAsked({ conversationId, requestId, at }), (rows) => rows.length > 0);
+}
+
 export function lapseAskedApproval(
   conversationId: string,
   requestId: string,
@@ -473,22 +505,38 @@ export function lapseAskedApproval(
   );
 }
 
-export interface LateAllowed {
+interface LateAllowed {
   readonly status: ApprovalStatus;
   readonly decidedByUserId: string | null;
 }
 
-export function readLateAllowed(call: {
-  readonly conversationId: string;
-  readonly connection: string;
-  readonly toolName: string;
-  readonly input: AgentPendingApproval["input"];
-  readonly since: Date;
-}): ApprovalEffect<Option.Option<LateAllowed>> {
-  const { input, ...rest } = call;
+export interface ConnectionAsked {
+  readonly id: Option.Option<string>;
+  readonly lateAllowed: Option.Option<LateAllowed>;
+}
 
-  return Effect.map(findLateAllowed({ ...rest, input: JSON.stringify(input) }), (rows) =>
-    Option.fromNullishOr(rows[0]),
+export function recordConnectionAsked(
+  asked: ApprovalAsked & { readonly connection: string },
+  lateSince: Date,
+): ApprovalEffect<ConnectionAsked> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${asked.conversationId}, 0))`;
+
+        const late = yield* findLateAllowed({
+          conversationId: asked.conversationId,
+          connection: asked.connection,
+          toolName: asked.toolName,
+          input: JSON.stringify(asked.input),
+          since: lateSince,
+        });
+
+        const id = yield* recordApprovalAsked(asked);
+
+        return { id, lateAllowed: Option.fromNullishOr(late[0]) };
+      }),
+    ),
   );
 }
 
