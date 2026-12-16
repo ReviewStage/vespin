@@ -29,12 +29,12 @@ import {
   type ThreadMessage,
   ThreadPage,
   useColors,
+  useComposerField,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
-import { useCommentField } from "../pull-requests/use-comment-field.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -136,7 +136,7 @@ export function PullRequestThreadScreen() {
       ? undefined
       : { words: moreRepliesWords(thread.more), onPress: () => openInSafari(lastComment.url) };
 
-  const field = useCommentField(
+  const field = useComposerField(
     (body) => writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }),
     writes.pending !== undefined,
   );

@@ -136,6 +136,7 @@ import {
   STATUS_TONE,
   ThreadRow,
   useColors,
+  useComposerField,
   useMinute,
   WORDS_EDGE,
   WordsRow,
@@ -153,7 +154,6 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
-import { useCommentField } from "../pull-requests/use-comment-field.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -912,7 +912,7 @@ function PullRequestPage({
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
 
-  const comment = useCommentField(
+  const comment = useComposerField(
     (body) => commentWrites.write({ action: PULL_REQUEST_ACTION.COMMENT, body }),
     commentWrites.pending !== undefined,
   );

@@ -1,7 +1,7 @@
-import { wordsHandedBack } from "@repo/ui-native";
 import { useState } from "react";
+import { wordsHandedBack } from "./composer.js";
 
-export function useCommentField(send: (body: string) => Promise<boolean>, busy: boolean) {
+export function useComposerField(send: (body: string) => Promise<boolean>, busy: boolean) {
   const [words, setWords] = useState("");
 
   return {

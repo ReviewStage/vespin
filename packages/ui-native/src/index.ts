@@ -153,6 +153,8 @@ export {
   wordsHandedBack,
 } from "./composer.js";
 
+export { useComposerField } from "./composer-field.js";
+
 export {
   type AttachedPicture,
   AttachedPictures,
