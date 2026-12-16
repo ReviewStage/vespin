@@ -269,6 +269,13 @@ export const AGENT_TOOL_REFUSAL = {
 export const TASK_PRIORITY_WORDS =
   "How much the task matters; none for a task no one has weighed yet.";
 
+const NOT_NAMES = "never a commit-style line, a pull request title, or a ticket key";
+
+export const NAME_WORDS = {
+  TASK: `2–4 plain words that make sense on their own, such as "Mail unread dots", ${NOT_NAMES}`,
+  AGENT: `2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and ${NOT_NAMES}`,
+} as const;
+
 export const UPDATE_TASK_REFUSAL = {
   UNREADABLE:
     `Not run: name the task by the id ${AGENT_TOOL.LIST_TASKS} or ${AGENT_TOOL.LIST_AGENTS} answered ` +
@@ -852,8 +859,8 @@ const START_AGENT_INPUT = Schema.Struct({
   title: Schema.optionalKey(
     describeWire(
       START_TITLE,
-      "The agent's title from the start, how the developer sees it named, such as the pull " +
-        "request it will open; leave it out to have it named from what it is told.",
+      `The agent's title from the start, how the developer sees it named: ${NAME_WORDS.AGENT}; ` +
+        "leave it out to have it named from what it is told.",
     ),
   ),
   branch: Schema.optionalKey(
@@ -891,7 +898,7 @@ const UPDATE_TASK_INPUT = Schema.Struct({
   name: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
-      "Its new name, as the sidebar shows it, which its description's heading follows.",
+      `Its new name, as the sidebar shows it, which its description's heading follows: ${NAME_WORDS.TASK}.`,
     ),
   ),
   repository: Schema.optionalKey(
@@ -1210,7 +1217,8 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
   title: Schema.optionalKey(
     describeWire(
       Schema.Trim.check(Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS)),
-      "The agent's title as its tab shows it; empty clears it, so the tab shows the model's name.",
+      `The agent's title as its tab shows it: ${NAME_WORDS.AGENT}; empty clears it, so the tab ` +
+        "shows the model's name.",
     ),
   ),
   model: Schema.optionalKey(
