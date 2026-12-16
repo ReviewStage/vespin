@@ -49,6 +49,7 @@ import {
   UNHEARD_UNDELIVERED,
   type UndeliveredReply,
   undeliveredDraft,
+  undeliveredHoldsWords,
   undeliveredOn,
   undeliveredTakenBack,
   withUndelivered,
@@ -459,6 +460,14 @@ function answerOut(
       sending.answers?.ask === askId &&
       held.taken?.has(key) !== true,
   );
+}
+
+function dropAnswersTo(itemId: string, askId: string | undefined): void {
+  if (askId === undefined) return;
+
+  for (const line of undeliveredOnItem(itemId)) {
+    if (line.answers?.ask === askId && !undeliveredHoldsWords(line)) dropUndelivered(line.key);
+  }
 }
 
 function heldNow(itemId: string): ThreadHeld {
@@ -1138,6 +1147,7 @@ export function useThreadAnswer(
         went: sent.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
         done: () => {
           dropUndelivered(key);
+          dropAnswersTo(itemId, sent.answers?.ask);
           hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
           donateThreadManager();
           onAccepted?.();

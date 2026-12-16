@@ -65,7 +65,7 @@ export function MessageFailedMark({
       {menu.drawn === undefined ? null : (
         <Menu
           label={label}
-          heading={reason}
+          heading={reason === "" ? undefined : reason}
           menu={menu.drawn}
           groups={[...groups, ...copy]}
           onClose={menu.close}
