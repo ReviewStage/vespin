@@ -189,7 +189,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
            }
          }
 -        await sandbox.delete().catch(() => {
-+        await sandbox.delete().catch((error) => {
++        await sandbox.delete({ deleteOrphanSnapshots: true }).catch((error) => {
 +          if (!isNotFound(error)) throw error;
          });
          await Promise.all(automatic.map(async (snapshotId) => {
@@ -446,7 +446,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f
            }
          }
 -        await sandbox.delete().catch(() => {
-+        await sandbox.delete().catch((error) => {
++        await sandbox.delete({ deleteOrphanSnapshots: true }).catch((error) => {
 +          if (!isNotFound(error)) throw error;
          });
          await Promise.all(automatic.map(async (snapshotId) => {

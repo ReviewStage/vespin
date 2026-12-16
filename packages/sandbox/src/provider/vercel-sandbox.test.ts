@@ -164,6 +164,19 @@ it.effect.each([
   }),
 );
 
+it.effect("a delete asks Vercel to remove orphaned snapshots", () =>
+  Effect.gen(function* () {
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    vi.spyOn(box, "stop").mockResolvedValue(STOPPED);
+    const remove = vi.spyOn(box, "delete").mockResolvedValue(undefined);
+
+    yield* (yield* vercelSandbox).delete(NAME);
+
+    expect(remove).toHaveBeenCalledWith({ deleteOrphanSnapshots: true });
+  }),
+);
+
 it.effect.each([
   {
     said: "a rate limit whose words name a token is taken again, never a refused credential",
