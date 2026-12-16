@@ -50,6 +50,8 @@ import {
   mentionLinksIn,
   placeholderLinksIn,
 } from "@repo/features/mention-link";
+import { textLinksPage } from "@repo/features/page-ask";
+import { PAGE_OWNER } from "@repo/features/page-wire";
 import { cutLine } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
@@ -127,7 +129,7 @@ export function askWords(words: string): string {
     "ask types: " +
     `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label, optional detail, and recommended label; multiple allows multi-pick with recommended as a list; ` +
     `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
-    "as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page), or {url, label} (https preview); " +
+    `as {path, caption} (sandbox path, or a picture id as in embeds), {page, version} (show_page; a page on no task also needs its link in ${words}), or {url, label} (https preview); ` +
     `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
     `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
     "for a single-step go-ahead use two options like Approve / Request changes), " +
@@ -347,7 +349,7 @@ export const INBOX_REFUSAL = {
   NO_PAGE:
     "Not posted: an option names a page or a version your workspace has none of; name a page by the id and version show_page answered.",
   TASKLESS_PAGE:
-    "Not posted: an option names a page shown on no task, which an option cannot carry yet; write the page's link in the body instead.",
+    "Not posted: an option names a page shown on no task; write that page's link in the body too, which earlier apps show in place of its card.",
   UNKNOWN_RECOMMENDATION: "Not posted: recommended names a label no option has.",
   SEVERAL_RECOMMENDED:
     "Not posted: recommended names each label once, and several only where multiple lets them pick several.",
@@ -944,6 +946,7 @@ function keptOptionMedia(
   agent: ThreadPoster,
   posted: InboxPostOptionMedia,
   sandbox: InboxSandboxDoor,
+  body: string,
 ): Effect.Effect<
   KeptOptionPiece,
   StoreFailure | BlobStoreFailure,
@@ -951,7 +954,7 @@ function keptOptionMedia(
 > {
   if ("url" in posted) return keptOptionUrl(agent, posted.url, posted.label);
 
-  if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version);
+  if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version, body);
   const { path } = posted;
 
   const fromSandbox: Effect.Effect<KeptOptionPiece, BlobStoreFailure, AttachmentUploads> =
@@ -993,6 +996,7 @@ function keptOptionPage(
   agent: ThreadPoster,
   pageId: string,
   version: number,
+  body: string,
 ): Effect.Effect<
   Result.Result<{ readonly media: InboxOptionMedia }, string>,
   never,
@@ -1001,20 +1005,24 @@ function keptOptionPage(
   return readPageById(agent.userId, pageId, version).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
-      const { workspaceId, taskId, page } = found.value;
+      const { workspaceId, home, page } = found.value;
 
-      if (workspaceId !== agent.organizationId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      if (workspaceId !== agent.organizationId || home === null) {
+        return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      }
 
-      if (taskId === null) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
+      const shown = { pageId: page.id, version: page.version, title: page.title };
+
+      if (home.kind === PAGE_OWNER.TASK) {
+        return Result.succeed({
+          media: { type: INBOX_OPTION_MEDIA.PAGE, ...shown, place: { taskId: home.taskId } },
+        });
+      }
+
+      if (!textLinksPage(body, page.id)) return Result.fail(INBOX_REFUSAL.TASKLESS_PAGE);
 
       return Result.succeed({
-        media: {
-          type: INBOX_OPTION_MEDIA.PAGE,
-          pageId: page.id,
-          version: page.version,
-          title: page.title,
-          place: { taskId },
-        },
+        media: { type: INBOX_OPTION_MEDIA.AGENT_PAGE, ...shown, place: { agentId: home.agentId } },
       });
     }),
     Effect.tapError(logStoreFailure),
@@ -1025,6 +1033,7 @@ function keptOptionPage(
 function optionMedia(
   agent: ThreadPoster,
   ask: InboxAskPosted | undefined,
+  body: string,
   bodyPictures: number,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
@@ -1048,7 +1057,7 @@ function optionMedia(
       const own: InboxOptionMedia[] = [];
 
       for (const piece of pieces) {
-        const read = yield* keptOptionMedia(agent, piece, sandbox);
+        const read = yield* keptOptionMedia(agent, piece, sandbox, body);
 
         if (Result.isFailure(read)) return Result.fail(read.failure);
         own.push(read.success.media);
@@ -1204,7 +1213,7 @@ function readyPost(
 
     if (Result.isFailure(named)) return Result.fail(named.failure);
     const { body, files } = named.success;
-    const options = yield* optionMedia(agent, post.ask, files.length, sandbox);
+    const options = yield* optionMedia(agent, post.ask, body, files.length, sandbox);
 
     if (Result.isFailure(options)) return Result.fail(options.failure);
 

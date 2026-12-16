@@ -111,6 +111,7 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
     }
 
     case INBOX_OPTION_MEDIA.PAGE:
+    case INBOX_OPTION_MEDIA.AGENT_PAGE:
       return {
         kind: CHOICE_MEDIA.PAGE,
         title: piece.title,

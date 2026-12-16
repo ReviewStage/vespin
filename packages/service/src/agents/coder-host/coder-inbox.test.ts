@@ -417,7 +417,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
   );
 
   it.effect(
-    "a decide option carries a page of another task of its workspace, and refuses one shown on no task, whose link goes in the body instead",
+    "a decide option carries a page of another task of its workspace, and one shown on no task once the body links it",
     () =>
       Effect.gen(function* () {
         const { workspaceId, ...agent } = yield* openAgent;
@@ -448,16 +448,17 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
           ),
         );
 
-        const decide = (page: string) => ({
+        const decide = (page: string, body = QUEUE.body) => ({
           ...QUEUE,
+          body,
           ask: {
             type: INBOX_ASK.DECIDE,
             options: [{ label: "This one", media: [{ page, version: 1 }] }, { label: "Neither" }],
           },
         });
 
-        const taskless = yield* post(agent, decide(managerPage.id));
-        assert.equal(refusalOf(taskless), INBOX_REFUSAL.TASKLESS_PAGE);
+        const unlinked = yield* post(agent, decide(managerPage.id));
+        assert.equal(refusalOf(unlinked), INBOX_REFUSAL.TASKLESS_PAGE);
 
         const posted = yield* post(agent, decide(taskPage.id));
         assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
@@ -471,6 +472,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
             version: 1,
             title: "Export",
             place: { taskId: otherTask.id },
+          },
+        ]);
+
+        const linked = `[@Plan](https://vespin.dev/acme/agent/${manager.id}/page/${managerPage.id})`;
+        const plan = { ...decide(managerPage.id, linked), key: "plan", title: "Which plan?" };
+        const taskless = yield* post(agent, plan);
+        assert.equal(taskless.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(taskless));
+        const items = yield* taskInboxItems(agent.userId, agent.taskId);
+        const shown = items.find((one) => one.title === plan.title)?.thread?.at(-1)?.ask;
+        assert.ok(shown?.type === INBOX_ASK.DECIDE && "options" in shown);
+        assert.deepEqual(shown.options[0]?.media, [
+          {
+            type: INBOX_OPTION_MEDIA.AGENT_PAGE,
+            pageId: managerPage.id,
+            version: 1,
+            title: "Plan",
+            place: { agentId: manager.id },
           },
         ]);
       }),

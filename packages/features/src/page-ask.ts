@@ -1,9 +1,9 @@
 import { type InboxRow, inboxRowOf, threadNeedsReader } from "./inbox-digest.js";
 import {
   INBOX_ASK,
-  INBOX_OPTION_MEDIA,
   type InboxItem,
   type InboxMessage,
+  isOptionPage,
   knownOptionMedia,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION, readLink } from "./link-grammar.js";
@@ -21,7 +21,7 @@ const WEB_TARGET = /https?:\/\/[^\s<>()[\]"'`]+/gu;
 
 const SENTENCE_END = /[.,;:!?]+$/u;
 
-function linksPage(text: string, pageId: string): boolean {
+export function textLinksPage(text: string, pageId: string): boolean {
   return [...text.matchAll(WEB_TARGET)].some(([target]) => {
     const place = readLink(target.replace(SENTENCE_END, ""))?.place;
 
@@ -35,14 +35,12 @@ function showsPage(message: InboxMessage, pageId: string): boolean {
   if (ask === undefined || ask.type !== INBOX_ASK.DECIDE || !("options" in ask)) return false;
 
   return ask.options.some((option) =>
-    knownOptionMedia(option).some(
-      (media) => media.type === INBOX_OPTION_MEDIA.PAGE && media.pageId === pageId,
-    ),
+    knownOptionMedia(option).some((media) => isOptionPage(media) && media.pageId === pageId),
   );
 }
 
 export function messageNamesPage(message: InboxMessage, pageId: string): boolean {
-  return linksPage(message.text, pageId) || showsPage(message, pageId);
+  return textLinksPage(message.text, pageId) || showsPage(message, pageId);
 }
 
 function rowAsksOnPage(row: InboxRow, pageId: string, readerId: string | undefined): boolean {

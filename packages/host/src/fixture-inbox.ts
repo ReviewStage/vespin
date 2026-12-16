@@ -626,6 +626,8 @@ function turnEndMedia(
   } as const;
 }
 
+const MANAGER_DOCK_PAGE = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
 const TURN_END_OPTIONS = [
   {
     label: "A done card",
@@ -651,6 +653,13 @@ const TURN_END_OPTIONS = [
         type: INBOX_OPTION_MEDIA.LINK,
         url: "https://preview.example.com/dock",
         label: "The dock on the preview",
+      },
+      {
+        type: INBOX_OPTION_MEDIA.AGENT_PAGE,
+        pageId: MANAGER_DOCK_PAGE,
+        version: 1,
+        title: "Dock states, side by side",
+        place: { agentId: AGENT.MANAGER },
       },
     ],
   },
