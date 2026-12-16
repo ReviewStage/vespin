@@ -7,6 +7,7 @@ import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./
 import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
 import { githubContract } from "./contract/github.js";
+import { mediaCommentsContract } from "./contract/media-comments.js";
 import { repositoryPinsContract } from "./contract/repository-pins.js";
 import { taskFilesContract } from "./contract/task-files.js";
 import { taskFollowersContract } from "./contract/task-followers.js";
@@ -989,6 +990,17 @@ export const tasksCommentActParamsSchema = EffectSchema.Struct({
 });
 
 export type TasksCommentActParams = typeof tasksCommentActParamsSchema.Type;
+
+export const tasksCommentMarkReadParamsSchema = EffectSchema.Struct({
+  threadId: EffectSchema.NonEmptyString,
+  readMark: readMarkSchema,
+});
+
+export type TasksCommentMarkReadParams = typeof tasksCommentMarkReadParamsSchema.Type;
+
+const tasksCommentMarkAnswerSchema = answerView(mediaCommentsContract.markRead);
+
+export type TasksCommentMarkAnswer = typeof tasksCommentMarkAnswerSchema.Type;
 
 export const tasksCommentAnswerSchema = EffectSchema.Union([
   answerView(descriptionCommentsContract.act),

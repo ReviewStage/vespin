@@ -1,6 +1,7 @@
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentEntry,
   type DescriptionCommentThread,
 } from "./description-comment-wire.js";
@@ -126,4 +127,44 @@ export function commentActs(
   }
 
   return acts;
+}
+
+function unreadFrom(
+  entry: DescriptionCommentEntry,
+  readerId: string,
+  readThrough: number,
+): boolean {
+  return (
+    entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT &&
+    entry.at > readThrough &&
+    !(
+      entry.writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER &&
+      entry.writer.by?.userId === readerId
+    )
+  );
+}
+
+export function threadUnread(
+  thread: DescriptionCommentThread,
+  readerId: string,
+): boolean | undefined {
+  const { readThrough } = thread;
+
+  if (readThrough === undefined) return undefined;
+
+  if (thread.markedUnread === true) return true;
+
+  return thread.entries.some((entry) => unreadFrom(entry, readerId, readThrough));
+}
+
+export function unreadOpenThreads(
+  threads: readonly DescriptionCommentThread[],
+  readerId: string,
+): number | undefined {
+  if (!threads.some((thread) => thread.readThrough !== undefined)) return undefined;
+
+  return threads.filter(
+    (thread) =>
+      thread.status === DESCRIPTION_COMMENT_STATUS.OPEN && threadUnread(thread, readerId) === true,
+  ).length;
 }

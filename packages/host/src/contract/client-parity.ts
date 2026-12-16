@@ -63,6 +63,9 @@ const WEB = {
 } as const;
 
 const IOS = {
+  COMMENT_READ_MARKS: notYet(
+    "Opening a comment thread marks it read on the desktop and the web first; iOS follows as its own task",
+  ),
   PICTURE_COMMENTS: notYet(
     "Comments on a picture with no task open on the desktop and the web first; iOS follows as its own task",
   ),
@@ -602,6 +605,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_COMMENTS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_COMMENT_START]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_COMMENT_ACT]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_COMMENT_MARK_READ]: { desktop: YES, web: YES, ios: IOS.COMMENT_READ_MARKS },
   [PORT_ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: { desktop: YES, web: YES, ios: IOS.PICTURE_COMMENTS },
   [PORT_ACT_KIND.TASKS_COMMENT_FILE_READ]: { desktop: YES, web: YES, ios: IOS.PICTURE_COMMENTS },
 

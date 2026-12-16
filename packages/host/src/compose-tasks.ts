@@ -477,6 +477,7 @@ export type TasksClient = Pick<
   | "startMediaComment"
   | "startPageComment"
   | "actOnThread"
+  | "markCommentRead"
   | "mediaCommentCounts"
   | "readCommentFile"
   | "restore"
@@ -1341,6 +1342,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : taskId === undefined
           ? served(client.actOnThread(threadId, action))
           : served(client.actOnComment(taskId, threadId, action)),
+    mark: (threadId, readMark) =>
+      gate()
+        ? served(client.markCommentRead(threadId, readMark))
+        : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     member: dependencies.member,
     now: kernel.now,
   });
@@ -3853,6 +3858,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     TASKS_COMMENT_START: declaredWrite(dependencies.pool, commentWrites.started),
     TASKS_COMMENT_ACT: declaredWrite(dependencies.pool, commentWrites.acted),
+    TASKS_COMMENT_MARK_READ: declaredWrite(dependencies.pool, commentWrites.marked),
     TASKS_MEDIA_COMMENT_COUNTS: ({ ids }) =>
       gate()
         ? served(client.mediaCommentCounts(ids))

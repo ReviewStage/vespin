@@ -6,6 +6,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import type { ReadMark } from "@repo/features/read-mark";
 import {
   FAILURE_CONDITION,
   FAILURE_SURFACE,
@@ -43,6 +44,7 @@ import {
 } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { selectSyncApplied, useAppStateSlice } from "../use-app-state.js";
+import { useRecountMediaComments } from "./media-comment-counts.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
@@ -222,6 +224,8 @@ export function useDescriptionComments(
   const { mutate: retryComments } = useMutation(descriptionCommentsRetryMutation());
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
+  const { mutateAsync: sendMark } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_MARK_READ));
+  const recountMedia = useRecountMediaComments();
   const toast = useToast();
   const drafts = useDraftWriter();
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
@@ -325,6 +329,18 @@ export function useDescriptionComments(
   const pageId = subject?.pageId;
   const mediaId = subject?.mediaId;
 
+  const look = useCallback(
+    (threadId: string, readMark: ReadMark) => {
+      sendMark({ threadId, readMark }).then(
+        (marked) => {
+          if (marked && mediaId !== undefined) recountMedia();
+        },
+        () => undefined,
+      );
+    },
+    [sendMark, mediaId, recountMedia],
+  );
+
   const retry = useCallback(() => {
     if (home === undefined) return;
     retryComments({
@@ -349,7 +365,22 @@ export function useDescriptionComments(
             notes,
             start,
             act,
+            look,
           },
-    [home, taskId, pageId, mediaId, refused, rows, isSuccess, isError, retry, notes, start, act],
+    [
+      home,
+      taskId,
+      pageId,
+      mediaId,
+      refused,
+      rows,
+      isSuccess,
+      isError,
+      retry,
+      notes,
+      start,
+      act,
+      look,
+    ],
   );
 }

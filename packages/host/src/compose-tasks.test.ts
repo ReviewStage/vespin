@@ -6,6 +6,7 @@ import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
+  DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
   DESCRIPTION_COMMENT_SCOPE,
@@ -1880,6 +1881,84 @@ it.effect(
         drawn?.rows?.map((thread) => thread.id),
         [onShot.id],
       );
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "marking a picture's thread read draws at once, and a reply's answer without the reader's mark keeps it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-media-comment-mark-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const shot = "manager-chat-picture";
+
+      const onShot = {
+        ...threadRow("2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f", 1),
+        scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+        mediaId: shot,
+        readThrough: 1,
+        markedUnread: true,
+      };
+
+      const parts = ["threads", "entries", "files"] as const;
+      const comments = polledLive<(typeof parts)[number], typeof NOT_FOUND_LIVE>(parts);
+
+      comments.set({ threads: [onShot], entries: [], files: [] });
+      service.mediaCommentLives[shot] = comments;
+
+      const launch = yield* syncedLaunch(directory, service);
+      yield* launch.follow("TASKS_COMMENTS_FOLLOW", { mediaId: shot });
+      yield* followSettled;
+
+      const drawnThread = () => {
+        const told = launch.pushed.findLast(
+          ([kind]) => kind === LIVE_READ.DESCRIPTION_COMMENTS,
+        )?.[1];
+
+        // SAFETY: the host tells its held comments whole as this event's payload.
+        return (told as AppDescriptionComments | undefined)?.[COMMENT_SUBJECT.MEDIA][
+          shot
+        ]?.rows?.find((thread) => thread.id === onShot.id);
+      };
+
+      yield* TestClock.adjust(Duration.seconds(5));
+      service.commentMarkAnswer = {
+        id: onShot.id,
+        readThrough: 5_000,
+        markedUnread: false,
+        txid: "",
+      };
+      yield* launch.call("TASKS_COMMENT_MARK_READ", {
+        threadId: onShot.id,
+        readMark: READ_MARK.READ,
+      });
+      yield* followSettled;
+
+      assert.equal(drawnThread()?.markedUnread, false);
+      assert.equal(drawnThread()?.readThrough, 5_000);
+
+      const { readThrough: _readThrough, markedUnread: _markedUnread, ...unmarked } = onShot;
+      service.commentAnswer = {
+        thread: {
+          ...unmarked,
+          scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+          quote: "",
+          media: { id: shot },
+          entries: [],
+        },
+      };
+      yield* launch.call("TASKS_COMMENT_ACT", {
+        threadId: onShot.id,
+        action: { action: DESCRIPTION_COMMENT_ACTION.RESOLVE },
+      });
+      yield* followSettled;
+
+      assert.equal(drawnThread()?.readThrough, 5_000);
+      assert.deepEqual(service.commentCalls, [
+        `mark:${onShot.id}:${READ_MARK.READ}`,
+        `act:${onShot.id}:${DESCRIPTION_COMMENT_ACTION.RESOLVE}`,
+      ]);
       yield* launch.quit;
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
