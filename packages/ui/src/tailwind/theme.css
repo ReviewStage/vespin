@@ -31,6 +31,7 @@
   --spacing-side-panel: max(280px, calc(100% - var(--document-reserve)));
   --spacing-half-container: 50cqi;
   --spacing-control-icon: var(--ui-control-icon);
+  --spacing-control-glyph-inset: calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
   --spacing-control-large: calc(var(--ui-control-height) + var(--ui-space-8));
   --spacing-icon-gap: var(--ui-icon-gap);
   --spacing-icon-gap-compact: var(--ui-icon-gap-compact);

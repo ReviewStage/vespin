@@ -1,5 +1,5 @@
 import type { MessageAttachment } from "@repo/features/agent-wire";
-import { type ComposerSendMenu, riseAboveEnd, useMenu } from "@repo/ui";
+import { ComposerDraftsButton, riseAboveEnd, useMenu } from "@repo/ui";
 import type { ReactNode } from "react";
 import {
   type AgentDraftPlace,
@@ -54,20 +54,20 @@ function savedRow(
   };
 }
 
-export interface SavedDraftsSend {
-  readonly menu: ComposerSendMenu | undefined;
+export interface SavedDraftsButton {
+  readonly button: ReactNode;
   readonly drawn: ReactNode;
 }
 
-export function useSavedDraftsSend(
+export function useSavedDraftsButton(
   place: AgentDraftPlace | undefined,
   boxNow: () => Pick<Draft, "text" | "attachments">,
   held: boolean,
-): SavedDraftsSend {
+): SavedDraftsButton {
   const drafts = useSavedDrafts(place);
   const menu = useMenu(place !== undefined);
 
-  if (place === undefined) return { menu: undefined, drawn: null };
+  if (place === undefined) return { button: null, drawn: null };
   const count = drafts.saved.length + (drafts.boxHolds ? 1 : 0);
 
   const listed: readonly MenuEntry[] = [
@@ -98,12 +98,18 @@ export function useSavedDraftsSend(
   ];
 
   return {
-    menu: {
-      label: SAVED_DRAFTS_WORDS.MENU,
-      ...menu.trigger(riseAboveEnd),
-      count:
-        drafts.saved.length === 0 ? undefined : { shown: count, words: draftsCountWords(count) },
-    },
+    button: (
+      <ComposerDraftsButton
+        drafts={{
+          label: SAVED_DRAFTS_WORDS.MENU,
+          ...menu.trigger(riseAboveEnd),
+          count:
+            drafts.saved.length === 0
+              ? undefined
+              : { shown: count, words: draftsCountWords(count) },
+        }}
+      />
+    ),
     drawn:
       menu.drawn === undefined ? null : (
         <ActionMenu

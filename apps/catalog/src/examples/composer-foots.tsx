@@ -8,6 +8,7 @@ import {
   COMPOSER_LOOK,
   COMPOSER_SEND_TONE,
   ComposerBody,
+  ComposerDraftsButton,
   ComposerFoot,
   ComposerFootNote,
   ComposerFrame,
@@ -106,17 +107,20 @@ function ComposerFoots(): React.JSX.Element {
             />
             <Box
               words="Group the crash reports by build number."
-              send={{
-                label: "Send",
-                empty: false,
-                menu: {
-                  label: "Drafts",
-                  "aria-haspopup": "menu",
-                  "aria-expanded": false,
-                  onClick: ignore,
-                  count: { shown: 3, words: "3 drafts in this chat" },
-                },
-              }}
+              actions={
+                <>
+                  <IconButton label="Dictate" icon={<Mic />} onClick={ignore} />
+                  <ComposerDraftsButton
+                    drafts={{
+                      label: "Drafts",
+                      "aria-haspopup": "menu",
+                      "aria-expanded": false,
+                      onClick: ignore,
+                      count: { shown: 3, words: "3 drafts in this chat" },
+                    }}
+                  />
+                </>
+              }
             />
             <Box
               words="Not on the production database."

@@ -1,7 +1,6 @@
 import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { type MouseEvent, memo, type ReactNode, type Ref, useId } from "react";
-import { cn } from "../../cn.js";
-import { ChevronDownIcon, PencilIcon } from "../../icons/lucide-glyphs.js";
+import { PencilIcon } from "../../icons/lucide-glyphs.js";
 import { inputProblem, type ReportedFailure, type Unreported } from "../../reported-failure.js";
 import {
   BUTTON_CORNERS,
@@ -32,7 +31,7 @@ const SEND_VARIANT = {
   [COMPOSER_SEND_TONE.DANGER]: BUTTON_VARIANT.DANGER,
 } as const satisfies Record<ComposerSendTone, ButtonVariant>;
 
-export interface ComposerSendMenu {
+export interface ComposerDrafts {
   readonly label: string;
   readonly "aria-haspopup": "menu";
   readonly "aria-expanded": boolean;
@@ -53,7 +52,6 @@ export type ComposerSend = {
   onHold?: (() => void) | undefined;
   chord?: ShortcutChord | undefined;
   refuses?: ComposerRefusal | undefined;
-  menu?: ComposerSendMenu | undefined;
 } & BusyProps;
 
 export interface ComposerRefusal {
@@ -112,60 +110,26 @@ function FootEnd({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-const SEND_SPLIT = cn(
-  "ui-composer-send-split inline-flex flex-none items-center",
-  "[&>.ui-button:first-child]:rounded-e-none [&>:first-child_.ui-button]:rounded-e-none",
-  "[&>.ui-button:last-child]:rounded-s-none [&>.ui-button:last-child]:w-ui-24",
-  "[&>.ui-button:last-child_svg]:text-current",
-  "data-ready:[&>.ui-button:last-child]:border-s-[color-mix(in_srgb,var(--ui-button-ink)_30%,transparent)]",
-);
-
-function DraftCount({
-  count,
-}: {
-  count: NonNullable<ComposerSendMenu["count"]>;
-}): React.JSX.Element {
-  return (
-    <span
-      className="ui-composer-draft-count inline-flex flex-none items-center gap-ui-2 whitespace-nowrap text-caption text-muted-foreground tabular-nums [&_svg]:size-ui-12"
-      aria-label={count.words}
-      role="img"
-    >
-      <PencilIcon aria-hidden="true" />
-      {count.shown}
-    </span>
-  );
-}
-
-function SendSplit({
-  menu,
-  ready,
-  variant,
-  children,
-}: {
-  menu: ComposerSendMenu;
-  ready: boolean;
-  variant: ButtonVariant;
-  children: ReactNode;
-}): React.JSX.Element {
-  const { label, count, ...trigger } = menu;
+export function ComposerDraftsButton({ drafts }: { drafts: ComposerDrafts }): React.JSX.Element {
+  const { label, count, ...trigger } = drafts;
 
   return (
-    <span className="ui-composer-send-drafts inline-flex flex-none items-center gap-ui-8">
-      {count === undefined ? null : <DraftCount count={count} />}
-      <span className={SEND_SPLIT} data-ready={ready || undefined}>
-        {children}
-        <Tooltip label={label}>
-          <IconButton
-            variant={ready ? variant : BUTTON_VARIANT.QUIET}
-            corners={BUTTON_CORNERS.ROUND}
-            icon={<ChevronDownIcon />}
-            label={label}
+    <span className="ui-composer-drafts flex [&>.ui-button]:px-control-glyph-inset">
+      <Tooltip label={label}>
+        {count === undefined ? (
+          <IconButton icon={<PencilIcon />} label={label} type={BUTTON_TYPE.BUTTON} {...trigger} />
+        ) : (
+          <Button
+            variant={BUTTON_VARIANT.SUBTLE}
+            icon={<PencilIcon />}
+            label={count.words}
             type={BUTTON_TYPE.BUTTON}
             {...trigger}
-          />
-        </Tooltip>
-      </span>
+          >
+            <span className="tabular-nums">{count.shown}</span>
+          </Button>
+        )}
+      </Tooltip>
     </span>
   );
 }
@@ -305,47 +269,15 @@ const SendPlace = memo(function SendPlace({
   talk: ComposerTalk | undefined;
   refusalId: string;
 }): React.JSX.Element {
-  const { menu } = send;
-
-  if (stop !== undefined) {
-    const stopping = <StopButton stop={stop} />;
-
-    if (menu === undefined) return stopping;
-
-    return (
-      <SendSplit menu={menu} ready variant={BUTTON_VARIANT.INK}>
-        {stopping}
-      </SendSplit>
-    );
-  }
+  if (stop !== undefined) return <StopButton stop={stop} />;
 
   if (talk !== undefined && send.empty && send.busy !== true) {
-    const talking = (
-      <TalkButton keyMissing={talk.keyMissing} disabled={talk.disabled} onPress={talk.onPress} />
-    );
-
-    if (menu === undefined) return talking;
-
     return (
-      <SendSplit menu={menu} ready={talk.disabled !== true} variant={BUTTON_VARIANT.INK}>
-        {talking}
-      </SendSplit>
+      <TalkButton keyMissing={talk.keyMissing} disabled={talk.disabled} onPress={talk.onPress} />
     );
   }
 
-  const sending = <SendButton send={send} refusalId={refusalId} />;
-
-  if (menu === undefined) return sending;
-
-  return (
-    <SendSplit
-      menu={menu}
-      ready={!send.empty && send.held !== true}
-      variant={SEND_VARIANT[send.tone ?? COMPOSER_SEND_TONE.INK]}
-    >
-      {sending}
-    </SendSplit>
-  );
+  return <SendButton send={send} refusalId={refusalId} />;
 });
 
 export function ComposerFoot({
