@@ -410,6 +410,8 @@ const COMMENT_WORDS = {
   NOT_SENT: "This comment could not be sent.",
   NOT_SENT_MANY: "These comments could not be sent.",
   YOU: "You",
+  UNREAD: "Unread",
+  PIN_UNREAD: ", unread",
 } as const;
 
 type WriterSubjectResult = { subject: AgentSubject; elsewhere: boolean };
@@ -466,6 +468,7 @@ function WrittenComment({
   said,
   at,
   now,
+  unread = false,
   trailing,
   children,
 }: {
@@ -474,13 +477,22 @@ function WrittenComment({
   said?: string;
   at: number;
   now: number;
+  unread?: boolean;
   trailing?: ReactNode;
   children?: ReactNode;
 }): React.JSX.Element {
   const { author, nameRef } = useWriter(writer, agents);
 
   return (
-    <Comment author={author} nameRef={nameRef} said={said} at={at} now={now} trailing={trailing}>
+    <Comment
+      author={author}
+      nameRef={nameRef}
+      said={said}
+      at={at}
+      now={now}
+      unread={unread ? COMMENT_WORDS.UNREAD : undefined}
+      trailing={trailing}
+    >
       {children}
     </Comment>
   );
@@ -583,12 +595,14 @@ function CommentEntry({
   first,
   doors,
   now,
+  unread = false,
 }: {
   thread: DescriptionCommentThread;
   entry: DescriptionCommentEntry;
   first: boolean;
   doors: ThreadDoors;
   now: number;
+  unread?: boolean;
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
 
@@ -760,6 +774,7 @@ function CommentEntry({
         agents={doors.agents}
         at={entry.at}
         now={now}
+        unread={unread}
         trailing={
           <>
             {entry.editedAt === undefined ? null : (
@@ -1453,6 +1468,7 @@ function ThreadCard({
   onClose,
   quote = false,
   pointed = false,
+  unread = false,
   onShowWords,
 }: {
   thread: DescriptionCommentThread;
@@ -1463,6 +1479,7 @@ function ThreadCard({
   onClose?: (() => void) | undefined;
   quote?: boolean;
   pointed?: boolean;
+  unread?: boolean;
   onShowWords?: (() => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
@@ -1575,6 +1592,7 @@ function ThreadCard({
                 first={entry.id === first?.id}
                 doors={doors}
                 now={now}
+                unread={unread && entry.id === first?.id}
               />
             ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
               <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
@@ -2870,6 +2888,25 @@ function threadFindRow(thread: DescriptionCommentThread): FindRow {
   return { key: thread.id, words: [thread.quote, ...entries].join("\n") };
 }
 
+function useUnreadWhenShown(
+  threads: readonly DescriptionCommentThread[],
+  me: string | undefined,
+): ReadonlySet<string> {
+  const seen = useRef(new Set<string>());
+  const unread = useRef(new Set<string>());
+
+  if (me === undefined) return unread.current;
+
+  for (const thread of threads) {
+    if (seen.current.has(thread.id)) continue;
+    seen.current.add(thread.id);
+
+    if (threadUnread(thread, me) === true) unread.current.add(thread.id);
+  }
+
+  return unread.current;
+}
+
 function ThreadList({
   control,
   listed,
@@ -2896,6 +2933,7 @@ function ThreadList({
     true,
   );
 
+  const unreadListed = useUnreadWhenShown(listed, doors.me);
   const rows = [...held.drawn].sort((a, b) => listedRank(a) - listedRank(b));
   const keys = rows.map((card) => card.id);
   const none = !control.failed && rows.length === 0 && control.read;
@@ -2959,6 +2997,7 @@ function ThreadList({
                       open
                       place={THREAD_PLACE.LIST}
                       quote
+                      unread={unreadListed.has(card.thread.id)}
                       doors={doors}
                       onShowWords={onShowWords(card.thread)}
                     />
@@ -3409,13 +3448,17 @@ function PagePin({
   const fallback: DescriptionCommentWriter = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER };
   const { author } = useWriter(first?.writer ?? fallback, doors.agents);
   const comments = threads.length;
+  const { me } = doors;
+  const unread = me !== undefined && threads.some((each) => threadUnread(each, me) === true);
+  const label = countWords(comments, TERM.COMMENT);
 
   return (
     <CommentPin
       cardAt={cardAt}
       author={author}
       count={comments}
-      label={countWords(comments, TERM.COMMENT)}
+      unread={unread}
+      label={unread ? `${label}${COMMENT_WORDS.PIN_UNREAD}` : label}
       open={open}
       stands={stands}
       onPress={onOpen}
