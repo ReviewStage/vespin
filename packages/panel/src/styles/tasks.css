@@ -1750,7 +1750,6 @@ svg.lucide {
 }
 
 .transcript-pictures > .picture-block:not(:only-child) {
-  --picture-chat-tall: var(--spacing-picture-pair-tall);
   flex: 1 1 var(--spacing-picture-pair-least);
   max-width: max-content;
 }
