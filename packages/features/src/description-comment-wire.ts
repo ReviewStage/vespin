@@ -352,16 +352,12 @@ const writtenTxidSchema = EffectSchema.optionalKey(EffectSchema.String);
 
 export const commentReadMarkRequestSchema = EffectSchema.Struct({ readMark: readMarkSchema });
 
-export type CommentReadMarkRequest = typeof commentReadMarkRequestSchema.Type;
-
 export const commentReadMarkAnswerSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   readThrough: optionalReadingUnknown(countedNumber),
   markedUnread: EffectSchema.Boolean,
   txid: EffectSchema.String,
 });
-
-export type CommentReadMarkAnswer = typeof commentReadMarkAnswerSchema.Type;
 
 export const descriptionCommentThreadAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({

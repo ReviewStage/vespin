@@ -106,7 +106,7 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
 
         const { value: threadId } = yield* expectTopicsFire(
           startedOn(teammate, page, "Why three steps?"),
-          [onPage],
+          [onPage, [TOPIC.ACCOUNT, teammate]],
         );
 
         yield* expectTopicsFire(
@@ -115,7 +115,7 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
             clientKey: randomUUID(),
             words: "One per region.",
           }),
-          [onPage],
+          [onPage, [TOPIC.ACCOUNT, owner]],
         );
         yield* startedOn(owner, other, "Another page.");
 

@@ -459,7 +459,7 @@ export const taskReadSync = defineSyncTable(taskRead, {
   log: LOG.EVERY,
 });
 
-export const commentThreadReadSync = defineSyncTable(commentThreadRead, {
+const commentThreadReadSync = defineSyncTable(commentThreadRead, {
   topics: [{ kind: TOPIC.ACCOUNT, column: commentThreadRead.userId }],
   log: LOG.EVERY,
 });
