@@ -70,7 +70,7 @@ import {
   PlusIcon,
   RotateCwIcon,
 } from "@repo/ui/icons";
-import { pageTab } from "@repo/ui/tab-strip-model";
+import { pageTab, tabKey } from "@repo/ui/tab-strip-model";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Equal, Option, Schema } from "effect";
 import {
@@ -85,6 +85,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import {
   type DescriptionCommentPlace,
@@ -95,8 +96,12 @@ import {
 } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
-import type { MenuAction } from "../desktop/action-menu.js";
-import { PAGE_COMMENTS_WIDTH, usePageCommentsWidth } from "../desktop/folded-groups.js";
+import { barMenu, type MenuAction } from "../desktop/action-menu.js";
+import {
+  PAGE_COMMENTS_WIDTH,
+  usePageCommentsWidth,
+  usePagePinsHidden,
+} from "../desktop/folded-groups.js";
 import {
   PAGE_COMMENT_LAYER,
   PAGE_COMMENTS,
@@ -113,6 +118,7 @@ import {
   useFindSource,
 } from "../find-in-tab.js";
 import { openPageInBrowserItem } from "../open-in-browser-item.js";
+import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import {
   COMMENTS_FILTER,
@@ -735,6 +741,13 @@ function withElement(draft: Draft, element: DraftPageElement | undefined): Draft
   return element === undefined ? rest : { ...rest, element };
 }
 
+const PIN_KEYS = [APP_COMMAND.TOGGLE_COMMENT_PINS] as const;
+
+const PAGE_PINS_WORDS = {
+  HIDE: "Hide comment pins",
+  SHOW: "Show comment pins",
+} as const;
+
 const COMMENTS_SHARE = 0.5;
 
 function pageReserve(row: HTMLElement): number {
@@ -822,10 +835,14 @@ function PagePaneBody({
   const review = usePageReview(comments?.control, page.id, version);
   const reviewing = phone ? undefined : review;
   const draftedOn = commenting.drafted?.element;
+  const pins = usePagePinsHidden();
 
   const marks = useMemo(
-    () => threadMarks(threads ?? [], reviewing?.held ?? [], draftedOn),
-    [threads, reviewing?.held, draftedOn],
+    () =>
+      pins.hidden
+        ? threadMarks([], [], draftedOn)
+        : threadMarks(threads ?? [], reviewing?.held ?? [], draftedOn),
+    [pins.hidden, threads, reviewing?.held, draftedOn],
   );
 
   const [hinted, setHinted] = useState<string | undefined>(undefined);
@@ -926,6 +943,30 @@ function PagePaneBody({
           },
         ];
 
+  const pinsSubject =
+    comments === undefined
+      ? undefined
+      : shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(pageTab(page.id)));
+
+  useShortcutTarget(bar?.shown === false ? undefined : pinsSubject, PIN_KEYS);
+  useAppCommand(
+    APP_COMMAND.TOGGLE_COMMENT_PINS,
+    comments === undefined || bar?.shown === false ? undefined : pins.toggle,
+  );
+
+  const pinsAction: MenuAction[] =
+    pinsSubject === undefined
+      ? []
+      : [
+          {
+            label: pins.hidden ? PAGE_PINS_WORDS.SHOW : PAGE_PINS_WORDS.HIDE,
+            icon: pins.hidden ? <GLYPH.SHOW /> : <GLYPH.HIDE />,
+            command: APP_COMMAND.TOGGLE_COMMENT_PINS,
+            subject: pinsSubject,
+            onSelect: pins.toggle,
+          },
+        ];
+
   const reload = () => {
     setReloads((was) => was + 1);
     void queryClient.resetQueries({ queryKey: pageSourcesKey(place, page.id) });
@@ -964,7 +1005,7 @@ function PagePaneBody({
     phone
       ? [
           versionSteps,
-          [...commentsAction, viewSourceAction, reloadAction],
+          [...commentsAction, ...pinsAction, viewSourceAction, reloadAction],
           zoom,
           showingSource ? [settings.action, copySource] : [],
           linkActions,
@@ -974,22 +1015,20 @@ function PagePaneBody({
           bar?.menu === false ? linkActions : inBrowser,
           showingSource ? [copySource] : [],
           zoom,
-          [viewSourceAction, reloadAction],
+          [...pinsAction, viewSourceAction, reloadAction],
         ].filter((group) => group.length > 0),
   );
 
   const barMenuGroups = [
     versionSteps,
-    [viewSourceAction, reloadAction],
+    [...pinsAction, viewSourceAction, reloadAction],
     showingSource ? [copySource] : [],
     zoom,
     linkActions,
   ].filter((group) => group.length > 0);
 
-  const barMenu =
-    bar?.menu === false || barMenuGroups.length === 0
-      ? undefined
-      : { thing: "Page", groups: barMenuGroups };
+  const paneMenu =
+    bar?.menu === false || barMenuGroups.length === 0 ? undefined : barMenu("Page", barMenuGroups);
 
   const tools = (
     <>
@@ -1057,13 +1096,13 @@ function PagePaneBody({
         ) : bar === undefined ? (
           <PaneBar
             title={"agentId" in place ? page.title : undefined}
-            menu={barMenu}
+            menu={paneMenu}
             actions={tools}
           />
         ) : bar.room === null ? null : (
           createPortal(
             <Activity mode={bar.shown ? "visible" : "hidden"}>
-              <PaneBarActions actions={tools} menu={barMenu} />
+              <PaneBarActions actions={tools} menu={paneMenu} />
             </Activity>,
             bar.room,
           )

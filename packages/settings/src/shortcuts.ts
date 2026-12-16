@@ -17,6 +17,7 @@ export const APP_COMMAND = {
   COPY_FULL_TRANSCRIPT: "copy-full-transcript",
   COPY_LINK: "copy-link",
   COMMENT_ON_SELECTION: "comment-on-selection",
+  TOGGLE_COMMENT_PINS: "toggle-comment-pins",
   MARK_TASK_DONE: "archive-plan",
   DELETE: "delete-plan",
   VERSION_HISTORY: "version-history",
@@ -300,6 +301,10 @@ export const APP_SHORTCUTS = {
   [APP_COMMAND.COMMENT_ON_SELECTION]: {
     label: "Comment",
     chord: { key: SHORTCUT_KEY.M, shift: true },
+  },
+  [APP_COMMAND.TOGGLE_COMMENT_PINS]: {
+    label: "Show or hide comment pins",
+    chord: { key: SHORTCUT_KEY.C, plain: true, shift: true },
   },
   [APP_COMMAND.TOGGLE_READ]: {
     label: "Mark as read or unread",
@@ -746,6 +751,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.COPY_CONTENT,
       APP_COMMAND.COPY_FULL_TRANSCRIPT,
       APP_COMMAND.COMMENT_ON_SELECTION,
+      APP_COMMAND.TOGGLE_COMMENT_PINS,
       APP_COMMAND.TOGGLE_READ,
       APP_COMMAND.REMIND_ME,
       APP_COMMAND.RESOLVE,
