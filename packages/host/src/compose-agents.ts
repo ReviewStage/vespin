@@ -1771,18 +1771,17 @@ function composed(
 
   const messageSearch = (params: MessageSearchParams) =>
     Effect.gen(function* () {
+      const answered = yield* Deferred.make<MessageSearchActAnswer>();
       const searches = messageSearches;
       const replaced = searches.waiting;
+      const starts = !searches.out;
       searches.turns += 1;
+      searches.waiting = { params, turn: searches.turns, answered };
+      searches.out = true;
 
       if (replaced !== undefined) yield* Deferred.succeed(replaced.answered, SEARCH_REPLACED);
-      const answered = yield* Deferred.make<MessageSearchActAnswer>();
-      searches.waiting = { params, turn: searches.turns, answered };
 
-      if (!searches.out) {
-        searches.out = true;
-        yield* FiberSet.run(searchFibers, askMessagesWaiting(searches));
-      }
+      if (starts) yield* FiberSet.run(searchFibers, askMessagesWaiting(searches));
 
       return yield* Deferred.await(answered);
     });
