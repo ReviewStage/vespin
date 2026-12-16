@@ -101,7 +101,7 @@ import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
 import { ownsOf } from "./coder-host/manager-match.js";
 import { startManager } from "./coder-host/manager-start.js";
-import { harnessTakesMode, permissionModeFor } from "./coder-host/permission-mode.js";
+import { harnessTakesMode } from "./coder-host/permission-mode.js";
 import {
   agentPullRequestReach,
   instancePublishedCache,
@@ -698,7 +698,7 @@ export function agentsProcedures(
       }
 
       if ("permissionMode" in body) {
-        const permissionMode = permissionModeFor(agent.kind, body.permissionMode);
+        const { permissionMode } = body;
 
         const route = Option.getOrUndefined(
           yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),

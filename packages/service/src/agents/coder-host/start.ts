@@ -1080,7 +1080,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     runtime.runtime,
     ask.permissionMode ?? permissionMode,
     member === undefined,
-    ask.kind,
   );
 
   if (startingMode === undefined) return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);

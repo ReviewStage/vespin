@@ -27,6 +27,7 @@ import {
   LOCAL_AGENT_REFUSAL,
   MESSAGE_SENDER,
 } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -418,7 +419,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager runs in Full access whatever its creator's Default permissions, while a coding agent they start takes them",
+    "a Manager and a coding agent each take their creator's Default permissions, while an automated start stays in Full access",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -440,15 +441,35 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           yield* promptAsk(owner, workspaceId),
         ).pipe(Effect.provide(services));
 
-        const modes = yield* Effect.forEach([manager.agent.id, coder.agent.id], (id) =>
-          Effect.map(
-            readAgent(owner, id),
-            (stored) =>
-              Option.getOrThrow(stored).permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
-          ),
+        const automated = yield* startAgent(agentSessions, owner, {
+          taskId: null,
+          workspaceId,
+          repository: null,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+          automationOrigin: {
+            name: "Nightly check",
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+            prompt: TASK,
+          },
+        }).pipe(Effect.provide(services));
+
+        const modes = yield* Effect.forEach(
+          [manager.agent.id, coder.agent.id, automated.agent.id],
+          (id) =>
+            Effect.map(
+              readAgent(owner, id),
+              (stored) =>
+                Option.getOrThrow(stored).permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+            ),
         );
 
-        expect(modes).toEqual([AGENT_PERMISSION_MODE.FULL_ACCESS, AGENT_PERMISSION_MODE.ASK]);
+        expect(modes).toEqual([
+          AGENT_PERMISSION_MODE.ASK,
+          AGENT_PERMISSION_MODE.ASK,
+          AGENT_PERMISSION_MODE.FULL_ACCESS,
+        ]);
       }),
   );
 
