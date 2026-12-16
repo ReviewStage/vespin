@@ -46,8 +46,10 @@ import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import {
+  LAUNCH_SENTRY_ARM,
   LAUNCH_SENTRY_TEST,
   launchFixtureProfile,
+  launchSentryArm,
   launchSentryTest,
 } from "./host/launch-arguments.js";
 import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
@@ -120,7 +122,20 @@ function sentryBuild(): SentryBuild {
   );
 }
 
-const reportable = sentryReportingEnabled(launchFixtureProfile() === undefined, sentryBuild().dsn);
+const SENTRY_ARM = launchSentryArm();
+
+const ARM_REPLAYS =
+  SENTRY_ARM !== LAUNCH_SENTRY_ARM.NO_REPLAY &&
+  SENTRY_ARM !== LAUNCH_SENTRY_ARM.NO_REPLAY_NO_PROFILING;
+
+const ARM_REPLAYS_SESSIONS = ARM_REPLAYS && SENTRY_ARM !== LAUNCH_SENTRY_ARM.BUFFER_ONLY;
+
+const ARM_PROFILES = SENTRY_ARM !== LAUNCH_SENTRY_ARM.NO_REPLAY_NO_PROFILING;
+
+const reportable = sentryReportingEnabled(
+  launchFixtureProfile() === undefined || SENTRY_ARM !== undefined,
+  sentryBuild().dsn,
+);
 
 let standing = reportable && crashReportsModule.sharesUsageData();
 
@@ -163,10 +178,10 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
     beforeSendLog: (log) => logNamingAccount(log, namedAccountId),
     beforeSendTransaction: transactionWithoutRouteKeys,
     tracesSampleRate: 1,
-    ...(launch ? { profilesSampleRate: 1 } : undefined),
+    ...(launch && ARM_PROFILES ? { profilesSampleRate: 1 } : undefined),
     enableUserInteractionTracing: true,
-    replaysSessionSampleRate: 1,
-    replaysOnErrorSampleRate: 1,
+    replaysSessionSampleRate: ARM_REPLAYS_SESSIONS ? 1 : 0,
+    replaysOnErrorSampleRate: ARM_REPLAYS ? 1 : 0,
     integrations: (defaults) => [
       ...defaults.flatMap((integration) => {
         if (integration.name === REPLACED_INTEGRATION.TRACING) return [tracing];
@@ -177,7 +192,7 @@ function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof ini
           ? []
           : [integration];
       }),
-      mobileReplayIntegration(REPLAY_MASKING),
+      ...(ARM_REPLAYS ? [mobileReplayIntegration(REPLAY_MASKING)] : []),
       { name: "TapNames", setup: (client) => client.on("spanStart", nameTap) },
     ],
     tracePropagationTargets: [],
@@ -233,6 +248,8 @@ function startCrashReports(): void {
   const updateId = otaUpdateId();
 
   init(sentryOptions(standing, true));
+
+  if (SENTRY_ARM !== undefined) setTag("sentry_arm", SENTRY_ARM);
 
   if (updateId !== undefined) setTag(OTA_UPDATE_TAG, updateId);
   else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);

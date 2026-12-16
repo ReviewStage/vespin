@@ -39,6 +39,7 @@ const LAUNCH_ARGUMENT = {
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
   SENTRY_TEST: "sentryTest",
+  SENTRY_ARM: "sentryArm",
   MEDIA_ORIGIN: "mediaOrigin",
 } as const;
 
@@ -74,6 +75,15 @@ export const LAUNCH_LIVE_ACTIVITY = {
 } as const;
 
 export type LaunchLiveActivity = (typeof LAUNCH_LIVE_ACTIVITY)[keyof typeof LAUNCH_LIVE_ACTIVITY];
+
+export const LAUNCH_SENTRY_ARM = {
+  SHIPPED: "shipped",
+  BUFFER_ONLY: "bufferOnly",
+  NO_REPLAY: "noReplay",
+  NO_REPLAY_NO_PROFILING: "noReplayNoProfiling",
+} as const;
+
+export type LaunchSentryArm = (typeof LAUNCH_SENTRY_ARM)[keyof typeof LAUNCH_SENTRY_ARM];
 
 export type LaunchSentryTest = (typeof LAUNCH_SENTRY_TEST)[keyof typeof LAUNCH_SENTRY_TEST];
 
@@ -316,4 +326,10 @@ export function launchSentryTest(): LaunchSentryTest | undefined {
   const named: unknown = LAUNCH[LAUNCH_ARGUMENT.SENTRY_TEST];
 
   return Object.values(LAUNCH_SENTRY_TEST).find((test) => test === named);
+}
+
+export function launchSentryArm(): LaunchSentryArm | undefined {
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.SENTRY_ARM];
+
+  return Object.values(LAUNCH_SENTRY_ARM).find((arm) => arm === named);
 }

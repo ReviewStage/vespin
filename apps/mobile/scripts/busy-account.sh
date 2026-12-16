@@ -126,6 +126,10 @@ profile_args=()
 if ((hermes_profile)); then
     profile_args=(-hermesProfileSeconds "$seconds")
 fi
+if [[ -n "${SENTRY_ARM:-}" ]]; then
+    profile_args+=(-sentryArm "$SENTRY_ARM")
+    echo "sentry arm $SENTRY_ARM"
+fi
 launched=$(xcrun simctl launch "$udid" "$BUNDLE_ID" -authServer stub -busyAccount true ${origin[@]+"${origin[@]}"} ${profile_args[@]+"${profile_args[@]}"})
 pid=${launched##*: }
 date +%s >"$output/launched-at"
