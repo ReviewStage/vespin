@@ -79,7 +79,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ChannelMessage,
   EmptyState,
-  GlyphSlot,
   NewMessagesRule,
   newMessagesStandingOf,
   PlaceholderScope,
@@ -98,8 +97,6 @@ import {
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
-import { ICON_SIZE } from "@repo/ui/icons";
-import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -341,16 +338,6 @@ function sentTime(at: number): ReactNode {
   return <Time at={at} look={TIME_LOOK.DAY} />;
 }
 
-function ChatFace({ face }: { face: ManagerFaceValue | undefined }): ReactNode {
-  return face === undefined ? (
-    <GlyphSlot size={ICON_SIZE.LARGE}>
-      <EntityGlyph kind={ENTITY_KIND.AGENT} />
-    </GlyphSlot>
-  ) : (
-    <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />
-  );
-}
-
 function managerActor(manager: ChatManagerLook): Actor {
   return {
     kind: ACTOR_KIND.AGENT,
@@ -364,6 +351,10 @@ function managerActor(manager: ChatManagerLook): Actor {
 
 function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
   return <ActorRef actor={managerActor(manager)} nameOnly />;
+}
+
+function ManagerAvatar({ manager }: { manager: ChatManagerLook }): ReactNode {
+  return <ActorRef actor={managerActor(manager)} size={ACTOR_SIZE.CARD} faceOnly />;
 }
 
 function useWorkToggle(): ChatWorkToggle {
@@ -426,7 +417,7 @@ function ManagerMessage({
         <>
           <ChannelMessage
             messageId={message.id}
-            avatar={<ChatFace face={doors.manager.face} />}
+            avatar={<ManagerAvatar manager={doors.manager} />}
             name={<ManagerName manager={doors.manager} />}
             at={sentTime(message.createdAt)}
             sentAt={message.createdAt}
@@ -2224,7 +2215,7 @@ function ManagerThreadTabBody({
       return (
         <AskQuietMessage
           quiet={row.quiet}
-          avatar={<ChatFace face={doors.manager.face} />}
+          avatar={<ManagerAvatar manager={doors.manager} />}
           name={<ManagerName manager={doors.manager} />}
         />
       );

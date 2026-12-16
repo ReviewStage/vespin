@@ -673,7 +673,7 @@ test("a replaced ask draws as its Manager's own settled line, as a withdrawn ask
   );
 
   assert.ok(
-    lines.some((line) => line.startsWith(`Chief of Staff ${INBOX_EVENT_WORDS.REPLACED}`)),
+    lines.some((line) => line.includes(`Chief of Staff ${INBOX_EVENT_WORDS.REPLACED}`)),
     lines.join("\n"),
   );
 });

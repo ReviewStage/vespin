@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { isGithubRepositoryName } from "@repo/wire";
 import { Result, Schema } from "effect";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   githubRepositoryFullNameSchema,
   LINK_DESTINATION,
   mentionMarkdownLink,
+  pageOnAgentTask,
   readLink,
   readMarkdownLink,
 } from "./link-grammar.js";
@@ -53,5 +54,23 @@ describe("a link to vespin.dev", () => {
       workspace: "acme",
       place: { kind: LINK_DESTINATION.INBOX },
     });
+  });
+});
+
+describe("a page linked under the agent that showed it", () => {
+  it("opens under the agent's task, where an agent on a task files its pages, and stays under a taskless agent", () => {
+    const page = { kind: LINK_DESTINATION.PAGE, agentId: "a1", pageId: "p1" } as const;
+    const taskOf = (agentId: string) => (agentId === "a1" ? "t1" : null);
+
+    expect(pageOnAgentTask(page, taskOf)).toEqual({
+      kind: LINK_DESTINATION.PAGE,
+      taskId: "t1",
+      pageId: "p1",
+    });
+    expect(pageOnAgentTask({ ...page, agentId: "manager" }, taskOf)).toEqual({
+      ...page,
+      agentId: "manager",
+    });
+    expect(pageOnAgentTask(page, () => undefined)).toEqual(page);
   });
 });
