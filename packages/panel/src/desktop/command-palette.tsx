@@ -2559,7 +2559,7 @@ const PaletteBody = memo(function PaletteBody({
 
   const band = useMemo(
     () => <PaletteFilters filters={filters} filter={filter} onFilter={setFilter} />,
-    [filters, filter],
+    [filters, filter, setFilter],
   );
 
   return (

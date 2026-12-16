@@ -17,11 +17,7 @@ export interface MessageSearchRead {
 
 const NO_HITS: readonly MessageSearchHit[] = [];
 
-interface AskedIn extends MessageSearchAsked {
-  readonly workspaceId: string;
-}
-
-function sameAsk(first: AskedIn | undefined, second: AskedIn | undefined): boolean {
+function sameAsk(first: MessageSearchAsked | undefined, second: MessageSearchAsked | undefined) {
   return (
     first?.workspaceId === second?.workspaceId &&
     first?.query === second?.query &&
@@ -35,26 +31,25 @@ export function useMessageSearch(
   workspaceId: string | undefined,
   asked: boolean,
 ): MessageSearchRead {
-  const params =
-    asked && workspaceId !== undefined ? messageSearchAsked(typed, readerZone()) : undefined;
-
   const wanted =
-    params === undefined || workspaceId === undefined ? undefined : { ...params, workspaceId };
+    asked && workspaceId !== undefined
+      ? messageSearchAsked(typed, readerZone(), undefined, workspaceId)
+      : undefined;
 
-  const [settled, setSettled] = useState<AskedIn | undefined>(undefined);
+  const [settled, setSettled] = useState<MessageSearchAsked | undefined>(undefined);
   const waiting = wanted !== undefined && !sameAsk(wanted, settled);
   const query = wanted?.query;
   const filters = wanted?.filters;
   const sort = wanted?.sort;
 
   useEffect(() => {
-    if (!waiting || workspaceId === undefined || query === undefined) return;
+    if (!waiting || query === undefined) return;
 
-    const next: AskedIn = {
+    const next: MessageSearchAsked = {
       query,
-      workspaceId,
       ...(filters === undefined ? undefined : { filters }),
       ...(sort === undefined ? undefined : { sort }),
+      ...(workspaceId === undefined ? undefined : { workspaceId }),
     };
 
     const pause = setTimeout(() => setSettled(next), TASK_SEARCH_PAUSE_MILLIS);
@@ -70,23 +65,24 @@ export function useMessageSearch(
       settled?.filters ?? null,
       settled?.sort ?? null,
     ],
-    queryFn: () => askAct(ACT_KIND.MESSAGE_SEARCH, settled ?? { query: "", workspaceId: "" }),
+    queryFn: () => askAct(ACT_KIND.AGENTS_MESSAGE_SEARCH, settled ?? { query: "" }),
     enabled: settled !== undefined,
     placeholderData: keepPreviousData,
     retry: false,
   });
 
-  if (wanted === undefined)
-    return { hits: NO_HITS, reading: false, failed: false, onRetry: () => void read.refetch() };
+  const onRetry = () => void read.refetch();
+
+  if (wanted === undefined) return { hits: NO_HITS, reading: false, failed: false, onRetry };
 
   const answer = read.data;
+  const busy = waiting || read.isFetching;
   const failed = read.isError || (answer !== undefined && "failure" in answer);
-  const hits = answer !== undefined && "hits" in answer ? answer.hits : NO_HITS;
 
   return {
-    hits,
-    reading: waiting || read.isFetching,
-    failed: !waiting && !read.isFetching && failed,
-    onRetry: () => void read.refetch(),
+    hits: answer !== undefined && "hits" in answer ? answer.hits : NO_HITS,
+    reading: busy,
+    failed: !busy && failed,
+    onRetry,
   };
 }
