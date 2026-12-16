@@ -363,7 +363,23 @@ export function useAgentComposer(
         });
       }
 
-      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+      const typedOut = (ask.pasted ?? []).filter((words) => !pictures.pasteText(words));
+
+      if (typedOut.length > 0) {
+        setWords((typed) => {
+          const next = typedOut.reduce(chiefWordsLaid, typed);
+          noteOwnDraft(next);
+
+          return next;
+        });
+      }
+
+      const unreadable = ask.unreadable ?? 0;
+
+      if ((ask.pictures?.length ?? 0) + unreadable > 0)
+        pictures.drop(ask.pictures ?? [], unreadable);
+
+      if (ask.files !== undefined && ask.files.length > 0) pictures.dropFiles(ask.files);
     },
     () => setFocusAsk((count) => count + 1),
   );

@@ -207,6 +207,7 @@ import {
   type RowAction,
   type RowAsker,
   RowDisclosure,
+  type RowDrop,
   type RowFold,
   RowForEach,
   RowList,
@@ -252,7 +253,7 @@ import {
   useState,
 } from "react";
 import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
-import { useWorkspaceChief } from "../agents/chief-ask.js";
+import { type ChiefAsk, layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
@@ -2744,8 +2745,19 @@ export function ManagerTaskRow({
       link={link}
       {...acts}
       preview={managerPreview({ ...preview, face })}
+      onDrop={(drop) => layOnAgent(agent.id, askOfDrop(drop))}
     />
   );
+}
+
+function askOfDrop(drop: RowDrop): ChiefAsk {
+  return {
+    words: drop.links.join("\n"),
+    pasted: drop.texts,
+    pictures: drop.pictures,
+    files: drop.files,
+    unreadable: drop.unreadable,
+  };
 }
 
 function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {

@@ -78,6 +78,10 @@ import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
   dragLink,
+  dropOnRow,
+  type RowDrop,
+  type RowDropFill,
+  rowDropCarries,
   rowHeard,
   rowMenu,
   rowSwipes,
@@ -287,6 +291,7 @@ export type RowActs = {
   readonly preview?: RowPreview | undefined;
   readonly link?: string | undefined;
   readonly question?: RowQuestion | undefined;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
 };
 
 type RowHolder = { readonly name: string } & (
@@ -574,6 +579,45 @@ export function rowPlacement(
   ];
 }
 
+function rowDropFill(
+  colors: BrandColors,
+  inset: RowInset,
+  {
+    reach = 0,
+    system = false,
+    grouped = false,
+    sidebarVertical,
+  }: {
+    readonly reach?: number | undefined;
+    readonly system?: boolean | undefined;
+    readonly grouped?: boolean | undefined;
+    readonly sidebarVertical?: number | undefined;
+  },
+): RowDropFill {
+  if (system) {
+    const across = inset.margin - ROW_INSET.FILL;
+    const verticalFill = sidebarVertical ?? ROW_INSET.VERTICAL;
+
+    return {
+      color: colors.SELECTED,
+      corner: RADIUS.L,
+      leading: -across,
+      trailing: -(across + reach),
+      vertical: -verticalFill,
+    };
+  }
+
+  if (grouped) return { color: colors.SELECTED, corner: 0, leading: 0, trailing: 0, vertical: 0 };
+
+  return {
+    color: colors.SELECTED,
+    corner: RADIUS.M,
+    leading: ROW_INSET.FILL,
+    trailing: ROW_INSET.FILL - reach,
+    vertical: 0,
+  };
+}
+
 const KEPT_INSET_REACH = ROW_INSET.VERTICAL;
 
 export function useKeptInsetSelection(id: string | undefined) {
@@ -672,6 +716,7 @@ export function RowFrame({
   preview,
   link,
   question,
+  onDrop,
   vertical,
   indent,
   dot,
@@ -763,6 +808,15 @@ export function RowFrame({
 
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
+  const reach = disclosed ? inset.margin + chevronRoom : 0;
+
+  const dropped = (drop: RowDrop) => {
+    const others = { ...drop, links: drop.links.filter((each) => each !== link) };
+
+    if (!rowDropCarries(others)) return;
+    onDrop?.(others);
+    open?.(id);
+  };
 
   const shown =
     pickedRows === undefined ? (
@@ -787,11 +841,19 @@ export function RowFrame({
       dot,
       column,
       rule,
-      reach: disclosed ? inset.margin + chevronRoom : 0,
+      reach,
       system,
       grouped,
       sidebarVertical,
     }),
+    ...(onDrop === undefined || choosing
+      ? []
+      : [
+          dropOnRow(
+            rowDropFill(colors, inset, { reach, system, grouped, sidebarVertical }),
+            dropped,
+          ),
+        ]),
     ...(heard === undefined
       ? []
       : [

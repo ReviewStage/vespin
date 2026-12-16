@@ -23,6 +23,7 @@ const MODIFIER = {
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
+  DROP_ON_ROW: "vespinDropOnRow",
   ROW_MENU: "vespinRowMenu",
   ROW_SWIPES: "vespinRowSwipes",
   ROW_HEARD: "vespinRowHeard",
@@ -158,6 +159,26 @@ const DroppedPicturesSchema = Schema.Struct({
 
 const DroppedLinkSchema = Schema.Struct({ url: Schema.String });
 
+const DroppedFileSchema = Schema.Struct({
+  uri: Schema.String,
+  name: Schema.String,
+  mimeType: Schema.String,
+});
+
+const RowDropSchema = Schema.Struct({
+  pictures: Schema.Array(Schema.String),
+  files: Schema.Array(DroppedFileSchema),
+  links: Schema.Array(Schema.String),
+  texts: Schema.Array(Schema.String),
+  unreadable: Schema.Number,
+});
+
+export type DroppedFile = typeof DroppedFileSchema.Type;
+
+export type RowDrop = typeof RowDropSchema.Type;
+
+const decodeRowDrop = Schema.decodeUnknownOption(RowDropSchema);
+
 const PressedPlaceSchema = Schema.Struct({ path: Schema.Array(Schema.Number) });
 
 const decodePressedPlace = Schema.decodeUnknownOption(PressedPlaceSchema);
@@ -198,6 +219,38 @@ export function dropLink(onDrop: (url: string) => void): ModifierConfig {
       decodeDroppedLink,
       Option.map(({ url }) => onDrop(url)),
     ),
+  );
+}
+
+export interface RowDropFill {
+  readonly color: string;
+  readonly corner: number;
+  readonly leading: number;
+  readonly trailing: number;
+  readonly vertical: number;
+}
+
+export function rowDropCarries(drop: RowDrop): boolean {
+  return (
+    drop.pictures.length + drop.files.length + drop.links.length + drop.texts.length > 0 ||
+    drop.unreadable > 0
+  );
+}
+
+export function dropOnRow(fill: RowDropFill, onDrop: (drop: RowDrop) => void): ModifierConfig {
+  return createModifierWithEventListener(
+    MODIFIER.DROP_ON_ROW,
+    flow(
+      decodeRowDrop,
+      Option.map((drop) => (rowDropCarries(drop) ? onDrop(drop) : undefined)),
+    ),
+    {
+      fill: fill.color,
+      corner: fill.corner,
+      leading: fill.leading,
+      trailing: fill.trailing,
+      vertical: fill.vertical,
+    },
   );
 }
 

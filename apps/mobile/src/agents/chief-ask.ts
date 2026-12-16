@@ -10,6 +10,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import type { PickedNativeFile } from "../native-interactions-module.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
@@ -20,6 +21,9 @@ import { useChiefOfStaff } from "./use-managers.js";
 export interface ChiefAsk {
   readonly words?: string | undefined;
   readonly pictures?: readonly string[] | undefined;
+  readonly files?: readonly PickedNativeFile[] | undefined;
+  readonly pasted?: readonly string[] | undefined;
+  readonly unreadable?: number | undefined;
 }
 
 interface OwedAsk {
@@ -56,7 +60,13 @@ function toldNow(): number {
 }
 
 function carries(ask: ChiefAsk): boolean {
-  return (ask.words?.trim() ?? "") !== "" || (ask.pictures?.length ?? 0) > 0;
+  return (
+    (ask.words?.trim() ?? "") !== "" ||
+    (ask.pictures?.length ?? 0) > 0 ||
+    (ask.files?.length ?? 0) > 0 ||
+    (ask.pasted?.length ?? 0) > 0 ||
+    (ask.unreadable ?? 0) > 0
+  );
 }
 
 function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
@@ -66,8 +76,16 @@ function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
 
   const words = [was.words, ask.words].filter((each) => (each?.trim() ?? "") !== "").join("\n\n");
   const pictures = (ask.pictures?.length ?? 0) > 0 ? ask.pictures : was.pictures;
+  const files = [...(was.files ?? []), ...(ask.files ?? [])];
+  const pasted = [...(was.pasted ?? []), ...(ask.pasted ?? [])];
+  const unreadable = (was.unreadable ?? 0) + (ask.unreadable ?? 0);
 
-  return { words, pictures };
+  return { words, pictures, files, pasted, unreadable };
+}
+
+export function layOnAgent(agentId: string, ask: ChiefAsk): void {
+  laid.set(agentId, joined(laid.get(agentId), ask));
+  tell();
 }
 
 export function askChief(ask: ChiefAsk = {}): void {
@@ -125,8 +143,7 @@ export function useChiefAsks(): void {
   const asked = owed;
 
   const open = useEffectEvent((chiefId: string, ask: ChiefAsk) => {
-    laid.set(chiefId, joined(laid.get(chiefId), ask));
-    tell();
+    layOnAgent(chiefId, ask);
 
     if (APP_SIDEBAR) {
       if (shownAgent !== chiefId) pickAgent(chiefId);

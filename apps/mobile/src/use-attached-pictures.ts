@@ -353,6 +353,7 @@ export interface AttachedPictures {
   readonly attachCamera: () => void;
   readonly attachFiles: () => void;
   readonly drop: (uris: readonly string[], unreadable: number) => void;
+  readonly dropFiles: (files: readonly PickedNativeFile[]) => void;
   readonly opening: boolean;
   readonly reading: boolean;
   readonly detach: (id: string) => void;
@@ -719,28 +720,43 @@ export function useAttachedPictures(
     }
 
     pickFiles(room > 1)
-      .then(async (picked) => {
-        const chosen = picked.slice(0, room);
-
-        for (const extra of picked.slice(room)) deleteSaved(extra.uri);
-
-        if (chosen.length === 0) return;
-        setReads((count) => count + 1);
-        const reserved = reserve(chosen.length);
-
-        try {
-          add(await Promise.all(chosen.map((file) => readPickedFile(file, bounds))), reserved);
-        } catch (cause: unknown) {
-          reservations.settle(reserved.map(({ id }) => id));
-          throw cause;
-        } finally {
-          setReads((count) => count - 1);
-        }
-      })
+      .then(takeFiles)
       .catch((cause: unknown) => {
         console.error("The file picker did not open.", cause);
         onNote(FILES_FAILED);
       });
+  };
+
+  const takeFiles = async (picked: readonly PickedNativeFile[]) => {
+    const room = Math.max(0, bounds.most - held.current.length);
+    const chosen = picked.slice(0, room);
+
+    for (const extra of picked.slice(room)) deleteSaved(extra.uri);
+
+    if (chosen.length === 0) {
+      if (picked.length > 0) onNote(bounds.full);
+
+      return;
+    }
+
+    setReads((count) => count + 1);
+    const reserved = reserve(chosen.length);
+
+    try {
+      add(await Promise.all(chosen.map((file) => readPickedFile(file, bounds))), reserved);
+    } catch (cause: unknown) {
+      reservations.settle(reserved.map(({ id }) => id));
+      throw cause;
+    } finally {
+      setReads((count) => count - 1);
+    }
+  };
+
+  const dropFiles = (files: readonly PickedNativeFile[]) => {
+    void takeFiles(files).catch((cause: unknown) => {
+      console.error("The dropped files were not read.", cause);
+      onNote(FILES_FAILED);
+    });
   };
 
   const pastedNames = useRef(new Set<string>());
@@ -809,6 +825,7 @@ export function useAttachedPictures(
     attachCamera,
     attachFiles,
     drop,
+    dropFiles,
     opening,
     reading: reads > 0,
     detach: (id) => {
