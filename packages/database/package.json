@@ -168,6 +168,7 @@
     "./models/workspace-activity": "./src/models/workspace-activity.js",
     "./models/workspace-billing": "./src/models/workspace-billing.js",
     "./schemas": "./src/schemas/index.js",
+    "./search-expressions": "./src/search-expressions.js",
     "./schemas/account-provider-key": "./src/schemas/account-provider-key.js",
     "./schemas/github-personal-token": "./src/schemas/github-personal-token.js",
     "./schemas/auth": "./src/schemas/auth.js",

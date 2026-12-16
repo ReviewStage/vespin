@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { PgliteClient } from "@effect/sql-pglite";
 import { PGlite, types } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import * as PgliteDrizzle from "drizzle-orm/effect-pglite";
 import { Duration, Effect, Layer, ManagedRuntime, Redacted, Stream } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -12,7 +13,10 @@ import { SyncListener, syncListenerOverUrl, syncNotifyOver } from "../sync/liste
 import { SYNC_CHANNEL } from "../sync/notification.js";
 import { cloneStoreTestPostgres, STORE_TEST_DATABASE_ENVIRONMENT } from "./test-postgres.js";
 
-const PG_DRIVER_PARSERS = { parsers: { [types.INT8]: (value: string) => value } } as const;
+const PGLITE_OPTIONS = {
+  parsers: { [types.INT8]: (value: string) => value },
+  extensions: { pg_trgm },
+} as const;
 
 export const sqlClientOverPglite = (
   client: PGlite,
@@ -29,7 +33,7 @@ export const MIGRATED_PGLITE_ENVIRONMENT = {
 let migratedDataDirectory: Promise<Blob> | undefined;
 
 async function migrateFreshPglite(): Promise<PGlite> {
-  const client = new PGlite(PG_DRIVER_PARSERS);
+  const client = new PGlite(PGLITE_OPTIONS);
   const migrationRuntime = ManagedRuntime.make(sqlClientOverPglite(client));
 
   try {
@@ -63,7 +67,7 @@ export async function openMigratedPglite(): Promise<PGlite> {
   }
 
   if (migratedDataDirectory !== undefined) {
-    return new PGlite({ ...PG_DRIVER_PARSERS, loadDataDir: await migratedDataDirectory });
+    return new PGlite({ ...PGLITE_OPTIONS, loadDataDir: await migratedDataDirectory });
   }
 
   const first = migrateFreshPglite();
@@ -107,7 +111,7 @@ function pgliteSqlClientOver(open: () => Promise<PGlite>) {
 const pgliteSqlClient = pgliteSqlClientOver(openMigratedPglite);
 
 export const unmigratedPgliteSqlClient: Layer.Layer<DatabaseServices, SqlError> =
-  pgliteSqlClientOver(async () => new PGlite(PG_DRIVER_PARSERS));
+  pgliteSqlClientOver(async () => new PGlite(PGLITE_OPTIONS));
 
 function postgresSqlClient(connectionString: string) {
   return Layer.unwrap(

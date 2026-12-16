@@ -25,6 +25,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { taskSearchDocument, trigramIndexed } from "../search-expressions.js";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -82,6 +83,9 @@ export const task = pgTable(
     index("task_from_message")
       .on(sql`(${table.fromMessage}->>'agentId')`, sql`(${table.fromMessage}->>'chatId')`)
       .where(sql`${table.fromMessage} is not null`),
+    index("task_search").using("gin", taskSearchDocument(table)),
+    index("task_name_search_trigram").using("gin", trigramIndexed(table.name)),
+    index("task_description_search_trigram").using("gin", trigramIndexed(table.description)),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),
   ],
 );
