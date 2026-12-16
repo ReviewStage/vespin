@@ -10,5 +10,6 @@
   "packages/panel/src/tasks/shown-page.tsx": "Each inline page version's last measured height, so a transcript row drawn again stands at it rather than jumping: a measurement's cache, no view choice.",
   "packages/panel/src/tasks/side-panel-session.ts": "The side panel tabs this window opened that reopen by id (pages, files, threads, transcripts, browsers), kept for its session so a reload opens them again: tabs the window holds, no view choice.",
   "packages/panel/src/tasks/terminal-held.ts": "The terminals this window opened for an agent, cloud or Local, by id and name, kept for its session so a reload opens their tabs again: data the shells hold, no view choice.",
+  "packages/panel/src/tips/command-log.ts": "The commands a sidebar tip teaches that this device has run, written from runAppCommand outside React so a tip already used is skipped: a usage memory, no view choice.",
   "packages/panel/src/update-toast.ts": "The version whose update the toast last announced: a notice's memory, no view choice."
 }

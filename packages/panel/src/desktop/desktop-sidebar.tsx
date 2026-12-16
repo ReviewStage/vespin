@@ -1034,6 +1034,7 @@ function SidebarColumn({
             shown={overlay.inSight}
             settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
             callDocked={!sidebar.collapsed}
+            workspaceId={tasks.workspace?.id}
             onSettings={placeDoors.onSettings}
             onSettingsPreload={placeDoors.onSettingsPreload}
             onSignOut={placeDoors.onSignOut}

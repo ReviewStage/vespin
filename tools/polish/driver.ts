@@ -103,11 +103,6 @@ interface ScreencastOptions {
   readonly size: FrameSize;
 }
 
-interface RecordVideoOptions {
-  readonly dir: string;
-  readonly size?: FrameSize;
-}
-
 interface PlaywrightScreencast {
   start(options: ScreencastOptions): Promise<object>;
   stop(): Promise<void>;
@@ -117,7 +112,6 @@ interface ContextOptions extends Partial<MediaOptions> {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly hasTouch?: boolean;
   readonly isMobile?: boolean;
-  readonly recordVideo?: RecordVideoOptions;
 }
 
 interface ElectronLaunchOptions extends TimeoutOptions {
@@ -138,12 +132,9 @@ interface PlaywrightConsoleMessage {
   location(): PlaywrightConsoleLocation;
 }
 
-interface PlaywrightVideo {
-  path(): Promise<string>;
-}
-
 interface PlaywrightLocator {
   first(): PlaywrightLocator;
+  all(): Promise<PlaywrightLocator[]>;
   getByRole(role: string, options: RoleOptions): PlaywrightLocator;
   click(options: ClickOptions): Promise<void>;
   hover(options: TimeoutOptions): Promise<void>;
@@ -163,7 +154,6 @@ export interface PlaywrightPage {
   evaluate<Result>(script: string): Promise<Result>;
   emulateMedia(options: MediaOptions): Promise<void>;
   screenshot(options: ScreenshotOptions): Promise<Buffer>;
-  video(): PlaywrightVideo | null;
   screencast: PlaywrightScreencast;
   on(event: "pageerror", listener: (error: Error) => void): void;
   on(event: "console", listener: (message: PlaywrightConsoleMessage) => void): void;

@@ -1,4 +1,8 @@
-import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import {
+  ACCOUNT_STATUS,
+  type AccountSnapshot,
+  signedInAccountId,
+} from "@repo/credentials/snapshot";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -48,10 +52,11 @@ import { pressMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, type ActorSize } from "../actor-ref.js";
 import { runAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
-import { CallCardDock } from "../call/standing-call.js";
+import { CallCardDock, useCallCardStanding } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useOpenPerson } from "../person-door.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
+import { SidebarTip } from "../tips/sidebar-tip.js";
 import { useReadyToastStanding } from "../update-toast.js";
 import { selectCapability, selectUpdateNeeded, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
@@ -80,19 +85,15 @@ export function AccountAvatar({
   );
 }
 
-function UpdatePill({
-  word,
-  hint,
-  icon,
-  variant,
-  onClick,
-}: {
+interface UpdatePillLook {
   word: string;
   hint: string;
   icon: React.JSX.Element;
   variant: ButtonVariant;
   onClick: () => void;
-}): React.JSX.Element {
+}
+
+function UpdatePill({ word, hint, icon, variant, onClick }: UpdatePillLook): React.JSX.Element {
   const saying = useMemo<FoldingButtonHint>(
     () =>
       ({ children }) => <Tooltip label={hint}>{children}</Tooltip>,
@@ -114,7 +115,7 @@ function UpdatePill({
   );
 }
 
-function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Element | null {
+function useSidebarUpdatePill(updates: UpdateControl): UpdatePillLook | undefined {
   const { update } = updates;
 
   const offered = useAppStateSlice(selectCapability(HOST_CAPABILITY.UPDATES)) === true;
@@ -123,47 +124,43 @@ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Eleme
 
   const toastStanding = useReadyToastStanding();
 
-  if (!offered) return null;
+  if (!offered) return undefined;
 
   if (updateNeeded && update.status === UPDATE_STATUS.IDLE) {
-    return (
-      <UpdatePill
-        word="Update"
-        hint={`${BUILD_TOO_OLD_WORDS}. Check for the update.`}
-        icon={<UpdateIcon />}
-        variant={BUTTON_VARIANT.DANGER_TINT}
-        onClick={() => void updates.onCheck()}
-      />
-    );
+    return {
+      word: "Update",
+      hint: `${BUILD_TOO_OLD_WORDS}. Check for the update.`,
+      icon: <UpdateIcon />,
+      variant: BUTTON_VARIANT.DANGER_TINT,
+      onClick: () => void updates.onCheck(),
+    };
   }
 
-  if (!updateInSidebar(update)) return null;
+  if (!updateInSidebar(update)) return undefined;
 
   if (update.status === UPDATE_STATUS.READY) {
-    if (toastStanding) return null;
+    if (toastStanding) return undefined;
 
-    return (
-      <UpdatePill
-        word="Restart"
-        hint={`Restart to update to ${update.latestVersion}`}
-        icon={<UpdateIcon />}
-        variant={BUTTON_VARIANT.WORKING_TINT}
-        onClick={updates.onInstall}
-      />
-    );
+    return {
+      word: "Restart",
+      hint: `Restart to update to ${update.latestVersion}`,
+      icon: <UpdateIcon />,
+      variant: BUTTON_VARIANT.WORKING_TINT,
+      onClick: updates.onInstall,
+    };
   }
 
-  if (update.status !== UPDATE_STATUS.ERROR || update.latestVersion === undefined) return null;
+  if (update.status !== UPDATE_STATUS.ERROR || update.latestVersion === undefined) {
+    return undefined;
+  }
 
-  return (
-    <UpdatePill
-      word="Download"
-      hint={`Couldn't install ${update.latestVersion}. Download it from GitHub.`}
-      icon={<ExternalIcon />}
-      variant={BUTTON_VARIANT.DANGER_TINT}
-      onClick={updates.onOpenLatest}
-    />
-  );
+  return {
+    word: "Download",
+    hint: `Couldn't install ${update.latestVersion}. Download it from GitHub.`,
+    icon: <ExternalIcon />,
+    variant: BUTTON_VARIANT.DANGER_TINT,
+    onClick: updates.onOpenLatest,
+  };
 }
 
 function AccountHeading({
@@ -308,6 +305,7 @@ export function SidebarFoot({
   shown,
   settingsOpen,
   callDocked,
+  workspaceId,
   onSettings,
   onSettingsPreload,
   onSignOut,
@@ -315,6 +313,7 @@ export function SidebarFoot({
   account: AccountSnapshot;
   updates: UpdateControl;
   callDocked: boolean;
+  workspaceId: string | undefined;
   shown: boolean;
   settingsOpen: boolean;
   onSettings: () => void;
@@ -322,14 +321,19 @@ export function SidebarFoot({
   onSignOut: () => Promise<void>;
 }): React.JSX.Element {
   const preloadSettings = usePlacePreload(onSettingsPreload);
+  const pill = useSidebarUpdatePill(updates);
+  const toastStanding = useReadyToastStanding();
+  const callStanding = useCallCardStanding(callDocked);
+  const roomy = shown && callDocked && !callStanding && pill === undefined && !toastStanding;
 
   return (
     <SidebarFootBox>
       <CallCardDock docked={callDocked} surface={CALL_CARD_SURFACE.SIDEBAR} />
+      <SidebarTip accountId={signedInAccountId(account)} workspaceId={workspaceId} roomy={roomy} />
       <SidebarAccountRow>
         <AccountMenu account={account} shown={shown} onSignOut={onSignOut} />
         <OfflineMark />
-        <SidebarUpdate updates={updates} />
+        {pill === undefined ? null : <UpdatePill {...pill} />}
         <span className="sidebar-foot-end flex flex-none">
           <Tooltip label="Send feedback">
             <IconButton

@@ -146,6 +146,13 @@ export function StandingCallProvider({
   return <StandingCardContext value={value}>{children}</StandingCardContext>;
 }
 
+export function useCallCardStanding(docked: boolean): boolean {
+  const standing = useContext(StandingCardContext);
+  const agentShown = useContext(CallAgentShownContext);
+
+  return docked && standing !== undefined && standing.agentId !== agentShown;
+}
+
 export function CallCardDock({
   docked,
   surface,
