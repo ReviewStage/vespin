@@ -1098,10 +1098,56 @@ const waitOnMemberPosts = SqlSchema.findAll({
           and(
             eq(slackMember.organizationId, organizationId),
             eq(slackMember.slackUserId, slackUserId),
-            isNotNull(slackMember.sealedUserToken),
           ),
         )
         .for("share"),
+    ),
+});
+
+const findSlackIdHolders = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, slackUserId: Schema.String }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, slackUserId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackMember.userId })
+        .from(slackMember)
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, slackMember.organizationId),
+            eq(member.userId, slackMember.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.slackUserId, slackUserId),
+          ),
+        ),
+    ),
+});
+
+const lockMemberAs = SqlSchema.findAll({
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    userId: Schema.String,
+    slackUserId: Schema.String,
+  }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ organizationId, userId, slackUserId }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: slackMember.userId })
+        .from(slackMember)
+        .where(
+          and(
+            eq(slackMember.organizationId, organizationId),
+            eq(slackMember.userId, userId),
+            eq(slackMember.slackUserId, slackUserId),
+          ),
+        )
+        .for("update"),
     ),
 });
 
@@ -1168,6 +1214,21 @@ export function heldSlackMemberToken(
       scopes: row.userScopes,
       token: token.success,
     });
+  });
+}
+
+export function lockSlackMemberAs(
+  organizationId: string,
+  userId: string,
+  slackUserId: string,
+): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const holders = yield* findSlackIdHolders({ organizationId, slackUserId });
+
+    if (holders.some((holder) => holder.userId !== userId)) return false;
+    yield* recordSlackMemberLookup(organizationId, userId, slackUserId);
+
+    return (yield* lockMemberAs({ organizationId, userId, slackUserId })).length > 0;
   });
 }
 

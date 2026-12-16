@@ -16,6 +16,7 @@ import { SLACK_MARK, useSignedInAccountId } from "./slack-config-token.js";
 const WORDS = {
   CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show as you. Replies with files come from the bot.`,
   UNCONNECTED: `Your replies and reactions come from the ${PRODUCT_NAME} bot. Connect to send them as you.`,
+  THROUGH_AGENTS: `Your replies and reactions from ${PRODUCT_NAME} show as you, through the Slack sign-in your agents use. Replies with files come from the bot.`,
   CONNECT: "Connect",
   READ_FAILED: "Couldn't check whether your Slack account is connected.",
   RETRY: "Retry",
@@ -36,12 +37,22 @@ function slackMemberTokenQuery(workspaceId: string, accountId: string | undefine
   };
 }
 
+function throughAgentsOf(answer: MemberTokenAnswer | undefined): boolean {
+  return answer !== undefined && !("failure" in answer) && answer.throughAgents === true;
+}
+
 function connectedOf(answer: MemberTokenAnswer | undefined): boolean | undefined {
   return answer === undefined || "failure" in answer ? undefined : answer.connected;
 }
 
-function descriptionOf(connected: boolean | undefined, readFailed: boolean): string | undefined {
+function descriptionOf(
+  connected: boolean | undefined,
+  readFailed: boolean,
+  throughAgents: boolean,
+): string | undefined {
   if (connected === undefined) return readFailed ? WORDS.READ_FAILED : undefined;
+
+  if (throughAgents) return WORDS.THROUGH_AGENTS;
 
   return connected ? WORDS.CONNECTED : WORDS.UNCONNECTED;
 }
@@ -60,6 +71,7 @@ export function SlackMemberTokenRow({
   const query = slackMemberTokenQuery(workspaceId, accountId);
   const read = useQuery(query);
   const connected = connectedOf(read.data);
+  const throughAgents = throughAgentsOf(read.data);
   const readFailed = read.isError || (read.data !== undefined && "failure" in read.data);
 
   useEffect(() => {
@@ -102,7 +114,7 @@ export function SlackMemberTokenRow({
       description={
         <>
           <ReplayMask>{place}</ReplayMask>
-          {` · ${descriptionOf(connected, readFailed) ?? ""}`}
+          {` · ${descriptionOf(connected, readFailed, throughAgents) ?? ""}`}
         </>
       }
       error={replayMaskedError(
@@ -133,6 +145,8 @@ export function SlackMemberTokenRow({
             </Button>
           );
         }
+
+        if (throughAgents) return null;
 
         return (
           <Button

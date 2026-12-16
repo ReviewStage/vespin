@@ -1502,7 +1502,10 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
-  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: slackMemberConnected }),
+  [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: ({ workspaceId }: { readonly workspaceId: string }) =>
+    workspaceId === WORKSPACE.PERSONAL
+      ? { connected: true, throughAgents: true as const }
+      : { connected: slackMemberConnected },
   [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
     slackMemberConnected = true;
   },

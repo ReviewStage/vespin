@@ -17,6 +17,7 @@ import {
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import { SLACK_MEMBER_SCOPES, SlackApp } from "./slack-app.js";
+import { SlackBot } from "./slack-bot.js";
 import {
   revokeSlackToken,
   slackInstallCallback,
@@ -34,11 +35,22 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
     read: held.read.effect(function* ({ context, input }) {
       const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
 
-      const connected = yield* hostedStoreOrUnavailable(
+      const saved = yield* hostedStoreOrUnavailable(
         slackMemberTokenSaved(organizationId, context.userId),
       );
 
-      return { connected } satisfies SlackMemberTokenAnswer;
+      if (saved) return { connected: true } satisfies SlackMemberTokenAnswer;
+      const slack = yield* Effect.serviceOption(SlackBot);
+
+      if (Option.isNone(slack)) return { connected: false } satisfies SlackMemberTokenAnswer;
+
+      const borrowed = yield* hostedStoreOrUnavailable(
+        slack.value.memberVoice(organizationId, context.userId),
+      );
+
+      return (
+        Option.isSome(borrowed) ? { connected: true, throughAgents: true } : { connected: false }
+      ) satisfies SlackMemberTokenAnswer;
     }),
 
     connect: held.connect.effect(function* ({ context, input }) {

@@ -9,6 +9,7 @@ import { parseKeyRing } from "../provider-key-seal.js";
 import {
   heldSlackMemberToken,
   linkSlackInstallation,
+  lockSlackMemberAs,
   recordSlackMemberLookup,
   removeSlackMemberToken,
   saveSlackMemberToken,
@@ -123,6 +124,8 @@ it.layer(getTestDB())("a member's own Slack token", (it) => {
         false,
       );
       expect(yield* slackMemberTokenSaved(ours.organizationId, ours.userId)).toBe(false);
+      expect(yield* lockSlackMemberAs(ours.organizationId, ours.userId, "UCOLLEAGUE")).toBe(false);
+      expect(yield* lockSlackMemberAs(ours.organizationId, colleague, "UCOLLEAGUE")).toBe(true);
       expect(yield* saveSlackMemberToken(ring, tokenOf(ours, colleague, "UCOLLEAGUE"))).toBe(true);
     }),
   );
