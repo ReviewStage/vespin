@@ -396,8 +396,7 @@ function ThreadRow({
 
   const drop = useDropTarget(
     (dropped) => {
-      handDrop(card.key, handedOf(dropped));
-      onPick(card.key);
+      if (handDrop(card.key, handedOf(dropped))) onPick(card.key);
     },
     { takes: DROPPED_KINDS },
   );
