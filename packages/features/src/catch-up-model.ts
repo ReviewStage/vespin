@@ -515,20 +515,19 @@ export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft):
     ? sent.answers === undefined
       ? undefined
       : answerWords(answeredAsk(known, sent.answers))
-    : draft.choices.length > 0
-      ? picksDetail(draft.choices)
-      : valuesDetail(draft.values);
+    : (sent.answers?.choices?.length ?? 0) > 0
+      ? picksDetail(sent.answers?.choices ?? [])
+      : valuesDetail(sent.answers?.values ?? []);
 
-  const note = noteDetail(draft.note);
+  const note = noteDetail(sent.text);
 
-  const parts = [primary, note].filter((part): part is string => part !== undefined);
+  const attached =
+    sent.attachments.length > 0
+      ? countWords(sent.attachments.length, { one: "attachment", many: "attachments" })
+      : undefined;
 
-  const detail =
-    parts.length > 0
-      ? parts.join(" · ")
-      : draft.attachments.length > 0
-        ? countWords(draft.attachments.length, { one: "attachment", many: "attachments" })
-        : undefined;
+  const parts = [primary, note, attached].filter((part): part is string => part !== undefined);
+  const detail = parts.length > 0 ? parts.join(" · ") : undefined;
 
   return { kind: CATCH_UP_SEND.SENDS, draft, detail };
 }

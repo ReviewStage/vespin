@@ -171,8 +171,6 @@ const CatchUpFoot = memo(function CatchUpFoot({
           ? sendPreview.label
           : `${sendPreview.label} · ${sendPreview.detail}`;
 
-  const primaryAct = acts.find((act) => act.primary === true);
-
   return (
     <Host matchContents={{ vertical: true }} style={styles.foot}>
       <HStack
@@ -192,7 +190,6 @@ const CatchUpFoot = memo(function CatchUpFoot({
             }
             size={BUTTON_SIZE.LARGE}
             wide
-            onPress={primaryAct?.onPress}
           />
         ) : (
           acts.map((act) => (

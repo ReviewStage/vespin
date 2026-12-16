@@ -545,11 +545,15 @@ describe("catchUpSend", () => {
     });
   });
 
-  it("shows the typed reply text for an open message thread", () => {
+  it("shows the typed reply text for an open message thread and ignores stale draft choices", () => {
     const thread = [said("asked", 10)];
 
     expect(
-      catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Ship it\nafter tests pass" }),
+      catchUpSend(thread, {
+        ...EMPTY_INBOX_DRAFT,
+        choices: ["Stale option"],
+        note: "Ship it\nafter tests pass",
+      }),
     ).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: "Ship it after tests pass",
