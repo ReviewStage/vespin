@@ -1,5 +1,5 @@
 -- A media comment thread is homed on its picture rather than only on a task: `attachment_id` names the picture,
--- backfilled where `media_id` names a commentable attachment of the thread's workspace, and `task_id` becomes
+-- backfilled where `media_id` names a commentable attachment of the thread's own task, and `task_id` becomes
 -- nullable, so a thread on a picture no task holds needs only the picture; a check keeps every thread on one or the
 -- other, and a picture's delete deletes its threads. `workspace_id` lands on threads and comments, backfilled from
 -- each row's task, and takes over the comment client key's uniqueness from the task. It stays nullable here, so a
@@ -60,7 +60,6 @@ FROM "task"
 WHERE "task"."id" = "description_comment"."task_id";--> statement-breakpoint
 UPDATE "description_comment_thread" SET "attachment_id" = "picture"."id"
 FROM "attachment" AS "picture"
-LEFT JOIN "task" AS "picture_task" ON "picture_task"."id" = "picture"."task_id"
 LEFT JOIN "agent" AS "picture_agent" ON "picture_agent"."conversation_id" = "picture"."conversation_id"
 LEFT JOIN "inbox_item" AS "picture_item" ON "picture_item"."id" = "picture"."inbox_item_id"
 WHERE "picture"."id" = CASE
@@ -69,10 +68,10 @@ WHERE "picture"."id" = CASE
 END
 AND "picture"."description_comment_id" IS NULL
 AND "picture"."composer_draft_id" IS NULL
-AND "description_comment_thread"."workspace_id" = CASE
-	WHEN "picture"."conversation_id" IS NOT NULL THEN "picture_agent"."organization_id"
-	WHEN "picture"."inbox_item_id" IS NOT NULL THEN "picture_item"."organization_id"
-	ELSE "picture_task"."organization_id"
+AND "description_comment_thread"."task_id" = CASE
+	WHEN "picture"."conversation_id" IS NOT NULL THEN "picture_agent"."task_id"
+	WHEN "picture"."inbox_item_id" IS NOT NULL THEN "picture_item"."task_id"
+	ELSE "picture"."task_id"
 END;--> statement-breakpoint
 DROP INDEX "description_comment_client_key";--> statement-breakpoint
 CREATE UNIQUE INDEX "description_comment_client_key" ON "description_comment" ("workspace_id","client_key") WHERE "client_key" is not null;--> statement-breakpoint

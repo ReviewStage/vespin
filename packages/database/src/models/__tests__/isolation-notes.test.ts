@@ -950,21 +950,27 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a media thread whose id names no picture of the task's workspace keeps its task and reads and takes replies there as before",
+        "a media thread whose id names no picture of its own task keeps its task, reads and takes replies there as before, and stays off a picture a teammate who cannot reach the task sees",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
+            const teammate = yield* openAccount;
             const outsider = yield* openAccount;
             const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
             const manager = yield* openManagerAgent(owner);
             const elsewhere = yield* keepPicture(owner, manager.conversationId);
+            const inWorkspace = yield* openManagerAgent(owner, workspace);
+            const shared = yield* keepPicture(owner, inWorkspace.conversationId);
 
             const { id: taskId } = yield* createTask(owner, {
               organizationId: workspace,
               name: "Invites",
+              repository: "acme/relay",
+              githubAccess: GITHUB_ACCESS.TOKEN,
             });
 
-            const named = [randomUUID(), `picture-${randomUUID()}`, elsewhere];
+            const named = [randomUUID(), `picture-${randomUUID()}`, elsewhere, shared];
 
             const started = yield* Effect.forEach(named, (mediaId) =>
               Effect.map(
@@ -986,6 +992,13 @@ it.layer(getTestDB())(
             expect(Option.isNone(yield* readMediaCommentThreads(owner, named[0] ?? ""))).toBe(true);
             expect(idsOf(yield* readMediaCommentThreads(owner, elsewhere))).toEqual(
               Option.some([]),
+            );
+            expect(idsOf(yield* readMediaCommentThreads(teammate, shared))).toEqual(
+              Option.some([]),
+            );
+            expect(yield* readMediaCommentCounts(teammate, [shared])).toEqual({});
+            expect(Option.isNone(yield* readCommentThread(teammate, started[3]?.id ?? ""))).toBe(
+              true,
             );
 
             const thread = started[0]?.id ?? "";

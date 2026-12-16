@@ -1167,12 +1167,12 @@ function threadStarted(
 function pictureOnTask(
   userId: string,
   mediaId: string,
-  workspaceId: string,
+  taskId: string,
 ): TaskStoreEffect<string | null> {
   if (!isUuid(mediaId)) return Effect.succeed(null);
 
   return Effect.map(findPicture({ userId, attachmentId: mediaId }), (picture) =>
-    Option.isSome(picture) && picture.value.workspaceId === workspaceId ? picture.value.id : null,
+    Option.isSome(picture) && picture.value.taskId === taskId ? picture.value.id : null,
   );
 }
 
@@ -1200,7 +1200,7 @@ export function startDescriptionCommentThread(
       if ("media" in request) {
         return yield* threadStarted(place, writer, request, {
           subject: { pageId: null, mediaId: request.media.id },
-          attachmentId: yield* pictureOnTask(writer.userId, request.media.id, workspaceId),
+          attachmentId: yield* pictureOnTask(writer.userId, request.media.id, taskId),
           placing: Effect.succeed(placedOnMedia(request)),
         });
       }
