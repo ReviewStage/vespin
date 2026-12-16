@@ -768,10 +768,18 @@ function OwnAgentPage({
 
     if (!asksThread && threadAlone.current) setBesideThread(undefined);
   }, [askedAt]);
+  const revealing = useRef(false);
   useDropsHanded(manager ? agent.id : undefined, () => {
-    setView(MANAGER_VIEW.MESSAGES);
+    if (view !== MANAGER_VIEW.MESSAGES) {
+      revealing.current = true;
+      setView(MANAGER_VIEW.MESSAGES);
+    } else if (threadAlone.current) setBesideThread(undefined);
+  });
+  useLayoutEffect(() => {
+    if (!revealing.current || view !== MANAGER_VIEW.MESSAGES) return;
+    revealing.current = false;
 
-    if (threadAlone.current) setBesideThread(undefined);
+    if (split.alone) setBesideThread(undefined);
   });
   useEffect(() => {
     const root = area.current;
