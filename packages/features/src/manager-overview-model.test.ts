@@ -4,20 +4,26 @@ import {
   MANAGER_VIEW,
   managerOverview,
   managerOverviewHolds,
+  managerViewOnInbox,
   managerViewsShown,
 } from "./manager-overview-model.js";
 import { TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 
 describe("managerViewsShown", () => {
-  it("shows only Messages and Inbox on a fresh Manager", () => {
+  it("shows only Messages on a fresh Manager", () => {
     expect(
-      managerViewsShown({ view: MANAGER_VIEW.MESSAGES, pinned: false, overview: false }),
-    ).toEqual([MANAGER_VIEW.MESSAGES, MANAGER_VIEW.INBOX]);
+      managerViewsShown({
+        view: MANAGER_VIEW.MESSAGES,
+        inbox: false,
+        pinned: false,
+        overview: false,
+      }),
+    ).toEqual([MANAGER_VIEW.MESSAGES]);
   });
 
-  it("adds Pinned and Overview once they have content", () => {
+  it("adds Inbox, Pinned, and Overview once they have content", () => {
     expect(
-      managerViewsShown({ view: MANAGER_VIEW.MESSAGES, pinned: true, overview: true }),
+      managerViewsShown({ view: MANAGER_VIEW.MESSAGES, inbox: true, pinned: true, overview: true }),
     ).toEqual([
       MANAGER_VIEW.MESSAGES,
       MANAGER_VIEW.INBOX,
@@ -30,6 +36,7 @@ describe("managerViewsShown", () => {
     expect(
       managerViewsShown({
         view: MANAGER_VIEW.MESSAGES,
+        inbox: true,
         pinned: false,
         overview: false,
         developer: true,
@@ -37,12 +44,37 @@ describe("managerViewsShown", () => {
     ).toEqual([MANAGER_VIEW.MESSAGES, MANAGER_VIEW.INBOX, MANAGER_VIEW.TRANSCRIPT]);
   });
 
-  it.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.OVERVIEW])(
+  it.each([MANAGER_VIEW.INBOX, MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.OVERVIEW])(
     "keeps the open view's tab while it empties: %s",
     (view) => {
-      expect(managerViewsShown({ view, pinned: false, overview: false })).toContain(view);
+      expect(managerViewsShown({ view, inbox: false, pinned: false, overview: false })).toContain(
+        view,
+      );
     },
   );
+});
+
+describe("managerViewOnInbox", () => {
+  it("moves an emptied Inbox to Messages", () => {
+    expect(managerViewOnInbox(MANAGER_VIEW.INBOX, { read: true, holds: false })).toBe(
+      MANAGER_VIEW.MESSAGES,
+    );
+  });
+
+  it("stays on the Inbox while it is still being read or holds an item", () => {
+    expect(managerViewOnInbox(MANAGER_VIEW.INBOX, { read: false, holds: false })).toBe(
+      MANAGER_VIEW.INBOX,
+    );
+    expect(managerViewOnInbox(MANAGER_VIEW.INBOX, { read: true, holds: true })).toBe(
+      MANAGER_VIEW.INBOX,
+    );
+  });
+
+  it("leaves every other view alone", () => {
+    expect(managerViewOnInbox(MANAGER_VIEW.OVERVIEW, { read: true, holds: false })).toBe(
+      MANAGER_VIEW.OVERVIEW,
+    );
+  });
 });
 
 describe("managerOverviewHolds", () => {

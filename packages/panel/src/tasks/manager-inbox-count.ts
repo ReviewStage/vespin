@@ -20,7 +20,13 @@ export function useManagerFeedGroups(
   );
 }
 
-export function useManagerNeedsYouCount({
+export interface ManagerInboxStanding {
+  readonly needsYou: number;
+  readonly holds: boolean;
+  readonly read: boolean;
+}
+
+export function useManagerInboxStanding({
   on,
   readerId,
   inbox,
@@ -29,21 +35,27 @@ export function useManagerNeedsYouCount({
 }: {
   on: boolean;
   readerId: string | undefined;
-  inbox: Pick<HeldTaskInboxControl, "board">;
+  inbox: Pick<HeldTaskInboxControl, "board" | "drawn" | "failed">;
   holder: InboxAnyHolder;
   managerId: string;
-}): number {
+}): ManagerInboxStanding {
   const now = useMinute();
-  const { threads } = useFeedThreads(on ? readerId : undefined, undefined);
+  const { threads, pending } = useFeedThreads(on ? readerId : undefined, undefined);
   const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
+  const read = inbox.drawn && !inbox.failed && !pending;
 
-  return useMemo(
-    () =>
-      on
-        ? feedNeedsYouCount(
-            inboxFeedEntries({ groups, threads, agents: NO_AGENTS, readerId, now, managerId }),
-          )
-        : 0,
-    [on, groups, threads, readerId, now, managerId],
-  );
+  return useMemo(() => {
+    if (!on) return { needsYou: 0, holds: false, read };
+
+    const entries = inboxFeedEntries({
+      groups,
+      threads,
+      agents: NO_AGENTS,
+      readerId,
+      now,
+      managerId,
+    });
+
+    return { needsYou: feedNeedsYouCount(entries), holds: entries.length > 0, read };
+  }, [on, groups, threads, readerId, now, managerId, read]);
 }

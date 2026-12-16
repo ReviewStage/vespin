@@ -14,6 +14,7 @@ import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-cha
 import {
   MANAGER_VIEW,
   type ManagerView,
+  managerViewOnInbox,
   managerViewsShown,
 } from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
@@ -98,7 +99,7 @@ import {
   ThreadDoorsProvider,
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
-import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
+import { useManagerInboxStanding } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
 import {
@@ -537,8 +538,6 @@ function OwnAgentPage({
   const setView = (next: ManagerView) => held.view.setState(() => next);
   const developer = useAppStateSlice(selectDeveloperMode) === true;
 
-  const view = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
-
   useChiefAsks(() => setView(MANAGER_VIEW.MESSAGES), manager && isOwnChiefOfStaff(agent, tasks.me));
   const messageAsked = useMessageAsked(agent.id);
 
@@ -584,6 +583,21 @@ function OwnAgentPage({
 
   const holder = useOwnAgentHolder(agent, agents);
   const { open: openItems, settled: settledItems } = inbox.board;
+
+  const inboxStanding = useManagerInboxStanding({
+    on: manager,
+    readerId: tasks.me,
+    inbox,
+    holder,
+    managerId: agent.id,
+  });
+
+  const heldView = tabbed ? shownManagerView(chosenView, developer) : MANAGER_VIEW.MESSAGES;
+  const view = managerViewOnInbox(heldView, inboxStanding);
+
+  useEffect(() => {
+    if (view !== heldView) held.view.setState(() => view);
+  }, [view, heldView, held]);
 
   const resolveAsk = useInboxResolver();
 
@@ -656,14 +670,6 @@ function OwnAgentPage({
   );
 
   const ids = useId();
-
-  const needsYou = useManagerNeedsYouCount({
-    on: manager,
-    readerId: tasks.me,
-    inbox,
-    holder,
-    managerId: agent.id,
-  });
 
   const panels = (value: ManagerView) => ({ tab: `${ids}tab-${value}`, panel: `${ids}panel` });
   const chat = manager && view === MANAGER_VIEW.MESSAGES;
@@ -896,7 +902,8 @@ function OwnAgentPage({
         <ManagerViewBar
           tasks={tasks}
           managerId={agent.id}
-          needsYou={needsYou}
+          needsYou={inboxStanding.needsYou}
+          inbox={inboxStanding.holds}
           waiting={threads?.waiting.length ?? 0}
           developer={developer}
           view={view}
@@ -1144,6 +1151,7 @@ function ManagerViewBar({
   tasks,
   managerId,
   needsYou,
+  inbox,
   waiting,
   developer,
   view,
@@ -1153,6 +1161,7 @@ function ManagerViewBar({
   tasks: TasksControl;
   managerId: string;
   needsYou: number;
+  inbox: boolean;
   waiting: number;
   developer: boolean;
   view: ManagerView;
@@ -1164,6 +1173,7 @@ function ManagerViewBar({
 
   const shown = managerViewsShown({
     view,
+    inbox,
     pinned: pinned > 0,
     overview,
     developer,
