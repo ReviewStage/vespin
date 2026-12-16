@@ -6,10 +6,16 @@ import {
   PRODUCT_PALETTE_KIND,
   PRODUCT_SURFACE_EVENT,
 } from "@repo/features/analytics";
+import {
+  MESSAGE_SEARCH_FIELD,
+  MESSAGE_SEARCH_KIND,
+  type MessageSearchHit,
+} from "@repo/features/message-search-live";
 import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
@@ -17,7 +23,7 @@ import { appPlatform } from "../app-platform.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
-import { testQueryClientNow } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -161,6 +167,7 @@ test("desktop command palette orders filters by usage, keeps This task beside Ta
     "All",
     "Agents",
     "Inbox",
+    "Messages",
     "Commands",
     "Settings",
     "Automations",
@@ -204,6 +211,7 @@ test("desktop command palette orders filters by usage, keeps This task beside Ta
     "All",
     "Agents",
     "Inbox",
+    "Messages",
     "Commands",
     "Settings",
     "Automations",
@@ -211,5 +219,219 @@ test("desktop command palette orders filters by usage, keeps This task beside Ta
     "This task",
     "People",
     "Files",
+  ]);
+});
+
+const MESSAGE_HIT: MessageSearchHit = {
+  rank: 0,
+  kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
+  field: MESSAGE_SEARCH_FIELD.MESSAGE,
+  id: "message-1",
+  placeId: "agent-release",
+  placeName: "Release Manager",
+  workspaceId: ACME.id,
+  agentId: "agent-release",
+  chatId: "chat-1",
+  threadRoot: null,
+  itemId: null,
+  taskId: null,
+  taskNumber: null,
+  authorKind: null,
+  authorUserId: null,
+  authorName: "Release Manager",
+  at: 1,
+  snippet: "the flaky deploy check passed on retry",
+  marks: [[4, 16]],
+};
+
+const MESSAGE_HITS: readonly MessageSearchHit[] = [
+  MESSAGE_HIT,
+  { ...MESSAGE_HIT, rank: 1, id: "message-2", chatId: "chat-2", snippet: "flaky again today" },
+  {
+    ...MESSAGE_HIT,
+    rank: 2,
+    id: "task-1",
+    kind: MESSAGE_SEARCH_KIND.TASK,
+    field: MESSAGE_SEARCH_FIELD.DESCRIPTION,
+    placeId: TASKS[1].id,
+    placeName: TASKS[1].name,
+    agentId: null,
+    chatId: null,
+    taskId: TASKS[1].id,
+    taskNumber: 17,
+    authorName: null,
+    snippet: "the deploy job is flaky when two previews start",
+    marks: [[18, 23]],
+  },
+  {
+    ...MESSAGE_HIT,
+    rank: 3,
+    id: "message-4",
+    placeId: "agent-ops",
+    placeName: "Ops Manager",
+    agentId: "agent-ops",
+    chatId: "chat-4",
+    snippet: "a flaky runner",
+  },
+];
+
+function typeInPalette(text: string): void {
+  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  if (field === null || setter === undefined) throw new Error("the palette's field is drawn");
+  act(() => {
+    setter.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function groupsShown(): readonly { readonly heading: string; readonly rows: readonly string[] }[] {
+  return [...document.querySelectorAll('[role="group"]')].map((group) => {
+    const label = group.getAttribute("aria-labelledby");
+
+    return {
+      heading: (label === null ? null : document.getElementById(label)?.textContent) ?? "",
+      rows: [...group.querySelectorAll('[role="option"]')].map((row) => row.textContent ?? ""),
+    };
+  });
+}
+
+function chooseFilter(label: string): void {
+  const chip = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+    (each) => each.textContent?.trim() === label && !each.hasAttribute("disabled"),
+  );
+
+  act(() => chip?.click());
+}
+
+interface MessagePalette {
+  readonly asked: readonly unknown[];
+  readonly selected: readonly string[];
+  readonly counted: readonly { readonly name: string; readonly properties: unknown }[];
+}
+
+async function searchMessagesInPalette(
+  hits: readonly MessageSearchHit[],
+  inboxOn: boolean,
+): Promise<MessagePalette> {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1280, 800),
+  );
+
+  const asked: unknown[] = [];
+  const selected: string[] = [];
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.AGENTS_MESSAGE_SEARCH) {
+        asked.push(request.payload);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { hits } });
+      }
+
+      if (request.kind === ACT_KIND.TASKS_SELECT) {
+        selected.push(request.payload.taskId);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: true });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  handState({}, { tasks: LISTED, settings: appSettingsWire(settingsView({ inbox: inboxOn })) });
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}`);
+
+  const counted: Array<{ readonly name: string; readonly properties: unknown }> = [];
+  vi.spyOn(appPlatform(), "recordSurfaceEvent").mockImplementation((name, properties) => {
+    counted.push({ name, properties });
+  });
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  act(() => {
+    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+  });
+  typeInPalette("flaky");
+
+  for (const pause of [250, 0, 0, 0]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(pause);
+    });
+    await settleQueries();
+  }
+
+  vi.useRealTimers();
+  await settleWindow();
+
+  return { asked, selected, counted };
+}
+
+test("message hits show three in All and every place in Messages, open their task, and count no words", async () => {
+  const { asked, selected, counted } = await searchMessagesInPalette(MESSAGE_HITS, true);
+
+  expect(asked).toEqual([{ query: "flaky", workspaceId: ACME.id }]);
+
+  expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
+    expect.stringContaining("the flaky deploy check passed on retry"),
+    expect.stringContaining("flaky again today"),
+    expect.stringContaining("the deploy job is flaky when two previews start"),
+  ]);
+
+  chooseFilter("Messages");
+  await settleWindow();
+
+  expect(groupsShown().map((group) => group.heading)).toEqual([
+    "Manager chat · Release Manager",
+    `Task · ACME-17 ${TASKS[1].name}`,
+    "Manager chat · Ops Manager",
+  ]);
+
+  const marked = document.querySelector('[role="option"] mark');
+  expect(marked?.textContent).toBe("flaky deploy");
+
+  const taskHit = [...document.querySelectorAll('[role="option"]')].find((row) =>
+    row.textContent?.startsWith("Description"),
+  );
+
+  act(() => {
+    taskHit?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await settleWindow();
+
+  expect(
+    counted.filter((event) => event.name === PRODUCT_SURFACE_EVENT.COMMAND_PALETTE_PICK),
+  ).toEqual([
+    {
+      name: PRODUCT_SURFACE_EVENT.COMMAND_PALETTE_PICK,
+      properties: {
+        palette_kind: PRODUCT_PALETTE_KIND.MESSAGES,
+        palette_filter: PRODUCT_PALETTE_FILTER.MESSAGES,
+        had_query: true,
+      },
+    },
+  ]);
+
+  expect(selected).toEqual([TASKS[1].id]);
+});
+
+test("message hits from Inbox stay hidden while Inbox is off", async () => {
+  const inboxHit: MessageSearchHit = {
+    ...MESSAGE_HIT,
+    id: "inbox-message",
+    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+    placeId: "inbox-thread",
+    placeName: "Rollout plan",
+    agentId: null,
+    chatId: null,
+    itemId: "inbox-thread",
+    snippet: "a flaky rollout step",
+  };
+
+  await searchMessagesInPalette([inboxHit, MESSAGE_HIT], false);
+
+  expect(groupsShown().find((group) => group.heading === "Messages")?.rows).toEqual([
+    expect.stringContaining("the flaky deploy check passed on retry"),
   ]);
 });

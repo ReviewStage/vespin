@@ -593,6 +593,7 @@ export type ProductSetupWay = (typeof PRODUCT_SETUP_WAY)[keyof typeof PRODUCT_SE
 export const PRODUCT_PALETTE_KIND = {
   AGENTS: "agents",
   INBOX: "inbox",
+  MESSAGES: "messages",
   COMMANDS: "commands",
   SETTINGS: "settings",
   AUTOMATIONS: "automations",
@@ -611,6 +612,7 @@ export const PRODUCT_PALETTE_FILTER = {
   ALL: "all",
   AGENTS: "agents",
   INBOX: "inbox",
+  MESSAGES: "messages",
   COMMANDS: "commands",
   SETTINGS: "settings",
   AUTOMATIONS: "automations",

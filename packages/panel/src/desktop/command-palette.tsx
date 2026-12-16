@@ -12,6 +12,19 @@ import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import {
+  MESSAGE_HIT_OPENING,
+  MESSAGE_HIT_WORDS,
+  type MessageHitOpening,
+  messageHitMarks,
+  messageHitPlaceHeading,
+  messageHitPlaceName,
+  messageHitPlaces,
+  messageHitWho,
+  type OpenedMessageHit,
+  openedMessageHits,
+} from "@repo/features/message-search-model";
 import { formatCount } from "@repo/features/number-format";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { storedTitle } from "@repo/features/plain-words";
@@ -90,6 +103,7 @@ import {
   NOTE_LINE_LOOK,
   NoteLine,
   Shortcut,
+  Time,
   useMinute,
 } from "@repo/ui";
 import {
@@ -150,6 +164,7 @@ import {
   panelCommandOf,
 } from "../command-items.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
@@ -209,6 +224,7 @@ import { type InboxSearch, useInboxSearch } from "../tasks/use-inbox-search.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
+import { type MessageSearchRead, useMessageSearch } from "../tasks/use-message-search.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
 import {
   DRAWN_KINDS,
@@ -248,6 +264,7 @@ const PALETTE_FILTER = {
   ALL: "all",
   AGENTS: "agents",
   INBOX: "inbox",
+  MESSAGES: "messages",
   COMMANDS: "commands",
   SETTINGS: "settings",
   AUTOMATIONS: "automations",
@@ -271,6 +288,7 @@ const FILTER_LABEL = {
   [PALETTE_FILTER.ALL]: "All",
   [PALETTE_FILTER.AGENTS]: "Agents",
   [PALETTE_FILTER.INBOX]: "Inbox",
+  [PALETTE_FILTER.MESSAGES]: MESSAGE_HIT_WORDS.MESSAGES,
   [PALETTE_FILTER.COMMANDS]: "Commands",
   [PALETTE_FILTER.SETTINGS]: "Settings",
   [PALETTE_FILTER.AUTOMATIONS]: "Automations",
@@ -289,6 +307,7 @@ function filterPlaceholder(filter: PaletteFilter): string {
 const KIND_ROWS = {
   ALL: 5,
   FILTERED: 50,
+  ALL_MESSAGES: 3,
 } as const;
 
 const SEARCH_TITLE = "Search";
@@ -315,6 +334,7 @@ const PALETTE_FILTER_EVENT = {
   [PALETTE_FILTER.ALL]: PRODUCT_PALETTE_FILTER.ALL,
   [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_FILTER.AGENTS,
   [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_FILTER.INBOX,
+  [PALETTE_FILTER.MESSAGES]: PRODUCT_PALETTE_FILTER.MESSAGES,
   [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_FILTER.COMMANDS,
   [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_FILTER.SETTINGS,
   [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_FILTER.AUTOMATIONS,
@@ -327,6 +347,7 @@ const PALETTE_FILTER_EVENT = {
 const PALETTE_SECTION_EVENT = {
   [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_KIND.AGENTS,
   [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_KIND.INBOX,
+  [PALETTE_FILTER.MESSAGES]: PRODUCT_PALETTE_KIND.MESSAGES,
   [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_KIND.COMMANDS,
   [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_KIND.SETTINGS,
   [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_KIND.AUTOMATIONS,
@@ -488,6 +509,7 @@ interface PaletteRow {
   onChoose: () => void;
   replayMasked?: boolean | undefined;
   replayPrivate?: boolean | undefined;
+  snippet?: { readonly text: string; readonly ranges: readonly MatchRange[] } | undefined;
 }
 
 type RowWords = Pick<PaletteRow, "label" | "terms" | "taskKey" | "keywords" | "loose">;
@@ -496,6 +518,16 @@ interface UndrawnRow {
   readonly id: string;
   readonly subject: SearchSubject;
   readonly draw: () => PaletteRow;
+}
+
+interface DrawnSection {
+  readonly id: string;
+  readonly counted: PaletteSectionId;
+  readonly label: string;
+  readonly labelPrivate?: boolean | undefined;
+  readonly rows: readonly PaletteRow[];
+  readonly note?: ReactNode;
+  readonly act?: CommandGroup["act"];
 }
 
 interface PaletteSection {
@@ -662,6 +694,14 @@ function inboxNotice(search: InboxSearch): PaletteNotice | undefined {
 
   return search.failed
     ? { kind: PALETTE_NOTICE.FAILED, line: INBOX_FAILED_LINE, onRetry: search.onRetry }
+    : undefined;
+}
+
+function messagesNotice(search: MessageSearchRead): PaletteNotice | undefined {
+  if (search.reading) return { kind: PALETTE_NOTICE.READING, line: MESSAGE_HIT_WORDS.READING };
+
+  return search.failed
+    ? { kind: PALETTE_NOTICE.FAILED, line: MESSAGE_HIT_WORDS.FAILED, onRetry: search.onRetry }
     : undefined;
 }
 
@@ -1149,6 +1189,29 @@ function inboxRow(
   });
 }
 
+function messageRow(
+  { hit, opening }: OpenedMessageHit,
+  seams: {
+    readonly grouped: boolean;
+    readonly workspaceName: string | undefined;
+    readonly now: number;
+    readonly open: (opening: MessageHitOpening) => void;
+  },
+): PaletteRow {
+  const label = seams.grouped ? messageHitWho(hit) : messageHitPlaceName(hit, seams.workspaceName);
+
+  return {
+    replayMasked: true,
+    replayPrivate: true,
+    icon: <MessageHitIcon hit={hit} />,
+    label,
+    terms: [label],
+    snippet: { text: hit.snippet, ranges: messageHitMarks(hit) },
+    endMark: <Time at={hit.at} now={seams.now} hint={false} />,
+    onChoose: () => seams.open(opening),
+  };
+}
+
 const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.TASKS,
   APP_COMMAND.INBOX,
@@ -1550,12 +1613,34 @@ function markedIn(
     : matchRanges(text, tokens);
 }
 
+function snippetItem(
+  row: PaletteRow,
+  snippet: NonNullable<PaletteRow["snippet"]>,
+  id: string,
+): CommandItem {
+  return {
+    id,
+    label: row.label,
+    icon: row.replayMasked === true ? <ReplayMask>{row.icon}</ReplayMask> : row.icon,
+    detail: <Highlighted text={snippet.text} ranges={snippet.ranges} />,
+    detailUnder: true,
+    hint: row.endMark,
+    card: row.card,
+    replayMasked: row.replayMasked,
+    replayPrivate: row.replayPrivate,
+    words: row.label,
+    onSelect: row.onChoose,
+  };
+}
+
 function paletteItem(
   row: PaletteRow,
   id: string,
   query: string,
   tokens: readonly string[],
 ): CommandItem {
+  if (row.snippet !== undefined) return snippetItem(row, row.snippet, id);
+
   const subject = rowSubject(row);
   const hit = searchHit(subject, query);
   const found = personFound(row, tokens);
@@ -2040,6 +2125,19 @@ const PaletteBody = memo(function PaletteBody({
     [inboxAsked, inboxSearch.items, inboxSearch.wordsOf, linkNames],
   );
 
+  const messagesAsked =
+    open && tasks.signedIn && (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.MESSAGES);
+
+  const messageSearch = useMessageSearch(sought, tasks.workspace?.id, messagesAsked);
+
+  const messageHits = useMemo(
+    () =>
+      openedMessageHits(messageSearch.hits).filter(
+        ({ opening }) => inboxOn || opening.kind !== MESSAGE_HIT_OPENING.INBOX,
+      ),
+    [messageSearch.hits, inboxOn],
+  );
+
   const automationsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AUTOMATIONS || tokens.length > 0);
 
@@ -2184,9 +2282,46 @@ const PaletteBody = memo(function PaletteBody({
       settingRows(settings.rows, land),
     ],
   } as const satisfies Record<
-    Exclude<PaletteKind, keyof typeof undrawnOf | typeof PALETTE_FILTER.FILES>,
+    Exclude<
+      PaletteKind,
+      keyof typeof undrawnOf | typeof PALETTE_FILTER.FILES | typeof PALETTE_FILTER.MESSAGES
+    >,
     () => readonly (readonly PaletteRow[])[]
   >;
+
+  const openMessageHit = (opening: MessageHitOpening) =>
+    onTasks(() => {
+      switch (opening.kind) {
+        case MESSAGE_HIT_OPENING.CHAT:
+        case MESSAGE_HIT_OPENING.THREAD:
+          tasks.agentView.onOpen(opening.agentId);
+          tasks.onRevealMessage(
+            {
+              kind: LINK_DESTINATION.MESSAGE,
+              agentId: opening.agentId,
+              messageId: opening.messageId,
+            },
+            opening.kind === MESSAGE_HIT_OPENING.THREAD,
+          );
+
+          return;
+        case MESSAGE_HIT_OPENING.INBOX:
+          inboxDoor.openItem(
+            opening.taskId === undefined
+              ? { itemId: opening.itemId, opened: true }
+              : { taskId: opening.taskId, itemId: opening.itemId, opened: true },
+          );
+
+          return;
+        case MESSAGE_HIT_OPENING.TASK:
+          tasks.onSelect(opening.taskId);
+      }
+    });
+
+  const workspaceName = tasks.workspace?.name;
+
+  const messageRowOf = (opened: OpenedMessageHit, grouped: boolean) =>
+    messageRow(opened, { grouped, workspaceName, now, open: openMessageHit });
 
   const openFile = (path: string) =>
     onTasks(() => {
@@ -2194,7 +2329,7 @@ const PaletteBody = memo(function PaletteBody({
       tasks.sidePanel.onOpenFile({ path });
     });
 
-  const rowsFor = (kind: PaletteKind): readonly PaletteRow[] => {
+  const rowsFor = (kind: Exclude<PaletteKind, typeof PALETTE_FILTER.MESSAGES>) => {
     if (kind === PALETTE_FILTER.FILES) {
       return (filesOpen ? matchedPaths : []).map((path) => fileRow(path, openFile));
     }
@@ -2220,6 +2355,7 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.AGENTS]: () =>
       filter === PALETTE_FILTER.AGENTS ? tasksNotice(tasks) : undefined,
     [PALETTE_FILTER.INBOX]: () => (inboxAsked ? inboxNotice(inboxSearch) : undefined),
+    [PALETTE_FILTER.MESSAGES]: () => (messagesAsked ? messagesNotice(messageSearch) : undefined),
     [PALETTE_FILTER.PEOPLE]: () =>
       peopleNotice(tasks, membersRead, () => {
         const workspaceId = tasks.workspace?.id;
@@ -2257,7 +2393,7 @@ const PaletteBody = memo(function PaletteBody({
       <ReplayUnmask>{TRUNCATED_LINE}</ReplayUnmask>
     ) : undefined;
 
-  const pageGroups = () => {
+  const pageGroups = (): readonly DrawnSection[] => {
     const tasksById = new Map(undrawnOf[PALETTE_FILTER.TASKS]().map((row) => [row.id, row]));
     const inboxById = new Map(undrawnOf[PALETTE_FILTER.INBOX]().map((row) => [row.id, row]));
 
@@ -2284,6 +2420,7 @@ const PaletteBody = memo(function PaletteBody({
     return [
       {
         id: PAGE_GROUP.RECENT,
+        counted: PAGE_GROUP.RECENT,
         label: RECENT_WORDS.TITLE,
         rows: recentShown,
         act: {
@@ -2294,21 +2431,28 @@ const PaletteBody = memo(function PaletteBody({
       },
       {
         id: PAGE_GROUP.MANAGERS,
+        counted: PAGE_GROUP.MANAGERS,
         label: GO_TO_WORDS.MANAGERS,
         rows: managerRows(managerChoices, (agentId) =>
           onTasks(() => tasks.agentView.onOpen(agentId)),
         ),
       },
-      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand) },
+      {
+        id: PAGE_GROUP.GO_TO,
+        counted: PAGE_GROUP.GO_TO,
+        label: GO_TO_WORDS.TITLE,
+        rows: goToRows(runCommand),
+      },
     ];
   };
 
-  const kindSection = (section: PaletteSection) => {
+  const kindSection = (section: PaletteSection): DrawnSection => {
     const cut = phone && filter === PALETTE_FILTER.ALL && section.rows.length > KIND_ROWS.ALL;
     const label = FILTER_LABEL[section.kind];
 
     return {
       id: section.kind,
+      counted: section.kind,
       label,
       rows: cut ? section.rows.slice(0, KIND_ROWS.ALL) : section.rows,
       note: noteOf(section),
@@ -2322,24 +2466,67 @@ const PaletteBody = memo(function PaletteBody({
     };
   };
 
+  const messageSections = (): readonly DrawnSection[] => {
+    const notice = messagesAsked ? messagesNotice(messageSearch) : undefined;
+
+    if (filter === PALETTE_FILTER.ALL) {
+      const rows = messageHits
+        .slice(0, KIND_ROWS.ALL_MESSAGES)
+        .map((opened) => messageRowOf(opened, false));
+
+      return rows.length === 0 && notice === undefined
+        ? []
+        : [
+            kindSection({
+              kind: PALETTE_FILTER.MESSAGES,
+              rows,
+              notice:
+                rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
+            }),
+          ];
+    }
+
+    const places = messageHitPlaces(messageHits);
+
+    if (places.length === 0) {
+      return notice === undefined
+        ? []
+        : [kindSection({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })];
+    }
+
+    return places.map((place, at) => ({
+      id: place.placeId,
+      counted: PALETTE_FILTER.MESSAGES,
+      label: messageHitPlaceHeading(place, workspaceName),
+      labelPrivate: true,
+      rows: place.hits.map((opened) => messageRowOf(opened, true)),
+      note:
+        at === 0 && notice?.kind === PALETTE_NOTICE.FAILED
+          ? noteOf({ kind: PALETTE_FILTER.MESSAGES, rows: [], notice })
+          : undefined,
+    }));
+  };
+
   const rank = (): readonly CommandGroup[] => {
-    const sections = pageEmpty
+    const sections: readonly DrawnSection[] = pageEmpty
       ? pageGroups()
       : [
-          ...kinds
-            .map((kind) => {
-              const rows = rowsFor(kind);
-              const notice = noticeFor(kind);
+          ...kinds.flatMap((kind) => {
+            if (kind === PALETTE_FILTER.MESSAGES) return messageSections();
+            const rows = rowsFor(kind);
+            const notice = noticeFor(kind);
 
-              return {
-                kind,
-                rows,
-                notice:
-                  rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
-              };
-            })
-            .filter((section) => section.rows.length > 0 || section.notice !== undefined)
-            .map(kindSection),
+            const section = {
+              kind,
+              rows,
+              notice:
+                rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
+            };
+
+            return section.rows.length > 0 || section.notice !== undefined
+              ? [kindSection(section)]
+              : [];
+          }),
         ];
 
     let place = 0;
@@ -2362,16 +2549,18 @@ const PaletteBody = memo(function PaletteBody({
         };
       });
 
-    return sections
-      .map(({ rows, ...section }) => ({ ...section, items: items(rows, section.id) }))
-      .filter((group) => group.items.length > 0 || ("note" in group && group.note !== undefined));
+    return sections.flatMap(({ rows, counted, ...section }) => {
+      const group = { ...section, items: items(rows, counted) };
+
+      return group.items.length > 0 || group.note !== undefined ? [group] : [];
+    });
   };
 
   if (open) stood.current = sought === query ? rank() : stood.current;
 
   const band = useMemo(
     () => <PaletteFilters filters={filters} filter={filter} onFilter={setFilter} />,
-    [filters, filter],
+    [filters, filter, setFilter],
   );
 
   return (
