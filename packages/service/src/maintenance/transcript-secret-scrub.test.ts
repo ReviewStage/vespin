@@ -87,9 +87,11 @@ const journalRevisionOf = Effect.fnUntraced(function* (conversationId: string) {
   return row?.journalRevision;
 });
 
-const WHOLE: ScrubBounds = { conversations: 25, budgetMillis: 60_000 };
+const WHOLE: ScrubBounds = { conversations: 25, rows: 50, budgetMillis: 60_000 };
 
-const ONE_BATCH_A_CALL: ScrubBounds = { conversations: 1, budgetMillis: 0 };
+const ONE_BATCH_A_CALL: ScrubBounds = { conversations: 1, rows: 50, budgetMillis: 0 };
+
+const ONE_ROW_A_CALL: ScrubBounds = { conversations: 25, rows: 1, budgetMillis: 0 };
 
 const scrubbedThrough = Effect.fnUntraced(function* (mode: ScrubMode, bounds: ScrubBounds) {
   const answers: string[] = [];
@@ -179,7 +181,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         const counted = yield* scrubbedThrough(SCRUB_MODE.DRY_RUN, ONE_BATCH_A_CALL);
 
         expect(whole.calls).toBe(1);
-        expect(counted.calls).toBeGreaterThan(2);
+        expect(counted.calls).toBeGreaterThan(1);
         expect(counted.report).toEqual(whole.report);
         expect(counted.report.secrets).toEqual({ scrubbed: 3, skipped: 3, unopened: 1 });
         expect(counted.report.workspaces).toEqual({ withSecrets: 1, matched: 1 });
@@ -188,7 +190,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         expect(counted.report.secretMatches?.map((each) => each.rows)).toEqual([3, 1, 1]);
         expect((yield* textOf(main)).text).toContain(SECRET);
 
-        const written = yield* scrubbedThrough(SCRUB_MODE.WRITE, ONE_BATCH_A_CALL);
+        const written = yield* scrubbedThrough(SCRUB_MODE.WRITE, ONE_ROW_A_CALL);
         expect(written.calls).toBeGreaterThan(2);
         expect(written.report.written).toEqual({
           messages: 2,

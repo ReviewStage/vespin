@@ -85,16 +85,6 @@ const COLUMNS_OF: Readonly<Record<ScrubbedStore | CountedStore, StoreColumns>> =
   },
 };
 
-function reachedConversations(organizationId: string): SQL {
-  return sql`(with recursive reached(id) as (
-      select ${agentTable.conversationId} from ${agentTable}
-      where ${agentTable.organizationId} = ${organizationId}
-      union
-      select ${conversations.id} from ${conversations}
-      join reached on ${conversations.parentConversationId} = reached.id
-    ) select id from reached)`;
-}
-
 function textOf(columns: StoreColumns): SQL {
   return columns.json ? sql`${columns.content}::text` : sql`${columns.content}`;
 }
@@ -132,33 +122,58 @@ export const listWorkspacesWithSecrets = SqlSchema.findAll({
 
 const ConversationSchema = Schema.Struct({ id: Schema.String });
 
-export function reachedConversationPage(
+export interface ConversationPage {
+  readonly roots: readonly string[];
+  readonly conversations: readonly string[];
+}
+
+export const reachedConversationPage = Effect.fnUntraced(function* (
   organizationId: string,
   after: string | null,
   limit: number,
-): ScrubEffect<readonly string[]> {
-  return Effect.map(
-    SqlSchema.findAll({
-      Request: Schema.Void,
-      Result: ConversationSchema,
-      execute: () =>
-        Database.use((db) =>
-          db
-            .select({ id: sql<string>`${conversations.id}::text` })
-            .from(conversations)
-            .where(
-              and(
-                sql`${conversations.id} in ${reachedConversations(organizationId)}`,
-                after === null ? undefined : sql`${conversations.id} > ${after}::uuid`,
-              ),
-            )
-            .orderBy(conversations.id)
-            .limit(limit),
+): Effect.fn.Return<ConversationPage, StoreFailure, DatabaseServices> {
+  const roots = yield* SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: ConversationSchema,
+    execute: () =>
+      Database.use((db) =>
+        db
+          .select({ id: sql<string>`${agentTable.conversationId}::text` })
+          .from(agentTable)
+          .where(
+            and(
+              eq(agentTable.organizationId, organizationId),
+              after === null ? undefined : sql`${agentTable.conversationId} > ${after}::uuid`,
+            ),
+          )
+          .orderBy(agentTable.conversationId)
+          .limit(limit),
+      ),
+  })(undefined);
+
+  const rootIds = roots.map((row) => row.id);
+
+  if (rootIds.length === 0) return { roots: [], conversations: [] };
+
+  const reached = yield* SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: ConversationSchema,
+    execute: () =>
+      Database.use((db) =>
+        db.select({ id: sql<string>`reached.id::text` }).from(
+          sql`(with recursive reached(id) as (
+              select ${conversations.id} from ${conversations}
+              where ${inArray(conversations.id, rootIds)}
+              union
+              select ${conversations.id} from ${conversations}
+              join reached on ${conversations.parentConversationId} = reached.id
+            ) select id from reached) as reached`,
         ),
-    })(undefined),
-    (rows) => rows.map((row) => row.id),
-  );
-}
+      ),
+  })(undefined);
+
+  return { roots: rootIds, conversations: reached.map((row) => row.id) };
+});
 
 const CountSchema = Schema.Struct({ count: Schema.Number });
 
@@ -228,6 +243,8 @@ export function readHeldIn(
   store: ScrubbedStore,
   conversationIds: readonly string[],
   needles: SecretNeedles,
+  afterRow: string | null,
+  limit: number,
 ): ScrubEffect<readonly HeldContent[]> {
   const columns = COLUMNS_OF[store];
 
@@ -243,8 +260,15 @@ export function readHeldIn(
             content: columns.content,
           })
           .from(columns.table)
-          .where(and(within(columns, conversationIds), holdsAny(columns, needles)))
-          .orderBy(columns.id),
+          .where(
+            and(
+              within(columns, conversationIds),
+              holdsAny(columns, needles),
+              afterRow === null ? undefined : sql`${columns.id} > ${afterRow}::uuid`,
+            ),
+          )
+          .orderBy(columns.id)
+          .limit(limit),
       ),
   })(undefined);
 }

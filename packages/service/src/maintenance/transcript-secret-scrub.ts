@@ -47,6 +47,7 @@ const SecretMatchesSchema = Schema.Struct({
   digits: Schema.Boolean,
   letters: Schema.Boolean,
   symbols: Schema.Boolean,
+  secrets: Schema.Number,
   rows: Schema.Number,
 });
 
@@ -74,6 +75,7 @@ const CurrentSchema = Schema.Struct({
   after: Schema.NullOr(Schema.String),
   held: Schema.Array(Schema.String),
   secretRows: Schema.Array(Schema.Number),
+  resume: Schema.NullOr(Schema.Struct({ store: Schema.String, afterRow: Schema.String })),
 });
 
 type Current = typeof CurrentSchema.Type;
@@ -90,6 +92,7 @@ const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(CursorSche
 
 export interface ScrubBounds {
   readonly conversations: number;
+  readonly rows: number;
   readonly budgetMillis: number;
 }
 
@@ -178,13 +181,30 @@ const secretsOf = Effect.fnUntraced(function* (
   };
 });
 
-const matchesOf = (value: string, rows: number): SecretMatches => ({
-  length: value.length,
-  digits: DIGIT.test(value),
-  letters: LETTER.test(value),
-  symbols: SYMBOL.test(value),
-  rows,
-});
+function withMatch(
+  matches: readonly SecretMatches[],
+  value: string,
+  rows: number,
+): readonly SecretMatches[] {
+  const kind = {
+    length: value.length,
+    digits: DIGIT.test(value),
+    letters: LETTER.test(value),
+    symbols: SYMBOL.test(value),
+  };
+
+  const same = (each: SecretMatches) =>
+    each.length === kind.length &&
+    each.digits === kind.digits &&
+    each.letters === kind.letters &&
+    each.symbols === kind.symbols;
+
+  return matches.some(same)
+    ? matches.map((each) =>
+        same(each) ? { ...each, secrets: each.secrets + 1, rows: each.rows + rows } : each,
+      )
+    : [...matches, { ...kind, secrets: 1, rows }];
+}
 
 function scrubbedContent(
   store: ScrubbedStore,
@@ -210,14 +230,11 @@ function finishedWorkspace(totals: Totals, current: Current, secrets: WorkspaceS
         held.has(store) ? { ...count, workspaces: count.workspaces + 1 } : count,
       ]),
     ),
-    secretMatches: [
-      ...totals.secretMatches,
-      ...secrets.values.flatMap((value, index) => {
-        const rows = current.secretRows[index] ?? 0;
+    secretMatches: secrets.values.reduce((matches, value, index) => {
+      const rows = current.secretRows[index] ?? 0;
 
-        return rows > 0 ? [matchesOf(value, rows)] : [];
-      }),
-    ],
+      return rows > 0 ? withMatch(matches, value, rows) : matches;
+    }, totals.secretMatches),
   };
 }
 
@@ -259,27 +276,43 @@ const writeBatch = Effect.fnUntraced(function* (
   current: Current,
   page: readonly string[],
   secrets: WorkspaceSecrets,
+  bounds: { readonly rows: number; readonly deadline: number },
 ) {
   const written = { ...totals.written };
   let { changedMeanwhile, unchanged } = totals;
+  const from = SCRUBBED_STORES.findIndex((store) => store === current.resume?.store);
 
-  for (const store of SCRUBBED_STORES) {
-    const held = yield* readHeldIn(store, page, secrets.needles);
+  for (const store of SCRUBBED_STORES.slice(Math.max(from, 0))) {
+    let afterRow = store === current.resume?.store ? current.resume.afterRow : null;
+    let full = true;
 
-    for (const row of held) {
-      const scrubbed = scrubbedContent(store, row.content, secrets.values);
+    while (full) {
+      const held = yield* readHeldIn(store, page, secrets.needles, afterRow, bounds.rows);
+      full = held.length === bounds.rows;
 
-      if (JSON.stringify(scrubbed) === JSON.stringify(row.content)) {
-        unchanged += 1;
-        continue;
+      for (const row of held) {
+        afterRow = row.id;
+        const scrubbed = scrubbedContent(store, row.content, secrets.values);
+
+        if (JSON.stringify(scrubbed) === JSON.stringify(row.content)) {
+          unchanged += 1;
+          continue;
+        }
+
+        if (yield* replaceHeld(store, row, scrubbed)) written[store] = (written[store] ?? 0) + 1;
+        else changedMeanwhile += 1;
       }
 
-      if (yield* replaceHeld(store, row, scrubbed)) written[store] = (written[store] ?? 0) + 1;
-      else changedMeanwhile += 1;
+      if (full && afterRow !== null && (yield* Clock.currentTimeMillis) >= bounds.deadline) {
+        return {
+          totals: { ...totals, written, changedMeanwhile, unchanged },
+          resume: { store, afterRow },
+        };
+      }
     }
   }
 
-  return { totals: { ...totals, written, changedMeanwhile, unchanged }, current };
+  return { totals: { ...totals, written, changedMeanwhile, unchanged }, resume: null };
 });
 
 function byStore<Store extends string, Value>(
@@ -329,8 +362,13 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
   bounds: ScrubBounds,
 ): Effect.fn.Return<ScrubStep, StoreFailure, DatabaseServices> {
   const startedAt = yield* Clock.currentTimeMillis;
-  const listed = (yield* listWorkspacesWithSecrets(undefined)).map((row) => row.organizationId);
-  let totals = from?.totals ?? { ...emptyTotals(), withSecrets: listed.length };
+  const deadline = startedAt + bounds.budgetMillis;
+
+  const listed = (yield* listWorkspacesWithSecrets(undefined))
+    .map((row) => row.organizationId)
+    .sort((one, other) => (one < other ? -1 : one > other ? 1 : 0));
+
+  let totals = from?.totals ?? emptyTotals();
   let current = from?.current ?? null;
   let batches = 0;
 
@@ -343,6 +381,7 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
 
     totals = {
       ...totals,
+      withSecrets: totals.withSecrets + 1,
       secrets: {
         scrubbed: totals.secrets.scrubbed + opened.kept.length,
         skipped: totals.secrets.skipped + opened.skipped,
@@ -351,7 +390,7 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
     };
 
     return {
-      current: { organizationId, after: null, held: [], secretRows: [] },
+      current: { organizationId, after: null, held: [], secretRows: [], resume: null },
       secrets: { values: opened.kept, needles: needlesOf(opened.kept) },
     };
   });
@@ -372,32 +411,38 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
 
     const page =
       secrets.values.length === 0
-        ? []
+        ? { roots: [], conversations: [] }
         : yield* reachedConversationPage(
             current.organizationId,
             current.after,
             bounds.conversations,
           );
 
-    if (page.length === 0) {
+    if (page.roots.length === 0) {
       totals = finishedWorkspace(totals, current, secrets);
       const entered = yield* enter(nextWorkspace(current.organizationId));
       current = entered?.current ?? null;
       secrets = entered?.secrets;
-    } else {
-      const step =
-        mode === SCRUB_MODE.WRITE
-          ? yield* writeBatch(totals, current, page, secrets)
-          : yield* countBatch(totals, current, page, secrets);
+    } else if (mode === SCRUB_MODE.WRITE) {
+      const step = yield* writeBatch(totals, current, page.conversations, secrets, {
+        rows: bounds.rows,
+        deadline,
+      });
 
       totals = step.totals;
-      current = { ...step.current, after: page[page.length - 1] ?? null };
+      current =
+        step.resume === null
+          ? { ...current, after: page.roots[page.roots.length - 1] ?? null, resume: null }
+          : { ...current, resume: step.resume };
+      batches += 1;
+    } else {
+      const step = yield* countBatch(totals, current, page.conversations, secrets);
+      totals = step.totals;
+      current = { ...step.current, after: page.roots[page.roots.length - 1] ?? null };
       batches += 1;
     }
 
-    const spent = (yield* Clock.currentTimeMillis) - startedAt;
-
-    if (current !== null && batches > 0 && spent >= bounds.budgetMillis) {
+    if (current !== null && batches > 0 && (yield* Clock.currentTimeMillis) >= deadline) {
       const at = current.organizationId;
 
       return {
@@ -413,6 +458,7 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
 
 const BOUNDS: ScrubBounds = {
   conversations: TRANSCRIPT_SECRET_SCRUB.CONVERSATIONS_PER_BATCH,
+  rows: TRANSCRIPT_SECRET_SCRUB.ROWS_PER_READ,
   budgetMillis: TRANSCRIPT_SECRET_SCRUB.CALL_BUDGET_MILLIS,
 };
 
