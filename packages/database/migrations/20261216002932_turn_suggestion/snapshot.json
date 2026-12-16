@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "307d6661-2b57-43ba-99e0-92918bdf35ed",
-  "prevIds": ["373113ea-b0df-42ce-97ff-bde8e81ee6c5"],
+  "id": "b0a1f130-c265-4cad-9d22-fa7ee05e6f96",
+  "prevIds": ["9c391055-c52f-457a-93e5-194f994cd8de"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -17803,6 +17803,19 @@
       "table": "turns"
     },
     {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ends_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "turns"
+    },
+    {
       "type": "bigint",
       "typeSchema": null,
       "notNull": true,
@@ -19904,6 +19917,19 @@
       "generated": null,
       "identity": null,
       "name": "pull_request_footer",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_preference"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "persistent_reasoning",
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_preference"
