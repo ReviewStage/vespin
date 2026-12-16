@@ -294,6 +294,7 @@ export const GLYPH = {
   BACK: system("chevron.backward"),
   GOES_OUT: system("arrow.up.forward"),
   MENU_OPENS: system("chevron.up.chevron.down"),
+  FILTER_OPENS: system("chevron.down"),
   STOP_TURN: system("stop.fill"),
   VIDEO_PLAY: system("play.circle.fill"),
   CONFIRM: system("checkmark"),

@@ -8,6 +8,7 @@ describe("messageFromMenu", () => {
     const menu = messageFromMenu("flaky deploy", NAMES);
 
     expect(menu.label).toBe("From");
+    expect(menu.set).toBe(false);
     expect(menu.choices.map(({ label, on }) => [label, on])).toEqual([
       ["Anyone", true],
       ["Agents", false],
@@ -23,6 +24,7 @@ describe("messageFromMenu", () => {
     const menu = messageFromMenu("deploy from:agents after:2026-12-01", NAMES);
 
     expect(menu.label).toBe("From: Agents");
+    expect(menu.set).toBe(true);
     expect(menu.choices.find(({ on }) => on)?.label).toBe("Agents");
     expect(menu.choices[0]?.typed).toBe("deploy after:2026-12-01");
   });
@@ -47,6 +49,7 @@ describe("messageInMenu", () => {
     const keyed = messageInMenu("deploy in:ACME-42", NAMES);
 
     expect(keyed.label).toBe("In: ACME-42");
+    expect(keyed.set).toBe(true);
     expect(keyed.choices.some(({ on }) => on)).toBe(false);
     expect(keyed.choices.find(({ label }) => label === "Inbox")?.typed).toBe("deploy in:inbox");
   });

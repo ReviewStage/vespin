@@ -187,6 +187,7 @@ export function useMessageFilters({
     filters: [
       {
         label: MESSAGE_SORT_WORDS[sort],
+        set: sort !== MESSAGE_SEARCH_SORT.BEST,
         menu: {
           label: MESSAGE_FILTER_WORDS.SORT,
           choices: SORTS.map((each) => ({
@@ -196,8 +197,8 @@ export function useMessageFilters({
           })),
         },
       },
-      { label: from.label, menu: fieldMenu(from, setQuery) },
-      { label: into.label, menu: fieldMenu(into, setQuery) },
+      { label: from.label, set: from.set, menu: fieldMenu(from, setQuery) },
+      { label: into.label, set: into.set, menu: fieldMenu(into, setQuery) },
     ],
   };
 }

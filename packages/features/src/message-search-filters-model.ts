@@ -37,6 +37,7 @@ interface MessageFilterChoice {
 export interface MessageFilterMenu {
   readonly title: string;
   readonly label: string;
+  readonly set: boolean;
   readonly choices: readonly MessageFilterChoice[];
 }
 
@@ -123,6 +124,7 @@ export function messageFromMenu(typed: string, names: MessageFilterNames): Messa
   return {
     title: MESSAGE_FILTER_WORDS.FROM,
     label: chipLabel(MESSAGE_FILTER_WORDS.FROM, filters.from.map(fromName)),
+    set: filters.from.length > 0,
     choices: [
       choice(MESSAGE_FILTER_WORDS.ANYONE, []),
       ...offered.map((from) => choice(fromName(from), [from])),
@@ -152,6 +154,7 @@ export function messageInMenu(
   return {
     title: MESSAGE_FILTER_WORDS.IN,
     label: chipLabel(MESSAGE_FILTER_WORDS.IN, filters.in.map(inName)),
+    set: filters.in.length > 0,
     choices: [
       choice(MESSAGE_FILTER_WORDS.ANYWHERE, []),
       ...offered.map((place) => choice(inName(place), [place])),
