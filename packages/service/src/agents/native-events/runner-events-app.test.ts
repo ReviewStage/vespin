@@ -40,6 +40,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
+import { TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS, valueFromJsonText, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -879,6 +880,72 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
         assert.deepEqual(
           rows.map((row) => [row.status, row.limitResetsAt?.getTime() ?? null, row.usageWindows]),
           [[PROVIDER_KEY_STATUS.LIMIT_REACHED, resetsAt, windows]],
+        );
+      }),
+  );
+  it.effect(
+    "a relaunch that fails before taking its line fails the queued follow-up as lost, though the launch before it idled warm",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* standing;
+        const agent = yield* agentOn(HARNESS.CODEX, ["Run the probe."]);
+
+        const events = (from: number, messages: readonly WireValue[]) =>
+          messages.map(
+            // SAFETY: each message is one app-server or the runner emits, written in its JSON shape.
+            (message, index) => ({ sequence: from + index, message }) as RunnerEvent,
+          );
+
+        yield* post(
+          agent.bearer,
+          events(0, [
+            { type: RUNNER_EVENT.ACCEPTED, uuid: agent.lineId },
+            notification("turn/started", { turn: { id: "turn-1" } }),
+            notification("turn/completed", { turn: { id: "turn-1", status: "completed" } }),
+            { type: RUNNER_EVENT.IDLE },
+          ]),
+        );
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* writer.writeAwaitingLine(
+          agent.target,
+          {
+            text: "And the follow-up.",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId },
+          },
+          Effect.succeed(true),
+        );
+
+        const relaunched = randomBytes(32).toString("base64url");
+        yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(relaunched));
+        yield* post(
+          relaunched,
+          events(4, [
+            {
+              type: RUNNER_EVENT.END,
+              reason: RUNNER_END.FAILED,
+              detail: "thread/resume: the thread could not be read",
+            },
+          ]),
+          RECORDED_LAUNCH + 1,
+        );
+
+        const db = yield* Database;
+
+        const written = yield* db
+          .select({ status: turns.status, failure: turns.failure })
+          .from(turns)
+          .where(eq(turns.conversationId, agent.target.conversationId));
+
+        assert.deepEqual(
+          written
+            .map((turn) => [turn.status, turn.failure])
+            .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
+          [
+            [TURN_STATUS.FAILED, TURN_FAILURE.RUNNER_LOST],
+            [TURN_STATUS.SETTLED, null],
+          ],
         );
       }),
   );
