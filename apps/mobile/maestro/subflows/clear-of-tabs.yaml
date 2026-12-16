@@ -33,4 +33,17 @@ env:
                 start: "50%, 60%"
                 end: "50%, 35%"
                 duration: 800
+- runFlow:
+    when:
+      visible:
+        id: "composer-field"
+      notVisible:
+        text: "${ROW}"
+        above:
+          id: "composer-field"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 800
 - waitForAnimationToEnd

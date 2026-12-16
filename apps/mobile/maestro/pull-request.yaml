@@ -334,6 +334,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-conversation
 - tapOn: "Conversation.*"
@@ -374,6 +375,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - tapOn: "src/invites/expiry.ts.*"
 - extendedWaitUntil:
     visible: ".*Good catch, it takes the request's time now.*"
@@ -397,6 +399,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - longPressOn: "src/invites/expiry.ts.*"
 - tapOn: "Resolve"
 - waitForAnimationToEnd
@@ -410,6 +413,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - longPressOn: "src/invites/expiry.ts.*"
 - tapOn: "Reopen"
 - scrollUntilVisible:
@@ -421,6 +425,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-comment-composer
 - tapOn:
@@ -439,6 +444,7 @@ env:
 - scrollUntilVisible:
     element: ".*Merging once the expiry fix lands.*"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-commented
 - scrollUntilVisible:
@@ -547,6 +553,7 @@ env:
 - scrollUntilVisible:
     element: "Show more"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-description-folded
 - tapOn: "Show more"
