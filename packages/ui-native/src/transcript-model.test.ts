@@ -869,3 +869,59 @@ describe("the link to a member's own Manager chat message", () => {
     ]);
   });
 });
+
+describe("a persistent agent's working line", () => {
+  const sleepingTurn = [
+    {
+      id: "line-1",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Keep the release train moving." }],
+      sentAt: 60_000,
+    },
+    {
+      id: "line-2",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-clockSleep",
+          toolCallId: "call-sleep",
+          state: "input-available",
+          input: { durationMs: 600_000 },
+        },
+      ],
+      sentAt: 120_000,
+    },
+  ];
+
+  const steered = [
+    ...sleepingTurn,
+    {
+      id: "line-3",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Wake me when the queue clears." }],
+      sentAt: 150_000,
+    },
+  ];
+
+  const workingLine = (
+    persistent: { readonly startedAt: number } | undefined,
+    messages = sleepingTurn,
+  ) =>
+    transcriptItems(messages, {
+      writing: true,
+      persistent,
+      readerId: TEAMMATE.userId,
+      toggles: NO_TOGGLES,
+      now: 180_000,
+      pullRequests: [],
+    }).find((item) => item.kind === TRANSCRIPT_ITEM.WORKING);
+
+  it("reads Codex's ∞ Sleeping while the agent sleeps, and Working… for an agent not on Persistent", () => {
+    expect(workingLine({ startedAt: 60_000 })?.words).toBe("∞ Sleeping");
+    expect(workingLine(undefined)?.words).toBe("Working…");
+  });
+
+  it("still reads ∞ Sleeping once a member steers the sleeping agent", () => {
+    expect(workingLine({ startedAt: 60_000 }, steered)?.words).toBe("∞ Sleeping");
+  });
+});

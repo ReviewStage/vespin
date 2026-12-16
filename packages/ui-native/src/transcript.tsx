@@ -15,6 +15,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
+import { persistentStatusWords } from "@repo/features/model-effort";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords, SetupResult } from "@repo/features/tool-call-model";
@@ -154,6 +155,7 @@ import {
   type EndPress,
   type GapCursor,
   type OriginPart,
+  type PersistentWorking,
   RULE_LOOK,
   type SaidCard,
   type SaidFile,
@@ -1947,6 +1949,12 @@ function ChatWorkingRow({
   );
 }
 
+function PersistentWords({ persistent }: { readonly persistent: PersistentWorking }) {
+  const now = useTickingNow(persistent.startedAt !== undefined && !persistent.sleeping);
+
+  return persistentStatusWords(persistent.sleeping, persistent.startedAt, now);
+}
+
 function WorkerTime({ startedAt }: { readonly startedAt: number }) {
   const colors = useColors();
   const now = useTickingNow(true);
@@ -2390,9 +2398,14 @@ function RowBody({
             style={{
               fontSize: ROLE_SIZE.ROW_LINE,
               color: item.waiting === true ? colors.ATTENTION : colors.TEXT_MUTED,
+              fontVariant: item.persistent === undefined ? undefined : ["tabular-nums"],
             }}
           >
-            {item.words}
+            {item.persistent === undefined ? (
+              item.words
+            ) : (
+              <PersistentWords persistent={item.persistent} />
+            )}
           </Text>
         </View>
       );

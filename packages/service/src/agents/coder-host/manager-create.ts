@@ -100,7 +100,7 @@ export const CREATE_MANAGER_TOOL = {
 } as const;
 
 const acceptedAgentChoiceOf = (userId: string, named: ModelChoice | undefined) =>
-  acceptedAgentChoice(userId, named).pipe(
+  acceptedAgentChoice(userId, named, true).pipe(
     Effect.map((choice) => Result.succeed(choice)),
     Effect.catch((refusal) =>
       Effect.succeed(

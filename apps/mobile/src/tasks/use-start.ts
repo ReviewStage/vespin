@@ -5,7 +5,12 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
-import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
+import {
+  choiceAtModel,
+  effortDescription,
+  effortLabel,
+  effortsOf,
+} from "@repo/features/model-effort";
 import {
   modelSearchRows,
   pickedModelId,
@@ -107,6 +112,7 @@ export function effortOptions(
   return (model === undefined ? [] : effortsOf(catalog, model)).map((effort) => ({
     id: effort,
     label: effortLabel(effort),
+    hint: effortDescription(effort),
   }));
 }
 
@@ -142,6 +148,7 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
   const catalog = read?.models ?? NO_MODELS;
+
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);

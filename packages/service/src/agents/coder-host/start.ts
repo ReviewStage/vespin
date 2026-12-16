@@ -29,7 +29,6 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
-import { readWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -71,7 +70,7 @@ import type { GitHubAccess } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerTemplate } from "@repo/features/manager-templates";
-import { effortFor } from "@repo/features/model-effort";
+import { withoutPersistent } from "@repo/features/model-effort";
 import { automationRun } from "@repo/features/model-label";
 import {
   agentFallbackChoice,
@@ -80,7 +79,6 @@ import {
   MODEL_PROVIDER,
   type ModelChoice,
   type ModelProvider,
-  PERSISTENT_EFFORT,
 } from "@repo/features/models-wire";
 import type { Task } from "@repo/features/task-wire";
 import { bothInOrder, causeKind } from "@repo/runtime/effect";
@@ -129,11 +127,9 @@ import {
   type ModelChoiceRefused,
   type OfferedModel,
   offeredToAccount,
-  persistentOffRefusal,
   providerModelOf,
   signInRefusalOf,
   validateModelChoice,
-  withoutPersistent,
 } from "../../providers/model-catalog.js";
 import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { mentionedServers } from "../mentioned-context.js";
@@ -327,26 +323,6 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-const workspaceAdmittedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
-  workspaceId: string,
-  choice: ModelChoice,
-  offered: readonly OfferedModel[],
-  inherited: boolean,
-): Effect.fn.Return<ModelChoice, HostedRefusal | ModelChoiceRefused, DatabaseServices> {
-  if (choice.effort !== PERSISTENT_EFFORT.EFFORT) return choice;
-
-  if (yield* hostedStoreOrUnavailable(readWorkspacePersistentReasoning(workspaceId))) return choice;
-  const refusal = persistentOffRefusal(offered);
-  const model = inherited ? refusal.offered.find((each) => each.id === choice.model) : undefined;
-
-  const effort =
-    model === undefined ? undefined : effortFor(model.efforts, choice.effort, model.defaultEffort);
-
-  if (effort === undefined) return yield* Effect.fail(refusal);
-
-  return { ...choice, effort };
-});
-
 export const acceptedAgentChoice = (
   userId: string,
   named: ModelChoice | undefined,
@@ -360,7 +336,6 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   {
     readonly choice: ModelChoice;
-    readonly offered: readonly OfferedModel[];
     readonly keys: AccountKeyRows;
     readonly permissionMode: AgentPermissionMode | undefined;
     readonly newAgentServersOff: readonly string[];
@@ -396,7 +371,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const validated = validateModelChoice(offered, choice);
 
   if (Result.isSuccess(validated)) {
-    return { choice: validated.success, offered, keys, permissionMode, newAgentServersOff };
+    return { choice: validated.success, keys, permissionMode, newAgentServersOff };
   }
 
   const whole = read.complete ? read : yield* modelChoicesRead(userId, undefined, persistent);
@@ -1056,13 +1031,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   const { keys, permissionMode, newAgentServersOff } = read;
   const member = ask.automationOrigin === undefined ? userId : undefined;
 
-  const admitted = yield* workspaceAdmittedChoice(
-    landing.workspaceId,
-    read.choice,
-    read.offered,
-    rules.choiceInherited,
-  );
-
   const reach: Effect.Effect<
     { readonly access: GitHubAccess } | undefined,
     HostedRefusal,
@@ -1103,8 +1071,8 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const choice =
     rules.choice === undefined && where.asked.deviceId !== undefined && !runsInSandbox(where.asked)
-      ? yield* macDefaultChoice(userId, where.asked.deviceId, admitted)
-      : admitted;
+      ? yield* macDefaultChoice(userId, where.asked.deviceId, read.choice)
+      : read.choice;
 
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked);
 

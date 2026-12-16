@@ -1,10 +1,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
 import { SERVED_EXPERIMENT_ROWS } from "@repo/database/models/workspace-experiment-store";
-import {
-  WORKSPACE_PERSISTENT_REASONING,
-  WORKSPACE_PULL_REQUEST_FOOTER,
-} from "@repo/database/models/workspace-preference-store";
+import { WORKSPACE_PULL_REQUEST_FOOTER } from "@repo/database/models/workspace-preference-store";
 import {
   FORMER_SLUGS,
   INVITED_BY_NAME,
@@ -62,7 +59,6 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           formerSlugs: FORMER_SLUGS,
           inviterName: INVITED_BY_NAME,
           pullRequestFooter: WORKSPACE_PULL_REQUEST_FOOTER,
-          persistentReasoning: WORKSPACE_PERSISTENT_REASONING,
         },
       },
       (selection) =>

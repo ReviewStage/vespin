@@ -47,7 +47,6 @@ export const WORKSPACES_READ = liveRead({
         formerSlugs: Schema.optionalKey(Schema.String),
         inviterName: Schema.optionalKey(Schema.NullOr(Schema.String)),
         pullRequestFooter: Schema.optionalKey(Schema.Boolean),
-        persistentReasoning: Schema.optionalKey(Schema.Boolean),
       }),
       key: "id",
       order: [
@@ -136,9 +135,6 @@ function workspaceOfLiveRow(
     ...(row.pullRequestFooter === undefined
       ? undefined
       : { pullRequestFooter: row.pullRequestFooter }),
-    ...(row.persistentReasoning === undefined
-      ? undefined
-      : { persistentReasoning: row.persistentReasoning }),
     ...(experiments.length === 0
       ? undefined
       : {

@@ -49,6 +49,7 @@ import {
 import { managerFirstAsk, managerGreeting } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
+import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -1132,6 +1133,10 @@ const AgentConversation = memo(function AgentConversation({
         ? undefined
         : transcriptItems(withSending(messages ?? [], sending ?? [], heldFiles), {
             writing,
+            persistent:
+              shown?.effort === PERSISTENT_EFFORT.EFFORT
+                ? { startedAt: shown.runStartedAt }
+                : undefined,
             readerId,
             toggles,
             now: Date.now(),
@@ -1156,6 +1161,8 @@ const AgentConversation = memo(function AgentConversation({
       messages,
       sending,
       writing,
+      shown?.effort,
+      shown?.runStartedAt,
       readerId,
       toggles,
       pullRequests,

@@ -9,6 +9,7 @@ import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
+import { withoutPersistent } from "@repo/features/model-effort";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
@@ -48,7 +49,6 @@ import {
   offeredToAccount,
   providerModelOf,
   validateModelChoice,
-  withoutPersistent,
 } from "../providers/model-catalog.js";
 import { onboardingSurveyAnswered } from "./onboarding-survey-response.js";
 

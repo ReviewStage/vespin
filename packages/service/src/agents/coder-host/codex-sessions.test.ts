@@ -26,7 +26,6 @@ import {
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import { removeProviderKey, saveProviderKey } from "@repo/database/models/provider-key-store";
-import { setWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
@@ -434,23 +433,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         );
 
         assert.equal(maxRunner.config.effort, "max");
-
-        const onAstra = yield* localAgent(
-          AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-          "persistent",
-          "openai/gpt-6.3-astra",
-        );
-
-        const switchedOff = yield* launched(onAstra);
-
-        assert.equal(switchedOff.config.effort, "low");
-
-        yield* setWorkspacePersistentReasoning({
-          organizationId: onAstra.organizationId,
-          on: true,
-          changedBy: userId,
-          now: new Date("2026-12-15T20:00:00Z"),
-        });
 
         const persistentRunner = yield* launched(
           yield* localAgent(AGENT_PAYER.CHATGPT_SUBSCRIPTION, "persistent", "openai/gpt-6.3-astra"),

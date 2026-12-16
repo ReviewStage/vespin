@@ -5,6 +5,7 @@ import {
   choiceAtModel,
   choiceOn,
   contextWindowsOf,
+  effortDescription,
   effortLabel,
   effortsOf,
   FAST_WORD,
@@ -185,7 +186,12 @@ export function ModelMenu(props: {
         detail: effortLabel(choice.effort),
         submenu: {
           label: "Effort",
-          rows: efforts.map((each) => ({ id: each, label: effortLabel(each) })),
+          rows: efforts.map((each) => ({
+            id: each,
+            label: effortLabel(each),
+            detail: effortDescription(each),
+            detailUnder: true,
+          })),
           value: choice.effort,
           onPick: (picked) => {
             onClose();

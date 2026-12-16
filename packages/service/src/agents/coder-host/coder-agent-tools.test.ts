@@ -35,7 +35,6 @@ import {
   readTaskHeader,
   saveDescriptionText,
 } from "@repo/database/models/task-store";
-import { setWorkspacePersistentReasoning } from "@repo/database/models/workspace-preference-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentPin } from "@repo/database/schemas";
@@ -3208,8 +3207,8 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
   assert.equal((await stored()).title, null);
 });
 
-test("update_agent moves an agent onto persistent effort only where its own workspace's Persistent reasoning is on: another workspace's setting never reaches it, and the refusal names the setting", async () => {
-  const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
+test("update_agent moves an agent onto persistent effort where its model offers it", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const teammates = await retiredAgentOn(agents.teammates.userId, tasks.billing);
   const agentSessions = await fakeCoderSessions(workspaceId);
 
@@ -3233,24 +3232,6 @@ test("update_agent moves an agent onto persistent effort only where its own work
 
   const asked = { agentId: teammates.id, model: ASTRA, effort: PERSISTENT_EFFORT.EFFORT };
 
-  const switchedOn = (organizationId: string) =>
-    database.run(
-      setWorkspacePersistentReasoning({
-        organizationId,
-        on: true,
-        changedBy: agents.caller.userId,
-        now: new Date("2026-12-15T20:00:00Z"),
-      }),
-    );
-
-  await switchedOn(elsewhere);
-  const refused = await call(AGENT_TOOL.UPDATE_AGENT, asked);
-
-  expect(refused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
-  expect(String(refused.reason)).toContain("Persistent reasoning setting is off");
-  expect(String(refused.reason)).toContain(`${ASTRA} (low, high)`);
-
-  await switchedOn(workspaceId);
   const changed = await call(AGENT_TOOL.UPDATE_AGENT, asked);
 
   expect(changed.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);

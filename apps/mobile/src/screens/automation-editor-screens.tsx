@@ -85,7 +85,7 @@ import { readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
-import { choiceAtModel } from "@repo/features/model-effort";
+import { choiceAtModel, withoutPersistent } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -389,7 +389,12 @@ function ModelRows({
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const catalog = useModelCatalog()?.models;
+  const listed = useModelCatalog()?.models;
+
+  const catalog = useMemo(
+    () => (listed === undefined ? undefined : withoutPersistent(listed)),
+    [listed],
+  );
 
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;

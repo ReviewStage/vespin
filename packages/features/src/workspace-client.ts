@@ -92,7 +92,6 @@ import {
   workspaceLeaveRequestSchema,
   workspaceMemberRemovalSchema,
   workspaceMemberRoleSchema,
-  workspacePersistentReasoningSetRequestSchema,
   workspacePhotoSetRequestSchema,
   workspacePhotoTypeSchema,
   workspacePullRequestFooterSetRequestSchema,
@@ -235,22 +234,6 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.workspaces.setPullRequestFooter, admitted),
-      (answer) => answer.workspace,
-    );
-  }
-
-  setPersistentReasoning(
-    workspaceId: string,
-    on: boolean,
-  ): Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient> {
-    const admitted = Result.getOrUndefined(
-      readEither(workspacePersistentReasoningSetRequestSchema)({ workspaceId, on }),
-    );
-
-    if (admitted === undefined) return Effect.succeed(UNANSWERED);
-
-    return resultOf(
-      hostedCall(this.#hosted.workspaces.setPersistentReasoning, admitted),
       (answer) => answer.workspace,
     );
   }

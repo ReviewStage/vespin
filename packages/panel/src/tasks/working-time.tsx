@@ -1,4 +1,5 @@
 import type { TurnRecord } from "@repo/features/agent-wire";
+import { persistentStatusWords } from "@repo/features/model-effort";
 import type { CatalogModel } from "@repo/features/models-wire";
 import {
   WORKED_SEPARATOR,
@@ -17,6 +18,7 @@ import {
   Tooltip,
   useAnnounce,
   useMinute,
+  useSecond,
 } from "@repo/ui";
 import type { ReactNode } from "react";
 import { TurnCard } from "./turn-card.js";
@@ -99,6 +101,26 @@ export function WorkingLine({
         </span>
       )}
       {startedAt === undefined ? null : <WorkingTime startedAt={startedAt} />}
+    </NoteLine>
+  );
+}
+
+export function PersistentLine({
+  startedAt,
+  sleeping,
+}: {
+  startedAt: number | undefined;
+  sleeping: boolean;
+}): ReactNode {
+  const now = useSecond();
+
+  const words = persistentStatusWords(sleeping, startedAt, now);
+
+  useAnnounce(ANNOUNCE.POLITE, persistentStatusWords(sleeping));
+
+  return (
+    <NoteLine look={NOTE_LINE_LOOK.INSET} selectable data-working="" data-persistent="">
+      <span className="tabular-nums">{words}</span>
     </NoteLine>
   );
 }

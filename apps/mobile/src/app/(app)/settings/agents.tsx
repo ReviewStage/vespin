@@ -1,6 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
-import { choiceAtModel, effortFor, effortsOf } from "@repo/features/model-effort";
+import {
+  choiceAtModel,
+  effortFor,
+  effortsOf,
+  withoutPersistent,
+} from "@repo/features/model-effort";
 import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
@@ -41,7 +46,7 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -98,7 +103,8 @@ export default function AgentsScreen() {
   const removal = useAgentKeyRemoval();
   const sample = useVoiceSample();
   const calling = useCallStands();
-  const catalog = useModelCatalog()?.models ?? NO_MODELS;
+  const listed = useModelCatalog()?.models ?? NO_MODELS;
+  const catalog = useMemo(() => withoutPersistent(listed), [listed]);
   const { data: current } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
   const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });

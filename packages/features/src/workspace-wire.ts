@@ -140,7 +140,6 @@ export const workspaceSchema = EffectSchema.Struct({
   invitedBy: EffectSchema.optionalKey(EffectSchema.Struct({ name: EffectSchema.String })),
   experiments: EffectSchema.optionalKey(EffectSchema.Array(workspaceExperimentSchema)),
   pullRequestFooter: EffectSchema.optionalKey(EffectSchema.Boolean),
-  persistentReasoning: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type Workspace = typeof workspaceSchema.Type;
@@ -194,11 +193,6 @@ export const workspaceExperimentSetRequestSchema = EffectSchema.Struct({
 });
 
 export const workspacePullRequestFooterSetRequestSchema = EffectSchema.Struct({
-  workspaceId: workspaceIdSchema,
-  on: EffectSchema.Boolean,
-});
-
-export const workspacePersistentReasoningSetRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   on: EffectSchema.Boolean,
 });
