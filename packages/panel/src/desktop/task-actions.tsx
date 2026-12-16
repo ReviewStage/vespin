@@ -37,6 +37,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type RefObject, useEffect, useId, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import { viaMarkOf } from "../app-marks.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useCopyToast } from "../copy-feedback.js";
@@ -553,6 +554,8 @@ function TaskMenuFooter({
                 <EditedBy edit={edit} place={place} sentence />
               </ReplayMask>
             )}
+            {edit?.via === undefined ? null : " "}
+            {viaMarkOf(edit?.via)}
             {" · "}
             <Time at={edit?.at ?? task.updatedAt} now={now} look={TIME_LOOK.AGO} />
           </ReplayUnmask>

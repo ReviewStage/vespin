@@ -13,6 +13,7 @@ import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   type InboxItem,
+  type InboxMessage,
 } from "./inbox-wire.js";
 
 const READER = "user-dana";
@@ -140,4 +141,31 @@ test("a preview keeps the last message's links and files for the chat's renderer
   expect(preview(replied("See [File: plan.pdf] first")).words).toBe(
     "Dana: See [File: plan.pdf] first",
   );
+});
+
+test("a member's reply an outside app sent names that app after them in the preview, and the CLI reads as CLI", () => {
+  const replied = (via: InboxMessage["via"]): InboxItem => ({
+    ...notice(1),
+    thread: [
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000005",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana" },
+        text: "Ship it",
+        createdAt: 2,
+        ...(via === undefined ? undefined : { via }),
+      },
+    ],
+  });
+
+  const preview = (item: InboxItem) => inboxPreviewMarkdown(inboxRowOf(item), () => "Dana").words;
+
+  expect(preview(replied(undefined))).toBe("Dana: Ship it");
+  expect(preview(replied({ clientId: "client-claude-code", name: "Claude Code" }))).toBe(
+    "Dana via Claude Code: Ship it",
+  );
+  expect(preview(replied({ clientId: "vespin-cli", name: "Vespin CLI" }))).toBe(
+    "Dana via CLI: Ship it",
+  );
+  expect(preview(replied({ clientId: "client-unnamed" }))).toBe("Dana via an app: Ship it");
 });

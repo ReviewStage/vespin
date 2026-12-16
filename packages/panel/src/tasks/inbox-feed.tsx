@@ -122,6 +122,7 @@ import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/sho
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { loadingWords, readFailedWords } from "@repo/features/words";
+import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -1855,6 +1856,7 @@ function ThreadMessageLine({
             ? undefined
             : { userId: message.authorUserId, name: message.authorName },
         slackAuthor: chatSlackAuthor(message),
+        via: writeViaOf(message),
       };
 
   return (

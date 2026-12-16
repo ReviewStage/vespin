@@ -85,6 +85,22 @@ describe("chatRunOpens", () => {
       true,
     ]);
   });
+
+  it("opens a run when a member's messages switch between typed and an outside app, or between apps", () => {
+    const typed = (at: number) => inboxRunMark(said(at, ADA));
+    const via = (at: number, viaClientId: string) => ({ ...typed(at), viaClientId });
+
+    expect(
+      chatRunOpens([
+        typed(0),
+        via(MINUTE, "claude-code"),
+        via(2 * MINUTE, "claude-code"),
+        via(3 * MINUTE, "cursor"),
+        typed(4 * MINUTE),
+        typed(5 * MINUTE),
+      ]),
+    ).toEqual([true, true, false, true, true, false]);
+  });
 });
 
 describe("threadButtonWords", () => {

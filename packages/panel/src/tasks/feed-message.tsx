@@ -28,6 +28,7 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import type { MessageFileChip } from "@repo/features/message-files";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
+import type { WriteVia } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ChannelMessage,
@@ -43,6 +44,7 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { type ComponentProps, type ReactNode, useCallback, useMemo } from "react";
 import { askAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
+import { viaMarkOf } from "../app-marks.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import {
   type AgentPictureDoor,
@@ -94,6 +96,7 @@ export type FeedWriter =
       readonly kind: typeof FEED_WRITER.PERSON;
       readonly who: { readonly userId: string; readonly name: string } | undefined;
       readonly slackAuthor?: InboxSlackAuthor | undefined;
+      readonly via?: WriteVia | undefined;
     };
 
 interface WriterParts {
@@ -209,6 +212,7 @@ export function FeedMessage({
         messageId={messageId}
         avatar={avatar}
         name={name}
+        via={writer.kind === FEED_WRITER.PERSON ? viaMarkOf(writer.via) : undefined}
         at={<Time at={at} look={TIME_LOOK.DAY} />}
         sentAt={at}
         continues={continues}
@@ -311,6 +315,7 @@ export function AskAnswerMessage({
           kind: FEED_WRITER.PERSON,
           who: message.member,
           slackAuthor: message.slackAuthor,
+          via: message.via,
         }}
         at={message.createdAt}
         continues={continues}
@@ -583,7 +588,12 @@ export function HeldItemMessage({
 
   const writer: FeedWriter = byAgent
     ? { kind: FEED_WRITER.AGENT, ...agent }
-    : { kind: FEED_WRITER.PERSON, who: message.member, slackAuthor: message.slackAuthor };
+    : {
+        kind: FEED_WRITER.PERSON,
+        who: message.member,
+        slackAuthor: message.slackAuthor,
+        via: message.via,
+      };
 
   return (
     <FeedMessage

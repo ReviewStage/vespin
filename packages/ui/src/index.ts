@@ -300,6 +300,8 @@ export * from "./components/message/more-replies-row.js";
 
 export * from "./components/message/reminder-mark.js";
 
+export * from "./components/message/via-mark.js";
+
 export * from "./components/message-quote/message-quote-card.js";
 
 export * from "./components/meta-reason/meta-reason.js";

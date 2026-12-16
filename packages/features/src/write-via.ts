@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { FIRST_PARTY_OAUTH_CLIENT_ID } from "./oauth-client-ids.js";
 
 export const writeViaSchema = Schema.Struct({
   clientId: Schema.String,
@@ -33,4 +34,21 @@ export function withVia<T extends object>(
   const via = writeViaOf(row);
 
   return via === undefined ? value : { ...value, via };
+}
+
+export const WRITE_VIA_WORDS = {
+  VIA: "via",
+  CLI: "CLI",
+  UNNAMED: "an app",
+} as const;
+
+export function writeViaApp(via: WriteVia): string {
+  if (via.clientId === FIRST_PARTY_OAUTH_CLIENT_ID.CLI) return WRITE_VIA_WORDS.CLI;
+  const name = via.name?.trim() ?? "";
+
+  return name === "" ? WRITE_VIA_WORDS.UNNAMED : name;
+}
+
+export function writeViaWords(via: WriteVia | undefined): string {
+  return via === undefined ? "" : ` ${WRITE_VIA_WORDS.VIA} ${writeViaApp(via)}`;
 }

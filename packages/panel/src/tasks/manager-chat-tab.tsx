@@ -73,6 +73,7 @@ import {
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
+import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -114,6 +115,7 @@ import {
 import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
+import { viaMarkOf } from "../app-marks.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
@@ -558,6 +560,7 @@ function PersonMessageRow({
         messageId={message.id}
         avatar={avatar}
         name={name}
+        via={viaMarkOf(writeViaOf(message))}
         at={sentTime(message.createdAt)}
         sentAt={message.createdAt}
         mark={slackMarkOf(message)}
