@@ -15,9 +15,9 @@ import {
 } from "react";
 import type { HandedDrop } from "./handed-drops.js";
 
-export const DROP_TO_UPLOAD = "Drop to upload";
+const DROP_TO_UPLOAD = "Drop to upload";
 
-export const DROPPED_KINDS = [DROP_PAYLOAD.FILES, DROP_PAYLOAD.LINK, DROP_PAYLOAD.TEXT];
+const DROPPED_KINDS = [DROP_PAYLOAD.FILES, DROP_PAYLOAD.LINK, DROP_PAYLOAD.TEXT];
 
 export type DropTake = (drop: HandedDrop) => boolean;
 
@@ -25,7 +25,7 @@ type TakeSetter = (take: DropTake | undefined) => void;
 
 const PaneTakeSetter = createContext<TakeSetter | undefined>(undefined);
 
-export function handedOf(dropped: Dropped): HandedDrop {
+function handedOf(dropped: Dropped): HandedDrop {
   if (dropped.kind === DROP_PAYLOAD.FILES) return { files: dropped.files, words: undefined };
 
   const words = dropped.kind === DROP_PAYLOAD.LINK ? dropped.link : dropped.text.trim();
