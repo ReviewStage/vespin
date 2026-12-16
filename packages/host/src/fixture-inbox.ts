@@ -6201,6 +6201,7 @@ interface FixtureHitPlace {
   readonly items: readonly InboxItem[];
   readonly itemId: string;
   readonly agentName: string;
+  readonly agent?: AgentSummary | undefined;
   readonly task: { readonly id: string; readonly number: number } | null;
 }
 
@@ -6239,8 +6240,8 @@ function itemHits(place: FixtureHitPlace, ...ns: readonly number[]): readonly Fi
       at: message.createdAt,
       snippet: message.text,
       context: fixtureContext(thread, message.id),
-      agentModel: null,
-      agentFace: null,
+      agentModel: place.agent?.model ?? null,
+      agentFace: place.agent?.face ?? null,
       taskStatus: null,
       itemKind: inboxLineKind(inboxRowOf(item)),
     };
@@ -6311,6 +6312,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
       items: AGENT_INBOXES[AGENT.MANAGER],
       itemId: fixtureId(60),
       agentName: RELEASE_MANAGER_NAME,
+      agent: MANAGER,
       task: null,
     },
     600,
@@ -6320,6 +6322,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
       items: AGENT_INBOXES[AGENT.MANAGER],
       itemId: fixtureId(62),
       agentName: RELEASE_MANAGER_NAME,
+      agent: MANAGER,
       task: null,
     },
     620,
