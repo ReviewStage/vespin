@@ -1959,7 +1959,7 @@ export const agentPartAnswerSchema = EffectSchema.Struct({
 
 export type AgentPartAnswer = typeof agentPartAnswerSchema.Type;
 
-const agentTranscriptMessageSchema = EffectSchema.Struct({
+export const agentTranscriptMessageSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   seq: EffectSchema.optionalKey(countedNumber),
   origin: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ORIGIN))),

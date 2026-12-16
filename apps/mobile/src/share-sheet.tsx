@@ -1,15 +1,25 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { keptShareChats, SHARE_CHAT_KIND, type ShareChat } from "@repo/features/ios-share-chats";
 import { shareDestinationsOf } from "@repo/features/ios-share-destinations";
 import {
+  SHARE_DESTINATION_KIND,
   SHARE_DRAFT_PICTURE_FILES,
+  type ShareDestination,
   type ShareDestinations,
   type ShareDraftPictureFile,
   shareDraftOf,
   shareSnapshotOf,
   snapshotDestinationsOf,
 } from "@repo/features/ios-share-wire";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import {
+  selectAccount,
+  selectManagerChat,
+  selectTranscript,
+  selectWorkspaces,
+} from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
@@ -121,17 +131,61 @@ function useKeptDestinations(
   return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
 }
 
+function heldChat(state: AppStateSnapshot, place: ShareDestination): ShareChat | undefined {
+  const chat: ShareChat | undefined =
+    place.kind === SHARE_DESTINATION_KIND.MANAGER
+      ? {
+          kind: SHARE_CHAT_KIND.MANAGER,
+          messages: selectManagerChat(place.id)(state)?.rows?.messages ?? [],
+        }
+      : place.kind === SHARE_DESTINATION_KIND.AGENT
+        ? {
+            kind: SHARE_CHAT_KIND.AGENT,
+            messages:
+              selectTranscript({ kind: TRANSCRIPT_KIND.AGENT, agentId: place.id })(state)?.rows
+                ?.messages ?? [],
+          }
+        : undefined;
+
+  return chat?.messages.length === 0 ? undefined : chat;
+}
+
+function heldChatsOf(
+  state: AppStateSnapshot,
+  places: ShareDestinations | undefined,
+): ReadonlyMap<string, ShareChat> {
+  const all = [...(places?.chief === undefined ? [] : [places.chief]), ...(places?.rows ?? [])];
+
+  return new Map(
+    all.flatMap((place) => {
+      const chat = heldChat(state, place);
+
+      return chat === undefined ? [] : [[place.id, chat] as const];
+    }),
+  );
+}
+
+function useHeldChats(places: ShareDestinations | undefined) {
+  const select = useMemo(
+    () => (state: AppStateSnapshot) => keptShareChats(heldChatsOf(state, places)),
+    [places],
+  );
+
+  return useQuery({ ...appStateQuery, select }).data;
+}
+
 function useSnapshotState(accountId: string) {
   const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
   const kept = useKeptDestinations(accountId, chosenId, !placesRead);
   const places = placesRead ? destinations : kept;
+  const chats = useHeldChats(places);
 
   const snapshot = useMemo(
     () =>
       tasks === undefined
         ? undefined
-        : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places)),
-    [accountId, workspaceName, tasks, places],
+        : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places, chats)),
+    [accountId, workspaceName, tasks, places, chats],
   );
 
   return { snapshot, destinations };
