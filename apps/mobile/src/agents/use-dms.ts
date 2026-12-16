@@ -234,7 +234,10 @@ function useAgentListRead(shown: string | undefined): DmsShown {
 
   const agentsFailed = agentsRead.status === WINDOW_READ.FAILED;
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
-  const whole = windowsRead && readerId !== undefined && (pinsStated || agentsFailed);
+  const listSettled = listRead !== LIST_READ.READING;
+
+  const whole =
+    windowsRead && readerId !== undefined && (pinsStated || agentsFailed || listSettled);
   const list = useWholeList(sortedList, whole);
 
   const read =
