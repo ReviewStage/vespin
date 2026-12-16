@@ -37,10 +37,10 @@ import {
 } from "@repo/features/description-comment-wire";
 import { sectionAt } from "@repo/features/description-sections";
 import { isUuid } from "@repo/wire";
-import { and, asc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { Database, type DatabaseClient } from "../core/query.js";
+import { Database, type DatabaseClient, queryBuilder } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
@@ -64,7 +64,7 @@ import {
 import { InstantColumnSchema } from "./columns.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { pageReadableBy, reachableTask, taskReachableBy } from "./workspace-store.js";
 
 export type DescriptionCommentWriterRef =
   | { readonly actor: typeof DESCRIPTION_COMMENT_ACTOR.MEMBER; readonly userId: string }
@@ -108,14 +108,22 @@ export type DescriptionCommentSubject = { readonly pageId: string } | { readonly
 const ThreadHomeSchema = Schema.Union([
   Schema.Struct({ taskId: Schema.String }),
   Schema.Struct({ attachmentId: Schema.String }),
+  Schema.Struct({ pageId: Schema.String }),
 ]);
 
 type ThreadHome = typeof ThreadHomeSchema.Type;
 
 function onHome(home: ThreadHome): SQL {
-  return "taskId" in home
-    ? eq(descriptionCommentThread.taskId, home.taskId)
-    : eq(descriptionCommentThread.attachmentId, home.attachmentId);
+  if ("taskId" in home) return eq(descriptionCommentThread.taskId, home.taskId);
+
+  if ("attachmentId" in home) return eq(descriptionCommentThread.attachmentId, home.attachmentId);
+
+  return (
+    and(
+      isNull(descriptionCommentThread.taskId),
+      eq(descriptionCommentThread.pageId, home.pageId),
+    ) ?? sql`false`
+  );
 }
 
 const ThreadRowSchema = Schema.Struct({
@@ -292,6 +300,42 @@ const findPictureOwner = SqlSchema.findOneOption({
     ),
 });
 
+const PageAskSchema = Schema.Struct({ userId: Schema.String, pageId: Schema.String });
+
+const findPage = SqlSchema.findOneOption({
+  Request: PageAskSchema,
+  Result: Schema.Struct({ workspaceId: Schema.String, taskId: Schema.NullOr(Schema.String) }),
+  execute: ({ userId, pageId }) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: taskPageVersion.workspaceId, taskId: taskPageVersion.taskId })
+        .from(taskPageVersion)
+        .where(and(eq(taskPageVersion.pageId, pageId), pageReadableBy(userId)))
+        .orderBy(desc(taskPageVersion.version))
+        .limit(1),
+    ),
+});
+
+const lockTasklessPage = SqlSchema.findAll({
+  Request: PageAskSchema,
+  Result: Schema.Struct({ workspaceId: Schema.String }),
+  execute: ({ userId, pageId }) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: taskPageVersion.workspaceId })
+        .from(taskPageVersion)
+        .where(
+          and(
+            eq(taskPageVersion.pageId, pageId),
+            isNull(taskPageVersion.taskId),
+            pageReadableBy(userId),
+          ),
+        )
+        .orderBy(asc(taskPageVersion.version))
+        .for("no key update"),
+    ),
+});
+
 const findThreads = SqlSchema.findAll({
   Request: Schema.Struct({
     home: ThreadHomeSchema,
@@ -329,27 +373,35 @@ const findEntries = SqlSchema.findAll({
     ),
 });
 
+const StampRowSchema = Schema.Struct({
+  id: Schema.String,
+  revision: Schema.Number,
+  status: Schema.String,
+  updatedAt: InstantColumnSchema,
+});
+
+const STAMP_COLUMNS = {
+  id: descriptionCommentThread.id,
+  revision: descriptionCommentThread.revision,
+  status: descriptionCommentThread.status,
+  updatedAt: descriptionCommentThread.updatedAt,
+};
+
+function stampOf(row: typeof StampRowSchema.Type): DescriptionCommentStamp {
+  return { ...row, updatedAt: row.updatedAt.getTime() };
+}
+
 const findStamps = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
     taskId: Schema.String,
     subject: SubjectSchema,
   }),
-  Result: Schema.Struct({
-    id: Schema.String,
-    revision: Schema.Number,
-    status: Schema.String,
-    updatedAt: InstantColumnSchema,
-  }),
+  Result: StampRowSchema,
   execute: ({ userId, taskId, subject }) =>
     Database.use((db) =>
       db
-        .select({
-          id: descriptionCommentThread.id,
-          revision: descriptionCommentThread.revision,
-          status: descriptionCommentThread.status,
-          updatedAt: descriptionCommentThread.updatedAt,
-        })
+        .select(STAMP_COLUMNS)
         .from(descriptionCommentThread)
         .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
         .where(
@@ -359,6 +411,18 @@ const findStamps = SqlSchema.findAll({
             taskReachableBy(userId),
           ),
         ),
+    ),
+});
+
+const findHomeStamps = SqlSchema.findAll({
+  Request: Schema.Struct({ home: ThreadHomeSchema, subject: SubjectSchema }),
+  Result: StampRowSchema,
+  execute: ({ home, subject }) =>
+    Database.use((db) =>
+      db
+        .select(STAMP_COLUMNS)
+        .from(descriptionCommentThread)
+        .where(and(onHome(home), ...onSubject(subject))),
     ),
 });
 
@@ -432,12 +496,66 @@ const findPictureCommentCounts = SqlSchema.findAll({
     ),
 });
 
+function tasklessPageReadableBy(userId: string): SQL {
+  const readable = exists(
+    queryBuilder
+      .select({ one: taskPageVersion.id })
+      .from(taskPageVersion)
+      .where(
+        and(
+          eq(taskPageVersion.pageId, descriptionCommentThread.pageId),
+          eq(taskPageVersion.workspaceId, descriptionCommentThread.workspaceId),
+          isNull(taskPageVersion.taskId),
+          pageReadableBy(userId),
+        ),
+      ),
+  );
+
+  return sql`(${isNull(descriptionCommentThread.taskId)} and ${readable})`;
+}
+
+const findPageCommentCounts = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    pageIds: Schema.Array(Schema.String),
+    workspaceId: Schema.optional(Schema.String),
+  }),
+  Result: Schema.Struct({
+    pageId: Schema.String,
+    open: Schema.Number,
+    total: Schema.Number,
+  }),
+  execute: ({ userId, pageIds, workspaceId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          pageId: sql<string>`${descriptionCommentThread.pageId}`,
+          open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
+          total: sql<number>`count(*)::int`,
+        })
+        .from(descriptionCommentThread)
+        .leftJoin(task, eq(task.id, descriptionCommentThread.taskId))
+        .where(
+          and(
+            inArray(descriptionCommentThread.pageId, [...pageIds]),
+            isNull(descriptionCommentThread.mediaId),
+            sql`((${isNotNull(descriptionCommentThread.taskId)} and ${taskReachableBy(userId)}) or ${tasklessPageReadableBy(userId)})`,
+            workspaceId === undefined
+              ? undefined
+              : eq(descriptionCommentThread.workspaceId, workspaceId),
+          ),
+        )
+        .groupBy(descriptionCommentThread.pageId),
+    ),
+});
+
 const findThreadHome = SqlSchema.findOneOption({
   Request: Schema.Struct({ threadId: Schema.String }),
   Result: Schema.Struct({
     workspaceId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     attachmentId: Schema.NullOr(Schema.String),
+    pageId: Schema.NullOr(Schema.String),
   }),
   execute: ({ threadId }) =>
     Database.use((db) =>
@@ -446,14 +564,19 @@ const findThreadHome = SqlSchema.findOneOption({
           workspaceId: descriptionCommentThread.workspaceId,
           taskId: descriptionCommentThread.taskId,
           attachmentId: descriptionCommentThread.attachmentId,
+          pageId: descriptionCommentThread.pageId,
         })
         .from(descriptionCommentThread)
         .where(eq(descriptionCommentThread.id, threadId)),
     ),
 });
 
-const findTaskPageVersion = SqlSchema.findOneOption({
-  Request: Schema.Struct({ taskId: Schema.String, pageId: Schema.String, version: Schema.Number }),
+const findPageVersion = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    taskId: Schema.NullOr(Schema.String),
+    pageId: Schema.String,
+    version: Schema.Number,
+  }),
   Result: Schema.Struct({ title: Schema.String }),
   execute: ({ taskId, pageId, version }) =>
     Database.use((db) =>
@@ -462,7 +585,7 @@ const findTaskPageVersion = SqlSchema.findOneOption({
         .from(taskPageVersion)
         .where(
           and(
-            eq(taskPageVersion.taskId, taskId),
+            taskId === null ? isNull(taskPageVersion.taskId) : eq(taskPageVersion.taskId, taskId),
             eq(taskPageVersion.pageId, pageId),
             eq(taskPageVersion.version, version),
           ),
@@ -475,6 +598,7 @@ const findThreadOpener = SqlSchema.findOneOption({
   Result: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
     attachmentId: Schema.NullOr(Schema.String),
+    pageId: Schema.NullOr(Schema.String),
     clientKey: Schema.NullOr(Schema.String),
     actor: descriptionCommentActorSchema,
     userId: Schema.NullOr(Schema.String),
@@ -486,6 +610,7 @@ const findThreadOpener = SqlSchema.findOneOption({
         .select({
           taskId: descriptionCommentThread.taskId,
           attachmentId: descriptionCommentThread.attachmentId,
+          pageId: descriptionCommentThread.pageId,
           clientKey: descriptionComment.clientKey,
           actor: descriptionComment.actor,
           userId: descriptionComment.userId,
@@ -724,7 +849,7 @@ function threadOf(
 
 function threadsOf(
   home: ThreadHome,
-  of: { readonly ids: readonly string[] } | { readonly subject?: SubjectFilter },
+  of: { readonly ids?: readonly string[]; readonly subject?: SubjectFilter },
 ): TaskStoreEffect<DescriptionCommentThread[]> {
   return Effect.gen(function* () {
     const rows = yield* findThreads({ home, ...of });
@@ -773,6 +898,11 @@ export type StoredDescriptionCommentStart = WithStoredFiles<
 
 export type StoredDescriptionCommentMediaStart = WithStoredFiles<
   DescriptionCommentMediaStart,
+  AgentAttachment["mediaType"]
+>;
+
+export type StoredDescriptionCommentPageStart = WithStoredFiles<
+  DescriptionCommentPageStart,
   AgentAttachment["mediaType"]
 >;
 
@@ -1017,7 +1147,7 @@ export function descriptionCommentStamps(
   subject?: DescriptionCommentSubject,
 ): TaskStoreEffect<readonly DescriptionCommentStamp[]> {
   return Effect.map(findStamps({ userId, taskId, subject: subjectFilterOf(subject) }), (rows) =>
-    rows.map((row) => ({ ...row, updatedAt: row.updatedAt.getTime() })),
+    rows.map(stampOf),
   );
 }
 
@@ -1056,11 +1186,11 @@ function placedOnDescription(
 }
 
 function placedOnPage(
-  taskId: string,
+  taskId: string | null,
   request: Omit<DescriptionCommentPageStart, "attachments">,
 ): TaskStoreEffect<ThreadPlace | DescriptionCommentOutcome> {
   return Effect.map(
-    findTaskPageVersion({ taskId, pageId: request.page.id, version: request.page.version }),
+    findPageVersion({ taskId, pageId: request.page.id, version: request.page.version }),
     Option.match({
       onNone: () => ({ status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE }) as const,
       onSome: ({ title }) => {
@@ -1097,11 +1227,18 @@ function placedOnMedia(request: Omit<DescriptionCommentMediaStart, "attachments"
   };
 }
 
-function homedOn(
-  held: { readonly taskId: string | null; readonly attachmentId: string | null },
-  home: ThreadHome,
-): boolean {
-  return "taskId" in home ? held.taskId === home.taskId : held.attachmentId === home.attachmentId;
+interface HeldHome {
+  readonly taskId: string | null;
+  readonly attachmentId: string | null;
+  readonly pageId: string | null;
+}
+
+function homedOn(held: HeldHome, home: ThreadHome): boolean {
+  if ("taskId" in home) return held.taskId === home.taskId;
+
+  if ("attachmentId" in home) return held.attachmentId === home.attachmentId;
+
+  return held.taskId === null && held.pageId === home.pageId;
 }
 
 function threadStarted(
@@ -1412,10 +1549,16 @@ function actedOn(
   place: EntryPlace,
   writer: DescriptionCommentWriterRef,
   request: StoredDescriptionCommentAction,
+  subject?: SubjectFilter,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
     const { home, threadId } = place;
-    const [row] = yield* findThreads({ home, ids: [threadId] });
+
+    const [row] = yield* findThreads({
+      home,
+      ids: [threadId],
+      ...(subject === undefined ? undefined : { subject }),
+    });
 
     if (row === undefined) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
     const entries = yield* findEntries({ threadIds: [threadId] });
@@ -1526,27 +1669,87 @@ function taskReached(
   );
 }
 
+interface PageReached {
+  readonly home: ThreadHome;
+  readonly taskId: string | null;
+  readonly workspaceId: string;
+}
+
+function tasklessPageReached(
+  userId: string,
+  pageId: string,
+  workspaceId: string,
+  reach: Reach,
+): TaskStoreEffect<Option.Option<PageReached>> {
+  return Effect.gen(function* () {
+    if (reach === REACH.WRITE && (yield* lockTasklessPage({ userId, pageId })).length === 0) {
+      return Option.none();
+    }
+
+    return Option.some({ home: { pageId }, taskId: null, workspaceId });
+  });
+}
+
+function pageReached(
+  userId: string,
+  pageId: string,
+  reach: Reach,
+  workspaceId: string | undefined,
+): TaskStoreEffect<Option.Option<PageReached>> {
+  return Effect.gen(function* () {
+    const page = isUuid(pageId) ? yield* findPage({ userId, pageId }) : Option.none();
+
+    if (Option.isNone(page)) return Option.none();
+    const { taskId } = page.value;
+
+    const reached =
+      taskId === null
+        ? yield* tasklessPageReached(userId, pageId, page.value.workspaceId, reach)
+        : Option.map(yield* taskReached(userId, taskId, reach), (of) => ({
+            home: { taskId },
+            taskId,
+            workspaceId: of,
+          }));
+
+    return Option.filter(
+      reached,
+      (each) => workspaceId === undefined || each.workspaceId === workspaceId,
+    );
+  });
+}
+
 function homeReached(
   userId: string,
-  taskId: string | null,
-  attachmentId: string | null,
+  held: HeldHome & { readonly workspaceId: string },
   reach: Reach,
 ): TaskStoreEffect<Option.Option<ThreadHome>> {
   return Effect.gen(function* () {
+    const { taskId, attachmentId, pageId } = held;
+
     if (taskId !== null) {
       const onTask = yield* taskReached(userId, taskId, reach);
 
       if (Option.isSome(onTask)) return Option.some({ taskId });
     }
 
-    if (attachmentId === null) return Option.none();
+    if (attachmentId !== null) {
+      const picture =
+        reach === REACH.WRITE
+          ? yield* lockPicture({ userId, attachmentId })
+          : yield* findPicture({ userId, attachmentId });
 
-    const picture =
-      reach === REACH.WRITE
-        ? yield* lockPicture({ userId, attachmentId })
-        : yield* findPicture({ userId, attachmentId });
+      return Option.map(pictureReached(picture, undefined), () => ({ attachmentId }));
+    }
 
-    return Option.map(pictureReached(picture, undefined), () => ({ attachmentId }));
+    if (taskId !== null || pageId === null) return Option.none();
+
+    return Option.map(
+      Option.filter(
+        yield* pageReached(userId, pageId, reach, held.workspaceId),
+        (reached) => "pageId" in reached.home,
+      ),
+      (reached) => reached.home,
+    );
   });
 }
 
@@ -1560,8 +1763,8 @@ function threadReached(
     const found = yield* findThreadHome({ threadId });
 
     if (Option.isNone(found)) return Option.none();
-    const { taskId, attachmentId } = found.value;
-    const reached = yield* homeReached(userId, taskId, attachmentId, reach);
+    const { taskId } = found.value;
+    const reached = yield* homeReached(userId, found.value, reach);
 
     return Option.flatMap(reached, (home) =>
       workspaceId === undefined || found.value.workspaceId === workspaceId
@@ -1685,6 +1888,129 @@ export function readMediaCommentCounts(
 
       for (const row of rows) {
         counts[row.attachmentId] = { open: row.open, total: row.total };
+      }
+
+      return counts;
+    },
+  );
+}
+
+function onPage(pageId: string): SubjectFilter {
+  return { pageId, mediaId: null };
+}
+
+export function readPageCommentThreads(
+  userId: string,
+  pageId: string,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<readonly DescriptionCommentThread[]>> {
+  return Effect.gen(function* () {
+    const reached = yield* pageReached(userId, pageId, REACH.READ, workspaceId);
+
+    if (Option.isNone(reached)) return Option.none();
+
+    return Option.some(yield* threadsOf(reached.value.home, { subject: onPage(pageId) }));
+  });
+}
+
+export function readPageCommentThread(
+  userId: string,
+  pageId: string,
+  threadId: string,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<DescriptionCommentThread>> {
+  return Effect.gen(function* () {
+    const reached = isUuid(threadId)
+      ? yield* pageReached(userId, pageId, REACH.READ, workspaceId)
+      : Option.none();
+
+    if (Option.isNone(reached)) return Option.none();
+
+    const [thread] = yield* threadsOf(reached.value.home, {
+      ids: [threadId],
+      subject: onPage(pageId),
+    });
+
+    return Option.fromNullishOr(thread);
+  });
+}
+
+export function pageCommentStamps(
+  userId: string,
+  pageId: string,
+  workspaceId?: string,
+): TaskStoreEffect<readonly DescriptionCommentStamp[]> {
+  return Effect.gen(function* () {
+    const reached = yield* pageReached(userId, pageId, REACH.READ, workspaceId);
+
+    if (Option.isNone(reached)) return [];
+    const rows = yield* findHomeStamps({ home: reached.value.home, subject: onPage(pageId) });
+
+    return rows.map(stampOf);
+  });
+}
+
+export function startPageCommentThread(
+  writer: DescriptionCommentWriterRef,
+  request: StoredDescriptionCommentPageStart,
+  workspaceId?: string,
+): TaskStoreEffect<DescriptionCommentOutcome> {
+  return inTransaction(
+    Effect.gen(function* () {
+      const pageId = request.page.id;
+      const reached = yield* pageReached(writer.userId, pageId, REACH.WRITE, workspaceId);
+
+      if (Option.isNone(reached)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE } as const;
+
+      return yield* threadStarted(reached.value, writer, request, {
+        subject: onPage(pageId),
+        attachmentId: null,
+        placing: placedOnPage(reached.value.taskId, request),
+      });
+    }),
+  );
+}
+
+export function actOnPageCommentThread(
+  writer: DescriptionCommentWriterRef,
+  pageId: string,
+  threadId: string,
+  request: StoredDescriptionCommentAction,
+  workspaceId?: string,
+): TaskStoreEffect<DescriptionCommentOutcome> {
+  return inTransaction(
+    Effect.gen(function* () {
+      const reached = yield* pageReached(writer.userId, pageId, REACH.WRITE, workspaceId);
+
+      if (Option.isNone(reached)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_PAGE } as const;
+
+      if (!isUuid(threadId)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD } as const;
+
+      return yield* actedOn({ ...reached.value, threadId }, writer, request, onPage(pageId));
+    }),
+  );
+}
+
+export function readPageCommentCounts(
+  userId: string,
+  pageIds: readonly string[],
+  workspaceId?: string,
+): TaskStoreEffect<Readonly<Record<string, DescriptionCommentMediaCount>>> {
+  const asked = [...new Set(pageIds.filter(isUuid))];
+
+  if (asked.length === 0) return Effect.succeed({});
+
+  return Effect.map(
+    findPageCommentCounts({
+      userId,
+      pageIds: asked,
+      ...(workspaceId === undefined ? undefined : { workspaceId }),
+    }),
+    (rows) => {
+      const counts: Record<string, DescriptionCommentMediaCount> = {};
+
+      for (const row of rows) {
+        counts[row.pageId] = { open: row.open, total: row.total };
       }
 
       return counts;
