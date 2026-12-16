@@ -3103,9 +3103,13 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
 const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: fixtureId(330),
-    scope: DESCRIPTION_COMMENT_SCOPE.PAGE,
-    quote: FIXTURE_MANAGER_PAGE.title,
-    page: { id: FIXTURE_MANAGER_PAGE.id, version: FIXTURE_MANAGER_PAGE.version },
+    scope: DESCRIPTION_COMMENT_SCOPE.ELEMENT,
+    quote: "Rollout window",
+    page: {
+      id: FIXTURE_MANAGER_PAGE.id,
+      version: FIXTURE_MANAGER_PAGE.version,
+      element: "body > div:nth-of-type(1) > div:nth-of-type(1)",
+    },
     section: "",
     status: DESCRIPTION_COMMENT_STATUS.OPEN,
     entries: [

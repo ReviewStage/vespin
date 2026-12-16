@@ -469,9 +469,13 @@ const MEMBER_SHOT_THREADS: readonly DescriptionCommentThread[] = [
 const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f23",
-    scope: DESCRIPTION_COMMENT_SCOPE.PAGE,
-    quote: FIXTURE_MANAGER_PAGE.title,
-    page: { id: FIXTURE_MANAGER_PAGE.id, version: FIXTURE_MANAGER_PAGE.version },
+    scope: DESCRIPTION_COMMENT_SCOPE.ELEMENT,
+    quote: "Rollout window",
+    page: {
+      id: FIXTURE_MANAGER_PAGE.id,
+      version: FIXTURE_MANAGER_PAGE.version,
+      element: "body > div:nth-of-type(1) > div:nth-of-type(1)",
+    },
     section: "",
     status: DESCRIPTION_COMMENT_STATUS.OPEN,
     entries: [
@@ -1195,6 +1199,7 @@ type StagedAnswer<Kind extends PortActKind> = (
 type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
 const ANSWERS: StagedAnswers = {
+  [ACT_KIND.TASKS_MARK_READ]: () => true,
   [ACT_KIND.AGENTS_LIST]: ({ taskId }, stage) => ({
     agents: [agentSummary(taskId, heldOn(stage), holdsCall(stage))],
   }),
