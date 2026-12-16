@@ -139,6 +139,7 @@ export function SetupCard({
       lines={lines}
       end={end}
       muted={settled}
+      wrapsName
     />
   );
 

@@ -24,6 +24,7 @@ import {
   background,
   buttonStyle,
   disabled,
+  fixedSize,
   foregroundStyle,
   frame,
   lineLimit,
@@ -1374,20 +1375,34 @@ export function ConnectionMark({ mark }: { readonly mark: IntegrationMarkAsset }
   );
 }
 
+const NAME_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
+
 export function ConnectionBody({
   lead,
   name,
   lines,
   end,
   muted = false,
+  wrapsName = false,
 }: {
   readonly lead: ReactNode;
   readonly name: string;
   readonly lines: readonly ConnectionLine[];
   readonly end: ReactNode;
   readonly muted?: boolean | undefined;
+  readonly wrapsName?: boolean | undefined;
 }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
+  const ink = foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT);
+
+  const nameLook = wrapsName
+    ? [
+        ink,
+        lineLimit(large ? NAME_LINES.ACCESSIBILITY : NAME_LINES.STANDARD),
+        fixedSize({ horizontal: false, vertical: true }),
+      ]
+    : [ink];
 
   return (
     <HStack
@@ -1398,9 +1413,7 @@ export function ConnectionBody({
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.S1}>
-            <Text modifiers={[foregroundStyle(muted ? colors.TEXT_MUTED : colors.TEXT)]}>
-              {name}
-            </Text>
+            <Text modifiers={nameLook}>{name}</Text>
             {lines.map((line) =>
               line.problem === true ? (
                 <ProblemLine key={line.text} text={line.text} />
