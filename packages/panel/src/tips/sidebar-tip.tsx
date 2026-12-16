@@ -206,9 +206,9 @@ export function SidebarTip({
 
   const on = tipsOn(world);
   const kept = schedule.tip;
-  const signalled = on && kept !== undefined && used.has(kept);
+  const signaled = on && kept !== undefined && used.has(kept);
   useEffect(() => {
-    if (!signalled || kept === undefined) return;
+    if (!signaled || kept === undefined) return;
     setSchedule(tipTried(schedule));
     markSeen(kept);
     countTip(kept, PRODUCT_TIP_OUTCOME.USED);

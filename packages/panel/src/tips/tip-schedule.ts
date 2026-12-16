@@ -13,12 +13,12 @@ export const TIP = {
 
 export type Tip = (typeof TIP)[keyof typeof TIP];
 
-export const TIP_AUDIENCE = {
+const TIP_AUDIENCE = {
   NEW: "new",
   POWER: "power",
 } as const;
 
-export type TipAudience = (typeof TIP_AUDIENCE)[keyof typeof TIP_AUDIENCE];
+type TipAudience = (typeof TIP_AUDIENCE)[keyof typeof TIP_AUDIENCE];
 
 export const TIP_ORDER: readonly Tip[] = [
   TIP.COMMAND_PALETTE,
@@ -31,7 +31,7 @@ export const TIP_ORDER: readonly Tip[] = [
   TIP.IPHONE,
 ];
 
-export const TIP_AUDIENCE_OF: Readonly<Record<Tip, TipAudience>> = {
+const TIP_AUDIENCE_OF: Readonly<Record<Tip, TipAudience>> = {
   [TIP.COMMAND_PALETTE]: TIP_AUDIENCE.NEW,
   [TIP.CHIEF_OF_STAFF]: TIP_AUDIENCE.NEW,
   [TIP.INBOX_KEYS]: TIP_AUDIENCE.POWER,
@@ -44,7 +44,7 @@ export const TIP_AUDIENCE_OF: Readonly<Record<Tip, TipAudience>> = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const TIP_PACE = {
+const TIP_PACE = {
   ACCOUNT_SETTLED_MS: DAY_MS,
   ACCOUNT_NEW_MS: 14 * DAY_MS,
   SLOW_MS: 7 * DAY_MS,
@@ -73,7 +73,7 @@ export interface TipWorld {
   readonly now: number;
 }
 
-export function tipDay(at: number): string {
+function tipDay(at: number): string {
   return new Date(at).toDateString();
 }
 
@@ -88,7 +88,7 @@ export function tipsOn(world: TipWorld): boolean {
   return world.experiment && world.showTips && (world.staged || accountSettled(world));
 }
 
-export function tipsOpen(world: TipWorld): readonly Tip[] {
+function tipsOpen(world: TipWorld): readonly Tip[] {
   const open = TIP_ORDER.filter((tip) => !world.seen.includes(tip) && !world.used.has(tip));
 
   const young =
