@@ -3,6 +3,7 @@ import { FROM_MESSAGE_HOW } from "./agent-wire.js";
 import {
   ORIGIN_ROOT,
   type OriginAgent,
+  originLineOf,
   originTrailOf,
   slackOriginOf,
   taskOriginTrailOf,
@@ -221,6 +222,45 @@ describe("taskOriginTrailOf", () => {
 
   it("returns undefined for a human-created task with no origin or fromMessage", () => {
     expect(taskOriginTrailOf({ id: "task-3", createdAt: 20 }, rows())).toBeUndefined();
+  });
+});
+
+describe("originLineOf", () => {
+  it("names each agent once after the message, the member, or the agent that started the chain", () => {
+    const chief = agent("chief", { startedBy: { userId: "dean", name: "Dean" }, createdAt: 1 });
+
+    const asked = agent("worker", {
+      startedByAgentId: "chief",
+      taskId: "task-1",
+      fromMessage: ASKED,
+    });
+
+    const started = agent("worker", { startedByAgentId: "chief", taskId: "task-1" });
+    const orphan = agent("worker", { startedByAgentId: "gone", taskId: "task-1" });
+    const alone = agent("solo", { startedBy: { userId: "ada", name: "Ada" } });
+
+    expect(originLineOf(originTrailOf(asked, rows(chief, asked)))).toEqual([
+      { agentId: "worker", taskId: "task-1" },
+    ]);
+    expect(originLineOf(originTrailOf(started, rows(chief, started)))).toEqual([
+      { agentId: "chief", taskId: undefined },
+      { agentId: "worker", taskId: "task-1" },
+    ]);
+    expect(originLineOf(originTrailOf(orphan, rows(orphan)))).toEqual([
+      { agentId: "gone", taskId: undefined },
+      { agentId: "worker", taskId: "task-1" },
+    ]);
+    expect(originLineOf(originTrailOf(alone, rows(alone)))).toEqual([
+      { agentId: "solo", taskId: undefined },
+    ]);
+  });
+
+  it("names the task an agent in another task created this one from", () => {
+    const worker = agent("worker", { taskId: "parent", startedBy: { userId: "ada", name: "Ada" } });
+    const origin = { actor: DESCRIPTION_ACTOR.AGENT, agentId: "worker" };
+    const trail = taskOriginTrailOf({ id: "child", createdAt: 9, origin }, rows(worker));
+
+    expect(trail && originLineOf(trail)).toEqual([{ agentId: "worker", taskId: "parent" }]);
   });
 });
 

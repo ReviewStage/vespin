@@ -5,46 +5,53 @@ import {
   linkOf,
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   ORIGIN_ROOT,
   ORIGIN_WORDS,
   type OriginAgent,
+  type OriginLineStep,
   type OriginRoot,
   type OriginTask,
   type OriginTrail,
+  originLineOf,
   originTrailOf,
   slackOriginOf,
   taskOriginTrailOf,
 } from "@repo/features/origin-trail-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
-import { SlackThreadMark, TIME_LOOK, Time, Timeline, TimelineEntry, useMinute } from "@repo/ui";
-import { slackPersonActor } from "@repo/ui/actor-model";
+import { MessageQuoteCard, SlackThreadMark, TIME_LOOK, Time, useMinute } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
+import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import {
-  type ReactNode,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { ActorRef } from "../actor-ref.js";
-import { useAgentsPending, useTaskListCollections } from "../task-list-collections.js";
+  useAgentsPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
+import { usePersonDoor, usePreviewPerson } from "./message-author.js";
 import { Section } from "./pull-request-section.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useChatMessage } from "./thread-from-message.js";
+import { AgentFace } from "./transcript-blocks.js";
 import { useOpenLink } from "./use-open-link.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
 const NO_IDS: readonly string[] = [];
 
+const ORIGIN_ARROW = "→";
+
 type Chip = (place: LinkDestination, name?: string) => ReactNode;
+
+interface Chips {
+  readonly chip: Chip;
+  readonly hrefOf: (place: LinkDestination) => string;
+}
 
 interface HeldTrail {
   readonly trail: OriginTrail;
@@ -98,24 +105,23 @@ function agentPlace(agentId: string): LinkDestination {
   return { kind: LINK_DESTINATION.AGENT, agentId };
 }
 
-function useChip(workspaceId: string): Chip {
+function useChips(workspaceId: string): Chips {
   const doors: MentionDoors = useMentionDoors();
   const workspace = useWorkspaceStepOf()(workspaceId) ?? workspaceId;
+  const hrefOf = (place: LinkDestination) => linkOf(place, workspace);
 
-  return (place, name) => {
-    const href = linkOf(place, workspace);
+  return {
+    hrefOf,
+    chip: (place, name) => {
+      const href = hrefOf(place);
 
-    return linkChip(href, name ?? href, doors);
+      return linkChip(href, name ?? href, doors);
+    },
   };
 }
 
 function Words({ children }: { children: string }): React.JSX.Element {
   return <span>{children}</span>;
-}
-
-interface Writer {
-  readonly userId: string;
-  readonly name: string | undefined;
 }
 
 function rootPerson(
@@ -133,147 +139,12 @@ function rootPerson(
   }
 }
 
-function writerOf(
-  from: FromMessage,
-  message: ManagerChatLiveMessage | undefined,
-): Writer | undefined {
-  const name = message?.authorKind === MANAGER_CHAT_AUTHOR.PERSON ? message.authorName : undefined;
-  const userId = from.requesterUserId ?? (name === undefined ? undefined : message?.authorUserId);
-
-  return userId === undefined || userId === null ? undefined : { userId, name };
-}
-
-function MessageWriter({ from, chip }: { from: FromMessage; chip: Chip }): ReactNode {
-  const message = useChatMessage(from)?.message;
-
-  if (from.slackAuthor !== undefined) {
-    return <ActorRef actor={slackPersonActor(from.slackAuthor)} />;
-  }
-
-  const writer = writerOf(from, message);
-
-  return writer === undefined
-    ? null
-    : chip({ kind: LINK_DESTINATION.PERSON, userId: writer.userId }, writer.name);
-}
-
-function RootActor({ root, chip }: { root: OriginRoot; chip: Chip }): ReactNode {
-  return root.kind === ORIGIN_ROOT.MESSAGE ? (
-    <MessageWriter from={root.from} chip={chip} />
-  ) : (
-    rootPerson(root, chip)
-  );
-}
-
 function SlackOriginMark({ from }: { from: FromMessage }): ReactNode {
   const openLink = useOpenLink();
   const message = useChatMessage(from)?.message;
   const { fromSlack, href } = slackOriginOf(from, message);
 
   return fromSlack ? <SlackThreadMark href={href} onOpen={openLink} /> : null;
-}
-
-function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactNode {
-  const message = useChatMessage(from)?.message;
-
-  const link = chip({
-    kind: LINK_DESTINATION.MESSAGE,
-    agentId: from.agentId,
-    messageId: from.chatId,
-  });
-
-  const slack = <SlackOriginMark from={from} />;
-
-  if (message === undefined) {
-    return (
-      <ReplayPrivate>
-        <div className="flex flex-wrap items-center gap-item-gap text-caption">
-          {link}
-          {slack}
-        </div>
-      </ReplayPrivate>
-    );
-  }
-
-  return (
-    <ReplayPrivate>
-      <figure className="m-0 flex flex-col items-start gap-ui-6 border-s-2 border-border ps-ui-12">
-        <blockquote className="m-0 text-body text-foreground">
-          <SentMessageWords
-            agentId={from.agentId}
-            files={chatFileChips(message)}
-            words={message.text}
-          />
-        </blockquote>
-        <figcaption className="flex flex-wrap items-center gap-item-gap text-caption">
-          {link}
-          {slack}
-        </figcaption>
-      </figure>
-    </ReplayPrivate>
-  );
-}
-
-function MessageStep({
-  from,
-  chip,
-  now,
-}: {
-  from: FromMessage;
-  chip: Chip;
-  now: number;
-}): ReactNode {
-  const message = useChatMessage(from)?.message;
-
-  return (
-    <TimelineEntry
-      end={
-        message === undefined ? undefined : (
-          <Time at={message.createdAt} now={now} look={TIME_LOOK.SINCE} />
-        )
-      }
-    >
-      <MessageWriter from={from} chip={chip} />
-      <Words>{ORIGIN_WORDS.WROTE_TO}</Words>
-      {chip(agentPlace(from.agentId))}
-      <SlackOriginMark from={from} />
-    </TimelineEntry>
-  );
-}
-
-function RootStep({ root, chip, now }: { root: OriginRoot; chip: Chip; now: number }): ReactNode {
-  if (root.kind === ORIGIN_ROOT.MESSAGE)
-    return <MessageStep from={root.from} chip={chip} now={now} />;
-
-  return (
-    <TimelineEntry end={<Time at={root.at} now={now} look={TIME_LOOK.SINCE} />}>
-      {rootPerson(root, chip)}
-      <Words>{ORIGIN_WORDS.STARTED}</Words>
-      {chip(agentPlace(root.started))}
-    </TimelineEntry>
-  );
-}
-
-function CollapsedLine({ trail, chip }: { trail: OriginTrail; chip: Chip }): React.JSX.Element {
-  const { root } = trail;
-
-  return (
-    <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-ui-4 gap-y-tight-gap px-row-inset pb-section-gap text-caption text-muted-foreground">
-      {root === undefined ? null : (
-        <>
-          <Words>{ORIGIN_WORDS.FROM}</Words>
-          <RootActor root={root} chip={chip} />
-        </>
-      )}
-      {trail.via === undefined ? null : (
-        <>
-          <Words>{ORIGIN_WORDS.VIA}</Words>
-          {chip(agentPlace(trail.via))}
-        </>
-      )}
-      {root?.kind === ORIGIN_ROOT.MESSAGE ? <SlackOriginMark from={root.from} /> : null}
-    </p>
-  );
 }
 
 function useListedOpener(pullRequest: RepositoryPullRequestParams): string | undefined {
@@ -363,7 +234,6 @@ function PullRequestOriginSection({
       trail={held.trail}
       workspaceId={held.workspaceId}
       endedAt={openedAt}
-      stepsLabel={ORIGIN_WORDS.STEPS}
       endedWords={ORIGIN_WORDS.OPENED}
     />
   );
@@ -382,76 +252,201 @@ export function TaskOrigin({
         trail={held.trail}
         workspaceId={held.workspaceId}
         endedAt={task.createdAt}
-        stepsLabel={ORIGIN_WORDS.TASK_STEPS}
         endedWords={ORIGIN_WORDS.CREATED_TASK}
       />
     </div>
   );
 }
 
+function messagePlace(from: FromMessage): LinkDestination {
+  return { kind: LINK_DESTINATION.MESSAGE, agentId: from.agentId, messageId: from.chatId };
+}
+
+function OriginMessageCard({
+  from,
+  message,
+  chips,
+}: {
+  from: FromMessage;
+  message: ManagerChatLiveMessage;
+  chips: Chips;
+}): React.JSX.Element {
+  const openLink = useOpenLink();
+
+  const { slackAuthor } = from;
+  const userId = slackAuthor === undefined ? message.authorUserId : null;
+  const picture = slackAuthor?.picture ?? message.slackAuthorPicture;
+  const name = slackAuthor?.name ?? message.authorName;
+
+  const person = usePreviewPerson({
+    authorKind: message.authorKind,
+    authorName: name,
+    ...(userId === null ? undefined : { authorUserId: userId }),
+    ...(picture === undefined ? undefined : { authorPicture: picture }),
+  });
+
+  const openPerson = usePersonDoor(person);
+
+  return (
+    <ReplayPrivate>
+      <MessageQuoteCard
+        face={
+          person === undefined ? (
+            <AgentFace agentId={from.agentId} name={message.authorName} />
+          ) : (
+            <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />
+          )
+        }
+        name={name}
+        at={message.createdAt}
+        source={
+          <>
+            <Words>
+              {from.threadRoot === undefined ? ORIGIN_WORDS.CHAT_WITH : ORIGIN_WORDS.THREAD_WITH}
+            </Words>
+            {chips.chip(agentPlace(from.agentId))}
+            <SlackOriginMark from={from} />
+          </>
+        }
+        words={message.text}
+        onOpen={() => openLink(chips.hrefOf(messagePlace(from)))}
+        onAuthor={openPerson}
+      >
+        <SentMessageWords
+          agentId={from.agentId}
+          files={chatFileChips(message)}
+          words={message.text}
+        />
+      </MessageQuoteCard>
+    </ReplayPrivate>
+  );
+}
+
+function Arrow(): React.JSX.Element {
+  return (
+    <span role="img" aria-label={ORIGIN_WORDS.STARTED}>
+      {ORIGIN_ARROW}
+    </span>
+  );
+}
+
+function OriginStep({ step, chip }: { step: OriginLineStep; chip: Chip }): ReactNode {
+  const { agents, tasks } = useTaskListCollections();
+  const agentName = useTaskListRow(agents, step.agentId)?.title ?? undefined;
+  const taskName = useTaskListRow(tasks, step.taskId)?.name;
+  const sameName = agentName !== undefined && agentName === taskName;
+
+  return (
+    <>
+      {chip(agentPlace(step.agentId))}
+      {step.taskId === undefined || sameName ? null : (
+        <>
+          <Words>{ORIGIN_WORDS.IN}</Words>
+          {chip({ kind: LINK_DESTINATION.TASK, taskId: step.taskId })}
+        </>
+      )}
+    </>
+  );
+}
+
+function MessageLead({ from, chip }: { from: FromMessage; chip: Chip }): React.JSX.Element {
+  return (
+    <ReplayPrivate>
+      <span className="contents">
+        {chip(messagePlace(from))}
+        <SlackOriginMark from={from} />
+        <Arrow />
+        {chip(agentPlace(from.agentId))}
+        <Arrow />
+      </span>
+    </ReplayPrivate>
+  );
+}
+
+function OriginLead({ root, chip }: { root: OriginRoot | undefined; chip: Chip }): ReactNode {
+  if (root === undefined || root.kind === ORIGIN_ROOT.MESSAGE) return null;
+
+  return (
+    <>
+      {rootPerson(root, chip)}
+      <Arrow />
+    </>
+  );
+}
+
+interface OriginLineProps {
+  readonly trail: OriginTrail;
+  readonly endedAt: number | undefined;
+  readonly endedWords: string;
+}
+
+function OriginBody({
+  trail,
+  endedAt,
+  endedWords,
+  chips,
+  from,
+  message,
+}: OriginLineProps & {
+  chips: Chips;
+  from: FromMessage | undefined;
+  message: ManagerChatLiveMessage | undefined;
+}): React.JSX.Element {
+  const now = useMinute();
+  const steps = originLineOf(trail);
+
+  return (
+    <Section title={ORIGIN_WORDS.TITLE}>
+      <div className="flex flex-col gap-tight-gap px-row-inset pb-section-gap">
+        {from === undefined || message === undefined ? null : (
+          <OriginMessageCard from={from} message={message} chips={chips} />
+        )}
+        <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-ui-4 gap-y-tight-gap text-caption text-muted-foreground">
+          {from !== undefined && message === undefined ? (
+            <MessageLead from={from} chip={chips.chip} />
+          ) : (
+            <OriginLead root={trail.root} chip={chips.chip} />
+          )}
+          {steps.map((step, index) => (
+            <span key={step.agentId} className="contents">
+              {index === 0 ? null : <Arrow />}
+              <OriginStep step={step} chip={chips.chip} />
+            </span>
+          ))}
+          <Words>{endedWords}</Words>
+          {endedAt === undefined ? null : (
+            <>
+              <span aria-hidden="true">·</span>
+              <Time at={endedAt} now={now} look={TIME_LOOK.SINCE} />
+            </>
+          )}
+        </p>
+      </div>
+    </Section>
+  );
+}
+
+function MessageOriginBody(
+  props: OriginLineProps & { chips: Chips; from: FromMessage },
+): React.JSX.Element {
+  const message = useChatMessage(props.from)?.message;
+
+  return <OriginBody {...props} message={message} />;
+}
+
 function OriginTrailSection({
   trail,
   workspaceId,
   endedAt,
-  stepsLabel,
   endedWords,
-}: {
-  trail: OriginTrail;
-  workspaceId: string;
-  endedAt: number | undefined;
-  stepsLabel: string;
-  endedWords: string;
-}): ReactNode {
-  const [open, setOpen] = useState(false);
-  const now = useMinute();
-  const chip = useChip(workspaceId);
+}: OriginLineProps & { workspaceId: string }): React.JSX.Element {
+  const chips = useChips(workspaceId);
   const { root } = trail;
+  const line = { trail, endedAt, endedWords, chips };
 
-  return (
-    <div>
-      <Section title={ORIGIN_WORDS.TITLE} fold={{ open, onOpenChange: setOpen }}>
-        <div className="flex flex-col gap-block-gap px-row-inset pb-section-gap">
-          {root?.kind === ORIGIN_ROOT.MESSAGE ? (
-            <MessageQuote from={root.from} chip={chip} />
-          ) : null}
-          <Timeline label={stepsLabel}>
-            {root === undefined ? null : <RootStep root={root} chip={chip} now={now} />}
-            {trail.starts.map((start) => (
-              <TimelineEntry
-                key={start.agentId}
-                end={<Time at={start.at} now={now} look={TIME_LOOK.SINCE} />}
-              >
-                {chip(agentPlace(start.by))}
-                <Words>{ORIGIN_WORDS.STARTED}</Words>
-                {chip(agentPlace(start.agentId))}
-                {start.taskId === undefined ? null : (
-                  <>
-                    <Words>{ORIGIN_WORDS.IN}</Words>
-                    {chip({ kind: LINK_DESTINATION.TASK, taskId: start.taskId })}
-                  </>
-                )}
-              </TimelineEntry>
-            ))}
-            <TimelineEntry
-              end={
-                endedAt === undefined ? undefined : (
-                  <Time at={endedAt} now={now} look={TIME_LOOK.SINCE} />
-                )
-              }
-            >
-              {chip(agentPlace(trail.opener))}
-              <Words>{endedWords}</Words>
-              {trail.openerTaskId === undefined ? null : (
-                <>
-                  <Words>{ORIGIN_WORDS.IN}</Words>
-                  {chip({ kind: LINK_DESTINATION.TASK, taskId: trail.openerTaskId })}
-                </>
-              )}
-            </TimelineEntry>
-          </Timeline>
-        </div>
-      </Section>
-      {open ? null : <CollapsedLine trail={trail} chip={chip} />}
-    </div>
+  return root?.kind === ORIGIN_ROOT.MESSAGE ? (
+    <MessageOriginBody {...line} from={root.from} />
+  ) : (
+    <OriginBody {...line} from={undefined} message={undefined} />
   );
 }

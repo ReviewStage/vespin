@@ -1604,6 +1604,7 @@ const AGENTS: ReadonlyMap<string, AgentSummary> = new Map([
       permissionMode: AGENT_PERMISSION_MODE.ASK,
       pendingApprovals: [INVITES_HELD],
       startedByAgentId: AGENT.MANAGER,
+      fromMessage: fromManagerChat(MANAGER_ASKED.INVITES),
     },
   ],
   [
