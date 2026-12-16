@@ -64,7 +64,7 @@ appId: dev.vespin.ios
     timeout: 10000
 - tapOn:
     text: "All"
-    below: "(Type, )?Messages"
+    above: "Agents"
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible: "(Type, )?All"
