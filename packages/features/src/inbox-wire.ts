@@ -26,7 +26,7 @@ import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
-import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { agentPagePlaceSchema, pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import {
   type RecordingComparisonWire,
@@ -284,6 +284,7 @@ export const INBOX_OPTION_MEDIA = {
   FILE: "file",
   PAGE: "page",
   LINK: "link",
+  AGENT_PAGE: "agent-page",
 } as const;
 
 const KNOWN_OPTION_MEDIA = [
@@ -300,6 +301,13 @@ const KNOWN_OPTION_MEDIA = [
     version: pageVersionNumberSchema,
     title: EffectSchema.String,
     place: taskPagePlaceSchema,
+  }),
+  EffectSchema.Struct({
+    type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.AGENT_PAGE)),
+    pageId: wireUuidSchema,
+    version: pageVersionNumberSchema,
+    title: EffectSchema.String,
+    place: agentPagePlaceSchema,
   }),
   EffectSchema.Struct({
     type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.LINK)),
@@ -339,7 +347,14 @@ export function knownOptionMedia(option: {
 
 export type InboxOptionFile = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.FILE }>;
 
-export type InboxOptionPage = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.PAGE }>;
+export type InboxOptionPage = Extract<
+  InboxOptionMedia,
+  { type: typeof INBOX_OPTION_MEDIA.PAGE | typeof INBOX_OPTION_MEDIA.AGENT_PAGE }
+>;
+
+export function isOptionPage(media: InboxOptionMedia): media is InboxOptionPage {
+  return media.type === INBOX_OPTION_MEDIA.PAGE || media.type === INBOX_OPTION_MEDIA.AGENT_PAGE;
+}
 
 const inboxOptionSchema = EffectSchema.Struct({
   label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),

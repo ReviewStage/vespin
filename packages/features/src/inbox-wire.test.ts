@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { arrayReadingKnown, itemKind } from "@repo/wire";
+import { Schema as EffectSchema } from "effect";
 import { expect, test } from "vitest";
 import { AGENT_ATTACHMENT_TYPE } from "./agent-wire.js";
 import {
@@ -20,6 +22,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_OPTION_MEDIA,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxAnswers,
@@ -27,6 +30,7 @@ import {
   type InboxReadAsk,
   inboxAnswerMessage,
   inboxAnswersReply,
+  inboxReadAskSchema,
   inboxStartTitle,
   inboxStartTitlePieces,
   inboxThreadLetGo,
@@ -36,10 +40,13 @@ import {
   inboxThreadSlideOf,
   inboxThreadWithOlder,
   inboxTodoTicks,
+  knownOptionMedia,
   SETUP_CARD,
   START_TITLE_PIECE,
   standingAsk,
 } from "./inbox-wire.js";
+import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
+import { wireUuidSchema } from "./service-wire.js";
 
 const ASK_ID = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
 
@@ -477,4 +484,68 @@ test("a reply landing while a thread's first earlier page is read slides beneath
   );
 
   assert.deepEqual(slide, { from: said(51).id, top: said(52).id, messages: [said(51)] });
+});
+
+const RELEASED_MEDIA_TYPES: readonly string[] = ["file", "page", "link"];
+
+const releasedOptionMediaSchema = arrayReadingKnown(
+  EffectSchema.Union([
+    EffectSchema.Struct({
+      type: itemKind(EffectSchema.Literal("file")),
+      attachmentId: wireUuidSchema,
+      mediaType: EffectSchema.String,
+      caption: EffectSchema.optionalKey(EffectSchema.String),
+    }),
+    EffectSchema.Struct({
+      type: itemKind(EffectSchema.Literal("page")),
+      pageId: wireUuidSchema,
+      version: pageVersionNumberSchema,
+      title: EffectSchema.String,
+      place: taskPagePlaceSchema,
+    }),
+    EffectSchema.Struct({
+      type: itemKind(EffectSchema.Literal("link")),
+      url: EffectSchema.String,
+      label: EffectSchema.optionalKey(EffectSchema.String),
+    }),
+    EffectSchema.Struct({
+      type: EffectSchema.String.check(
+        EffectSchema.makeFilter((type) => !RELEASED_MEDIA_TYPES.includes(type)),
+      ),
+    }),
+  ]),
+).check(EffectSchema.isMinLength(1));
+
+const AGENT_PAGE_PIECE = {
+  type: INBOX_OPTION_MEDIA.AGENT_PAGE,
+  pageId: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+  version: 2,
+  title: "Plan",
+  place: { agentId: "agent-7" },
+};
+
+test("a page on no task decodes as a page piece on this build", () => {
+  const ask = EffectSchema.decodeUnknownSync(inboxReadAskSchema)({
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "This one", media: [AGENT_PAGE_PIECE] }, { label: "Neither" }],
+    status: INBOX_ASK_STATUS.OPEN,
+  });
+
+  expect(ask.type === INBOX_ASK.DECIDE && "options" in ask).toBe(true);
+  const options = ask.type === INBOX_ASK.DECIDE && "options" in ask ? ask.options : [];
+  expect(options[0] === undefined ? [] : knownOptionMedia(options[0])).toEqual([AGENT_PAGE_PIECE]);
+});
+
+const releasedOptionSchema = EffectSchema.Struct({
+  label: EffectSchema.String,
+  media: EffectSchema.optionalKey(releasedOptionMediaSchema),
+});
+
+test("a released build decodes an option carrying a page on no task, the piece as unknown media", () => {
+  const read = EffectSchema.decodeUnknownSync(releasedOptionSchema)({
+    label: "This one",
+    media: [AGENT_PAGE_PIECE],
+  });
+
+  expect(read).toEqual({ label: "This one", media: [{ type: INBOX_OPTION_MEDIA.AGENT_PAGE }] });
 });

@@ -147,7 +147,7 @@ export function useOpenOptionPage(
 
       openLink(
         linkOf(
-          { kind: LINK_DESTINATION.PAGE, taskId: page.place.taskId, pageId: page.pageId },
+          { kind: LINK_DESTINATION.PAGE, ...page.place, pageId: page.pageId },
           linkWorkspaceStep(workspaceId, workspaces ?? []),
         ),
       );
