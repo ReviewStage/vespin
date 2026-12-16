@@ -62,6 +62,11 @@ export const WORKSPACE_INTEGRATIONS_READ = liveRead({
       key: "channelId",
       order: [["channelId", ORDER.ASC]],
     }),
+    slackChannelManagers: liveRows({
+      row: Schema.Struct({ channelId: Schema.String, managerId: Schema.String }),
+      key: "channelId",
+      order: [["channelId", ORDER.ASC]],
+    }),
   },
   beside: {
     linearConfigured: Schema.Boolean,
@@ -89,6 +94,10 @@ type SlackChannelRepositoryLiveRow = LiveRowOf<
   typeof WORKSPACE_INTEGRATIONS_READ.parts.slackChannelRepositories
 >;
 
+type SlackChannelManagerLiveRow = LiveRowOf<
+  typeof WORKSPACE_INTEGRATIONS_READ.parts.slackChannelManagers
+>;
+
 export type WorkspaceIntegrationsLiveRows = typeof WORKSPACE_INTEGRATIONS_READ.rows.Type;
 
 export interface WorkspaceSlack {
@@ -96,6 +105,7 @@ export interface WorkspaceSlack {
   readonly team?: NonNullable<WorkspaceSlackBot["team"]>;
   readonly defaultRepository?: string;
   readonly channelRepositories: Readonly<Record<string, string>>;
+  readonly channelManagers: Readonly<Record<string, string>>;
 }
 
 export interface WorkspaceIntegrations {
@@ -148,8 +158,11 @@ function slackOfLiveRows(
   configured: boolean,
   installation: SlackInstallationLiveRow | undefined,
   channels: readonly SlackChannelRepositoryLiveRow[],
+  managers: readonly SlackChannelManagerLiveRow[],
 ): WorkspaceSlack {
-  if (installation === undefined) return { configured, channelRepositories: {} };
+  if (installation === undefined) {
+    return { configured, channelRepositories: {}, channelManagers: {} };
+  }
 
   return {
     configured,
@@ -159,6 +172,9 @@ function slackOfLiveRows(
       : { defaultRepository: installation.defaultRepository }),
     channelRepositories: Object.fromEntries(
       channels.map((channel) => [channel.channelId, channel.repository]),
+    ),
+    channelManagers: Object.fromEntries(
+      managers.map((channel) => [channel.channelId, channel.managerId]),
     ),
   };
 }
@@ -174,6 +190,7 @@ export function workspaceIntegrationsOfLive(
       configured.slackConfigured,
       rows.slackInstallation[0],
       rows.slackChannelRepositories,
+      rows.slackChannelManagers,
     ),
   };
 }

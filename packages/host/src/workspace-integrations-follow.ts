@@ -52,6 +52,7 @@ const SENTRY_INSTALLATION = fieldKind((row: SentryInstallationLiveRow) => row.in
 
 interface SlackBotRow extends SlackInstallationLiveRow {
   readonly channelRepositories: Readonly<Record<string, string>>;
+  readonly channelManagers: Readonly<Record<string, string>>;
 }
 
 const SLACK_BOT = fieldKind((row: SlackBotRow) => row.workspaceId);
@@ -82,6 +83,7 @@ const keptWorkspaceIntegrationsSchema = Schema.Struct({
     team: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
     defaultRepository: Schema.optionalKey(Schema.String),
     channelRepositories: Schema.Record(Schema.String, Schema.String),
+    channelManagers: Schema.Record(Schema.String, Schema.String),
   }),
 });
 
@@ -96,7 +98,7 @@ function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
 function keptWorkspaceIntegrations(store: HeldKeptStore): HeldKept<string, WorkspaceIntegrations> {
   return keptHeld(store, {
     read: "workspaceIntegrations",
-    version: 2,
+    version: 3,
     entries: KEPT_WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: keptWorkspaceIntegrationsSchema,
@@ -118,7 +120,11 @@ function slackBotRowOf(rows: WorkspaceIntegrationsLiveRows): readonly SlackBotRo
     rows.slackChannelRepositories.map((channel) => [channel.channelId, channel.repository]),
   );
 
-  return [{ ...installation, channelRepositories }];
+  const channelManagers = Object.fromEntries(
+    rows.slackChannelManagers.map((channel) => [channel.channelId, channel.managerId]),
+  );
+
+  return [{ ...installation, channelRepositories, channelManagers }];
 }
 
 function integrationsOf(
@@ -138,6 +144,12 @@ function integrationsOf(
       Object.entries(bot.channelRepositories).map(([channelId, repository]) => ({
         channelId,
         repository,
+      })),
+    ),
+    slackChannelManagers: bots.flatMap((bot) =>
+      Object.entries(bot.channelManagers).map(([channelId, managerId]) => ({
+        channelId,
+        managerId,
       })),
     ),
   });
@@ -399,14 +411,23 @@ export function slackBotChannel(
     kind: SLACK_BOT,
     keys: (params) => [params.workspaceId],
     change: (params) => (row) => {
-      const repository = params.member === false ? null : params.repository;
+      const left = params.member === false;
+      const repository = left ? null : params.repository;
+      const managerId = left ? null : params.managerId;
 
-      if (repository === undefined) return {};
-      const { [params.channelId]: _left, ...others } = row.channelRepositories;
+      if (repository === undefined && managerId === undefined) return {};
+      const { [params.channelId]: _repository, ...repositories } = row.channelRepositories;
+      const { [params.channelId]: _manager, ...managers } = row.channelManagers;
 
       return {
         channelRepositories:
-          repository === null ? others : { ...others, [params.channelId]: repository },
+          repository === undefined || repository === null
+            ? repositories
+            : { ...repositories, [params.channelId]: repository },
+        channelManagers:
+          managerId === undefined || managerId === null
+            ? managers
+            : { ...managers, [params.channelId]: managerId },
       };
     },
     send: (params) =>

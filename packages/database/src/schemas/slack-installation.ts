@@ -102,10 +102,18 @@ export const slackChannelRepository = pgTable(
       .notNull()
       .references(() => slackInstallation.organizationId, { onDelete: "cascade" }),
     channelId: text("channel_id").notNull(),
-    repository: text("repository").notNull(),
+    repository: text("repository"),
+    managerId: uuid("manager_id").references(() => agentTable.id, { onDelete: "cascade" }),
     updatedAt: timestamptz("updated_at").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.organizationId, t.channelId] })],
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.channelId] }),
+    index("slack_channel_repository_manager_id").on(t.managerId),
+    check(
+      "slack_channel_repository_one_answerer",
+      sql`num_nonnulls(${t.repository}, ${t.managerId}) = 1`,
+    ),
+  ],
 );
 
 export const slackChatMessage = pgTable(

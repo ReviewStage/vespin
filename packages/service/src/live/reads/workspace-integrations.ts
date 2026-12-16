@@ -15,12 +15,12 @@ import {
 } from "@repo/database/sync/tables";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { slackBotConfigured } from "../../slack/slack-bot.js";
 import { LinearApp } from "../../triggers/linear/linear-app-config.js";
 import { SentryApp } from "../../triggers/sentry/sentry-app-config.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
 
 export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_READ, {
@@ -107,14 +107,41 @@ export const workspaceIntegrationsRead = bindLiveRead(WORKSPACE_INTEGRATIONS_REA
           ordered: false,
           columns: {
             channelId: slackChannelRepository.channelId,
-            repository: slackChannelRepository.repository,
+            repository: columnAs<string>(slackChannelRepository.repository),
           },
         },
         (selection) =>
           queryBuilder
             .select(selection)
             .from(slackChannelRepository)
-            .where(and(eq(slackChannelRepository.organizationId, workspaceId), reached)),
+            .where(
+              and(
+                eq(slackChannelRepository.organizationId, workspaceId),
+                isNotNull(slackChannelRepository.repository),
+                reached,
+              ),
+            ),
+      ),
+      slackChannelManagers: liveRowsStatement(
+        WORKSPACE_INTEGRATIONS_READ.parts.slackChannelManagers,
+        {
+          ordered: false,
+          columns: {
+            channelId: slackChannelRepository.channelId,
+            managerId: columnAs<string>(slackChannelRepository.managerId),
+          },
+        },
+        (selection) =>
+          queryBuilder
+            .select(selection)
+            .from(slackChannelRepository)
+            .where(
+              and(
+                eq(slackChannelRepository.organizationId, workspaceId),
+                isNotNull(slackChannelRepository.managerId),
+                reached,
+              ),
+            ),
       ),
     };
   },

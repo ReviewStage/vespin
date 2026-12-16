@@ -62,7 +62,7 @@ import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
-  writeSlackChannelRepository,
+  writeSlackChannelAnswerer,
   writeSlackDefaultRepository,
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
@@ -2048,14 +2048,14 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
           userId: owner,
         });
         yield* writeSlackDefaultRepository(workspaceId, "acme/relay");
-        yield* writeSlackChannelRepository(workspaceId, "C0001", "acme/api");
+        yield* writeSlackChannelAnswerer(workspaceId, "C0001", { repository: "acme/api" });
         yield* linkSlackInstallation({
           organizationId: elsewhere,
           teamId: "T0001",
           teamName: "Acme",
           userId: outsider,
         });
-        yield* writeSlackChannelRepository(elsewhere, "C0001", "globex/web");
+        yield* writeSlackChannelAnswerer(elsewhere, "C0001", { repository: "globex/web" });
         const path = `/api/live/workspace-integrations?workspaceId=${workspaceId}`;
 
         const read = (bearer: string) =>
@@ -2074,6 +2074,7 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
               sentryInstallations: answer.queries.sentryInstallations.rows,
               slackInstallation: answer.queries.slackInstallation.rows,
               slackChannelRepositories: answer.queries.slackChannelRepositories.rows,
+              slackChannelManagers: answer.queries.slackChannelManagers.rows,
             });
 
             return workspaceIntegrationsOfLive(answer, rows);
@@ -2093,6 +2094,7 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
             team: { id: "T0001", name: "Acme" },
             defaultRepository: "acme/relay",
             channelRepositories: { C0001: "acme/api" },
+            channelManagers: {},
           },
         };
 

@@ -3,11 +3,12 @@ import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
 import {
   deleteSlackInstallation,
+  type SlackChannelAnswerer,
   type SlackChannelRepository,
   slackNotificationsOn,
   slackStartRepositories,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
+  writeSlackChannelAnswerer,
   writeSlackDefaultRepository,
   writeSlackNotifications,
 } from "@repo/database/models/slack-installation-store";
@@ -17,6 +18,7 @@ import type {
   WorkspaceSlackBot,
   workspaceSlackBotChannelRequestSchema,
 } from "@repo/features/slack-bot-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Data, Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -32,6 +34,7 @@ import {
 import { SLACK_BOT_SCOPES, SlackApp } from "./slack-app.js";
 import { SlackBot, type SlackWorkspaceBot, slackBotConfigured } from "./slack-bot.js";
 import { slackAuthorizeUrl, slackInstallCallback } from "./slack-install-app.js";
+import { workspaceManager } from "./slack-manager-app-reach.js";
 
 export type SlackChannelChange = Omit<
   typeof workspaceSlackBotChannelRequestSchema.Type,
@@ -62,13 +65,19 @@ const listedChannels = Effect.fn("web/slackBotChannels")(function* (
   const listed = yield* bot.channels;
 
   if (Option.isNone(listed)) return undefined;
-  const named = new Map(channels.map((channel) => [channel.channelId, channel.repository]));
+  const named = new Map(channels.map((channel) => [channel.channelId, channel]));
 
   return listed.value.map(({ id, name, private: isPrivate, member }): SlackBotChannel => {
-    const channel = { id, name, private: isPrivate, member };
-    const repository = named.get(id);
+    const answerer = named.get(id);
 
-    return repository === undefined ? channel : { ...channel, repository };
+    return {
+      id,
+      name,
+      private: isPrivate,
+      member,
+      ...(answerer?.repository == null ? undefined : { repository: answerer.repository }),
+      ...(answerer?.managerId == null ? undefined : { managerId: answerer.managerId }),
+    };
   });
 });
 
@@ -121,6 +130,49 @@ const reachedRepository = Effect.fn("web/slackBotRepository")(function* (
   const reached = yield* workspaceRepository(workspaceId, repository, userId);
 
   return reached.repository.fullName;
+});
+
+const reachedManager = Effect.fn("web/slackBotManager")(function* (
+  workspaceId: string,
+  userId: string,
+  managerId: string,
+): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
+  const manager = yield* workspaceManager(userId, workspaceId, managerId);
+
+  if (manager.archivedAt !== null || isChiefOfStaff(manager)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
+
+  return manager.id;
+});
+
+const reachedAnswerer = Effect.fn("web/slackBotChannelAnswerer")(function* (
+  workspaceId: string,
+  userId: string,
+  change: SlackChannelChange,
+): Effect.fn.Return<
+  SlackChannelAnswerer | null | undefined,
+  HostedRefusal,
+  DatabaseServices | GitHubApp | HttpClient.HttpClient
+> {
+  const { member, repository, managerId } = change;
+
+  if (member === false) return null;
+
+  if (repository !== undefined && managerId !== undefined) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  if (managerId !== undefined) {
+    return managerId === null
+      ? null
+      : { managerId: yield* reachedManager(workspaceId, userId, managerId) };
+  }
+
+  if (repository === undefined) return undefined;
+  const reached = yield* reachedRepository(workspaceId, userId, repository);
+
+  return reached === null ? null : { repository: reached };
 });
 
 const connectedWorkspace = Effect.fn("web/slackBotConnected")(function* (
@@ -213,28 +265,22 @@ export const changeSlackChannel = Effect.fn("web/changeSlackChannel")(function* 
   const { workspace, bot } = yield* connectedWorkspace(userId, workspaceId);
   const { channelId } = change;
 
+  const answerer = yield* reachedAnswerer(workspace.id, userId, change);
+
   if (change.member === false) {
     if (!(yield* bot.leave(channelId))) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
-    const txid = yield* hostedStoreOrUnavailable(
-      writeSlackChannelRepository(workspace.id, channelId, null),
-    );
-
-    return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
   }
 
   if (change.member === true && !(yield* bot.join(channelId))) {
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   }
 
-  let txid = Option.none<string>();
-
-  if (change.repository !== undefined) {
-    const repository = yield* reachedRepository(workspace.id, userId, change.repository);
-    txid = yield* hostedStoreOrUnavailable(
-      writeSlackChannelRepository(workspace.id, channelId, repository),
-    );
-  }
+  const txid =
+    answerer === undefined
+      ? Option.none<string>()
+      : yield* hostedStoreOrUnavailable(
+          writeSlackChannelAnswerer(workspace.id, channelId, answerer),
+        );
 
   return withTxid(yield* workspaceSlackBot(workspace, userId), txid);
 });
@@ -260,14 +306,8 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
       ? undefined
       : yield* reachedRepository(workspace.id, userId, defaultRepository);
 
-  const channelRepository =
-    channel === undefined
-      ? undefined
-      : channel.member === false
-        ? null
-        : channel.repository === undefined
-          ? undefined
-          : yield* reachedRepository(workspace.id, userId, channel.repository);
+  const channelAnswerer =
+    channel === undefined ? undefined : yield* reachedAnswerer(workspace.id, userId, channel);
 
   const written = Effect.gen(function* () {
     let txid = Option.none<string>();
@@ -283,9 +323,9 @@ export const updateSlackBot = Effect.fn("web/updateSlackBot")(function* (
       );
     }
 
-    if (channel !== undefined && channelRepository !== undefined) {
+    if (channel !== undefined && channelAnswerer !== undefined) {
       txid = Option.orElse(
-        yield* writeSlackChannelRepository(workspace.id, channel.channelId, channelRepository),
+        yield* writeSlackChannelAnswerer(workspace.id, channel.channelId, channelAnswerer),
         () => txid,
       );
     }

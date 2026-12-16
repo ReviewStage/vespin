@@ -1,5 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
+import { wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
 export const WORKSPACE_SLACK_BOT_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
@@ -37,6 +38,7 @@ export const workspaceSlackBotChannelRequestSchema = EffectSchema.Struct({
   channelId: slackChannelIdSchema,
   member: EffectSchema.optionalKey(EffectSchema.Boolean),
   repository: EffectSchema.optionalKey(EffectSchema.NullOr(githubRepositoryFullNameSchema)),
+  managerId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
 });
 
 export const slackListedChannelSchema = EffectSchema.Struct({
@@ -51,6 +53,7 @@ export type SlackListedChannel = typeof slackListedChannelSchema.Type;
 const slackBotChannelSchema = EffectSchema.Struct({
   ...slackListedChannelSchema.fields,
   repository: EffectSchema.optionalKey(EffectSchema.String),
+  managerId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type SlackBotChannel = typeof slackBotChannelSchema.Type;

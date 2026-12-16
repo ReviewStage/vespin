@@ -210,7 +210,7 @@ function layIntegrations(workspaceId: string): void {
           rows: {
             linear: { configured: false, organizations: [] },
             sentry: world.sentryRead,
-            slack: { configured: true, channelRepositories: {} },
+            slack: { configured: true, channelRepositories: {}, channelManagers: {} },
           },
         };
 

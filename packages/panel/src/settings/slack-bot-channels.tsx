@@ -1,3 +1,4 @@
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
@@ -29,7 +30,10 @@ import {
   repositoryScope,
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
+import { ManagerMark } from "../tasks/task-standing.js";
+import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { AddMenuButton } from "./add-menu-button.js";
+import { managersWithOwnApp } from "./manager-slack-app-row.js";
 import { MenuRow } from "./menu-row.js";
 import { Picker, PickerRow } from "./picker-row.js";
 
@@ -47,7 +51,12 @@ const WORDS = {
   NO_CHANNELS: "Not in any channels yet",
   NO_CHANNELS_DETAIL: `Add a public channel here, or run /invite @${PRODUCT_NAME} in any channel.`,
   REMOVE: "Remove from channel",
+  MANAGERS: TERM.MANAGER.many,
+  REPOSITORIES: "Repositories",
+  CHANNEL_SEARCH_ANSWERER: "Search repositories and Managers",
 } as const;
+
+const NO_MANAGERS: readonly ListedAgent[] = [];
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
@@ -124,6 +133,36 @@ export function AddSlackChannel({
   );
 }
 
+function useChannelManagers(workspaceId: string): readonly ListedAgent[] {
+  const { managers } = useWorkspaceManagers(workspaceId, true, true);
+  const ownApps = useQuery(managersWithOwnApp(workspaceId)).data;
+
+  return useMemo(
+    () =>
+      managers === undefined
+        ? NO_MANAGERS
+        : managers.filter((manager) => ownApps?.has(manager.id) !== true),
+    [managers, ownApps],
+  );
+}
+
+function managerName(manager: Pick<ListedAgent, "title">): string {
+  return manager.title ?? TERM.MANAGER.one;
+}
+
+function managerMenuRow(manager: ListedAgent): MenuRowChoice {
+  const label = managerName(manager);
+
+  return {
+    id: manager.id,
+    label,
+    icon: <ManagerMark face={manager.face} />,
+    terms: [label],
+    section: WORDS.MANAGERS,
+    replayMasked: true,
+  };
+}
+
 function DefaultRepositoryRow({
   workspaceId,
   chosen,
@@ -176,11 +215,15 @@ function ChannelRow({
   workspace,
   channel,
   repository: named,
+  managerId,
+  managers,
   defaultRepository,
 }: {
   workspace: Workspace;
   channel: SlackListedChannel;
   repository: string | undefined;
+  managerId: string | undefined;
+  managers: readonly ListedAgent[];
   defaultRepository: string | undefined;
 }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceSlackBotChannel } = useMutation(
@@ -209,13 +252,38 @@ function ChannelRow({
     confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL),
   );
 
+  const manager = managers.find((one) => one.id === managerId);
+  const managerRows = managers.map(managerMenuRow);
+  const chosenManagerRow = managerRows.find((row) => row.id === managerId);
+
   const pick = (id: string) => {
     setRefusal(undefined);
-    const repository = id === NONE_ROW ? null : id;
-    sendWorkspaceSlackBotChannel({ workspaceId, channelId, repository }).catch((refused: Error) =>
+
+    const change =
+      id === managerId || managerRows.some((row) => row.id === id)
+        ? { managerId: id }
+        : { repository: id === NONE_ROW ? null : id };
+
+    sendWorkspaceSlackBotChannel({ workspaceId, channelId, ...change }).catch((refused: Error) =>
       setRefusal(refused.message),
     );
   };
+
+  const value = managerId ?? named ?? NONE_ROW;
+
+  const valueLabel =
+    managerId === undefined
+      ? (named ?? WORDS.DEFAULT)
+      : manager === undefined
+        ? TERM.MANAGER.one
+        : managerName(manager);
+
+  const valueIcon =
+    managerId !== undefined ? (
+      <ManagerMark face={manager?.face} />
+    ) : named === undefined ? undefined : (
+      <RepositoryPicture repository={named} pictures={repositories.pictures} />
+    );
 
   return (
     <>
@@ -241,26 +309,26 @@ function ChannelRow({
           error: refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL),
           describedControl: (control) => (
             <Picker
-              label={`${name} repository`}
+              label={`${name} repository or Manager`}
               describedBy={control["aria-describedby"]}
               invalid={control["aria-invalid"]}
-              value={named ?? NONE_ROW}
-              valueLabel={named ?? WORDS.DEFAULT}
-              valueReplayMasked={named !== undefined}
-              valueIcon={
-                named === undefined ? undefined : (
-                  <RepositoryPicture repository={named} pictures={repositories.pictures} />
-                )
-              }
+              value={value}
+              valueLabel={valueLabel}
+              valueReplayMasked={value !== NONE_ROW}
+              valueIcon={valueIcon}
               rows={[
                 {
                   id: NONE_ROW,
                   label: WORDS.DEFAULT,
                   detail: defaultRepository ?? WORDS.NONE,
                 },
-                ...repositories.rows,
+                ...(managerId !== undefined && chosenManagerRow === undefined
+                  ? [{ id: managerId, label: valueLabel, section: WORDS.MANAGERS }]
+                  : []),
+                ...managerRows,
+                ...repositories.rows.map((row) => ({ ...row, section: WORDS.REPOSITORIES })),
               ]}
-              placeholder={WORDS.REPOSITORY_SEARCH}
+              placeholder={WORDS.CHANNEL_SEARCH_ANSWERER}
               noMatch={noMatchWords(TERM.REPOSITORY)}
               note={repositories.note}
               onOpen={repositories.read}
@@ -274,7 +342,7 @@ function ChannelRow({
         confirm={remove}
         question={{
           title: `Remove the Slack bot from ${name}?`,
-          body: `Members of ${name} can no longer start ${PRODUCT_NAME} agents there, and its repository is forgotten. Anyone in the channel can add the bot back with /invite.`,
+          body: `Members of ${name} can no longer reach ${PRODUCT_NAME} there, and its repository or Manager is forgotten. Anyone in the channel can add the bot back with /invite.`,
           verb: "Remove Slack bot",
           running: "Removing",
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
@@ -297,6 +365,7 @@ export function SlackBotChannelRows({
   channels: readonly SlackListedChannel[] | undefined;
 }): React.JSX.Element {
   const joined = channels?.filter((channel) => channel.member);
+  const managers = useChannelManagers(workspace.id);
 
   return (
     <>
@@ -307,6 +376,8 @@ export function SlackBotChannelRows({
           workspace={workspace}
           channel={channel}
           repository={slack.channelRepositories[channel.id]}
+          managerId={slack.channelManagers[channel.id]}
+          managers={managers}
           defaultRepository={slack.defaultRepository}
         />
       ))}

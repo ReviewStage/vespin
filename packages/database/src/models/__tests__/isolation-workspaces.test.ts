@@ -118,7 +118,7 @@ import {
   slackStartRepositories,
   slackUnresolvedConnections,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
+  writeSlackChannelAnswerer,
   writeSlackDefaultRepository,
 } from "../slack-installation-store.js";
 import { createTask } from "../task-store.js";
@@ -994,13 +994,13 @@ it.layer(getTestDB())(
             }
 
             yield* writeSlackDefaultRepository(ours, "Acme/Relay");
-            yield* writeSlackChannelRepository(ours, "C0001", "Acme/Api");
-            yield* writeSlackChannelRepository(ours, "C0002", "Acme/Web");
-            yield* writeSlackChannelRepository(ours, "C0002", null);
+            yield* writeSlackChannelAnswerer(ours, "C0001", { repository: "Acme/Api" });
+            yield* writeSlackChannelAnswerer(ours, "C0002", { repository: "Acme/Web" });
+            yield* writeSlackChannelAnswerer(ours, "C0002", null);
 
             assert.deepEqual(yield* slackStartRepositories(ours), {
               defaultRepository: "Acme/Relay",
-              channels: [{ channelId: "C0001", repository: "Acme/Api" }],
+              channels: [{ channelId: "C0001", repository: "Acme/Api", managerId: null }],
             });
             assert.deepEqual(yield* slackStartRepositories(theirs), {
               defaultRepository: null,

@@ -40,6 +40,7 @@ function mountRow(): HTMLElement {
               configured: true,
               team: { id: "T0ACME", name: "Acme" },
               channelRepositories: {},
+              channelManagers: {},
             },
             sentry: { configured: false, installations: [] },
           },

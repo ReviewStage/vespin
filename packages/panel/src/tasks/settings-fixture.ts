@@ -116,7 +116,7 @@ import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
-import { FIXTURE_MANAGER_ID } from "./automations-fixture.js";
+import { FIXTURE_MANAGER_ID, fixtureManagers } from "./automations-fixture.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
 
 const NOW = Date.parse("2026-10-24T09:00:00Z");
@@ -324,6 +324,9 @@ export function settingsTasksView(
     ...list,
     ...(profile === RUN_PROFILE.SETTINGS_MEMORY || profile === RUN_PROFILE.SETTINGS_AGENTS
       ? { taskAgents: [...(list.taskAgents ?? []), ...MEMORY_AGENTS] }
+      : undefined),
+    ...(profile === RUN_PROFILE.SETTINGS_WORKSPACE
+      ? { taskAgents: [...(list.taskAgents ?? []), ...fixtureManagers(WORKSPACE.ACME)] }
       : undefined),
     workspaces: list.workspaces.map((workspace) => ({
       ...workspace,
@@ -759,7 +762,13 @@ let acmeSlackBot: WorkspaceSlackBot = {
   defaultRepository: "acme/relay",
   channels: [
     { id: "C0ENG", name: "eng", private: false, member: true, repository: "acme/api" },
-    { id: "C0BUGS", name: "bugs", private: false, member: true },
+    {
+      id: "C0BUGS",
+      name: "bugs",
+      private: false,
+      member: true,
+      managerId: FIXTURE_MANAGER_ID.REVIEW,
+    },
     { id: "G0INCIDENTS", name: "incidents", private: true, member: true },
     { id: "C0DESIGN", name: "design", private: false, member: false },
     { id: "C0GENERAL", name: "general", private: false, member: false },
@@ -1526,16 +1535,24 @@ const ANSWERS: StagedAnswers = {
 
     return acmeSlackBot;
   },
-  [ACT_KIND.WORKSPACE_SLACK_BOT_CHANNEL]: ({ channelId, member, repository }) => {
+  [ACT_KIND.WORKSPACE_SLACK_BOT_CHANNEL]: ({ channelId, member, repository, managerId }) => {
     const channels = (acmeSlackBot.channels ?? []).map((channel) => {
       if (channel.id !== channelId) return channel;
-      const { repository: _named, ...plain } = channel;
+      const { repository: _named, managerId: _manager, ...plain } = channel;
       const joined = member ?? channel.member;
-      const kept = !joined || repository === null ? undefined : (repository ?? channel.repository);
+      const unchanged = repository === undefined && managerId === undefined;
 
-      return kept === undefined
-        ? { ...plain, member: joined }
-        : { ...plain, member: joined, repository: kept };
+      const named = unchanged ? channel.repository : repository;
+      const manager = unchanged ? channel.managerId : managerId;
+
+      return {
+        ...plain,
+        member: joined,
+        ...(!joined || named === undefined || named === null ? undefined : { repository: named }),
+        ...(!joined || manager === undefined || manager === null
+          ? undefined
+          : { managerId: manager }),
+      };
     });
 
     acmeSlackBot = { ...acmeSlackBot, channels };
@@ -2004,6 +2021,11 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
             channel.repository === undefined ? [] : [[channel.id, channel.repository]],
           ),
         ),
+        channelManagers: Object.fromEntries(
+          (acmeSlackBot.channels ?? []).flatMap((channel) =>
+            channel.managerId === undefined ? [] : [[channel.id, channel.managerId]],
+          ),
+        ),
       },
     },
   },
@@ -2011,7 +2033,7 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
     rows: {
       linear: { configured: true, organizations: [] },
       sentry: { configured: true, installations: [] },
-      slack: { configured: true, channelRepositories: {} },
+      slack: { configured: true, channelRepositories: {}, channelManagers: {} },
     },
   },
 };

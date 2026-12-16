@@ -411,6 +411,25 @@ const AUTOMATIONS_PLACES: ReadonlyMap<string, AutomationsPlace> = new Map<string
 
 const MANAGED_LISTS = new WeakMap<ListedTasksView, ListedTasksView>();
 
+export function fixtureManagers(workspaceId: string): readonly ListedAgent[] {
+  return [
+    manager(
+      FIXTURE_MANAGER_ID.RELEASE,
+      "Release manager",
+      { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.ORANGE },
+      workspaceId,
+      20,
+    ),
+    manager(
+      FIXTURE_MANAGER_ID.REVIEW,
+      "Review manager",
+      { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
+      workspaceId,
+      12,
+    ),
+  ];
+}
+
 export function automationsTasksView(profile: string, list: ListedTasksView): ListedTasksView {
   if (!AUTOMATIONS_PLACES.has(profile)) return list;
   const kept = MANAGED_LISTS.get(list);
@@ -420,26 +439,9 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
 
   if (first === undefined) return list;
 
-  const managers = [
-    manager(
-      FIXTURE_MANAGER_ID.RELEASE,
-      "Release manager",
-      { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.ORANGE },
-      first.id,
-      20,
-    ),
-    manager(
-      FIXTURE_MANAGER_ID.REVIEW,
-      "Review manager",
-      { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
-      first.id,
-      12,
-    ),
-  ];
-
   const staged = {
     ...list,
-    taskAgents: [...(list.taskAgents ?? []), ...managers],
+    taskAgents: [...(list.taskAgents ?? []), ...fixtureManagers(first.id)],
   };
 
   MANAGED_LISTS.set(list, staged);

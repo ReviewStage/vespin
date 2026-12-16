@@ -17,7 +17,7 @@ import {
   saveSlackBotToken,
   touchSlackAgentThread,
   workspaceSlackInstallation,
-  writeSlackChannelRepository,
+  writeSlackChannelAnswerer,
 } from "@repo/database/models/slack-installation-store";
 import {
   createSlackManagerApp,
@@ -1109,6 +1109,66 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
+    "a mention in a channel given a Manager reaches that Manager rather than starting an agent, unless the Manager has its own Slack app",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const { workspaceId } = yield* startTask(owner, { name: "Channel's Manager" });
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        yield* writeSlackChannelAnswerer(workspaceId, "C0001", { managerId: manager.id });
+        const database = yield* Database;
+        const member = `U-${yield* ownerEmail(owner)}`;
+
+        const agents = Effect.map(
+          database
+            .select({ id: agentTable.id })
+            .from(agentTable)
+            .where(eq(agentTable.organizationId, workspaceId)),
+          (rows) => rows.length,
+        );
+
+        const heardByManager = database
+          .select({ words: messages.metadata })
+          .from(messages)
+          .where(eq(messages.conversationId, manager.conversationId));
+
+        const shared = slackBotOver(fakeSlack([]));
+        const before = yield* agents;
+        yield* answer(Layer.succeed(SlackBot, shared), mention(member, `Ev${randomUUID()}`));
+
+        assert.equal(yield* agents, before);
+        assert.deepEqual(
+          (yield* heardByManager).map((row) => row.words),
+          [
+            {
+              channel: "slack",
+              words: "find the flakiest test and fix it",
+              url: "https://team.slack.com/archives/C0001/p1700000002000300",
+            },
+          ],
+        );
+
+        const ownApp = Layer.succeed(SlackBot, {
+          ...shared,
+          forAgent: (agent) =>
+            Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+        });
+
+        yield* answer(ownApp, mention(member, `Ev${randomUUID()}`));
+
+        assert.equal(yield* agents, before + 1);
+        assert.equal((yield* heardByManager).length, 1);
+      }),
+  );
+
+  it.effect(
     "a mention starts an agent as the member Slack's email names, on an untitled task with a blank description in its channel's repository, reacts to it with 👀 and says nothing in the thread; one from no member starts nothing",
     () => {
       const calls: SlackCall[] = [];
@@ -1125,7 +1185,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           userId: owner,
         });
         yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
-        yield* writeSlackChannelRepository(task.workspaceId, "C0001", "Acme/Relay");
+        yield* writeSlackChannelAnswerer(task.workspaceId, "C0001", { repository: "Acme/Relay" });
 
         const [row] = yield* (yield* Database)
           .select({ email: user.email })

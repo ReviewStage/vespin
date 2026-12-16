@@ -97,6 +97,25 @@ function listQueryKey(workspaceId: string) {
   return [ACT_KIND.SLACK_MANAGER_APP_LIST, workspaceId] as const;
 }
 
+function readManagerApps(workspaceId: string): Promise<ListAnswer> {
+  return askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId });
+}
+
+export function managersWithOwnApp(workspaceId: string) {
+  return {
+    queryKey: listQueryKey(workspaceId),
+    queryFn: () => readManagerApps(workspaceId),
+    select: (answer: ListAnswer): ReadonlySet<string> =>
+      new Set(
+        "failure" in answer
+          ? []
+          : answer.managers
+              .filter((manager) => manager.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED)
+              .map((manager) => manager.agentId),
+      ),
+  };
+}
+
 function standingOf(
   answer: ListAnswer | undefined,
   agentId: string,
@@ -325,7 +344,7 @@ export function ManagerSlackAppRow({
 
   const read = useQuery({
     queryKey: key,
-    queryFn: (): Promise<ListAnswer> => askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
+    queryFn: () => readManagerApps(workspaceId),
     refetchOnWindowFocus: "always",
     refetchIntervalInBackground: true,
     refetchInterval: (query) => {

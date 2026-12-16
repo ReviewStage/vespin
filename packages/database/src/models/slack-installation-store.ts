@@ -837,10 +837,15 @@ const updateDefaultRepository = SqlSchema.findAll({
 
 const ChannelRepositorySchema = Schema.Struct({
   channelId: Schema.String,
-  repository: Schema.String,
+  repository: Schema.NullOr(Schema.String),
+  managerId: Schema.NullOr(Schema.String),
 });
 
 export type SlackChannelRepository = typeof ChannelRepositorySchema.Type;
+
+export type SlackChannelAnswerer =
+  | { readonly repository: string; readonly managerId?: never }
+  | { readonly managerId: string; readonly repository?: never };
 
 const findChannelRepositories = SqlSchema.findAll({
   Request: Schema.String,
@@ -851,6 +856,7 @@ const findChannelRepositories = SqlSchema.findAll({
         .select({
           channelId: slackChannelRepository.channelId,
           repository: slackChannelRepository.repository,
+          managerId: slackChannelRepository.managerId,
         })
         .from(slackChannelRepository)
         .where(eq(slackChannelRepository.organizationId, organizationId))
@@ -862,7 +868,8 @@ const upsertChannelRepository = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
     channelId: Schema.String,
-    repository: Schema.String,
+    repository: Schema.NullOr(Schema.String),
+    managerId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: TxidRowSchema,
@@ -874,12 +881,14 @@ const upsertChannelRepository = SqlSchema.findAll({
           organizationId: row.organizationId,
           channelId: row.channelId,
           repository: row.repository,
+          managerId: row.managerId,
           updatedAt: row.now,
         })
         .onConflictDoUpdate({
           target: [slackChannelRepository.organizationId, slackChannelRepository.channelId],
           set: {
             repository: sql`excluded.repository`,
+            managerId: sql`excluded.manager_id`,
             updatedAt: sql`excluded.updated_at`,
           },
         })
@@ -1226,16 +1235,25 @@ export function writeSlackDefaultRepository(
   );
 }
 
-export function writeSlackChannelRepository(
+export function writeSlackChannelAnswerer(
   organizationId: string,
   channelId: string,
-  repository: string | null,
+  answerer: SlackChannelAnswerer | null,
 ): TaskStoreEffect<Option.Option<string>> {
-  if (repository === null) {
+  if (answerer === null) {
     return Effect.map(deleteChannelRepository({ organizationId, channelId }), txidOf);
   }
 
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(upsertChannelRepository({ organizationId, channelId, repository, now }), txidOf),
+    Effect.map(
+      upsertChannelRepository({
+        organizationId,
+        channelId,
+        repository: answerer.repository ?? null,
+        managerId: answerer.managerId ?? null,
+        now,
+      }),
+      txidOf,
+    ),
   );
 }

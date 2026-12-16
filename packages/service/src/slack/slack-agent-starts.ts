@@ -1297,6 +1297,57 @@ const answerChatAskByReply = Effect.fnUntraced(function* (
   );
 });
 
+const channelManagerBot = Effect.fnUntraced(function* (organizationId: string, channelId: string) {
+  const { channels } = yield* slackStartRepositories(organizationId);
+  const managerId = channels.find((each) => each.channelId === channelId)?.managerId ?? null;
+
+  if (managerId === null) return Option.none();
+
+  const manager = Option.filter(
+    yield* readChosenIdHolder(managerId),
+    (held) => held.organizationId === organizationId && held.archivedAt === null,
+  );
+
+  if (Option.isNone(manager)) return Option.none();
+  const bot = yield* (yield* SlackBot).forAgent(manager.value);
+
+  return bot.managerApp ? Option.none() : Option.some({ bot, managerId });
+});
+
+const startWithChannelManager = Effect.fnUntraced(function* (
+  bot: SlackWorkspaceBot,
+  addressed: SlackAddressed,
+  organizationId: string,
+  userId: string,
+) {
+  const channelManager = yield* channelManagerBot(organizationId, addressed.channel);
+
+  if (Option.isNone(channelManager)) {
+    yield* startFromSlack(bot, addressed, organizationId, userId);
+
+    return;
+  }
+
+  const { bot: voiced, managerId } = channelManager.value;
+  const thread = threadOf(addressed);
+
+  const earlier =
+    addressed.threadTs === undefined
+      ? []
+      : earlierInThread(yield* voiced.threadMessages(addressed.channel, thread), addressed);
+
+  yield* recordSlackAgentThread({
+    organizationId,
+    channelId: addressed.channel,
+    threadTs: thread,
+    agentId: managerId,
+    userId,
+    origin: SLACK_THREAD_ORIGIN.START,
+    startTs: addressed.ts,
+  });
+  yield* sendToAgent(voiced, addressed, organizationId, userId, managerId, earlier);
+});
+
 const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   const slack = yield* SlackBot;
 
@@ -1357,7 +1408,7 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
     const member = yield* memberIn(bot, email, organizationId, addressed);
 
     if (Option.isNone(member)) continue;
-    yield* startFromSlack(bot, addressed, organizationId, member.value);
+    yield* startWithChannelManager(bot, addressed, organizationId, member.value);
 
     return;
   }
