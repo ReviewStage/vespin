@@ -701,7 +701,7 @@ function StepList({
               onChange={() => onAll?.()}
             />
             <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {stepsDoneWords(steps.filter((_, at) => ticked.has(at)).length, steps.length)}
+              {stepsDoneWords(ticked, steps.length)}
             </Text>
           </Inline>
           <DocumentRule />

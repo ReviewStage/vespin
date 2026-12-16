@@ -17,9 +17,8 @@ export function askHeadWords(
       const shown = Math.max(ask.steps.length, 1);
 
       if (ticked === undefined || shown === 1) return "Steps";
-      const count = new Set(ticked.filter((at) => at < shown)).size;
 
-      return `Steps${PART}${count} of ${shown}`;
+      return `Steps${PART}${stepsDone(ticked, shown)} of ${shown}`;
     }
 
     case INBOX_ASK.ANSWER:
@@ -104,8 +103,12 @@ export const STEP_WORDS = {
   SELECT_ALL: "Select all",
 } as const;
 
-export function stepsDoneWords(done: number, total: number): string {
-  return `${done} of ${total} done`;
+function stepsDone(ticked: Iterable<number>, total: number): number {
+  return new Set([...ticked].filter((at) => at >= 0 && at < total)).size;
+}
+
+export function stepsDoneWords(ticked: Iterable<number>, total: number): string {
+  return `${stepsDone(ticked, total)} of ${total} done`;
 }
 
 export const INBOX_BOX_WORDS = {

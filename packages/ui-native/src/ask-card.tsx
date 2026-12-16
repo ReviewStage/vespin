@@ -31,6 +31,7 @@ import {
   textFieldStyle,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
+import { stepsDoneWords } from "@repo/features/inbox-ask-words";
 import { ALL_STEPS, type AllSteps } from "@repo/features/inbox-draft";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import {
@@ -183,10 +184,12 @@ export type AskStep = {
 export function AskRows({
   marked,
   carded,
+  header,
   children,
 }: {
   readonly marked: boolean;
   readonly carded: boolean;
+  readonly header?: ReactNode;
   readonly children: readonly ReactNode[];
 }) {
   const look = useCardLook();
@@ -203,6 +206,12 @@ export function AskRows({
           ...(carded ? look : []),
         ]}
       >
+        {header === undefined ? null : (
+          <>
+            {header}
+            <CardDivider inset={side} />
+          </>
+        )}
         {children.map((child, index) => (
           <Fragment key={index}>
             {index === 0 ? null : <CardDivider inset={inset} />}
@@ -463,16 +472,17 @@ function tickOf(ticked: boolean): AllSteps {
   return ticked ? ALL_STEPS.ALL : ALL_STEPS.NONE;
 }
 
-function SelectAllRow({
+function SelectAllHeader({
   all,
+  done,
   onPress,
 }: {
   readonly all: AllSteps;
+  readonly done: string;
   readonly onPress: (() => void) | undefined;
 }) {
   const rowPadding = useAskRowPadding();
   const colors = useColors();
-  const stepped = useSteppedBack();
   const heard = ALL_STEPS_HEARD[all];
   const words = all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL;
 
@@ -486,20 +496,15 @@ function SelectAllRow({
       ]}
     >
       <TickMark all={all} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-          foregroundStyle(stepped ? colors.TEXT_MUTED : colors.TEXT_BODY),
-        ]}
-      >
-        {words}
+      <Text modifiers={[font({ textStyle: TYPE_ROLE.COUNT }), foregroundStyle(colors.TEXT_MUTED)]}>
+        {done}
       </Text>
     </HStack>
   );
 
   const heardAs = [
     accessibilityLabel(words),
-    ...(heard === undefined ? [] : [accessibilityValue(heard)]),
+    accessibilityValue(heard === undefined ? done : `${heard}, ${done}`),
   ];
 
   return onPress === undefined ? (
@@ -610,32 +615,33 @@ export function StepList({
   return (
     <VStack alignment="leading" spacing={CARD_SIZE.GAP}>
       {steps.length === 0 ? null : (
-        <AskRows marked carded={onToggle === undefined}>
-          {[
-            ...(steps.length > 1
-              ? [
-                  <SelectAllRow
-                    key="all"
-                    all={all}
-                    onPress={pressed(onToggle === undefined ? undefined : onAll)}
-                  />,
-                ]
-              : []),
-            ...steps.map((step, index) => (
-              <VStack key={index} alignment="leading" spacing={0}>
-                <StepRow
-                  step={step.words}
-                  ticked={ticked.includes(index)}
-                  onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
-                  repository={repository}
-                  onOpenLink={onOpenLink}
-                />
-                {step.code.map((code, at) => (
-                  <StepCode key={at} code={code} />
-                ))}
-              </VStack>
-            )),
-          ]}
+        <AskRows
+          marked
+          carded={onToggle === undefined}
+          header={
+            steps.length > 1 ? (
+              <SelectAllHeader
+                all={all}
+                done={stepsDoneWords(ticked, steps.length)}
+                onPress={pressed(onToggle === undefined ? undefined : onAll)}
+              />
+            ) : undefined
+          }
+        >
+          {steps.map((step, index) => (
+            <VStack key={index} alignment="leading" spacing={0}>
+              <StepRow
+                step={step.words}
+                ticked={ticked.includes(index)}
+                onPress={pressed(onToggle === undefined ? undefined : () => onToggle(index))}
+                repository={repository}
+                onOpenLink={onOpenLink}
+              />
+              {step.code.map((code, at) => (
+                <StepCode key={at} code={code} />
+              ))}
+            </VStack>
+          ))}
         </AskRows>
       )}
       {outcome === undefined ? null : <StepOutcome words={outcome} />}
