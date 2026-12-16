@@ -612,6 +612,9 @@ describe("catchUpSend", () => {
       detail: "Actually wait",
       draft: { note: "Actually wait" },
     });
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "x".repeat(8001) })).toMatchObject({
+      kind: CATCH_UP_SEND.BLOCKED,
+    });
   });
 
   it("advances a revisited card until edited on that visit, even with pre-selected recommendation or ticked steps", () => {
