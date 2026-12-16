@@ -276,6 +276,7 @@
     "./link-open": "./src/link-open.js",
     "./link-grammar": "./src/link-grammar.js",
     "./mention-link": "./src/mention-link.js",
+    "./section-anchor": "./src/section-anchor.js",
     "./mention-kind": "./src/mention-kind.js",
     "./mention-offer": "./src/mention-offer.js",
     "./mermaid-diagram": "./src/mermaid-diagram.js",

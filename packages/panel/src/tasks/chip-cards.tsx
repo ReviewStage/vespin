@@ -16,12 +16,12 @@ import {
 } from "@repo/features/manager-chat-live";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
-import { sectionAnchors } from "@repo/features/mention-link";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import type { PagePlace } from "@repo/features/page-wire";
 import { namedPlainLinks } from "@repo/features/place-chip-model";
 import { plainWords } from "@repo/features/plain-words";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import { sentMessageWords } from "@repo/features/transcript-copy";
 import { countWords, TERM } from "@repo/features/words";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";

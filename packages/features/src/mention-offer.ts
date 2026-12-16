@@ -21,11 +21,11 @@ import {
   MENTION_KIND,
   type Mention,
   type MentionPlace,
-  sectionAnchors,
 } from "./mention-link.js";
 import { PAGE_OWNER, type PagePlace } from "./page-wire.js";
 import { LOOSE_FROM, type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
+import { sectionAnchors } from "./section-anchor.js";
 import { skillWord } from "./skill-word.js";
 import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";

@@ -58,6 +58,15 @@ it.layer(getTestDB())("a link an agent sends", (it) => {
       expect(checked).toEqual(
         Result.succeed(`Read [@Seats](${home}/task/${task.id}/page/${page.id}).`),
       );
+
+      const section = yield* checkedLinks(
+        sender,
+        `Read [@Seats](${home}/agent/${manager.id}/page/${page.id}#seats).`,
+      );
+
+      expect(section).toEqual(
+        Result.succeed(`Read [@Seats](${home}/task/${task.id}/page/${page.id}#seats).`),
+      );
     }),
   );
 

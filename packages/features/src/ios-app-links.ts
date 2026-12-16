@@ -119,7 +119,12 @@ function taskRoute(taskId: string, workspace: string | undefined): string {
     : route;
 }
 
-const IOS_PAGE_PARAM = { TASK: "task", WORKSPACE: "workspace", PAGE: "page" } as const;
+export const IOS_PAGE_PARAM = {
+  TASK: "task",
+  WORKSPACE: "workspace",
+  PAGE: "page",
+  SECTION: "section",
+} as const;
 
 function iosPageRoute(
   place: Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.PAGE }>,
@@ -127,6 +132,8 @@ function iosPageRoute(
 ): string {
   if ("agentId" in place) {
     const query = new URLSearchParams({ [IOS_PAGE_PARAM.PAGE]: place.pageId });
+
+    if (place.anchor !== undefined) query.set(IOS_PAGE_PARAM.SECTION, place.anchor);
 
     return `${iosAgentRoute(place.agentId)}/${IOS_ROUTE.AGENT_PAGE}?${query}`;
   }
@@ -137,6 +144,8 @@ function iosPageRoute(
   const query = new URLSearchParams({ [IOS_PAGE_PARAM.TASK]: place.taskId });
 
   if (numbered && workspace !== undefined) query.set(IOS_PAGE_PARAM.WORKSPACE, workspace);
+
+  if (place.anchor !== undefined) query.set(IOS_PAGE_PARAM.SECTION, place.anchor);
 
   return `${IOS_ROUTE.PAGE}/${encodeURIComponent(place.pageId)}?${query}`;
 }

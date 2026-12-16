@@ -1,11 +1,8 @@
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import { type DescriptionSection, descriptionSections } from "@repo/features/description-sections";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
-import {
-  type DescriptionMention,
-  type MentionPlace,
-  sectionAnchors,
-} from "@repo/features/mention-link";
+import type { DescriptionMention, MentionPlace } from "@repo/features/mention-link";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_ITEM_ANYWHERE, TASK_ITEM_OPENING } from "@repo/features/task-item-box";
 import {

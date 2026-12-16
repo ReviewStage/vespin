@@ -9,8 +9,9 @@ import {
 } from "@repo/features/page-outline";
 import { cssCustomProperties, DocumentOutline, motionHeld } from "@repo/ui";
 import { Option, Schema } from "effect";
-import { type RefObject, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { outlineEdge, scrollbarWidth } from "./outline-edge.js";
+import { settlePageSection, usePageSectionAsk } from "./page-section-ask.js";
 
 const OUTLINE_LABEL = "Outline";
 
@@ -36,9 +37,14 @@ interface PageOutlineControl {
 
 export function usePageOutline(
   frame: RefObject<HTMLIFrameElement | null>,
+  pageId: string,
   resetKey: string,
 ): PageOutlineControl {
   const [state, setState] = useState<PageOutlineState>(NO_PAGE_OUTLINE);
+  const [readyAt, setReadyAt] = useState<string | undefined>(undefined);
+  const shownAt = useRef<string | undefined>(undefined);
+  const ready = readyAt === resetKey;
+  const section = usePageSectionAsk(pageId);
 
   const post = useCallback(
     (ask: PageOutlineAsk) => frame.current?.contentWindow?.postMessage(ask, "*"),
@@ -48,6 +54,25 @@ export function usePageOutline(
   useEffect(() => {
     setState(NO_PAGE_OUTLINE);
   }, [resetKey]);
+
+  useEffect(() => {
+    const framed = frame.current?.contentWindow;
+
+    if (!ready || framed === null || framed === undefined) return;
+
+    if (section !== undefined) {
+      const smooth = shownAt.current === resetKey && !motionHeld();
+      post({
+        type: PAGE_OUTLINE_TYPE,
+        act: PAGE_OUTLINE_ACT.REVEAL,
+        anchor: section.anchor,
+        smooth,
+      });
+      settlePageSection(section);
+    }
+
+    shownAt.current = resetKey;
+  }, [ready, resetKey, section, frame, post]);
 
   useEffect(() => {
     const hear = (event: MessageEvent) => {
@@ -80,7 +105,8 @@ export function usePageOutline(
 
   const loaded = useCallback(() => {
     post({ type: PAGE_OUTLINE_TYPE, act: PAGE_OUTLINE_ACT.ASK });
-  }, [post]);
+    setReadyAt(resetKey);
+  }, [post, resetKey]);
 
   const jump = useCallback(
     (key: string) => {

@@ -103,7 +103,9 @@ export const CODER_SHOW_PAGE_TOOL = {
     "finger-sized tap targets. It runs sealed off: it cannot fetch, post, open links or windows, store anything, " +
     "or load images from the web, so inline its data. Never put a secret in a page. Show the page or pictures of " +
     `it with \`${AGENT_TOOL.SHOW_MEDIA}\`, never both. Call it again with the \`page\` it answered to ` +
-    "replace that page with a new version rather than making another.",
+    "replace that page with a new version rather than making another. Each heading takes an `id`: yours, in letters, digits, " +
+    "`-`, and `_`, or its words lowercased with punctuation dropped and spaces as hyphens (a repeat adds `-1`, `-2`), so link a section " +
+    "as the page's link plus `#<id>`.",
   inputSchema: CODER_SHOW_PAGE_INPUT,
 } as const;
 

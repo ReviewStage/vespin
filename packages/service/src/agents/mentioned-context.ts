@@ -29,10 +29,10 @@ import {
   type NumberedTaskIdOf,
   type PersonMention,
   type ServerMention,
-  sectionAnchors,
   type TaskMention,
 } from "@repo/features/mention-link";
 import { type PageLine, READ_PAGE_VERSION } from "@repo/features/page-wire";
+import { sectionAnchors } from "@repo/features/section-anchor";
 import type { Task } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 

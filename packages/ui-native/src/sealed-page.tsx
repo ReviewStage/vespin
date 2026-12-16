@@ -1,4 +1,9 @@
 import {
+  PAGE_OUTLINE_ACT,
+  PAGE_OUTLINE_TYPE,
+  type PageOutlineAsk,
+} from "@repo/features/page-outline";
+import {
   PAGE_PICK_ACT,
   PAGE_PICK_TYPE,
   type PageMark,
@@ -86,7 +91,7 @@ interface PageView {
 
 const PageWebView: ComponentType<WebViewProps & RefAttributes<PageView>> = WebView;
 
-function askScript(ask: PagePickAsk): string {
+function askScript(ask: PagePickAsk | PageOutlineAsk): string {
   return `window.postMessage(${JSON.stringify(ask)}, "*"); true;`;
 }
 
@@ -171,6 +176,7 @@ type SealedPageProps = {
   readonly html: string | undefined;
   readonly title: string;
   readonly onLoaded?: (() => void) | undefined;
+  readonly section?: string | undefined;
   readonly marks?: readonly PageMark[] | undefined;
   readonly onComment?: ((picked: PagePicked) => void) | undefined;
   readonly onOpenMark?: ((path: string) => void) | undefined;
@@ -269,6 +275,7 @@ function SealedPageAt({
   html,
   title,
   onLoaded,
+  section,
   fontScale,
   ...comments
 }: SealedPageProps & { readonly fontScale: number }) {
@@ -282,6 +289,7 @@ function SealedPageAt({
   const starting = `vespin-starting-${useId()}`;
   const [{ html: drawn, placed }, setDrawn] = useState<PageDrawn>({ html, placed: 0 });
   const scrolled = useRef(0);
+  const sectionShown = useRef(false);
 
   useEffect(() => {
     if (html === undefined) return;
@@ -305,6 +313,18 @@ function SealedPageAt({
     setLoads((was) => was + 1);
 
     if (!loaded) onLoaded?.();
+
+    if (section !== undefined && !sectionShown.current) {
+      sectionShown.current = true;
+      view.current?.injectJavaScript(
+        askScript({
+          type: PAGE_OUTLINE_TYPE,
+          act: PAGE_OUTLINE_ACT.REVEAL,
+          anchor: section,
+          smooth: false,
+        }),
+      );
+    }
   };
 
   return (
@@ -343,7 +363,7 @@ function SealedPageAt({
   );
 }
 
-export function SealedPage({ html, title, onLoaded, ...comments }: SealedPageProps) {
+export function SealedPage({ html, title, onLoaded, section, ...comments }: SealedPageProps) {
   const { fontScale } = useWindowDimensions();
 
   return (
@@ -353,6 +373,7 @@ export function SealedPage({ html, title, onLoaded, ...comments }: SealedPagePro
         html={html}
         title={title}
         onLoaded={onLoaded}
+        section={section}
         fontScale={fontScale}
         {...comments}
       />
