@@ -54,14 +54,18 @@ const MANAGER_VIEW_ORDER_ALL: readonly ManagerView[] = Object.values(MANAGER_VIE
   (view) => view !== MANAGER_VIEW.TRANSCRIPT,
 );
 
+const NO_COUNTS = { open: 0, pinned: 0 } as const;
+
 function holdView(): void {}
 
+function tabCount(count: number): readonly CountPart[] | undefined {
+  return count === 0 ? undefined : [{ text: String(count) }];
+}
+
 export function managerViews(
-  open: number,
+  counts: { readonly open: number; readonly pinned: number },
   shown: readonly ManagerView[] = MANAGER_VIEW_ORDER_ALL,
 ): readonly ChoiceItem<ManagerView>[] {
-  const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
-
   const items: readonly ChoiceItem<ManagerView>[] = [
     {
       value: MANAGER_VIEW.MESSAGES,
@@ -71,12 +75,13 @@ export function managerViews(
     {
       value: MANAGER_VIEW.INBOX,
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
-      count,
+      count: tabCount(counts.open),
       icon: <GLYPH.INBOX />,
     },
     {
       value: MANAGER_VIEW.CHAT_PINS,
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
+      count: tabCount(counts.pinned),
       icon: <GLYPH.PIN />,
     },
     {
@@ -117,7 +122,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
             middle={
               <ChoiceBar
                 label={MANAGER_VIEWS_LABEL}
-                items={managerViews(0)}
+                items={managerViews(NO_COUNTS)}
                 value={MANAGER_VIEW.MESSAGES}
                 look={CHOICE_BAR_LOOK.UNDERLINE}
                 disabled

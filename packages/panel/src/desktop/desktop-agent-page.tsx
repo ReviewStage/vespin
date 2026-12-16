@@ -1159,12 +1159,12 @@ function ManagerViewBar({
   panels: (value: ManagerView) => { tab: string; panel: string };
   onChange: (next: ManagerView) => void;
 }): React.JSX.Element {
-  const pins = usePinnedThreads(managerId).threads;
+  const pinned = usePinnedThreads(managerId).threads?.length ?? 0;
   const overview = useManagerOverviewHolds(tasks, managerId, waiting);
 
   const shown = managerViewsShown({
     view,
-    pinned: pins !== undefined && pins.length > 0,
+    pinned: pinned > 0,
     overview,
     developer,
   });
@@ -1172,7 +1172,7 @@ function ManagerViewBar({
   return (
     <ChoiceBar
       label={MANAGER_VIEWS_LABEL}
-      items={managerViews(needsYou, shown)}
+      items={managerViews({ open: needsYou, pinned }, shown)}
       value={view}
       look={CHOICE_BAR_LOOK.UNDERLINE}
       panels={panels}
