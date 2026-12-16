@@ -71,7 +71,7 @@ const REFUSAL_REASON = {
 
 const REFUSAL_MESSAGE = {
   [PUSH_REFUSAL.DELETE]: `${PRODUCT_NAME} refused deleting ${GUARDED_REF}, which holds every pull request's pictures. Check the refspec you pushed: an empty source side deletes the branch.`,
-  [PUSH_REFUSAL.NON_FAST_FORWARD]: `${PRODUCT_NAME} refused rewinding ${GUARDED_REF}, which holds every pull request's pictures. Put a pull request's pictures up with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}, which needs no fetch: the branch is too large to fetch into a sandbox, whose disk it can fill.`,
+  [PUSH_REFUSAL.NON_FAST_FORWARD]: `${PRODUCT_NAME} refused rewinding ${GUARDED_REF}, which holds every pull request's pictures. Put a pull request's pictures up with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}, and show a file already on it with ${AGENT_TOOL.SHOW_MEDIA} by its repository and path; neither needs a fetch, and the branch is too large to fetch into a sandbox, whose disk it can fill.`,
 } as const;
 
 interface RefUpdate {
