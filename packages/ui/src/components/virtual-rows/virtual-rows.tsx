@@ -753,14 +753,24 @@ export function VirtualRows({
         virtualizer.scrollToIndex(index, { align: placing || unplaced ? "auto" : "center" });
         const row = rowElement(key);
 
-        const drawn = (shown: HTMLElement) =>
+        const drawn = (shown: HTMLElement): void => {
           afterPaint(() => {
+            const at = latestKeys.current.indexOf(key);
+
+            if (rowElement(key) === undefined && at !== -1) {
+              bringing.current = { key, drawn };
+              virtualizer.scrollToIndex(at, { align: "center" });
+
+              return;
+            }
+
             centerIfLeft(key);
             then?.(rowElement(key) ?? shown);
           });
+        };
 
         if (row === undefined) bringing.current = { key, drawn };
-        else then?.(row);
+        else drawn(row);
 
         return true;
       },
