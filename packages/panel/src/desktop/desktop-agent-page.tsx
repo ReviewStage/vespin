@@ -31,6 +31,7 @@ import {
   Fill,
   IconButton,
   type InlineEditHandle,
+  type KeptShown,
   moreLabel,
   NOT_FOUND_THING,
   NotFound,
@@ -41,7 +42,6 @@ import {
   type ToolbarTitleEdit,
   Tooltip,
   useKeptShown,
-  useKeptShownNow,
   useMenu,
   useSideSplit,
   whileKeptShown,
@@ -67,6 +67,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
@@ -457,6 +458,16 @@ function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
   }, [id, name, model, workspaceId, repository, face]);
 }
 
+function KeptShownNow({
+  kept,
+  children,
+}: {
+  kept: KeptShown;
+  children: (shown: boolean) => React.ReactNode;
+}): React.ReactNode {
+  return children(useSyncExternalStore(kept.listen, kept.now, kept.now));
+}
+
 function OwnAgentPage({
   tasks,
   agent,
@@ -676,13 +687,11 @@ function OwnAgentPage({
     openPanelTab(threadTab(root, agent.id)),
   );
 
-  const pageShown = useKeptShownNow();
-  const shown = tasks.shown && pageShown;
-
+  const kept = useKeptShown();
   const besideThread = useSelector(held.besideThread);
   const reopened = useRef(held.besideThread.state);
 
-  if (!shown) reopened.current = besideThread;
+  if (!tasks.shown || !kept.now()) reopened.current = besideThread;
 
   const setBesideThread = useCallback(
     (root: string | undefined) => {
@@ -830,18 +839,25 @@ function OwnAgentPage({
         <OptionKeysContext.Provider
           value={tasks.shown && !sideFocused && split.sideHeld ? optionKeys : undefined}
         >
-          <ManagerThreadTab
-            key={besideThread}
-            agent={summary}
-            control={agents}
-            shown={tasks.shown && !sidePanel.fullScreen}
-            root={besideThread}
-            onOpenTarget={openTarget}
-            cards={cards.agent(agent.id)}
-            onGone={() => closeGone(besideThread)}
-            place={held.threadPlace(besideThread)}
-            takesFocus={besideThread !== reopened.current || split.alone || asksThread}
-          />
+          <KeptShownNow key={besideThread} kept={kept}>
+            {(pageShown) => {
+              if (!tasks.shown || !pageShown) reopened.current = besideThread;
+
+              return (
+                <ManagerThreadTab
+                  agent={summary}
+                  control={agents}
+                  shown={tasks.shown && !sidePanel.fullScreen}
+                  root={besideThread}
+                  onOpenTarget={openTarget}
+                  cards={cards.agent(agent.id)}
+                  onGone={() => closeGone(besideThread)}
+                  place={held.threadPlace(besideThread)}
+                  takesFocus={besideThread !== reopened.current || split.alone || asksThread}
+                />
+              );
+            }}
+          </KeptShownNow>
         </OptionKeysContext.Provider>
       </ThreadPane>
     );
@@ -851,16 +867,21 @@ function OwnAgentPage({
       ? undefined
       : (tab: ThreadStripTab) => (
           <OptionKeysContext.Provider value={sideFocused ? optionKeys : undefined}>
-            <ManagerThreadTab
-              key={tab.thread}
-              agent={summary}
-              control={agents}
-              shown={tasks.shown}
-              root={tab.thread}
-              onOpenTarget={openTarget}
-              cards={cards.agent(agent.id)}
-              takesFocus={sidePanel.fullScreen || asksThread || (sideFocused && shown)}
-            />
+            <KeptShownNow key={tab.thread} kept={kept}>
+              {(pageShown) => (
+                <ManagerThreadTab
+                  agent={summary}
+                  control={agents}
+                  shown={tasks.shown}
+                  root={tab.thread}
+                  onOpenTarget={openTarget}
+                  cards={cards.agent(agent.id)}
+                  takesFocus={
+                    sidePanel.fullScreen || asksThread || (sideFocused && tasks.shown && pageShown)
+                  }
+                />
+              )}
+            </KeptShownNow>
           </OptionKeysContext.Provider>
         );
 
