@@ -44,8 +44,29 @@ const NO_SECTIONS: readonly string[] = [];
 
 const NO_OPENED: readonly string[] = [];
 
+const NO_LIST: SidebarAgentList = {
+  chief: undefined,
+  pinned: [],
+  sections: [],
+  managers: [],
+  byManager: new Map(),
+  other: [],
+};
+
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;
+}
+
+function selectPinsStated(state: AppStateSnapshot): boolean {
+  return state.tasks.taskAgentPins !== undefined;
+}
+
+function useWholeList(list: SidebarAgentList, whole: boolean): SidebarAgentList {
+  const [drawn, setDrawn] = useState(whole);
+
+  if (whole && !drawn) setDrawn(true);
+
+  return whole || drawn ? list : NO_LIST;
 }
 
 interface AgentListFolds {
@@ -152,6 +173,8 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     select: selectSections,
   });
 
+  const { data: pinsStated = false } = useQuery({ ...appStateQuery, select: selectPinsStated });
+
   const listRead = useListRead();
 
   const sections = useDrawnSections(readSections);
@@ -195,7 +218,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     [taskById, watched],
   );
 
-  const list = useMemo(() => {
+  const sortedList = useMemo(() => {
     return sidebarAgentList({
       workspaceId,
       agents,
@@ -209,12 +232,15 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     });
   }, [workspaceId, agents, managers, chief.agent, pins, sections, sort, tasks, readerId]);
 
+  const agentsFailed = agentsRead.status === WINDOW_READ.FAILED;
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
+  const whole = windowsRead && readerId !== undefined && (pinsStated || agentsFailed);
+  const list = useWholeList(sortedList, whole);
 
   const read =
-    agentsRead.status === WINDOW_READ.FAILED && listed.read && chief.read
+    agentsFailed && listed.read && chief.read
       ? LIST_READ.FAILED
-      : windowsRead
+      : whole
         ? listRead
         : LIST_READ.READING;
 

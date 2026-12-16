@@ -10,6 +10,7 @@ import {
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityElement,
+  accessibilityHidden,
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
@@ -17,6 +18,7 @@ import {
   disabled,
   foregroundStyle,
   frame,
+  hidden,
   layoutPriority,
   lineLimit,
   listRowBackground,
@@ -337,10 +339,13 @@ type AgentRowProps = {
   readonly fold?: RowFold | undefined;
   readonly started?: StartedAgentsStanding | undefined;
   readonly unread?: boolean | undefined;
+  readonly reservesLine?: boolean | undefined;
   readonly onDrop?: ((drop: RowDrop) => void) | undefined;
 };
 
 const AGENT_UNREAD = "Unread";
+
+const RESERVED_LINE = " ";
 
 const STARTED_SHOWN = "Agents it started shown";
 const STARTED_HIDDEN = "Agents it started hidden";
@@ -454,6 +459,17 @@ export function AgentRow(props: AgentRowProps) {
   const column = useNestColumn();
   const folding = startedFold(name);
 
+  const reserved =
+    props.reservesLine === true ? (
+      <RowLine past={fold === undefined ? 0 : column}>
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), hidden(), accessibilityHidden()]}
+        >
+          {RESERVED_LINE}
+        </Text>
+      </RowLine>
+    ) : null;
+
   const row: ReactElement = (
     <VStack
       alignment="leading"
@@ -486,7 +502,9 @@ export function AgentRow(props: AgentRowProps) {
           </HStack>
         }
       />
-      {!told && waiting === 0 && task === undefined ? null : (
+      {!told && waiting === 0 && task === undefined ? (
+        reserved
+      ) : (
         <RowLine past={fold === undefined ? 0 : column}>
           {task === undefined ? null : (
             <Text

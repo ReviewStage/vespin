@@ -2735,6 +2735,7 @@ export function ManagerTaskRow({
         line={{ agent, waiting: 0, pullRequest: undefined }}
         asking={asking}
         onDrop={onDrop}
+        reservesLine={among === MANAGER_ROW_AMONG.MANAGERS}
       />
     );
 
@@ -2901,9 +2902,11 @@ export function TaskAgentRow({
   asking,
   nest,
   onDrop,
+  reservesLine = false,
 }: {
   readonly line: TaskAgentLine;
   readonly onDrop?: ((drop: RowDrop) => void) | undefined;
+  readonly reservesLine?: boolean | undefined;
   readonly nest?: AgentNest | undefined;
   readonly task?: TaskSummary | undefined;
   readonly named?: boolean | undefined;
@@ -2935,6 +2938,7 @@ export function TaskAgentRow({
       fold={nest?.fold}
       started={nest?.started}
       unread={managerChatUnread(agent)}
+      reservesLine={reservesLine}
       task={named ? task?.name : undefined}
       pullRequest={
         pullRequest === undefined
