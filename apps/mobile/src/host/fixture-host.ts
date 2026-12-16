@@ -97,7 +97,9 @@ import {
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
+  type PostedComments,
   type PullRequestMoves,
+  postedCommentOf,
   pullRequestChipsAppState,
   pullRequestMovedBy,
   pullRequestPartsAppState,
@@ -180,6 +182,10 @@ const NO_MOVES: PullRequestMoves = new Map();
 const RESOLVES = new WeakMap<object, ThreadResolves>();
 
 const NO_RESOLVES: ThreadResolves = new Map();
+
+const POSTED = new WeakMap<object, PostedComments>();
+
+const NO_POSTED: PostedComments = new Map();
 
 const REMINDERS = new WeakMap<object, InboxReminders>();
 
@@ -972,6 +978,7 @@ export function stageFixture(
         inbox,
         MOVES.get(state) ?? NO_MOVES,
         RESOLVES.get(state) ?? NO_RESOLVES,
+        POSTED.get(state) ?? NO_POSTED,
       ),
       OLDER_ASKS.get(state) ?? 0,
     ),
@@ -1601,8 +1608,14 @@ function keepMove(
   const moves = MOVES.get(state) ?? NO_MOVES;
   const moved = pullRequestMovedBy(moves.get(number), request);
   const resolve = threadResolveOf(request);
+  const posted = postedCommentOf(request, Date.now());
 
   if (moved !== undefined) MOVES.set(state, new Map(moves).set(number, moved));
+
+  if (posted !== undefined) {
+    const held = POSTED.get(state) ?? NO_POSTED;
+    POSTED.set(state, new Map(held).set(number, [...(held.get(number) ?? []), posted]));
+  }
 
   if (resolve !== undefined) {
     RESOLVES.set(
@@ -1611,7 +1624,7 @@ function keepMove(
     );
   }
 
-  if (moved !== undefined || resolve !== undefined) stageFixture(state);
+  if (moved !== undefined || resolve !== undefined || posted !== undefined) stageFixture(state);
 }
 
 function olderRead(

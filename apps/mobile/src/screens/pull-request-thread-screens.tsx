@@ -29,13 +29,12 @@ import {
   type ThreadMessage,
   ThreadPage,
   useColors,
-  wordsHandedBack,
 } from "@repo/ui-native";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
+import { useCommentField } from "../pull-requests/use-comment-field.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -48,7 +47,6 @@ import { useDictation } from "../use-dictation.js";
 const THREAD_PARTS = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CONVERSATION] as const;
 
 const WORDS = {
-  COMMENT: "Comment",
   NO_THREAD: "This thread is no longer on the pull request.",
 } as const;
 
@@ -110,26 +108,6 @@ function excerptRowsOf(thread: ReviewThread): readonly ExcerptRow[] | undefined 
   }));
 }
 
-function useField(send: (body: string) => Promise<boolean>, busy: boolean) {
-  const [words, setWords] = useState("");
-
-  return {
-    words,
-    onWords: setWords,
-    sendable: words.trim() !== "" && !busy,
-    onSend: (typed: string) => {
-      const body = typed.trim();
-
-      if (body === "" || busy) return false;
-      void send(body).then((went) => {
-        if (!went) setWords((now) => wordsHandedBack(typed, now));
-      });
-
-      return true;
-    },
-  };
-}
-
 export function PullRequestThreadScreen() {
   const key = useRouteKey();
   const { threadId = "" } = useLocalSearchParams<{ threadId: string }>();
@@ -158,7 +136,7 @@ export function PullRequestThreadScreen() {
       ? undefined
       : { words: moreRepliesWords(thread.more), onPress: () => openInSafari(lastComment.url) };
 
-  const field = useField(
+  const field = useCommentField(
     (body) => writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }),
     writes.pending !== undefined,
   );
@@ -253,61 +231,6 @@ export function PullRequestThreadScreen() {
           </Screen>
         </GlassDock>
       )}
-    </>
-  );
-}
-
-export function PullRequestCommentScreen() {
-  const key = useRouteKey();
-  const colors = useColors();
-  const router = useRouter();
-  const openLink = useOpenLink(key.workspaceId);
-  const parts = usePullRequestParts(key, THREAD_PARTS);
-  const writes = usePullRequestWrites(key);
-  const title = heldValue(parts.pullRequest)?.pullRequest?.title ?? `#${key.number}`;
-  const path = [key.repository, `#${key.number}`];
-
-  const field = useField(
-    (body) =>
-      writes.write({ action: PULL_REQUEST_ACTION.COMMENT, body }).then((went) => {
-        if (went) router.back();
-
-        return went;
-      }),
-    writes.pending !== undefined,
-  );
-
-  const dictated = useDictation(field.words, field.onWords);
-  const note = useNewestNote([writes.note?.words, dictated.note]);
-
-  return (
-    <>
-      <Stack.Screen
-        options={{
-          title: path.join(PATH_PART),
-          headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
-        }}
-      />
-      <GlassDock
-        bar={
-          <Composer
-            placeholder={WORDS.COMMENT}
-            {...field}
-            dictation={dictated.dictation}
-            head={note === undefined ? undefined : <AskNote words={note} />}
-          />
-        }
-      >
-        <Screen>
-          <ThreadPage
-            path={path}
-            title={title}
-            messages={[]}
-            repository={key.repository}
-            onOpenLink={openLink}
-          />
-        </Screen>
-      </GlassDock>
     </>
   );
 }

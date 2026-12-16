@@ -419,14 +419,28 @@ env:
     visible: ".*1 unresolved conversation"
     timeout: 10000
 - scrollUntilVisible:
-    element: "Comment"
+    element: "src/invites/expiry.ts.*"
     direction: DOWN
-- tapOn: "Comment"
-- assertVisible: "Comment"
 - waitForAnimationToEnd
-- takeScreenshot: pull-request-new-comment
+- takeScreenshot: pull-request-comment-composer
 - tapOn:
-    id: "BackButton"
+    id: "composer-field"
+- inputText: "Merging once the expiry fix lands."
+- tapOn:
+    text: "Send"
+    enabled: true
+- extendedWaitUntil:
+    notVisible:
+      text: "Merging once the expiry fix lands."
+      childOf:
+        id: "composer-field"
+    timeout: 10000
+- runFlow: subflows/lower-keyboard.yaml
+- scrollUntilVisible:
+    element: ".*Merging once the expiry fix lands.*"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-commented
 - scrollUntilVisible:
     element: "Expire an invite after seven days.*"
     direction: UP

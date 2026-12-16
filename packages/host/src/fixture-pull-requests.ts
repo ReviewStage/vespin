@@ -125,6 +125,20 @@ export function pullRequestMovedBy(
 
 export type ThreadResolves = ReadonlyMap<string, boolean>;
 
+export interface PostedComment {
+  readonly body: string;
+  readonly at: number;
+}
+
+export type PostedComments = ReadonlyMap<number, readonly PostedComment[]>;
+
+export function postedCommentOf(
+  request: PullRequestActionRequest,
+  at: number,
+): PostedComment | undefined {
+  return request.action === PULL_REQUEST_ACTION.COMMENT ? { body: request.body, at } : undefined;
+}
+
 export function threadResolveOf(
   request: PullRequestActionRequest,
 ): { readonly threadId: string; readonly resolved: boolean } | undefined {
@@ -588,10 +602,24 @@ function movedState(
 
 const NO_RESOLVES: ThreadResolves = new Map();
 
+const NO_COMMENTS: PostedComments = new Map();
+
+function postedEntries(number: number, comments: PostedComments) {
+  return (comments.get(number) ?? []).map((comment, index) => ({
+    kind: CONVERSATION_ENTRY.COMMENT,
+    by: MEMBER,
+    html: `<p>${comment.body}</p>`,
+    body: comment.body,
+    at: comment.at,
+    url: `${REPOSITORY_URL}/pull/${number}#issuecomment-posted-${index}`,
+  }));
+}
+
 function resolvedConversations(
   resolves: ThreadResolves,
+  comments: PostedComments,
 ): ReadonlyMap<number, RepositoryOverviewConversationAnswerView> {
-  if (resolves.size === 0) return CONVERSATIONS;
+  if (resolves.size === 0 && comments.size === 0) return CONVERSATIONS;
 
   return new Map(
     [...CONVERSATIONS].map(([number, answer]) => [
@@ -601,19 +629,22 @@ function resolvedConversations(
         : {
             pullRequest: {
               ...answer.pullRequest,
-              conversation: answer.pullRequest.conversation.map((entry) =>
-                entry.threads === undefined
-                  ? entry
-                  : {
-                      ...entry,
-                      threads: entry.threads.map((thread) => ({
-                        ...thread,
-                        resolved:
-                          (thread.id === undefined ? undefined : resolves.get(thread.id)) ??
-                          thread.resolved,
-                      })),
-                    },
-              ),
+              conversation: [
+                ...answer.pullRequest.conversation.map((entry) =>
+                  entry.threads === undefined
+                    ? entry
+                    : {
+                        ...entry,
+                        threads: entry.threads.map((thread) => ({
+                          ...thread,
+                          resolved:
+                            (thread.id === undefined ? undefined : resolves.get(thread.id)) ??
+                            thread.resolved,
+                        })),
+                      },
+                ),
+                ...postedEntries(number, comments),
+              ],
             },
           },
     ]),
@@ -622,7 +653,12 @@ function resolvedConversations(
 
 type LaidReads = WeakMap<
   object,
-  { readonly moves: PullRequestMoves; readonly resolves: ThreadResolves; readonly staged: object }
+  {
+    readonly moves: PullRequestMoves;
+    readonly resolves: ThreadResolves;
+    readonly comments: PostedComments;
+    readonly staged: object;
+  }
 >;
 
 const LAID = {
@@ -640,11 +676,12 @@ function laid<Part>(
   held: AppRepositoryPullRequestHeld<Part>,
   moves: PullRequestMoves,
   resolves: ThreadResolves,
+  comments: PostedComments,
   parts: () => ReadonlyMap<number, Part>,
 ): AppRepositoryPullRequestHeld<Part> {
   const kept = cache.get(held);
 
-  if (kept?.moves === moves && kept.resolves === resolves) {
+  if (kept?.moves === moves && kept.resolves === resolves && kept.comments === comments) {
     // SAFETY: a read's entry is only ever written below, from that same read.
     return kept.staged as AppRepositoryPullRequestHeld<Part>;
   }
@@ -663,7 +700,7 @@ function laid<Part>(
     },
   };
 
-  cache.set(held, { moves, resolves, staged });
+  cache.set(held, { moves, resolves, comments, staged });
 
   return staged;
 }
@@ -672,6 +709,7 @@ export function pullRequestPartsAppState(
   state: AppStateSnapshot,
   moves: PullRequestMoves,
   resolves: ThreadResolves = NO_RESOLVES,
+  comments: PostedComments = NO_COMMENTS,
 ): AppStateSnapshot {
   const pullRequests = () =>
     new Map<number, RepositoryOverviewPullRequestAnswerView>(
@@ -693,6 +731,7 @@ export function pullRequestPartsAppState(
       state[LIVE_READ.REPOSITORY_PULL_REQUEST],
       moves,
       resolves,
+      comments,
       pullRequests,
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: laid(
@@ -700,6 +739,7 @@ export function pullRequestPartsAppState(
       state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
       moves,
       resolves,
+      comments,
       checks,
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: laid(
@@ -707,13 +747,15 @@ export function pullRequestPartsAppState(
       state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
       moves,
       resolves,
-      () => resolvedConversations(resolves),
+      comments,
+      () => resolvedConversations(resolves, comments),
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: laid(
       LAID[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS],
       state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS],
       moves,
       resolves,
+      comments,
       () => CHAPTERS,
     ),
     [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: laid(
@@ -721,6 +763,7 @@ export function pullRequestPartsAppState(
       state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
       moves,
       resolves,
+      comments,
       () => new Map([READY, FAILING, QUEUED].map((each) => [each.number, REVIEW_OPTIONS])),
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: laid(
@@ -728,6 +771,7 @@ export function pullRequestPartsAppState(
       state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
       moves,
       resolves,
+      comments,
       viewedMarks,
     ),
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: laid(
@@ -735,6 +779,7 @@ export function pullRequestPartsAppState(
       state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
       moves,
       resolves,
+      comments,
       () =>
         new Map([READY, FAILING, QUEUED].map((each) => [each.number, fixtureChanges(each.number)])),
     ),

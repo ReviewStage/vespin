@@ -12,7 +12,6 @@ import {
   iosAgentPullRequestOf,
   iosPullRequestChaptersRoute,
   iosPullRequestChecksRoute,
-  iosPullRequestCommentRoute,
   iosPullRequestFilesRoute,
   iosPullRequestThreadRoute,
   iosRepositoryPullRequestRoute,
@@ -95,6 +94,7 @@ import {
   taskListStanding,
 } from "@repo/host/held-read";
 import {
+  AskNote,
   askForName,
   BAR_PRESS_LOOK,
   BAR_TITLE,
@@ -102,6 +102,7 @@ import {
   barPress,
   buzz,
   CHECK_SUMMARY_LOOK,
+  Composer,
   ConfirmAsk,
   ConversationEntryRow,
   ConversationSkeleton,
@@ -109,6 +110,7 @@ import {
   type FieldAct,
   type FieldMenu,
   GLYPH,
+  GlassDock,
   type Glyph,
   githubFace,
   type HeadPicker,
@@ -146,10 +148,12 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
+import { useCommentField } from "../pull-requests/use-comment-field.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -183,6 +187,7 @@ import {
   useListedPullRequestOpener,
   useOriginMessage,
 } from "../tasks/use-origin-trail.js";
+import { useDictation } from "../use-dictation.js";
 
 const MENU_WORDS = {
   MORE: "More",
@@ -203,15 +208,15 @@ const PAGE_ROW = {
   CHECKS: "checks",
   CHAPTERS: "chapters",
   FILES: "files",
-  COMMENT: "comment",
 } as const;
 
 const PAGE_ROW_WORDS = {
   CHECKS: "Checks",
   CHAPTERS: CHAPTERS_WORDS.CHAPTERS,
   FILES_CHANGED: "Files changed",
-  COMMENT: "Comment",
 } as const;
+
+const COMMENT_WORDS = "Comment";
 
 function PullRequestOriginSection({
   openerId,
@@ -890,6 +895,7 @@ function PullRequestPage({
   const retry = usePullRequestRetry(key);
   const rereadMarks = usePullRequestViewedRefresh(key);
   const writes = usePullRequestWrites(key);
+  const commentWrites = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
@@ -905,6 +911,14 @@ function PullRequestPage({
   const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
+
+  const comment = useCommentField(
+    (body) => commentWrites.write({ action: PULL_REQUEST_ACTION.COMMENT, body }),
+    commentWrites.pending !== undefined,
+  );
+
+  const dictated = useDictation(comment.words, comment.onWords);
+  const commentNote = useNewestNote([commentWrites.note?.words, dictated.note]);
 
   const discardable = parts.conversation.standing === HELD_STANDING.LIVE && pendingReview !== null;
 
@@ -1081,10 +1095,25 @@ function PullRequestPage({
   );
   const path = [key.repository, `#${key.number}`];
 
-  const page = (view: ReactNode, asks?: ReactNode) => (
+  const page = (view: ReactNode, asks?: ReactNode, composes = false) => (
     <>
       {bar}
-      <Screen>{view}</Screen>
+      {composes ? (
+        <GlassDock
+          bar={
+            <Composer
+              placeholder={COMMENT_WORDS}
+              {...comment}
+              dictation={dictated.dictation}
+              head={commentNote === undefined ? undefined : <AskNote words={commentNote} />}
+            />
+          }
+        >
+          <Screen>{view}</Screen>
+        </GlassDock>
+      ) : (
+        <Screen>{view}</Screen>
+      )}
       {asks}
     </>
   );
@@ -1165,7 +1194,6 @@ function PullRequestPage({
     [PAGE_ROW.CHECKS, iosPullRequestChecksRoute(key)],
     [PAGE_ROW.CHAPTERS, iosPullRequestChaptersRoute(key)],
     [PAGE_ROW.FILES, iosPullRequestFilesRoute(key)],
-    [PAGE_ROW.COMMENT, iosPullRequestCommentRoute(key)],
   ]);
 
   const threadRoutes = new Map(
@@ -1477,14 +1505,6 @@ function PullRequestPage({
             )}
           </>
         )}
-        {conversation === undefined ? null : (
-          <MarkRow
-            id={PAGE_ROW.COMMENT}
-            mark={{ symbol: GLYPH.COMMENT, tone: STATUS_TONE.NEUTRAL }}
-            title={PAGE_ROW_WORDS.COMMENT}
-            pushes
-          />
-        )}
       </ListSection>
     </RowList>,
     <>
@@ -1556,5 +1576,6 @@ function PullRequestPage({
         onDismiss={() => setClosing(undefined)}
       />
     </>,
+    true,
   );
 }
