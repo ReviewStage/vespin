@@ -28,8 +28,15 @@ onFlowComplete:
 - takeScreenshot: search-empty
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
-- assertVisible: "No results for “zzqx”"
+- extendedWaitUntil:
+    visible: "Search messages for .zzqx."
+    timeout: 10000
+- tapOn: "Search messages for .zzqx."
+- extendedWaitUntil:
+    visible: "No results for “zzqx”"
+    timeout: 10000
 - takeScreenshot: search-no-results
+- tapOn: "zzqx"
 - eraseText
 - inputText: "settings"
 - assertVisible: "Commands"
@@ -78,7 +85,7 @@ onFlowComplete:
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Fix ledger rounding"
-- pressKey: Enter
+- runFlow: subflows/lower-keyboard.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
@@ -144,13 +151,18 @@ onFlowComplete:
       - eraseText
       - inputText: "rounding"
       - assertVisible: "Fix ledger rounding"
-      - swipe:
-          from:
-            id: "Agents"
-          direction: LEFT
-      - waitForAnimationToEnd
-      - tapOn:
-          id: "People"
+      - scrollUntilVisible:
+          element: "Search messages for .rounding."
+          direction: DOWN
+      - tapOn: "Search messages for .rounding."
+      - extendedWaitUntil:
+          visible: "(Type, )?Messages"
+          timeout: 10000
+      - tapOn: "(Type, )?Messages"
+      - extendedWaitUntil:
+          visible: "Automations"
+          timeout: 10000
+      - tapOn: "People"
       - waitForAnimationToEnd
       - assertVisible: "No results for “rounding”"
       - takeScreenshot: search-scope-people
@@ -169,17 +181,39 @@ onFlowComplete:
 - takeScreenshot: search-recent
 - tapOn: "Search .+"
 - inputText: "rounding"
-- tapOn:
-    id: "Agents"
+- runFlow: subflows/lower-keyboard.yaml
+- scrollUntilVisible:
+    element: "Search messages for .rounding."
+    direction: DOWN
+- tapOn: "Search messages for .rounding."
+- extendedWaitUntil:
+    visible: "(Type, )?Messages"
+    timeout: 10000
+- tapOn: "(Type, )?Messages"
+- extendedWaitUntil:
+    visible: "Automations"
+    timeout: 10000
+- tapOn: "Agents"
 - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "(Type, )?Agents"
+    timeout: 10000
 - assertVisible: "Fix ledger rounding"
 - assertNotVisible:
     text: "Ledger rounding"
     id: "task-row"
 - takeScreenshot: search-scope-agents
+- tapOn: "(Type, )?Agents"
+- extendedWaitUntil:
+    visible: "Automations"
+    timeout: 10000
 - tapOn:
-    id: "All"
+    text: "All"
+    above: "Automations"
 - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "(Type, )?All"
+    timeout: 10000
 - tapOn: "rounding"
 - eraseText
 - inputText: "machine"
