@@ -143,6 +143,19 @@ function chiefPair(managers: readonly ManagerSpec[], variant: number): readonly 
   return [older, newer].filter((exchange) => exchange !== undefined);
 }
 
+const SOLO_HOMES = [
+  LIVED_IN_MANAGER_KEY.PRODUCT,
+  LIVED_IN_MANAGER_KEY.AGENT_ERGONOMICS,
+  LIVED_IN_MANAGER_KEY.FEEDBACK,
+  LIVED_IN_MANAGER_KEY.DEV_REL,
+] as const;
+
+function soloHome(managers: readonly ManagerSpec[]): ManagerSpec | undefined {
+  const homes = SOLO_HOMES.map((key) => managers.find((manager) => manager.key === key));
+
+  return homes.find((manager) => manager !== undefined) ?? managers.at(-1);
+}
+
 function livedInCast(variant: number): LivedInCast {
   const managers =
     variant === 0
@@ -172,7 +185,7 @@ function livedInCast(variant: number): LivedInCast {
     managers,
     stories: [
       ...managers.flatMap((manager) => manager.stories.map((story) => ({ story, manager }))),
-      ...solo.map((story) => ({ story, manager: undefined })),
+      ...solo.map((story) => ({ story, manager: soloHome(managers) })),
       ...quiet.map((story) => ({ story, manager: undefined })),
     ],
     chief,
