@@ -7,7 +7,7 @@ import {
   type PageOutlineHeading,
   pageOutlineAnswerSchema,
 } from "@repo/features/page-outline";
-import { cssCustomProperties, DocumentOutline, motionHeld } from "@repo/ui";
+import { cssCustomProperties, DocumentOutline, motionHeld, type OutlineMarks } from "@repo/ui";
 import { Option, Schema } from "effect";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { outlineEdge, scrollbarWidth } from "./outline-edge.js";
@@ -126,8 +126,10 @@ export function usePageOutline(
 
 export function PageOutline({
   outline,
+  marks,
 }: {
   outline: PageOutlineControl;
+  marks?: OutlineMarks | undefined;
 }): React.JSX.Element | null {
   const [scrollbar] = useState(() => scrollbarWidth(document));
 
@@ -143,6 +145,7 @@ export function PageOutline({
         current={outline.current}
         label={OUTLINE_LABEL}
         onJump={outline.jump}
+        marks={marks}
       />
     </div>
   );

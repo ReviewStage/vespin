@@ -1,4 +1,5 @@
 import { Schema as EffectSchema } from "effect";
+import { PAGE_FRACTION_SCRIPT, pageFractionSchema } from "./page-fraction.js";
 import { PAGE_THEME_VARIABLE, PAGE_THEME_WORN_EVENT } from "./page-theme.js";
 import { HEADING_ANCHOR_DROPPED } from "./section-anchor.js";
 
@@ -27,6 +28,7 @@ export interface PageOutlineHeading {
   readonly key: string;
   readonly words: string;
   readonly level: PageOutlineHeadingLevel;
+  readonly at?: number;
 }
 
 export type PageOutlineAsk =
@@ -48,6 +50,7 @@ const pageOutlineHeadingSchema = EffectSchema.Struct({
   key: EffectSchema.String,
   words: EffectSchema.String.check(EffectSchema.isMaxLength(PAGE_OUTLINE_MAX_LABEL_CHARS)),
   level: EffectSchema.Literals(PAGE_OUTLINE_HEADING_LEVEL),
+  at: EffectSchema.optionalKey(pageFractionSchema),
 });
 
 export const pageOutlineAnswerSchema = EffectSchema.Union([
@@ -110,6 +113,7 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
   let asked = undefined;
 
   const post = (message) => parent.postMessage(Object.assign({ type: TYPE }, message), "*");
+  ${PAGE_FRACTION_SCRIPT}
 
   const visible = (element) => {
     if (element.hidden || element.getClientRects().length === 0) return false;
@@ -129,7 +133,7 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
       if (level !== 1 && level !== 2 && level !== 3) continue;
       const key = String(items.length);
       found.push(element);
-      items.push({ key, words, level });
+      items.push({ key, words, level, at: fractionOf(element) });
     }
     return { found, items };
   };
@@ -194,7 +198,7 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     const { found, items } = readHeadings(root);
     elements = found;
     const current = currentAt();
-    const signature = items.map((item) => item.level + ":" + item.words).join("\\n");
+    const signature = items.map((item) => item.level + ":" + item.at + ":" + item.words).join("\\n");
     if (force || signature !== lastSignature) {
       lastHeadings = items;
       lastSignature = signature;
@@ -312,6 +316,9 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
       if (settled) release();
       soonScroll();
     }, { passive: true });
+    addEventListener("scroll", (event) => {
+      if (event.target !== document) soon();
+    }, { passive: true, capture: true });
     addEventListener("resize", soonScroll, { passive: true });
     for (const kind of RELEASES) addEventListener(kind, release, { passive: true });
   };
