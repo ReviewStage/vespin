@@ -359,6 +359,7 @@ export const MANAGER_EXCLUSIONS = {
     agentOrigin: SCREEN_ONLY,
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
+    mediaComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
     managerChatThread: SCREEN_ONLY,
     managerChatPins: SCREEN_ONLY,
@@ -452,6 +453,12 @@ export const MANAGER_EXCLUSIONS = {
     recordVoiceLine: SCREEN_ONLY,
   },
   descriptionComments: { start: MEMBER_ONLY, mediaCounts: SCREEN_ONLY },
+  mediaComments: {
+    read: NOT_YET_BUILT,
+    start: MEMBER_ONLY,
+    counts: SCREEN_ONLY,
+    act: NOT_YET_BUILT,
+  },
   tasks: {
     delete: DESTRUCTIVE,
     descriptionRevisions: SCREEN_ONLY,

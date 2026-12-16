@@ -62,6 +62,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_ORIGIN: "/api/live/agent-origin",
   LIVE_TASK_HISTORY: "/api/live/task-history",
   LIVE_TASK_COMMENTS: "/api/live/task-comments",
+  LIVE_MEDIA_COMMENTS: "/api/live/media-comments",
   LIVE_TASK_BROWSER_TABS: "/api/live/task-browser-tabs",
   LIVE_AGENT_BROWSER_TABS: "/api/live/agent-browser-tabs",
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
@@ -149,6 +150,7 @@ export const HOSTED_SERVICE_PATH = {
   INSTALLED_SKILLS: "/api/installed-skills",
   MODELS: "/api/models",
   TASKS: "/api/tasks",
+  MEDIA_COMMENT_COUNTS: "/api/media/comments/counts",
   REPOSITORY_PINS: "/api/repository-pins",
   TASK_SECTIONS: "/api/task-sections",
   GITHUB_REPOSITORIES: "/api/github/repositories",
@@ -258,6 +260,18 @@ function descriptionAttachmentsPath(taskId: string): string {
 
 export function descriptionAttachmentPath(taskId: string, attachmentId: string): string {
   return `${descriptionAttachmentsPath(taskId)}/${encodeURIComponent(attachmentId)}`;
+}
+
+export function mediaCommentsPath(attachmentId: string): string {
+  return `/api/media/${encodeURIComponent(attachmentId)}/comments`;
+}
+
+export function commentThreadPath(threadId: string): string {
+  return `/api/comments/${encodeURIComponent(threadId)}`;
+}
+
+export function commentFilePath(fileId: string): string {
+  return `/api/comments/files/${encodeURIComponent(fileId)}`;
 }
 
 function inboxItemPath(itemId: string): string {

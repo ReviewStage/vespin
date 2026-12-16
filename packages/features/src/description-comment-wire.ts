@@ -21,6 +21,7 @@ export const DESCRIPTION_COMMENT_BOUNDS = {
   MAX_ELEMENT_PATH_CHARS: 1_000,
   MAX_SECTION_CHARS: 200,
   MAX_MEDIA_ID_CHARS: 200,
+  MAX_COUNTED_MEDIA: 200,
 } as const;
 
 export const DESCRIPTION_COMMENT_SCOPE = {
@@ -190,6 +191,16 @@ export const descriptionCommentMediaCountsAnswerSchema = EffectSchema.Struct({
   counts: EffectSchema.Record(EffectSchema.String, descriptionCommentMediaCountSchema),
 });
 
+export const mediaCommentCountsRequestSchema = EffectSchema.Struct({
+  ids: EffectSchema.Array(descriptionCommentMediaIdSchema).check(
+    EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_COUNTED_MEDIA),
+  ),
+});
+
+export const mediaCommentsAnswerSchema = EffectSchema.Struct({
+  threads: EffectSchema.Array(descriptionCommentThreadSchema),
+});
+
 export const DESCRIPTION_COMMENTS_CURSOR_START = "0";
 
 export const descriptionCommentsCursorSchema = filledText(
@@ -242,7 +253,7 @@ const descriptionCommentPageStartSchema = EffectSchema.Struct({
   along: reviewAlongSchema,
 });
 
-const descriptionCommentMediaStartSchema = EffectSchema.Struct({
+export const descriptionCommentMediaStartSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   clientKey: descriptionCommentClientKeySchema,
   media: descriptionCommentMediaSchema,

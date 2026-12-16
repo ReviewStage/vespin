@@ -347,6 +347,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     agentOrigin: SCREEN_ONLY,
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
+    mediaComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
     managerChatThread: SCREEN_ONLY,
     managerChatPins: SCREEN_ONLY,
@@ -450,6 +451,12 @@ export const MEMBER_MCP_EXCLUSIONS = {
     remove: SCREEN_ONLY,
   },
   descriptionComments: { mediaCounts: SCREEN_ONLY },
+  mediaComments: {
+    read: NOT_YET_BUILT,
+    start: MEMBER_ONLY,
+    counts: SCREEN_ONLY,
+    act: NOT_YET_BUILT,
+  },
   sent: { list: SCREEN_ONLY },
   agentFollowers: {
     list: SCREEN_ONLY,

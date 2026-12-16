@@ -579,12 +579,23 @@ const sandboxRequestSync = defineSyncTable(sandboxRequest, {
 });
 
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
-  topics: [{ kind: TOPIC.TASK, column: descriptionCommentThread.taskId }],
+  topics: [
+    { kind: TOPIC.TASK, column: descriptionCommentThread.taskId },
+    { kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId },
+  ],
   log: LOG.EVERY,
 });
 
 export const descriptionCommentSync = defineSyncTable(descriptionComment, {
-  topics: [{ kind: TOPIC.TASK, column: descriptionComment.taskId }],
+  topics: [
+    { kind: TOPIC.TASK, column: descriptionComment.taskId },
+    {
+      through: descriptionCommentThread,
+      key: descriptionCommentThread.id,
+      by: descriptionComment.threadId,
+      topics: [{ kind: TOPIC.ATTACHMENT, column: descriptionCommentThread.attachmentId }],
+    },
+  ],
   log: LOG.EVERY,
 });
 

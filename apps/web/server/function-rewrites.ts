@@ -46,6 +46,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     query: "id=$1&attachment=$2",
   },
   {
+    src: "/api/comments/files/([^/]+)",
+    route: "comments/file",
+    query: "attachment=$1",
+  },
+  {
     src: "/api/agents/([^/]+)/subagents/([^/]+)/pictures/([^/]+)",
     route: "agents/picture",
     query: "id=$1&call=$2&picture=$3",

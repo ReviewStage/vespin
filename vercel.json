@@ -148,6 +148,10 @@
           "dest": "/api/default.js?route=tasks/attachment&id=$1&attachment=$2"
         },
         {
+          "src": "/api/comments/files/([^/]+)",
+          "dest": "/api/default.js?route=comments/file&attachment=$1"
+        },
+        {
           "src": "/api/agents/([^/]+)/subagents/([^/]+)/pictures/([^/]+)",
           "dest": "/api/default.js?route=agents/picture&id=$1&call=$2&picture=$3"
         },

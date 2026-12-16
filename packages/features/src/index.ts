@@ -101,8 +101,11 @@ export { type ConversationPaging, HostedPullRequestClient } from "./pull-request
 export {
   automationPath,
   automationWebhookPath,
+  commentFilePath,
+  commentThreadPath,
   HOSTED_SERVICE_PATH,
   installedSkillPath,
+  mediaCommentsPath,
 } from "./service-paths.js";
 
 export {

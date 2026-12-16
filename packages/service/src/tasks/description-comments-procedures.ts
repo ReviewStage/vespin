@@ -82,7 +82,7 @@ function descriptionCommentsPast(
   );
 }
 
-const outcomeAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const outcomeAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   outcome: DescriptionCommentOutcome,
 ): Effect.fn.Return<DescriptionCommentThreadAnswer, HostedRefusal> {
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE)
@@ -91,7 +91,7 @@ const outcomeAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   return outcome.answer;
 });
 
-function withTxid(
+export function withTxid(
   body: DescriptionCommentThreadAnswer,
   outcome: DescriptionCommentOutcome,
 ): DescriptionCommentThreadAnswer {
@@ -417,7 +417,7 @@ function withdrawnAsk(threadId: string, clientKey: string) {
   );
 }
 
-function reviewOf(comment: {
+export function reviewOf(comment: {
   readonly held?: true;
   readonly along?: readonly string[];
 }): Pick<MentioningComment, "held" | "along"> {

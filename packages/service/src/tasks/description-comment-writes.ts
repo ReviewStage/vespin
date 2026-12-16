@@ -1,9 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  actOnCommentThread as actOnThreadStored,
   actOnDescriptionCommentThread as actStored,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
   type StoredCommentFile,
+  startMediaCommentThread as startMediaStored,
   startDescriptionCommentThread as startStored,
 } from "@repo/database/models/description-comments";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
@@ -11,6 +13,7 @@ import type { AgentAttachment } from "@repo/features/agent-wire";
 import type {
   DescriptionCommentActionRequest,
   DescriptionCommentAskRequest,
+  DescriptionCommentMediaStart,
   DescriptionCommentStart,
 } from "@repo/features/description-comment-wire";
 import { Effect } from "effect";
@@ -70,6 +73,30 @@ export function actOnDescriptionCommentThread(
     Effect.flatMap(
       withStoredFiles(request, "attachments" in request ? request.attachments : undefined),
       (stored) => actStored(writer, taskId, threadId, stored),
+    ),
+  );
+}
+
+export function startMediaCommentThread(
+  writer: DescriptionCommentWriterRef,
+  request: DescriptionCommentMediaStart,
+): CommentWriteEffect {
+  return withAttachmentUploads(
+    Effect.flatMap(withStoredFiles(request, request.attachments), (stored) =>
+      startMediaStored(writer, stored),
+    ),
+  );
+}
+
+export function actOnCommentThread(
+  writer: DescriptionCommentWriterRef,
+  threadId: string,
+  request: DescriptionCommentActionRequest | DescriptionCommentAskRequest,
+): CommentWriteEffect {
+  return withAttachmentUploads(
+    Effect.flatMap(
+      withStoredFiles(request, "attachments" in request ? request.attachments : undefined),
+      (stored) => actOnThreadStored(writer, threadId, stored),
     ),
   );
 }
