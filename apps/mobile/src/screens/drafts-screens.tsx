@@ -186,6 +186,7 @@ export function DraftsScreen() {
         context={unsentPlaceTitle(send, item?.title)}
         body={unsentPreviewText(send)}
         status={unsentStatusLine(send)}
+        newThread={send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.startsThread === true}
         at={send.at}
         attachmentCount={send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE ? send.files : 0}
         agent={agentLookOf(agent)}

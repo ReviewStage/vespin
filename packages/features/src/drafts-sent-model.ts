@@ -4,6 +4,7 @@ import {
   type ComposerDraftRow,
   composerDraftPlaceKey,
 } from "./composer-draft-wire.js";
+import { UNDELIVERED_FILES_LOST, UNDELIVERED_WORDS } from "./inbox-undelivered.js";
 import {
   INBOX_STATUS,
   type InboxAnswers,
@@ -46,11 +47,6 @@ export const DRAFTS_SENT_WORDS = {
   NO_SENT_LINE: "Your messages to agents and Managers in this workspace show here.",
   SENT_UNREAD: "Your sent messages could not be read.",
   DRAFT: "Draft",
-  WAITING_TO_SEND: "Waiting to send",
-  NOT_SENT: "Not sent",
-  NOT_SENT_FILES_LOST: "Not sent, reattach files",
-  RETRY: "Retry",
-  DISCARD: "Discard",
   DELETE: "Delete draft",
   DELETE_TITLE: "Delete draft?",
   DELETE_BODY: `It will not be sent, and any files it carries go with it. ${IRREVERSIBLE_WORDS}`,
@@ -188,14 +184,14 @@ export function unsentPreviewText(send: UnsentSend): string {
   return "";
 }
 
-export function unsentStatusLine(send: UnsentSend): string {
-  if (send.state === UNSENT_SEND_STATE.QUEUED) return DRAFTS_SENT_WORDS.WAITING_TO_SEND;
+export function unsentStatusLine(send: UnsentSend): string | undefined {
+  if (send.state === UNSENT_SEND_STATE.QUEUED) return undefined;
 
   if (send.kind === UNSENT_SEND_KIND.INBOX_MESSAGE && send.filesLost) {
-    return DRAFTS_SENT_WORDS.NOT_SENT_FILES_LOST;
+    return UNDELIVERED_FILES_LOST;
   }
 
-  return DRAFTS_SENT_WORDS.NOT_SENT;
+  return UNDELIVERED_WORDS.NOT_DELIVERED;
 }
 
 export function unsentCanRetry(send: UnsentSend): boolean {

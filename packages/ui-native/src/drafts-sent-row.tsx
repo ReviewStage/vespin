@@ -6,12 +6,13 @@ import {
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { DRAFTS_SENT_WORDS } from "@repo/features/drafts-sent-model";
+import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { plainWords } from "@repo/features/plain-words";
 import { sinceHeard } from "@repo/features/time-format";
 import { UNSENT_SEND_STATE, type UnsentSendState } from "@repo/features/unsent-sends";
-import { countWords } from "@repo/features/words";
+import { countWords, VERB } from "@repo/features/words";
 import type { ReactElement } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
@@ -32,6 +33,7 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { UndeliveredStatusLabel } from "./undelivered-mark.js";
 
 const PREVIEW_LINES = { COMPACT: 1, STANDARD: 2, ACCESSIBILITY: 5 } as const;
 
@@ -77,7 +79,8 @@ export type UnsentMessageRowProps = RowActs & {
   readonly place: string;
   readonly context?: string | undefined;
   readonly body: string;
-  readonly status: string;
+  readonly status?: string | undefined;
+  readonly newThread?: boolean | undefined;
   readonly at: number;
   readonly attachmentCount?: number | undefined;
   readonly agent?: DraftsSentAgentLook | undefined;
@@ -412,7 +415,7 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
       ? []
       : [
           {
-            label: DRAFTS_SENT_WORDS.RETRY,
+            label: VERB.TRY_AGAIN,
             symbol: GLYPH.RETRY,
             tone: ROW_ACTION_TONE.NEUTRAL,
             onPress: props.onRetry,
@@ -445,7 +448,7 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
       ? []
       : [
           {
-            label: DRAFTS_SENT_WORDS.DISCARD,
+            label: UNDELIVERED_WORDS.DELETE,
             symbol: GLYPH.DELETE,
             tone: ROW_ACTION_TONE.DESTRUCTIVE,
             onPress: props.onDiscard,
@@ -460,25 +463,6 @@ function unsentMenu(props: UnsentMessageRowProps): readonly LongPressGroup[] | u
   return groups.length > 0 ? groups : undefined;
 }
 
-function UnsentFoot({ state, status }: Pick<UnsentMessageRowProps, "state" | "status">) {
-  const colors = useColors();
-  const large = useAccessibilitySize();
-  const failed = state === UNSENT_SEND_STATE.FAILED;
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.TIME }),
-        foregroundStyle(failed ? colors.DANGER_TEXT : colors.TEXT_MUTED),
-        ...(large ? [] : [lineLimit(1)]),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-      ]}
-    >
-      {status}
-    </Text>
-  );
-}
-
 export function UnsentMessageRow(props: UnsentMessageRowProps) {
   const now = useMinute();
   const failed = props.state === UNSENT_SEND_STATE.FAILED;
@@ -489,7 +473,7 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
       ? undefined
       : [
           {
-            label: DRAFTS_SENT_WORDS.DISCARD,
+            label: UNDELIVERED_WORDS.DELETE,
             symbol: GLYPH.DELETE,
             tone: ROW_ACTION_TONE.DESTRUCTIVE,
             onPress: props.onDiscard,
@@ -514,7 +498,9 @@ export function UnsentMessageRow(props: UnsentMessageRowProps) {
           dimmed={!failed}
           compact
           end={<RowTime at={props.at} />}
-          foot={<UnsentFoot state={props.state} status={props.status} />}
+          foot={
+            failed ? <UndeliveredStatusLabel newThread={props.newThread === true} /> : undefined
+          }
         />
       }
       heard={props.heard ?? unsentHeard(props, now)}

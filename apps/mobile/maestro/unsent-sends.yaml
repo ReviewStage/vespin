@@ -45,8 +45,8 @@ env:
           file: subflows/row-menu.yaml
           env:
             ROW: "Please post the release notes.*"
-            ITEM: "Retry"
-      - tapOn: "Retry"
+            ITEM: "Try again"
+      - tapOn: "Try again"
       - waitForAnimationToEnd
       - assertNotVisible: "Please post the release notes.*"
       - takeScreenshot: unsent-after-retry
@@ -54,8 +54,8 @@ env:
           file: subflows/row-menu.yaml
           env:
             ROW: "Approved.*"
-            ITEM: "Discard"
-      - tapOn: "Discard"
+            ITEM: "Delete"
+      - tapOn: "Delete"
       - waitForAnimationToEnd
       - assertNotVisible: "Approved.*"
       - assertVisible: "Hold off on the rollout.*"

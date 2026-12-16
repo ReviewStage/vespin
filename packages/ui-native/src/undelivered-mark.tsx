@@ -25,14 +25,14 @@ export type UndeliveredLine = {
   readonly onDelete: () => void;
 };
 
-export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+export function UndeliveredStatusLabel({ newThread }: { readonly newThread: boolean }) {
   const colors = useColors();
 
-  const words = line.newThread
+  const words = newThread
     ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
     : UNDELIVERED_WORDS.NOT_DELIVERED;
 
-  const label = (
+  return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
       <Image
         {...glyphImage(GLYPH.FAILED)}
@@ -50,10 +50,16 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
       </Text>
     </HStack>
   );
+}
+
+export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
+  const words = line.newThread
+    ? `${UNDELIVERED_WORDS.NEW_THREAD} · ${UNDELIVERED_WORDS.NOT_DELIVERED}`
+    : UNDELIVERED_WORDS.NOT_DELIVERED;
 
   return (
     <Menu
-      label={label}
+      label={<UndeliveredStatusLabel newThread={line.newThread} />}
       modifiers={[accessibilityLabel(line.why === "" ? words : `${words}. ${line.why}`)]}
     >
       <Section {...(line.why === "" ? undefined : { title: line.why })}>
