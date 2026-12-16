@@ -1,3 +1,4 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentBootRunnerUp,
   beginAgentBoot,
@@ -75,16 +76,32 @@ export const bootBecameReady = Effect.fn("web/bootBecameReady")(function* (
   yield* queueAtTouch(sessionsFor, agent);
 });
 
+const retriedOrReported = (agent: Agent, boot: FailedBoot, sessionsFor: QueueSessions) =>
+  Effect.gen(function* () {
+    if (boot.attempt === FIRST_ATTEMPT && boot.failure === BOOT_FAILURE.MACHINE_UNAVAILABLE) {
+      const rebooted = yield* rebootAgent(agent.id, yield* DateTime.nowAsDate);
+
+      if (Option.isNone(rebooted)) return;
+      yield* Effect.logInfo("an agent's failed first launch was retried by itself").pipe(
+        Effect.annotateLogs({ failure: boot.failure, attempt: rebooted.value.attempt }),
+      );
+
+      return yield* machineBootedUnder(agent, rebooted.value.attempt, sessionsFor);
+    }
+
+    yield* reportBootFailureToStarter(sessionsFor, agent, boot);
+  }).pipe(Effect.annotateLogs(agentLogIds(agent)));
+
 export const bootFailureReported = (
   agent: Agent,
   boot: FailedBoot,
   sessionsFor: QueueSessions = routedSessions,
-) =>
+): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | SandboxRegistry> =>
   Effect.flatMap(Effect.context<HttpClient.HttpClient | SandboxRegistry>(), (reach) =>
     afterResponse(
       "a started agent's boot failure",
       outsideTransaction(
-        reportBootFailureToStarter(sessionsFor, agent, boot).pipe(Effect.provideContext(reach)),
+        retriedOrReported(agent, boot, sessionsFor).pipe(Effect.provideContext(reach)),
       ),
     ),
   );

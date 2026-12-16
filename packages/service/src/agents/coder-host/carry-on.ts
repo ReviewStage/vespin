@@ -108,7 +108,7 @@ function cutOffReasonOf(
 ): CarryOnReason | undefined {
   if (turn?.status !== TURN_STATUS.FAILED) return undefined;
 
-  if (turn.failure === TURN_FAILURE.RUNNER_LOST) {
+  if (turn.failure === TURN_FAILURE.RUNNER_LOST || turn.failure === TURN_FAILURE.NO_PROGRESS) {
     return runsInSandbox(agent) ? CARRY_ON_REASON.RUNNER_LOST : CARRY_ON_REASON.HOST_RESTART;
   }
 
