@@ -451,6 +451,12 @@ const MANAGER_ASKED = {
   SWEEP: "6c9d4fb7",
 } as const;
 
+const MANAGER_ASKED_TEXT = {
+  FLAKE: "And have an agent find out why the rounding test flakes. No task needed for that.",
+  SWEEP:
+    "Clear the release backlog: docs trims, the Terminal timeout, the flaky tests and the webhook work. Ask me anything you need decided.",
+} as const;
+
 function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
   return {
     agentId: AGENT.MANAGER,
@@ -3413,7 +3419,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: ADA.userId,
       authorName: ADA.name,
-      text: "Clear the release backlog: docs trims, the Terminal timeout, the flaky tests and the webhook work. Ask me anything you need decided.",
+      text: MANAGER_ASKED_TEXT.SWEEP,
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -3429,7 +3435,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: ADA.userId,
       authorName: ADA.name,
-      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
+      text: MANAGER_ASKED_TEXT.FLAKE,
       attachments: [],
       threadRoot: null,
       broadcast: false,
@@ -6171,8 +6177,8 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
     id: fixtureId(9101),
     chatId: MANAGER_ASKED.SWEEP,
     at: MANAGER_STARTED + 23 * MINUTE,
-    snippet: "Clear the flaky tests before the release pipeline runs again.",
-    context: { before: null, after: "Find out why the rounding test is flaky in the pipeline." },
+    snippet: MANAGER_ASKED_TEXT.SWEEP,
+    context: { before: MANAGER_ASKED_TEXT.FLAKE, after: null },
   },
   {
     ...RELEASE_CHAT,
@@ -6185,10 +6191,7 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
     authorName: "Release manager",
     at: MANAGER_STARTED + 5 * MINUTE,
     snippet: "The pipeline went green once the flaky invite check was retried.",
-    context: {
-      before: "On it. The invitations agent has its pull request open and its tests pass.",
-      after: "Merge it, the dialog looks right.",
-    },
+    context: { before: "Which pull request is it?", after: "Merge it, the dialog looks right." },
   },
   {
     ...RELEASE_CHAT,
@@ -6197,8 +6200,8 @@ const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
     at: MANAGER_STARTED + 22 * MINUTE,
     snippet: "Find out why the rounding test is flaky in the pipeline.",
     context: {
-      before: "Clear the flaky tests before the release pipeline runs again.",
-      after: "Set up a Manager to look after the docs site.",
+      before: "Set up a Manager to look after the docs site.",
+      after: MANAGER_ASKED_TEXT.SWEEP,
     },
   },
   {
