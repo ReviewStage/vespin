@@ -9,6 +9,7 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { loadingWords } from "@repo/features/words";
 import {
   BUTTON_VARIANT,
   Button,
@@ -71,6 +72,7 @@ const WORDS = {
   INSTRUCTIONS_FAILED: "The instructions were not saved.",
   INSTRUCTIONS_UNCONFIRMED:
     "The latest instructions could not be read, so these can't be edited yet.",
+  INSTRUCTIONS_UNREAD: "The instructions could not be read.",
   CANCEL: "Cancel",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
@@ -96,6 +98,9 @@ type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
   readonly instructions: string | undefined;
   readonly instructionsKept: boolean;
+  readonly instructionsUnread:
+    | { readonly cause: FailureFacts | undefined; readonly retry: () => void }
+    | undefined;
   readonly instructionsUnconfirmed:
     | { readonly cause: FailureFacts | undefined; readonly retry: () => void }
     | undefined;
@@ -225,7 +230,7 @@ function InstructionsRow({
   agent: SettingsManager;
   agents: Pick<AgentsControl, "onInstructions">;
   onSaved: () => void;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const [saves, setSaves] = useState(0);
@@ -233,7 +238,29 @@ function InstructionsRow({
   const [refused, setRefused] = useState(false);
   const sending = useRef<string | undefined>(undefined);
 
-  if (agent.instructions === undefined) return null;
+  if (agent.instructions === undefined) {
+    const unread = agent.instructionsUnread;
+
+    return (
+      <SettingsRow
+        label={WORDS.INSTRUCTIONS}
+        description={WORDS.INSTRUCTIONS_LINE}
+        below={() =>
+          unread === undefined ? (
+            <Spinner delay label={loadingWords("the instructions")} />
+          ) : (
+            <ErrorState
+              failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, unread.cause)}
+              onRetry={unread.retry}
+            >
+              {WORDS.INSTRUCTIONS_UNREAD}
+            </ErrorState>
+          )
+        }
+      />
+    );
+  }
+
   const standing = saved ?? agent.instructions;
   const draft = typed ?? standing;
   const dirty = !agent.instructionsKept && typed !== undefined && typed.trim() !== standing.trim();
@@ -502,6 +529,10 @@ export function ManagerSettingsBody({
     workspaceId,
     instructions,
     instructionsKept: page.kept,
+    instructionsUnread:
+      page.agent === undefined && page.failed
+        ? { cause: page.cause, retry: page.retry }
+        : undefined,
     instructionsUnconfirmed: page.confirmFailed
       ? { cause: page.cause, retry: page.retry }
       : undefined,

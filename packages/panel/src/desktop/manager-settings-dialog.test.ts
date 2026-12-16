@@ -223,3 +223,38 @@ test("Manager instructions commit edits on Save, disable while pending, and hide
   expect(buttonNamed("Save")).toBeUndefined();
   expect(buttonNamed("Saving")).toBeUndefined();
 });
+
+test("Manager instructions that could not be read say so in General and read again on Try again", () => {
+  const retry = vi.fn();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  act(() =>
+    root?.render(
+      withQueryClient(
+        createElement(ManagerSettingsBody, {
+          agent: MANAGER,
+          agents: AGENTS,
+          acts: ACTS,
+          section: MANAGER_SETTINGS_SECTION.GENERAL,
+          onClose: () => undefined,
+          page: {
+            agent: undefined,
+            kept: false,
+            confirmFailed: false,
+            failed: true,
+            cause: undefined,
+            retry,
+          },
+        }),
+      ),
+    ),
+  );
+
+  expect(document.body.textContent).toContain("The instructions could not be read.");
+
+  act(() => {
+    buttonNamed("Try again")?.click();
+  });
+
+  expect(retry).toHaveBeenCalled();
+});
