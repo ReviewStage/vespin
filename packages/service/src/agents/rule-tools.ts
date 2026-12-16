@@ -53,9 +53,7 @@ const PROPOSE_INPUT = Schema.Struct({
 const readPin = Schema.decodeUnknownResult(PIN_INPUT);
 const readPropose = Schema.decodeUnknownResult(PROPOSE_INPUT);
 
-const FULL_WORDS =
-  `the workspace holds ${WORKSPACE_RULE_BOUNDS.MAX_PINNED} rules, the most it keeps. Delete or ` +
-  "merge a rule first: ask a member to, in Settings.";
+const FULL_WORDS = `the workspace already holds ${WORKSPACE_RULE_BOUNDS.MAX_PINNED} rules. Ask a member to delete or merge one in Settings first.`;
 
 const RULE_REFUSAL = {
   UNREADABLE_PIN: `Not pinned: give text as one rule of at most ${WORKSPACE_RULE_BOUNDS.MAX_CHARS} characters.`,

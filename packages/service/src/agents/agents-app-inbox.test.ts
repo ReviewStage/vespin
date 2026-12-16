@@ -2006,10 +2006,9 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ACTION_RESULT_STATUS.REJECTED,
           ACTION_RESULT_STATUS.REJECTED,
         ]);
-        expect(full.map((answer) => String(answer.reason).includes("Delete or merge"))).toEqual([
-          true,
-          true,
-        ]);
+        expect(
+          full.map((answer) => String(answer.reason).includes("delete or merge one in Settings")),
+        ).toEqual([true, true]);
       }),
   );
 
