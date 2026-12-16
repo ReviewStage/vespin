@@ -560,29 +560,35 @@ test("See all carries the query to Search, whose chips, sort and scroll stand ag
   await settleWindow();
   const left = appWindowAt();
   await stepAppWindowBack();
+  const back = searchShown();
+  const newest = asked.at(-1);
+  pressNamed("Best match");
 
-  expect({ carried, sorted, left, selected, back: searchShown(), asked: asked.at(-1) }).toEqual({
-    carried: {
-      at: `/${ACME.slug}/search`,
-      typed: "flaky from:agents",
-      lit: ["From: Any agent"],
-      sort: "Best match",
-      top: 0,
-      heads: [
-        "Manager chat · Release Manager",
-        `Task · ACME-17 ${TASKS[1].name}`,
-        "Manager chat · Ops Manager",
-      ],
+  expect({ carried, sorted, left, selected, back, asked: newest, resorted: searchShown() }).toEqual(
+    {
+      carried: {
+        at: `/${ACME.slug}/search`,
+        typed: "flaky from:agents",
+        lit: ["From: Any agent"],
+        sort: "Best match",
+        top: 0,
+        heads: [
+          "Manager chat · Release Manager",
+          `Task · ACME-17 ${TASKS[1].name}`,
+          "Manager chat · Ops Manager",
+        ],
+      },
+      sorted: expect.objectContaining({ sort: "Newest", top: 120 }),
+      left: expect.not.stringMatching(/\/search$/u),
+      selected: [TASKS[1].id],
+      back: { ...sorted },
+      asked: {
+        query: "flaky",
+        filters: JSON.stringify({ from: [{ kind: "agents" }] }),
+        sort: "newest",
+        workspaceId: ACME.id,
+      },
+      resorted: expect.objectContaining({ sort: "Best match", top: 0 }),
     },
-    sorted: expect.objectContaining({ sort: "Newest", top: 120 }),
-    left: expect.not.stringMatching(/\/search$/u),
-    selected: [TASKS[1].id],
-    back: { ...sorted },
-    asked: {
-      query: "flaky",
-      filters: JSON.stringify({ from: [{ kind: "agents" }] }),
-      sort: "newest",
-      workspaceId: ACME.id,
-    },
-  });
+  );
 });

@@ -2300,7 +2300,7 @@ const PaletteBody = memo(function PaletteBody({
     icon: <GLYPH.SEARCH />,
     label: MESSAGE_SEARCH_VIEW_WORDS.SEE_ALL,
     terms: [MESSAGE_SEARCH_VIEW_WORDS.SEE_ALL],
-    onChoose: () => onTasks(() => searchDoor.open(sought)),
+    onChoose: () => onTasks(() => searchDoor.open(query)),
   });
 
   const workspaceName = tasks.workspace?.name;

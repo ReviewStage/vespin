@@ -153,6 +153,7 @@ function picksOf<Filter>(
   cleared: string,
   sections: readonly {
     readonly heading: string | undefined;
+    readonly named: boolean;
     readonly choices: readonly {
       readonly filter: Filter;
       readonly label: string;
@@ -176,6 +177,7 @@ function picksOf<Filter>(
         icon: choice.icon,
         terms: [choice.label],
         section: section.heading,
+        replayMasked: section.named,
       });
     }
   }
@@ -212,6 +214,7 @@ function FromChip({
     [
       {
         heading: undefined,
+        named: false,
         choices: [
           {
             filter: { kind: MESSAGE_SEARCH_FROM.AGENTS },
@@ -222,6 +225,7 @@ function FromChip({
       },
       {
         heading: WORDS.PEOPLE,
+        named: true,
         choices: (directory.members ?? []).map((member) => ({
           filter: { kind: MESSAGE_SEARCH_FROM.MEMBER, name: member.name },
           label: member.name,
@@ -232,6 +236,7 @@ function FromChip({
       },
       {
         heading: WORDS.MANAGERS,
+        named: true,
         choices: managers.flatMap((manager) =>
           manager.title === null
             ? []
@@ -315,6 +320,7 @@ function InChip({
     [
       {
         heading: undefined,
+        named: false,
         choices: inboxOn
           ? [
               {
@@ -327,6 +333,7 @@ function InChip({
       },
       {
         heading: WORDS.MANAGERS,
+        named: true,
         choices: managers.flatMap((manager) =>
           manager.title === null
             ? []
@@ -339,7 +346,7 @@ function InChip({
               ],
         ),
       },
-      { heading: WORDS.TASKS, choices: taskPlaces(places, tasks.workspace?.name) },
+      { heading: WORDS.TASKS, named: true, choices: taskPlaces(places, tasks.workspace?.name) },
     ],
     messageSearchInPick,
   );
@@ -422,12 +429,8 @@ function SearchFilters({
         onChange={onTyped}
         onClear={() => onTyped("")}
       />
-      <ReplayUnmask>
-        <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
-      </ReplayUnmask>
-      <ReplayUnmask>
-        <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
-      </ReplayUnmask>
+      <FromChip typed={typed} chips={chips} tasks={tasks} onTyped={onTyped} />
+      <InChip typed={typed} chips={chips} tasks={tasks} places={places} onTyped={onTyped} />
       <ReplayUnmask>
         <WhenChip typed={typed} chips={chips} onTyped={onTyped} />
       </ReplayUnmask>
@@ -580,9 +583,9 @@ function searchState(
 ): CollectionState {
   if (!asked) return COLLECTION_STATE.EMPTY;
 
-  if (rows.length > 0) return COLLECTION_STATE.READY;
-
   if (read.failed) return COLLECTION_STATE.ERROR;
+
+  if (rows.length > 0) return COLLECTION_STATE.READY;
 
   return read.reading ? COLLECTION_STATE.LOADING : COLLECTION_STATE.EMPTY;
 }
@@ -636,8 +639,23 @@ export function SearchPage({
     return () => box.removeEventListener("scroll", heard);
   }, [kept]);
 
-  const onTyped = (next: string) => kept.setState((held) => keptForTyping(held, next));
-  const onSort = (next: MessageSearchSort) => kept.setState((held) => keptForSort(held, next));
+  const toTopOnReset = () => {
+    const box = scroll.current;
+
+    if (kept.state.top !== 0 || box === null) return;
+    restored.current = true;
+    box.scrollTop = 0;
+  };
+
+  const onTyped = (next: string) => {
+    kept.setState((held) => keptForTyping(held, next));
+    toTopOnReset();
+  };
+
+  const onSort = (next: MessageSearchSort) => {
+    kept.setState((held) => keptForSort(held, next));
+    toTopOnReset();
+  };
 
   const onMeasurements = (measurements: VirtualRowMeasurements) =>
     kept.setState((held) => ({ ...held, measurements }));
