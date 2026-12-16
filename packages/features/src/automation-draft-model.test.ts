@@ -1,16 +1,24 @@
 import { expect, test } from "vitest";
 import {
   automationDraft,
+  createRequestOf,
   DRAFT_FIELD,
   defaultTargetForTrigger,
   draftProblems,
+  proposedCreateRequestOf,
+  proposedDraft,
   sameDraft,
   TRIGGER_CHOICE,
   withIntegrationFilters,
   withTriggerChoice,
 } from "./automation-draft-model.js";
 import { automationPromptPlaceholder } from "./automation-editor-words.js";
-import { AUTOMATION_SCOPE, AUTOMATION_TARGET } from "./automation-wire.js";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_SCOPE,
+  AUTOMATION_TARGET,
+  AUTOMATION_TRIGGER,
+} from "./automation-wire.js";
 
 const DEFAULTS = {
   timezone: "America/New_York",
@@ -71,4 +79,60 @@ test("a Linear draft counts its team, label, and status filters as changes and s
 
     expect(draftProblems(oversized, false, now)[DRAFT_FIELD.FILTERS]).toBeDefined();
   }
+});
+
+test("a proposed automation opens as a draft that creates what was proposed", () => {
+  const request = {
+    repositories: ["acme/storefront"],
+    name: "Daily PR digest",
+    trigger: {
+      kind: AUTOMATION_TRIGGER.SCHEDULE,
+      cron: "0 9 * * 1-5",
+      timezone: "America/New_York",
+    },
+    action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Summarize what merged." },
+  } as const;
+
+  const draft = proposedDraft(request, {
+    timezone: "Europe/Paris",
+    owner: AUTOMATION_SCOPE.PERSONAL,
+  });
+
+  expect(createRequestOf(draft, "workspace-1")).toEqual({
+    workspaceId: "workspace-1",
+    repositories: ["acme/storefront"],
+    name: "Daily PR digest",
+    trigger: request.trigger,
+    action: request.action,
+    scope: AUTOMATION_SCOPE.PERSONAL,
+    target: { kind: AUTOMATION_TARGET.NEW_AGENT },
+    archiveSuccessful: true,
+  });
+});
+
+test("an edited proposal keeps the guards and Slack delivery the editor does not show", () => {
+  const guards = { maxConcurrentRuns: 1, dailyRunCap: 3 } as const;
+
+  const request = {
+    name: "Nightly triage",
+    trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+    action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
+    guards,
+    slackDelivery: false,
+  } as const;
+
+  const subject = "5d0c8a8e-3f43-4c39-9a52-2f5ae0f6a1c4";
+  const draft = proposedDraft(request, DEFAULTS);
+
+  expect(
+    proposedCreateRequestOf({ ...draft, name: "Nightly issue triage" }, "workspace-1", {
+      subject,
+      request,
+    }),
+  ).toMatchObject({
+    name: "Nightly issue triage",
+    guards,
+    slackDelivery: false,
+    proposal: subject,
+  });
 });

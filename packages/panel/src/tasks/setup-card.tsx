@@ -35,6 +35,7 @@ import {
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
+import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import {
@@ -62,6 +63,7 @@ import {
   SetupCard,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "@repo/ui/manager-face";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
@@ -71,6 +73,7 @@ import { GRANT_OUTCOME, type GrantOutcome, useIntegrationGrant } from "../integr
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { installedSkillsQuery } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
+import { useProposalEdit } from "../proposal-edit.js";
 import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
@@ -95,6 +98,8 @@ import { useMentionDoors } from "./task-mentions.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
+
+const PROPOSAL_EDIT = "Edit…";
 
 const SETTLED: ReadonlySet<string> = new Set([
   SETUP_STANDING.CONNECTED,
@@ -128,6 +133,7 @@ interface SetupDestined {
 
 interface SetupDoors {
   readonly onAct?: (() => void) | undefined;
+  readonly onEdit?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
   readonly busy: boolean;
 }
@@ -200,6 +206,20 @@ function leadingOf(card: SetupCardView, destination: SetupDestination | undefine
 
   if (card.act === SETUP_ACT.DOWNLOAD) return <GLYPH.DESKTOP />;
 
+  if (card.key === PROPOSAL_SETUP_KEY.AUTOMATION)
+    return <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />;
+
+  if (card.key === PROPOSAL_SETUP_KEY.MANAGER) {
+    const face =
+      card.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? card.proposal.request.face : undefined;
+
+    return face === undefined ? (
+      <GLYPH.MANAGER />
+    ) : (
+      <ManagerFaceMark face={face} size={MANAGER_FACE_SIZE.ROW} />
+    );
+  }
+
   if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
 
   const page = setupPageOf({ key: card.key, destination });
@@ -215,15 +235,27 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
   if (doors.onAct === undefined) return null;
 
   return (
-    <Button
-      size={BUTTON_SIZE.COMPACT}
-      variant={card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE}
-      {...(doors.busy ? { busy: true, busyLabel: SETUP_ACT_WORDS[card.act] } : undefined)}
-      disabled={doors.busy}
-      onClick={doors.onAct}
-    >
-      {SETUP_ACT_WORDS[card.act]}
-    </Button>
+    <>
+      <Button
+        size={BUTTON_SIZE.COMPACT}
+        variant={card.quiet ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.OUTLINE}
+        {...(doors.busy ? { busy: true, busyLabel: SETUP_ACT_WORDS[card.act] } : undefined)}
+        disabled={doors.busy}
+        onClick={doors.onAct}
+      >
+        {SETUP_ACT_WORDS[card.act]}
+      </Button>
+      {doors.onEdit === undefined ? null : (
+        <Button
+          size={BUTTON_SIZE.COMPACT}
+          variant={BUTTON_VARIANT.QUIET}
+          disabled={doors.busy}
+          onClick={doors.onEdit}
+        >
+          {PROPOSAL_EDIT}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -473,6 +505,7 @@ export function SetupAskCard({
   workspaceId: string | undefined;
 }): ReactNode {
   const statuses = useIntegrationStatuses();
+  const editProposal = useProposalEdit();
   const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
   const [pressed, setPressed] = useState<SetupPressed | undefined>(undefined);
   const noted = inbox?.notes.get(item.id);
@@ -525,6 +558,17 @@ export function SetupAskCard({
     }
   };
 
+  const editOf = (): (() => void) | undefined => {
+    const subject = found?.ask.subject;
+    const { proposal } = card;
+
+    if (!answers || editProposal === undefined || subject === undefined || proposal === undefined) {
+      return undefined;
+    }
+
+    return () => editProposal(subject, proposal);
+  };
+
   return (
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
@@ -540,6 +584,7 @@ export function SetupAskCard({
       }
       doors={{
         onAct: actOf(),
+        onEdit: editOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
         busy: connecting.busy || press?.kind === SETUP_PRESS.PENDING,
       }}

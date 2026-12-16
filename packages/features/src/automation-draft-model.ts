@@ -38,6 +38,7 @@ import { INTEGRATION_PROVIDER } from "./integration-wire.js";
 import type { ModelChoice } from "./models-wire.js";
 import { formatCount } from "./number-format.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import type { AutomationProposal } from "./setup-proposal-wire.js";
 import {
   INTEGRATION_TRIGGER_FILTER,
   LINEAR_TRIGGER_EVENT,
@@ -422,8 +423,13 @@ export function defaultTargetForTrigger(choice: TriggerChoice): AutomationTarget
     : AUTOMATION_TARGET.NEW_AGENT;
 }
 
+type DraftSource = Pick<
+  AutomationSummary,
+  "name" | "trigger" | "action" | "repositories" | "scope" | "target" | "archiveSuccessful"
+>;
+
 export function automationDraft(
-  automation: AutomationSummary | undefined,
+  automation: DraftSource | undefined,
   defaults: DraftDefaults,
 ): AutomationDraft {
   if (automation === undefined) {
@@ -482,6 +488,16 @@ export function automationDraft(
     archiveSuccessful: automation.archiveSuccessful ?? false,
     disabledServers: automation.action.disabledServers ?? [],
   };
+}
+
+export function proposedDraft(
+  request: AutomationProposal["request"],
+  defaults: DraftDefaults,
+): AutomationDraft {
+  return automationDraft(
+    { ...request, archiveSuccessful: request.archiveSuccessful ?? true },
+    defaults,
+  );
 }
 
 export function repositoryHeld(automation: AutomationSummary | undefined): boolean {
@@ -604,6 +620,21 @@ export function createRequestOf(
   } as const;
 
   return { ...made, repositories: draftRepositories(draft) };
+}
+
+export function proposedCreateRequestOf(
+  draft: AutomationDraft,
+  workspaceId: string,
+  proposed: { readonly subject: string; readonly request: AutomationProposal["request"] },
+): AutomationCreateParams {
+  const { guards, slackDelivery } = proposed.request;
+
+  return {
+    ...createRequestOf(draft, workspaceId),
+    ...(guards === undefined ? undefined : { guards }),
+    ...(slackDelivery === undefined ? undefined : { slackDelivery }),
+    proposal: proposed.subject,
+  };
 }
 
 export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean {

@@ -1,5 +1,7 @@
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_SENDER, AGENT_STATUS } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_SENDER, AGENT_STATUS } from "@repo/features/agent-wire";
+import { SCHEDULE_PRESET } from "@repo/features/automation-schedule";
+import { AUTOMATION_ACTION, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -22,7 +24,14 @@ import {
   type IntegrationAccount,
 } from "@repo/features/integration-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import {
+  type AutomationProposal,
+  PROPOSAL_SETUP_KEY,
+  SETUP_PROPOSAL_KIND,
+} from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { SOUND_WHEN } from "@repo/settings";
@@ -50,6 +59,57 @@ interface SetupCase {
   readonly ask: Omit<SetupAsk, "type">;
   readonly reply?: InboxReplyKind;
 }
+
+const DIGEST_PROPOSAL: AutomationProposal = {
+  kind: SETUP_PROPOSAL_KIND.AUTOMATION,
+  request: {
+    repositories: ["acme/storefront"],
+    name: "Daily PR digest",
+    trigger: {
+      kind: AUTOMATION_TRIGGER.SCHEDULE,
+      cron: SCHEDULE_PRESET.WEEKDAYS,
+      timezone: "America/New_York",
+    },
+    action: {
+      kind: AUTOMATION_ACTION.AGENT,
+      prompt:
+        "Summarize the pull requests merged yesterday in acme/storefront, grouped by area, and name the three open ones that most need a reviewer, with who should review each. Post nothing when nothing merged.",
+    },
+  },
+  runsOn: null,
+};
+
+const DIGEST_ASK: Omit<SetupAsk, "type"> = {
+  card: SETUP_CARD.CONFIRM,
+  key: PROPOSAL_SETUP_KEY.AUTOMATION,
+  title: "New automation: Daily PR digest",
+  detail: "Weekdays at 9:00 AM",
+  change: { from: "", to: "Daily PR digest" },
+  subject: "5e7c0a12-0000-4ab7-92df-00000000d1a1",
+  proposal: DIGEST_PROPOSAL,
+};
+
+const RELEASE_INSTRUCTIONS =
+  "You own releases: the changelog, tags, notarized desktop builds, and TestFlight. Cut a release every Tuesday from main once CI is green, and say what's in it.";
+
+const RELEASE_ASK: Omit<SetupAsk, "type"> = {
+  card: SETUP_CARD.CONFIRM,
+  key: PROPOSAL_SETUP_KEY.MANAGER,
+  title: "New Manager: Release Manager",
+  change: { from: "", to: "Release Manager" },
+  subject: "5e7c0a12-0000-4ab7-92df-00000000d1a2",
+  proposal: {
+    kind: SETUP_PROPOSAL_KIND.MANAGER,
+    request: {
+      name: "Release Manager",
+      runsOn: { machine: AGENT_MACHINE.VERCEL },
+      model: AGENT_DEFAULT_CHOICE.model,
+      effort: AGENT_DEFAULT_CHOICE.effort,
+      face: { character: MANAGER_FACE_CHARACTER.BACKPACK, color: MANAGER_FACE_COLOR.TEAL },
+      instructions: RELEASE_INSTRUCTIONS,
+    },
+  },
+};
 
 const SETUP_CASES: readonly SetupCase[] = [
   {
@@ -214,6 +274,33 @@ const SETUP_CASES: readonly SetupCase[] = [
       },
     },
     reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e214",
+    n: 14,
+    said: "I can post a digest each weekday morning of what merged and which pull requests still need a reviewer.",
+    ask: DIGEST_ASK,
+  },
+  {
+    chatId: "c0a1e215",
+    n: 15,
+    said: "Releases keep slipping because nobody owns them. A Release Manager could own the changelog, tags, and TestFlight.",
+    ask: RELEASE_ASK,
+  },
+  {
+    chatId: "c0a1e216",
+    n: 16,
+    said: "A weekly digest of stale branches could keep the repository tidy.",
+    ask: {
+      ...DIGEST_ASK,
+      title: "New automation: Stale branch sweep",
+      subject: "5e7c0a12-0000-4ab7-92df-00000000d1a3",
+      proposal: {
+        ...DIGEST_PROPOSAL,
+        request: { ...DIGEST_PROPOSAL.request, name: "Stale branch sweep" },
+      },
+    },
+    reply: INBOX_REPLY.DONE,
   },
 ];
 

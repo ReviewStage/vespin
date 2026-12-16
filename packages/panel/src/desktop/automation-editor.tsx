@@ -18,6 +18,8 @@ import {
   onceDateOf,
   onceDateText,
   presetDraft,
+  proposedCreateRequestOf,
+  proposedDraft,
   repositoryHeld,
   SCHEDULE_KIND,
   type ScheduleDraft,
@@ -205,6 +207,7 @@ import { useLinkItems } from "../copy-link-item.js";
 import { confirmFailure, failureShown, unreadShown } from "../failure-report.js";
 import { useCreator } from "../member-directory.js";
 import type { LeaveAsk, PlaceLeave } from "../places/place-leave.js";
+import type { ProposedAutomation } from "../proposal-edit.js";
 import { Picker, PickerRow } from "../settings/picker-row.js";
 import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
@@ -2798,6 +2801,7 @@ export function AutomationEditor({
   automation,
   preset,
   target,
+  proposed,
   workspace,
   offersOwner,
   repositories,
@@ -2818,6 +2822,7 @@ export function AutomationEditor({
   automation: AutomationSummary | undefined;
   preset?: AutomationPresetName | undefined;
   target?: string | undefined;
+  proposed?: ProposedAutomation | undefined;
   workspace: Workspace | undefined;
   offersOwner: boolean;
   repositories: RepositoryChooser;
@@ -2847,6 +2852,8 @@ export function AutomationEditor({
   const [start] = useState(() => {
     if (automation !== undefined) return automationDraft(automation, defaults);
 
+    if (proposed !== undefined) return proposedDraft(proposed.request, defaults);
+
     const blank = {
       ...automationDraft(undefined, defaults),
       repository: repositories.recent()[0] ?? null,
@@ -2863,7 +2870,10 @@ export function AutomationEditor({
   const [draft, setDraft] = useState(start);
 
   const [runnerChosen, setRunnerChosen] = useState(
-    automation !== undefined || target !== undefined || preset !== undefined,
+    automation !== undefined ||
+      target !== undefined ||
+      preset !== undefined ||
+      proposed !== undefined,
   );
 
   const followRunnerDefault = automation === undefined && !runnerChosen;
@@ -2959,10 +2969,14 @@ export function AutomationEditor({
     if (workspace === undefined || (automation !== undefined && change === undefined)) return;
     void saving.run(() =>
       (automation === undefined
-        ? writes.create({
-            ...createRequestOf(draft, workspace.id),
-            ...(preset === undefined ? undefined : { preset }),
-          })
+        ? writes.create(
+            proposed === undefined
+              ? {
+                  ...createRequestOf(draft, workspace.id),
+                  ...(preset === undefined ? undefined : { preset }),
+                }
+              : proposedCreateRequestOf(draft, workspace.id, proposed),
+          )
         : writes.change({ automationId: automation.id, change: change ?? {} })
       ).then(landed),
     );

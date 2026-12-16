@@ -94,6 +94,7 @@ import {
   WindowFollowers,
 } from "./places/window-followers.js";
 import { type TaskVisits, useRoutedStanding } from "./places/window-history.js";
+import { ProposalEditProvider } from "./proposal-edit.js";
 import { forgetAccountReads } from "./query-keys.js";
 import { useOpenHostConnect } from "./settings/host-connect-dialog.js";
 import { settingsRowsInput, shownSettingsView, shownWorkspace } from "./settings/settings-rows.js";
@@ -692,66 +693,68 @@ function DrawnTask({
                       <RepositoryRemedyProvider value={repositoryRemedies}>
                         <GitHubConnectProvider value={gitHubConnect}>
                           <ListedAutomations tasks={tasks}>
-                            <ViewingAs />
-                            <IosAppBar />
-                            <ServiceReachedByWindow>
-                              <div
-                                ref={stage.ref}
-                                className="app-stage"
-                                data-capture={String(run.captureMode)}
-                                data-surface="desktop"
-                                style={cssCustomProperties({
-                                  "--sidebar-width": `${sidebar.width}px`,
-                                })}
-                              >
-                                <ShellRoomContext value={room}>
-                                  <div className="desktop-stage">
-                                    <MessageRevealProvider value={messageReveal}>
-                                      <ThreadRevealProvider value={threadReveal}>
-                                        <StandingCallProvider
-                                          onShowAgent={tasks.onShowAgent}
-                                          onOpenOwnAgent={tasks.agentView.onOpen}
-                                        >
-                                          <SidebarPinnedContext value={!sidebar.collapsed}>
-                                            <SettingsShell
-                                              gates={gates}
-                                              tab={tab}
-                                              onTabChange={changeTab}
-                                              tasks={tasks}
-                                              sidebar={sidebar}
-                                              room={room}
-                                              settingsStep={settingsStep}
-                                              doors={settingsDoors}
-                                            />
-                                          </SidebarPinnedContext>
-                                        </StandingCallProvider>
-                                      </ThreadRevealProvider>
-                                    </MessageRevealProvider>
-                                  </div>
-                                </ShellRoomContext>
-                                <FeedbackDialog
-                                  kind={feedbackKind}
-                                  about={feedbackAbout}
-                                  workspace={feedbackWorkspace}
-                                  account={account}
-                                  onKind={setFeedbackKind}
-                                  onClose={closeFeedback}
-                                />
-                                <WindowNotices />
-                                <ShellRoomContext value={room}>
-                                  <SettingsPalette
-                                    available={!accountGated}
-                                    tab={tab}
-                                    onTabChange={changeTab}
-                                    tasks={tasks}
-                                    doors={settingsDoors}
+                            <ProposalEditProvider tasks={tasks} openAutomations={openAutomations}>
+                              <ViewingAs />
+                              <IosAppBar />
+                              <ServiceReachedByWindow>
+                                <div
+                                  ref={stage.ref}
+                                  className="app-stage"
+                                  data-capture={String(run.captureMode)}
+                                  data-surface="desktop"
+                                  style={cssCustomProperties({
+                                    "--sidebar-width": `${sidebar.width}px`,
+                                  })}
+                                >
+                                  <ShellRoomContext value={room}>
+                                    <div className="desktop-stage">
+                                      <MessageRevealProvider value={messageReveal}>
+                                        <ThreadRevealProvider value={threadReveal}>
+                                          <StandingCallProvider
+                                            onShowAgent={tasks.onShowAgent}
+                                            onOpenOwnAgent={tasks.agentView.onOpen}
+                                          >
+                                            <SidebarPinnedContext value={!sidebar.collapsed}>
+                                              <SettingsShell
+                                                gates={gates}
+                                                tab={tab}
+                                                onTabChange={changeTab}
+                                                tasks={tasks}
+                                                sidebar={sidebar}
+                                                room={room}
+                                                settingsStep={settingsStep}
+                                                doors={settingsDoors}
+                                              />
+                                            </SidebarPinnedContext>
+                                          </StandingCallProvider>
+                                        </ThreadRevealProvider>
+                                      </MessageRevealProvider>
+                                    </div>
+                                  </ShellRoomContext>
+                                  <FeedbackDialog
+                                    kind={feedbackKind}
+                                    about={feedbackAbout}
+                                    workspace={feedbackWorkspace}
+                                    account={account}
+                                    onKind={setFeedbackKind}
+                                    onClose={closeFeedback}
                                   />
-                                </ShellRoomContext>
-                                <ShellRoomContext value={room}>
-                                  <FollowedTabSwitcher available={!accountGated} tasks={tasks} />
-                                </ShellRoomContext>
-                              </div>
-                            </ServiceReachedByWindow>
+                                  <WindowNotices />
+                                  <ShellRoomContext value={room}>
+                                    <SettingsPalette
+                                      available={!accountGated}
+                                      tab={tab}
+                                      onTabChange={changeTab}
+                                      tasks={tasks}
+                                      doors={settingsDoors}
+                                    />
+                                  </ShellRoomContext>
+                                  <ShellRoomContext value={room}>
+                                    <FollowedTabSwitcher available={!accountGated} tasks={tasks} />
+                                  </ShellRoomContext>
+                                </div>
+                              </ServiceReachedByWindow>
+                            </ProposalEditProvider>
                           </ListedAutomations>
                         </GitHubConnectProvider>
                       </RepositoryRemedyProvider>

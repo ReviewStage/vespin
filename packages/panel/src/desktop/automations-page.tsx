@@ -100,6 +100,7 @@ import { workspaceIntegrationsQuery, workspaceIntegrationsRetryMutation } from "
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
+import { useProposedAutomation } from "../proposal-edit.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -984,6 +985,10 @@ function AutomationsPages({
   const offered = useOfferedPresets(workspace?.id);
   const [made, setMade] = useState<string | undefined>(undefined);
 
+  const keptProposal = useProposedAutomation(
+    standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.proposal : undefined,
+  );
+
   const [newTarget, setNewTarget] = useState<string | undefined>(
     standing.place.kind === AUTOMATIONS_PAGE.NEW ? standing.place.target : undefined,
   );
@@ -1054,6 +1059,7 @@ function AutomationsPages({
 
   if (asked !== newTarget) setNewTarget(asked);
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
+  const proposed = editing === AUTOMATIONS_PAGE.NEW ? keptProposal : undefined;
 
   const editor = (
     sentry: SentryOffer,
@@ -1062,10 +1068,11 @@ function AutomationsPages({
   ) => (
     <Fragment key={target}>
       <AutomationEditor
-        key={editing}
+        key={proposed === undefined ? editing : proposed.subject}
         automation={opened}
         preset={preset}
         target={target}
+        proposed={proposed}
         workspace={workspace}
         offersOwner={offersOwner}
         repositories={tasks.newTask.repositoriesIn(workspace?.id)}

@@ -71,12 +71,14 @@ function placeOf(
   if (page.kind === AUTOMATIONS_PAGE.NEW) {
     const preset = presetOf(search.preset);
     const target = search.target === "" ? undefined : search.target;
+    const proposal = search.proposal === "" ? undefined : search.proposal;
 
     return {
       place: {
         kind: page.kind,
         ...(preset === undefined ? undefined : { preset }),
         ...(target === undefined ? undefined : { target }),
+        ...(proposal === undefined ? undefined : { proposal }),
       },
       runs: false,
     };
@@ -107,6 +109,7 @@ function navigationTo(to: AutomationsPlace, workspace: string): NavigateOptions 
         search: {
           ...(to.preset === undefined ? undefined : { preset: to.preset }),
           ...(to.target === undefined ? undefined : { target: to.target }),
+          ...(to.proposal === undefined ? undefined : { proposal: to.proposal }),
         },
       };
     case AUTOMATIONS_PAGE.EDIT:
