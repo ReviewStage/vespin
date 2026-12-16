@@ -137,3 +137,17 @@ export async function settleQueries(between?: () => Promise<void>): Promise<void
     await between?.();
   }
 }
+
+const FAKE_NOTIFY_STEP_MILLIS = 1;
+
+export async function advanceFakeTimers(millis: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(millis);
+  });
+
+  for (let round = 0; round < NOTIFY_ROUNDS; round += 1) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FAKE_NOTIFY_STEP_MILLIS);
+    });
+  }
+}
