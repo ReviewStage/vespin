@@ -156,7 +156,7 @@ export interface PlaywrightPage {
   };
 }
 
-export interface PlaywrightContext {
+interface PlaywrightContext {
   addInitScript(script: string): Promise<void>;
   newPage(): Promise<PlaywrightPage>;
   close(): Promise<void>;
