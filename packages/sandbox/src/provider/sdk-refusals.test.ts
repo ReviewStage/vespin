@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { vercel } from "@computesdk/vercel";
 import { APIError, Sandbox } from "@vercel/sandbox";
 import { afterEach, expect, it, vi } from "vitest";
-import { REFUSAL, sandboxRefusal } from "../refusal.js";
+import { createRefusal, REFUSAL, sandboxRefusal } from "../refusal.js";
 
 const FIXTURE_CREDENTIAL = {
   token: "fixture-token",
@@ -47,7 +47,7 @@ it.each([
     );
 
     await assert.rejects(vercel(FIXTURE_CREDENTIAL).instances.create({}), (cause) => {
-      assert.equal(sandboxRefusal(cause).code, code);
+      assert.equal(createRefusal(cause).code, code);
 
       return true;
     });

@@ -29,7 +29,7 @@ const ANSWERED = {
   PAYMENT_REQUIRED: 402,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
-  NAME_TAKEN: 409,
+  CONFLICT: 409,
   GONE: 410,
   UNPROCESSABLE: 422,
   TOO_MANY_REQUESTS: 429,
@@ -38,7 +38,7 @@ const ANSWERED = {
 
 const GONE_STATUSES: ReadonlySet<number> = new Set([ANSWERED.NOT_FOUND, ANSWERED.GONE]);
 
-const ENDING_STATUSES: ReadonlySet<number> = new Set([ANSWERED.NAME_TAKEN, ANSWERED.UNPROCESSABLE]);
+const ENDING_STATUSES: ReadonlySet<number> = new Set([ANSWERED.CONFLICT, ANSWERED.UNPROCESSABLE]);
 
 const CREDENTIAL_STATUSES: ReadonlySet<number> = new Set([
   ANSWERED.UNAUTHORIZED,
@@ -142,8 +142,6 @@ function statusRefusal(status: number, said: string, retryable: boolean): Provid
 
   if (ENDING_STATUSES.has(status) && ENDING_SAID.test(said)) return refused(REFUSAL.ENDING);
 
-  if (status === ANSWERED.NAME_TAKEN) return refused(REFUSAL.NAME_TAKEN);
-
   if (CREDENTIAL_STATUSES.has(status)) return refused(REFUSAL.CREDENTIAL);
 
   if (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR) {
@@ -167,6 +165,16 @@ export function sandboxRefusal(cause: unknown): ProviderRefusal {
   return status === undefined
     ? refused(REFUSAL.UNAVAILABLE, retryable)
     : statusRefusal(status, [words, ...codes].join(" "), retryable);
+}
+
+export function createRefusal(cause: unknown): ProviderRefusal {
+  const refusal = sandboxRefusal(cause);
+
+  if (refusal.code !== REFUSAL.UNAVAILABLE) return refusal;
+
+  return statusOf(cause, errorWords(cause)) === ANSWERED.CONFLICT
+    ? refused(REFUSAL.NAME_TAKEN)
+    : refusal;
 }
 
 export function fileRefusal(cause: unknown): ProviderRefusal {
