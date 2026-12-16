@@ -16,6 +16,7 @@ import {
   dataUrlMediaType,
   isAudioDataUrl,
   isVideoDataUrl,
+  PictureCommentCount,
   PictureStandIn,
   PictureTile,
   RECORDING_STEP_RAIL_VIEW,
@@ -258,6 +259,7 @@ export function PictureBlock({
   marks,
   comparison,
   fit = PICTURE_FIT.DOCUMENT,
+  openComments = 0,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
@@ -270,6 +272,7 @@ export function PictureBlock({
   marks?: readonly WireRecordingMark[] | undefined;
   comparison?: RecordingComparison | undefined;
   fit?: PictureFit | undefined;
+  openComments?: number | undefined;
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
@@ -352,14 +355,16 @@ export function PictureBlock({
             open?.();
           }}
         >
-          <Card
-            as={CARD_ELEMENT.SPAN}
-            corner={CARD_CORNER.CONTROL}
-            padding={CARD_PADDING.FLUSH}
-            className={PICTURE_FRAME_FIT_CLASS[fit]}
-          >
-            <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
-          </Card>
+          <PictureCommentCount count={openComments}>
+            <Card
+              as={CARD_ELEMENT.SPAN}
+              corner={CARD_CORNER.CONTROL}
+              padding={CARD_PADDING.FLUSH}
+              className={PICTURE_FRAME_FIT_CLASS[fit]}
+            >
+              <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
+            </Card>
+          </PictureCommentCount>
         </PictureTile>
         {said}
       </span>

@@ -50,7 +50,7 @@ import {
   type VideoPlayerHandle,
   ZoomImage,
 } from "@repo/ui";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
+import { type DescriptionCommentsControl, openThread } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH, MessageSquarePlusIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -84,6 +84,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { COMMENTS_FILTER, type CommentsFilter } from "./comment-focus.js";
 import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
+import { useRecountMediaComments } from "./media-comment-counts.js";
 import {
   type MediaCommentsContextValue,
   useMediaCommentsContext,
@@ -766,13 +767,17 @@ export function AttachmentViewer({
 
   const commentsSubject = useMemo(
     () =>
-      commentable && mediaContext !== undefined && mediaId !== undefined
-        ? { taskId: mediaContext.taskId, mediaId }
-        : undefined,
+      commentable && mediaContext !== undefined && mediaId !== undefined ? { mediaId } : undefined,
     [commentable, mediaContext, mediaId],
   );
 
   const commentsControl = useDescriptionComments(commentsSubject, true);
+  const recountComments = useRecountMediaComments();
+  const openComments = commentsControl?.threads.filter(openThread).length;
+
+  useEffect(() => {
+    if (openComments !== undefined) recountComments();
+  }, [openComments, recountComments]);
 
   useEffect(() => {
     setCommenting(false);

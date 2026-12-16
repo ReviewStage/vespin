@@ -2,7 +2,6 @@ import { createContext, useContext } from "react";
 import type { EditAgents } from "./edit-ref.js";
 
 export interface MediaCommentsContextValue {
-  readonly taskId: string;
   readonly doors: {
     readonly agents: EditAgents | undefined;
     readonly me: string | undefined;

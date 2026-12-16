@@ -1323,7 +1323,6 @@ function DescriptionDocument({
     taskId === undefined
       ? undefined
       : {
-          taskId,
           doors: {
             agents: editAgentsOf(agents, (agent) => openAgentColumn(agent)),
             me: agents.me,

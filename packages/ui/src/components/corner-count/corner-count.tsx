@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cappedCount } from "../count-figure/count-figure.js";
+import { PictureCommentMark } from "./picture-comment-mark.js";
 
 export const CORNER_DOT_TONE = {
   ACCENT: "accent",
@@ -88,6 +89,21 @@ export function CornerBadge({
       >
         {mark}
       </span>
+    </span>
+  );
+}
+
+export function PictureCommentCount({
+  count,
+  children,
+}: {
+  count: number;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span className="ui-picture-comment-count relative inline-flex max-w-full">
+      {children}
+      <PictureCommentMark count={count} />
     </span>
   );
 }

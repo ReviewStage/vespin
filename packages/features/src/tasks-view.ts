@@ -18,7 +18,9 @@ import {
 } from "./description-attachment-wire.js";
 import {
   descriptionCommentActionRequestSchema,
+  descriptionCommentMediaCountsAnswerSchema,
   descriptionCommentStartRequestSchema,
+  mediaCommentCountsRequestSchema,
 } from "./description-comment-wire.js";
 import {
   DESCRIPTION_EDIT_REFUSAL,
@@ -967,7 +969,7 @@ export const COMMENT_SUBJECT = {
 } as const;
 
 export const tasksCommentsFollowSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   pageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   mediaId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
@@ -975,14 +977,14 @@ export const tasksCommentsFollowSchema = EffectSchema.Struct({
 export type TasksCommentsFollow = typeof tasksCommentsFollowSchema.Type;
 
 export const tasksCommentStartParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   start: descriptionCommentStartRequestSchema,
 });
 
 export type TasksCommentStartParams = typeof tasksCommentStartParamsSchema.Type;
 
 export const tasksCommentActParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
   threadId: EffectSchema.NonEmptyString,
   action: descriptionCommentActionRequestSchema,
 });
@@ -995,3 +997,20 @@ export const tasksCommentAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;
+
+export const tasksMediaCommentCountsParamsSchema = mediaCommentCountsRequestSchema;
+
+export type TasksMediaCommentCountsParams = typeof tasksMediaCommentCountsParamsSchema.Type;
+
+export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
+  descriptionCommentMediaCountsAnswerSchema,
+  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswerSchema.Type;
+
+export const tasksCommentFileParamsSchema = EffectSchema.Struct({
+  fileId: EffectSchema.NonEmptyString,
+});
+
+export type TasksCommentFileParams = typeof tasksCommentFileParamsSchema.Type;

@@ -27,7 +27,9 @@ import {
   type DescriptionCommentActionRequest,
   type DescriptionCommentStart,
   descriptionCommentActionRequestSchema,
+  descriptionCommentMediaStartSchema,
   descriptionCommentStartRequestSchema,
+  mediaCommentCountsRequestSchema,
 } from "./description-comment-wire.js";
 import {
   type DescriptionEditAnswer,
@@ -50,6 +52,7 @@ import { LINK_PREVIEW_QUERY } from "./link-preview-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import type { PagePlace, PageVersion } from "./page-wire.js";
 import {
+  commentFilePath,
   descriptionAttachmentPath,
   type RepositoryPlace,
   type SkillsPlace,
@@ -116,6 +119,7 @@ import {
   type TasksBrowserTabOpenParams,
   type TasksCommentAnswer,
   type TasksMachinesAnswer,
+  type TasksMediaCommentCountsAnswer,
   type TasksPictureAnswer,
   type TasksPictureKeepAnswer,
 } from "./tasks-view.js";
@@ -329,6 +333,75 @@ export class HostedTaskClient {
       }),
       (acted) => ("failure" in acted ? bareFailure(acted) : acted),
     );
+  }
+
+  startMediaComment(
+    request: DescriptionCommentStart,
+  ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(descriptionCommentMediaStartSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
+
+    return Effect.map(
+      hostedCall(this.#hosted.mediaComments.start, {
+        params: { id: admitted.media.id },
+        body: admitted,
+      }),
+      (started) => ("failure" in started ? bareFailure(started) : started.body),
+    );
+  }
+
+  actOnThread(
+    threadId: string,
+    request: DescriptionCommentActionRequest,
+  ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(descriptionCommentActionRequestSchema)(request),
+    );
+
+    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
+
+    return Effect.map(
+      hostedCall(this.#hosted.mediaComments.act, {
+        params: { thread: threadId },
+        body: admitted,
+      }),
+      (acted) => ("failure" in acted ? bareFailure(acted) : acted),
+    );
+  }
+
+  mediaCommentCounts(
+    ids: readonly string[],
+  ): Effect.Effect<TasksMediaCommentCountsAnswer, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(mediaCommentCountsRequestSchema)({ ids }));
+
+    if (admitted === undefined) return Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
+
+    return Effect.map(hostedCall(this.#hosted.mediaComments.counts, admitted), (counted) =>
+      "failure" in counted ? { failure: TASK_CALL_FAILURE.UNANSWERED } : counted,
+    );
+  }
+
+  readCommentFile(fileId: string): Effect.Effect<TasksPictureAnswer, never, HttpClient.HttpClient> {
+    const send = this.#call.send;
+
+    return Effect.gen(function* () {
+      const answer = yield* send({ method: HTTP_METHOD.GET, path: commentFilePath(fileId) });
+
+      if (!callAnswered(answer)) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+
+      if (!answer.response.ok) {
+        const refused = refusedAs(unparsedWire(yield* jsonOf(answer.response)), NOT_FOUND_REFUSAL);
+
+        return { failure: refused.ok ? TASK_CALL_FAILURE.UNANSWERED : refused.failure };
+      }
+
+      const picture = yield* imageBodyOf(answer.response, descriptionAttachmentTypeSchema);
+
+      return picture === undefined || imageBodyUnread(picture)
+        ? { failure: TASK_CALL_FAILURE.UNANSWERED }
+        : picture;
+    });
   }
 
   list(): Effect.Effect<

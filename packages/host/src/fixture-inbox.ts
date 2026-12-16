@@ -3100,6 +3100,42 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
+const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: fixtureId(320),
+    scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+    quote: "",
+    media: {
+      id: FIXTURE_DIALOG_PICTURE_ID,
+      region: { x: 0.18, y: 0.22, width: 0.42, height: 0.3 },
+    },
+    section: "",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: fixtureId(321),
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        words: "Should the email field say who already has an invite?",
+        at: LANDED - HOUR,
+      },
+    ],
+    createdAt: LANDED - HOUR,
+    updatedAt: LANDED - HOUR,
+    revision: 1,
+  },
+];
+
+function mediaThreadsNow(): readonly DescriptionCommentThread[] {
+  return [
+    ...MEDIA_THREADS.map((thread) => RUN_THREADS.get(thread.id) ?? thread),
+    ...[...RUN_THREADS.values()].filter(
+      (thread) =>
+        thread.media !== undefined && !MEDIA_THREADS.some((each) => each.id === thread.id),
+    ),
+  ];
+}
+
 function onFixturePage(thread: DescriptionCommentThread): boolean {
   return thread.page?.id === FIXTURE_PAGE.id;
 }
@@ -3162,7 +3198,7 @@ function stagedComments(
 
   const mediaById = { ...held[COMMENT_SUBJECT.MEDIA] };
 
-  for (const thread of RUN_THREADS.values()) {
+  for (const thread of mediaThreadsNow()) {
     const mediaId = thread.media?.id;
 
     if (mediaId === undefined) continue;
@@ -3511,7 +3547,15 @@ const MANAGER_CHAT: AppManagerChat = {
       authorUserId: null,
       authorName: "Release manager",
       text: "Left before it ships: a Resend button on pending invites, and the audit log line. I'll tell you once both land.",
-      attachments: [],
+      attachments: [
+        {
+          id: FIXTURE_DIALOG_PICTURE_ID,
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          caption: "The invite dialog",
+          width: 320,
+          height: 180,
+        },
+      ],
       threadRoot: null,
       broadcast: false,
       turnId: MANAGER_TURN,
@@ -6594,8 +6638,26 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_RENAME]: () => true,
   [ACT_KIND.TASKS_EDIT]: () => ({ saved: true }),
   [ACT_KIND.TASKS_DELETE]: () => true,
+  [ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS]: ({ ids }) => ({
+    counts: Object.fromEntries(
+      ids.map((id) => {
+        const threads = mediaThreadsNow().filter((thread) => thread.media?.id === id);
+
+        return [
+          id,
+          {
+            open: threads.filter((thread) => thread.status === DESCRIPTION_COMMENT_STATUS.OPEN)
+              .length,
+            total: threads.length,
+          },
+        ];
+      }),
+    ),
+  }),
   [ACT_KIND.TASKS_COMMENT_START]: ({ taskId, start }) => {
-    if (taskId !== TASK.INVITES) return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
+    if (taskId === undefined ? !("media" in start) : taskId !== TASK.INVITES) {
+      return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
+    }
 
     const at = Date.now();
 
@@ -6671,9 +6733,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
     const thread =
       RUN_THREADS.get(threadId) ??
-      [...INVITES_THREADS, ...PAGE_THREADS].find((each) => each.id === threadId);
+      [...INVITES_THREADS, ...PAGE_THREADS, ...MEDIA_THREADS].find((each) => each.id === threadId);
 
-    if (taskId !== TASK.INVITES || thread === undefined) {
+    if (
+      thread === undefined ||
+      (taskId === undefined ? thread.media === undefined : taskId !== TASK.INVITES)
+    ) {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
     }
 

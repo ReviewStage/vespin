@@ -567,7 +567,7 @@ function CommentEntry({
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-    taskId: doors.control.taskId,
+    taskId: commentsHome(doors.control),
     on: { threadId: thread.id, entryId: entry.id },
   });
 
@@ -591,13 +591,15 @@ function CommentEntry({
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DELETE),
   );
 
-  const copies = keyedLinks(
-    useLinkItems()({
-      kind: LINK_DESTINATION.COMMENT,
-      taskId: doors.control.taskId,
-      threadId: thread.id,
-    }),
-  );
+  const linkItems = useLinkItems();
+  const linkedTaskId = doors.control.taskId;
+
+  const copies =
+    linkedTaskId === undefined
+      ? []
+      : keyedLinks(
+          linkItems({ kind: LINK_DESTINATION.COMMENT, taskId: linkedTaskId, threadId: thread.id }),
+        );
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");
@@ -794,7 +796,9 @@ function CommentEditField({
   onSave,
   onCancel,
 }: {
-  kept: { readonly taskId: string; readonly files: readonly DescriptionCommentFile[] } | undefined;
+  kept:
+    | { readonly taskId: string | undefined; readonly files: readonly DescriptionCommentFile[] }
+    | undefined;
   attached?: readonly AgentAttachment[];
   changes?: EditFilesHolder | undefined;
   value: string;
@@ -805,7 +809,7 @@ function CommentEditField({
   const [own, setOwn] = useState<EditFiles>({ dropped: [], attachments: attached });
   const changes = handed ?? { files: own, update: setOwn };
   const files = kept?.files ?? NO_FILES;
-  const { entries, idOf } = useCommentFileEntries(kept?.taskId ?? "", files);
+  const { entries, idOf } = useCommentFileEntries(kept?.taskId, files);
 
   const held = (edit: EditFiles) => [
     ...entries.filter((entry) => !edit.dropped.includes(idOf(entry) ?? "")),
@@ -995,13 +999,17 @@ function CommentBody({
   );
 }
 
+function commentsHome(control: DescriptionCommentsControl): string {
+  return control.taskId ?? control.mediaId ?? "";
+}
+
 function PostedComment({
   taskId,
   files,
   words,
   folded,
 }: {
-  taskId: string;
+  taskId: string | undefined;
   files: readonly DescriptionCommentFile[];
   words: string;
   folded?: boolean | undefined;
@@ -1530,7 +1538,7 @@ function ThreadCard({
           label={COMMENT_WORDS.REPLY}
           place={{
             kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-            taskId: doors.control.taskId,
+            taskId: commentsHome(doors.control),
             on: { threadId: thread.id },
           }}
           autoFocus={pressed}
@@ -1659,7 +1667,7 @@ function PendingCard({
 }): React.JSX.Element {
   return (
     <NewCommentCard
-      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: doors.control.taskId, on }}
+      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: commentsHome(doors.control), on }}
       place={place}
       head={head}
       files={files}

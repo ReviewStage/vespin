@@ -5,6 +5,7 @@ import {
   type DescriptionCommentStart,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   FAILURE_CONDITION,
   FAILURE_SURFACE,
@@ -55,6 +56,7 @@ interface DrawnComments {
   readonly threads: readonly DescriptionCommentThread[] | undefined;
   readonly read: boolean;
   readonly failed: boolean;
+  readonly refused: boolean;
   readonly local: boolean;
   readonly from: FirstDraw | undefined;
   readonly applied: boolean;
@@ -67,6 +69,10 @@ function oldestFirst(left: StoredThread, right: StoredThread): number {
 }
 
 function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
+  if (subject.pageId === undefined && subject.mediaId !== undefined) {
+    return row.page === undefined && row.media?.id === subject.mediaId;
+  }
+
   return (
     row.taskId === subject.taskId &&
     row.page?.id === subject.pageId &&
@@ -109,12 +115,16 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const heldKept = standing === HELD_STANDING.KEPT;
   const refused = isError || standing === HELD_STANDING.NEVER_FAILED;
 
+  const turnedAway =
+    standing === HELD_STANDING.NEVER_FAILED && held.cause?._tag === FAILURE_FACT.HOSTED_REFUSED;
+
   return useMemo(() => {
     if (rows === undefined && !refused && stored !== undefined) {
       return {
         threads: stored,
         read: true,
         failed: false,
+        refused: false,
         local: true,
         from: FIRST_DRAW.STORED,
         applied,
@@ -124,8 +134,16 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
     const drawn = isSuccess || rows !== undefined;
     const from = !drawn ? undefined : heldKept ? FIRST_DRAW.KEPT : FIRST_DRAW.LIVE;
 
-    return { threads: rows, read: drawn, failed: isError, local: heldLive, from, applied };
-  }, [rows, refused, stored, isSuccess, isError, heldLive, heldKept, applied]);
+    return {
+      threads: rows,
+      read: drawn,
+      failed: isError,
+      refused: turnedAway && rows === undefined,
+      local: heldLive,
+      from,
+      applied,
+    };
+  }, [rows, refused, turnedAway, stored, isSuccess, isError, heldLive, heldKept, applied]);
 }
 
 function useCommentsOpenSpan(
@@ -208,6 +226,7 @@ export function useDescriptionComments(
   const drafts = useDraftWriter();
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
   const taskId = subject?.taskId;
+  const home = taskId ?? subject?.mediaId;
 
   const takenBack = useCallback(
     (words: string, surface: FailureSurface, answer: TasksCommentAnswer) =>
@@ -218,7 +237,7 @@ export function useDescriptionComments(
         failure: {
           surface,
           cause: "refused" in answer ? FAILURE_CONDITION.REFUSED : FAILURE_CONDITION.NOT_KEPT,
-          about: { taskId: taskId },
+          about: taskId === undefined ? {} : { taskId },
         },
       }),
     [toast, taskId],
@@ -237,11 +256,11 @@ export function useDescriptionComments(
 
   const start = useCallback(
     async (begun: DescriptionCommentStart) => {
-      if (taskId === undefined) return { note: COMMENT_NOTE.NOT_POSTED };
+      if (home === undefined) return { note: COMMENT_NOTE.NOT_POSTED };
 
-      const answer = await sendStart({ taskId, start: begun }).catch(
-        (): TasksCommentAnswer => UNANSWERED,
-      );
+      const answer = await sendStart(
+        taskId === undefined ? { start: begun } : { taskId, start: begun },
+      ).catch((): TasksCommentAnswer => UNANSWERED);
 
       if (!("thread" in answer)) {
         const words =
@@ -256,17 +275,17 @@ export function useDescriptionComments(
 
       return { thread: answer.thread };
     },
-    [taskId, sendStart, note, takenBack],
+    [home, taskId, sendStart, note, takenBack],
   );
 
   const act = useCallback(
     async (threadId: string, action: DescriptionCommentActionRequest): Promise<boolean> => {
-      if (taskId === undefined) return false;
+      if (home === undefined) return false;
       note(threadId, undefined);
 
-      const answer = await sendCommentAct({ taskId, threadId, action }).catch(
-        (): TasksCommentAnswer => UNANSWERED,
-      );
+      const answer = await sendCommentAct(
+        taskId === undefined ? { threadId, action } : { taskId, threadId, action },
+      ).catch((): TasksCommentAnswer => UNANSWERED);
 
       if ("thread" in answer || "deleted" in answer) {
         note(threadId, unsentWords(answer));
@@ -290,7 +309,7 @@ export function useDescriptionComments(
         drafts.update(
           {
             kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-            taskId,
+            taskId: home,
             on: { threadId, entryId: action.entry },
           },
           (was) => ({ ...was, text: action.words }),
@@ -299,28 +318,29 @@ export function useDescriptionComments(
 
       return false;
     },
-    [taskId, sendCommentAct, note, takenBack, drafts],
+    [home, taskId, sendCommentAct, note, takenBack, drafts],
   );
 
-  const { threads: rows, read: isSuccess, failed: isError } = drawn;
+  const { threads: rows, read: isSuccess, failed: isError, refused } = drawn;
   const pageId = subject?.pageId;
   const mediaId = subject?.mediaId;
 
   const retry = useCallback(() => {
-    if (taskId === undefined) return;
+    if (home === undefined) return;
     retryComments({
-      taskId,
+      ...(taskId === undefined ? undefined : { taskId }),
       ...(pageId === undefined ? undefined : { pageId }),
       ...(mediaId === undefined ? undefined : { mediaId }),
     });
-  }, [retryComments, taskId, pageId, mediaId]);
+  }, [retryComments, home, taskId, pageId, mediaId]);
 
   return useMemo(
     () =>
-      taskId === undefined
+      home === undefined || (taskId === undefined && refused)
         ? undefined
         : {
             taskId,
+            ...(mediaId === undefined ? undefined : { mediaId }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
             failed: isError,
@@ -329,6 +349,6 @@ export function useDescriptionComments(
             start,
             act,
           },
-    [taskId, rows, isSuccess, isError, retry, notes, start, act],
+    [home, taskId, mediaId, refused, rows, isSuccess, isError, retry, notes, start, act],
   );
 }

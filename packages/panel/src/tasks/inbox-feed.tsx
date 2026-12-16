@@ -290,7 +290,6 @@ import type { ThreadOpening } from "./manager-chat-tab.js";
 import { threadDeleteOffer, useChatThreadDelete } from "./manager-chat-thread-delete.js";
 import { ChatSlackMark, THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
-import { MediaCommentsProvider } from "./media-comments-context.js";
 import {
   chatLaterSubject,
   type DueLaterClear,
@@ -1578,51 +1577,43 @@ function TaskThreadBody({
   );
 
   if (item === undefined) return <>{frame(null, null, keys)}</>;
-  const mediaTaskId = agentRow?.taskId ?? null;
-
-  const mediaComments =
-    mediaTaskId === null
-      ? undefined
-      : { taskId: mediaTaskId, doors: { agents: undefined, me: readerId } };
 
   return (
-    <MediaCommentsProvider value={mediaComments}>
-      <InboxPictures itemId={item.id} control={images}>
-        {frame(
-          <div ref={scope} className="contents">
-            <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
-            {root !== undefined && newFrom === 0 ? (
-              <NewRule unread={lineUnread} lands={allReplies} />
-            ) : null}
-            {root === undefined ? null : message(root, skipped > 0)}
-            {skipped === 0 ? <ThreadOlderLine older={older} /> : null}
-            <EarlierFold count={skipped} onOpen={openEarlier} />
-            {shown.map((each) => (
-              <div key={each.id} className="contents">
-                {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
-                {message(each)}
-              </div>
-            ))}
-            {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
-            {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
-          </div>,
-          !boxed || inbox === undefined || setup !== undefined ? null : (
-            <ItemReplyBox
-              inbox={inbox}
-              agents={agents}
-              readerId={readerId}
-              item={item}
-              ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
-              agent={agentRow}
-              skills={skills}
-              keywords={answerKeywords(holder, item)}
-              replyScope={scope}
-            />
-          ),
-          keys,
-        )}
-      </InboxPictures>
-    </MediaCommentsProvider>
+    <InboxPictures itemId={item.id} control={images}>
+      {frame(
+        <div ref={scope} className="contents">
+          <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
+          {root !== undefined && newFrom === 0 ? (
+            <NewRule unread={lineUnread} lands={allReplies} />
+          ) : null}
+          {root === undefined ? null : message(root, skipped > 0)}
+          {skipped === 0 ? <ThreadOlderLine older={older} /> : null}
+          <EarlierFold count={skipped} onOpen={openEarlier} />
+          {shown.map((each) => (
+            <div key={each.id} className="contents">
+              {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
+              {message(each)}
+            </div>
+          ))}
+          {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
+          {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
+        </div>,
+        !boxed || inbox === undefined || setup !== undefined ? null : (
+          <ItemReplyBox
+            inbox={inbox}
+            agents={agents}
+            readerId={readerId}
+            item={item}
+            ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
+            agent={agentRow}
+            skills={skills}
+            keywords={answerKeywords(holder, item)}
+            replyScope={scope}
+          />
+        ),
+        keys,
+      )}
+    </InboxPictures>
   );
 }
 

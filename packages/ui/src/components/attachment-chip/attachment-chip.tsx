@@ -2,6 +2,8 @@ import { VERB } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
+import { openCommentsLabel } from "../corner-count/picture-comment-mark.js";
+import { cappedCount } from "../count-figure/count-figure.js";
 import { useFailureDetails } from "../failure-copy/failure-copy.js";
 import { FILE_TEXT_EXTENT, FileText } from "../file-text/file-text.js";
 import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
@@ -186,6 +188,7 @@ export function AttachmentChip({
   lands = true,
   peek,
   hover = ATTACHMENT_CHIP_HOVER.CARD,
+  openComments = 0,
 }: {
   name: string;
   image?: string | undefined;
@@ -202,6 +205,7 @@ export function AttachmentChip({
   lands?: boolean | undefined;
   peek?: string | undefined;
   hover?: AttachmentChipHover;
+  openComments?: number | undefined;
 }): React.JSX.Element {
   const ready = state === ATTACHMENT_CHIP_STATE.READY;
   const uploading = state === ATTACHMENT_CHIP_STATE.UPLOADING;
@@ -274,6 +278,12 @@ export function AttachmentChip({
       )}
       {uploading ? (
         <UploadMeter name={name} progress={progress} place={UPLOAD_METER_PLACE.CHIP} />
+      ) : null}
+      {ready && openComments > 0 ? (
+        <span className="ui-corner-count-mark">
+          <span aria-hidden="true">{cappedCount(openComments)}</span>
+          <span className="sr-only">{openCommentsLabel(openComments)}</span>
+        </span>
       ) : null}
       {landed && lands ? (
         <span className={LANDED} aria-hidden="true">

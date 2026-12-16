@@ -42,6 +42,7 @@ import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
+import { useOpenMediaComments } from "./media-comment-counts.js";
 
 export interface AgentPictureDoor {
   readonly owner: string;
@@ -237,6 +238,7 @@ function ShownOne({
   onOpen: () => void;
 }): ReactNode {
   const state = usePicture(pictureQuery(door.owner, shown.picture.id, door.read), pictureUnread);
+  const [openComments] = useOpenMediaComments([shown.picture.id]);
   const wireComparison = shown.picture.comparison;
 
   const beforeState = usePicture(
@@ -274,6 +276,7 @@ function ShownOne({
       comparison={comparison}
       onOpen={onOpen}
       fit={PICTURE_FIT.CHAT}
+      openComments={openComments}
     />
   );
 }
@@ -323,9 +326,12 @@ function KeptTile({
   caption: string;
   onOpen: (id: string) => void;
 }): ReactNode {
+  const [openComments] = useOpenMediaComments([picture.id]);
+
   return (
     <PictureSetTile
       state={usePicture(pictureQuery(door.owner, picture.id, door.read), pictureUnread)}
+      openComments={openComments}
       width={picture.width}
       height={picture.height}
       words={words}
@@ -762,6 +768,9 @@ function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
     return {
       ...chip,
       url,
+      ...(pictureId === undefined || chip.mediaId !== undefined
+        ? undefined
+        : { mediaId: pictureId }),
       ...(comparison === undefined ? undefined : { comparison }),
     };
   });
@@ -803,6 +812,7 @@ export function KeptFileChips({
   const [viewing, setViewing] = useState<number | undefined>(undefined);
   const played = chips.filter(playsInLine);
   const rest = chips.filter((chip) => !playsInLine(chip));
+  const playedComments = useOpenMediaComments(played.map((chip) => chip.mediaId));
 
   return (
     <>
@@ -815,6 +825,7 @@ export function KeptFileChips({
           marks={chip.marks}
           comparison={chip.comparison}
           onOpen={() => setViewing(index)}
+          openComments={playedComments[index]}
         />
       ))}
       {viewing === undefined ? null : (
