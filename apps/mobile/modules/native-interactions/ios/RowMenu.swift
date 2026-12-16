@@ -64,9 +64,29 @@ private struct SwipeEdgeData: Decodable {
   let nodes: [MenuNodeData]
 }
 
+private let treeDecoder = JSONDecoder()
+
 private func readTree<Tree: Decodable>(_ json: String, as type: Tree.Type) -> Tree? {
   guard let data = json.data(using: .utf8) else { return nil }
-  return try? JSONDecoder().decode(type, from: data)
+  return try? treeDecoder.decode(type, from: data)
+}
+
+private final class SwipeEdgesRead {
+  let edges: [SwipeEdgeData]
+
+  init(_ edges: [SwipeEdgeData]) {
+    self.edges = edges
+  }
+}
+
+private let swipeEdgesRead = NSCache<NSString, SwipeEdgesRead>()
+
+private func swipeEdges(_ json: String) -> [SwipeEdgeData] {
+  let key = json as NSString
+  if let read = swipeEdgesRead.object(forKey: key) { return read.edges }
+  let edges = readTree(json, as: [SwipeEdgeData].self) ?? []
+  swipeEdgesRead.setObject(SwipeEdgesRead(edges), forKey: key)
+  return edges
 }
 
 private typealias PressPlace = ([Int]) -> Void
@@ -457,17 +477,18 @@ internal struct RowSwipesModifier: ViewModifier, Record {
   static let name = "vespinRowSwipes"
 
   @Field var swipes: String = ""
+  private var edges: [SwipeEdgeData] = []
   var eventDispatcher: EventDispatcher?
 
   init() {}
 
   init(from params: Dict, appContext: AppContext, eventDispatcher: EventDispatcher) throws {
     try self = .init(from: params, appContext: appContext)
+    self.edges = swipeEdges(swipes)
     self.eventDispatcher = eventDispatcher
   }
 
   func body(content: Content) -> some View {
-    let edges = readTree(swipes, as: [SwipeEdgeData].self) ?? []
     let dispatcher = eventDispatcher
     let press: PressPlace = { place in dispatcher?([Self.name: ["path": place]]) }
     content
