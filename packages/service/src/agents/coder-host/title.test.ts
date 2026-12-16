@@ -324,7 +324,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
   );
 
   it.effect(
-    "strips a commit-style prefix from a generated title and from a first-words title of at most four words",
+    "strips a commit-style prefix from a generated title and from a first-words title of at most four words, keeping a plain word before a colon and a brand's casing",
     () =>
       Effect.gen(function* () {
         const { owner, automation } = yield* openWebhookAutomation(
@@ -348,6 +348,18 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         expect(
           Option.getOrThrow(yield* readTaskHeader(owner, defined(generated.taskId))).name,
         ).toBe("Mail unread dots");
+
+        for (const kept of ["macOS crash on wake", "Build: notes app"]) {
+          const keptId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
+          const keptAgent = Option.getOrThrow(yield* readAgent(owner, keptId));
+          yield* titleAgent(
+            scriptedTitleModel(kept).model,
+            { userId: owner, conversationId: keptAgent.conversationId },
+            keptAgent,
+          );
+
+          expect(Option.getOrThrow(yield* readAgent(owner, keptId)).title).toBe(kept);
+        }
 
         const fallbackId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
         const fallback = Option.getOrThrow(yield* readAgent(owner, fallbackId));

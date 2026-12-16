@@ -44,9 +44,9 @@ const SURROUNDING_QUOTES = /^["'“”‘’`]+|["'“”‘’`]+$/gu;
 const TRAILING_PUNCTUATION = /[.!?:;,]+$/u;
 
 const COMMIT_PREFIX =
-  /^(?:feat|fix|chore|docs|refactor|perf|test|build|ci|style|revert)(?:\([^()]*\))?!?:\s*/iu;
+  /^(?:feat|fix|chore|docs|refactor|perf|test|build|ci|style|revert)(?:\([^()]*\))?!?:\s*/u;
 
-const LOWERCASE_START = /^\p{Ll}(?!\p{Lu})/u;
+const LOWERCASE_FIRST_WORD = /^\p{Ll}[^\s\p{Lu}]*(?:\s|$)/u;
 
 const MARKDOWN_LINK = /\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/gu;
 
@@ -68,7 +68,9 @@ function withoutCommitPrefix(line: string): string {
 }
 
 function sentenceStart(title: string): string {
-  return LOWERCASE_START.test(title) ? `${title.charAt(0).toUpperCase()}${title.slice(1)}` : title;
+  return LOWERCASE_FIRST_WORD.test(title)
+    ? `${title.charAt(0).toUpperCase()}${title.slice(1)}`
+    : title;
 }
 
 function titleOf(line: string): Option.Option<string> {
