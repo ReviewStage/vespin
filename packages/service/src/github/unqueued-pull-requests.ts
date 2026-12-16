@@ -1,13 +1,10 @@
-import { hasRepository, readAgent } from "@repo/database/models/agent-store";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { armDueCheck, DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { Duration, Effect, Option, Schema } from "effect";
-import { agentPullRequestReach } from "../agents/coder-host/published.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
-  type DueCheckAnswer,
   type DueCheckHandler,
-  type DueCheckServices,
 } from "../due-checks/due-check-handler.js";
 import { GitHubApp } from "./github-app.js";
 import {
@@ -16,6 +13,7 @@ import {
   pullRequestQueueStanding,
   type QueueStanding,
 } from "./pull-request-merging.js";
+import { agentMember, agentWorkspace } from "./workspace-repository.js";
 
 const UNQUEUED_PULL_REQUEST = {
   RECHECK_AFTER: Duration.minutes(3),
@@ -27,6 +25,7 @@ const UnqueuedPullRequestSchema = Schema.Struct({
   agentId: Schema.String,
   repository: Schema.String,
   number: Schema.Int,
+  branch: Schema.String,
   headSha: Schema.String,
 });
 
@@ -57,17 +56,41 @@ function stillLeftUnqueued(standing: QueueStanding, pull: UnqueuedPullRequest): 
     standing.open &&
     standing.armed &&
     !standing.queued &&
+    standing.headBranch === pull.branch &&
     standing.headSha === pull.headSha &&
     standing.mergeStateStatus === MERGE_STATE_STATUS.CLEAN
   );
 }
 
+const REFUSED_FAILURES = [
+  "GitHubNotFound",
+  "GitHubForbidden",
+  "GitHubUnauthorized",
+  "GitHubRejected",
+  "GitHubUnreadable",
+  "GitHubMemberTokensUnavailable",
+  "SchemaError",
+] as const;
+
+const agentWriteToken = (pull: UnqueuedPullRequest, agent: Agent) =>
+  Effect.gen(function* () {
+    const workspace = yield* agentWorkspace(pull.userId, agent);
+
+    if (Option.isNone(workspace)) return Option.none();
+    const app = yield* GitHubApp;
+
+    return yield* app.repositoryWriteToken(workspace.value, pull.repository, agentMember(agent));
+  });
+
 const enqueuedIfLeft = (pull: UnqueuedPullRequest) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(pull.userId, pull.agentId);
 
-    if (Option.isNone(agent) || !hasRepository(agent.value)) return DUE_CHECK_SETTLED;
-    const { bearer } = yield* agentPullRequestReach(pull.userId, agent.value, pull.repository);
+    if (Option.isNone(agent)) return DUE_CHECK_SETTLED;
+    const reached = yield* agentWriteToken(pull, agent.value);
+
+    if (Option.isNone(reached)) return DUE_CHECK_SETTLED;
+    const { bearer } = reached.value;
     const standing = yield* pullRequestQueueStanding(bearer, pull.repository, pull.number);
 
     if (Option.isNone(standing) || !stillLeftUnqueued(standing.value, pull)) {
@@ -75,20 +98,28 @@ const enqueuedIfLeft = (pull: UnqueuedPullRequest) =>
     }
 
     const position = yield* enqueuePullRequest(bearer, standing.value.id, pull.headSha);
+    const said = { repository: pull.repository, pullRequest: pull.number, headSha: pull.headSha };
+
+    if (Option.isNone(position)) {
+      yield* Effect.logWarning(
+        "github: GitHub answered the service's enqueue of an armed pull request with no queue entry",
+        said,
+      );
+
+      return DUE_CHECK_SETTLED;
+    }
 
     yield* Effect.logInfo("github: the service queued an armed pull request GitHub left unqueued", {
-      repository: pull.repository,
-      pullRequest: pull.number,
+      ...said,
       agentId: pull.agentId,
-      headSha: pull.headSha,
-      position: Option.getOrNull(position),
+      position: position.value,
     });
 
     return DUE_CHECK_ACTED;
   });
 
 export const unqueuedPullRequestDueCheck: DueCheckHandler = {
-  handle: (id): Effect.Effect<DueCheckAnswer, never, DueCheckServices> =>
+  handle: (id) =>
     Effect.gen(function* () {
       const pull = decodeUnqueuedPullRequest(id);
 
@@ -106,7 +137,7 @@ export const unqueuedPullRequestDueCheck: DueCheckHandler = {
 
       return yield* enqueuedIfLeft(pull.value).pipe(
         Effect.provideService(GitHubApp, app.value),
-        Effect.catch((failure) =>
+        Effect.catchTag(REFUSED_FAILURES, (failure) =>
           Effect.as(
             Effect.logWarning("github: an armed pull request left unqueued could not be queued", {
               repository: pull.value.repository,

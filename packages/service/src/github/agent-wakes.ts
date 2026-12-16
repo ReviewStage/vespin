@@ -1493,9 +1493,9 @@ function autoMergeHoldFor(
     const hold = yield* pullRequestAutoMergeHold(bearer, repository, number);
     const leftUnqueued = hold.armed && !hold.queued && hold.unresolvedThreads === 0;
 
-    if (leftUnqueued && wake.sha !== undefined) {
+    if (leftUnqueued && wake.sha !== undefined && on.branch !== null) {
       yield* unqueuedPullRequestRecheckArmed(
-        { userId, agentId: agent.id, repository, number, headSha: wake.sha },
+        { userId, agentId: agent.id, repository, number, branch: on.branch, headSha: wake.sha },
         yield* Clock.currentTimeMillis,
       );
     }
