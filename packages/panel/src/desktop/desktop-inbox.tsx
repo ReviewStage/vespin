@@ -459,6 +459,7 @@ const DrawnInbox = memo(function DrawnInbox({
                               head={head}
                               onViewThread={viewThread}
                               onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                              toFeed={viewChoice.toFeed}
                               mailThread={mailThread}
                               feed={{
                                 workspaceId,
