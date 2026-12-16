@@ -53,7 +53,7 @@ catalog:
   "@vercel/sandbox": 4.1.0
   "@vitejs/plugin-react": 6.3.1
   "@vitest/browser-playwright": 5.1.2
-  ai: 7.1.5
+  ai: 7.1.7
   better-auth: 1.7.30
   bottleneck: 2.19.5
   computesdk: 4.1.29
