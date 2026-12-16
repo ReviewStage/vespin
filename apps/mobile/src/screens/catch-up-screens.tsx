@@ -192,11 +192,13 @@ function DeckThreadCard({
   listed,
   readerId,
   keyboardUp,
+  revisited,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly keyboardUp: boolean;
+  readonly revisited: boolean;
   readonly doors: DeckDoors;
 }) {
   const router = useRouter();
@@ -271,7 +273,7 @@ function DeckThreadCard({
     return () => keep(id, undefined);
   }, [id, keep]);
 
-  const sending = catchUpSend(messages, sentDraft ?? draft);
+  const sending = catchUpSend(messages, sentDraft ?? draft, revisited);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const [rootMessage, ...replyMessages] = messages;
@@ -338,6 +340,16 @@ function DeckThreadCard({
   const sendPreview = useMemo((): CatchUpSendPreview | undefined => {
     if (swipeProgress?.side !== SWIPE_PROGRESS_SIDE.RIGHT) return undefined;
 
+    if (sending.kind === CATCH_UP_SEND.ADVANCES) {
+      return {
+        active: true,
+        ready: swipeProgress.ready,
+        blocked: false,
+        label: CATCH_UP_WORDS.NEXT,
+        detail: undefined,
+      };
+    }
+
     return {
       active: true,
       ready: swipeProgress.ready,
@@ -402,6 +414,13 @@ function DeckThreadCard({
       return;
     }
 
+    if (sending.kind === CATCH_UP_SEND.ADVANCES) {
+      buzz(BUZZ.MEDIUM);
+      doors.left(id, CATCH_UP_LEFT.SKIPPED);
+
+      return;
+    }
+
     if (sending.kind === CATCH_UP_SEND.SENDS && answer.send(sending.draft)) {
       doors.left(id, CATCH_UP_LEFT.SENT);
 
@@ -429,8 +448,8 @@ function DeckThreadCard({
   const sendFromComposer = async (typed: string): Promise<boolean> => {
     const next = catchUpSend(messages, { ...draft, note: typed });
 
-    if (next.kind === CATCH_UP_SEND.BLOCKED) {
-      setTold(true);
+    if (next.kind !== CATCH_UP_SEND.SENDS) {
+      if (next.kind === CATCH_UP_SEND.BLOCKED) setTold(true);
       buzz(BUZZ.WARNING);
 
       return false;
@@ -497,7 +516,8 @@ function DeckThreadCard({
         ref={card}
         label={thread.title}
         right={{
-          title: CATCH_UP_WORDS.SEND,
+          title:
+            sending.kind === CATCH_UP_SEND.ADVANCES ? CATCH_UP_WORDS.NEXT : CATCH_UP_WORDS.SEND,
           detail: sending.kind === CATCH_UP_SEND.SENDS ? sending.detail : undefined,
           glyph: RIGHT_FACE_GLYPH,
         }}
@@ -572,10 +592,12 @@ function DeckThreadCard({
 const DeckCard = memo(function DeckCard({
   id,
   keyboardUp,
+  revisited,
   doors,
 }: {
   readonly id: string;
   readonly keyboardUp: boolean;
+  readonly revisited: boolean;
   readonly doors: DeckDoors;
 }) {
   const { listed, readerId } = useInboxThread(id);
@@ -583,7 +605,13 @@ const DeckCard = memo(function DeckCard({
   if (listed === undefined) return null;
 
   return (
-    <DeckThreadCard listed={listed} readerId={readerId} keyboardUp={keyboardUp} doors={doors} />
+    <DeckThreadCard
+      listed={listed}
+      readerId={readerId}
+      keyboardUp={keyboardUp}
+      revisited={revisited}
+      doors={doors}
+    />
   );
 });
 
@@ -674,6 +702,7 @@ export function CatchUpScreen() {
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
   const [restoring, setRestoring] = useState<ReadonlySet<string>>(() => new Set());
+  const [revisited, setRevisited] = useState<ReadonlySet<string>>(() => new Set());
   const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
@@ -728,6 +757,13 @@ export function CatchUpScreen() {
         setLeaving(id);
         setFlying(id);
         setRestoring((was) => {
+          if (!was.has(id)) return was;
+          const next = new Set(was);
+          next.delete(id);
+
+          return next;
+        });
+        setRevisited((was) => {
           if (!was.has(id)) return was;
           const next = new Set(was);
           next.delete(id);
@@ -890,6 +926,7 @@ export function CatchUpScreen() {
         : was,
     );
     setLeaving(undefined);
+    setRevisited((was) => (was.has(nextBack.id) ? was : new Set(was).add(nextBack.id)));
     pressGate.current.returning(
       nextBack.id,
       cards.current.get(nextBack.id)?.card.current?.bringBack(),
@@ -941,7 +978,12 @@ export function CatchUpScreen() {
           <DeckFlying value={flying !== undefined}>
             {slots.map((id) => (
               <CatchUpSlot key={id} front={id === deck.front}>
-                <DeckCard id={id} keyboardUp={keyboardUp} doors={doors} />
+                <DeckCard
+                  id={id}
+                  keyboardUp={keyboardUp}
+                  revisited={revisited.has(id) || run.recalled.has(id)}
+                  doors={doors}
+                />
               </CatchUpSlot>
             ))}
           </DeckFlying>
