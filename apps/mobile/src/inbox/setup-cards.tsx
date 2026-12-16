@@ -12,6 +12,7 @@ import {
 import {
   SETUP_ACT,
   SETUP_ACT_WORDS,
+  SETUP_CARD_WORDS,
   SETUP_PRESS,
   SETUP_STANDING,
   type SetupAsked,
@@ -21,6 +22,7 @@ import {
   setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
+import { PROPOSAL_SETUP_KEY, SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
@@ -44,6 +46,7 @@ import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useWrite } from "../use-write.js";
+import { proposalEditRoute } from "./proposal-edit-route.js";
 import type { InboxThreadHeld } from "./use-inbox.js";
 import { useInboxThread } from "./use-inbox.js";
 import { useSetupSettings } from "./use-setup-settings.js";
@@ -71,6 +74,15 @@ function newestConnected(
 
 function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
   if (view.provider !== undefined) return { asset: INTEGRATION_MARK_ASSET[view.provider] };
+
+  if (view.key === PROPOSAL_SETUP_KEY.AUTOMATION) return { glyph: GLYPH.AUTOMATION };
+
+  if (view.key === PROPOSAL_SETUP_KEY.MANAGER) {
+    const face =
+      view.proposal?.kind === SETUP_PROPOSAL_KIND.MANAGER ? view.proposal.request.face : undefined;
+
+    return face === undefined ? { glyph: GLYPH.MANAGER } : { face };
+  }
 
   if (view.key === APP_SETTING_SCHEMA.workingStyle.field) return { glyph: GLYPH.MANAGER };
 
@@ -125,6 +137,7 @@ function DrawnSetupCard({
   view,
   mac,
   onAct,
+  onEdit,
   onSettings,
   onDismiss,
   note,
@@ -133,6 +146,7 @@ function DrawnSetupCard({
   readonly view: SetupCardView;
   readonly mac: boolean;
   readonly onAct: (() => void) | undefined;
+  readonly onEdit?: (() => void) | undefined;
   readonly onSettings: (() => void) | undefined;
   readonly onDismiss: (() => void) | undefined;
   readonly note?: string | undefined;
@@ -148,6 +162,11 @@ function DrawnSetupCard({
           onPress: onAct,
         };
 
+  const edit: SetupCardAct | undefined =
+    act === undefined || onEdit === undefined
+      ? undefined
+      : { label: SETUP_CARD_WORDS.EDIT, quiet: true, disabled: pending === true, onPress: onEdit };
+
   return (
     <SetupCard
       mark={markOf(view, mac)}
@@ -157,6 +176,7 @@ function DrawnSetupCard({
       lines={view.detail === undefined ? [] : [{ text: view.detail }]}
       settled={MUTED.has(view.standing)}
       act={act}
+      edit={edit}
       onSettings={view.gear ? onSettings : undefined}
       onDismiss={view.dismissable ? onDismiss : undefined}
       note={note}
@@ -180,6 +200,7 @@ export function SetupAskCard({
   const asked = setupItemAsked(item);
   const provider = asked === undefined ? undefined : setupAskCard(asked.ask, asked.reply).provider;
   const doors = useSetupDoors(provider);
+  const router = useRouter();
 
   if (asked === undefined) return null;
 
@@ -222,11 +243,17 @@ export function SetupAskCard({
     }
   })();
 
+  const editRoute =
+    view.proposal === undefined || answer === undefined
+      ? undefined
+      : proposalEditRoute(view.proposal.kind, item.id);
+
   return (
     <DrawnSetupCard
       view={view}
       mac={mac}
       onAct={onAct}
+      onEdit={editRoute === undefined ? undefined : () => router.push(editRoute)}
       onSettings={settings}
       onDismiss={pending ? undefined : reply(INBOX_REPLY.DECLINED)}
       note={answer?.note}

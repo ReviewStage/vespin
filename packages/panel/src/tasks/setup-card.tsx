@@ -99,8 +99,6 @@ import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
 
-const PROPOSAL_EDIT = "Edit…";
-
 const SETTLED: ReadonlySet<string> = new Set([
   SETUP_STANDING.CONNECTED,
   SETUP_STANDING.APPLIED,
@@ -252,7 +250,7 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
           disabled={doors.busy}
           onClick={doors.onEdit}
         >
-          {PROPOSAL_EDIT}
+          {SETUP_CARD_WORDS.EDIT}
         </Button>
       )}
     </>

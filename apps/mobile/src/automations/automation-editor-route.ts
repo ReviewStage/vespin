@@ -14,6 +14,10 @@ export function newAutomationRoute(preset?: AutomationPresetName) {
   } as const;
 }
 
+export function proposedAutomationRoute(proposal: string) {
+  return { pathname: AUTOMATION_EDITOR_ROUTE.EDITOR, params: { proposal } } as const;
+}
+
 export function editAutomationRoute(automationId: string, workspaceId: string) {
   return {
     pathname: AUTOMATION_EDITOR_ROUTE.EDITOR,
@@ -23,6 +27,7 @@ export function editAutomationRoute(automationId: string, workspaceId: string) {
 
 export interface EditorParams {
   readonly automation?: string | undefined;
+  readonly proposal?: string | undefined;
   readonly preset?: string | undefined;
   readonly workspace?: string | undefined;
 }

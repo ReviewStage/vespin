@@ -18,6 +18,8 @@ import {
   type GitHubTriggerSettings,
   integrationFiltersOf,
   presetDraft,
+  proposedCreateRequestOf,
+  proposedDraft,
   repositoryHeld,
   SCHEDULE_KIND,
   type ScheduleDraft,
@@ -91,6 +93,7 @@ import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-
 import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
+import type { AutomationProposal } from "@repo/features/setup-proposal-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
 import { INTEGRATION_TRIGGER_FILTER, triggerEventFilters } from "@repo/features/trigger-catalog";
 import { ACT_UNREACHED_WORDS, andList, loadingWords, MCP_SERVER_LABEL } from "@repo/features/words";
@@ -162,6 +165,7 @@ import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { type Proposed, useProposedAutomation } from "../inbox/proposal-edit-route.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
@@ -893,6 +897,7 @@ function SecretScreen({
 function EditorForm({
   automation,
   preset,
+  proposed,
   workspace,
   offersOwner,
   editorParams,
@@ -902,6 +907,7 @@ function EditorForm({
   readonly picked: EditorPicked;
   readonly automation: AutomationSummary | undefined;
   readonly preset: AutomationPresetName | undefined;
+  readonly proposed?: Proposed<AutomationProposal> | undefined;
   readonly workspace: Workspace;
   readonly offersOwner: boolean;
 }) {
@@ -920,6 +926,7 @@ function EditorForm({
   }));
 
   const [start, setStart] = useState(() => {
+    if (proposed !== undefined) return proposedDraft(proposed.request, defaults);
     const blank = automationDraft(automation, defaults);
 
     return preset === undefined ? blank : presetDraft(blank, automationPreset(preset), offersOwner);
@@ -929,7 +936,9 @@ function EditorForm({
   const [shownProblems, setShownProblems] = useState(false);
 
   const [seeded, setSeeded] = useState(
-    automation !== undefined || (preset !== undefined && !automationPreset(preset).inRepository),
+    automation !== undefined ||
+      proposed !== undefined ||
+      (preset !== undefined && !automationPreset(preset).inRepository),
   );
 
   const [minted, setMinted] = useState<MintedSecret | undefined>(undefined);
@@ -996,10 +1005,14 @@ function EditorForm({
 
     const sent = () =>
       automation === undefined
-        ? acts[ACT_KIND.AUTOMATIONS_CREATE]({
-            ...createRequestOf(draft, workspace.id),
-            ...(preset === undefined ? undefined : { preset }),
-          })
+        ? acts[ACT_KIND.AUTOMATIONS_CREATE](
+            proposed === undefined
+              ? {
+                  ...createRequestOf(draft, workspace.id),
+                  ...(preset === undefined ? undefined : { preset }),
+                }
+              : proposedCreateRequestOf(draft, workspace.id, proposed),
+          )
         : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} });
 
     const mints =
@@ -1321,12 +1334,14 @@ export function AutomationEditorScreen() {
   const {
     automation: automationId,
     preset: presetParam,
+    proposal,
     workspace: workspaceParam,
     zone: pickedZone,
     agent: pickedAgent,
   } = useLocalSearchParams<{
     automation?: string;
     preset?: string;
+    proposal?: string;
     workspace?: string;
     zone?: string;
     agent?: string;
@@ -1340,6 +1355,18 @@ export function AutomationEditorScreen() {
   const leave = useCloseSheet();
   const automation = read.rows?.find((each) => each.id === automationId);
   const offersOwner = workspace !== undefined && workspaces[0]?.id !== workspace.id;
+  const picked = { zone: pickedZone, agent: pickedAgent };
+
+  if (automationId === undefined && proposal !== undefined) {
+    return (
+      <ProposedEditorForm
+        proposal={proposal}
+        workspaces={workspaces}
+        onLeave={leave}
+        picked={picked}
+      />
+    );
+  }
 
   if (workspace === undefined || (automationId !== undefined && automation === undefined)) {
     return (
@@ -1377,7 +1404,52 @@ export function AutomationEditorScreen() {
       workspace={workspace}
       offersOwner={offersOwner}
       editorParams={{ automation: automationId, preset: presetParam, workspace: workspaceParam }}
-      picked={{ zone: pickedZone, agent: pickedAgent }}
+      picked={picked}
+    />
+  );
+}
+
+function ProposedEditorForm({
+  proposal,
+  workspaces,
+  onLeave,
+  picked,
+}: {
+  readonly proposal: string;
+  readonly workspaces: readonly Workspace[];
+  readonly onLeave: () => void;
+  readonly picked: EditorPicked;
+}) {
+  const proposed = useProposedAutomation(proposal);
+  const workspace = workspaces.find((each) => each.id === proposed?.workspaceId);
+
+  if (proposed === undefined || workspace === undefined) {
+    return (
+      <>
+        <EditorBar
+          title={AUTOMATION_EDITOR_WORDS.NEW}
+          act={AUTOMATION_EDITOR_WORDS.SAVE}
+          busy
+          onAct={onLeave}
+          onCancel={onLeave}
+        />
+        <Screen ground={SCREEN_GROUND.GROUPED}>
+          <EmptyState title={loadingWords("the proposal")} symbol={GLYPH.AUTOMATION} loading />
+        </Screen>
+      </>
+    );
+  }
+
+  return (
+    <EditorForm
+      key={proposed.subject}
+      automation={undefined}
+      preset={undefined}
+      proposed={proposed}
+      workspace={workspace}
+      offersOwner={workspaces[0]?.id !== workspace.id}
+      editorParams={{ proposal }}
+      picked={picked}
     />
   );
 }
@@ -1387,11 +1459,13 @@ export function TimeZoneScreen() {
     zone = "",
     automation,
     preset,
+    proposal,
     workspace,
   } = useLocalSearchParams<{
     zone?: string;
     automation?: string;
     preset?: string;
+    proposal?: string;
     workspace?: string;
   }>();
 
@@ -1430,7 +1504,9 @@ export function TimeZoneScreen() {
                 options={found.map((each) => ({ id: each, label: zoneLabel(each) }))}
                 picked={zone}
                 onPick={(picked) =>
-                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { zone: picked }))
+                  router.dismissTo(
+                    pickedRoute({ automation, preset, proposal, workspace }, { zone: picked }),
+                  )
                 }
               />
             </ListSection>
@@ -1480,11 +1556,13 @@ export function RunsAgentScreen() {
     workspace = "",
     automation,
     preset,
+    proposal,
   } = useLocalSearchParams<{
     agent?: string;
     workspace?: string;
     automation?: string;
     preset?: string;
+    proposal?: string;
   }>();
 
   const listed = useWorkspaceAgents(workspace);
@@ -1519,7 +1597,9 @@ export function RunsAgentScreen() {
                 options={options}
                 picked={picked ?? FIRST_RUN_AGENT}
                 onPick={(id) =>
-                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { agent: id }))
+                  router.dismissTo(
+                    pickedRoute({ automation, preset, proposal, workspace }, { agent: id }),
+                  )
                 }
               />
             </ListSection>
