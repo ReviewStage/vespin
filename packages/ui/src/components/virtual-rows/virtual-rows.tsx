@@ -687,6 +687,8 @@ export function VirtualRows({
     heard.observe(element);
   }, [steady]);
   const bringing = useRef<Bringing | undefined>(undefined);
+  const handing = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => handing.current?.(), []);
 
   const rowElement = useCallback(
     (key: string) =>
@@ -738,6 +740,9 @@ export function VirtualRows({
 
         if (index === -1) return false;
 
+        handing.current?.();
+        handing.current = undefined;
+        bringing.current = undefined;
         opened.current = true;
         const placing = marginRead.current === undefined && !fromEnd;
 
@@ -753,14 +758,28 @@ export function VirtualRows({
         virtualizer.scrollToIndex(index, { align: placing || unplaced ? "auto" : "center" });
         const row = rowElement(key);
 
-        const drawn = (shown: HTMLElement) =>
-          afterPaint(() => {
+        const drawn = (): void => {
+          handing.current = afterPaint(() => {
+            handing.current = undefined;
+            const at = latestKeys.current.indexOf(key);
+
+            if (at === -1) return;
+            const shown = rowElement(key);
+
+            if (shown === undefined) {
+              bringing.current = { key, drawn };
+              virtualizer.scrollToIndex(at, { align: "center" });
+
+              return;
+            }
+
             centerIfLeft(key);
-            then?.(rowElement(key) ?? shown);
+            then?.(shown);
           });
+        };
 
         if (row === undefined) bringing.current = { key, drawn };
-        else then?.(row);
+        else drawn();
 
         return true;
       },
