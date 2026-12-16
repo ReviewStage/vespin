@@ -165,6 +165,7 @@ export interface MessageBoxControl<Uploaded extends UploadedAttachment = never> 
   readonly folds: (below: FoldWidth) => boolean;
   readonly handBack: (set: (open: boolean) => void) => (open: boolean) => void;
   readonly take: (drop: HandedDrop) => boolean;
+  readonly takes: boolean;
   readonly [DRAWN]: Drawn<Uploaded>;
 }
 
@@ -517,11 +518,8 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     return true;
   };
 
-  useHandedDrops(
-    options.takesDropsFor,
-    take,
-    bundle.data !== undefined && options.held !== true && takesFiles,
-  );
+  const takes = bundle.data !== undefined && options.held !== true && takesFiles;
+  useHandedDrops(options.takesDropsFor, take, takes);
   const { placeholder, keywords = NO_KEYWORDS, ...picked } = options;
 
   const pickers = useComposerPickers({
@@ -562,6 +560,7 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     folds: (below) => fold !== undefined && fold <= below,
     handBack,
     take,
+    takes,
     [DRAWN]: {
       options,
       words,

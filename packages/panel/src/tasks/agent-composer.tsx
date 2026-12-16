@@ -350,7 +350,7 @@ export function AgentComposer({
 
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);
-  const inPane = useTakesPaneDrops(held || !takesFiles ? undefined : takeDrop);
+  const inPane = useTakesPaneDrops(held || !box.takes ? undefined : takeDrop, !inPlace);
   const sendHeld = held || !sendable || files.reading;
 
   const empty =
