@@ -5,7 +5,6 @@
   "githubToken": "A credential, which never enters the pool",
   "integrationTools": "A provider's list, which no stored kind holds: its last answer is kept as a capped held copy, drawn first and read again live",
   "linkStandings": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
-  "messageSearch": "A search the server answers once, over every place the reader may open, which no device holds whole",
   "models": "A provider's list, which no stored kind holds: its last answer is kept as a capped held copy, drawn first and read again live",
   "providerKeys": "A credential, which never enters the pool",
   "pullRequestPublished": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",

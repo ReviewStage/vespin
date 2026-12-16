@@ -7,7 +7,7 @@ import { Schema } from "effect";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
 import { INBOX_LINE } from "./inbox-list-model.js";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
-import { LIVE_USER_QUERY } from "./live-wire.js";
+import { LIVE_USER_QUERY, SEARCH_LIVE_READ } from "./live-wire.js";
 import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { MESSAGE_SEARCH_QUERY_BOUNDS, MESSAGE_SEARCH_SORT } from "./message-search-query.js";
@@ -79,7 +79,7 @@ export const messageSearchHitSchema = Schema.Struct({
 export type MessageSearchHit = typeof messageSearchHitSchema.Type;
 
 export const MESSAGE_SEARCH_READ = liveRead({
-  name: "messageSearch",
+  name: SEARCH_LIVE_READ.MESSAGE_SEARCH,
   path: HOSTED_SERVICE_PATH.LIVE_MESSAGE_SEARCH,
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
@@ -92,6 +92,12 @@ export const MESSAGE_SEARCH_READ = liveRead({
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     hits: liveRows({ row: messageSearchHitSchema, key: "id", order: [["rank", ORDER.ASC]] }),
+  },
+  search: {
+    query: "query",
+    maxChars: MESSAGE_SEARCH_QUERY_BOUNDS.MAX_CHARS,
+    hits: "hits",
+    limit: MESSAGE_SEARCH_LIMITS.HITS,
   },
 });
 

@@ -19,7 +19,6 @@ import {
   messageSearchHitSchema,
 } from "@repo/features/message-search-live";
 import {
-  MESSAGE_SEARCH_QUERY_BOUNDS,
   MESSAGE_SEARCH_SORT,
   messageSearchFiltersSchema,
   messageSearchSortSchema,
@@ -92,10 +91,6 @@ export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
     ),
   }),
   serve: Effect.fnUntraced(function* ({ userId, query, filters, sort, workspaceId }) {
-    if (query.length > MESSAGE_SEARCH_QUERY_BOUNDS.MAX_CHARS) {
-      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-    }
-
     const scope = filters === "" ? Option.some({}) : decodeFilters(filters);
     const order = sort === "" ? Option.some(MESSAGE_SEARCH_SORT.BEST) : decodeSort(sort);
 

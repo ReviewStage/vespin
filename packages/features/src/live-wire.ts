@@ -206,6 +206,7 @@ export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];
 export const SEARCH_LIVE_READ = {
   INBOX_SEARCH: "inboxSearch",
   TASK_SEARCH: "taskSearch",
+  MESSAGE_SEARCH: "messageSearch",
 } as const;
 
 export const SEARCH_HELD_SLOT = {

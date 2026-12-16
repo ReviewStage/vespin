@@ -124,6 +124,14 @@ it.layer(getTestDB())("the message search read", (it) => {
       const unsorted = yield* ask(owner, { query: "flimbrook", sort: "oldest" });
 
       expect(unsorted.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      const longest = yield* ask(owner, { query: "flimbrook".padEnd(200, "x") });
+      const overlong = yield* ask(owner, { query: "flimbrook".padEnd(201, "x") });
+
+      expect([longest.status, overlong.status]).toEqual([
+        HOSTED_HTTP_STATUS.OK,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+      ]);
     }),
   );
 });
