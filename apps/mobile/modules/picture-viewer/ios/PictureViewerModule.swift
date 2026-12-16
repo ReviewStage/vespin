@@ -68,6 +68,13 @@ private func fitted(_ size: CGSize, in rect: CGRect) -> CGRect {
   return CGRect(x: rect.midX - fit.width / 2, y: rect.midY - fit.height / 2, width: fit.width, height: fit.height)
 }
 
+private let fillSlack: CGFloat = 2
+
+private func shownFrame(_ size: CGSize, in rect: CGRect) -> CGRect {
+  let fit = fitted(size, in: rect)
+  return rect.width - fit.width <= fillSlack && rect.height - fit.height <= fillSlack ? rect : fit
+}
+
 private func bytes(at url: URL) async throws -> Data {
   if url.isFileURL || url.scheme == "data" { return try Data(contentsOf: url) }
   return try await URLSession.shared.data(from: url).0
@@ -244,8 +251,8 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   var image: UIImage? { imageView.image }
 
   func pictureFrame(in space: UIView) -> CGRect? {
-    guard let image = imageView.image else { return nil }
-    return imageView.convert(fitted(image.size, in: imageView.bounds), to: space)
+    guard imageView.image != nil else { return nil }
+    return imageView.convert(imageView.bounds, to: space)
   }
 
   func hidePicture(_ hidden: Bool) { imageView.isHidden = hidden }
@@ -272,7 +279,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     scroll.decelerationRate = .fast
     view.addSubview(scroll)
 
-    imageView.contentMode = .scaleAspectFit
+    imageView.contentMode = .scaleToFill
     imageView.frame = scroll.bounds
     imageView.isAccessibilityElement = true
     imageView.accessibilityTraits = .image
@@ -299,7 +306,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
 
   private func fitPicture() {
     scroll.zoomScale = scroll.minimumZoomScale
-    let size = imageView.image.map { fitted($0.size, in: scroll.bounds).size } ?? scroll.bounds.size
+    let size = imageView.image.map { shownFrame($0.size, in: scroll.bounds).size } ?? scroll.bounds.size
     imageView.frame = CGRect(origin: .zero, size: size)
     scroll.contentSize = size
     centerPicture()
