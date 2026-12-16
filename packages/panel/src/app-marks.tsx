@@ -67,7 +67,7 @@ export function viaMarkOf(via: WriteVia | undefined): React.JSX.Element | undefi
   return via === undefined ? undefined : <WriteViaMark via={via} />;
 }
 
-export function WriteViaMark({ via }: { via: WriteVia }): React.JSX.Element {
+function WriteViaMark({ via }: { via: WriteVia }): React.JSX.Element {
   const cli = via.clientId === FIRST_PARTY_OAUTH_CLIENT_ID.CLI;
 
   return (
