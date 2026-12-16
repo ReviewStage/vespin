@@ -93,7 +93,7 @@ import {
   readMemorySources,
   rememberMemory,
 } from "../memory-store.js";
-import { createTask, saveDescriptionText } from "../task-store.js";
+import { createTask, saveDescriptionText, updateTask } from "../task-store.js";
 import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
 
 it.layer(getTestDB())(
@@ -901,7 +901,7 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a thread on a task agent's picture stands on the task too, and is deleted with the picture",
+        "a thread on a task agent's picture stands on the task too, moves with the task to another workspace, and is deleted with the picture",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
@@ -939,6 +939,31 @@ it.layer(getTestDB())(
               [picture]: { open: 2, total: 2 },
             });
 
+            const elsewhere = yield* openWorkspace(owner);
+            yield* updateTask(owner, taskId, { organizationId: elsewhere });
+
+            expect(
+              Option.map(yield* readCommentThread(owner, fromTask.id, elsewhere), (thread) => [
+                thread.id,
+                thread.entries.length,
+              ]),
+            ).toEqual(Option.some([fromTask.id, 1]));
+            expect(
+              (yield* actOnCommentThread(
+                member(owner),
+                fromPicture.id,
+                {
+                  action: DESCRIPTION_COMMENT_ACTION.REPLY,
+                  clientKey: randomUUID(),
+                  words: "Moved.",
+                },
+                elsewhere,
+              )).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.DONE);
+            expect(Option.isNone(yield* readCommentThread(owner, fromTask.id, workspace))).toBe(
+              true,
+            );
+
             yield* Database.use((db) => db.delete(attachment).where(eq(attachment.id, picture)));
 
             expect(
@@ -950,7 +975,7 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a media thread whose id names no picture of its own task keeps its task, reads and takes replies there as before, and stays off a picture a teammate who cannot reach the task sees",
+        "a media thread whose id names no picture of its own task keeps its task and reads there as before, and a teammate who cannot reach the task reaches none of its threads through a picture",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
@@ -1000,6 +1025,31 @@ it.layer(getTestDB())(
             expect(Option.isNone(yield* readCommentThread(teammate, started[3]?.id ?? ""))).toBe(
               true,
             );
+
+            const transcript = yield* keepPicture(
+              owner,
+              yield* conversationOf(yield* openTaskAgent(owner, workspace, taskId)),
+            );
+
+            const onTranscript = threadOf(
+              yield* startMediaCommentThread(member(owner), commentOn(transcript, "Off by one.")),
+            );
+
+            expect(idsOf(yield* readMediaCommentThreads(owner, transcript))).toEqual(
+              Option.some([onTranscript.id]),
+            );
+            expect(Option.isNone(yield* readMediaCommentThreads(teammate, transcript))).toBe(true);
+            expect(yield* readMediaCommentCounts(teammate, [transcript])).toEqual({});
+            expect(Option.isNone(yield* readCommentThread(teammate, onTranscript.id))).toBe(true);
+            expect(
+              (yield* actOnCommentThread(member(teammate), onTranscript.id, {
+                action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+              })).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_THREAD);
+            expect(
+              (yield* startMediaCommentThread(member(teammate), commentOn(transcript, "Me too.")))
+                .status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_MEDIA);
 
             const thread = started[0]?.id ?? "";
 
