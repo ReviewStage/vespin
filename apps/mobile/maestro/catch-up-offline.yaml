@@ -83,4 +83,4 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: catch-up-offline-end
-- assertVisible: "(?s).*Waiting for connection · 3 answers queued\\..*"
+- assertVisible: "(?s).*Waiting for connection\\. 3 answers will send when you're back online\\..*"

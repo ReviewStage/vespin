@@ -911,22 +911,22 @@ describe("catchUpDelivery and catchUpTally offline status", () => {
   });
 
   it("appends quiet queued and failed status lines to catchUpTally without changing online wording", () => {
-    expect(catchUpTally({ sent: 3, skipped: 7, later: 0 })).toBe("3 answers sent · 7 skipped.");
+    expect(catchUpTally({ sent: 3, skipped: 7, later: 0 })).toBe("3 answers sent, 7 skipped.");
     expect(catchUpTally({ sent: 3, skipped: 7, later: 0 }, { queued: 0, failed: 0 })).toBe(
-      "3 answers sent · 7 skipped.",
+      "3 answers sent, 7 skipped.",
     );
     expect(catchUpDeliveryWords({ queued: 0, failed: 0 })).toBeUndefined();
     expect(catchUpTally({ sent: 2, skipped: 1, later: 0 }, { queued: 1, failed: 0 })).toBe(
-      "1 answer sent · 1 skipped.\nWaiting for connection · 1 answer queued.",
+      "1 answer sent, 1 skipped.\nWaiting for connection. 1 answer will send when you're back online.",
     );
     expect(catchUpTally({ sent: 3, skipped: 0, later: 0 }, { queued: 3, failed: 0 })).toBe(
-      "Waiting for connection · 3 answers queued.",
+      "Waiting for connection. 3 answers will send when you're back online.",
     );
     expect(catchUpTally({ sent: 1, skipped: 0, later: 0 }, { queued: 0, failed: 1 })).toBe(
       "1 answer couldn't be sent. Check Drafts & sent.",
     );
     expect(catchUpTally({ sent: 4, skipped: 1, later: 0 }, { queued: 2, failed: 1 })).toBe(
-      "1 answer sent · 1 skipped.\nWaiting for connection · 2 answers queued.\n1 answer couldn't be sent. Check Drafts & sent.",
+      "1 answer sent, 1 skipped.\nWaiting for connection. 2 answers will send when you're back online.\n1 answer couldn't be sent. Check Drafts & sent.",
     );
   });
 });
