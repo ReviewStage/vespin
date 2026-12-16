@@ -17,13 +17,13 @@ import {
   inboxFormValueSchema,
 } from "@repo/features/inbox-wire";
 import { literalsReadingUnknown } from "@repo/wire";
-import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
-import { Data, Effect, Option, Schema } from "effect";
-import { SqlSchema } from "effect/sql";
+import { and, asc, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import { Data, DateTime, Duration, Effect, Option, Schema } from "effect";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { attachment } from "../schemas/attachment.js";
-import { composerDraft } from "../schemas/composer-draft.js";
+import { composerDraft, composerDraftClear } from "../schemas/composer-draft.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
   type AttachmentBody,
@@ -42,7 +42,15 @@ class ComposerDraftFileGone extends Data.TaggedError("ComposerDraftFileGone") {}
 
 class ComposerDraftFilesTooLarge extends Data.TaggedError("ComposerDraftFilesTooLarge") {}
 
+class ComposerDraftCleared extends Data.TaggedError("ComposerDraftCleared") {}
+
 type ComposerDraftFilesRefused = ComposerDraftFileGone | ComposerDraftFilesTooLarge;
+
+type ComposerDraftPutRefused = ComposerDraftFilesRefused | ComposerDraftCleared;
+
+const CLEAR_KEPT_FOR = Duration.days(30);
+
+const PLACE_LOCK_SEED = 61;
 
 const ComposerDraftRowSchema = Schema.Struct({
   id: Schema.String,
@@ -236,6 +244,86 @@ const deleteDraftQuery = SqlSchema.findOneOption({
         .returning(TXID_RETURNING),
     ),
 });
+
+const PlaceRequestSchema = Schema.Struct({
+  userId: Schema.String,
+  organizationId: Schema.String,
+  placeKey: Schema.String,
+});
+
+const findClearedAt = SqlSchema.findOneOption({
+  Request: PlaceRequestSchema,
+  Result: Schema.Struct({ clearedAt: InstantColumnSchema }),
+  execute: ({ userId, organizationId, placeKey }) =>
+    Database.use((db) =>
+      db
+        .select({ clearedAt: composerDraftClear.clearedAt })
+        .from(composerDraftClear)
+        .where(
+          and(
+            eq(composerDraftClear.userId, userId),
+            eq(composerDraftClear.organizationId, organizationId),
+            eq(composerDraftClear.placeKey, placeKey),
+          ),
+        ),
+    ),
+});
+
+const keepClear = SqlSchema.void({
+  Request: Schema.Struct({ ...PlaceRequestSchema.fields, clearedAt: Schema.Date }),
+  execute: ({ userId, organizationId, placeKey, clearedAt }) =>
+    Database.use((db) =>
+      db
+        .insert(composerDraftClear)
+        .values({ userId, organizationId, placeKey, clearedAt })
+        .onConflictDoUpdate({
+          target: [
+            composerDraftClear.userId,
+            composerDraftClear.organizationId,
+            composerDraftClear.placeKey,
+          ],
+          set: {
+            clearedAt: sql`greatest(${composerDraftClear.clearedAt}, excluded.cleared_at)`,
+          },
+        }),
+    ),
+});
+
+const dropClear = SqlSchema.void({
+  Request: PlaceRequestSchema,
+  execute: ({ userId, organizationId, placeKey }) =>
+    Database.use((db) =>
+      db
+        .delete(composerDraftClear)
+        .where(
+          and(
+            eq(composerDraftClear.userId, userId),
+            eq(composerDraftClear.organizationId, organizationId),
+            eq(composerDraftClear.placeKey, placeKey),
+          ),
+        ),
+    ),
+});
+
+const dropClearsBefore = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
+  execute: ({ userId, before }) =>
+    Database.use((db) =>
+      db
+        .delete(composerDraftClear)
+        .where(
+          and(eq(composerDraftClear.userId, userId), lt(composerDraftClear.clearedAt, before)),
+        ),
+    ),
+});
+
+function lockingPlace(userId: string, organizationId: string, placeKey: string) {
+  return Effect.flatMap(
+    SqlClient.SqlClient,
+    (client) =>
+      client`select pg_advisory_xact_lock(hashtextextended(${placeKey}, hashtextextended(${organizationId}, hashtextextended(${userId}, ${PLACE_LOCK_SEED}))))`,
+  );
+}
 
 const FileRowSchema = Schema.Struct({
   id: Schema.String,
@@ -461,13 +549,29 @@ export function upsertComposerDraft(
   draft: ComposerDraftToKeep,
 ): Effect.Effect<
   Option.Option<ComposerDraftUpserted>,
-  StoreFailure | ComposerDraftFilesRefused,
+  StoreFailure | ComposerDraftPutRefused,
   DatabaseServices
 > {
   return deletingAttachments(
     Effect.gen(function* () {
       if (!(yield* isWorkspaceMember(userId, draft.organizationId))) {
         return Option.none();
+      }
+
+      const place = {
+        userId,
+        organizationId: draft.organizationId,
+        placeKey: draft.placeKey,
+      };
+
+      yield* lockingPlace(userId, draft.organizationId, draft.placeKey);
+      const cleared = yield* findClearedAt(place);
+
+      if (
+        Option.isSome(cleared) &&
+        cleared.value.clearedAt.getTime() >= draft.updatedAt.getTime()
+      ) {
+        return yield* Effect.fail(new ComposerDraftCleared());
       }
 
       const written = yield* upsertDraftQuery({
@@ -486,6 +590,8 @@ export function upsertComposerDraft(
 
       if (Option.isSome(written)) {
         const { txid, ...kept } = written.value;
+
+        if (Option.isSome(cleared)) yield* dropClear(place);
 
         if (draft.files === undefined) return Option.some({ draft: kept, txid });
         const withFiles = yield* replaceDraftFiles(userId, kept, draft.files, draft.updatedAt);
@@ -514,6 +620,17 @@ export function deleteComposerDraft(
     Effect.gen(function* () {
       if (!(yield* isWorkspaceMember(userId, organizationId))) {
         return Option.none();
+      }
+
+      yield* lockingPlace(userId, organizationId, placeKey);
+
+      if (updatedAt !== undefined) {
+        yield* keepClear({ userId, organizationId, placeKey, clearedAt: updatedAt });
+        const now = yield* DateTime.nowAsDate;
+        yield* dropClearsBefore({
+          userId,
+          before: new Date(now.getTime() - Duration.toMillis(CLEAR_KEPT_FOR)),
+        });
       }
 
       const deleted = yield* deleteDraftQuery({

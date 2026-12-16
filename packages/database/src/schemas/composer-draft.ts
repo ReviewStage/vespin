@@ -5,7 +5,17 @@ import {
 } from "@repo/features/composer-draft-wire";
 import { INBOX_REPLY, type InboxFormValue, type InboxReplyKind } from "@repo/features/inbox-wire";
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { bound, literal, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
 
@@ -56,5 +66,27 @@ export const composerDraft = pgTable(
       sql`${table.press} is null or ${table.press} in (${REPLY_KINDS})`,
     ),
     check("composer_draft_revision", sql`${table.revision} is null or ${table.revision} >= 0`),
+  ],
+);
+
+export const composerDraftClear = pgTable(
+  "composer_draft_clear",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    placeKey: text("place_key").notNull(),
+    clearedAt: timestamptz("cleared_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "composer_draft_clear_pkey",
+      columns: [table.userId, table.organizationId, table.placeKey],
+    }),
+    index("composer_draft_clear_user_cleared").on(table.userId, table.clearedAt),
+    index("composer_draft_clear_organization").on(table.organizationId),
   ],
 );

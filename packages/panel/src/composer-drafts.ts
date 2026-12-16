@@ -708,6 +708,8 @@ const cloudWorkspaceByOwner = new Map<Owner, Map<string, string>>();
 
 const cloudTombstonesByOwner = new Map<Owner, Map<string, number>>();
 
+const cloudRemovingByOwner = new Map<Owner, Set<string>>();
+
 function pendingCloudOf(owner: Owner): Map<string, ComposerDraftPlace> {
   const standing = pendingCloudByOwner.get(owner);
 
@@ -787,6 +789,21 @@ function sendCloudRemove(owner: Owner, place: ComposerDraftPlace, updatedAt: num
 
   if (workspaceId === undefined) return;
   void sink.remove({ workspaceId, placeKey, updatedAt }).catch(() => undefined);
+}
+
+function removeStaleCloudRow(owner: Owner, row: ComposerDraftLiveRow, updatedAt: number): void {
+  const sink = cloudSinkByOwner.get(owner);
+
+  if (sink === undefined) return;
+  const removing = cloudRemovingByOwner.get(owner) ?? new Set<string>();
+  cloudRemovingByOwner.set(owner, removing);
+
+  if (removing.has(row.placeKey)) return;
+  removing.add(row.placeKey);
+
+  void sink
+    .remove({ workspaceId: row.workspaceId, placeKey: row.placeKey, updatedAt })
+    .finally(() => removing.delete(row.placeKey));
 }
 
 function flushCloudDrafts(owner: Owner): void {
@@ -1040,6 +1057,8 @@ function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): 
         next = withDraft(next, place, merged);
         changed = true;
       }
+    } else if (row.updatedAt <= tombstoneAt) {
+      removeStaleCloudRow(owner, row, tombstoneAt);
     } else if (
       local !== undefined &&
       row.updatedAt === (local.updatedAt ?? 0) &&
@@ -1547,6 +1566,7 @@ function forgetWindow(): void {
   cloudSeenByOwner.clear();
   cloudWorkspaceByOwner.clear();
   cloudTombstonesByOwner.clear();
+  cloudRemovingByOwner.clear();
   cloudSinkByOwner.clear();
 
   for (const owner of draftsByOwner.keys()) changeDrafts(owner, FORGET);

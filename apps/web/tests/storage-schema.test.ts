@@ -63,6 +63,7 @@ const DECLARED_TABLES = [
   "claude_session_blob",
   "claude_session_entries",
   "composer_draft",
+  "composer_draft_clear",
   "conversation_usage",
   "conversation_usage_models",
   "conversations",
