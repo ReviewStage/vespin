@@ -25,7 +25,7 @@ GitHub authorizes the Vespin GitHub App, whose tokens we store encrypted.
 
 We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
-attachments, and saved memories. Members of a workspace can see its content,
+attachments, saved memories, and the rules agents follow. Members of a workspace can see its content,
 except tasks on repositories their GitHub access doesn't reach and other
 members' private agents. Your unsent replies to agents and inbox items, with
 the pictures and files attached to them, are stored so they follow you to your

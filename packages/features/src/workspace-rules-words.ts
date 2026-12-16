@@ -45,6 +45,8 @@ export const RULE_EDITOR_WORDS = {
 
 export const RULE_COPIED = "Rule copied";
 
+export const RULE_SAME_WORDS = "Another rule already says that.";
+
 export const DELETE_RULE_QUESTION = {
   title: "Delete this rule?",
   body: "Agents and Managers stop following it from their next turn.",

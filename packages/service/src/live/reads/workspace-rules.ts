@@ -35,6 +35,7 @@ export const workspaceRulesRead = bindLiveRead(WORKSPACE_RULES_READ, {
   ],
   topics: ({ userId, workspaceId }) => [
     [TOPIC.WORKSPACE_RULES, workspaceId],
+    [TOPIC.WORKSPACE_PEOPLE, workspaceId],
     [TOPIC.ACCOUNT, userId],
   ],
   statements: ({ userId, workspaceId }) => ({

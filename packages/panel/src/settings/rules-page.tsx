@@ -3,8 +3,10 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords, readFailedWords, SIGNED_OUT_WORDS } from "@repo/features/words";
 import {
   WORKSPACE_RULE_BOUNDS,
+  WORKSPACE_RULE_WRITTEN,
   type WorkspaceRule,
   type WorkspaceRulesAnswer,
+  type WorkspaceRuleWriteAnswer,
 } from "@repo/features/workspace-rule-wire";
 import {
   DELETE_RULE_QUESTION,
@@ -13,6 +15,7 @@ import {
   RULE_COPIED,
   RULE_EDITOR_WORDS,
   RULE_LINE_WORDS,
+  RULE_SAME_WORDS,
   RULES_PAGE_WORDS,
   rulesMeterWords,
 } from "@repo/features/workspace-rules-words";
@@ -305,9 +308,22 @@ function RulesMeter({ pinned, onAdd }: { pinned: number; onAdd: () => void }): R
   );
 }
 
+const SAME_WORDS_OUTCOMES: ReadonlySet<string> = new Set([
+  WORKSPACE_RULE_WRITTEN.ALREADY_PINNED,
+  WORKSPACE_RULE_WRITTEN.ALREADY_PROPOSED,
+]);
+
 function written(sent: Promise<unknown>): Promise<ActionResult> {
   return sent.then(
     () => ANSWER_ACCEPTED,
+    (cause: unknown) => rejectedWith(actFailureWords(cause)),
+  );
+}
+
+function wrote(sent: Promise<WorkspaceRuleWriteAnswer>): Promise<ActionResult> {
+  return sent.then(
+    (answer) =>
+      SAME_WORDS_OUTCOMES.has(answer.outcome) ? rejectedWith(RULE_SAME_WORDS) : ANSWER_ACCEPTED,
     (cause: unknown) => rejectedWith(actFailureWords(cause)),
   );
 }
@@ -340,16 +356,18 @@ function useRuleEditor(workspaceId: string, standing: ReadonlySet<string>) {
 
     const sent =
       rule === undefined
-        ? add({ workspaceId, text })
+        ? wrote(add({ workspaceId, text }))
         : kind === EDITING.PIN
-          ? approve(
-              text === rule.text
-                ? { workspaceId, id: rule.id }
-                : { workspaceId, id: rule.id, text },
+          ? written(
+              approve(
+                text === rule.text
+                  ? { workspaceId, id: rule.id }
+                  : { workspaceId, id: rule.id, text },
+              ),
             )
-          : edit({ workspaceId, id: rule.id, text });
+          : wrote(edit({ workspaceId, id: rule.id, text }));
 
-    void written(sent).then(refusalToast);
+    void sent.then(refusalToast);
   };
 
   const { held, onExited } = useHeldThroughExit(editing);

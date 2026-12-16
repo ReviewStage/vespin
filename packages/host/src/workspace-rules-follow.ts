@@ -127,7 +127,12 @@ type RuleDeclaration<Input, Answer> = WriteDeclaration<
 function confirmed<Answer>(
   sent: RuleWritten<Answer>,
 ): Written<FieldChange<WorkspaceRuleLiveRow>, Answer> | Refused<Answer> {
-  return "refused" in sent ? sent : { answer: sent.answer, txid: sent.written.txid };
+  if ("refused" in sent) return sent;
+  const { txid } = sent.written;
+
+  return txid === undefined
+    ? { answer: sent.answer, txid, taken: () => ({}) }
+    : { answer: sent.answer, txid };
 }
 
 export function ruleAdded<Answer>(
