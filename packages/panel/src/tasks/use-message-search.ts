@@ -1,6 +1,10 @@
 import { readerZone } from "@repo/features/date-mention";
 import type { MessageSearchHit } from "@repo/features/message-search-live";
-import { type MessageSearchAsked, messageSearchAsked } from "@repo/features/message-search-query";
+import {
+  type MessageSearchAsked,
+  type MessageSearchSort,
+  messageSearchAsked,
+} from "@repo/features/message-search-query";
 import { TASK_SEARCH_PAUSE_MILLIS } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -30,13 +34,14 @@ export function useMessageSearch(
   typed: string,
   workspaceId: string | undefined,
   asked: boolean,
+  order?: MessageSearchSort,
 ): MessageSearchRead {
   const wanted =
     asked && workspaceId !== undefined
-      ? messageSearchAsked(typed, readerZone(), undefined, workspaceId)
+      ? messageSearchAsked(typed, readerZone(), order, workspaceId)
       : undefined;
 
-  const [settled, setSettled] = useState<MessageSearchAsked | undefined>(undefined);
+  const [settled, setSettled] = useState<MessageSearchAsked | undefined>(wanted);
   const waiting = wanted !== undefined && !sameAsk(wanted, settled);
   const query = wanted?.query;
   const filters = wanted?.filters;

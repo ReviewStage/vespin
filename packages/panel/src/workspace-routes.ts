@@ -131,6 +131,31 @@ export function useDraftsRoute(): DraftsRoute {
   return { open, onOpen };
 }
 
+export interface SearchRoute {
+  readonly open: boolean;
+  readonly onOpen: (workspace: string) => void;
+}
+
+export function useSearchRoute(): SearchRoute {
+  const exits = useRoutedExits();
+  const navigate = useNavigate();
+  const here = useWindowPlace();
+  const open = here.place === ROUTED_PLACE.SEARCH;
+  const standingIn = open ? here.params.workspace : undefined;
+
+  const onOpen = (workspace: string) => {
+    if (standingIn === workspace) {
+      exits.stay();
+
+      return;
+    }
+
+    void navigate({ to: "/$workspace/search", params: { workspace } });
+  };
+
+  return { open, onOpen };
+}
+
 export function usePersonPreload(): PersonRoute["onPreload"] {
   const router = useRouter();
 

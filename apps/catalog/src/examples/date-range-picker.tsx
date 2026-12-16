@@ -1,5 +1,5 @@
 import { type DayRange, lastDays, monthRange } from "@repo/features/day-range";
-import { DateRangePicker, type DateRangePreset } from "@repo/ui";
+import { DateRangeChip, DateRangePicker, type DateRangePreset } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -28,6 +28,22 @@ function Picker({ from }: { from: DayRange }): React.JSX.Element {
   );
 }
 
+function Chip(): React.JSX.Element {
+  const [range, setRange] = useState<DayRange | undefined>(undefined);
+
+  return (
+    <DateRangeChip
+      label="Date"
+      words={range === undefined ? "Any time" : `${range.from} – ${range.to}`}
+      value={range}
+      today={TODAY}
+      presets={PRESETS}
+      cleared={{ value: "any", label: "Any time" }}
+      onChange={setRange}
+    />
+  );
+}
+
 function DateRangePickers(): React.JSX.Element {
   return (
     <>
@@ -36,6 +52,9 @@ function DateRangePickers(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="date-range-custom" title="Custom days">
         <Picker from={{ from: "2026-09-06", to: "2026-09-19" }} />
+      </CatalogSection>
+      <CatalogSection id="date-range-chip" title="A filter chip that may hold no range">
+        <Chip />
       </CatalogSection>
     </>
   );

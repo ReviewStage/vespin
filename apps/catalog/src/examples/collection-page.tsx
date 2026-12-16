@@ -9,6 +9,7 @@ import {
   ErrorState,
   LIST_ROW_CURRENT,
   List,
+  ListGroupHead,
   ListRow,
   MoreButton,
   PAGE_FRAME,
@@ -108,6 +109,7 @@ function Tasks({
       }
     >
       <List label="Tasks">
+        <ListGroupHead label="This week" />
         {TASKS.map((task) => (
           <ListRow
             key={task.id}
@@ -162,6 +164,7 @@ function TasksUnderToolbar({ state }: { state: CollectionState }): React.JSX.Ele
       }
     >
       <List label="Tasks">
+        <ListGroupHead label="This week" />
         {TASKS.map((task) => (
           <ListRow
             key={task.id}

@@ -13,6 +13,8 @@ const ROUTE_LOAD_ROUNDS = 80;
 
 let root: Root | undefined;
 
+let shown: TestWindowRouter | undefined;
+
 export async function settleWindow(): Promise<void> {
   for (let flush = 0; flush < FLUSHES; flush += 1) {
     await settleQueries();
@@ -51,6 +53,7 @@ export async function drawAppWindow(): Promise<(address: string) => Promise<void
 
   fakeAppPlatform({ ...QUIET_PANEL, ...DESKTOP_LINKS, applySessionReplay: () => undefined });
   const router = windowRouter(createMemoryHistory({ initialEntries: ["/app"] }));
+  shown = router;
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root?.render(withQueryClient(router.drawn())));
   await settleWindow();
@@ -61,7 +64,22 @@ export async function drawAppWindow(): Promise<(address: string) => Promise<void
   };
 }
 
+export async function stepAppWindowBack(): Promise<string> {
+  const router = shown;
+
+  if (router === undefined) throw new Error("The app window is drawn before it steps back.");
+  act(() => router.history.back());
+  await settleVisit(router);
+
+  return router.history.location.pathname;
+}
+
+export function appWindowAt(): string | undefined {
+  return shown?.history.location.pathname;
+}
+
 export function letAppWindowGo(): void {
   act(() => root?.unmount());
   root = undefined;
+  shown = undefined;
 }

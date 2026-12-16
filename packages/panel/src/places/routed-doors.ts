@@ -13,10 +13,17 @@ import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { askInboxFeed } from "../tasks/inbox-feed-asked.js";
+import { keptForOpening } from "../tasks/message-search-kept.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useVersionHistoryExits } from "../version-history-route.js";
-import { useBoardRoute, useDraftsRoute, usePersonPreload } from "../workspace-routes.js";
+import {
+  useBoardRoute,
+  useDraftsRoute,
+  usePersonPreload,
+  useSearchRoute,
+} from "../workspace-routes.js";
 import { useBackOr } from "./narrow-backs.js";
+import { useRoutedMemory } from "./routed-exits.js";
 import { ROUTED_PLACE, useWindowPlace } from "./routed-places.js";
 
 const NOTHING = (): void => undefined;
@@ -110,6 +117,25 @@ export function useDraftsDoor(tasks: Pick<TasksControl, "placeLeave" | "workspac
     open: () =>
       placeLeave.arrive(() => {
         if (workspace !== undefined) route.onOpen(stepOf(workspace));
+      }, NOTHING),
+  };
+}
+
+export interface SearchDoor {
+  readonly open: (typed: string) => void;
+}
+
+export function useSearchDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): SearchDoor {
+  const route = useSearchRoute();
+  const { messageSearch } = useRoutedMemory();
+  const { placeLeave, workspace } = tasks;
+
+  return {
+    open: (typed) =>
+      placeLeave.arrive(() => {
+        if (workspace === undefined) return;
+        messageSearch.setState((kept) => keptForOpening(kept, typed));
+        route.onOpen(stepOf(workspace));
       }, NOTHING),
   };
 }
