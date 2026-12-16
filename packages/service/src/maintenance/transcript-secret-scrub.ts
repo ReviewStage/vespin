@@ -1,4 +1,5 @@
 import {
+  longEnoughToScrub,
   longestFirst,
   redactedJson,
   redactedText,
@@ -58,6 +59,7 @@ const TotalsSchema = Schema.Struct({
   matched: Schema.Number,
   secrets: Schema.Struct({
     scrubbed: Schema.Number,
+    tooShortToScrub: Schema.Number,
     skipped: Schema.Number,
     unopened: Schema.Number,
   }),
@@ -101,6 +103,7 @@ export interface TranscriptSecretScrub {
   readonly workspaces: { readonly withSecrets: number; readonly matched?: number };
   readonly secrets: {
     readonly scrubbed: number;
+    readonly tooShortToScrub: number;
     readonly skipped: number;
     readonly unopened: number;
   };
@@ -147,7 +150,7 @@ function emptyTotals(): Totals {
   return {
     withSecrets: 0,
     matched: 0,
-    secrets: { scrubbed: 0, skipped: 0, unopened: 0 },
+    secrets: { scrubbed: 0, tooShortToScrub: 0, skipped: 0, unopened: 0 },
     stores: Object.fromEntries(ALL_STORES.map((store) => [store, { rows: 0, workspaces: 0 }])),
     secretMatches: [],
     written: Object.fromEntries(SCRUBBED_STORES.map((store) => [store, 0])),
@@ -160,7 +163,12 @@ const secretsOf = Effect.fnUntraced(function* (
   ring: KeyRing,
   organizationId: string,
 ): Effect.fn.Return<
-  { readonly kept: readonly string[]; readonly skipped: number; readonly unopened: number },
+  {
+    readonly kept: readonly string[];
+    readonly tooShortToScrub: number;
+    readonly skipped: number;
+    readonly unopened: number;
+  },
   StoreFailure,
   DatabaseServices
 > {
@@ -173,10 +181,12 @@ const secretsOf = Effect.fnUntraced(function* (
   });
 
   const named = values.filter(scrubsAsNamedSecret);
+  const tooShortToScrub = values.filter((value) => !longEnoughToScrub(value)).length;
 
   return {
     kept: longestFirst([...new Set(named)]),
-    skipped: values.length - named.length,
+    tooShortToScrub,
+    skipped: values.length - named.length - tooShortToScrub,
     unopened: opened.unopened,
   };
 });
@@ -384,6 +394,7 @@ export const scrubTranscriptSecrets = Effect.fnUntraced(function* (
       withSecrets: totals.withSecrets + 1,
       secrets: {
         scrubbed: totals.secrets.scrubbed + opened.kept.length,
+        tooShortToScrub: totals.secrets.tooShortToScrub + opened.tooShortToScrub,
         skipped: totals.secrets.skipped + opened.skipped,
         unopened: totals.secrets.unopened + opened.unopened,
       },

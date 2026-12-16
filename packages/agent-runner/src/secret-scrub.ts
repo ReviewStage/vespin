@@ -2,12 +2,21 @@ import { isRecord, isWireArray, isWireString, type WireValue } from "@repo/wire"
 
 const SECRET_REDACTED = "[redacted]";
 
-const NAMED_SECRET_MIN_LENGTH = 8;
+const NAMED_SECRET_MIN_LENGTH = 16;
+const DIGITLESS_SECRET_MIN_LENGTH = 24;
+const DIGIT = /\d/u;
 const PROTOCOL_WORD = /^[A-Za-z_]+$/u;
+
+export function longEnoughToScrub(value: string): boolean {
+  return (
+    value.length >= DIGITLESS_SECRET_MIN_LENGTH ||
+    (value.length >= NAMED_SECRET_MIN_LENGTH && DIGIT.test(value))
+  );
+}
 
 export function scrubsAsNamedSecret(value: string): boolean {
   return (
-    value.length >= NAMED_SECRET_MIN_LENGTH &&
+    longEnoughToScrub(value) &&
     !PROTOCOL_WORD.test(value) &&
     !value.includes("\u0000") &&
     !SECRET_REDACTED.includes(value)

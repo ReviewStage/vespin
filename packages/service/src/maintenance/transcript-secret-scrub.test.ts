@@ -25,7 +25,8 @@ import {
 const SECRET = "synthetic-deploy-value-0001";
 const LONGER = `${SECRET}-and-more`;
 const CONFIG = "synthetic-config-value-0002";
-const DIGITS = "20261215";
+const DIGITS = "1765843200123456";
+const WORDY = "staging-deploy-hostname";
 const RING = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
 
 const OTHER_RING = Result.getOrThrow(
@@ -132,6 +133,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
             { name: "MARKER", value: "[redacted]" },
             { name: "WITH_NUL", value: "synthetic\u0000value-0003" },
             { name: "BUILD_DAY", value: DIGITS },
+            { name: "DEPLOY_HOST", value: WORDY },
           ],
         });
         yield* saveWorkspaceVariables(OTHER_RING, mine.userId, {
@@ -157,13 +159,14 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
           mine.userId,
           mine.conversationId,
           3,
-          [{ type: "data-tick", data: { at: Number(`${DIGITS}00`) } }],
+          [{ type: "data-tick", data: { at: Number(DIGITS) } }],
           FIRST_ID,
         );
 
         const main = yield* said(mine.userId, mine.conversationId, 1, `deploy with ${SECRET} now`);
         const nested = yield* said(mine.userId, child, 1, `then ${LONGER}`);
         const config = yield* said(mine.userId, mine.conversationId, 2, `target ${CONFIG}`);
+        const host = yield* said(mine.userId, mine.conversationId, 4, `connect to ${WORDY}`);
         const elsewhere = yield* said(theirs.userId, theirs.conversationId, 1, `a ${SECRET}`);
 
         const [turn] = yield* db
@@ -183,7 +186,12 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         expect(whole.calls).toBe(1);
         expect(counted.calls).toBeGreaterThan(1);
         expect(counted.report).toEqual(whole.report);
-        expect(counted.report.secrets).toEqual({ scrubbed: 3, skipped: 3, unopened: 1 });
+        expect(counted.report.secrets).toEqual({
+          scrubbed: 3,
+          tooShortToScrub: 3,
+          skipped: 1,
+          unopened: 1,
+        });
         expect(counted.report.workspaces).toEqual({ withSecrets: 1, matched: 1 });
         expect(counted.report.stores?.messages).toEqual({ rows: 3, workspaces: 1 });
         expect(counted.report.stores?.turns).toEqual({ rows: 1, workspaces: 1 });
@@ -226,6 +234,7 @@ it.layer(getTestDB())("the one-off scrub of workspace secrets in stored transcri
         expect(scrubbed.revision).not.toBeNull();
         expect((yield* textOf(nested)).text).toContain("then [redacted]");
         expect((yield* textOf(config)).text).toContain(CONFIG);
+        expect((yield* textOf(host)).text).toContain(WORDY);
         expect((yield* textOf(elsewhere)).text).toContain(SECRET);
 
         const [detail] = yield* db

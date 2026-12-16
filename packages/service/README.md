@@ -2976,7 +2976,11 @@ Each call walks a few of a workspace's conversations at a time and stops after
 about 20 seconds, answering 202 with an opaque cursor of counts so far, which
 the script sends back until the job answers 200 with the totals. A row whose
 match lies outside any string, such as inside a number, is counted but left
-alone. It answers counts and value shapes, never a value.
+alone. It answers counts and value shapes, never a value. Like the runner,
+it hides only a value of at least 16 characters holding a digit, or of at
+least 24, and counts the shorter ones as too short to scrub, since replacing a
+word or a hostname wherever it appears would ruin transcripts without hiding
+anything.
 
 The sweep needs `CRON_SECRET`, which Vercel sends as the bearer on every
 scheduled call once it is set in the project. It guards the maintenance

@@ -345,6 +345,9 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
     const proxyBearer = "git-proxy-bearer-fixture";
     const workspaceSecret = "workspace-secret-variable-fixture";
     const longerSecret = `${workspaceSecret}-and-more`;
+    const sixteenWithDigits = "s3cr3t-v4lue-016";
+    const fifteenWithDigits = "s3cr3t-v4lue-15";
+    const digitless = "staging-deploy-hostname";
 
     const leak: Step = {
       emit: {
@@ -355,6 +358,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
             { type: "text", text: `${planToken} Authorization: Bearer ${proxyBearer}` },
             { type: "text", text: `deploy with ${workspaceSecret} to production` },
             { type: "text", text: `then ${longerSecret}` },
+            { type: "text", text: `${sixteenWithDigits} ${fifteenWithDigits} ${digitless}` },
             { type: "text", text: "a literal \\n stays" },
           ],
         },
@@ -372,7 +376,11 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
       CLOUDFLARE_API_TOKEN_LONGER: longerSecret,
       DEPLOY_TARGET: "production",
       WORD_SECRET: "assistant",
-      [RUNNER_ENV.SECRET_NAMES]: "CLOUDFLARE_API_TOKEN,CLOUDFLARE_API_TOKEN_LONGER,WORD_SECRET",
+      SIXTEEN_SECRET: sixteenWithDigits,
+      FIFTEEN_SECRET: fifteenWithDigits,
+      DIGITLESS_SECRET: digitless,
+      [RUNNER_ENV.SECRET_NAMES]:
+        "CLOUDFLARE_API_TOKEN,CLOUDFLARE_API_TOKEN_LONGER,WORD_SECRET,SIXTEEN_SECRET,FIFTEEN_SECRET,DIGITLESS_SECRET",
     });
 
     yield* write(CONFIG);
@@ -387,6 +395,7 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
           { type: "text", text: "[redacted] Authorization: Bearer [redacted]" },
           { type: "text", text: "deploy with [redacted] to production" },
           { type: "text", text: "then [redacted]" },
+          { type: "text", text: `[redacted] ${fifteenWithDigits} ${digitless}` },
           { type: "text", text: "a literal \\n stays" },
         ],
       },
