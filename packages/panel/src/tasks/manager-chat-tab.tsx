@@ -1352,6 +1352,7 @@ function useManagerChatBox({
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
+    readonly takesDrops?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1373,6 +1374,7 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
+        takesDrops={wiring.takesDrops}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -1906,6 +1908,7 @@ function ManagerChatTabBody({
                     : managerFirstAsk(chat, name, agent.managerRole),
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
+                takesDrops: true,
               })}
             </div>
           </AgentTabFoot>

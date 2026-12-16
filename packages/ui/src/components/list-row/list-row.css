@@ -57,6 +57,11 @@
     background: var(--ui-color-fill-selected);
   }
 
+  .ui-list-row[data-drop-target="true"],
+  .ui-list-row[data-drop-target="true"][data-current="true"][data-current-look] {
+    background-image: linear-gradient(var(--ui-color-fill-selected), var(--ui-color-fill-selected));
+  }
+
   .ui-list-row-main {
     padding: var(--ui-list-row-inset-block) var(--ui-list-row-inset-inline);
     border-radius: inherit;
@@ -206,7 +211,8 @@
   .ui-list-row[data-ink="sidebar"]:is(
       [data-current="true"],
       [data-unread="true"],
-      [data-menu-open="true"]
+      [data-menu-open="true"],
+      [data-drop-target="true"]
     )
     :is(.ui-list-row-title, .ui-list-row-lead[data-at="above"]) {
     color: var(--ui-color-text);

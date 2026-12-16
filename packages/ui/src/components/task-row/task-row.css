@@ -31,6 +31,10 @@
     }
   }
 
+  .ui-task-row[data-drop-target="true"] {
+    --ui-task-row-hover: var(--ui-color-fill-selected);
+  }
+
   .ui-task-row:dir(rtl) {
     --ui-task-row-aside: var(--ui-task-row-more-room);
   }

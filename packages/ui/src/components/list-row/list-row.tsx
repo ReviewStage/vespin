@@ -3,6 +3,7 @@ import { Predicate } from "effect";
 import {
   type CSSProperties,
   createContext,
+  type DragEvent,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -135,6 +136,31 @@ function foldAsked(fold: ListRowFold, open: boolean, every: boolean): void {
 export interface ListRowShortcut {
   readonly chord: ReactNode;
   readonly keys: string;
+}
+
+export interface ListRowDrop {
+  readonly over: boolean;
+  readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
+  readonly onDragLeave: (event: DragEvent<HTMLElement>) => void;
+  readonly onDrop: (event: DragEvent<HTMLElement>) => void;
+}
+
+export interface ListRowDropProps {
+  readonly "data-drop-target"?: "true" | undefined;
+  readonly onDragOver?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+  readonly onDragLeave?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+  readonly onDrop?: ((event: DragEvent<HTMLElement>) => void) | undefined;
+}
+
+export function rowDropProps(drop: ListRowDrop | undefined): ListRowDropProps {
+  if (drop === undefined) return {};
+
+  return {
+    "data-drop-target": drop.over ? "true" : undefined,
+    onDragOver: drop.onDragOver,
+    onDragLeave: drop.onDragLeave,
+    onDrop: drop.onDrop,
+  };
 }
 
 export interface ListRowNest {
@@ -546,6 +572,7 @@ export function ListRow({
   unreadWords,
   place,
   placeKey,
+  drop,
 }: {
   leading?: ReactNode;
   leadingControl?: boolean | undefined;
@@ -601,6 +628,7 @@ export function ListRow({
   unreadWords?: string | undefined;
   place?: VirtualRowPlace | undefined;
   placeKey?: string | undefined;
+  drop?: ListRowDrop | undefined;
 }): React.JSX.Element {
   const linkAddress = useLinkAddress(linkHref);
   const pressElement = useRef<HTMLButtonElement | null>(null);
@@ -1010,6 +1038,7 @@ export function ListRow({
         data-end-apart={apart ? "true" : undefined}
         data-attachments={said(attachments) ? "true" : undefined}
         data-place-key={placeKey}
+        {...rowDropProps(drop)}
         onKeyDown={rowMenu.onKeyDown}
         {...withContextMenu(rowMenu.doors, {})}
         style={{ ...place?.style, ...rowProperties(depth) }}
