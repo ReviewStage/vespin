@@ -37,6 +37,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
+  CornerCount,
   cn,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
@@ -129,6 +130,8 @@ import {
   type PageCommentOn,
   pageDraftPlace,
   threadsByElement,
+  unreadComments,
+  unreadLabel,
   withQuote,
 } from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
@@ -283,7 +286,7 @@ interface FrameComments {
   readonly picking: boolean;
   readonly shown: string | undefined;
   readonly covered: number;
-  readonly hinted: string | undefined;
+  readonly hinted: readonly string[] | undefined;
   readonly marks: readonly PageMark[];
   readonly onPicked: (picked: PagePicked) => void;
   readonly onStopped: () => void;
@@ -311,6 +314,10 @@ function sameMarks(a: readonly PageMark[], b: readonly PageMark[]): boolean {
   );
 }
 
+function samePaths(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((path, at) => path === b[at]);
+}
+
 function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: FrameComments) {
   const latest = useRef(asks);
   latest.current = asks;
@@ -325,7 +332,7 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
     picking: boolean;
     shown: string | undefined;
     covered: number;
-    hinted: string | undefined;
+    hinted: readonly string[] | undefined;
     marks: readonly PageMark[];
   }>({ picking: false, shown: undefined, covered: 0, hinted: undefined, marks: [] });
 
@@ -340,8 +347,13 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
       post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown ?? "", covered });
     }
 
-    if (hinted !== told.current.hinted) {
-      post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.HINT, path: hinted ?? "" });
+    if (!samePaths(hinted ?? [], told.current.hinted ?? [])) {
+      post({
+        type: PAGE_PICK_TYPE,
+        act: PAGE_PICK_ACT.HINT,
+        path: hinted?.[0] ?? "",
+        paths: hinted ?? [],
+      });
     }
 
     if (!sameMarks(marks, told.current.marks)) {
@@ -846,7 +858,7 @@ function PagePaneBody({
     [pins.hidden, threads, reviewing?.held, draftedOn],
   );
 
-  const [hinted, setHinted] = useState<string | undefined>(undefined);
+  const [hinted, setHinted] = useState<readonly string[] | undefined>(undefined);
   const [showing, setShowing] = useState<string | undefined>(undefined);
 
   const shown =
@@ -885,6 +897,10 @@ function PagePaneBody({
   const toggleLabel = showingSource ? "View page" : "View source";
   const toggleView = () => setView(showingSource ? PAGE_VIEW.PAGE : PAGE_VIEW.SOURCE);
   const commentsLabel = commenting.column ? "Hide comments" : "Show comments";
+
+  const unreadThreads =
+    comments === undefined ? 0 : unreadComments(comments.control.threads, comments.doors.me);
+
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
@@ -1082,10 +1098,14 @@ function PagePaneBody({
               )}
             />
           ) : null}
-          <Tooltip label={commentsLabel}>
+          <Tooltip label={unreadLabel(commentsLabel, unreadThreads)}>
             <IconButton
-              icon={<MessageSquareTextIcon aria-hidden="true" />}
-              label={commentsLabel}
+              icon={
+                <CornerCount count={unreadThreads}>
+                  <MessageSquareTextIcon aria-hidden="true" />
+                </CornerCount>
+              }
+              label={unreadLabel(commentsLabel, unreadThreads)}
               aria-expanded={commenting.column}
               onClick={commenting.toggleColumn}
             />

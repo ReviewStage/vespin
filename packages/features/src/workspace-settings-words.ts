@@ -97,8 +97,7 @@ export const TRANSFER_WORDS = {
 export const PULL_REQUEST_FOOTER_WORDS = {
   HEADING: "Pull requests",
   LABEL: "Say where an agent's work started",
-  DETAIL:
-    "End each pull request an agent opens with one line linking where it was asked, the agent's page, and who asked for it.",
+  DETAIL: "Add a line to each agent's pull request linking where it was asked.",
   LOCKED: "Only an owner or admin can change this",
 } as const;
 

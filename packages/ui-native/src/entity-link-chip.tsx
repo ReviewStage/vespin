@@ -8,10 +8,12 @@ import { type LinkDestination, linkOf, pullRequestAddressOf } from "@repo/featur
 import { heldChipName } from "@repo/features/place-chip-model";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
+import { useLinkHoldMenu, usePullRequestHoldPreview } from "./chip-hold.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { useChipPullRequest } from "./chip-pull-requests.js";
+import { ContextMenu } from "./context-menu.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH } from "./glyph.js";
 import { NativeText as Text } from "./native-text.js";
@@ -36,6 +38,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: TEXT_SIZE.FOOTNOTE,
     fontWeight: "500",
+  },
+  held: {
+    flexShrink: 1,
+    maxWidth: "100%",
   },
   guest: {
     flexDirection: "row",
@@ -107,6 +113,9 @@ export function PullRequestLinkChip({
   const stacked = useAccessibilitySize();
   const address = pullRequestAddressOf(url);
   const synced = useChipPullRequest(url);
+  const onOpen = () => onOpenLink(url);
+  const menu = useLinkHoldMenu(url, onOpen);
+  const preview = usePullRequestHoldPreview({ page: url, onOpen });
 
   if (address === undefined) return null;
 
@@ -117,17 +126,29 @@ export function PullRequestLinkChip({
   const heard = look?.heard ?? `Pull request #${address.number}`;
 
   return (
-    <Press
-      accessibilityRole="link"
-      accessibilityLabel={heard}
-      onPress={() => onOpenLink(url)}
-      style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
+    <ContextMenu
+      key={url}
+      groups={menu}
+      title={preview === undefined ? label : undefined}
+      preview={preview}
+      corner={RADIUS.S}
+      style={styles.held}
     >
-      <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
-      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
-        {label}
-      </Text>
-    </Press>
+      <Press
+        accessibilityRole="link"
+        accessibilityLabel={heard}
+        onPress={onOpen}
+        style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
+      >
+        <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
+        <Text
+          numberOfLines={stacked ? undefined : 1}
+          style={[styles.label, { color: colors.TEXT }]}
+        >
+          {label}
+        </Text>
+      </Press>
+    </ContextMenu>
   );
 }
 

@@ -22,6 +22,7 @@ import {
   ButtonLink,
   CloseIcon,
   CopyButton,
+  CornerCount,
   DIALOG_SIZE,
   DIALOG_VEIL,
   Dialog,
@@ -85,7 +86,12 @@ import { useMemberDirectory } from "../member-directory.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
-import { COMMENTS_FILTER, type CommentsFilter } from "./comment-focus.js";
+import {
+  COMMENTS_FILTER,
+  type CommentsFilter,
+  unreadComments,
+  unreadLabel,
+} from "./comment-focus.js";
 import { COMMENTS_COLUMN, useCommentsColumn } from "./comments-column.js";
 import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
@@ -941,6 +947,11 @@ export function AttachmentViewer({
         }
       : undefined;
 
+  const unreadThreads =
+    mediaComments === undefined
+      ? 0
+      : unreadComments(mediaComments.control.threads, mediaComments.doors.me);
+
   const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1032,14 +1043,19 @@ export function AttachmentViewer({
                               icon={<MessageSquarePlusIcon aria-hidden="true" />}
                             />
                             <HeaderButton
-                              label={
+                              label={unreadLabel(
                                 commentsOpen
                                   ? VIEWER_LABEL.HIDE_COMMENTS
-                                  : VIEWER_LABEL.SHOW_COMMENTS
-                              }
+                                  : VIEWER_LABEL.SHOW_COMMENTS,
+                                unreadThreads,
+                              )}
                               expanded={commentsOpen}
                               onClick={toggleComments}
-                              icon={<MessageSquareTextIcon aria-hidden="true" />}
+                              icon={
+                                <CornerCount count={unreadThreads}>
+                                  <MessageSquareTextIcon aria-hidden="true" />
+                                </CornerCount>
+                              }
                             />
                           </>
                         )}
@@ -1141,12 +1157,17 @@ export function AttachmentViewer({
                         icon={<MessageSquarePlusIcon aria-hidden="true" />}
                       />
                       <HeaderButton
-                        label={
-                          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS
-                        }
+                        label={unreadLabel(
+                          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
+                          unreadThreads,
+                        )}
                         expanded={commentsOpen}
                         onClick={toggleComments}
-                        icon={<MessageSquareTextIcon aria-hidden="true" />}
+                        icon={
+                          <CornerCount count={unreadThreads}>
+                            <MessageSquareTextIcon aria-hidden="true" />
+                          </CornerCount>
+                        }
                       />
                       <PlaceMore
                         thing={VIEWER_THING}
