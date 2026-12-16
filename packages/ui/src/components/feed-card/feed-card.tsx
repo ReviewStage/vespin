@@ -157,7 +157,7 @@ function FeedCardFrame({
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
         onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
-        {...drop?.target}
+        {...(folded ? undefined : drop?.target)}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
@@ -182,7 +182,7 @@ function FeedCardFrame({
             aria-hidden="true"
           />
         ) : null}
-        {drop?.overlay}
+        {folded ? null : drop?.overlay}
       </div>
     </Card>
   );
