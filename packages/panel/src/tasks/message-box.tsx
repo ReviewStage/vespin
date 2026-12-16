@@ -510,7 +510,12 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
     if (drop.words !== undefined && !files.pasteText(drop.words)) {
       const before = words.get();
       const gap = before === "" || /\s$/u.test(before) ? "" : " ";
-      handle.markEnd().insert(`${gap}${drop.words}`);
+      const placed = `${gap}${drop.words}`;
+      const fits = before.length + placed.length <= options.maxLength;
+
+      if (!handle.markEnd().insert(placed) || !fits) {
+        say(SAID.CUT, pasteCutWords(options.maxLength));
+      }
     }
 
     handle.focus();

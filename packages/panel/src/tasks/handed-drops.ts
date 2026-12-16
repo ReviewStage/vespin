@@ -82,6 +82,26 @@ export function useHandedDrops(
   }, [to, ready]);
 }
 
+export function useDropsHanded(to: string | undefined, handed: () => void): void {
+  const latest = useRef(handed);
+  latest.current = handed;
+
+  useEffect(() => {
+    if (to === undefined) return undefined;
+
+    const hear = () => {
+      if (heldNow(to) !== undefined) latest.current();
+    };
+
+    hear();
+    offers.add(hear);
+
+    return () => {
+      offers.delete(hear);
+    };
+  }, [to]);
+}
+
 function firstLink(list: string): string {
   return (
     list
