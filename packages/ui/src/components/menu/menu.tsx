@@ -627,6 +627,10 @@ function secondLine(action: MenuAction): boolean {
   return action.detail !== undefined && action.detailPlace !== MENU_DETAIL.BESIDE;
 }
 
+function hintedWords(action: MenuAction): string | undefined {
+  return action.replayPrivate === true ? undefined : action.label;
+}
+
 function ItemWords({
   masked,
   privately,
@@ -668,14 +672,14 @@ function ItemBody({
       <>
         {glyph}
         {action.tag === undefined ? (
-          <OneLine className="ui-menu-item-label min-w-0 flex-1" words={action.label}>
+          <OneLine className="ui-menu-item-label min-w-0 flex-1" words={hintedWords(action)}>
             <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
               {action.label}
             </ItemWords>
           </OneLine>
         ) : (
           <span className="ui-menu-item-tagged flex min-w-0 flex-1 items-center gap-ui-8">
-            <OneLine className="ui-menu-item-label min-w-0" words={action.label}>
+            <OneLine className="ui-menu-item-label min-w-0" words={hintedWords(action)}>
               <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
                 {action.label}
               </ItemWords>
@@ -703,7 +707,7 @@ function ItemBody({
         {action.tag === undefined || beside ? (
           <OneLine
             className={cn("ui-menu-item-label min-w-0", beside ? "flex-initial" : "flex-none")}
-            words={action.label}
+            words={hintedWords(action)}
           >
             <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
               {action.label}
@@ -711,7 +715,7 @@ function ItemBody({
           </OneLine>
         ) : (
           <span className="ui-menu-item-tagged flex min-w-0 flex-none items-center gap-ui-8">
-            <OneLine className="ui-menu-item-label min-w-0" words={action.label}>
+            <OneLine className="ui-menu-item-label min-w-0" words={hintedWords(action)}>
               <ItemWords masked={action.replayMasked} privately={action.replayPrivate}>
                 {action.label}
               </ItemWords>

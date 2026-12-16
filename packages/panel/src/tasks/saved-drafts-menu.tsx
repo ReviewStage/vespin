@@ -82,15 +82,17 @@ export function useSavedDraftsSend(
           },
         ]
       : []),
-    ...drafts.saved.map((kept) => savedRow(kept, held, drafts.pick)),
+    ...drafts.saved.map((kept) =>
+      savedRow(kept, held || drafts.boxArriving || drafts.arriving(kept.place), drafts.pick),
+    ),
   ];
 
   const saving: readonly MenuEntry[] = [
     {
       label: SAVED_DRAFTS_WORDS.SAVE,
-      disabled: held || !drafts.boxHolds,
+      disabled: held || drafts.boxArriving || !drafts.boxHolds,
       onSelect: () => {
-        if (!held) drafts.save();
+        if (!held && !drafts.boxArriving) drafts.save();
       },
     },
   ];

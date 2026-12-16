@@ -2143,9 +2143,20 @@ function movedDraft(draft: Draft): Draft {
 
 const NO_SAVED: readonly KeptDraft<SavedPlace>[] = [];
 
+function filesArrivingAt(place: DraftPlace): boolean {
+  const cloud = cloudPlaceOf(place);
+
+  return (
+    cloud !== undefined &&
+    cloudFilesAt(ownerStore.state, composerDraftPlaceKey(cloud)).missing.size > 0
+  );
+}
+
 export interface SavedDrafts {
   readonly saved: readonly KeptDraft<SavedPlace>[];
   readonly boxHolds: boolean;
+  readonly boxArriving: boolean;
+  readonly arriving: (place: SavedPlace) => boolean;
   readonly save: () => void;
   readonly pick: (place: SavedPlace) => void;
 }
@@ -2161,13 +2172,19 @@ export function useSavedDrafts(place: AgentDraftPlace | undefined): SavedDrafts 
     place === undefined ? false : holds(draftIn(drafts, place)),
   );
 
+  const boxArriving = useSelector(draftsStore, () =>
+    place === undefined ? false : filesArrivingAt(place),
+  );
+
   useStoreOnLeave();
 
   return {
     saved,
     boxHolds,
+    boxArriving,
+    arriving: filesArrivingAt,
     save: () => {
-      if (place === undefined) return;
+      if (place === undefined || filesArrivingAt(place)) return;
       const box = draftIn(draftsStore.state, place);
 
       if (!holds(box)) return;
@@ -2175,7 +2192,7 @@ export function useSavedDrafts(place: AgentDraftPlace | undefined): SavedDrafts 
       changeOwned({ place, next: () => EMPTY_DRAFT });
     },
     pick: (chosen) => {
-      if (place === undefined) return;
+      if (place === undefined || filesArrivingAt(place) || filesArrivingAt(chosen)) return;
       const picked = keptIn(draftsStore.state, chosen);
 
       if (picked === undefined) return;

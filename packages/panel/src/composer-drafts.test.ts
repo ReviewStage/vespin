@@ -1000,6 +1000,61 @@ it.effect(
     }),
 );
 
+it.effect("a saved draft whose files have not arrived stays put when picked", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+    const place: DraftPlace = {
+      kind: DRAFT_PLACE.AGENT,
+      taskId: INVITES.plan.id,
+      agentId: INVITES.agent.id,
+    };
+
+    const harness = cloudSyncHarness(DEAN, place);
+    harness.unreadable.add("saved-file");
+
+    harness.deliver([
+      {
+        id: "draft-saved-1",
+        workspaceId: "workspace-personal",
+        placeKey: "saved:phone",
+        place: {
+          kind: COMPOSER_DRAFT_PLACE.SAVED,
+          taskId: INVITES.plan.id,
+          agentId: INVITES.agent.id,
+          savedId: "phone",
+        },
+        text: "From phone [Picture 1]",
+        choices: null,
+        values: null,
+        steps: null,
+        press: null,
+        revision: null,
+        files: [
+          {
+            id: "saved-file",
+            name: "Picture 1",
+            mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+            byteCount: 5,
+          },
+        ],
+        updatedAt: Date.now() + 10_000,
+      },
+    ]);
+    yield* Effect.promise(settle);
+
+    const [chosen] = harness.saved();
+
+    if (chosen === undefined) throw new Error("The saved draft was not laid in.");
+    harness.pick(chosen.place);
+    yield* Effect.promise(settle);
+
+    expect(harness.draft().text).toBe("");
+    expect(harness.saved().map((kept) => kept.text)).toEqual(["From phone [Picture 1]"]);
+    expect(harness.removes).toHaveLength(0);
+  }),
+);
+
 it.effect("browser notes stay local-only", () =>
   Effect.gen(function* () {
     serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
