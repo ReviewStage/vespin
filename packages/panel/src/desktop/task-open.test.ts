@@ -29,7 +29,12 @@ import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
 import { runAppCommand } from "../app-commands.js";
 import { useAutomationsRoute } from "../automations-route.js";
-import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
+import {
+  type InboxMailThread,
+  type InboxRoute,
+  useInboxMailThread,
+  useInboxRoute,
+} from "../inbox-route.js";
 import { useHistoryRows } from "../places/history-rows.js";
 import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
@@ -85,6 +90,8 @@ const AGENT: AgentSummary = {
   status: AGENT_STATUS.COMPLETED,
   turnId: null,
 };
+
+const MANAGER_ID = "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32";
 
 const roots: Root[] = [];
 
@@ -292,6 +299,7 @@ function mountTab(
 ) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
+  let mail: InboxMailThread | undefined;
   let history: NavigationHistory | undefined;
   let tasks = listed;
   const drawn: (string | undefined)[] = [];
@@ -324,6 +332,7 @@ function mountTab(
       landIn: () => false,
     }).control;
     inbox = useInboxRoute();
+    mail = useInboxMailThread(MANAGER_ID);
     drawn.push(control.activeTaskId);
 
     return followsHistory
@@ -350,6 +359,7 @@ function mountTab(
     router,
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+    mail: () => mail ?? assert.fail("the Manager's Mail view stands"),
     history: () => history ?? assert.fail("the window's history stands"),
     drawnFrom: (at: number) =>
       drawn.slice(at).filter((taskId, index, all) => index === 0 || all[index - 1] !== taskId),
@@ -458,7 +468,7 @@ test("a Manager's thread opened from Drafts & sent is one step back, even once t
 async function mountReleaseManager() {
   const manager: ListedAgent = {
     ...AGENT,
-    id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
+    id: MANAGER_ID,
     taskId: null,
     workspaceId: PERSONAL.id,
     repository: null,
@@ -510,6 +520,40 @@ test("a link to a reply in a Manager's thread is one step back, even once the pa
   expect(tab.router.addresses().slice(opened)).toEqual([
     expect.stringMatching(new RegExp(`/agent/${manager.id}$`, "u")),
   ]);
+
+  await back();
+
+  expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
+test("each item opened in a Manager's Mail view is a step, so going back returns to the item before it", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/agent/${manager.id}`));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.INBOX));
+  await settle();
+
+  act(() => tab.mail().onThread("first-item", false));
+  await settle();
+  act(() => tab.mail().onThread("second-item", false));
+  await settle();
+  await back();
+
+  expect(tab.mail().thread).toBe("first-item");
+  expect(held().view.state).toBe(MANAGER_VIEW.INBOX);
+});
+
+test("a Manager's address naming a Mail item is one step back, even once its page stands on the Inbox tab", async () => {
+  const { tab, manager, held, back } = await mountReleaseManager();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  const opened = tab.router.addresses().length;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/agent/${manager.id}?thread=first-item`));
+  await settle();
+  act(() => held().view.setState(() => MANAGER_VIEW.INBOX));
+  await settle();
+
+  expect(tab.router.addresses().length).toBe(opened + 1);
 
   await back();
 

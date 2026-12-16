@@ -9,14 +9,22 @@ export function shownManagerView(view: ManagerView, developer: boolean): Manager
   return view === MANAGER_VIEW.TRANSCRIPT && !developer ? MANAGER_VIEW.MESSAGES : view;
 }
 
+export function managerViewOf(
+  chosen: ManagerView | undefined,
+  mailThread: string | undefined,
+): ManagerView {
+  if (chosen !== undefined) return chosen;
+
+  return mailThread === undefined ? MANAGER_VIEW.MESSAGES : MANAGER_VIEW.INBOX;
+}
+
 export function showsThreadBeside(view: ManagerView): boolean {
   return view !== MANAGER_VIEW.OVERVIEW;
 }
 
 export class ManagerPageHeld {
-  readonly view = new Store<ManagerView>(MANAGER_VIEW.MESSAGES);
+  readonly view = new Store<ManagerView | undefined>(undefined);
   readonly inboxThread = new Store<string | undefined>(undefined);
-  readonly mailThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
   readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
@@ -52,10 +60,11 @@ export class ManagerPagesHeld {
 export function useManagerStep(
   pages: ManagerPagesHeld,
   agentId: string | undefined,
+  mailThread: string | undefined,
 ): ManagerStep | undefined {
   const held = agentId === undefined ? UNHELD : pages.of(agentId);
   const developer = useAppStateSlice(selectDeveloperMode) === true;
-  const view = shownManagerView(useSelector(held.view), developer);
+  const view = shownManagerView(managerViewOf(useSelector(held.view), mailThread), developer);
   const thread = useSelector(held.besideThread);
 
   return useMemo(() => {

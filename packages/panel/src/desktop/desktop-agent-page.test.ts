@@ -150,6 +150,7 @@ async function mountManagerPage(
   landed = true,
   onRevealed: (ask: number) => void = () => undefined,
   developer = false,
+  address = `/acme/agent/${MANAGER.id}`,
 ) {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
@@ -171,7 +172,7 @@ async function mountManagerPage(
     onMessageRevealed: onRevealed,
   });
 
-  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const history = createMemoryHistory({ initialEntries: [address] });
   const root = createRootRoute();
   const places = createRoute({ getParentRoute: () => root, id: "places" });
   const workspace = createRoute({ getParentRoute: () => places, path: "/$workspace" });
@@ -186,8 +187,12 @@ async function mountManagerPage(
     },
   });
 
+  const agentIndex = createRoute({ getParentRoute: () => agent, path: "/" });
+
   const router = createRouter({
-    routeTree: root.addChildren([places.addChildren([workspace.addChildren([agent])])]),
+    routeTree: root.addChildren([
+      places.addChildren([workspace.addChildren([agent.addChildren([agentIndex])])]),
+    ]),
     history,
   });
 
@@ -312,6 +317,17 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
   await settleFrames();
 
   expect(threadPane?.contains(document.activeElement)).toBe(true);
+});
+
+test("a Manager's address naming a Mail item opens on its Inbox tab", async () => {
+  const { held } = await mountManagerPage(
+    true,
+    undefined,
+    false,
+    `/acme/agent/${MANAGER.id}?thread=item-key`,
+  );
+
+  expect(held.of(MANAGER.id).view.state).toBe(MANAGER_VIEW.INBOX);
 });
 
 test("closing one thread keeps the reveal asked for a message outside it", async () => {

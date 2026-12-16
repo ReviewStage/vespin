@@ -19,7 +19,7 @@ import {
 } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
 import { useManagerStep } from "../desktop/manager-page-held.js";
-import type { InboxRoute } from "../inbox-route.js";
+import { type InboxRoute, useInboxMailThread } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
@@ -702,7 +702,8 @@ export function useWindowHistory(input: {
   const agentShown =
     routed?.place === ROUTED_PLACE.AGENT && !narrow ? routed.params.agentId : undefined;
 
-  const heldStep = useManagerStep(tasks.managerPages, agentShown);
+  const managerMail = useInboxMailThread(agentShown).thread;
+  const heldStep = useManagerStep(tasks.managerPages, agentShown, managerMail);
   const listedAgents = useTaskListCollections().agents;
 
   const managerStep =
