@@ -13,7 +13,14 @@ const DETAIL_CHARS = 300;
 
 const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
 
-const ACTIVE_STATES: ReadonlySet<string> = new Set(["creating", "starting", "running", "resuming"]);
+const INSTABOX_ACTIVE_STATE = {
+  CREATING: "creating",
+  STARTING: "starting",
+  RUNNING: "running",
+  RESUMING: "resuming",
+} as const;
+
+const ACTIVE_STATES: ReadonlySet<string> = new Set(Object.values(INSTABOX_ACTIVE_STATE));
 
 class UsageUnread extends Data.TaggedError("UsageUnread")<{
   readonly gone: boolean;

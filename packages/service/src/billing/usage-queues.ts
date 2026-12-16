@@ -1,9 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { sandboxOwner } from "@repo/database/models/sandbox-owners";
 import {
-  latestSandboxChargeOccurredAt,
+  latestChargeOccurredAtForSourcePrefix,
   unsentSandboxChargeIds,
 } from "@repo/database/models/usage-charges";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   BeforeSandboxDelete,
@@ -49,7 +50,7 @@ import {
 } from "./sandbox-session-charges.js";
 import { hasBillableInstaboxUsage } from "./sandbox-session-price.js";
 import { SANDBOX_USAGE_CHECK, USAGE_SEND } from "./usage-queue-bounds.js";
-import { sendUsageCharges } from "./usage-sending.js";
+import { METRONOME_BACKDATING, sendUsageCharges } from "./usage-sending.js";
 
 export type UsageQueueServices =
   | DatabaseServices
@@ -83,7 +84,14 @@ const FIRST_CHECK = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_USAGE_CHECK.STOP_MAR
 
 const HOUR_MS = Duration.toMillis(Duration.hours(1));
 
-const MAX_INSTABOX_SCAN_HOURS = 365 * 24;
+const MAX_INSTABOX_SCAN_MS = Duration.toMillis(METRONOME_BACKDATING);
+
+function instaboxSourceBounds(sandboxName: string) {
+  return {
+    prefix: `${SANDBOX_PROVIDER.INSTABOX}:${sandboxName}:`,
+    upperBound: `${SANDBOX_PROVIDER.INSTABOX}:${sandboxName};`,
+  };
+}
 
 function floorUtcHour(timestampMs: number): number {
   return Math.floor(timestampMs / HOUR_MS) * HOUR_MS;
@@ -245,8 +253,15 @@ const consumeInstaboxUsageCheck = (sandboxName: string) =>
     const instabox = yield* InstaboxUsage;
     const now = yield* Clock.currentTimeMillis;
     const currentHourMs = floorUtcHour(now);
-    const latest = yield* latestSandboxChargeOccurredAt(sandboxName);
-    const earliestAllowedMs = currentHourMs - MAX_INSTABOX_SCAN_HOURS * HOUR_MS;
+    const { prefix, upperBound } = instaboxSourceBounds(sandboxName);
+
+    const latest = yield* latestChargeOccurredAtForSourcePrefix(
+      USAGE_KIND.SANDBOX_SESSION,
+      prefix,
+      upperBound,
+    );
+
+    const earliestAllowedMs = floorUtcHour(currentHourMs - MAX_INSTABOX_SCAN_MS);
 
     const scanFromMs = Math.max(
       earliestAllowedMs,

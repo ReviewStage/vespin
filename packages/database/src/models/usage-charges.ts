@@ -174,21 +174,26 @@ const findUnsentOfSandbox = SqlSchema.findAll({
     ),
 });
 
-const findLatestOfSandbox = SqlSchema.findAll({
-  Request: Schema.Struct({ sandboxName: Schema.String }),
+const findLatestBySourcePrefix = SqlSchema.findAll({
+  Request: Schema.Struct({
+    kind: usageKindSchema,
+    prefix: Schema.String,
+    upperBound: Schema.String,
+  }),
   Result: Schema.Struct({ occurredAt: Schema.Date }),
-  execute: ({ sandboxName }) =>
+  execute: ({ kind, prefix, upperBound }) =>
     Database.use((db) =>
       db
         .select({ occurredAt: usageChargeTable.occurredAt })
         .from(usageChargeTable)
         .where(
           and(
-            eq(usageChargeTable.kind, USAGE_KIND.SANDBOX_SESSION),
-            sql`(${usageChargeTable.figures} ->> 'sandboxName') = ${sandboxName}`,
+            eq(usageChargeTable.kind, kind),
+            gte(usageChargeTable.sourceId, prefix),
+            lt(usageChargeTable.sourceId, upperBound),
           ),
         )
-        .orderBy(desc(usageChargeTable.occurredAt))
+        .orderBy(desc(usageChargeTable.sourceId))
         .limit(1),
     ),
 });
@@ -502,10 +507,15 @@ export function unsentSandboxChargeIds(sandboxName: string): AgentStoreEffect<re
   return Effect.map(findUnsentOfSandbox({ sandboxName }), (rows) => rows.map((row) => row.id));
 }
 
-export function latestSandboxChargeOccurredAt(
-  sandboxName: string,
+export function latestChargeOccurredAtForSourcePrefix(
+  kind: UsageKind,
+  prefix: string,
+  upperBound: string,
 ): AgentStoreEffect<Date | undefined> {
-  return Effect.map(findLatestOfSandbox({ sandboxName }), (rows) => rows[0]?.occurredAt);
+  return Effect.map(
+    findLatestBySourcePrefix({ kind, prefix, upperBound }),
+    (rows) => rows[0]?.occurredAt,
+  );
 }
 
 export function earliestUnsentUsage(
