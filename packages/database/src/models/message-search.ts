@@ -316,7 +316,15 @@ function boosted(score: SQL<number>, weight: SQL): SQL<number> {
   return sql<number>`(${score} * ${weight})::float8`.mapWith(Number);
 }
 
-const ITEM_WAITS_ON = sql<string>`coalesce(${inboxItem.addresseeId}, (select ${task.assigneeId} from ${task} where ${task.id} = ${inboxItem.taskId}), ${inboxItem.userId})`;
+const ITEM_ADDRESSEE = sql<
+  string | null
+>`(select ${member.userId} from ${member} where ${member.organizationId} = ${inboxItem.organizationId} and ${member.userId} = ${inboxItem.addresseeId})`;
+
+const ITEM_ASSIGNEE = sql<
+  string | null
+>`(select ${task.assigneeId} from ${task} inner join ${member} on ${member.organizationId} = ${task.organizationId} and ${member.userId} = ${task.assigneeId} where ${task.id} = ${inboxItem.taskId})`;
+
+const ITEM_WAITS_ON = sql<string>`coalesce(${ITEM_ADDRESSEE}, ${ITEM_ASSIGNEE}, ${inboxItem.userId})`;
 
 const THREAD_STARTER = sql<
   string | null
