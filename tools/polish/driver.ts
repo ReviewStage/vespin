@@ -36,10 +36,14 @@ const STILL_MOTION_CSS = `
 }`;
 
 export function stillPageScript(theme: Theme): string {
+  return themedPageScript(theme, STILL_MOTION_CSS);
+}
+
+export function themedPageScript(theme: Theme, css = ""): string {
   return `
 (() => {
   const style = document.createElement("style");
-  style.textContent = ${JSON.stringify(STILL_MOTION_CSS)};
+  style.textContent = ${JSON.stringify(css)};
   const hold = (root) => {
     if (root.getAttribute("data-ui-theme") !== ${JSON.stringify(theme)}) root.setAttribute("data-ui-theme", ${JSON.stringify(theme)});
     if (!style.isConnected) root.append(style);
@@ -51,6 +55,13 @@ export function stillPageScript(theme: Theme): string {
   if (document.documentElement) lay(document.documentElement);
   else new MutationObserver((_, observer) => { if (document.documentElement) { observer.disconnect(); lay(document.documentElement); } }).observe(document, { childList: true });
 })();`;
+}
+
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 interface RoleOptions {
@@ -118,6 +129,7 @@ interface PlaywrightLocator {
   hover(options: TimeoutOptions): Promise<void>;
   waitFor(options: TimeoutOptions): Promise<void>;
   isVisible(): Promise<boolean>;
+  boundingBox(): Promise<Box | null>;
   screenshot(options: ScreenshotOptions): Promise<Buffer>;
   ariaSnapshot(options?: TimeoutOptions): Promise<string>;
 }
@@ -138,10 +150,13 @@ export interface PlaywrightPage {
   getByRole(role: string, options: RoleOptions): PlaywrightLocator;
   getByText(text: string): PlaywrightLocator;
   locator(selector: string): PlaywrightLocator;
-  keyboard: { press(keys: string): Promise<void>; type(text: string): Promise<void> };
+  keyboard: {
+    press(keys: string): Promise<void>;
+    type(text: string, options?: { readonly delay: number }): Promise<void>;
+  };
 }
 
-interface PlaywrightContext {
+export interface PlaywrightContext {
   addInitScript(script: string): Promise<void>;
   newPage(): Promise<PlaywrightPage>;
   close(): Promise<void>;
@@ -270,6 +285,7 @@ export async function runStep(
   page: PlaywrightPage,
   client: Client,
   step: Step,
+  typeDelayMs = 0,
 ): Promise<string | undefined> {
   const options = { timeout: STEP_TIMEOUT_MS };
 
@@ -288,7 +304,7 @@ export async function runStep(
         await targetOf(page, step).hover(options);
         break;
       case STEP.TYPE:
-        await page.keyboard.type(step.text);
+        await page.keyboard.type(step.text, { delay: typeDelayMs });
         break;
       case STEP.WAIT_FOR_TEXT:
         await page.getByText(step.text).first().waitFor(options);
