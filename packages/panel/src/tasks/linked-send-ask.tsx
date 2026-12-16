@@ -1,3 +1,4 @@
+import { type AgentSummary, MANAGER_ROLE } from "@repo/features/agent-wire";
 import {
   type MessageLinkTarget,
   privateLinksIn,
@@ -109,7 +110,13 @@ interface Asked {
 
 const NOTHING_ASKED: Asked = { text: "", unreadable: [] };
 
-export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
+type LinkedSendChat = Pick<AgentSummary, "managerRole"> | undefined;
+
+function readByTheSenderAlone(chat: LinkedSendChat): boolean {
+  return chat?.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+export function useLinkedSendAsk(place: QuotePlace, chat: LinkedSendChat): LinkedSendAsking {
   const pending = useRef<((shown: LinkedShown) => void) | undefined>(undefined);
   const [standing, setStanding] = useState(false);
   const client = useQueryClient();
@@ -167,6 +174,8 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
       if (mine !== attempt.current) return undefined;
 
       if (readable.length === 0) return false;
+
+      if (readByTheSenderAlone(chat)) return true;
 
       return new Promise<LinkedShown>((resolve) => {
         pending.current?.(undefined);

@@ -1180,7 +1180,7 @@ function useManagerChatBox({
   }, approvals);
 
   const unsend: MessageUnsender = (agentId, clientKey) => unsendChat({ agentId, clientKey });
-  const linked = useLinkedSendAsk({ kind: QUOTE_PLACE.CHAT, agentId: agent.id });
+  const linked = useLinkedSendAsk({ kind: QUOTE_PLACE.CHAT, agentId: agent.id }, agent);
 
   const composer = useAgentComposer({
     agentId: agent.id,
