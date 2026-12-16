@@ -11,6 +11,7 @@ import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import {
   automationRunsOn,
   createAutomation,
+  listAutomations,
   readAutomation,
   recordAutomationRun,
   settleAutomationRun,
@@ -50,6 +51,7 @@ import {
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TRIGGER,
+  GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
@@ -1917,33 +1919,68 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "an automation the Manager proposes is made only when the member presses Create on its card, as the card showed it, and a proposed Manager's card shows its instructions",
+    "an automation the Manager proposes is made only when the member presses Create on its card, as the card showed it, one creation would refuse posts no card, and a proposed Manager's card shows its instructions",
     () =>
       Effect.gen(function* () {
         const { owner, manager, db, message, run } = yield* managerOpened;
 
-        const proposed = yield* run(
-          runCreateOrProposeAutomation(
-            managerCall(manager),
-            unparsedWire({
-              name: "Morning triage",
-              prompt: "Triage the issues opened overnight.",
-              trigger: {
-                kind: AUTOMATION_TRIGGER.SCHEDULE,
-                cron: SCHEDULE_PRESET.WEEKDAYS,
-                timezone: "UTC",
-              },
-              repositories: [],
-              model: AGENT_DEFAULT_CHOICE.model,
-              effort: AGENT_DEFAULT_CHOICE.effort,
-              scope: AUTOMATION_SCOPE.PERSONAL,
-              archiveSuccessful: false,
-              runsOn: { machine: AGENT_MACHINE.VERCEL },
-              propose: true,
-            }),
-            () => assert.fail("the sandbox was opened"),
-          ),
+        const triage = {
+          name: "Morning triage",
+          prompt: "Triage the issues opened overnight.",
+          trigger: {
+            kind: AUTOMATION_TRIGGER.SCHEDULE,
+            cron: SCHEDULE_PRESET.WEEKDAYS,
+            timezone: "UTC",
+          },
+          repositories: [],
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: AGENT_DEFAULT_CHOICE.effort,
+          scope: AUTOMATION_SCOPE.PERSONAL,
+          archiveSuccessful: false,
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+        };
+
+        const propose = (input: WireBoundaryInput) =>
+          run(
+            runCreateOrProposeAutomation(
+              { ...managerCall(manager), clientKey: randomUUID() },
+              unparsedWire(input),
+              () => assert.fail("the sandbox was opened"),
+            ),
+          );
+
+        const refused = [
+          yield* propose({
+            ...triage,
+            trigger: {
+              kind: AUTOMATION_TRIGGER.GITHUB,
+              event: GITHUB_TRIGGER_EVENT.ISSUE_OPENED,
+              senders: ["people"],
+            },
+            propose: true,
+          }),
+          yield* propose({ ...triage, propose: "true" }),
+        ];
+
+        const cardsBefore = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(
+          {
+            refused: refused.map((answer) => answer.status),
+            cards: cardsBefore.length,
+            made: (yield* listAutomations(owner)).length,
+          },
+          {
+            refused: [ACTION_RESULT_STATUS.REJECTED, ACTION_RESULT_STATUS.REJECTED],
+            cards: 0,
+            made: 0,
+          },
         );
+
+        const proposed = yield* propose({ ...triage, propose: true });
 
         assert.equal(proposed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(proposed));
 

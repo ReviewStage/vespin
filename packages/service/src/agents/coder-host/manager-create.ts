@@ -249,6 +249,9 @@ export function runCreateOrProposeManager(
       const choice = yield* managerChoiceOf(userId, made);
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
+      const cause = yield* causeOfCall(callerAgent(call.caller), made.fromMessage);
+
+      if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
       const { model, effort } = choice.success;
 
       const request = {

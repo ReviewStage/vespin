@@ -50,6 +50,7 @@ import { Clock, Effect, Option, Predicate, Result, Schema, Struct } from "effect
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   changeAutomationAs,
+  checkedAutomationCreate,
   createAutomationAs,
   removeAutomationAs,
   runAutomationNowAs,
@@ -128,6 +129,7 @@ export const AUTOMATION_TOOL_REFUSAL = {
     "is an array of people, app-agents, and other-bots; drafts, forks, and prereleases are true " +
     "or false. Missing:",
   GITHUB_FLAG_EXTRA: "Not run: a GitHub trigger takes",
+  UNREADABLE_PROPOSE: "Not made: pass propose as true to propose it, or leave it out to make it.",
   UNREADABLE_UPDATE:
     `Not run: name the automation by the id ${AGENT_TOOL.LIST_AUTOMATIONS} answered, and at ` +
     "least one change, a model with its effort, both or neither, and runsOn, where given, as " +
@@ -381,6 +383,7 @@ const CREATE_REQUIRED = [
 
 const readListAsked = Schema.decodeUnknownResult(LIST_AUTOMATIONS_INPUT);
 const readCreateAsked = Schema.decodeUnknownResult(CREATE_AUTOMATION_INPUT);
+const readProposeAsked = Schema.decodeUnknownResult(Schema.Struct({ propose: PROPOSE_INPUT }));
 const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AUTOMATION_INPUT);
 const readDeleteAsked = Schema.decodeUnknownResult(DELETE_AUTOMATION_INPUT);
 const readRunAsked = Schema.decodeUnknownResult(RUN_AUTOMATION_INPUT);
@@ -898,6 +901,14 @@ const automationPlanned = Effect.fnUntraced(function* (
   });
 });
 
+function createRefused(refusal: HostedRefusal, scope: CreateAsked["scope"]): WireRecord {
+  return agentToolRejected(
+    refusal.error === HOSTED_API_ERROR.INVALID_REQUEST && scope === AUTOMATION_SCOPE.WORKSPACE
+      ? AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE
+      : refusalWords(refusal),
+  );
+}
+
 export function runCreateAutomation(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -938,18 +949,7 @@ export function runCreateAutomation(
         planned.success.runsOn,
       ).pipe(Effect.result);
 
-      if (Result.isFailure(written)) {
-        const refusal = written.failure;
-
-        if (
-          refusal.error === HOSTED_API_ERROR.INVALID_REQUEST &&
-          made.scope === AUTOMATION_SCOPE.WORKSPACE
-        ) {
-          return agentToolRejected(AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE);
-        }
-
-        return agentToolRejected(refusalWords(refusal));
-      }
+      if (Result.isFailure(written)) return createRefused(written.failure, made.scope);
 
       if (written.success.automation.workspaceId !== workspace.value) {
         return agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNAVAILABLE);
@@ -1001,7 +1001,13 @@ export function runCreateOrProposeAutomation(
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
 ) {
-  if (!isRecord(input) || input.propose !== true) return runCreateAutomation(call, input);
+  const propose = readProposeAsked(input);
+
+  if (Result.isFailure(propose)) {
+    return Effect.succeed(agentToolRejected(AUTOMATION_TOOL_REFUSAL.UNREADABLE_PROPOSE));
+  }
+
+  if (propose.success.propose !== true) return runCreateAutomation(call, input);
   const asked = createAskedOf(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(asked.failure);
@@ -1017,6 +1023,13 @@ export function runCreateOrProposeAutomation(
 
       if (Result.isFailure(planned)) return agentToolRejected(planned.failure);
       const { request, runsOn } = planned.success;
+
+      const checked = yield* checkedAutomationCreate(userId, {
+        workspaceId: workspace.value,
+        ...request,
+      }).pipe(Effect.result);
+
+      if (Result.isFailure(checked)) return createRefused(checked.failure, made.scope);
 
       const facts = [
         { label: "When", words: automationTriggerText(request.trigger, request.repositories) },
