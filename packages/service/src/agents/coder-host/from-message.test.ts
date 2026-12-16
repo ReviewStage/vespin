@@ -27,7 +27,7 @@ import { TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Result } from "effect";
 import { expect } from "vitest";
-import { carriedChatIds, causeCarriedBy, causeOfCall } from "./from-message.js";
+import { carriedChatIds, causeCarriedBy, causeOfCall, causeOfRelay } from "./from-message.js";
 
 const BIRTH = "a1a1a1a1";
 const FOLLOW_UP = "b2b2b2b2";
@@ -172,7 +172,7 @@ it.layer(getTestDB())("the message a steered worker's new work came from", (it) 
   );
 
   it.effect(
-    "a Manager turn with two messages from the same member refuses unnamed calls with both message ids",
+    "a Manager turn with two messages from the same member refuses unnamed calls and relays with both message ids, and a relay naming one credits the worker's new work to that one alone",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -196,6 +196,32 @@ it.layer(getTestDB())("the message a steered worker's new work came from", (it) 
           expect(unnamed.failure).toContain("b2b2b2b2");
           expect(unnamed.failure).toContain("none");
         }
+
+        const unnamedRelay = yield* causeOfRelay(manager, undefined);
+        expect(Result.isFailure(unnamedRelay)).toBe(true);
+
+        if (Result.isFailure(unnamedRelay)) {
+          expect(unnamedRelay.failure).toContain("a1a1a1a1");
+          expect(unnamedRelay.failure).toContain("b2b2b2b2");
+        }
+
+        const relayed = Result.getOrThrow(yield* causeOfRelay(manager, "b2b2b2b2"));
+        const workerId = yield* openAgentOnOwnTask(owner, workspaceId);
+        const worker = Option.getOrThrow(yield* readAgent(owner, workerId));
+        const workerTarget = { userId: worker.userId, conversationId: worker.conversationId };
+        const steered = yield* openRunningTurn(workerTarget, []);
+
+        yield* takeRelayedLine(workerTarget, {
+          sender: manager.id,
+          turnId: steered,
+          origins: relayed.origins.map((each) => each.originId),
+        });
+
+        const credited = Result.getOrThrow(yield* causeOfCall(worker, undefined));
+        expect([carriedChatIds(relayed), carriedChatIds(credited)]).toEqual([
+          ["b2b2b2b2"],
+          ["b2b2b2b2"],
+        ]);
       }),
   );
 });

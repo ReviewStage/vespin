@@ -273,6 +273,29 @@ export function causeCarriedBy(sender: Agent): CauseEffect<WorkCause> {
   });
 }
 
+export function causeOfRelay(
+  sender: Agent,
+  named: string | undefined,
+): CauseEffect<Result.Result<WorkCause, string>> {
+  if (sender.kind !== AGENT_KIND.MANAGER) {
+    return Effect.map(causeCarriedBy(sender), (cause) => Result.succeed(cause));
+  }
+
+  if (named === FROM_MESSAGE_NONE) {
+    return Effect.map(initiativeOf(sender), (origins) => Result.succeed({ origins }));
+  }
+
+  return Effect.gen(function* () {
+    const cause = yield* turnCauseOf(sender, named);
+
+    if (cause.kind === TURN_CAUSE.SEVERAL) {
+      return Result.fail(severalCausesRefusal(cause));
+    }
+
+    return Result.succeed({ origins: yield* relayedOrigins(sender, cause) });
+  });
+}
+
 export function causeOfThread(poster: ThreadPoster): CauseEffect<WorkCause> {
   if (poster.kind !== AGENT_KIND.MANAGER) {
     return Effect.map(carriedOrInheritedOf(poster), (origins) => ({ origins }));
