@@ -16,15 +16,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-export const LIVED_IN_SECTION = {
-  RELEASE: "release",
-  RELIABILITY: "reliability",
-  INBOX: "inbox",
-  IOS: "ios",
-} as const;
-
-export type LivedInSectionKey = (typeof LIVED_IN_SECTION)[keyof typeof LIVED_IN_SECTION];
-
 interface ThreadLine {
   readonly ago: number;
   readonly text: string;
@@ -75,7 +66,6 @@ export interface StorySpec {
     };
     readonly transcript: TranscriptSpec;
   };
-  readonly section?: LivedInSectionKey;
   readonly inbox?: readonly InboxSpec[];
 }
 
@@ -101,6 +91,8 @@ export interface ManagerSpec {
   readonly title: string;
   readonly face: ManagerFace;
   readonly owner: LivedInPersonKey;
+  readonly model: string;
+  readonly effort: string;
   readonly createdAgo: number;
   readonly saidAgo: number;
   readonly setup: readonly [ask: string, answer: string];
@@ -115,35 +107,37 @@ export interface ManagerSpec {
 const SHIP_OR_HOLD = ["Ship tonight", "Wait for TestFlight"] as const;
 
 export const LIVED_IN_MANAGER_KEY = {
-  RELEASE: "release",
-  BUG_TRIAGE: "bug-triage",
+  RELEASES: "releases",
+  BUG_FIXER: "bug-fixer",
   INFRA: "infra",
-  MOBILE: "mobile",
-  INBOX: "inbox",
-  DESIGN: "design",
-  DOCS: "docs",
-  SECURITY: "security",
-  ONBOARDING: "onboarding",
+  IOS: "ios",
+  PRODUCT: "product",
+  DEV_REL: "dev-rel",
+  AGENT_ERGONOMICS: "agent-ergonomics",
+  CODE_HEALTH: "code-health",
+  FEEDBACK: "feedback",
 } as const;
 
 export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
   {
-    key: LIVED_IN_MANAGER_KEY.RELEASE,
+    key: LIVED_IN_MANAGER_KEY.RELEASES,
     n: 1,
-    title: "Release manager",
-    face: { character: MANAGER_FACE_CHARACTER.BACKPACK, color: MANAGER_FACE_COLOR.ORANGE },
-    owner: "MARCUS",
+    title: "Releases",
+    face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.PURPLE, emoji: "🚀" },
+    owner: "DEAN",
+    model: "google/gemini-4-neon",
+    effort: "medium",
     createdAgo: 26 * DAY,
     saidAgo: 9 * MINUTE,
     setup: [
-      "Set up a Manager for releases. Marcus owns it; it cuts every desktop, host, CLI and iOS release.",
-      "Done: Release manager is in the Managers section with Marcus as its owner. It writes CHANGELOG.md, tags each release, and checks every build reached its testers.",
+      "Set up a Manager for releases. It cuts every desktop, host, CLI and iOS release.",
+      "Done: Releases is in your Managers. It writes CHANGELOG.md, tags each release, and checks every build reached its testers.",
     ],
     chief: [
       "When does v0.64.0 go out?",
-      "Tonight at 7 PM Eastern, once you OK it in your Inbox. Release manager has the changelog and six screenshots ready; iOS follows when TestFlight testers have the build.",
+      "Tonight at 7 PM Eastern, once you OK it in your Inbox. Releases has the changelog and six screenshots ready; iOS follows when TestFlight testers have the build.",
     ],
-    doing: "Release manager has v0.64.0 ready and waits on your OK to tag it.",
+    doing: "Releases has v0.64.0 ready and waits on your OK to tag it.",
     stories: [
       {
         n: 1,
@@ -151,17 +145,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Cut v0.64.0",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.HIGH,
-          assignee: "MARCUS",
+          assignee: "DEAN",
           createdAgo: 5 * HOUR,
           updatedAgo: 9 * MINUTE,
           description:
             "## Goal\n\n- Release v0.64.0, host-v0.27.0 and cli-v0.11.0 from today's `main`.\n\n## Highlights\n\n- Search finds messages as well as tasks, and ⌘K shows message hits.\n- Comment on any picture or page.\n- Sidebar tips.",
         },
-        section: LIVED_IN_SECTION.RELEASE,
         agent: {
           title: "Cut the v0.64.0 release",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "MARCUS",
+          startedBy: "DEAN",
           startedAgo: 80 * MINUTE,
           pullRequest: {
             number: 15196,
@@ -187,7 +180,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
               "✓ 41 checks passed (3 cached)",
             ],
             wrapUp:
-              "Opened #15196 with CHANGELOG.md and the version bumps. Waiting on CI, then on Nora's OK to tag.",
+              "Opened #15196 with CHANGELOG.md and the version bumps. Waiting on CI, then on Dean's OK to tag.",
           },
         },
         inbox: [
@@ -210,17 +203,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Changelog screenshots",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "MARCUS",
+          assignee: "DEAN",
           createdAgo: 4 * HOUR,
           updatedAgo: 50 * MINUTE,
           description:
             "## Goal\n\n- One screenshot for each v0.64.0 feature section, taken from the release's own build in fixture mode.",
         },
-        section: LIVED_IN_SECTION.RELEASE,
         agent: {
           title: "Take the v0.64.0 changelog shots",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "MARCUS",
+          startedBy: "DEAN",
           startedAgo: 3 * HOUR,
           pullRequest: {
             number: 15193,
@@ -266,7 +258,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 3 * DAY,
         text: "Cut releases end to end. Ask me only when something would break a client still installed.",
-        from: "MARCUS",
+        from: "CHARLES",
       },
       {
         ago: 3 * DAY - 2 * MINUTE,
@@ -274,8 +266,8 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       },
       {
         ago: 70 * MINUTE,
-        text: "@Release manager is message search in tonight's build?",
-        from: "ELENA",
+        text: "@Releases is message search in tonight's build?",
+        from: "CHARLES",
         slack: true,
       },
       {
@@ -294,26 +286,24 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     },
   },
   {
-    key: LIVED_IN_MANAGER_KEY.BUG_TRIAGE,
+    key: LIVED_IN_MANAGER_KEY.BUG_FIXER,
     n: 2,
-    title: "Bug triage",
-    face: {
-      character: MANAGER_FACE_CHARACTER.GHOST,
-      color: MANAGER_FACE_COLOR.PURPLE,
-      glyph: "bug",
-    },
-    owner: "SAMI",
+    title: "Bug Fixer",
+    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.RED, glyph: "bug" },
+    owner: "DEAN",
+    model: "google/gemini-4-neon",
+    effort: "medium",
     createdAgo: 24 * DAY,
     saidAgo: 14 * MINUTE,
     setup: [
-      "Set up a Manager for bugs. Sami owns it; it reads Sentry every night and fixes what it can.",
-      "Done: Bug triage is in the Managers section with Sami as its owner. It sweeps Sentry at 2 AM, starts an agent on each new issue, and asks Sami before closing anything.",
+      "Set up a Manager for bugs. It reads Sentry every night and fixes what it can.",
+      "Done: Bug Fixer is in your Managers. It sweeps Sentry at 2 AM, starts an agent on each new issue, and asks before closing anything.",
     ],
     chief: [
       "Anything on fire?",
-      "Nothing users can see. Bug triage has a sandbox resume race that refused 41 commands overnight; its fix is in review.",
+      "Nothing users can see. Bug Fixer has a sandbox resume race that refused 41 commands overnight; its fix is in review.",
     ],
-    doing: "Bug triage is fixing a sandbox resume race Sentry caught overnight.",
+    doing: "Bug Fixer is fixing a sandbox resume race Sentry caught overnight.",
     stories: [
       {
         n: 3,
@@ -321,17 +311,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Sandbox resume race",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.URGENT,
-          assignee: "SAMI",
+          assignee: "DEAN",
           createdAgo: 9 * HOUR,
           updatedAgo: 14 * MINUTE,
           description:
             "## Context\n\n- A command sent while a resumed VM is still settling is refused (`ResumeExecRefused`). Sentry counted 41 overnight.\n\n## Goal\n\n- The service retries a refused command until the VM settles, and smolvm moves to 1.41.3.",
         },
-        section: LIVED_IN_SECTION.RELIABILITY,
         agent: {
           title: "Retry commands while a VM resumes",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "SAMI",
+          startedBy: "DEAN",
           startedAgo: 4 * HOUR,
           pullRequest: {
             number: 15191,
@@ -357,7 +346,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
               "Test Files  1 passed (1)\n     Tests  27 passed (27)",
             ],
             wrapUp:
-              "Opened #15191. One check fails: the smolvm bump needs the new host image, which Infra publishes tonight.",
+              "Opened #15191. One check fails: the smolvm bump needs the new host image, which Infra & costs publishes tonight.",
           },
         },
         inbox: [
@@ -371,11 +360,11 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
               {
                 ago: 90 * MINUTE,
                 text: "I'd do both. Can we land the retry without waiting for the image?",
-                from: "SAMI",
+                from: "CHARLES",
               },
               {
                 ago: 14 * MINUTE,
-                text: "Sami suggests landing the retry now and the smolvm bump after tonight's host image.",
+                text: "Charles suggests landing the retry now and the smolvm bump after tonight's host image.",
                 options: ["Land both", "Bump smolvm only"],
                 recommended: "Land both",
               },
@@ -389,7 +378,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Search author faces",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "PRIYA",
+          assignee: "DEAN",
           createdAgo: 2 * DAY,
           updatedAgo: 30 * MINUTE,
           description:
@@ -398,7 +387,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Draw authors' faces in Search",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "PRIYA",
+          startedBy: "DEAN",
           startedAgo: 45 * MINUTE,
           pullRequest: {
             number: 15198,
@@ -445,7 +434,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 10 * HOUR,
         text: "Anything new in Sentry overnight?",
-        from: "SAMI",
+        from: "CHARLES",
         slack: true,
       },
       {
@@ -456,7 +445,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 2 * HOUR,
         text: "Thanks. Keep the retry small, we'll drop it once every host is on 1.41.3.",
-        from: "SAMI",
+        from: "CHARLES",
       },
       {
         ago: 2 * HOUR - MINUTE,
@@ -476,20 +465,26 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
   {
     key: LIVED_IN_MANAGER_KEY.INFRA,
     n: 3,
-    title: "Infra",
-    face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.TEAL },
-    owner: "RUTH",
+    title: "Infra & costs",
+    face: {
+      character: MANAGER_FACE_CHARACTER.BACKPACK,
+      color: MANAGER_FACE_COLOR.GRAY,
+      emoji: "🔺",
+    },
+    owner: "DEAN",
+    model: "google/gemini-4-neon",
+    effort: "medium",
     createdAgo: 22 * DAY,
     saidAgo: 32 * MINUTE,
     setup: [
-      "Set up a Manager for infra. Ruth owns it; it watches CI, sandboxes and what they cost.",
-      "Done: Infra is in the Managers section with Ruth as its owner. It reads CI, the sandbox fleet and the Vercel bill, and asks Ruth before any change that costs money.",
+      "Set up a Manager for infra. It watches CI, sandboxes and what they cost.",
+      "Done: Infra & costs is in your Managers. It reads CI, the sandbox fleet and the Vercel bill, and asks before any change that costs money.",
     ],
     chief: [
       "Are we OK on sandbox costs this month?",
-      "Yes: $1,140 so far against a $1,600 budget. Infra wants to keep paused sandboxes 20 minutes instead of 10, for about $9 a day; it's in your Inbox.",
+      "Yes: $1,140 so far against a $1,600 budget. Infra & costs wants to keep paused sandboxes 20 minutes instead of 10, for about $9 a day; it's in your Inbox.",
     ],
-    doing: "Infra is chasing two flaky tests that kicked six PRs out of the merge queue.",
+    doing: "Infra & costs is chasing two flaky tests that kicked six PRs out of the merge queue.",
     stories: [
       {
         n: 5,
@@ -497,17 +492,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Merge queue flakes",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.HIGH,
-          assignee: "RUTH",
+          assignee: "DEAN",
           createdAgo: 30 * HOUR,
           updatedAgo: 20 * MINUTE,
           description:
             "## Context\n\n- Six pull requests left the merge queue yesterday on a test that passed on retry.\n\n## Goal\n\n- Find the flaky tests, fix them or quarantine them, and say which.",
         },
-        section: LIVED_IN_SECTION.RELIABILITY,
         agent: {
           title: "Find the merge queue flakes",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "RUTH",
+          startedBy: "DEAN",
           startedAgo: 50 * MINUTE,
           transcript: {
             brief:
@@ -546,7 +540,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Orphan snapshot cleanup",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "RUTH",
+          assignee: "DEAN",
           createdAgo: 3 * DAY,
           updatedAgo: 3 * HOUR,
           description:
@@ -555,7 +549,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Delete orphan sandbox snapshots",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "RUTH",
+          startedBy: "DEAN",
           startedAgo: 5 * HOUR,
           pullRequest: {
             number: 15189,
@@ -615,8 +609,8 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     chat: [
       {
         ago: 6 * HOUR,
-        text: "@Infra why did CI take 40 minutes this morning?",
-        from: "MARCUS",
+        text: "@Infra & costs why did CI take 40 minutes this morning?",
+        from: "CHARLES",
         slack: true,
       },
       {
@@ -626,7 +620,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       },
       {
         ago: 32 * MINUTE,
-        text: "Posted the idle sweep change in Nora's Inbox; everything else this week fits the budget.",
+        text: "Posted the idle sweep change in Dean's Inbox; everything else this week fits the budget.",
       },
     ],
     automation: {
@@ -639,22 +633,28 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     },
   },
   {
-    key: LIVED_IN_MANAGER_KEY.MOBILE,
+    key: LIVED_IN_MANAGER_KEY.IOS,
     n: 4,
-    title: "Mobile",
-    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.GREEN },
-    owner: "PAOLO",
+    title: "iOS engineer",
+    face: {
+      character: MANAGER_FACE_CHARACTER.CAT,
+      color: MANAGER_FACE_COLOR.BLUE,
+      glyph: "smartphone",
+    },
+    owner: "DEAN",
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
     createdAgo: 20 * DAY,
     saidAgo: 41 * MINUTE,
     setup: [
-      "Set up a Manager for the iOS app. Paolo owns it; it ships TestFlight builds and fixes what testers report.",
-      "Done: Mobile is in the Managers section with Paolo as its owner. It runs the iOS flows on the Mac mini, cuts ios-v* builds, and reads TestFlight feedback each morning.",
+      "Set up a Manager for the iOS app. It ships TestFlight builds and fixes what testers report.",
+      "Done: iOS engineer is in your Managers. It runs the iOS flows on the Mac mini, cuts ios-v* builds, and reads TestFlight feedback each morning.",
     ],
     chief: [
       "Is the iOS build ready for testers?",
-      "Almost. Mobile built ios-v0.1.14 with the autocorrect fix; it waits on your OK to send it to TestFlight.",
+      "Almost. iOS engineer built ios-v0.1.14 with the autocorrect fix; it waits on your OK to send it to TestFlight.",
     ],
-    doing: "Mobile built ios-v0.1.14 and wants to send it to TestFlight.",
+    doing: "iOS engineer built ios-v0.1.14 and wants to send it to TestFlight.",
     stories: [
       {
         n: 7,
@@ -662,18 +662,17 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "iOS autocorrect fix",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.HIGH,
-          assignee: "PAOLO",
+          assignee: "DEAN",
           createdAgo: 2 * DAY,
           updatedAgo: 41 * MINUTE,
           description:
             "## Context\n\n- Picking a mention from the suggestions leaves the keyboard's autocorrect highlight on the old word.\n\n## Goal\n\n- A pick that replaces the typed word clears the highlight.",
           repository: LIVED_IN_REPOSITORY.VESPIN,
         },
-        section: LIVED_IN_SECTION.IOS,
         agent: {
           title: "Clear the autocorrect highlight",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "PAOLO",
+          startedBy: "DEAN",
           startedAgo: 6 * HOUR,
           pullRequest: {
             number: 15194,
@@ -686,7 +685,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           },
           transcript: {
             brief:
-              "After picking @priya from the suggestions, the keyboard still underlines the word I'd typed. Fix it.",
+              "After picking @Charles from the suggestions, the keyboard still underlines the word I'd typed. Fix it.",
             search: [
               'rg -n "replaceTypedWord" apps/mobile/src',
               "Find where a pick replaces the word",
@@ -722,17 +721,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Catch up offline banner",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "PAOLO",
+          assignee: "DEAN",
           createdAgo: 4 * DAY,
           updatedAgo: 2 * HOUR,
           description:
             "## Goal\n\n- Catch up says when it's offline and keeps answers queued until it reconnects.",
         },
-        section: LIVED_IN_SECTION.IOS,
         agent: {
           title: "Show Catch up offline",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "PAOLO",
+          startedBy: "DEAN",
           startedAgo: 2 * HOUR,
           transcript: {
             brief:
@@ -751,7 +749,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
             ],
             wrapUp: "The banner is in. Checking how it reads in dark mode next.",
             followUp: [
-              "PAOLO",
+              "DEAN",
               'Match the wording on desktop: "You\'re offline. Answers send when you reconnect."',
               "Done, same words as the desktop banner.",
             ],
@@ -773,41 +771,43 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       },
     ],
     chat: [
-      { ago: 5 * HOUR, text: "How's the iPad sidebar coming along?", from: "PAOLO" },
+      { ago: 5 * HOUR, text: "How's the iPad sidebar coming along?", from: "DEAN" },
       {
         ago: 5 * HOUR - 2 * MINUTE,
         text: "Search opens in the Search group now. Next is dropping a file onto a Manager's row, which already works on iPhone.",
       },
       {
         ago: 50 * MINUTE,
-        text: "@Mobile testers say the keyboard keeps underlining after a mention",
-        from: "PRIYA",
+        text: "@iOS engineer testers say the keyboard keeps underlining after a mention",
+        from: "DEAN",
         slack: true,
       },
       {
         ago: 48 * MINUTE,
-        text: "Fixed in #15194, which ships in ios-v0.1.14 once Nora sends it to testers.",
+        text: "Fixed in #15194, which ships in ios-v0.1.14 once Dean sends it to testers.",
         slack: true,
       },
     ],
   },
   {
-    key: LIVED_IN_MANAGER_KEY.INBOX,
+    key: LIVED_IN_MANAGER_KEY.PRODUCT,
     n: 5,
-    title: "Inbox",
-    face: { character: MANAGER_FACE_CHARACTER.SPEECH_BUBBLE, color: MANAGER_FACE_COLOR.BLUE },
-    owner: "ELENA",
+    title: "Product",
+    face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN, emoji: "🧭" },
+    owner: "DEAN",
+    model: "anthropic/claude-opus-5.5",
+    effort: "medium",
     createdAgo: 18 * DAY,
     saidAgo: 22 * MINUTE,
     setup: [
-      "Set up a Manager for the Inbox. Elena owns it; it makes answering asks faster.",
-      "Done: Inbox is in the Managers section with Elena as its owner. It works through Inbox feedback and asks Elena before changing what lands where.",
+      "Set up a Manager for product. It works through what members ask for, starting with the Inbox.",
+      "Done: Product is in your Managers. It turns feedback into tasks and asks before changing what lands where in the Inbox.",
     ],
     chief: [
       "What's left for keyboard triage?",
-      "Only the e key. Inbox needs your call on whether it resolves a card or archives it.",
+      "Only the e key. Product needs your call on whether it resolves a card or archives it.",
     ],
-    doing: "Inbox is adding j, k and e to Focus.",
+    doing: "Product is adding j, k and e to Focus.",
     stories: [
       {
         n: 9,
@@ -815,17 +815,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Inbox keyboard triage",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.HIGH,
-          assignee: "ELENA",
+          assignee: "DEAN",
           createdAgo: 3 * DAY,
           updatedAgo: 22 * MINUTE,
           description:
             "## Goal\n\n- Move through Focus with j and k, and settle a card with e, without touching the mouse.\n\n## Done when\n\n- The keys show in Keyboard shortcuts and in each card's menu.",
         },
-        section: LIVED_IN_SECTION.INBOX,
         agent: {
           title: "Add j, k and e to Focus",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "ELENA",
+          startedBy: "DEAN",
           startedAgo: 70 * MINUTE,
           pullRequest: {
             number: 15199,
@@ -850,7 +849,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
               "Run the Inbox tests",
               "Test Files  18 passed (18)\n     Tests  204 passed (204)",
             ],
-            wrapUp: "j and k work. Waiting on Nora's call on what e does.",
+            wrapUp: "j and k work. Waiting on Dean's call on what e does.",
           },
         },
         inbox: [
@@ -873,17 +872,16 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Needs your look routing",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "ELENA",
+          assignee: "DEAN",
           createdAgo: 5 * DAY,
           updatedAgo: 4 * HOUR,
           description:
             "## Goal\n\n- A Manager's message lands in Needs your call when it asks for a decision, and in Needs your look when it only reports.",
         },
-        section: LIVED_IN_SECTION.INBOX,
         agent: {
           title: "Route Manager messages in the Inbox",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "ELENA",
+          startedBy: "DEAN",
           startedAgo: 7 * HOUR,
           pullRequest: {
             number: 15187,
@@ -929,7 +927,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       },
     ],
     chat: [
-      { ago: 2 * DAY, text: "What do people ask for most in the Inbox?", from: "ELENA" },
+      { ago: 2 * DAY, text: "What do people ask for most in the Inbox?", from: "CHARLES" },
       {
         ago: 2 * DAY - 3 * MINUTE,
         text: "Keyboard moves. Most answers happen in Focus, and the feedback keeps asking for j and k. I started Inbox keyboard triage for it.",
@@ -937,22 +935,28 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     ],
   },
   {
-    key: LIVED_IN_MANAGER_KEY.DESIGN,
+    key: LIVED_IN_MANAGER_KEY.DEV_REL,
     n: 6,
-    title: "Design polish",
-    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PINK },
-    owner: "ELENA",
+    title: "Dev Rel",
+    face: {
+      character: MANAGER_FACE_CHARACTER.BACKPACK,
+      color: MANAGER_FACE_COLOR.YELLOW,
+      emoji: "📣",
+    },
+    owner: "DEAN",
+    model: "google/gemini-4-neon",
+    effort: "medium",
     createdAgo: 15 * DAY,
     saidAgo: 55 * MINUTE,
     setup: [
-      "Set up a Manager for design polish. Elena owns it; it fixes the small things that look off.",
-      "Done: Design polish is in the Managers section with Elena as its owner. It works through the polish list and posts before and after pictures for each change.",
+      "Set up a Manager for Dev Rel. It keeps the landing page, launch posts and demos current.",
+      "Done: Dev Rel is in your Managers. It posts before and after pictures for every change to the landing page.",
     ],
     chief: [
       "Can the landing page go out with v0.64.0?",
-      "Yes, if you pick the hero picture. Design polish has the page ready and asks whether to lead with Managers or the Inbox.",
+      "Yes, if you pick the hero picture. Dev Rel has the page ready and asks whether to lead with Managers or the Inbox.",
     ],
-    doing: "Design polish is bringing the landing page up to date.",
+    doing: "Dev Rel is bringing the landing page up to date.",
     stories: [
       {
         n: 11,
@@ -960,7 +964,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Landing page refresh",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "ELENA",
+          assignee: "DEAN",
           createdAgo: 2 * DAY,
           updatedAgo: 55 * MINUTE,
           description:
@@ -969,7 +973,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Bring the landing page up to date",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "ELENA",
+          startedBy: "DEAN",
           startedAgo: 90 * MINUTE,
           pullRequest: {
             number: 15197,
@@ -994,7 +998,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
               "Render the landing page in both themes",
               "artifacts/see/landing/desktop-light.png\nartifacts/see/landing/desktop-dark.png",
             ],
-            wrapUp: "Cards are done. Asked Nora which picture leads the hero.",
+            wrapUp: "Cards are done. Asked Dean which picture leads the hero.",
           },
         },
         inbox: [
@@ -1017,7 +1021,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Comment sheet on phones",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.LOW,
-          assignee: "PRIYA",
+          assignee: "DEAN",
           createdAgo: 3 * DAY,
           updatedAgo: 6 * HOUR,
           description:
@@ -1026,7 +1030,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Open comment threads as a sheet",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "PRIYA",
+          startedBy: "DEAN",
           startedAgo: 8 * HOUR,
           pullRequest: {
             number: 15186,
@@ -1073,8 +1077,8 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     chat: [
       {
         ago: 90 * MINUTE,
-        text: "@Design polish the landing page still shows Home",
-        from: "OWEN",
+        text: "@Dev Rel the landing page still shows Home",
+        from: "DEAN",
         slack: true,
       },
       {
@@ -1085,22 +1089,28 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     ],
   },
   {
-    key: LIVED_IN_MANAGER_KEY.DOCS,
+    key: LIVED_IN_MANAGER_KEY.AGENT_ERGONOMICS,
     n: 7,
-    title: "Docs",
-    face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.YELLOW },
-    owner: "RUTH",
+    title: "Agent ergonomics",
+    face: {
+      character: MANAGER_FACE_CHARACTER.BACKPACK,
+      color: MANAGER_FACE_COLOR.TEAL,
+      glyph: "wrench",
+    },
+    owner: "DEAN",
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
     createdAgo: 17 * DAY,
     saidAgo: 2 * HOUR,
     setup: [
-      "Set up a Manager for docs. Ruth owns it; it keeps the README, the guides and PRIVACY.md current.",
-      "Done: Docs is in the Managers section with Ruth as its owner. It reads every merged PR for anything a guide should say, and asks Ruth before changing PRIVACY.md.",
+      "Set up a Manager for how our agents work. It keeps their guides, prompts and the CLI docs current.",
+      "Done: Agent ergonomics is in your Managers. It reads every merged PR for anything an agent guide should say, and asks before changing a system prompt.",
     ],
     chief: [
       "Do the docs cover replying from the CLI yet?",
-      "Docs wrote the guide this morning. It waits on your OK to publish, since it's the first guide for outside agents.",
+      "Agent ergonomics wrote the guide this morning. It waits on your OK to publish, since it's the first guide for outside agents.",
     ],
-    doing: "Docs wrote the CLI thread replies guide and wants to publish it.",
+    doing: "Agent ergonomics wrote the CLI thread replies guide and wants to publish it.",
     stories: [
       {
         n: 13,
@@ -1108,7 +1118,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "CLI thread replies guide",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "RUTH",
+          assignee: "DEAN",
           createdAgo: DAY,
           updatedAgo: 2 * HOUR,
           description:
@@ -1117,7 +1127,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Write the CLI thread replies guide",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "RUTH",
+          startedBy: "DEAN",
           startedAgo: 4 * HOUR,
           pullRequest: {
             number: 15185,
@@ -1165,7 +1175,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Privacy policy trim",
           status: TASK_STATUS.DONE,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "RUTH",
+          assignee: "DEAN",
           createdAgo: 4 * DAY,
           updatedAgo: 2 * DAY,
           description:
@@ -1174,7 +1184,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Cut PRIVACY.md to categories",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "RUTH",
+          startedBy: "DEAN",
           startedAgo: 2 * DAY + 3 * HOUR,
           pullRequest: {
             number: 15126,
@@ -1204,28 +1214,34 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 5 * HOUR,
         text: "Write up the CLI thread replies before the release goes out.",
-        from: "RUTH",
+        from: "CHARLES",
       },
       { ago: 5 * HOUR - MINUTE, text: "Starting now; I'll post it in your Inbox to publish." },
     ],
   },
   {
-    key: LIVED_IN_MANAGER_KEY.SECURITY,
+    key: LIVED_IN_MANAGER_KEY.CODE_HEALTH,
     n: 8,
-    title: "Security",
-    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.GRAY },
-    owner: "MARCUS",
+    title: "Code health",
+    face: {
+      character: MANAGER_FACE_CHARACTER.MUG,
+      color: MANAGER_FACE_COLOR.GREEN,
+      glyph: "heart-pulse",
+    },
+    owner: "DEAN",
+    model: "google/gemini-4-neon",
+    effort: "medium",
     createdAgo: 12 * DAY,
     saidAgo: 75 * MINUTE,
     setup: [
-      "Set up a Manager for security. Marcus owns it; it reviews anything that touches credentials or what leaves the app.",
-      "Done: Security is in the Managers section with Marcus as its owner. It reviews PRs that touch credentials, Sentry or session replay, and asks Marcus before any change to what we collect.",
+      "Set up a Manager for code health. It reviews anything that touches credentials or what leaves the app.",
+      "Done: Code health is in your Managers. It reviews PRs that touch credentials, Sentry or session replay, and asks before any change to what we collect.",
     ],
     chief: [
       "Did anything risky merge this week?",
-      "No. Security reviewed four PRs that touched credentials or Sentry and asked for one change, now made. It wants your call on crash reports from helper processes.",
+      "No. Code health reviewed four PRs that touched credentials or Sentry and asked for one change, now made. It wants your call on crash reports from helper processes.",
     ],
-    doing: "Security is dropping crash reports from processes we didn't start.",
+    doing: "Code health is dropping crash reports from processes we didn't start.",
     stories: [
       {
         n: 15,
@@ -1233,7 +1249,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Crash report filtering",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.HIGH,
-          assignee: "MARCUS",
+          assignee: "DEAN",
           createdAgo: 2 * DAY,
           updatedAgo: 75 * MINUTE,
           description:
@@ -1242,7 +1258,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Drop minidumps from unknown processes",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "MARCUS",
+          startedBy: "DEAN",
           startedAgo: 5 * HOUR,
           pullRequest: {
             number: 15184,
@@ -1291,7 +1307,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Credential shapes check",
           status: TASK_STATUS.TODO,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "MARCUS",
+          assignee: "DEAN",
           createdAgo: 3 * DAY,
           updatedAgo: 20 * HOUR,
           description:
@@ -1304,7 +1320,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 26 * HOUR,
         text: "Review anything that touches Sentry before it merges.",
-        from: "MARCUS",
+        from: "CHARLES",
       },
       {
         ago: 26 * HOUR - MINUTE,
@@ -1313,22 +1329,28 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
     ],
   },
   {
-    key: LIVED_IN_MANAGER_KEY.ONBOARDING,
+    key: LIVED_IN_MANAGER_KEY.FEEDBACK,
     n: 9,
-    title: "Onboarding",
-    face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.PINK },
-    owner: "OWEN",
+    title: "Feedback",
+    face: {
+      character: MANAGER_FACE_CHARACTER.SPEECH_BUBBLE,
+      color: MANAGER_FACE_COLOR.YELLOW,
+      emoji: "📮",
+    },
+    owner: "DEAN",
+    model: "google/gemini-4-neon",
+    effort: "medium",
     createdAgo: 10 * DAY,
     saidAgo: 65 * MINUTE,
     setup: [
-      "Set up a Manager for onboarding. Owen owns it; it makes a new member's first hour go well.",
-      "Done: Onboarding is in the Managers section with Owen as its owner. It watches where new members get stuck and asks Owen before changing anything they see first.",
+      "Set up a Manager for feedback. It reads #feedback and watches where new members get stuck.",
+      "Done: Feedback is in your Managers. It triages #feedback three times a day and asks before changing anything a new member sees first.",
     ],
     chief: [
       "How are new members finding the app?",
-      "Most start a Manager in their first hour. Onboarding added sidebar tips for the features they miss, and asks whether new accounts get them on by default.",
+      "Most start a Manager in their first hour. Feedback added sidebar tips for the features they miss, and asks whether new accounts get them on by default.",
     ],
-    doing: "Onboarding shipped sidebar tips and is renaming agents in plain words.",
+    doing: "Feedback shipped sidebar tips and is renaming agents in plain words.",
     stories: [
       {
         n: 17,
@@ -1336,7 +1358,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Sidebar tips",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.MEDIUM,
-          assignee: "OWEN",
+          assignee: "DEAN",
           createdAgo: 4 * DAY,
           updatedAgo: 65 * MINUTE,
           description:
@@ -1345,7 +1367,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Show tips in the sidebar",
           status: AGENT_STATUS.COMPLETED,
-          startedBy: "OWEN",
+          startedBy: "DEAN",
           startedAgo: 6 * HOUR,
           pullRequest: {
             number: 15183,
@@ -1379,7 +1401,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
           name: "Plain agent names",
           status: TASK_STATUS.IN_PROGRESS,
           priority: TASK_PRIORITY.LOW,
-          assignee: "OWEN",
+          assignee: "DEAN",
           createdAgo: 2 * DAY,
           updatedAgo: 3 * HOUR,
           description:
@@ -1388,7 +1410,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
         agent: {
           title: "Name agents in plain words",
           status: AGENT_STATUS.RUNNING,
-          startedBy: "OWEN",
+          startedBy: "DEAN",
           startedAgo: 3 * HOUR,
           transcript: {
             brief:
@@ -1423,7 +1445,7 @@ export const LIVED_IN_MANAGERS: readonly ManagerSpec[] = [
       {
         ago: 4 * DAY,
         text: "Where do new members get stuck most?",
-        from: "OWEN",
+        from: "DEAN",
       },
       {
         ago: 4 * DAY - 3 * MINUTE,
@@ -1440,7 +1462,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
       name: "Workspace rules",
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.HIGH,
-      assignee: "NORA",
+      assignee: "DEAN",
       createdAgo: 3 * DAY,
       updatedAgo: 35 * MINUTE,
       description:
@@ -1449,7 +1471,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
     agent: {
       title: "Pin workspace rules for agents",
       status: AGENT_STATUS.RUNNING,
-      startedBy: "NORA",
+      startedBy: "DEAN",
       startedAgo: 55 * MINUTE,
       transcript: {
         brief:
@@ -1466,7 +1488,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
           "Run the instructions tests",
           "Test Files  7 passed (7)\n     Tests  83 passed (83)",
         ],
-        wrapUp: "Asked Nora whether a Manager may override a pinned rule.",
+        wrapUp: "Asked Dean whether a Manager may override a pinned rule.",
       },
     },
     inbox: [
@@ -1489,17 +1511,16 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
       name: "Message search ranking",
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "OWEN",
+      assignee: "DEAN",
       createdAgo: 2 * DAY,
       updatedAgo: 4 * HOUR,
       description:
         "## Goal\n\n- A message that matches as well as a task ranks level with it in Search and ⌘K.",
     },
-    section: LIVED_IN_SECTION.INBOX,
     agent: {
       title: "Rank message hits level with tasks",
       status: AGENT_STATUS.COMPLETED,
-      startedBy: "OWEN",
+      startedBy: "DEAN",
       startedAgo: 5 * HOUR,
       pullRequest: {
         number: 15192,
@@ -1533,7 +1554,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
         thread: [
           {
             ago: 4 * HOUR,
-            text: "Exact message matches now rank level with tasks in Search and ⌘K. Checks pass and Owen approved.",
+            text: "Exact message matches now rank level with tasks in Search and ⌘K. Checks pass and Charles approved.",
             options: ["Merge #15192", "Hold for the release"],
             recommended: "Merge #15192",
           },
@@ -1547,7 +1568,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
       name: "Picture comments",
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "PRIYA",
+      assignee: "DEAN",
       createdAgo: 4 * DAY,
       updatedAgo: 90 * MINUTE,
       description:
@@ -1556,7 +1577,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
     agent: {
       title: "Comment on any picture",
       status: AGENT_STATUS.COMPLETED,
-      startedBy: "PRIYA",
+      startedBy: "DEAN",
       startedAgo: 3 * HOUR,
       pullRequest: {
         number: 15190,
@@ -1583,7 +1604,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
         ],
         wrapUp: "Opened #15190 with pictures of a thread on a screenshot.",
         followUp: [
-          "PRIYA",
+          "DEAN",
           "Show the region only on hover, it covers the picture otherwise.",
           "Done: the region shows on hover or while its thread is open.",
         ],
@@ -1596,7 +1617,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
       name: "Remember agent effort",
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.LOW,
-      assignee: "SAMI",
+      assignee: "DEAN",
       createdAgo: DAY,
       updatedAgo: 25 * MINUTE,
       description:
@@ -1605,7 +1626,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
     agent: {
       title: "Keep each agent's effort",
       status: AGENT_STATUS.RUNNING,
-      startedBy: "SAMI",
+      startedBy: "DEAN",
       startedAgo: 25 * MINUTE,
       transcript: {
         brief: "The effort picker resets to High after every turn. Keep what the member picked.",
@@ -1627,7 +1648,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
       name: "Memory recall speed",
       status: TASK_STATUS.DONE,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "RUTH",
+      assignee: "DEAN",
       createdAgo: 6 * DAY,
       updatedAgo: 3 * DAY,
       description:
@@ -1636,7 +1657,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
     agent: {
       title: "Recall memories with full-text search",
       status: AGENT_STATUS.COMPLETED,
-      startedBy: "RUTH",
+      startedBy: "DEAN",
       startedAgo: 3 * DAY + 2 * HOUR,
       pullRequest: {
         number: 15070,
@@ -1670,7 +1691,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
       name: "Drop files on a Manager",
       status: TASK_STATUS.IN_PROGRESS,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "NORA",
+      assignee: "DEAN",
       createdAgo: 2 * DAY,
       updatedAgo: 5 * HOUR,
       description:
@@ -1679,7 +1700,7 @@ export const LIVED_IN_SOLO_STORIES: readonly StorySpec[] = [
     agent: {
       title: "Drop files onto a Manager's row",
       status: AGENT_STATUS.COMPLETED,
-      startedBy: "NORA",
+      startedBy: "DEAN",
       startedAgo: 6 * HOUR,
       pullRequest: {
         number: 15182,
@@ -1716,7 +1737,7 @@ export const LIVED_IN_QUIET_TASKS: readonly StorySpec[] = [
       name: "Slack apps for Managers",
       status: TASK_STATUS.DONE,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "MARCUS",
+      assignee: "DEAN",
       createdAgo: 9 * DAY,
       updatedAgo: 4 * DAY,
       description:
@@ -1729,7 +1750,7 @@ export const LIVED_IN_QUIET_TASKS: readonly StorySpec[] = [
       name: "Linear two-way sync",
       status: TASK_STATUS.BACKLOG,
       priority: TASK_PRIORITY.LOW,
-      assignee: "OWEN",
+      assignee: "DEAN",
       createdAgo: 14 * DAY,
       updatedAgo: 9 * DAY,
       description:
@@ -1742,7 +1763,7 @@ export const LIVED_IN_QUIET_TASKS: readonly StorySpec[] = [
       name: "Agent cost dashboard",
       status: TASK_STATUS.TODO,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "RUTH",
+      assignee: "DEAN",
       createdAgo: 5 * DAY,
       updatedAgo: 2 * DAY,
       description: "## Goal\n\n- Admins see what each Manager's agents cost this month, by model.",
@@ -1754,7 +1775,7 @@ export const LIVED_IN_QUIET_TASKS: readonly StorySpec[] = [
       name: "Offline Inbox writes",
       status: TASK_STATUS.DONE,
       priority: TASK_PRIORITY.HIGH,
-      assignee: "PAOLO",
+      assignee: "DEAN",
       createdAgo: 16 * DAY,
       updatedAgo: 8 * DAY,
       description:
@@ -1767,7 +1788,7 @@ export const LIVED_IN_QUIET_TASKS: readonly StorySpec[] = [
       name: "Windows build",
       status: TASK_STATUS.BACKLOG,
       priority: TASK_PRIORITY.LOW,
-      assignee: "SAMI",
+      assignee: "DEAN",
       createdAgo: 25 * DAY,
       updatedAgo: 18 * DAY,
       description: "## Goal\n\n- A signed Windows installer built from the same Electron app.",
@@ -1779,7 +1800,7 @@ export const LIVED_IN_QUIET_TASKS: readonly StorySpec[] = [
       name: "SSO with Okta",
       status: TASK_STATUS.BACKLOG,
       priority: TASK_PRIORITY.MEDIUM,
-      assignee: "MARCUS",
+      assignee: "DEAN",
       createdAgo: 20 * DAY,
       updatedAgo: 12 * DAY,
       description:

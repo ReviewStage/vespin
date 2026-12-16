@@ -30,16 +30,21 @@ async function filesUnder(directory: string): Promise<readonly string[]> {
 }
 
 export function panelResolve(): Plugin {
+  let lucideWhole = LUCIDE_WHOLE;
+
   return {
     name: "panel-resolve",
     enforce: "pre",
+    configResolved(config) {
+      if (config.command === "serve") lucideWhole = "lucide-react";
+    },
     resolveId(source, importer) {
       if (source === LUCIDE_WHOLE_ID) return LUCIDE_WHOLE_ID;
 
       return redirectOf(source, importer);
     },
     load(id) {
-      return id === LUCIDE_WHOLE_ID ? lucideWholeModule(LUCIDE_WHOLE) : undefined;
+      return id === LUCIDE_WHOLE_ID ? lucideWholeModule(lucideWhole) : undefined;
     },
     transform(code, id) {
       if (id.includes("/node_modules/") || !LUCIDE_DYNAMIC_IMPORT.test(code)) return undefined;

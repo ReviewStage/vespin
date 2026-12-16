@@ -32,7 +32,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { TASK_SECTION_GLYPH, TASK_SECTION_ICON_KIND } from "@repo/features/task-section-wire";
 import { TASK_STATUS, type Task, type TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
 import type {
@@ -60,9 +59,7 @@ import {
   LIVED_IN_MANAGER_KEY,
   LIVED_IN_MANAGERS,
   LIVED_IN_QUIET_TASKS,
-  LIVED_IN_SECTION,
   LIVED_IN_SOLO_STORIES,
-  type LivedInSectionKey,
   type ManagerSpec,
   type StorySpec,
   type TranscriptSpec,
@@ -76,13 +73,15 @@ const DAY = 24 * HOUR;
 
 const MODEL = "anthropic/claude-opus-5.5";
 
-const CAST_SIZE = 4;
+const CAST_SIZE = 6;
+
+const OPENED_SIZE = 2;
 
 function livedId(series: number, n: number): string {
   return `4d1e7a0${series}-5c3b-4e2a-9f1d-${n.toString(16).padStart(12, "0")}`;
 }
 
-const ME = refOf("NORA");
+const ME = refOf("DEAN");
 
 const CHIEF_OF_STAFF_ID = livedId(1, 1);
 
@@ -111,12 +110,14 @@ interface LivedInCast {
 
 const DEFAULT_CAST = {
   managers: [
-    LIVED_IN_MANAGER_KEY.RELEASE,
-    LIVED_IN_MANAGER_KEY.BUG_TRIAGE,
+    LIVED_IN_MANAGER_KEY.RELEASES,
+    LIVED_IN_MANAGER_KEY.BUG_FIXER,
+    LIVED_IN_MANAGER_KEY.IOS,
     LIVED_IN_MANAGER_KEY.INFRA,
-    LIVED_IN_MANAGER_KEY.MOBILE,
+    LIVED_IN_MANAGER_KEY.PRODUCT,
+    LIVED_IN_MANAGER_KEY.CODE_HEALTH,
   ],
-  solo: [31, 9, 32, 33, 34],
+  solo: [31, 32, 33],
   quiet: [51, 52, 53, 54, 55],
   chief: [LIVED_IN_CHIEF_ROLLUP, LIVED_IN_CHIEF_MERGEABLE],
 } as const;
@@ -258,7 +259,7 @@ const TASK_INBOX_ITEMS: ReadonlyMap<string, readonly InboxItem[]> = new Map(
 const CHIEF_ASKS: readonly InboxItem[] = CAST.chief.flatMap((exchange, index) =>
   exchange.opens === undefined
     ? []
-    : [inboxItem(0xf00 + index, CHIEF_OF_STAFF_ID, exchange.opens, "NORA")],
+    : [inboxItem(0xf00 + index, CHIEF_OF_STAFF_ID, exchange.opens, "DEAN")],
 );
 
 const AGENT_INBOX_ITEMS = {
@@ -334,7 +335,7 @@ export function livedInItem(itemId: string): InboxItem | undefined {
     .find((each) => each.id === itemId);
 }
 
-function summaryOf({ story }: CastStory): TaskSummary {
+function summaryOf({ story, manager }: CastStory): TaskSummary {
   const { task, agent } = story;
   const assignee = refOf(task.assignee);
   const items = TASK_INBOX_ITEMS.get(taskIdOf(story)) ?? [];
@@ -355,6 +356,9 @@ function summaryOf({ story }: CastStory): TaskSummary {
     assignee,
     blockedBy: [],
     blocks: [],
+    ...(manager === undefined
+      ? undefined
+      : { manager: { agentId: managerIdOf(manager), name: manager.title, face: manager.face } }),
     ...(settled ? { completedAt: LANDED - task.updatedAgo } : undefined),
     ...(agent === undefined
       ? undefined
@@ -430,8 +434,8 @@ function listedManager(spec: ManagerSpec): ListedAgent {
     workspaceId: LIVED_IN_WORKSPACE_ID,
     kind: AGENT_KIND.MANAGER,
     face: spec.face,
-    model: MODEL,
-    effort: "high",
+    model: spec.model,
+    effort: spec.effort,
     title: spec.title,
     createdAt,
     status: AGENT_STATUS.COMPLETED,
@@ -456,7 +460,11 @@ const CHIEF_OF_STAFF: ListedAgent = {
   workspaceId: LIVED_IN_WORKSPACE_ID,
   kind: AGENT_KIND.MANAGER,
   managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
-  face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.BLUE },
+  face: {
+    character: MANAGER_FACE_CHARACTER.GHOST,
+    color: MANAGER_FACE_COLOR.ORANGE,
+    glyph: "citrus",
+  },
   model: MODEL,
   effort: "high",
   title: "Chief of Staff",
@@ -472,95 +480,23 @@ const CHIEF_OF_STAFF: ListedAgent = {
   settledAt: CHIEF_SAID,
 };
 
-export const LIVED_IN_AGENT = {
-  CHIEF_OF_STAFF: CHIEF_OF_STAFF_ID,
-} as const;
-
 export const LIVED_IN_AGENTS: readonly ListedAgent[] = [
   CHIEF_OF_STAFF,
   ...CAST.managers.map(listedManager),
   ...CAST.stories.flatMap(listedAgent),
 ];
 
-const FIRST_MANAGER = CAST.managers[0];
-const FIRST_SOLO_AT_WORK = WORKING.find(({ manager }) => manager === undefined);
-
-export const LIVED_IN_PINS = [
-  ...(FIRST_MANAGER === undefined
-    ? []
-    : [{ agentId: managerIdOf(FIRST_MANAGER), taskId: null, pinnedAt: LANDED - 20 * DAY }]),
-  ...(FIRST_SOLO_AT_WORK === undefined
-    ? []
-    : [
-        {
-          agentId: agentIdOf(FIRST_SOLO_AT_WORK.story),
-          taskId: null,
-          pinnedAt: LANDED - 50 * MINUTE,
-        },
-      ]),
-];
-
-interface SectionLooks {
-  readonly n: number;
-  readonly title: string;
-  readonly icon: NonNullable<TasksView["taskSections"]>["sections"][number]["icon"];
-  readonly createdAgo: number;
-}
-
-const SECTION_LOOKS = {
-  [LIVED_IN_SECTION.RELEASE]: {
-    n: 1,
-    title: "v0.64.0",
-    icon: { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET },
-    createdAgo: 2 * DAY,
-  },
-  [LIVED_IN_SECTION.RELIABILITY]: {
-    n: 2,
-    title: "Reliability",
-    icon: { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ZAP },
-    createdAgo: 24 * DAY,
-  },
-  [LIVED_IN_SECTION.INBOX]: {
-    n: 3,
-    title: "Inbox & Search",
-    icon: { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.FLAG },
-    createdAgo: 12 * DAY,
-  },
-  [LIVED_IN_SECTION.IOS]: {
-    n: 4,
-    title: "iOS",
-    icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "📱" },
-    createdAgo: 21 * DAY,
-  },
-} as const satisfies Record<LivedInSectionKey, SectionLooks>;
-
-const SECTIONED = CAST.stories.flatMap(({ story }) =>
-  story.section === undefined || story.agent === undefined
-    ? []
-    : [{ story, section: story.section, agent: story.agent }],
-);
-
-const USED_SECTIONS = [...new Set(SECTIONED.map(({ section }) => section))];
+export const LIVED_IN_PINS: NonNullable<TasksView["taskAgentPins"]> = [];
 
 export const LIVED_IN_SECTIONS: NonNullable<TasksView["taskSections"]> = {
-  sections: USED_SECTIONS.map((key) => {
-    const looks = SECTION_LOOKS[key];
-
-    return {
-      id: livedId(3, looks.n),
-      workspaceId: LIVED_IN_WORKSPACE_ID,
-      title: looks.title,
-      icon: looks.icon,
-      createdAt: LANDED - looks.createdAgo,
-    };
-  }),
+  sections: [],
   entries: [],
-  agentEntries: SECTIONED.map(({ story, section, agent }) => ({
-    agentId: agentIdOf(story),
-    sectionId: livedId(3, SECTION_LOOKS[section].n),
-    addedAt: LANDED - agent.startedAgo + MINUTE,
-  })),
+  agentEntries: [],
 };
+
+export const LIVED_IN_OPENED_MANAGERS: readonly string[] = CAST.managers
+  .slice(0, OPENED_SIZE)
+  .map(managerIdOf);
 
 function pullRequestOf({ story }: CastStory) {
   const pullRequest = story.agent?.pullRequest;
@@ -597,18 +533,20 @@ export const LIVED_IN_TASK_PULL_REQUESTS = LIVED_IN_AGENT_PULL_REQUESTS.map(
 
 const SLACK_ARCHIVE = "https://stage-example.slack.com/archives/C0STAGEENG";
 
-interface ChatLine {
+export interface LivedInChatLine {
   readonly ago: number;
   readonly text: string;
   readonly from?: LivedInPersonKey | undefined;
   readonly slack?: true | undefined;
+  readonly at?: number | undefined;
+  readonly clientKey?: string | undefined;
 }
 
 function chatLines(
   rowKey: string,
   chatNumber: number,
   agentName: string,
-  lines: readonly ChatLine[],
+  lines: readonly LivedInChatLine[],
 ): readonly ManagerChatLiveMessage[] {
   const idPrefix = chatNumber === 0 ? "c0" : `m${chatNumber}`;
   const thread = `${SLACK_ARCHIVE}/p1765900${chatNumber.toString().padStart(3, "0")}000100`;
@@ -620,7 +558,7 @@ function chatLines(
 
     return {
       id,
-      clientKey: `lived-in-${rowKey}-${seq}`,
+      clientKey: line.clientKey ?? `lived-in-${rowKey}-${seq}`,
       seq,
       authorKind: person === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
       authorUserId: person?.userId ?? null,
@@ -631,7 +569,7 @@ function chatLines(
       broadcast: false,
       turnId: null,
       lineId: null,
-      createdAt: LANDED - line.ago,
+      createdAt: line.at ?? LANDED - line.ago,
       editedAt: null,
       ...(line.slack === true
         ? person === undefined
@@ -679,7 +617,7 @@ function standupAnswer(): string {
   return `${count} things wait in your Inbox${first === undefined ? "" : `, "${first}" first`}. ${WORKING.length} agents are at work.`;
 }
 
-function chiefLines(): readonly ChatLine[] {
+function chiefLines(): readonly LivedInChatLine[] {
   const [older, newer] = CAST.chief;
   const [lead, second] = CAST.managers;
 
@@ -687,46 +625,88 @@ function chiefLines(): readonly ChatLine[] {
     ...(lead === undefined
       ? []
       : [
-          { ago: 6 * DAY, text: lead.setup[0], from: "NORA" as const },
+          { ago: 6 * DAY, text: lead.setup[0], from: "DEAN" as const },
           { ago: 6 * DAY - 2 * MINUTE, text: lead.setup[1] },
         ]),
     ...(older === undefined
       ? []
       : [
-          { ago: 2 * DAY, text: older.ask, from: "NORA" as const },
+          { ago: 2 * DAY, text: older.ask, from: "DEAN" as const },
           { ago: 2 * DAY - 3 * MINUTE, text: answerOf(older) },
         ]),
     ...(second === undefined
       ? []
       : [
-          { ago: 5 * HOUR, text: second.chief[0], from: "NORA" as const },
+          { ago: 5 * HOUR, text: second.chief[0], from: "DEAN" as const },
           { ago: 5 * HOUR - 2 * MINUTE, text: second.chief[1] },
         ]),
     ...(newer === undefined
       ? []
       : [
-          { ago: 66 * MINUTE, text: newer.ask, from: "NORA" as const },
+          { ago: 66 * MINUTE, text: newer.ask, from: "DEAN" as const },
           { ago: 64 * MINUTE, text: answerOf(newer) },
         ]),
-    { ago: 20 * MINUTE, text: "Anything need me before standup?", from: "NORA" },
+    { ago: 20 * MINUTE, text: "Anything need me before standup?", from: "DEAN" },
     { ago: 18 * MINUTE, text: standupAnswer() },
   ];
 }
 
-const CHIEF_LINES = chatLines("chief-of-staff", 0, "Chief of Staff", chiefLines());
+interface ChatSource {
+  readonly rowKey: string;
+  readonly n: number;
+  readonly name: string;
+  readonly lines: readonly LivedInChatLine[];
+}
 
-export const LIVED_IN_CHIEF_CHAT = {
-  messages: CHIEF_LINES.toReversed(),
-};
+const CHAT_SOURCES: ReadonlyMap<string, ChatSource> = new Map<string, ChatSource>([
+  [
+    CHIEF_OF_STAFF_ID,
+    { rowKey: "chief-of-staff", n: 0, name: "Chief of Staff", lines: chiefLines() },
+  ],
+  ...CAST.managers.map(
+    (manager) =>
+      [
+        managerIdOf(manager),
+        { rowKey: manager.key, n: manager.n, name: manager.title, lines: manager.chat },
+      ] as const,
+  ),
+]);
 
-export const LIVED_IN_MANAGER_CHATS: Readonly<
-  Record<string, { readonly messages: readonly ManagerChatLiveMessage[] }>
-> = Object.fromEntries(
-  CAST.managers.map((manager) => [
-    managerIdOf(manager),
-    { messages: chatLines(manager.key, manager.n, manager.title, manager.chat).toReversed() },
-  ]),
-);
+export function livedInManagerChats(
+  sent: ReadonlyMap<string, readonly LivedInChatLine[]>,
+): Readonly<Record<string, { readonly messages: readonly ManagerChatLiveMessage[] }>> {
+  return Object.fromEntries(
+    [...CHAT_SOURCES].map(([agentId, chat]) => [
+      agentId,
+      {
+        messages: chatLines(chat.rowKey, chat.n, chat.name, [
+          ...chat.lines,
+          ...(sent.get(agentId) ?? []),
+        ]).toReversed(),
+      },
+    ]),
+  );
+}
+
+function plainWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}#]+/gu, " ")
+    .trim();
+}
+
+const NO_SCRIPT = "On it. I'll look into it and report back here.";
+
+export function livedInReplyTo(agentId: string, text: string): string {
+  const asked = plainWords(text);
+
+  const exchange =
+    agentId === CHIEF_OF_STAFF_ID
+      ? LIVED_IN_CHIEF_EXCHANGES.find((each) => plainWords(each.ask) === asked)
+      : undefined;
+
+  return exchange === undefined ? NO_SCRIPT : answerOf(exchange);
+}
 
 function asked(
   id: string,
@@ -845,8 +825,8 @@ function automationRun(n: number, agoHours: number, title: string): AutomationRu
   };
 }
 
-const BUG_TRIAGE = LIVED_IN_MANAGERS.find(
-  (manager) => manager.key === LIVED_IN_MANAGER_KEY.BUG_TRIAGE,
+const BUG_FIXER = LIVED_IN_MANAGERS.find(
+  (manager) => manager.key === LIVED_IN_MANAGER_KEY.BUG_FIXER,
 );
 
 export function livedInAutomations(): readonly AutomationSummary[] {
@@ -883,13 +863,13 @@ export function livedInAutomations(): readonly AutomationSummary[] {
           ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: managerIdOf(manager) }
           : { kind: AUTOMATION_TARGET.NEW_AGENT },
         createdAt: LANDED - manager.createdAgo + HOUR,
-        mine: manager.owner === "NORA",
+        mine: manager.owner === "DEAN",
         creatorId: refOf(manager.owner).userId,
       },
     ];
   };
 
-  const castBugTriage = CAST.managers.some((manager) => manager === BUG_TRIAGE);
+  const castBugFixer = CAST.managers.some((manager) => manager === BUG_FIXER);
 
   return [
     {
@@ -912,7 +892,7 @@ export function livedInAutomations(): readonly AutomationSummary[] {
       mine: true,
       creatorId: ME.userId,
     },
-    ...(BUG_TRIAGE === undefined ? [] : scheduled(BUG_TRIAGE, castBugTriage)),
+    ...(BUG_FIXER === undefined ? [] : scheduled(BUG_FIXER, castBugFixer)),
     {
       ...common,
       id: livedId(6, 2),
@@ -931,10 +911,10 @@ export function livedInAutomations(): readonly AutomationSummary[] {
       target: { kind: AUTOMATION_TARGET.NEW_AGENT },
       createdAt: LANDED - 25 * DAY,
       mine: false,
-      creatorId: refOf("MARCUS").userId,
+      creatorId: refOf("CHARLES").userId,
     },
     ...CAST.managers
-      .filter((manager) => manager !== BUG_TRIAGE)
+      .filter((manager) => manager !== BUG_FIXER)
       .flatMap((manager) => scheduled(manager, true)),
   ];
 }

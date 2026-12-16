@@ -41,7 +41,7 @@ export const LIVED_IN_CHIEF_EXCHANGES: readonly ChiefExchange[] = [
     key: "prs-a-week",
     ask: "How many PRs are we shipping a week?",
     answer:
-      "About 1,000 a week lately: 1,027 the week of Nov 16 and 1,002 last week. Last week about half were yours and most of the rest Marcus's; the agent bot opened a few dozen.",
+      "About 1,000 a week lately: 1,027 the week of Nov 16 and 1,002 last week. Last week about half were yours and most of the rest Charles's; the agent bot opened a few dozen.",
   },
   {
     key: "ci-time",
@@ -50,9 +50,15 @@ export const LIVED_IN_CHIEF_EXCHANGES: readonly ChiefExchange[] = [
       "About 5 minutes. A passing run averages 4.8 minutes, and 9 in 10 finish within 6. CodeQL runs beside it and takes about 8, so that's closer to how long a PR waits for green.",
   },
   {
+    key: "release-blocker",
+    requires: LIVED_IN_MANAGER_KEY.RELEASES,
+    ask: "What's blocking the release?",
+    answer: "Only your go-ahead. v0.64.0 is ready, and its ask is in your Inbox.",
+  },
+  {
     key: "babysit",
     recent: true,
-    requires: LIVED_IN_MANAGER_KEY.RELEASE,
+    requires: LIVED_IN_MANAGER_KEY.RELEASES,
     ask: "Address the review comment on #15196 and push the fix. Then babysit it",
     answer:
       "Pushed the fix for the review comment on #15196 and resolved its thread. Auto-merge is on, and CI is running on the new commit. I'll check back every 10 minutes and only tell you if something breaks.",

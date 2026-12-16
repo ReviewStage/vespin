@@ -5,6 +5,7 @@ import { acknowledgedNow, closedNow, takenBackNow } from "@repo/features/inbox-w
 import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppStateSnapshot, OWN_TRANSCRIPT, RUN_PROFILE } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
@@ -17,22 +18,23 @@ import {
   LIVED_IN_WORKSPACE_ID,
 } from "./lived-in-people.js";
 import {
-  LIVED_IN_AGENT,
   LIVED_IN_AGENT_PULL_REQUESTS,
   LIVED_IN_AGENTS,
-  LIVED_IN_CHIEF_CHAT,
-  LIVED_IN_MANAGER_CHATS,
   LIVED_IN_ME_REF,
+  LIVED_IN_OPENED_MANAGERS,
   LIVED_IN_PINS,
   LIVED_IN_SECTIONS,
   LIVED_IN_TASK_PULL_REQUESTS,
   LIVED_IN_TASKS,
   LIVED_IN_TRANSCRIPTS,
+  type LivedInChatLine,
   livedInAgentInboxes,
   livedInAutomations,
   livedInDocument,
   livedInInbox,
   livedInItem,
+  livedInManagerChats,
+  livedInReplyTo,
   livedInTaskInboxes,
 } from "./lived-in-world.js";
 
@@ -134,6 +136,10 @@ const REPOSITORIES = {
 };
 
 const SETTLED = new Map<string, InboxItem>();
+
+const SENT = new Map<string, readonly LivedInChatLine[]>();
+
+const REPLY_DELAY_MS = 2400;
 let revision = 0;
 
 function settle(item: InboxItem): InboxItem {
@@ -141,6 +147,12 @@ function settle(item: InboxItem): InboxItem {
   revision += 1;
 
   return item;
+}
+
+function hear(agentId: string, line: LivedInChatLine): void {
+  SENT.set(agentId, [...(SENT.get(agentId) ?? []), line]);
+  revision += 1;
+  fixtureMoved();
 }
 
 function openedTasks(tasks: AppStateSnapshot["tasks"]): AppStateSnapshot["tasks"] {
@@ -216,9 +228,8 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
       ...Object.fromEntries(
-        Object.entries(LIVED_IN_MANAGER_CHATS).map(([agentId, rows]) => [agentId, { rows }]),
+        Object.entries(livedInManagerChats(SENT)).map(([agentId, rows]) => [agentId, { rows }]),
       ),
-      [LIVED_IN_AGENT.CHIEF_OF_STAFF]: { rows: LIVED_IN_CHIEF_CHAT },
     },
     [LIVE_READ.HELD_TASK]: { ...state[LIVE_READ.HELD_TASK], ...documents },
     [LIVE_READ.TRANSCRIPT]: { ...state[LIVE_READ.TRANSCRIPT], ...transcripts },
@@ -231,6 +242,19 @@ export function livedInAppState(state: AppStateSnapshot): AppStateSnapshot {
       [LIVED_IN_WORKSPACE_ID]: { rows: [] },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [LIVED_IN_ME.userId]: { rows: [] } },
+    [LIVE_READ.VIEW_CHOICES]: {
+      ...state[LIVE_READ.VIEW_CHOICES],
+      [LIVED_IN_ME.userId]: {
+        rows: [
+          {
+            id: "lived-in-opened-managers",
+            key: VIEW_CHOICE_KEY.SIDEBAR_OPENED_MANAGERS,
+            workspaceId: null,
+            value: LIVED_IN_OPENED_MANAGERS,
+          },
+        ],
+      },
+    },
     [LIVE_READ.COMPOSER_DRAFTS]: {
       ...state[LIVE_READ.COMPOSER_DRAFTS],
       [LIVED_IN_ME.userId]: { rows: [] },
@@ -306,6 +330,24 @@ export function livedInActAnswer(
   }
 
   if (kind === ACT_KIND.TASKS_MARK_READ) return { answer: true };
+
+  if (kind === ACT_KIND.AGENTS_CHAT_SEND) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is a chat send's.
+    const { agentId, clientKey, text, threadRoot } = payload as PortActPayload<
+      typeof ACT_KIND.AGENTS_CHAT_SEND
+    >;
+
+    const agent = LIVED_IN_AGENTS.find((each) => each.id === agentId);
+
+    if (agent === undefined || threadRoot !== undefined) return undefined;
+    hear(agentId, { ago: 0, at: Date.now(), text, from: "DEAN", clientKey });
+    setTimeout(
+      () => hear(agentId, { ago: 0, at: Date.now(), text: livedInReplyTo(agentId, text) }),
+      REPLY_DELAY_MS,
+    );
+
+    return { answer: { agent, messageId: clientKey } };
+  }
 
   if (kind === ACT_KIND.TASKS_CLOSE) {
     opened = undefined;

@@ -12,11 +12,12 @@ const LIVED_IN_ORG = "ReviewStage";
 
 export const LIVED_IN_REPOSITORY = {
   VESPIN: `${LIVED_IN_ORG}/vespin`,
-  HOMEBREW: `${LIVED_IN_ORG}/homebrew-tap`,
 } as const;
 
-function portrait(file: string): string {
-  return new URL(`./lived-in-portraits/${file}.webp`, import.meta.url).href;
+const LIVED_IN_LOGO = new URL("./lived-in-stage-logo.webp", import.meta.url).href;
+
+function githubAvatar(githubId: number): string {
+  return `https://avatars.githubusercontent.com/u/${githubId}?v=4`;
 }
 
 interface LivedInPerson {
@@ -27,26 +28,21 @@ interface LivedInPerson {
   readonly pictureUrl: string;
 }
 
-function person(
-  userId: string,
-  name: string,
-  file: string,
-  role: WorkspaceMember["role"],
-): LivedInPerson {
-  const first = name.split(" ")[0]?.toLowerCase() ?? userId;
-
-  return { userId, name, email: `${first}@stage.example`, role, pictureUrl: portrait(file) };
-}
-
 const LIVED_IN_PEOPLE = {
-  NORA: person("user-ada", "Nora Lin", "nora-lin", WORKSPACE_ROLE.OWNER),
-  MARCUS: person("user-marcus", "Marcus Bell", "marcus-bell", WORKSPACE_ROLE.ADMIN),
-  PRIYA: person("user-priya-nair", "Priya Nair", "priya-nair", WORKSPACE_ROLE.MEMBER),
-  OWEN: person("user-owen", "Owen Fischer", "owen-fischer", WORKSPACE_ROLE.MEMBER),
-  ELENA: person("user-elena", "Elena Ortiz", "elena-ortiz", WORKSPACE_ROLE.ADMIN),
-  SAMI: person("user-sami", "Sami Haddad", "sami-haddad", WORKSPACE_ROLE.MEMBER),
-  RUTH: person("user-ruth", "Ruth Calloway", "ruth-calloway", WORKSPACE_ROLE.MEMBER),
-  PAOLO: person("user-paolo", "Paolo Santos", "paolo-santos", WORKSPACE_ROLE.MEMBER),
+  DEAN: {
+    userId: "user-ada",
+    name: "Dean Stratakos",
+    email: "",
+    role: WORKSPACE_ROLE.ADMIN,
+    pictureUrl: githubAvatar(29_683_763),
+  },
+  CHARLES: {
+    userId: "user-charles",
+    name: "Charles Pan",
+    email: "",
+    role: WORKSPACE_ROLE.OWNER,
+    pictureUrl: githubAvatar(30_245_070),
+  },
 } as const satisfies Record<string, LivedInPerson>;
 
 export type LivedInPersonKey = keyof typeof LIVED_IN_PEOPLE;
@@ -57,18 +53,20 @@ export function refOf(key: LivedInPersonKey) {
   return { userId, name };
 }
 
-export const LIVED_IN_ME = LIVED_IN_PEOPLE.NORA;
+export const LIVED_IN_ME = LIVED_IN_PEOPLE.DEAN;
 
-export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = Object.values(LIVED_IN_PEOPLE).map(
-  ({ userId, name, email, role, pictureUrl }) => ({ userId, name, email, role, pictureUrl }),
-);
+export const LIVED_IN_MEMBERS: readonly WorkspaceMember[] = [
+  LIVED_IN_PEOPLE.CHARLES,
+  LIVED_IN_PEOPLE.DEAN,
+].map(({ userId, name, email, role, pictureUrl }) => ({ userId, name, email, role, pictureUrl }));
 
 export const LIVED_IN_WORKSPACE: Workspace = {
   id: LIVED_IN_WORKSPACE_ID,
   name: "Stage",
   slug: LIVED_IN_SLUG,
-  role: WORKSPACE_ROLE.OWNER,
+  role: LIVED_IN_ME.role,
   github: { login: LIVED_IN_ORG, active: true },
   memberCount: LIVED_IN_MEMBERS.length,
+  pictureUrl: LIVED_IN_LOGO,
   experiments: [],
 };
