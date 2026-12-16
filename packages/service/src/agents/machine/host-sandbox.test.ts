@@ -22,7 +22,12 @@ import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/data
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-request-wire";
+import {
+  SANDBOX_FAILURE_CODE,
+  SANDBOX_OUTCOME,
+  SANDBOX_REQUEST_KIND,
+  SANDBOX_VM_STATE,
+} from "@repo/features/sandbox-request-wire";
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
@@ -244,6 +249,80 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         expect(coded).toBeInstanceOf(SandboxUnavailable);
         expect(coded).toMatchObject({ detail: "the machine could not do it (smolvm_refused)" });
         expect(uncoded).toMatchObject({ detail: "the machine could not do it" });
+      }),
+  );
+
+  it.effect(
+    "retries a run that smolvm refuses as not running right after a resume, gives up past the bound, and stops retrying after the settle window",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering, deviceId } = yield* openHostAgent(true);
+
+        const notRunning = {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.SMOLVM_REFUSED,
+          reason: "machine is not running and autoStart is false",
+        } as const;
+
+        const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
+        yield* answeredUntilDone(api.pause(opened), answering);
+        const resumed = yield* answeredUntilDone(openedOn(api, ask), answering);
+
+        mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.RUN, [notRunning, notRunning]);
+
+        const settled = yield* answeredUntilDone(
+          api.run(resumed, { command: "true", args: [] }),
+          answering,
+        );
+
+        expect(settled.exitCode).toBe(0);
+        expect(mac.seen.filter((each) => each.kind === SANDBOX_REQUEST_KIND.RUN)).toHaveLength(3);
+
+        mac.nextOutcomes.set(
+          SANDBOX_REQUEST_KIND.RUN,
+          Array.from({ length: 10 }, () => notRunning),
+        );
+
+        const runsBeforeExhaust = mac.seen.filter(
+          (each) => each.kind === SANDBOX_REQUEST_KIND.RUN,
+        ).length;
+
+        const exhausted = yield* Effect.flip(
+          answeredUntilDone(api.run(resumed, { command: "true", args: [] }), answering),
+        );
+
+        const runsForExhaust =
+          mac.seen.filter((each) => each.kind === SANDBOX_REQUEST_KIND.RUN).length -
+          runsBeforeExhaust;
+
+        expect(exhausted).toBeInstanceOf(SandboxUnavailable);
+        expect(exhausted).toMatchObject({
+          detail: "the machine could not do it (smolvm_refused)",
+        });
+        expect(runsForExhaust).toBeGreaterThan(1);
+        expect(runsForExhaust).toBeLessThan(10);
+
+        yield* TestClock.adjust(Duration.minutes(2));
+        yield* macSeenNow(deviceId);
+        mac.nextOutcomes.set(SANDBOX_REQUEST_KIND.RUN, [notRunning]);
+
+        const runsBeforeStale = mac.seen.filter(
+          (each) => each.kind === SANDBOX_REQUEST_KIND.RUN,
+        ).length;
+
+        const stale = yield* Effect.flip(
+          answeredUntilDone(api.run(resumed, { command: "true", args: [] }), answering),
+        );
+
+        const runsForStale =
+          mac.seen.filter((each) => each.kind === SANDBOX_REQUEST_KIND.RUN).length -
+          runsBeforeStale;
+
+        expect(stale).toBeInstanceOf(SandboxUnavailable);
+        expect(stale).toMatchObject({
+          detail: "the machine could not do it (smolvm_refused)",
+        });
+        expect(runsForStale).toBe(1);
       }),
   );
 
