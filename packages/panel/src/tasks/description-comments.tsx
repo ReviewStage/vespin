@@ -178,7 +178,6 @@ import {
   type PageCommentOn,
   PendingSetter,
   pageDraftOn,
-  pinStands,
   threadsByElement,
   useCommentFocus,
 } from "./comment-focus.js";
@@ -3733,13 +3732,12 @@ export function PageCommentLayer({
               key={path}
               ref={keptPin(heldPins.current, path)}
               className="page-comment-pin"
-              data-stands={pinStands(box)}
               style={{ left: Math.max(box.left - step, 0), top: Math.max(box.top, 0) }}
             >
               <HeldPin
                 held={held}
                 open={heldOpen === path}
-                stands={pinStands(box)}
+                stands={COMMENT_PIN_STANDS.BESIDE}
                 cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
                 onOpen={() => {
                   if (review.editing) return;
@@ -3755,7 +3753,6 @@ export function PageCommentLayer({
           key={path}
           ref={keptPin(postedPins.current, path)}
           className="page-comment-pin"
-          data-stands={pinStands(box)}
           style={{ left: Math.max(box.left, 0), top: Math.max(box.top, 0) }}
         >
           <PagePin
@@ -3772,7 +3769,7 @@ export function PageCommentLayer({
               );
             }}
             onHint={(over) => onHint(over ? path : undefined)}
-            stands={pinStands(box)}
+            stands={COMMENT_PIN_STANDS.BESIDE}
             cardAt={() => underElement(room.current, marks.get(path) ?? undefined)}
           />
         </span>
@@ -3780,7 +3777,6 @@ export function PageCommentLayer({
       {drafted === undefined || draftMark === undefined ? null : (
         <span
           className="page-comment-pin"
-          data-stands={pinStands(draftMark.box)}
           style={{
             left: Math.max(draftMark.box.left - draftMark.step, 0),
             top: Math.max(draftMark.box.top, 0),
@@ -3789,7 +3785,7 @@ export function PageCommentLayer({
           <DraftPin
             words={drafted.words}
             files={drafted.attachments}
-            stands={pinStands(draftMark.box)}
+            stands={COMMENT_PIN_STANDS.BESIDE}
             cardAt={() => underElement(room.current, draftMark.at ?? PAGE_TOP)}
             onOpen={() => {
               if (review?.editing === true) return;

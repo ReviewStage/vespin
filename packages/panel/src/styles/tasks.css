@@ -307,6 +307,10 @@
   }
 }
 
+.page-pin-gutter {
+  padding-inline-start: var(--ui-space-40);
+}
+
 .page-comment-layer {
   position: absolute;
   inset: 0;
