@@ -104,6 +104,10 @@ export const STEP_WORDS = {
   SELECT_ALL: "Select all",
 } as const;
 
+export function stepsDoneWords(done: number, total: number): string {
+  return `${done} of ${total} done`;
+}
+
 export const INBOX_BOX_WORDS = {
   NOTE_PLACEHOLDER: "Add a note",
   REPLY_PLACEHOLDER: "Reply",

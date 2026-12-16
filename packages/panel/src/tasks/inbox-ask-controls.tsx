@@ -3,6 +3,7 @@ import {
   INBOX_MISSING,
   type InboxMissing,
   STEP_WORDS,
+  stepsDoneWords,
   unnamedStep,
   unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
@@ -54,6 +55,7 @@ import {
   recommendedLabels,
   threadAnswered,
 } from "@repo/features/inbox-wire";
+import { SELECTION_WORDS } from "@repo/features/words";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -70,14 +72,19 @@ import {
   Disclosure,
   DisclosureBody,
   DisclosureSummary,
+  DocumentRule,
   type FieldControl,
   FormField,
   GAP,
+  Inline,
   LAYOUT_ELEMENT,
   QuietWords,
   ReadableControls,
   Stack,
+  TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
+  TEXT_TONE,
+  TEXT_VARIANT,
   Text,
   TextField,
   useKeptShown,
@@ -681,17 +688,24 @@ function StepList({
   return (
     <Stack gap={GAP.CONTROL} {...(readOnly === true ? {} : { [OPTIONS_ATTRIBUTE]: "" })}>
       {steps.length > 1 ? (
-        <div data-inbox-select-all="">
-          <Checkbox
-            checked={all === ALL_STEPS.ALL}
-            mixed={all === ALL_STEPS.SOME}
-            disabled={disabled}
-            readOnly={readOnly}
-            onChange={() => onAll?.()}
-          >
-            {STEP_WORDS.SELECT_ALL}
-          </Checkbox>
-        </div>
+        <Stack gap={GAP.CONTROL} data-inbox-select-all="">
+          <Inline gap={GAP.ICON} wrap={false}>
+            <Checkbox
+              label={
+                all === ALL_STEPS.ALL ? SELECTION_WORDS.SELECT_NONE : SELECTION_WORDS.SELECT_ALL
+              }
+              checked={all === ALL_STEPS.ALL}
+              mixed={all === ALL_STEPS.SOME}
+              disabled={disabled}
+              readOnly={readOnly}
+              onChange={() => onAll?.()}
+            />
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+              {stepsDoneWords(steps.filter((_, at) => ticked.has(at)).length, steps.length)}
+            </Text>
+          </Inline>
+          <DocumentRule />
+        </Stack>
       ) : null}
       <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label={STEP_WORDS.LIST}>
         {steps.map((step, at) => (
