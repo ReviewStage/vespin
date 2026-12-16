@@ -197,7 +197,8 @@ export function withdrawToolOf(manager: boolean) {
     description:
       withdrawnWhose(manager) +
       "you no longer need it, you found the answer yourself, " +
-      "or you checked that the to-do is done. That closes the thread, and its messages stay; a thread " +
+      "or you checked that the to-do is done. Write why to the member, in second person: it shows " +
+      "under the withdrawn ask, so send no other message repeating it. That closes the thread, and its messages stay; a thread " +
       "already answered, closed, or withdrawn answers how it was.",
     inputSchema: inboxWithdrawInputSchema,
   };

@@ -212,7 +212,13 @@ const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
 const WITHDRAWN = chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK, WITHDRAW_NOTE]);
 
 describe("an agent's withdraw of its ask in a Manager's chat", () => {
-  it("draws the agent's own chat row saying it withdrew, with its reason, and no quiet line beside it", () => {
+  it.each([
+    { held: "the ask's thread holds its withdraw note", asked: WITHDRAWN },
+    {
+      held: "the ask's thread lacks its withdraw note",
+      asked: chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK]),
+    },
+  ])("draws the reason once, on the agent's row saying it withdrew, where $held", ({ asked }) => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 
     const row = chatRow("c41d7a20", {
@@ -222,7 +228,7 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
       createdAt: 3_000,
     });
 
-    const lines = chatThreadLinesWithQuiet([root, row], [WITHDRAWN]);
+    const lines = chatThreadLinesWithQuiet([root, row], [asked]);
 
     expect(
       lines.map((line) =>
