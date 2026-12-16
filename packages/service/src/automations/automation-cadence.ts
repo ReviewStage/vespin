@@ -27,6 +27,7 @@ import {
   ConfigProvider,
   Context,
   Data,
+  Duration,
   Effect,
   Layer,
   Option,
@@ -43,6 +44,7 @@ export const automationFiringMessageSchema = Schema.Struct({
   firing: automationFiringSchema,
   firedAt: Schema.Number,
   payload: Schema.optionalKey(Schema.String),
+  retryOf: Schema.optionalKey(Schema.String),
 });
 
 export type AutomationFiringMessage = typeof automationFiringMessageSchema.Type;
@@ -89,6 +91,7 @@ export interface AutomationCadenceService {
   ) => Effect.Effect<void, AutomationCadenceUnavailable>;
   readonly publish: (
     firing: AutomationFiringMessage,
+    delay?: Duration.Duration,
   ) => Effect.Effect<void, AutomationCadenceUnavailable | TaskStoreFailure, DatabaseServices>;
 }
 
@@ -101,6 +104,7 @@ export const recordFiring = Effect.fnUntraced(function* (firing: AutomationFirin
     firing: firing.firing,
     firedAt: new Date(firing.firedAt),
     ...(firing.payload === undefined ? undefined : { payload: firing.payload }),
+    ...(firing.retryOf === undefined ? undefined : { retryOf: firing.retryOf }),
   });
 
   return automation;
@@ -204,8 +208,16 @@ const keepSchedule = Effect.fnUntraced(function* (automation: CadencedAutomation
 const VERCEL_CADENCE: AutomationCadenceService = {
   keep: keepSchedule,
   forget: forgetSchedule,
-  publish: (firing) =>
-    Effect.asVoid(vercelCall(CADENCE_OPERATION.PUBLISH, () => send(AUTOMATION_RUNS.TOPIC, firing))),
+  publish: (firing, delay) =>
+    Effect.asVoid(
+      vercelCall(CADENCE_OPERATION.PUBLISH, () =>
+        send(
+          AUTOMATION_RUNS.TOPIC,
+          firing,
+          delay === undefined ? undefined : { delaySeconds: Duration.toSeconds(delay) },
+        ),
+      ),
+    ),
 };
 
 export const AutomationCadence = Context.Reference<AutomationCadenceService>(

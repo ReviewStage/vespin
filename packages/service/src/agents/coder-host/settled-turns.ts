@@ -5,6 +5,7 @@ import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Layer, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { reconsiderRunArchiveAfterTurn } from "../../automations/run-archive.js";
+import { recordRunOutcomeAfterTurn } from "../../automations/run-failures.js";
 import type { HostedEnvironment } from "../../environment.js";
 import { turnEndCounted } from "../../events/server-events.js";
 import type { GitHubApp } from "../../github/github-app.js";
@@ -95,6 +96,12 @@ export const settledTurnListenerReading = (
           outsideTransaction(reconsiderRunArchiveAfterTurn(agent)),
         );
 
+      const outcomeRecorded = (turn: SettledAgentTurn, agent: Option.Option<Agent>) =>
+        afterResponse(
+          "an automation run's outcome",
+          outsideTransaction(recordRunOutcomeAfterTurn(turn, agent)),
+        );
+
       const handedOnReadingAfterArchive = (turn: SettledAgentTurn) =>
         afterResponse(
           "a coding agent's queue",
@@ -121,6 +128,7 @@ export const settledTurnListenerReading = (
                         postedOnGitHub(turn, agent),
                         pushed(turn, agent),
                         archived(agent),
+                        outcomeRecorded(turn, agent),
                       ],
                       { discard: true },
                     ),
