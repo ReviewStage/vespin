@@ -7,7 +7,11 @@ import {
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
-import { threadComments, threadLookSends } from "@repo/features/description-comment-model";
+import {
+  threadComments,
+  threadLookSends,
+  threadUnread,
+} from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
