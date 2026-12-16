@@ -283,7 +283,7 @@ function askLine(
   }
 }
 
-const ASK_LINE = {
+export const INBOX_ASK_LINE = {
   [INBOX_ASK.DECIDE]: INBOX_LINE.DECIDE,
   [INBOX_ASK.DO]: INBOX_LINE.DO,
   [INBOX_ASK.ANSWER]: INBOX_LINE.ANSWER,
@@ -336,7 +336,7 @@ function itemLine(item: InboxRow): ItemLine {
       }
     : asking !== undefined && knownAsk(asking) && !inboxAgentsTurn(item)
       ? {
-          kind: ASK_LINE[asking.type],
+          kind: INBOX_ASK_LINE[asking.type],
           ask: asking,
           words: askLine(asking, []),
           heard: askLine(asking, []),

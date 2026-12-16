@@ -69,6 +69,7 @@ import {
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
+import { MESSAGE_SEARCH_READ, type MessageSearchHit } from "@repo/features/message-search-live";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_PROVIDER,
@@ -321,6 +322,11 @@ function fakeService() {
   const searchHits = new Map<
     string,
     { readonly page: OlderPage; readonly gate: Effect.Effect<void> }
+  >();
+
+  const messageHits = new Map<
+    string,
+    { readonly hits: readonly MessageSearchHit[]; readonly gate: Effect.Effect<void> }
   >();
 
   let offeredModels: readonly CatalogModel[] = MODELS;
@@ -640,6 +646,15 @@ function fakeService() {
             return hits === undefined
               ? Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED })
               : Effect.as(hits.gate, olderAnswer(hits.page));
+          }
+
+          case MESSAGE_SEARCH_READ.name: {
+            asked.push(`message-search:${params.query}`);
+            const found = messageHits.get(params.query ?? "");
+
+            return found === undefined
+              ? Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED })
+              : Effect.as(found.gate, sealedAnswer({ hits: found.hits }));
           }
 
           default:
@@ -1390,6 +1405,13 @@ function fakeService() {
     answerSearch: (query: string, page: OlderPage, gate: Effect.Effect<void> = Effect.void) => {
       searchHits.set(query, { page, gate });
     },
+    answerMessageSearch: (
+      query: string,
+      hits: readonly MessageSearchHit[],
+      gate: Effect.Effect<void> = Effect.void,
+    ) => {
+      messageHits.set(query, { hits, gate });
+    },
     sealItems: (next: typeof LIVE_ANSWERED | undefined) => {
       itemsLive = next;
     },
@@ -1595,6 +1617,24 @@ interface OlderPage {
   readonly tasks?: readonly unknown[];
   readonly agents?: readonly unknown[];
   readonly next?: string;
+}
+
+function sealedAnswer(parts: Readonly<Record<string, readonly unknown[]>>) {
+  return {
+    url: LIVE_POLL_URL,
+    queries: Object.fromEntries(
+      Object.entries(parts).map(([part, rows]) => [
+        part,
+        {
+          capability: LIVE_POLL_URL,
+          queryFingerprint: LIVE_POLL_URL,
+          expiresAt: 0,
+          digest: "0",
+          rows,
+        } satisfies SealedLiveQueryWire,
+      ]),
+    ),
+  };
 }
 
 function olderAnswer(page: OlderPage) {
@@ -1883,6 +1923,7 @@ export function subject(
       pageItems: service.pageItems,
       answerOlder: service.answerOlder,
       answerSearch: service.answerSearch,
+      answerMessageSearch: service.answerMessageSearch,
       coldDrawn,
       stallItems: service.stallItems,
       commitIn: service.commitIn,

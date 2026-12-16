@@ -36,6 +36,11 @@ import {
 } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
+import {
+  MESSAGE_SEARCH_FIELD,
+  MESSAGE_SEARCH_KIND,
+  type MessageSearchHit,
+} from "@repo/features/message-search-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -350,6 +355,39 @@ it.effect(
       yield* leaving.reset;
       assert.ok("failure" in (yield* Fiber.join(waiting)));
       assert.ok("failure" in (yield* leaving.acts.AGENTS_INBOX_OLDER_PAGE({})));
+    }),
+);
+
+it.effect(
+  "a message search asked while another is out answers the one it replaced as replaced, and itself with its hits",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const released = yield* Deferred.make<void>();
+      const hit = messageHit("Plorvex check passed.");
+      harness.answerMessageSearch("plor", [hit], Deferred.await(released));
+      harness.answerMessageSearch("plorvex", [hit]);
+      yield* harness.open;
+      yield* settled;
+
+      const first = yield* Effect.forkChild(harness.acts.AGENTS_MESSAGE_SEARCH({ query: "plor" }));
+      yield* settled;
+      const second = yield* Effect.forkChild(harness.acts.AGENTS_MESSAGE_SEARCH({ query: "plo" }));
+      yield* settled;
+
+      const third = yield* Effect.forkChild(
+        harness.acts.AGENTS_MESSAGE_SEARCH({ query: "plorvex" }),
+      );
+
+      assert.deepEqual(yield* Fiber.join(second), { replaced: true });
+
+      yield* Deferred.succeed(released, undefined);
+      assert.deepEqual(yield* Fiber.join(first), { replaced: true });
+      assert.deepEqual(yield* Fiber.join(third), { hits: [hit] });
+      assert.deepEqual(
+        harness.asked.filter((each) => each.startsWith("message-search:")),
+        ["message-search:plor", "message-search:plorvex"],
+      );
     }),
 );
 
@@ -1226,6 +1264,30 @@ function searchedThreads(
   return Effect.map(launch.acts.AGENTS_INBOX_KEPT_WORDS({ tokens }), (answer) =>
     "failure" in answer ? [] : answer.threads.map(({ threadId }) => threadId).sort(),
   );
+}
+
+function messageHit(snippet: string): MessageSearchHit {
+  return {
+    rank: 0,
+    kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
+    field: MESSAGE_SEARCH_FIELD.MESSAGE,
+    id: "f1c0a2b3-4d5e-4f60-8a71-9b2c3d4e5f60",
+    placeId: AGENT_ID,
+    placeName: "Release Manager",
+    workspaceId: WORKSPACE_ID,
+    agentId: AGENT_ID,
+    chatId: "chat-plorvex",
+    threadRoot: null,
+    itemId: null,
+    taskId: null,
+    taskNumber: null,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release Manager",
+    at: NOW,
+    snippet,
+    marks: [[0, 7]],
+  };
 }
 
 function messageRowOf(item: InboxItem, id: string, createdAt: number) {

@@ -168,7 +168,9 @@ const SEARCH_ROOT_ROUTE = iosRouteOnTab("/search", IOS_TAB.SEARCH);
 
 const SCOPE_LABEL = "Show";
 
-const SCOPES: readonly SearchScope[] = Object.values(SEARCH_SCOPE);
+const SCOPES: readonly SearchScope[] = Object.values(SEARCH_SCOPE).filter(
+  (each) => each !== SEARCH_SCOPE.MESSAGES,
+);
 
 const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX);
 
@@ -562,7 +564,7 @@ function FoundList({
   const shown = scopedFound(found, scope);
   const titled = scope === SEARCH_SCOPE.ALL;
 
-  const cut = (kind: SearchSection) => {
+  const cut = (kind: Exclude<SearchSection, typeof SEARCH_SECTION.MESSAGES>) => {
     const total = found[kind].length;
     const listed = shown[kind].length;
     const own = sectionScope(kind);

@@ -82,6 +82,8 @@ import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
 import type { HostPairingAnswer } from "@repo/features/host-wire";
 import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
+import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxLineKind } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import {
   INBOX_APPROVAL_OPTION,
@@ -163,6 +165,16 @@ import {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
+import {
+  MESSAGE_SEARCH_FIELD,
+  MESSAGE_SEARCH_KIND,
+  MESSAGE_SEARCH_LIMITS,
+  type MessageSearchActAnswer,
+  type MessageSearchContext,
+  type MessageSearchHit,
+  type MessageSearchParams,
+} from "@repo/features/message-search-live";
+import { MESSAGE_SEARCH_SORT } from "@repo/features/message-search-query";
 import {
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -6109,6 +6121,265 @@ const LINK_PREVIEWS: ReadonlyMap<string, LinkPreviewView> = new Map([
   ],
 ]);
 
+type FixtureMessageHit = Omit<MessageSearchHit, "rank" | "marks">;
+
+function fixtureContextLine(text: string | undefined): string | null {
+  const line = text
+    ?.split("\n")
+    .map((each) => each.replace(/\s+/gu, " ").trim())
+    .find((each) => each !== "");
+
+  if (line === undefined) return null;
+  const characters = Array.from(line);
+
+  return characters.length <= MESSAGE_SEARCH_LIMITS.CONTEXT_CHARS
+    ? line
+    : `${characters
+        .slice(0, MESSAGE_SEARCH_LIMITS.CONTEXT_CHARS - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
+function fixtureContext<Said extends { readonly id: string; readonly text: string }>(
+  stream: readonly Said[],
+  id: string,
+): MessageSearchContext {
+  const said = stream.filter((each) => each.id === id || each.text.trim() !== "");
+  const at = said.findIndex((each) => each.id === id);
+
+  return {
+    before: fixtureContextLine(said[at - 1]?.text),
+    after: fixtureContextLine(said[at + 1]?.text),
+  };
+}
+
+function chatHit(chatId: string, n: number): FixtureMessageHit {
+  const messages = MANAGER_CHAT.messages.toSorted((first, second) => first.seq - second.seq);
+  const message = messages.find((each) => each.id === chatId);
+
+  if (message === undefined) throw new Error(`No fixture chat message ${chatId}`);
+
+  const root = message.threadRoot;
+
+  const stream = messages.filter((each) =>
+    root === null ? each.threadRoot === null : each.threadRoot === root || each.id === root,
+  );
+
+  return {
+    kind: root === null ? MESSAGE_SEARCH_KIND.MANAGER_CHAT : MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+    field: MESSAGE_SEARCH_FIELD.MESSAGE,
+    id: fixtureId(n),
+    placeId: AGENT.MANAGER,
+    placeName: RELEASE_MANAGER_NAME,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    agentId: AGENT.MANAGER,
+    chatId,
+    threadRoot: root,
+    itemId: null,
+    taskId: null,
+    taskNumber: null,
+    authorKind: message.authorKind,
+    authorUserId: message.authorUserId,
+    authorName: message.authorName,
+    at: message.createdAt,
+    snippet: message.text,
+    context: fixtureContext(stream, chatId),
+    agentModel: MANAGER.model,
+    agentFace: MANAGER.face ?? null,
+    taskStatus: null,
+    itemKind: null,
+  };
+}
+
+interface FixtureHitPlace {
+  readonly items: readonly InboxItem[];
+  readonly itemId: string;
+  readonly agentName: string;
+  readonly task: { readonly id: string; readonly number: number } | null;
+}
+
+function itemHits(place: FixtureHitPlace, ...ns: readonly number[]): readonly FixtureMessageHit[] {
+  const item = place.items.find((each) => each.id === place.itemId);
+
+  if (item === undefined) throw new Error(`No fixture Inbox item ${place.itemId}`);
+
+  const thread = (item.thread ?? []).toSorted(
+    (first, second) => first.createdAt - second.createdAt,
+  );
+
+  return ns.map((n) => {
+    const message = thread.find((each) => each.id === fixtureId(n));
+
+    if (message === undefined) throw new Error(`No fixture Inbox message ${n}`);
+
+    const member = message.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.member : undefined;
+
+    return {
+      kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+      field: MESSAGE_SEARCH_FIELD.MESSAGE,
+      id: message.id,
+      placeId: item.id,
+      placeName: item.title,
+      workspaceId: FIXTURE_IDS.WORKSPACE,
+      agentId: item.agentId,
+      chatId: null,
+      threadRoot: null,
+      itemId: item.id,
+      taskId: place.task?.id ?? null,
+      taskNumber: place.task?.number ?? null,
+      authorKind: member === undefined ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: member?.userId ?? null,
+      authorName: member?.name ?? place.agentName,
+      at: message.createdAt,
+      snippet: message.text,
+      context: fixtureContext(thread, message.id),
+      agentModel: null,
+      agentFace: null,
+      taskStatus: null,
+      itemKind: inboxLineKind(inboxRowOf(item)),
+    };
+  });
+}
+
+function taskHit(taskId: string): FixtureMessageHit {
+  const task = OWN_TASKS.find((each) => each.id === taskId);
+
+  if (task === undefined) throw new Error(`No fixture task ${taskId}`);
+
+  return {
+    kind: MESSAGE_SEARCH_KIND.TASK,
+    field: MESSAGE_SEARCH_FIELD.TITLE,
+    id: task.id,
+    placeId: task.id,
+    placeName: task.name,
+    workspaceId: task.workspaceId,
+    agentId: null,
+    chatId: null,
+    threadRoot: null,
+    itemId: null,
+    taskId: task.id,
+    taskNumber: task.number ?? null,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: task.createdBy?.userId ?? null,
+    authorName: task.createdBy?.name ?? null,
+    at: task.updatedAt,
+    snippet: task.name,
+    agentModel: null,
+    agentFace: null,
+    taskStatus: task.status ?? null,
+    itemKind: null,
+  };
+}
+
+const ROUNDING_TASK = { id: TASK.ROUNDING, number: 41 } as const;
+
+const ROUNDING_AGENT = "Fix ledger rounding";
+
+const FIXTURE_MESSAGE_HITS: readonly FixtureMessageHit[] = [
+  chatHit(MANAGER_ASKED.SWEEP, 9101),
+  chatHit(MANAGER_ASKED.FLAKE, 9103),
+  chatHit("c81f0b37", 9102),
+  chatHit("f2b8d415", 9104),
+  ...itemHits(
+    {
+      items: ROUNDING_ITEMS,
+      itemId: fixtureId(22),
+      agentName: ROUNDING_AGENT,
+      task: ROUNDING_TASK,
+    },
+    320,
+    321,
+  ),
+  ...itemHits(
+    {
+      items: ROUNDING_ITEMS,
+      itemId: fixtureId(23),
+      agentName: ROUNDING_AGENT,
+      task: ROUNDING_TASK,
+    },
+    330,
+    331,
+  ),
+  ...itemHits(
+    {
+      items: AGENT_INBOXES[AGENT.MANAGER],
+      itemId: fixtureId(60),
+      agentName: RELEASE_MANAGER_NAME,
+      task: null,
+    },
+    600,
+  ),
+  ...itemHits(
+    {
+      items: AGENT_INBOXES[AGENT.MANAGER],
+      itemId: fixtureId(62),
+      agentName: RELEASE_MANAGER_NAME,
+      task: null,
+    },
+    620,
+    621,
+  ),
+  taskHit(TASK.ROUNDING),
+  taskHit(TASK.DIGEST),
+];
+
+function fixtureWordsOf(text: string): readonly (readonly [number, number])[] {
+  return [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)].map(
+    (match) => [match.index, match.index + match[0].length] as const,
+  );
+}
+
+function fixtureMarks(snippet: string, words: readonly string[]): MessageSearchHit["marks"] {
+  const lower = snippet.toLowerCase();
+
+  return fixtureWordsOf(snippet).filter(([start, end]) =>
+    words.some((word) => lower.slice(start, end).startsWith(word)),
+  );
+}
+
+function fixtureFinds(snippet: string, words: readonly string[]): boolean {
+  const lower = snippet.toLowerCase();
+  const said = fixtureWordsOf(snippet).map(([start, end]) => lower.slice(start, end));
+
+  return words.every((word) => said.some((each) => each.startsWith(word)));
+}
+
+function byPlace(hits: readonly FixtureMessageHit[]): readonly FixtureMessageHit[] {
+  const places = new Map<string, FixtureMessageHit[]>();
+
+  for (const hit of hits) places.set(hit.placeId, [...(places.get(hit.placeId) ?? []), hit]);
+
+  return [...places.values()].flatMap((placed) =>
+    placed.slice(0, MESSAGE_SEARCH_LIMITS.HITS_A_PLACE),
+  );
+}
+
+function fixtureMessageSearch({
+  query,
+  filters,
+  sort,
+  workspaceId,
+}: MessageSearchParams): MessageSearchActAnswer {
+  const words = fixtureWordsOf(query).map(([start, end]) => query.slice(start, end).toLowerCase());
+
+  if (words.length === 0 && filters === undefined) return { hits: [] };
+
+  const found = FIXTURE_MESSAGE_HITS.filter(
+    (hit) =>
+      (workspaceId === undefined || hit.workspaceId === workspaceId) &&
+      fixtureFinds(hit.snippet, words),
+  );
+
+  const ordered =
+    words.length === 0 || sort === MESSAGE_SEARCH_SORT.NEWEST
+      ? byPlace(found.toSorted((first, second) => second.at - first.at))
+      : byPlace(found);
+
+  return {
+    hits: ordered.map((hit, rank) => ({ ...hit, rank, marks: fixtureMarks(hit.snippet, words) })),
+  };
+}
+
 const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_LINK_PREVIEW]: ({ url }) =>
     LINK_PREVIEWS.get(url) ?? { refused: LINK_PREVIEW_REFUSAL.UNREAD },
@@ -6477,6 +6748,7 @@ const ANSWERS: StagedAnswers = {
 
     return page < OLDER_PAGES ? { next: olderCursor(page) } : {};
   },
+  [ACT_KIND.AGENTS_MESSAGE_SEARCH]: fixtureMessageSearch,
   [ACT_KIND.AGENTS_INBOX_SEARCH]: ({ place, query }) => {
     if (query === undefined) foundAt.delete(place);
     else foundAt.set(place, { query, items: stagedFound(query) });

@@ -81,6 +81,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_TASK_RELATIONS: "/api/live/task-relations",
   LIVE_TASK_SEARCH: "/api/live/task-search",
   LIVE_INBOX_SEARCH: "/api/live/inbox-search",
+  LIVE_MESSAGE_SEARCH: "/api/live/message-search",
   LIVE_TASK_PAGE: "/api/live/task-page",
   LIVE_PERSON_PAGE: "/api/live/person-page",
   LIVE_AUTOMATIONS: "/api/live/automations",

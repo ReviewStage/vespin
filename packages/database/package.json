@@ -132,6 +132,7 @@
     "./models/message-quotes": "./src/models/message-quotes.js",
     "./models/manager-chat-pins": "./src/models/manager-chat-pins.js",
     "./models/manager-chat-reactions": "./src/models/manager-chat-reactions.js",
+    "./models/message-search": "./src/models/message-search.js",
     "./models/agent-message-reactions": "./src/models/agent-message-reactions.js",
     "./models/agent-sandbox-holds": "./src/models/agent-sandbox-holds.js",
     "./models/agent-sandbox-placement": "./src/models/agent-sandbox-placement.js",

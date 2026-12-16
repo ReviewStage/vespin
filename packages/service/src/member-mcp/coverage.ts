@@ -340,6 +340,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     inboxOlder: SCREEN_ONLY,
     inboxThread: SCREEN_ONLY,
     inboxSearch: SCREEN_ONLY,
+    messageSearch: SCREEN_ONLY,
     taskRecord: SCREEN_ONLY,
     taskPages: SCREEN_ONLY,
     agentPages: SCREEN_ONLY,

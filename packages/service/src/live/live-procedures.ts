@@ -100,6 +100,7 @@ import {
   managerThreadsRead,
 } from "./reads/manager-threads.js";
 import { mediaCommentsRead } from "./reads/media-comments.js";
+import { messageSearchRead } from "./reads/message-search.js";
 import { messagesRead } from "./reads/messages.js";
 import { pageCommentsRead } from "./reads/page-comments.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
@@ -998,6 +999,7 @@ export function liveProcedures(
     inboxItems: signedIn.inboxItems.effect(answerBoundRead(inboxItemsRead)),
     inboxOlder: signedIn.inboxOlder.effect(answerBoundRead(inboxOlderRead)),
     inboxSearch: signedIn.inboxSearch.effect(answerBoundRead(inboxSearchRead)),
+    messageSearch: signedIn.messageSearch.effect(answerBoundRead(messageSearchRead)),
     inboxThread: signedIn.inboxThread.effect(answerBoundRead(inboxThreadRead)),
     tasks: signedIn.tasks.effect(answerBoundRead(tasksRead)),
     taskRows: signedIn.taskRows.effect(answerBoundRead(taskRowsRead)),
