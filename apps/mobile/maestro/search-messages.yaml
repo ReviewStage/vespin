@@ -34,9 +34,15 @@ appId: dev.vespin.ios
       id: "Messages"
     direction: UP
     timeout: 10000
-- tapOn:
-    id: "Messages"
 - waitForAnimationToEnd
+- repeat:
+    times: 3
+    while:
+      notVisible: "(Sort, )?Best match"
+    commands:
+      - tapOn:
+          id: "Messages"
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     visible: "(Sort, )?Best match"
     timeout: 10000
