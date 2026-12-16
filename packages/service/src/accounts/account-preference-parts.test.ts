@@ -165,3 +165,19 @@ it.layer(getTestDB())("the workspace order a member places", (it) => {
     }),
   );
 });
+
+it.layer(getTestDB())("the tips a member dismissed", (it) => {
+  it.effect("keeps two devices' full lists readable to the member and to no other account", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+
+      const ids = (prefix: string) =>
+        Array.from({ length: 64 }, (_, index) => `${prefix}-${String(index).padStart(2, "0")}`);
+
+      yield* ask(request(owner, { tipsSeen: JSON.stringify(ids("b")) }));
+      yield* ask(request(owner, { tipsSeen: JSON.stringify(ids("a")) }));
+      assert.equal(partOf(yield* ask(request(owner)), "tipsSeen"), JSON.stringify(ids("a")));
+      assert.equal(partOf(yield* ask(request(other)), "tipsSeen"), undefined);
+    }),
+  );
+});

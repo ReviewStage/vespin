@@ -210,6 +210,8 @@ export { syncFamiliesOn } from "./sync-families.js";
 
 export { isTheme, THEME, type Theme } from "./theme.js";
 
+export { tipsSeenFrom, tipsSeenUnion, tipsSeenWith } from "./tips.js";
+
 export { voiceSamplePath } from "./voice-choice.js";
 
 export {

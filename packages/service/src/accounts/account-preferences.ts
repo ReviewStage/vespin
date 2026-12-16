@@ -26,6 +26,7 @@ import {
   onboardingSurveyHasAnswer,
   onboardingSurveyStored,
   ownPreferenceFromWire,
+  tipsSeenUnion,
 } from "@repo/settings";
 import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
 import type { UnparsedWireValue } from "@repo/wire";
@@ -180,10 +181,12 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     body.turnNotifications === undefined &&
     body.onboardingSurvey === undefined &&
     body.introsSeen === undefined &&
+    body.tipsSeen === undefined &&
     body.githubWakesOff === undefined &&
     body.newAgentServersOff === undefined &&
     body.workspaceOrder === undefined &&
     body.inbox === undefined &&
+    body.showTips === undefined &&
     DIFF_DISPLAY_FIELDS.every((field) => body[field] === undefined) &&
     body.agent === undefined &&
     body.chaptersModel === undefined &&
@@ -329,6 +332,13 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     write.introsSeen = introsSeen;
   }
 
+  if (body.tipsSeen !== undefined) {
+    const tipsSeen = tipsSeenUnion(ownPreferenceFromWire("tipsSeen", body.tipsSeen), "[]");
+
+    if (tipsSeen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    write.tipsSeen = tipsSeen;
+  }
+
   if (body.githubWakesOff !== undefined) {
     const githubWakesOff = ownPreferenceFromWire("githubWakesOff", body.githubWakesOff);
 
@@ -355,6 +365,13 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (inbox === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.inbox = inbox;
+  }
+
+  if (body.showTips !== undefined) {
+    const showTips = ownPreferenceFromWire("showTips", body.showTips);
+
+    if (showTips === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    write.showTips = showTips;
   }
 
   for (const field of DIFF_DISPLAY_FIELDS) {

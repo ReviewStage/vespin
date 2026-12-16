@@ -11,6 +11,7 @@ export const EXPERIMENT = {
   INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
   INBOX_MAIL_VIEW: "inbox-mail-view",
+  TIPS: "tips",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -151,6 +152,15 @@ export const EXPERIMENTS = [
     detail: "Open the Inbox on Mail: a list of threads beside the one you picked.",
     owner: "Charles",
     since: "2026-12-13",
+  },
+  {
+    key: EXPERIMENT.TIPS,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Tips",
+    detail: "Show tips about features you haven't tried yet at the bottom of the sidebar.",
+    owner: "Dean",
+    since: "2026-12-16",
   },
   {
     key: EXPERIMENT.REWIND_FILES,
