@@ -31,6 +31,7 @@ export type PagePickAsk =
       readonly type: typeof PAGE_PICK_TYPE;
       readonly act: typeof PAGE_PICK_ACT.HINT;
       readonly path: string;
+      readonly paths: readonly string[];
     }
   | {
       readonly type: typeof PAGE_PICK_TYPE;
@@ -125,7 +126,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
   const PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
   const WORDS = "ui-comment-words";
   const SLOP = 6;
-  const pick = { on: false, hovered: null, shown: null, hinted: null, styled: false };
+  const pick = { on: false, hovered: null, shown: null, hinted: [], styled: false };
   const painted = typeof CSS !== "undefined" && CSS.highlights !== undefined && typeof Highlight === "function";
 
   const post = (message) => parent.postMessage(Object.assign({ type: TYPE }, message), "*");
@@ -142,19 +143,28 @@ export const PAGE_PICK_SCRIPT = `(() => {
   };
 
   // The element hovered or shown moved to another, or to none, each of the two marked for what it now is.
+  const paint = (each) => {
+    if (each === null) return;
+    const value = each === pick.hovered ? "hover" : each === pick.shown ? "shown" : pick.hinted.includes(each) ? "hint" : null;
+    if (value === null) {
+      each.removeAttribute(MARK);
+    } else {
+      style();
+      each.setAttribute(MARK, value);
+    }
+  };
+
   const mark = (key, element) => {
     const was = pick[key];
     pick[key] = element;
-    for (const each of [was, element]) {
-      if (each === null) continue;
-      const value = each === pick.hovered ? "hover" : each === pick.shown ? "shown" : each === pick.hinted ? "hint" : null;
-      if (value === null) {
-        each.removeAttribute(MARK);
-      } else {
-        style();
-        each.setAttribute(MARK, value);
-      }
-    }
+    paint(was);
+    paint(element);
+  };
+
+  const hint = (elements) => {
+    const was = pick.hinted;
+    pick.hinted = elements;
+    for (const each of [...was, ...elements]) paint(each);
   };
 
   const step = (element) => {
@@ -532,7 +542,8 @@ export const PAGE_PICK_SCRIPT = `(() => {
       mark("shown", element);
       showAbove(element, typeof ask.covered === "number" && ask.covered > 0 ? ask.covered : 0);
     } else if (ask.act === ${JSON.stringify(PAGE_PICK_ACT.HINT)} && typeof ask.path === "string") {
-      mark("hinted", find(ask.path));
+      const paths = Array.isArray(ask.paths) ? ask.paths.filter((each) => typeof each === "string") : [ask.path];
+      hint(paths.map(find).filter((each) => each !== null));
     }
   });
 })();`;
