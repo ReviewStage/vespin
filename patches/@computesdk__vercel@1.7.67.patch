@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c5762ddca450 100644
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..80f802efc4e29c49f059d0d0d3330499888422e1 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -37,9 +37,7 @@ function resolveCredentials(config) {
@@ -164,7 +164,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
          }
        },
        list: async (config) => {
-@@ -229,11 +253,15 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -229,28 +253,43 @@ var vercel = (0, import_provider.defineProvider)({
          let sandbox;
          try {
            sandbox = await import_sandbox.Sandbox.get({ name: sandboxId, ...credentialParams(creds) });
@@ -182,19 +182,45 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
 -        await sandbox.stop().catch(() => {
 -        });
          const automatic = [];
++        let hasManual = false;
++        let listed = false;
          if (sandbox.persistent) {
            try {
-@@ -243,7 +271,8 @@ var vercel = (0, import_provider.defineProvider)({
+             for await (const snap of await sandbox.listSnapshots()) {
+-              if (snap.creationMethod === "automatic" && snap.status === "created") automatic.push(snap.id);
++              if (snap.creationMethod === "automatic") {
++                if (snap.status === "created") automatic.push(snap.id);
++              } else if (snap.status !== "deleted" && snap.status !== "failed") {
++                hasManual = true;
++              }
+             }
++            listed = true;
            } catch {
            }
          }
 -        await sandbox.delete().catch(() => {
-+        await sandbox.delete({ deleteOrphanSnapshots: true }).catch((error) => {
++        const deleteOrphanSnapshots = sandbox.persistent && listed && !hasManual;
++        await sandbox.delete(deleteOrphanSnapshots ? { deleteOrphanSnapshots: true } : void 0).catch((error) => {
 +          if (!isNotFound(error)) throw error;
          });
-         await Promise.all(automatic.map(async (snapshotId) => {
-           try {
-@@ -267,6 +296,12 @@ var vercel = (0, import_provider.defineProvider)({
+-        await Promise.all(automatic.map(async (snapshotId) => {
+-          try {
+-            await (await import_sandbox.Snapshot.get({ snapshotId, ...credentialParams(creds) })).delete();
+-          } catch {
+-          }
+-        }));
++        if (!deleteOrphanSnapshots) {
++          await Promise.all(automatic.map(async (snapshotId) => {
++            try {
++              await (await import_sandbox.Snapshot.get({ snapshotId, ...credentialParams(creds) })).delete();
++            } catch {
++            }
++          }));
++        }
+       },
+       // Vercel's pause is a stop: a persistent sandbox snapshots its whole
+       // filesystem on stop and restores it in the next session. Processes do
+@@ -267,6 +306,12 @@ var vercel = (0, import_provider.defineProvider)({
          return track(resumed, creds);
        },
        pauseCapabilities: { memory: false, createOptions: { persistent: true } },
@@ -207,7 +233,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -274,9 +309,9 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -274,9 +319,9 @@ var vercel = (0, import_provider.defineProvider)({
          return {
            id: sandbox.name,
            provider: "vercel",
@@ -219,7 +245,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
            metadata: { vercelSandboxName: sandbox.name, vercelStatus: status }
          };
        },
-@@ -332,7 +367,7 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -332,7 +377,7 @@ var vercel = (0, import_provider.defineProvider)({
            id: snapshot.snapshotId,
            provider: "vercel",
            createdAt: snapshot.createdAt,
@@ -228,7 +254,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
          };
        },
        list: async (config) => {
-@@ -348,8 +383,17 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -348,8 +393,17 @@ var vercel = (0, import_provider.defineProvider)({
        },
        delete: async (config, snapshotId) => {
          const creds = resolveCredentials(config);
@@ -249,7 +275,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..8946869526b799c80f9d088eefa3c576
        // The whole rootfs (/tmp, $HOME, /etc, ...) is restored; processes are
        // not. Snapshotting stops the source (it still exists and needs
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f47dee087 100644
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..13d64b0f9db13b1306764dafaaaff38573c8343c 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,5 +1,5 @@
@@ -421,7 +447,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f
          }
        },
        list: async (config) => {
-@@ -205,11 +229,15 @@ var vercel = defineProvider({
+@@ -205,28 +229,43 @@ var vercel = defineProvider({
          let sandbox;
          try {
            sandbox = await VercelSandbox.get({ name: sandboxId, ...credentialParams(creds) });
@@ -439,19 +465,45 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f
 -        await sandbox.stop().catch(() => {
 -        });
          const automatic = [];
++        let hasManual = false;
++        let listed = false;
          if (sandbox.persistent) {
            try {
-@@ -219,7 +247,8 @@ var vercel = defineProvider({
+             for await (const snap of await sandbox.listSnapshots()) {
+-              if (snap.creationMethod === "automatic" && snap.status === "created") automatic.push(snap.id);
++              if (snap.creationMethod === "automatic") {
++                if (snap.status === "created") automatic.push(snap.id);
++              } else if (snap.status !== "deleted" && snap.status !== "failed") {
++                hasManual = true;
++              }
+             }
++            listed = true;
            } catch {
            }
          }
 -        await sandbox.delete().catch(() => {
-+        await sandbox.delete({ deleteOrphanSnapshots: true }).catch((error) => {
++        const deleteOrphanSnapshots = sandbox.persistent && listed && !hasManual;
++        await sandbox.delete(deleteOrphanSnapshots ? { deleteOrphanSnapshots: true } : void 0).catch((error) => {
 +          if (!isNotFound(error)) throw error;
          });
-         await Promise.all(automatic.map(async (snapshotId) => {
-           try {
-@@ -243,6 +272,12 @@ var vercel = defineProvider({
+-        await Promise.all(automatic.map(async (snapshotId) => {
+-          try {
+-            await (await VercelSnapshot.get({ snapshotId, ...credentialParams(creds) })).delete();
+-          } catch {
+-          }
+-        }));
++        if (!deleteOrphanSnapshots) {
++          await Promise.all(automatic.map(async (snapshotId) => {
++            try {
++              await (await VercelSnapshot.get({ snapshotId, ...credentialParams(creds) })).delete();
++            } catch {
++            }
++          }));
++        }
+       },
+       // Vercel's pause is a stop: a persistent sandbox snapshots its whole
+       // filesystem on stop and restores it in the next session. Processes do
+@@ -243,6 +282,12 @@ var vercel = defineProvider({
          return track(resumed, creds);
        },
        pauseCapabilities: { memory: false, createOptions: { persistent: true } },
@@ -464,7 +516,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -250,9 +285,9 @@ var vercel = defineProvider({
+@@ -250,9 +295,9 @@ var vercel = defineProvider({
          return {
            id: sandbox.name,
            provider: "vercel",
@@ -476,7 +528,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f
            metadata: { vercelSandboxName: sandbox.name, vercelStatus: status }
          };
        },
-@@ -308,7 +343,7 @@ var vercel = defineProvider({
+@@ -308,7 +353,7 @@ var vercel = defineProvider({
            id: snapshot.snapshotId,
            provider: "vercel",
            createdAt: snapshot.createdAt,
@@ -485,7 +537,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..f7808eebfda1ed8e1e58bbcd8315ff8f
          };
        },
        list: async (config) => {
-@@ -324,8 +359,17 @@ var vercel = defineProvider({
+@@ -324,8 +369,17 @@ var vercel = defineProvider({
        },
        delete: async (config, snapshotId) => {
          const creds = resolveCredentials(config);

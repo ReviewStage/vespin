@@ -58,13 +58,13 @@ const SESSION = {
 
 type VercelStatus = VercelSandbox["status"];
 
-function boxOf(status: VercelStatus, sessionId = SESSION_ID, startedAt = AT) {
+function boxOf(status: VercelStatus, sessionId = SESSION_ID, startedAt = AT, persistent = false) {
   return new VercelSandbox({
     routes: [],
     session: { ...SESSION, id: sessionId, status, startedAt },
     sandbox: {
       name: NAME,
-      persistent: false,
+      persistent,
       createdAt: AT,
       updatedAt: AT,
       currentSessionId: sessionId,
@@ -164,16 +164,81 @@ it.effect.each([
   }),
 );
 
-it.effect("a delete asks Vercel to remove orphaned snapshots", () =>
+type ListedSnapshot = Awaited<ReturnType<VercelSandbox["listSnapshots"]>>["snapshots"][number];
+
+function listedSnapshots(
+  snapshots: readonly Partial<ListedSnapshot>[],
+): Awaited<ReturnType<VercelSandbox["listSnapshots"]>> {
+  const full = snapshots.map(
+    (item, index): ListedSnapshot => ({
+      id: `snap_listed_${index}`,
+      sourceSessionId: SESSION_ID,
+      region: "iad1",
+      status: "created",
+      sizeBytes: 0,
+      createdAt: AT,
+      updatedAt: AT,
+      ...item,
+    }),
+  );
+
+  return {
+    snapshots: full,
+    pagination: { count: full.length, next: null },
+    async *[Symbol.asyncIterator]() {
+      yield* full;
+    },
+    async *pages() {
+      yield { snapshots: full, pagination: { count: full.length, next: null } };
+    },
+    toArray: () => Promise.resolve(full),
+  };
+}
+
+it.effect(
+  "a persistent delete with no manual snapshots asks Vercel to remove orphaned snapshots",
+  () =>
+    Effect.gen(function* () {
+      const box = boxOf("running", SESSION_ID, AT, true);
+      vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+      vi.spyOn(box, "stop").mockResolvedValue(STOPPED);
+      vi.spyOn(box, "listSnapshots").mockResolvedValue(
+        listedSnapshots([{ id: "snap_auto", creationMethod: "automatic", status: "created" }]),
+      );
+      const remove = vi.spyOn(box, "delete").mockResolvedValue(undefined);
+
+      yield* (yield* vercelSandbox).delete(NAME);
+
+      expect(remove).toHaveBeenCalledWith({ deleteOrphanSnapshots: true });
+    }),
+);
+
+it.effect.each([
+  {
+    said: "a persistent delete with a manual snapshot keeps deleteOrphanSnapshots off so the saved snapshot survives",
+    box: () => {
+      const created = boxOf("running", SESSION_ID, AT, true);
+      vi.spyOn(created, "listSnapshots").mockResolvedValue(
+        listedSnapshots([{ id: "snap_manual", creationMethod: "manual", status: "created" }]),
+      );
+
+      return created;
+    },
+  },
+  {
+    said: "a non-persistent delete keeps deleteOrphanSnapshots off",
+    box: () => runningBox(),
+  },
+])("$said", ({ box: makeBox }) =>
   Effect.gen(function* () {
-    const box = runningBox();
+    const box = makeBox();
     vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
     vi.spyOn(box, "stop").mockResolvedValue(STOPPED);
     const remove = vi.spyOn(box, "delete").mockResolvedValue(undefined);
 
     yield* (yield* vercelSandbox).delete(NAME);
 
-    expect(remove).toHaveBeenCalledWith({ deleteOrphanSnapshots: true });
+    expect(remove).toHaveBeenCalledWith(undefined);
   }),
 );
 
