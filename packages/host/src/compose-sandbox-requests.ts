@@ -1020,16 +1020,26 @@ const vmAnswers = (
     );
 
   const startedAfresh = (name: string, machine: SmolvmMachine) =>
-    (isPaused(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
+    (isPausedOrPausing(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
       Effect.andThen(interceptorOf(name, machine)),
       Effect.flatMap((interceptor) => startedFromStopped(name, interceptor)),
     );
 
+  const resumedAlive = (name: string) =>
+    ran(name, "checking the resumed VM", {
+      command: ["true"],
+      user: ROOT,
+      timeoutSeconds: STEP_EXEC_SECONDS,
+    });
+
   const resumedClean = (name: string, leftAcrossPause: readonly string[], machine: SmolvmMachine) =>
-    execsEnded(name, leftAcrossPause).pipe(
-      Effect.as<Woken>({ machine, restarted: false }),
-      Effect.catch(() => startedAfresh(name, machine)),
-    );
+    (isRunning(machine)
+      ? execsEnded(name, leftAcrossPause).pipe(
+          Effect.andThen(resumedAlive(name)),
+          Effect.as<Woken>({ machine, restarted: false }),
+        )
+      : Effect.fail(new VmStepFailed({ reason: REASON.VM_LEFT }))
+    ).pipe(Effect.catch(() => Effect.flatMap(standing(name), (now) => startedAfresh(name, now))));
 
   const resumedNatively = (name: string, paused: SmolvmMachine) =>
     Effect.flatMap(

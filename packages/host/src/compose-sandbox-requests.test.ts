@@ -194,6 +194,7 @@ interface FakeSmolvmOptions {
   readonly startedOnResume?: string;
   readonly execDeletesFailed?: boolean;
   readonly resumesHeld?: number;
+  readonly stopsAfterResume?: boolean;
   readonly pausesFailed?: boolean;
   readonly goneOn?: "start" | "resume" | "pause" | "stop";
   readonly hostMemoryAvailableMb?: number;
@@ -550,7 +551,18 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
           });
         }
 
-        if (action === "exec") return answer(200, execAnswer(decodeExecAsk(body).command));
+        if (action === "exec") {
+          const ask = decodeExecAsk(body);
+
+          if (machines.get(decoded) !== SMOLVM_MACHINE_STATE.RUNNING) {
+            return answer(409, {
+              error: "machine is not running and autoStart is false",
+              code: "CONFLICT",
+            });
+          }
+
+          return answer(200, execAnswer(ask.command));
+        }
 
         if (action === "execs" && method === "GET" && rest.length === 1 && readsFailing > 0) {
           readsFailing -= 1;
@@ -600,6 +612,13 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
 
         if (action === "files") {
           return answer(200, { path: `/${rest.join("/")}`, size: Buffer.byteLength(String(body)) });
+        }
+
+        if (action === "resume" && options.stopsAfterResume === true) {
+          const resumedMachine = machineOf(vm, decoded);
+          machines.set(decoded, SMOLVM_MACHINE_STATE.STOPPED);
+
+          return answer(200, resumedMachine);
         }
 
         return answer(200, machineOf(vm, decoded));
@@ -1003,6 +1022,7 @@ describe("composeSandboxRequests", () => {
         `GET ${MACHINES}/${SANDBOX}`,
         `GET ${MACHINES}/${SANDBOX}/execs`,
         `POST ${MACHINES}/${SANDBOX}/resume`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
       ],
     },
     {
@@ -1031,6 +1051,7 @@ describe("composeSandboxRequests", () => {
         `GET ${MACHINES}/${SANDBOX}`,
         `GET ${MACHINES}/${SANDBOX}/execs`,
         `POST ${MACHINES}/${SANDBOX}/resume`,
+        `POST ${MACHINES}/${SANDBOX}/exec`,
       ],
     },
     {
@@ -1900,13 +1921,41 @@ describe("composeSandboxRequests", () => {
       expect(outcomes.at(-1)).toEqual(
         done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: true, session: "2" }),
       );
-      expect(touched(calls).slice(-3)).toEqual([
+      expect(touched(calls).slice(-4)).toEqual([
         `DELETE ${MACHINES}/${SANDBOX}/execs/${COMMAND_ID}`,
+        `GET ${MACHINES}/${SANDBOX}`,
         `POST ${MACHINES}/${SANDBOX}/stop`,
         `POST ${MACHINES}/${SANDBOX}/start`,
       ]);
       expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
     }),
+  );
+
+  it.effect(
+    "starts a resumed VM afresh when it stops right after resume instead of letting the next run fail",
+    () =>
+      Effect.gen(function* () {
+        const vm = fakeVm();
+
+        const { outcomes } = yield* answeringAll(
+          vm,
+          [
+            { kind: SANDBOX_REQUEST_KIND.RESUME, args: {} },
+            {
+              kind: SANDBOX_REQUEST_KIND.RUN,
+              args: { command: ["true"], user: "agent", env: {}, timeoutMs: 1000 },
+            },
+          ],
+          SMOLVM_MACHINE_STATE.PAUSED,
+          { stopsAfterResume: true },
+        );
+
+        expect(outcomes).toEqual([
+          done({ kind: SANDBOX_REQUEST_KIND.RESUME, restarted: true, session: "2" }),
+          done({ kind: SANDBOX_REQUEST_KIND.RUN, exitCode: 0, stdout: "ubuntu\n", stderr: "" }),
+        ]);
+        expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
+      }),
   );
 
   it.effect("starts a paused VM afresh when its memory image is lost, saying it restarted", () =>
@@ -1962,6 +2011,7 @@ describe("composeSandboxRequests", () => {
           `POST ${MACHINES}/${SANDBOX}/stop`,
           `GET ${MACHINES}/${SANDBOX}`,
           `POST ${MACHINES}/${SANDBOX}/resume`,
+          `POST ${MACHINES}/${SANDBOX}/exec`,
         ]);
         expect(vm.machines.get(SANDBOX)).toBe(SMOLVM_MACHINE_STATE.RUNNING);
       }),
