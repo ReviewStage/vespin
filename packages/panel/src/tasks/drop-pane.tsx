@@ -21,7 +21,7 @@ const DROPPED_KINDS = [DROP_PAYLOAD.FILES, DROP_PAYLOAD.LINK, DROP_PAYLOAD.TEXT]
 
 export type DropTake = (drop: HandedDrop) => boolean;
 
-type TakeSetter = (take: DropTake | undefined) => void;
+type TakeSetter = (take: DropTake) => () => void;
 
 const PaneTakeSetter = createContext<TakeSetter | undefined>(undefined);
 
@@ -33,13 +33,13 @@ function handedOf(dropped: Dropped): HandedDrop {
   return { files: [], words: words === "" ? undefined : words };
 }
 
-export function useTakesPaneDrops(take: DropTake | undefined): boolean {
-  const set = useContext(PaneTakeSetter);
-  useLayoutEffect(() => {
-    set?.(take);
-
-    return () => set?.(undefined);
-  }, [set, take]);
+export function useTakesPaneDrops(take: DropTake | undefined, joins: boolean): boolean {
+  const scope = useContext(PaneTakeSetter);
+  const set = joins ? scope : undefined;
+  useLayoutEffect(
+    () => (set === undefined || take === undefined ? undefined : set(take)),
+    [set, take],
+  );
 
   return set !== undefined;
 }
@@ -51,10 +51,16 @@ export interface PaneDrop {
 }
 
 export function usePaneDrop(): PaneDrop {
-  const [take, setTake] = useState<{ readonly to: DropTake } | undefined>(undefined);
+  const [takers, setTakers] = useState<readonly { readonly to: DropTake }[]>([]);
+  const take = takers.at(-1);
 
   const setter = useMemo<TakeSetter>(
-    () => (to) => setTake(to === undefined ? undefined : { to }),
+    () => (to) => {
+      const taker = { to };
+      setTakers((standing) => [...standing, taker]);
+
+      return () => setTakers((standing) => standing.filter((other) => other !== taker));
+    },
     [],
   );
 
