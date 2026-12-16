@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { filesMarked } from "@repo/features/file-marker";
@@ -73,6 +73,9 @@ import { useAppCommand } from "../app-commands.js";
 import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { agentName } from "./agent-model.js";
+import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
 import { useInboxResolver } from "./inbox-close.js";
@@ -103,7 +106,6 @@ import { useFeedTitle } from "./stored-title.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
-import { useAgentFace } from "./use-known-names.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 const MAIL_WORDS = {
@@ -152,20 +154,43 @@ function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
   );
 }
 
-function senderName(card: MailCard, agents: readonly AgentSummary[] | undefined): string {
+function cardAgentId(card: MailCard): string {
+  return card.kind === FEED_ENTRY.MANAGER_THREAD ? card.thread.agentId : card.item.agentId;
+}
+
+function senderName(
+  card: MailCard,
+  listed: ListedAgent | undefined,
+  agents: readonly AgentSummary[] | undefined,
+  models: AgentsControl["models"],
+): string {
   if (card.kind === FEED_ENTRY.MANAGER_THREAD) {
     return card.thread.managerTitle ?? card.thread.root.authorName;
   }
 
+  if (listed !== undefined) return agentName(listed, models);
+
   return agents?.find((each) => each.id === card.item.agentId)?.title ?? holderName(card.holder);
 }
 
-function SenderFace({ card, name }: { card: MailCard; name: string }): React.JSX.Element {
-  const agentId = card.kind === FEED_ENTRY.MANAGER_THREAD ? card.thread.agentId : card.item.agentId;
-  const known = useAgentFace(agentId);
+function SenderFace({
+  card,
+  listed,
+  name,
+  models,
+  readerId,
+}: {
+  card: MailCard;
+  listed: ListedAgent | undefined;
+  name: string;
+  models: AgentsControl["models"];
+  readerId: string | undefined;
+}): React.JSX.Element {
+  const known = listed?.face;
   const face = card.kind === FEED_ENTRY.MANAGER_THREAD ? (card.thread.managerFace ?? known) : known;
+  const subject = listed === undefined ? undefined : lineSubject(listed, models, readerId);
 
-  return <AgentFace face={face} subject={undefined} name={name} />;
+  return <AgentFace face={face} subject={subject} name={name} />;
 }
 
 const PREVIEW_CHARS = 160;
@@ -284,6 +309,7 @@ function ThreadRow({
   card,
   current,
   agents,
+  models,
   readerId,
   readImage,
   onPick,
@@ -291,11 +317,13 @@ function ThreadRow({
   card: MailCard;
   current: boolean;
   agents: readonly AgentSummary[] | undefined;
+  models: AgentsControl["models"];
   readerId: string | undefined;
   readImage: PictureReader;
   onPick: (key: string) => void;
 }): React.JSX.Element {
-  const name = senderName(card, agents);
+  const listed = useTaskListRow(useTaskListCollections().agents, cardAgentId(card));
+  const name = senderName(card, listed, agents, models);
   const title = useFeedTitle(card);
 
   return (
@@ -305,7 +333,13 @@ function ThreadRow({
         <span className="inline-flex items-center gap-tight-gap">
           <UnreadMark unread={card.unread} />
           <span className="inline-flex size-manager-face-message items-center justify-center">
-            <SenderFace card={card} name={name} />
+            <SenderFace
+              card={card}
+              listed={listed}
+              name={name}
+              models={models}
+              readerId={readerId}
+            />
           </span>
         </span>
       }
@@ -575,6 +609,7 @@ function MailPanes({
                   card={card}
                   current={card.key === currentKey}
                   agents={agents.agents}
+                  models={agents.models}
                   readerId={readerId}
                   readImage={readImage}
                   onPick={openKey}
