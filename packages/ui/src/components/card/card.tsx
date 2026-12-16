@@ -6,6 +6,7 @@ export const CARD_PADDING = {
   FLUSH: "flush",
   NONE: "none",
   SNUG: "snug",
+  THIN: "thin",
   COMPACT: "compact",
   REGULAR: "regular",
 } as const;
@@ -69,6 +70,7 @@ const PADDING_CLASS: Record<CardPadding, string> = {
   [CARD_PADDING.FLUSH]: "p-0",
   [CARD_PADDING.NONE]: "",
   [CARD_PADDING.SNUG]: "px-card py-card-snug",
+  [CARD_PADDING.THIN]: "p-card-thin",
   [CARD_PADDING.COMPACT]: "px-card py-card-compact",
   [CARD_PADDING.REGULAR]: "p-card",
 };

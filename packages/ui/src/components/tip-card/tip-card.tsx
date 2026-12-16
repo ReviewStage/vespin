@@ -94,7 +94,7 @@ function TipClipArea({ clip }: { clip: TipClip }): React.JSX.Element {
 
   return (
     <div
-      className="ui-tip-card-clip w-full aspect-screenshot overflow-hidden rounded-control bg-muted"
+      className="ui-tip-card-clip w-full aspect-screenshot overflow-hidden rounded-card-thin-inner bg-muted"
       aria-hidden="true"
     >
       {held ? (
@@ -151,23 +151,31 @@ export function TipCard({
     <Reveal shown={shown}>
       <Card
         as={CARD_ELEMENT.SECTION}
-        corner={CARD_CORNER.CONTROL}
-        padding={CARD_PADDING.SNUG}
+        corner={CARD_CORNER.CARD}
+        padding={CARD_PADDING.THIN}
         className="ui-tip-card flex w-full min-w-0 flex-col gap-item-gap"
         aria-label={TIP_CARD_COPY.KICKER}
       >
-        <div className="ui-tip-card-head flex items-center justify-between gap-tight-gap">
+        {clip === undefined ? null : <TipClipArea clip={clip} />}
+        <div className="ui-tip-card-body flex min-w-0 items-start gap-tight-gap pb-tight-gap pl-item-gap">
           <ReplayUnmask>
-            <Text
-              variant={TEXT_VARIANT.GROUP}
-              tone={TEXT_TONE.MUTED}
-              as={TEXT_ELEMENT.SPAN}
-              className="uppercase"
-            >
-              {TIP_CARD_COPY.KICKER}
-            </Text>
+            <span className="ui-tip-card-words flex min-w-0 flex-1 flex-col gap-tight-gap pt-tight-gap">
+              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+                {title}
+              </Text>
+              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
+                {line}
+              </Text>
+              {action === undefined ? null : (
+                <span className="ui-tip-card-action">
+                  <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
+                    {action.label}
+                  </TextButton>
+                </span>
+              )}
+            </span>
           </ReplayUnmask>
-          <span className="ui-tip-card-actions flex items-center">
+          <span className="ui-tip-card-actions flex flex-none items-center">
             {menu.length === 0 ? null : <TipMenu entries={menu} />}
             <IconButton
               variant={BUTTON_VARIANT.QUIET}
@@ -178,24 +186,6 @@ export function TipCard({
             />
           </span>
         </div>
-        {clip === undefined ? null : <TipClipArea clip={clip} />}
-        <ReplayUnmask>
-          <span className="ui-tip-card-words flex flex-col gap-tight-gap">
-            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-              {title}
-            </Text>
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} as={TEXT_ELEMENT.SPAN}>
-              {line}
-            </Text>
-          </span>
-          {action === undefined ? null : (
-            <span className="ui-tip-card-action">
-              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => action.onPress()}>
-                {action.label}
-              </TextButton>
-            </span>
-          )}
-        </ReplayUnmask>
       </Card>
     </Reveal>
   );

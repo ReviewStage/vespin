@@ -110,6 +110,7 @@
   --ui-card-inset: var(--ui-space-24);
   --ui-card-inset-compact: var(--ui-space-16);
   --ui-card-inset-snug: var(--ui-space-12);
+  --ui-card-inset-thin: var(--ui-space-6);
   --ui-picture-row: 120px;
   --ui-picture-thumb: 112px;
 
@@ -325,6 +326,7 @@
   --ui-card-inset: var(--ui-space-24);
   --ui-card-inset-compact: var(--ui-space-16);
   --ui-card-inset-snug: var(--ui-space-12);
+  --ui-card-inset-thin: var(--ui-space-6);
   --ui-picture-row: 120px;
   --ui-picture-thumb: 112px;
 
