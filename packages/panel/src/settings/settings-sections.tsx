@@ -111,6 +111,7 @@ export const SECTION = {
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
+  YOUR_SLACK: "your-slack",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
@@ -215,6 +216,10 @@ const SETTINGS_SECTIONS = {
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
     head: "Slack apps for Managers",
+  },
+  [SECTION.YOUR_SLACK]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Your Slack",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,

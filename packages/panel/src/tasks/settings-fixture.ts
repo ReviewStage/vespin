@@ -1503,6 +1503,9 @@ const ANSWERS: StagedAnswers = {
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
   [ACT_KIND.SLACK_MEMBER_TOKEN_READ]: () => ({ connected: slackMemberConnected }),
+  [ACT_KIND.SLACK_MEMBER_TOKEN_CONNECT]: () => {
+    slackMemberConnected = true;
+  },
   [ACT_KIND.SLACK_MEMBER_TOKEN_DISCONNECT]: () => {
     slackMemberConnected = false;
 
@@ -2020,7 +2023,11 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
     rows: {
       linear: { configured: true, organizations: [] },
       sentry: { configured: true, installations: [] },
-      slack: { configured: true, channelRepositories: {} },
+      slack: {
+        configured: true,
+        team: { id: "T0LABS", name: "Lovelace Labs" },
+        channelRepositories: {},
+      },
     },
   },
 };
