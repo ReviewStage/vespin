@@ -177,6 +177,8 @@ export const descriptionCommentThreadSchema = EffectSchema.Struct({
   createdAt: countedNumber,
   updatedAt: countedNumber,
   revision: countedNumber,
+  readThrough: optionalReadingUnknown(countedNumber),
+  markedUnread: optionalReadingUnknown(EffectSchema.Boolean),
 });
 
 export type DescriptionCommentThread = typeof descriptionCommentThreadSchema.Type;
@@ -184,6 +186,7 @@ export type DescriptionCommentThread = typeof descriptionCommentThreadSchema.Typ
 const descriptionCommentMediaCountSchema = EffectSchema.Struct({
   open: countedNumber,
   total: countedNumber,
+  unread: optionalReadingUnknown(countedNumber),
 });
 
 export type DescriptionCommentMediaCount = typeof descriptionCommentMediaCountSchema.Type;
