@@ -49,7 +49,7 @@ const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
 
 const SNAPSHOT_NOT_FOUND = "snapshot_not_found";
 
-const ENDING_SAID = /stopping|snapshotting/iu;
+const ENDING_SAID = /stopping|snapshotting|\bactive stop operation\b/iu;
 
 const QUOTA_SAID = /quota|credit|spend|subscription|payment|billing/iu;
 
