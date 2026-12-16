@@ -6,9 +6,12 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
+      - runFlow:
+          file: ../subflows/open-link.yaml
+          env:
+            LINK: "vespin://inbox"
       - extendedWaitUntil:
-          visible:
-            id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+          visible: "Home|No conversations yet|No tasks yet|Tasks"
           timeout: 120000
 - runFlow:
     when:
