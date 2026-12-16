@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
@@ -512,20 +512,19 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             Effect.gen(function* () {
               const sessions = yield* routedSessions(userId).pipe(Effect.provide(native));
 
-              assert.equal(
+              expect(
                 yield* steerAgent(sessions, writer, userId, agent, {
                   text,
                   clientKey: randomUUID(),
                   sender: { kind: MESSAGE_SENDER.MEMBER, userId },
                 }),
-                STEER_OUTCOME.SENT,
-              );
+              ).toBe(STEER_OUTCOME.SENT);
 
               return yield* takeAgentMentionedServers(owner, agent.conversationId);
             });
 
-          assert.deepEqual(yield* sentBy(teammate), []);
-          assert.deepEqual(yield* sentBy(owner), ["docs-search"]);
+          expect(yield* sentBy(teammate)).toEqual([]);
+          expect(yield* sentBy(owner)).toEqual(["docs-search"]);
         }),
     );
 

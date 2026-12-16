@@ -706,7 +706,7 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         const path = "/api/live/agent-pages";
 
         for (const bearer of [outsider, eli]) {
-          assert.deepEqual(yield* askTask({ bearer, taskId: chief.id, path }), {
+          expect(yield* askTask({ bearer, taskId: chief.id, path })).toEqual({
             status: HOSTED_HTTP_STATUS.NOT_FOUND,
             body: { error: HOSTED_API_ERROR.NOT_FOUND },
           });

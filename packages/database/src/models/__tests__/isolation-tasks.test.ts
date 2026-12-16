@@ -831,12 +831,14 @@ it.layer(getTestDB())(
               ),
             );
 
-            assert.ok(Option.isSome(yield* readPageById(owner, shown.id, undefined)));
-            assert.ok(Option.isNone(yield* readPageById(teammate, shown.id, undefined)));
-            assert.ok(Option.isNone(yield* readPageVersion(teammate, atChief, shown.id, 1)));
-            assert.ok(Option.isNone(yield* readPagesAgentWorkspace(teammate, chief.id)));
-            assert.deepEqual(yield* listPages(teammate, atChief), []);
-            assert.ok(
+            expect(Option.isSome(yield* readPageById(owner, shown.id, undefined))).toBe(true);
+            expect(Option.isNone(yield* readPageById(teammate, shown.id, undefined))).toBe(true);
+            expect(Option.isNone(yield* readPageVersion(teammate, atChief, shown.id, 1))).toBe(
+              true,
+            );
+            expect(Option.isNone(yield* readPagesAgentWorkspace(teammate, chief.id))).toBe(true);
+            expect(yield* listPages(teammate, atChief)).toEqual([]);
+            expect(
               Option.isNone(
                 yield* writePage(
                   teammate,
@@ -845,11 +847,10 @@ it.layer(getTestDB())(
                   shownByAgent(chief.id),
                 ),
               ),
-            );
-            assert.equal(
+            ).toBe(true);
+            expect(
               Option.getOrThrow(yield* readPageById(owner, shown.id, undefined)).newestVersion,
-              1,
-            );
+            ).toBe(1);
           }),
       );
 
@@ -872,10 +873,9 @@ it.layer(getTestDB())(
             const changed = yield* Effect.flip(updateTask(teammate, task.id, { managerAgentId }));
             const own = yield* createTask(owner, { organizationId: workspace, managerAgentId });
 
-            assert.equal(started._tag, "TaskManagerRefused");
-            assert.equal(changed._tag, "TaskManagerRefused");
-            assert.equal(
-              Option.getOrThrow(yield* readTaskHeader(owner, own.id)).managerAgentId,
+            expect(started._tag).toBe("TaskManagerRefused");
+            expect(changed._tag).toBe("TaskManagerRefused");
+            expect(Option.getOrThrow(yield* readTaskHeader(owner, own.id)).managerAgentId).toBe(
               managerAgentId,
             );
           }),

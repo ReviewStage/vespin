@@ -1997,18 +1997,14 @@ it.layer(getTestDB())(
               managers(first),
             );
 
-            assert.ok("evicted" in kept, `nothing was written: ${kept.kind}`);
-            assert.deepEqual(
-              kept.evicted.map((gone) => gone.text),
-              ["The first Manager's fact number 0."],
-            );
-            assert.deepEqual(yield* wordsOf(workspaceId), [TESTS_RUN]);
-            assert.deepEqual(
+            expect("evicted" in kept && kept.evicted.map((gone) => gone.text)).toEqual([
+              "The first Manager's fact number 0.",
+            ]);
+            expect(yield* wordsOf(workspaceId)).toEqual([TESTS_RUN]);
+            expect(
               (yield* listMemories(workspaceId, managers(second))).map((each) => each.text),
-              [DEPLOYS],
-            );
-            assert.equal(
-              yield* countMemoriesIn(workspaceId, managers(first)),
+            ).toEqual([DEPLOYS]);
+            expect(yield* countMemoriesIn(workspaceId, managers(first))).toBe(
               MEMORY_BOUNDS.MAX_MEMORIES,
             );
           }),

@@ -1,5 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
+import type { Agent } from "@repo/database/models/agent-store";
 import {
   listAutomationRuns,
   listAutomations,
@@ -78,6 +79,7 @@ import {
   modelChoiceRefusalWords,
   orStoreRefusal,
 } from "./agent-tools.js";
+import { answerReachOf, privateToAnother } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { causeCarriedBy, inheritedAll, linkCause } from "./coder-host/from-message.js";
 import { acceptedAgentChoice } from "./coder-host/start.js";
@@ -720,7 +722,7 @@ const landingNamed = (
   userId: string,
   workspaceId: string,
   agentId: string | null | undefined,
-  callerId: string | undefined,
+  caller: Agent | undefined,
 ): Effect.Effect<
   Result.Result<AutomationTarget | undefined, string>,
   StoreFailure,
@@ -731,8 +733,8 @@ const landingNamed = (
   if (agentId === null)
     return Effect.succeed(Result.succeed({ kind: AUTOMATION_TARGET.NEW_AGENT }));
 
-  return Effect.map(workspaceAgent(userId, workspaceId, agentId, callerId), (found) =>
-    Option.isNone(found)
+  return Effect.map(workspaceAgent(userId, workspaceId, agentId, caller?.id), (found) =>
+    Option.isNone(found) || privateToAnother(answerReachOf(caller), found.value)
       ? Result.fail(AUTOMATION_TOOL_REFUSAL.NO_AGENT)
       : Result.succeed({ kind: AUTOMATION_TARGET.SAME_AGENT, agentId: found.value.id }),
   );
@@ -876,7 +878,7 @@ export function runCreateAutomation(
         userId,
         workspace.value,
         made.agentId,
-        callerAgent(call.caller)?.id,
+        callerAgent(call.caller),
       );
 
       if (Result.isFailure(landing)) return agentToolRejected(landing.failure);
@@ -1010,7 +1012,7 @@ export function runUpdateAutomation(
         userId,
         workspace.value,
         agentId,
-        callerAgent(call.caller)?.id,
+        callerAgent(call.caller),
       );
 
       if (Result.isFailure(landing)) return agentToolRejected(landing.failure);

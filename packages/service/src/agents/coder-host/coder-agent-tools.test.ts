@@ -3830,6 +3830,27 @@ test("list_automations, create_automation, update_automation, and delete_automat
     await make({ agentId: agents.otherWorkspaces.id }, "elsewhere-agent"),
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AGENT),
   );
+
+  const chief = Option.getOrThrow(
+    await database.run(
+      createAgent(agents.caller.userId, {
+        ...AGENT_CHOICE,
+        payer: AGENT_PAYER.API_KEY,
+        idempotencyKey: randomUUID(),
+        taskId: null,
+        workspaceId,
+        descriptionSnapshot: null,
+        prompt: null,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        kind: AGENT_KIND.MANAGER,
+        managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+      }),
+    ),
+  ).agent;
+
+  expect(await make({ agentId: chief.id }, "own-chief")).toEqual(
+    rejected(AUTOMATION_TOOL_REFUSAL.NO_AGENT),
+  );
   const afterRefusals = await call(AGENT_TOOL.LIST_AUTOMATIONS, {});
   assert.equal(isWireArray(afterRefusals.automations) && afterRefusals.automations.length, 1);
 
@@ -4255,16 +4276,15 @@ test("a member's Chief of Staff and its pages are never listed, read, stopped, a
     await peerCaller(hostOf(), agents.caller, agentSessions.services),
     await peerCaller(hostOf(), await managerOn(alice, workspaceId), agentSessions.services),
   ]) {
-    assert.ok(!listedIds(await deputy(AGENT_TOOL.LIST_AGENTS, {}), "agents").includes(agentId));
-    assert.deepEqual(await deputy(AGENT_TOOL.READ_AGENT, { agentId }), noAgent);
-    assert.deepEqual(await deputy(AGENT_TOOL.READ_AGENT_CHANGES, { agentId }), noAgent);
-    assert.deepEqual(await deputy(AGENT_TOOL.STOP_AGENT, { agentId }), noAgent);
-    assert.deepEqual(
-      await deputy(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Superseded." }),
+    expect(listedIds(await deputy(AGENT_TOOL.LIST_AGENTS, {}), "agents")).not.toContain(agentId);
+    expect(await deputy(AGENT_TOOL.READ_AGENT, { agentId })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.READ_AGENT_CHANGES, { agentId })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.STOP_AGENT, { agentId })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.ARCHIVE_AGENT, { agentId, reason: "Superseded." })).toEqual(
       noAgent,
     );
-    assert.deepEqual(await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId, pinned: true }), noAgent);
-    assert.deepEqual(await deputy(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" }), {
+    expect(await deputy(AGENT_TOOL.UPDATE_AGENT, { agentId, pinned: true })).toEqual(noAgent);
+    expect(await deputy(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).toEqual({
       status: ACTION_RESULT_STATUS.REJECTED,
       reason: READ_PAGE_REFUSAL.NO_PAGE,
     });
@@ -4272,15 +4292,13 @@ test("a member's Chief of Staff and its pages are never listed, read, stopped, a
 
   const own = { userId: alice, conversationId: chief.conversationId };
   const session = sessionId();
-  assert.equal(await database.run(claimRuntimeSession(own, session, new Date(NOW))), true);
+  expect(await database.run(claimRuntimeSession(own, session, new Date(NOW)))).toBe(true);
   const itself = await peerCaller(hostOf(), { ...own, sessionId: session }, agentSessions.services);
 
-  assert.equal(
-    (await itself(AGENT_TOOL.READ_AGENT, { agentId })).status,
+  expect((await itself(AGENT_TOOL.READ_AGENT, { agentId })).status).toBe(
     ACTION_RESULT_STATUS.ACCEPTED,
   );
-  assert.equal(
-    (await itself(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).status,
+  expect((await itself(AGENT_TOOL.READ_PAGE, { pageId: page.id, version: "newest" })).status).toBe(
     ACTION_RESULT_STATUS.ACCEPTED,
   );
 });
@@ -4444,10 +4462,7 @@ test("read_agent returns a Manager's resolved standing instructions only when in
 
   const chiefOwn = { userId: agents.caller.userId, conversationId: chief.conversationId };
   const chiefSession = sessionId();
-  assert.equal(
-    await database.run(claimRuntimeSession(chiefOwn, chiefSession, new Date(NOW))),
-    true,
-  );
+  expect(await database.run(claimRuntimeSession(chiefOwn, chiefSession, new Date(NOW)))).toBe(true);
 
   const asChief = await peerCaller(
     hostOf(),
