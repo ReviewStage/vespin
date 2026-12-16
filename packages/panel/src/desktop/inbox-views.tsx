@@ -105,10 +105,13 @@ export function useInboxView(
 
   const [turnedOver, setTurnedOver] = useState(keptView);
   const [viewChose, setViewChose] = useState(chosenId);
+  const [came, setCame] = useState<InboxViewTurn | undefined>(undefined);
 
   if (keptView !== turnedOver) {
     setTurnedOver(keptView);
     setTurned(undefined);
+
+    if (came !== undefined && came.to !== keptView) setCame(undefined);
   }
 
   if (chosenId !== viewChose) {
@@ -133,8 +136,6 @@ export function useInboxView(
   const [last, setLast] = useState<InboxView>(restingView);
 
   if (view !== INBOX_HEAD_VIEW.LATER && view !== last) setLast(view);
-
-  const [came, setCame] = useState<InboxViewTurn | undefined>(undefined);
 
   const onView = useCallback(
     (next: InboxView) => {
