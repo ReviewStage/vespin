@@ -7,6 +7,7 @@ import {
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, agentAttachmentsSchema } from "./agent-wire.js";
 import { pageVersionNumberSchema } from "./page-wire.js";
+import { readMarkSchema } from "./read-mark.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { TASK_BOUNDS } from "./task-wire.js";
 import { filledText } from "./text-schema.js";
@@ -348,6 +349,19 @@ export type DescriptionCommentRefusal =
   (typeof DESCRIPTION_COMMENT_REFUSAL)[keyof typeof DESCRIPTION_COMMENT_REFUSAL];
 
 const writtenTxidSchema = EffectSchema.optionalKey(EffectSchema.String);
+
+export const commentReadMarkRequestSchema = EffectSchema.Struct({ readMark: readMarkSchema });
+
+export type CommentReadMarkRequest = typeof commentReadMarkRequestSchema.Type;
+
+export const commentReadMarkAnswerSchema = EffectSchema.Struct({
+  id: wireUuidSchema,
+  readThrough: optionalReadingUnknown(countedNumber),
+  markedUnread: EffectSchema.Boolean,
+  txid: EffectSchema.String,
+});
+
+export type CommentReadMarkAnswer = typeof commentReadMarkAnswerSchema.Type;
 
 export const descriptionCommentThreadAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({

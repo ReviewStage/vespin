@@ -36,6 +36,7 @@ import {
   mediaRegionSchema,
 } from "@repo/features/description-comment-wire";
 import { sectionAt } from "@repo/features/description-sections";
+import type { ReadMark } from "@repo/features/read-mark";
 import { isUuid } from "@repo/wire";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
@@ -62,6 +63,11 @@ import {
   PICTURE_WORKSPACE,
 } from "./attachment-reach.js";
 import { InstantColumnSchema } from "./columns.js";
+import {
+  type CommentThreadReadMark,
+  commentThreadMarked,
+  commentThreadWritten,
+} from "./comment-thread-reads.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { pageReadableBy, reachableTask, taskReachableBy } from "./workspace-store.js";
@@ -967,6 +973,10 @@ function writeEntry(
     );
 
     if (files.length > 0) yield* Database.use((db) => db.insert(attachment).values(files));
+
+    if (writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER) {
+      yield* commentThreadWritten(writer.userId, threadId, now);
+    }
 
     return txid;
   });
@@ -2091,6 +2101,24 @@ export function readCommentThreadHome(
       workspaceId: homedIn,
     }));
   });
+}
+
+export function markCommentThread(
+  userId: string,
+  threadId: string,
+  mark: ReadMark,
+  workspaceId?: string,
+): TaskStoreEffect<Option.Option<CommentThreadReadMark>> {
+  return inTransaction(
+    Effect.gen(function* () {
+      const home = yield* readCommentThreadHome(userId, threadId, workspaceId);
+
+      if (Option.isNone(home)) return Option.none();
+      const now = yield* DateTime.nowAsDate;
+
+      return Option.some(yield* commentThreadMarked(userId, threadId, mark, now));
+    }),
+  );
 }
 
 const findCommentedPicture = SqlSchema.findOneOption({

@@ -2,6 +2,7 @@ import {
   type CommentThreadHome,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
+  markCommentThread,
   readCommentPicture,
   readCommentThread,
   readCommentThreadHome,
@@ -103,6 +104,17 @@ export function mediaCommentsProcedures(seams: MediaCommentsProcedureSeams) {
         status: "thread" in body ? HOSTED_HTTP_STATUS.CREATED : HOSTED_HTTP_STATUS.OK,
         body: withTxid(body, outcome),
       };
+    }),
+    markRead: member.markRead.effect(function* ({ input, context }) {
+      const threadId = yield* pathUuid(input.params.thread);
+
+      const marked = yield* hostedStoreOrUnavailable(
+        markCommentThread(context.userId, threadId, input.body.readMark),
+      );
+
+      if (Option.isNone(marked)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return marked.value;
     }),
     act: member.act.effect(function* ({ input, context }) {
       const action = input.body;

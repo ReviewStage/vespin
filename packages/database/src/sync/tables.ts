@@ -16,6 +16,7 @@ import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
@@ -455,6 +456,11 @@ export const agentPinSync = defineSyncTable(agentPin, {
 
 export const taskReadSync = defineSyncTable(taskRead, {
   topics: [{ kind: TOPIC.ACCOUNT, column: taskRead.userId }],
+  log: LOG.EVERY,
+});
+
+export const commentThreadReadSync = defineSyncTable(commentThreadRead, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: commentThreadRead.userId }],
   log: LOG.EVERY,
 });
 
@@ -939,6 +945,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   taskPinSync,
   agentPinSync,
   taskReadSync,
+  commentThreadReadSync,
   agentReadSync,
   threadReadSync,
   laterItemSync,
