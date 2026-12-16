@@ -83,6 +83,7 @@ function ffmpeg(args: readonly string[]): void {
   });
 
   if (run.error !== undefined) throw new Error(FFMPEG_MISSING);
+
   if (run.status !== 0) throw new Error(`ffmpeg failed: ${run.stderr.trim()}`);
 }
 
@@ -117,10 +118,12 @@ function cropFor(box: Box, frame: { readonly width: number; readonly height: num
     width: Math.max(box.width + CROP_PADDING * 2, TIP_CLIP.WIDTH),
     height: Math.max(box.height + CROP_PADDING * 2, TIP_CLIP.HEIGHT),
   };
+
   const wide =
     padded.width / padded.height >= ASPECT
       ? { width: padded.width, height: padded.width / ASPECT }
       : { width: padded.height * ASPECT, height: padded.height };
+
   const fit = Math.min(1, frame.width / wide.width, frame.height / wide.height);
   const width = even(wide.width * fit);
   const height = even(width / ASPECT);
@@ -164,6 +167,7 @@ async function record(
   const steps = recipe.steps.map(parseStep);
   const frame = { width: WIDE_FRAME.width, height: WIDE_FRAME.height };
   const problems: string[] = [];
+
   const context = await browser.newContext({
     viewport: frame,
     colorScheme: theme,
