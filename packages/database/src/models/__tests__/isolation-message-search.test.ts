@@ -66,17 +66,22 @@ interface Said {
   readonly userId?: string;
   readonly at?: string;
   readonly threadRoot?: string;
+  readonly broadcast?: boolean;
 }
 
-const said = (agentId: string, text: string, { author, userId, at, threadRoot }: Said = {}) =>
+const said = (
+  agentId: string,
+  text: string,
+  { author, userId, at, threadRoot, broadcast }: Said = {},
+) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const chatId = `chat-${randomUUID()}`;
     const written = author ?? INBOX_MESSAGE_AUTHOR.MEMBER;
 
     const [row] = yield* sql<{ readonly id: string }>`insert into inbox_message
-      (agent_id, chat_id, author, user_id, author_name, text, created_at, thread_root)
-      values (${agentId}, ${chatId}, ${written}, ${userId ?? null}, ${written === INBOX_MESSAGE_AUTHOR.MEMBER ? "Ada Quill" : "Release Manager"}, ${text}, ${at ?? "2026-11-01T12:00:00Z"}::timestamptz, ${threadRoot ?? null})
+      (agent_id, chat_id, author, user_id, author_name, text, created_at, thread_root, broadcast)
+      values (${agentId}, ${chatId}, ${written}, ${userId ?? null}, ${written === INBOX_MESSAGE_AUTHOR.MEMBER ? "Ada Quill" : "Release Manager"}, ${text}, ${at ?? "2026-11-01T12:00:00Z"}::timestamptz, ${threadRoot ?? null}, ${broadcast ?? false})
       returning id::text as id`;
 
     return { id: row?.id ?? "", chatId };
@@ -209,6 +214,65 @@ it.layer(getTestDB())("message search", (it) => {
       }),
   );
 
+  it.effect(
+    "keeps the ids of a linked Inbox item off a chat hit whose reader cannot open that item",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const sql = yield* SqlClient.SqlClient;
+
+        const hidden = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Ledger",
+          "Reconcile the ledger.",
+          GITHUB_ACCESS.TOKEN,
+        );
+
+        const posted = yield* itemSaying(
+          owner,
+          workspaceId,
+          hidden.id,
+          manager.id,
+          "Ledger review",
+          "The ledger needs a look.",
+        );
+
+        const [linked] = yield* sql<{ readonly id: string }>`insert into inbox_message
+          (agent_id, chat_id, item_id, author, author_name, text, created_at)
+          values (${manager.id}, ${`chat-${randomUUID()}`}, ${posted.itemId}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Release Manager', 'The brambleworth figures moved to the chat.', now())
+          returning id::text as id`;
+
+        const linkedOf = (hits: readonly MessageSearchHit[]) =>
+          hits.flatMap(({ id, kind, placeId, itemId, taskId, taskNumber }) =>
+            id === linked?.id ? [{ kind, placeId, itemId, taskId, taskNumber }] : [],
+          );
+
+        expect(linkedOf(yield* searched(owner, "brambleworth"))).toEqual([
+          {
+            kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+            placeId: posted.itemId,
+            itemId: posted.itemId,
+            taskId: hidden.id,
+            taskNumber: hidden.number,
+          },
+        ]);
+        expect(linkedOf(yield* searched(teammate, "brambleworth"))).toEqual([
+          {
+            kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
+            placeId: manager.id,
+            itemId: null,
+            taskId: null,
+            taskNumber: null,
+          },
+        ]);
+      }),
+  );
+
   it.effect("ranks closer and newer matches first, and Newest orders by date alone", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;
@@ -239,6 +303,9 @@ it.layer(getTestDB())("message search", (it) => {
       const newest = yield* searched(owner, "quandrimax gate", MESSAGE_SEARCH_SORT.NEWEST);
 
       expect(newest.map((hit) => hit.id)).toEqual([apart.id, close.id, older.id]);
+      expect(idsOf(yield* searched(owner, "quandrimax -stalled"))).toEqual(
+        [close.id, older.id].toSorted(),
+      );
 
       const [first] = best;
 
@@ -293,6 +360,27 @@ it.layer(getTestDB())("message search", (it) => {
     }),
   );
 
+  it.effect("orders exact and mistyped hits together by date under Newest", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const other = yield* openManagerAgent(owner, workspaceId);
+
+      const exact = yield* said(manager.id, "The sprocketfen queue drained.", {
+        at: "2026-11-01T00:00:00Z",
+      });
+
+      const mistyped = yield* said(other.id, "The sprocktfen queue drained again.", {
+        at: "2026-11-09T00:00:00Z",
+      });
+
+      const newest = yield* searched(owner, "sprocketfen", MESSAGE_SEARCH_SORT.NEWEST);
+
+      expect(newest.map((hit) => hit.id)).toEqual([mistyped.id, exact.id]);
+    }),
+  );
+
   it.effect(
     "carries the line before and after a message hit from its own chat, thread, or Inbox thread, and only lines the reader may open",
     () =>
@@ -337,6 +425,13 @@ it.layer(getTestDB())("message search", (it) => {
           threadRoot: chat.chatId,
         });
 
+        yield* said(manager.id, "Also posted to the chat.", {
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          at: "2026-11-01T10:05:30Z",
+          threadRoot: chat.chatId,
+          broadcast: true,
+        });
+
         yield* said(manager.id, "Done for today.", {
           userId: owner,
           at: "2026-11-01T10:06:00Z",
@@ -368,7 +463,7 @@ it.layer(getTestDB())("message search", (it) => {
           Object.fromEntries(hits.map((hit) => [hit.id, hit.context]));
 
         const expected = {
-          [chat.id]: { before: "Morning, team.", after: "Done for today." },
+          [chat.id]: { before: "Morning, team.", after: "Also posted to the chat." },
           [reply.id]: {
             before: "The glimmerquay build is ready.",
             after: `Shipping now. ${"Then the notes. ".repeat(9)}T…`,

@@ -66,7 +66,7 @@ export type MessageSearchIn = typeof messageSearchInSchema.Type;
 const LATEST_INSTANT = 8_640_000_000_000_000;
 
 const instantSchema = Schema.Int.check(
-  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isGreaterThanOrEqualTo(-LATEST_INSTANT),
   Schema.isLessThanOrEqualTo(LATEST_INSTANT),
 );
 
@@ -359,7 +359,10 @@ export function writeMessageSearch(text: string, filters: MessageSearchFilters):
       : [`${MESSAGE_SEARCH_OPERATOR.BEFORE}:${filters.before}`]),
   ];
 
-  return [kept, ...operators].filter((part) => part !== "").join(" ");
+  const quotes = kept.split(QUOTE).length - 1;
+  const parts = quotes % 2 === 0 ? [kept, ...operators] : [...operators, kept];
+
+  return parts.filter((part) => part !== "").join(" ");
 }
 
 function scopesMessageSearch(filters: MessageSearchFilters): boolean {
@@ -381,7 +384,7 @@ function dayStartIn(day: string, zone: string): number | undefined {
     Option.map(
       DateTime.makeZoned(
         { year, month, day: date },
-        { timeZone: zone, adjustForTimeZone: true, disambiguation: "earlier" },
+        { timeZone: zone, adjustForTimeZone: true, disambiguation: "compatible" },
       ),
       DateTime.toEpochMillis,
     ),
@@ -436,7 +439,10 @@ export interface MessageSearchWords {
   readonly whole: string;
   readonly rest: string;
   readonly prefix: string | undefined;
+  readonly excludes: boolean;
 }
+
+const EXCLUDE = "-";
 
 export function messageSearchWords(text: string): MessageSearchWords {
   const whole = text.trim();
@@ -446,16 +452,15 @@ export function messageSearchWords(text: string): MessageSearchWords {
   );
 
   const last = words.at(-1);
-  const before = words.at(-2);
+  const excludes = words.some((word) => word.text.length > 1 && word.text.startsWith(EXCLUDE));
 
   if (
     last === undefined ||
     !PREFIXED_WORD.test(last.text) ||
-    last.text.toLowerCase() === OR_WORD ||
-    before?.text.toLowerCase() === OR_WORD
+    words.some((word) => word.text.toLowerCase() === OR_WORD)
   ) {
-    return { whole, rest: whole, prefix: undefined };
+    return { whole, rest: whole, prefix: undefined, excludes };
   }
 
-  return { whole, rest: whole.slice(0, last.start).trim(), prefix: last.text };
+  return { whole, rest: whole.slice(0, last.start).trim(), prefix: last.text, excludes };
 }

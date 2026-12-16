@@ -55,6 +55,8 @@ export interface MessageSearch {
   readonly sort: MessageSearchSort;
 }
 
+const ONE_SNAPSHOT = "set transaction isolation level repeatable read, read only";
+
 const STATEMENT_TIMEOUT = "set local statement_timeout = '2s'";
 
 const FEW_HITS = 5;
@@ -188,9 +190,13 @@ function scoped(
   const from = filters.from ?? [];
   const places = filters.in ?? [];
 
+  const tasked = places.find((place) => place.kind === MESSAGE_SEARCH_IN.TASK);
+  const untasked = places.filter((place) => place.kind !== MESSAGE_SEARCH_IN.TASK);
+  const placed = [...untasked, ...(tasked === undefined ? [] : [tasked])];
+
   return and(
     from.length === 0 ? undefined : or(...from.map(scope.from)),
-    places.length === 0 ? undefined : or(...places.map((place) => scope.in(place, keyed))),
+    placed.length === 0 ? undefined : or(...placed.map((place) => scope.in(place, keyed))),
     filters.after === undefined
       ? undefined
       : sql`${scope.at} >= ${new Date(filters.after).toISOString()}::timestamptz`,
@@ -329,11 +335,15 @@ function messagesFound({ search, match, keyed, without }: SourceAsk) {
         agentId: sql<string | null>`${MESSAGE_AGENT}::text`.as("agentId"),
         chatId: sql<string | null>`${inboxMessage.chatId}`.as("chatId"),
         threadRoot: sql<string | null>`${inboxMessage.threadRoot}`.as("threadRoot"),
-        itemId: sql<string | null>`${inboxMessage.itemId}::text`.as("itemId"),
-        taskId: sql<string | null>`${inboxItem.taskId}::text`.as("taskId"),
+        itemId: sql<string | null>`(case when ${isItem} then ${inboxMessage.itemId}::text end)`.as(
+          "itemId",
+        ),
+        taskId: sql<string | null>`(case when ${isItem} then ${inboxItem.taskId}::text end)`.as(
+          "taskId",
+        ),
         taskNumber: sql<
           number | null
-        >`(select ${task.number} from ${task} where ${task.id} = ${inboxItem.taskId})`.as(
+        >`(case when ${isItem} then (select ${task.number} from ${task} where ${task.id} = ${inboxItem.taskId}) end)`.as(
           "taskNumber",
         ),
         authorKind:
@@ -724,7 +734,7 @@ const MESSAGE_STREAMS: readonly MessageStream[] = [
   },
   {
     kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT,
-    same: sql`${inboxMessage.agentId} = ${ASKED.agentId} and ${inboxMessage.chatId} is not null and ${inboxMessage.threadRoot} is null`,
+    same: sql`${inboxMessage.agentId} = ${ASKED.agentId} and ${inboxMessage.chatId} is not null and (${inboxMessage.threadRoot} is null or ${inboxMessage.broadcast})`,
     ...BY_SEQ,
   },
 ];
@@ -842,7 +852,7 @@ const searched = Effect.fnUntraced(function* (search: MessageSearch) {
   const ranked = worded.toSorted(rankedOrder(search.sort));
 
   const liked =
-    ranked.length < FEW_HITS && words.whole.length >= LEAST_TRIGRAM_CHARS
+    ranked.length < FEW_HITS && !words.excludes && words.whole.length >= LEAST_TRIGRAM_CHARS
       ? (yield* foundBy(
           search,
           likeMatch(words.whole),
@@ -852,7 +862,13 @@ const searched = Effect.fnUntraced(function* (search: MessageSearch) {
         )).toSorted(rankedOrder(search.sort))
       : [];
 
-  const placed = grouped([...ranked, ...liked]);
+  const found = [...ranked, ...liked];
+
+  const placed = grouped(
+    search.sort === MESSAGE_SEARCH_SORT.NEWEST
+      ? found.toSorted(rankedOrder(MESSAGE_SEARCH_SORT.NEWEST))
+      : found,
+  );
 
   return withSnippets(
     placed,
@@ -882,6 +898,10 @@ function withSnippets(
 
 export function searchMessages(search: MessageSearch) {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(Effect.andThen(client.unsafe(STATEMENT_TIMEOUT), searched(search))),
+    client.withTransaction(
+      client
+        .unsafe(ONE_SNAPSHOT)
+        .pipe(Effect.andThen(client.unsafe(STATEMENT_TIMEOUT)), Effect.andThen(searched(search))),
+    ),
   );
 }

@@ -31,7 +31,12 @@ import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
 const FoundSchema = Schema.fromJsonString(Schema.Array(messageSearchHitSchema));
 
-const decodeFilters = Schema.decodeUnknownOption(Schema.fromJsonString(messageSearchFiltersSchema));
+const decodeFilters = Schema.decodeUnknownOption(
+  Schema.fromJsonString(messageSearchFiltersSchema),
+  {
+    onExcessProperty: "error",
+  },
+);
 
 const decodeSort = Schema.decodeUnknownOption(messageSearchSortSchema);
 

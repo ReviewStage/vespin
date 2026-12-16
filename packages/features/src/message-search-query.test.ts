@@ -100,6 +100,19 @@ describe("the message search query", () => {
     );
     expect(parseMessageSearch(written).text).toBe(`"merge queue" retry`);
     expect(parseMessageSearch(written).filters).toEqual(filters);
+
+    const inbox = {
+      from: [],
+      in: [{ kind: MESSAGE_SEARCH_IN.INBOX }],
+      after: undefined,
+      before: undefined,
+    };
+
+    const unfinished = writeMessageSearch(`"merge queue`, inbox);
+
+    expect(unfinished).toBe(`in:inbox "merge queue`);
+    expect(parseMessageSearch(unfinished).text).toBe(`"merge queue`);
+    expect(parseMessageSearch(unfinished).filters).toEqual(inbox);
   });
 
   it("asks for nothing without two characters of text or a from: or in:, and takes dates in the member's zone", () => {
@@ -123,6 +136,17 @@ describe("the message search query", () => {
       sort: MESSAGE_SEARCH_SORT.NEWEST,
     });
 
+    expect(messageSearchAsked("in:inbox after:2018-11-04", "America/Sao_Paulo")).toEqual({
+      query: "",
+      filters: JSON.stringify({
+        in: [{ kind: MESSAGE_SEARCH_IN.INBOX }],
+        after: Date.parse("2018-11-04T03:00:00Z"),
+      }),
+    });
+    expect(messageSearchAsked("retry before:1969-12-31", "UTC")).toEqual({
+      query: "retry",
+      filters: JSON.stringify({ before: Date.parse("1969-12-31T00:00:00Z") }),
+    });
     expect(messageSearchAsked("flaky deploy", "UTC")).toEqual({ query: "flaky deploy" });
     expect(messageSearchAsked("flaky", "UTC", MESSAGE_SEARCH_SORT.BEST, "workspace-acme")).toEqual({
       query: "flaky",
@@ -148,6 +172,8 @@ describe("the message search query", () => {
 
     expect(Option.isSome(decoded({ after: 8_640_000_000_000_000 }))).toBe(true);
     expect(Option.isNone(decoded({ after: 8_640_000_000_000_001 }))).toBe(true);
+    expect(Option.isSome(decoded({ before: -8_640_000_000_000_000 }))).toBe(true);
+    expect(Option.isNone(decoded({ before: -8_640_000_000_000_001 }))).toBe(true);
   });
 
   it("matches the last bare word as a prefix while typing, and no number, key, file, phrase, or exclusion", () => {
@@ -155,6 +181,13 @@ describe("the message search query", () => {
       whole: "flaky depl",
       rest: "flaky",
       prefix: "depl",
+      excludes: false,
+    });
+    expect(messageSearchWords("-timeout depl")).toEqual({
+      whole: "-timeout depl",
+      rest: "-timeout",
+      prefix: "depl",
+      excludes: true,
     });
 
     for (const whole of [
@@ -162,10 +195,22 @@ describe("the message search query", () => {
       "flaky ACME-42",
       "flaky notes.ts",
       `flaky "deploy"`,
-      "flaky -deploy",
       "ios or mob",
+      "ios OR mobile dep",
     ]) {
-      expect(messageSearchWords(whole)).toEqual({ whole, rest: whole, prefix: undefined });
+      expect(messageSearchWords(whole)).toEqual({
+        whole,
+        rest: whole,
+        prefix: undefined,
+        excludes: false,
+      });
     }
+
+    expect(messageSearchWords("flaky -deploy")).toEqual({
+      whole: "flaky -deploy",
+      rest: "flaky -deploy",
+      prefix: undefined,
+      excludes: true,
+    });
   });
 });

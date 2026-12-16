@@ -110,6 +110,10 @@ it.layer(getTestDB())("the message search read", (it) => {
 
       expect(refused.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
 
+      const misspelled = yield* ask(owner, { query: "flimbrook", filters: `{"befor":0}` });
+
+      expect(misspelled.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
       const unsorted = yield* ask(owner, { query: "flimbrook", sort: "oldest" });
 
       expect(unsorted.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
