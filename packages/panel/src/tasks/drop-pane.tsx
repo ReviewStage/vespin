@@ -56,6 +56,20 @@ export function usePaneDrop(): PaneDrop {
   return { over: drop.over, target: drop.target, setter };
 }
 
+export function PaneTakers({
+  pane,
+  children,
+}: {
+  pane: PaneDrop;
+  children: ReactNode;
+}): React.JSX.Element {
+  return <PaneTakeSetter value={pane.setter}>{children}</PaneTakeSetter>;
+}
+
+export function PaneDropOverlay({ pane }: { pane: PaneDrop }): React.JSX.Element {
+  return <DropOverlay over={pane.over} title={DROP_TO_UPLOAD} />;
+}
+
 export function PaneDropScope({
   pane,
   children,
@@ -65,8 +79,8 @@ export function PaneDropScope({
 }): React.JSX.Element {
   return (
     <>
-      <PaneTakeSetter value={pane.setter}>{children}</PaneTakeSetter>
-      <DropOverlay over={pane.over} title={DROP_TO_UPLOAD} />
+      <PaneTakers pane={pane}>{children}</PaneTakers>
+      <PaneDropOverlay pane={pane} />
     </>
   );
 }

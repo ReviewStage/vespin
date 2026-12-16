@@ -266,6 +266,7 @@ function AnswerCard({
         onStop={neverStops}
         followsUp
         pooledAs={item.id}
+        takesWhileSending
         keywords={keywords}
         skills={skills}
         replyDoor={replyDoor}

@@ -237,6 +237,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
 import { type ChatMarks, useMessageActions } from "./chat-message-actions.js";
 import { useChatRowActions } from "./chat-row-actions.js";
+import { PaneDropOverlay, PaneTakers, usePaneDrop } from "./drop-pane.js";
 import { EarlierFold } from "./earlier-fold.js";
 import {
   AskResolvedMessage,
@@ -1645,6 +1646,7 @@ function TaskThreadCard({
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
+  const pane = usePaneDrop();
   usePlaceName(entry.key, place);
 
   const drafted: ItemDrafted =
@@ -1680,6 +1682,7 @@ function TaskThreadCard({
       place={place}
       title={title?.drawn}
       titleWords={title?.words}
+      drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1689,27 +1692,29 @@ function TaskThreadCard({
       standing={standing}
       fold={fold}
     >
-      <CardOptionKeys current={current}>
-        <TaskThread
-          holder={holder}
-          row={entry.item}
-          unread={isUnread(entry.item)}
-          whole={whole}
-          tasks={tasks}
-          agents={agents}
-          marks={acts.marks}
-          allReplies={false}
-          onView={viewThread}
-          boxed={near}
-          frame={(messages, box) => (
-            <>
-              {messages}
-              <RankedWhyPart>{ranked?.why}</RankedWhyPart>
-              <ReplyBoxPart>{box}</ReplyBoxPart>
-            </>
-          )}
-        />
-      </CardOptionKeys>
+      <PaneTakers pane={pane}>
+        <CardOptionKeys current={current}>
+          <TaskThread
+            holder={holder}
+            row={entry.item}
+            unread={isUnread(entry.item)}
+            whole={whole}
+            tasks={tasks}
+            agents={agents}
+            marks={acts.marks}
+            allReplies={false}
+            onView={viewThread}
+            boxed={near}
+            frame={(messages, box) => (
+              <>
+                {messages}
+                <RankedWhyPart>{ranked?.why}</RankedWhyPart>
+                <ReplyBoxPart>{box}</ReplyBoxPart>
+              </>
+            )}
+          />
+        </CardOptionKeys>
+      </PaneTakers>
     </FeedCard>
   );
 }
@@ -1745,7 +1750,7 @@ export function InboxThreadTab({
   });
 
   return (
-    <AgentTabFrame label={TAB_WORDS.THREAD}>
+    <AgentTabFrame label={TAB_WORDS.THREAD} drops>
       {found === undefined ? (
         <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
           {THREAD_WORDS.GONE}
@@ -2042,6 +2047,7 @@ function ManagerThreadCard({
   const current = useCurrentCard(entry.key);
   const title = useFeedTitle(entry);
   const handling = useCardStanding(entry, doors);
+  const pane = usePaneDrop();
 
   const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
     entry.thread.agentId,
@@ -2384,6 +2390,7 @@ function ManagerThreadCard({
       place={place}
       title={title?.drawn}
       titleWords={title?.words}
+      drop={{ target: pane.target, overlay: <PaneDropOverlay pane={pane} /> }}
       glyph={
         <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }
@@ -2410,15 +2417,17 @@ function ManagerThreadCard({
         )
       }
     >
-      <CardOptionKeys current={current}>
-        {manager === undefined ? (
-          <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
-        ) : (
-          <AgentPlaceMentions agent={manager}>
+      <PaneTakers pane={pane}>
+        <CardOptionKeys current={current}>
+          {manager === undefined ? (
             <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
-          </AgentPlaceMentions>
-        )}
-      </CardOptionKeys>
+          ) : (
+            <AgentPlaceMentions agent={manager}>
+              <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
+            </AgentPlaceMentions>
+          )}
+        </CardOptionKeys>
+      </PaneTakers>
     </FeedCard>
   );
 }

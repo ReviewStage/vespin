@@ -10,6 +10,7 @@ import {
   pressOnBareGround,
   useDisclosureFound,
 } from "../disclosure/disclosure.js";
+import type { DropTargetHandlers } from "../drop-target/use-drop-target.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { KeptShownWithin } from "../kept-pane/kept-pane.js";
@@ -110,6 +111,11 @@ function cardPress(event: MouseEvent<HTMLElement>, onPress: () => void): void {
   onPress();
 }
 
+export interface FeedCardDrop {
+  readonly target: DropTargetHandlers;
+  readonly overlay: ReactNode;
+}
+
 function FeedCardFrame({
   head,
   inert,
@@ -118,6 +124,7 @@ function FeedCardFrame({
   fold,
   onPress,
   body,
+  drop,
   children,
 }: {
   head: ReactNode;
@@ -127,6 +134,7 @@ function FeedCardFrame({
   fold?: FeedCardFold | undefined;
   onPress?: (() => void) | undefined;
   body?: { readonly drawn: boolean; readonly rest: Ref<HTMLDivElement> } | undefined;
+  drop?: FeedCardDrop | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const folded = fold !== undefined && !fold.open;
@@ -149,6 +157,7 @@ function FeedCardFrame({
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
         onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
+        {...drop?.target}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
@@ -173,6 +182,7 @@ function FeedCardFrame({
             aria-hidden="true"
           />
         ) : null}
+        {drop?.overlay}
       </div>
     </Card>
   );
@@ -212,6 +222,7 @@ export function FeedCard({
   standing,
   fold,
   onPress,
+  drop,
   children,
 }: {
   place: string;
@@ -228,6 +239,7 @@ export function FeedCard({
   standing?: FeedCardStanding | undefined;
   fold?: FeedCardFold | undefined;
   onPress?: (() => void) | undefined;
+  drop?: FeedCardDrop | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const found = useDisclosureFound<HTMLDivElement>(
@@ -245,6 +257,7 @@ export function FeedCard({
       fold={shown}
       onPress={onPress}
       body={found}
+      drop={drop}
       head={
         <>
           {standing === undefined ? null : (
