@@ -7,6 +7,7 @@ import {
   type DescriptionCommentStartRequest,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import type { ReadMark } from "@repo/features/read-mark";
 import { createContext, useContext } from "react";
 
 type CommentStarted = { readonly thread: DescriptionCommentThread } | { readonly note: string };
@@ -22,6 +23,7 @@ export interface DescriptionCommentsControl {
   readonly notes: ReadonlyMap<string, string>;
   readonly start: (start: DescriptionCommentStart) => Promise<CommentStarted>;
   readonly act: (threadId: string, action: DescriptionCommentActionRequest) => Promise<boolean>;
+  readonly look?: (threadId: string, readMark: ReadMark) => void;
 }
 
 export function commentsHome(control: DescriptionCommentsControl): string | undefined {

@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { threadUnread, unreadOpenThreads } from "./description-comment-model.js";
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentEntry,
+  type DescriptionCommentThread,
+} from "./description-comment-wire.js";
+
+const READER = "reader";
+
+const READ_THROUGH = 2_000;
+
+const THREAD: DescriptionCommentThread = {
+  id: "8a3f0c1e-5b6d-4e2f-9a7b-1c2d3e4f5a6b",
+  scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+  quote: "Rollout window",
+  section: "Plan",
+  status: DESCRIPTION_COMMENT_STATUS.OPEN,
+  entries: [],
+  createdAt: 1_000,
+  updatedAt: 1_000,
+  revision: 1,
+  readThrough: READ_THROUGH,
+  markedUnread: false,
+};
+
+function entry(
+  kind: DescriptionCommentEntry["kind"],
+  writer: DescriptionCommentEntry["writer"],
+  at: number,
+): DescriptionCommentEntry {
+  return { id: `${kind}-${at}`, kind, writer, at };
+}
+
+const BY_READER = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: { userId: READER, name: "Ada" } };
+
+const BY_TEAMMATE = {
+  actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+  by: { userId: "teammate", name: "Lin" },
+};
+
+const BY_DELETED_ACCOUNT = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER };
+
+const BY_AGENT = { actor: DESCRIPTION_COMMENT_ACTOR.AGENT };
+
+function threadWith(...entries: DescriptionCommentEntry[]): DescriptionCommentThread {
+  return { ...THREAD, entries };
+}
+
+describe("threadUnread", () => {
+  it("draws nothing for a thread from a service that keeps no read state", () => {
+    const { readThrough: _readThrough, markedUnread: _markedUnread, ...older } = THREAD;
+
+    expect(
+      threadUnread(
+        { ...older, entries: [entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_AGENT, 3_000)] },
+        READER,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("reads a thread the reader marked unread as unread", () => {
+    expect(threadUnread({ ...THREAD, markedUnread: true }, READER)).toBe(true);
+  });
+
+  it("reads a comment past the mark from an agent, a teammate, or a deleted account as unread", () => {
+    for (const writer of [BY_AGENT, BY_TEAMMATE, BY_DELETED_ACCOUNT]) {
+      expect(
+        threadUnread(threadWith(entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, writer, 3_000)), READER),
+      ).toBe(true);
+    }
+  });
+
+  it("reads the reader's own comment past the mark as read", () => {
+    expect(
+      threadUnread(threadWith(entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_READER, 3_000)), READER),
+    ).toBe(false);
+  });
+
+  it("reads a comment at or before the mark as read", () => {
+    expect(
+      threadUnread(
+        threadWith(
+          entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_AGENT, READ_THROUGH),
+          entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_TEAMMATE, 1_500),
+        ),
+        READER,
+      ),
+    ).toBe(false);
+  });
+
+  it("reads a resolve, a reopen, or an ask past the mark as read", () => {
+    expect(
+      threadUnread(
+        threadWith(
+          entry(DESCRIPTION_COMMENT_ENTRY.RESOLVED, BY_TEAMMATE, 3_000),
+          entry(DESCRIPTION_COMMENT_ENTRY.REOPENED, BY_TEAMMATE, 3_100),
+          entry(DESCRIPTION_COMMENT_ENTRY.ASKED, BY_AGENT, 3_200),
+        ),
+        READER,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("unreadOpenThreads", () => {
+  const unreadOpen = threadWith(entry(DESCRIPTION_COMMENT_ENTRY.COMMENT, BY_AGENT, 3_000));
+
+  it("counts only the open threads that read unread", () => {
+    expect(
+      unreadOpenThreads(
+        [
+          unreadOpen,
+          { ...unreadOpen, id: "resolved", status: DESCRIPTION_COMMENT_STATUS.RESOLVED },
+          { ...THREAD, id: "read" },
+        ],
+        READER,
+      ),
+    ).toBe(1);
+  });
+
+  it("counts nothing from a service that keeps no read state", () => {
+    const { readThrough: _readThrough, markedUnread: _markedUnread, ...older } = unreadOpen;
+
+    expect(unreadOpenThreads([older], READER)).toBeUndefined();
+  });
+});

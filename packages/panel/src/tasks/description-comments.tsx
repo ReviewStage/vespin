@@ -7,6 +7,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
+import { threadComments, threadUnread } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -24,6 +25,7 @@ import type { DescriptionSection } from "@repo/features/description-sections";
 import { fileMarkers } from "@repo/features/file-marker";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
+import { readMarkStay } from "@repo/features/read-mark-stay";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
@@ -1408,6 +1410,37 @@ function CommentsRow({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="comments-row [.comments-row+&]:mt-control-gap">{children}</div>;
 }
 
+function useThreadLook(thread: DescriptionCommentThread, open: boolean, doors: ThreadDoors): void {
+  const { look } = doors.control;
+  const { me } = doors;
+  const shown = useRef(thread);
+  shown.current = thread;
+
+  const stay = useMemo(
+    () =>
+      readMarkStay((id, readMark) => {
+        if (look === undefined || me === undefined || shown.current.id !== id) return;
+
+        if (threadUnread(shown.current, me) === true) look(id, readMark);
+      }),
+    [look, me],
+  );
+
+  const { id } = thread;
+  const newest = threadComments(thread).at(-1)?.at;
+
+  useEffect(() => {
+    if (!open) return;
+    stay.open(id);
+
+    return () => stay.left();
+  }, [open, id, stay]);
+
+  useEffect(() => {
+    if (open) stay.moved(id, newest);
+  }, [open, id, newest, stay]);
+}
+
 function ThreadCard({
   thread,
   open,
@@ -1430,6 +1463,7 @@ function ThreadCard({
   onShowWords?: (() => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
+  useThreadLook(thread, open, doors);
 
   const comments = thread.entries.filter(
     (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT,

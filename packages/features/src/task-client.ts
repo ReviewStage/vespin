@@ -24,6 +24,7 @@ import {
   descriptionAttachmentTypeSchema,
 } from "./description-attachment-wire.js";
 import {
+  commentReadMarkRequestSchema,
   type DescriptionCommentActionRequest,
   type DescriptionCommentStart,
   descriptionCommentActionRequestSchema,
@@ -52,6 +53,7 @@ import type { LinkPreviewView } from "./link-preview-view.js";
 import { LINK_PREVIEW_QUERY } from "./link-preview-wire.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
 import type { PagePlace, PageVersion } from "./page-wire.js";
+import type { ReadMark } from "./read-mark.js";
 import {
   commentFilePath,
   descriptionAttachmentPath,
@@ -119,6 +121,7 @@ import {
   type TasksBrowserTabOpenAnswer,
   type TasksBrowserTabOpenParams,
   type TasksCommentAnswer,
+  type TasksCommentMarkAnswer,
   type TasksMachinesAnswer,
   type TasksMediaCommentCountsAnswer,
   type TasksPictureAnswer,
@@ -384,6 +387,23 @@ export class HostedTaskClient {
         body: admitted,
       }),
       (acted) => ("failure" in acted ? bareFailure(acted) : acted),
+    );
+  }
+
+  markCommentRead(
+    threadId: string,
+    readMark: ReadMark,
+  ): Effect.Effect<TasksCommentMarkAnswer, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(commentReadMarkRequestSchema)({ readMark }));
+
+    if (admitted === undefined) return Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED });
+
+    return Effect.map(
+      hostedCall(this.#hosted.mediaComments.markRead, {
+        params: { thread: threadId },
+        body: admitted,
+      }),
+      (marked) => ("failure" in marked ? bareFailure(marked) : marked),
     );
   }
 

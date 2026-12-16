@@ -8,7 +8,7 @@ export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
   MESSAGE: { name: "message", version: 3 },
   PAGE: { name: "page", version: 1 },
-  COMMENT_THREAD: { name: "commentThread", version: 1 },
+  COMMENT_THREAD: { name: "commentThread", version: 2 },
   REVISION: { name: "revision", version: 1 },
   PLAN: { name: "plan", version: 1 },
   AGENT: { name: "agent", version: 1 },

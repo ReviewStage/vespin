@@ -30,6 +30,7 @@ import {
   tasksCommentActParamsSchema,
   tasksCommentAnswerSchema,
   tasksCommentFileParamsSchema,
+  tasksCommentMarkReadParamsSchema,
   tasksCommentStartParamsSchema,
   tasksCommentsFollowSchema,
   tasksEditAnswerSchema,
@@ -512,6 +513,14 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
+  }),
+  TASKS_COMMENT_MARK_READ: hostAct({
+    input: tasksCommentMarkReadParamsSchema,
+    output: EffectSchema.Boolean,
+    refusal: "Could not mark that comment thread on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: false,
   }),
   TASKS_MEDIA_COMMENT_COUNTS: hostAct({
     input: tasksMediaCommentCountsParamsSchema,

@@ -92,6 +92,7 @@ import {
   TASK_CALL_FAILURE,
   type TaskCallFailure,
   type TasksCommentAnswer,
+  type TasksCommentMarkAnswer,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
@@ -182,6 +183,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   threads: Record<string, DescriptionCommentThread[]>;
   commentCalls: string[];
   commentAnswer: TasksCommentAnswer | undefined;
+  commentMarkAnswer: TasksCommentMarkAnswer | undefined;
   commentGate: Deferred.Deferred<void> | undefined;
   commentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
   mediaCommentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
@@ -714,6 +716,7 @@ export function fakeService(tasks: Task[]): FakeService {
     threads: {},
     commentCalls: [],
     commentAnswer: undefined,
+    commentMarkAnswer: undefined,
     commentGate: undefined,
     commentLives: {},
     mediaCommentLives: {},
@@ -833,7 +836,18 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     startMediaComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     startPageComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
-    actOnThread: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
+    actOnThread: (threadId, action) =>
+      Effect.sync(() => {
+        service.commentCalls.push(`act:${threadId}:${action.action}`);
+
+        return service.commentAnswer ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+      }),
+    markCommentRead: (threadId, readMark) =>
+      Effect.sync(() => {
+        service.commentCalls.push(`mark:${threadId}:${readMark}`);
+
+        return service.commentMarkAnswer ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+      }),
     mediaCommentCounts: () => Effect.succeed({ counts: {} }),
     readCommentFile: () => Effect.succeed({ failure: TASK_CALL_FAILURE.NOT_FOUND }),
     readPicture: (taskId, attachmentId) =>

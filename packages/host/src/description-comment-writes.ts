@@ -10,9 +10,12 @@ import {
   type DescriptionCommentWriter,
 } from "@repo/features/description-comment-wire";
 import { sectionAt } from "@repo/features/description-sections";
+import { markedAs, type ReadMark, readMarkOf } from "@repo/features/read-mark";
 import type {
   TasksCommentActParams,
   TasksCommentAnswer,
+  TasksCommentMarkAnswer,
+  TasksCommentMarkReadParams,
   TasksCommentStartParams,
 } from "@repo/features/tasks-view";
 import {
@@ -37,6 +40,7 @@ export interface DescriptionCommentWritesDependencies {
     threadId: string,
     action: DescriptionCommentActionRequest,
   ) => Effect.Effect<TasksCommentAnswer>;
+  readonly mark: (threadId: string, readMark: ReadMark) => Effect.Effect<TasksCommentMarkAnswer>;
   readonly member: () => CommentMember | undefined;
   readonly now: () => number;
 }
@@ -224,5 +228,27 @@ export function descriptionCommentWrites(dependencies: DescriptionCommentWritesD
       ),
   };
 
-  return { started, acted };
+  const marked: WriteDeclaration<
+    CommentThreadRow,
+    FieldChange<CommentThreadRow>,
+    TasksCommentMarkReadParams,
+    boolean
+  > = {
+    kind: COMMENT_THREAD,
+    keys: ({ threadId }) => [threadId],
+    change:
+      ({ readMark }) =>
+      (row) =>
+        row.readThrough === undefined ? {} : markedAs(readMark, row, now()),
+    send: ({ threadId, readMark }) =>
+      Effect.map(
+        dependencies.mark(threadId, readMark),
+        (answer): Written<FieldChange<CommentThreadRow>, boolean> | Refused<boolean> =>
+          "failure" in answer
+            ? { refused: false }
+            : { answer: true, txid: answer.txid, taken: () => readMarkOf(answer) },
+      ),
+  };
+
+  return { started, acted, marked };
 }
