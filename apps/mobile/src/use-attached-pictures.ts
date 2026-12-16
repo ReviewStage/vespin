@@ -744,6 +744,8 @@ export function useAttachedPictures(
 
     try {
       add(await Promise.all(chosen.map((file) => readPickedFile(file, bounds))), reserved);
+
+      if (picked.length > chosen.length) onNote(bounds.full);
     } catch (cause: unknown) {
       reservations.settle(reserved.map(({ id }) => id));
       throw cause;

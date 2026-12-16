@@ -811,7 +811,7 @@ export function RowFrame({
   const reach = disclosed ? inset.margin + chevronRoom : 0;
 
   const dropped = (drop: RowDrop) => {
-    const others = { ...drop, links: drop.links.filter((each) => each !== link) };
+    const others = { ...drop, texts: drop.texts.filter((each) => each !== link) };
 
     if (!rowDropCarries(others)) return;
     onDrop?.(others);

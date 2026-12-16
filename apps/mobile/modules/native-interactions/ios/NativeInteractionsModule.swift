@@ -1547,7 +1547,6 @@ private final class RowDropped: @unchecked Sendable {
   private let lock = NSLock()
   private var pictures: [Int: String] = [:]
   private var files: [Int: [String: String]] = [:]
-  private var links: [Int: String] = [:]
   private var texts: [Int: String] = [:]
   private var unreadable = 0
 
@@ -1560,12 +1559,6 @@ private final class RowDropped: @unchecked Sendable {
   func keepFile(_ file: [String: String], at index: Int) {
     lock.lock()
     files[index] = file
-    lock.unlock()
-  }
-
-  func keepLink(_ link: String, at index: Int) {
-    lock.lock()
-    links[index] = link
     lock.unlock()
   }
 
@@ -1587,7 +1580,6 @@ private final class RowDropped: @unchecked Sendable {
     return [
       "pictures": pictures.keys.sorted().compactMap { pictures[$0] },
       "files": files.keys.sorted().compactMap { files[$0] },
-      "links": links.keys.sorted().compactMap { links[$0] },
       "texts": texts.keys.sorted().compactMap { texts[$0] },
       "unreadable": unreadable,
     ]
@@ -1634,7 +1626,7 @@ private func readRowDrop(
   case .link:
     _ = provider.loadObject(ofClass: NSURL.self) { reading, _ in
       if let link = (reading as? NSURL)?.absoluteString, !link.isEmpty {
-        dropped.keepLink(link, at: index)
+        dropped.keepText(link, at: index)
       } else {
         dropped.missed()
       }

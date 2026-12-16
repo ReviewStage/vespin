@@ -168,7 +168,6 @@ const DroppedFileSchema = Schema.Struct({
 const RowDropSchema = Schema.Struct({
   pictures: Schema.Array(Schema.String),
   files: Schema.Array(DroppedFileSchema),
-  links: Schema.Array(Schema.String),
   texts: Schema.Array(Schema.String),
   unreadable: Schema.Number,
 });
@@ -231,10 +230,7 @@ export interface RowDropFill {
 }
 
 export function rowDropCarries(drop: RowDrop): boolean {
-  return (
-    drop.pictures.length + drop.files.length + drop.links.length + drop.texts.length > 0 ||
-    drop.unreadable > 0
-  );
+  return drop.pictures.length + drop.files.length + drop.texts.length > 0 || drop.unreadable > 0;
 }
 
 export function dropOnRow(fill: RowDropFill, onDrop: (drop: RowDrop) => void): ModifierConfig {

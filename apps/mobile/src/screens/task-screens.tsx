@@ -2726,8 +2726,16 @@ export function ManagerTaskRow({
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
+  const onDrop = (drop: RowDrop) => layOnAgent(agent.id, askOfDrop(drop));
+
   if (face === undefined)
-    return <TaskAgentRow line={{ agent, waiting: 0, pullRequest: undefined }} asking={asking} />;
+    return (
+      <TaskAgentRow
+        line={{ agent, waiting: 0, pullRequest: undefined }}
+        asking={asking}
+        onDrop={onDrop}
+      />
+    );
 
   return (
     <TaskRow
@@ -2745,14 +2753,13 @@ export function ManagerTaskRow({
       link={link}
       {...acts}
       preview={managerPreview({ ...preview, face })}
-      onDrop={(drop) => layOnAgent(agent.id, askOfDrop(drop))}
+      onDrop={onDrop}
     />
   );
 }
 
 function askOfDrop(drop: RowDrop): ChiefAsk {
   return {
-    words: drop.links.join("\n"),
     pasted: drop.texts,
     pictures: drop.pictures,
     files: drop.files,
@@ -2821,6 +2828,11 @@ function AgentLineRow({
   const platform = useDevicePlatform(agent.mac?.deviceId);
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
+  const onDrop =
+    agent.kind === AGENT_KIND.MANAGER
+      ? (drop: RowDrop) => layOnAgent(agent.id, askOfDrop(drop))
+      : undefined;
+
   const pullRequestMenu: readonly LongPressGroup[] =
     pullRequest === undefined
       ? []
@@ -2864,6 +2876,7 @@ function AgentLineRow({
       link={link}
       {...acts}
       menu={[...pullRequestMenu, ...acts.menu]}
+      onDrop={onDrop}
       preview={agentPreview({
         name,
         harness,
@@ -2887,8 +2900,10 @@ export function TaskAgentRow({
   named = false,
   asking,
   nest,
+  onDrop,
 }: {
   readonly line: TaskAgentLine;
+  readonly onDrop?: ((drop: RowDrop) => void) | undefined;
   readonly nest?: AgentNest | undefined;
   readonly task?: TaskSummary | undefined;
   readonly named?: boolean | undefined;
@@ -2945,6 +2960,7 @@ export function TaskAgentRow({
             }
       }
       {...acts}
+      onDrop={onDrop}
       preview={agentPreview({
         name,
         harness,

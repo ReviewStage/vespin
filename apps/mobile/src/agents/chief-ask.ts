@@ -75,7 +75,7 @@ function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
   if (!carries(ask)) return was;
 
   const words = [was.words, ask.words].filter((each) => (each?.trim() ?? "") !== "").join("\n\n");
-  const pictures = (ask.pictures?.length ?? 0) > 0 ? ask.pictures : was.pictures;
+  const pictures = [...new Set([...(was.pictures ?? []), ...(ask.pictures ?? [])])];
   const files = [...(was.files ?? []), ...(ask.files ?? [])];
   const pasted = [...(was.pasted ?? []), ...(ask.pasted ?? [])];
   const unreadable = (was.unreadable ?? 0) + (ask.unreadable ?? 0);
