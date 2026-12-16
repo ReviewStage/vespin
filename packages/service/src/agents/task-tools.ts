@@ -47,6 +47,7 @@ import {
   callerWorkspace,
   cutOnLine,
   FROM_MESSAGE_INPUT,
+  NAME_WORDS,
   orStoreRefusal,
   repositoryRefusalWords,
   TASK_PRIORITY_WORDS,
@@ -260,7 +261,7 @@ export const CREATE_TASK_REFUSAL = {
 const CREATE_TASK_FIELDS_BEFORE = {
   name: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(TASK_BOUNDS.MAX_NAME_CHARS)),
-    "The task's name, as the developer would name it in the sidebar.",
+    `The task's name, as the developer would name it in the sidebar: ${NAME_WORDS.TASK}.`,
   ),
   repository: Schema.optionalKey(
     describeWire(

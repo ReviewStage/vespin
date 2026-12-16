@@ -136,7 +136,7 @@ Creates a task you own, with a description to start from where given, and no age
 | Input | Type | Description |
 | --- | --- | --- |
 | `workspace` | string, required | The workspace to list, by the slug list_workspaces answered. (1–48 characters) |
-| `name` | string, required | The task's name, as the developer would name it in the sidebar. (1–200 characters) |
+| `name` | string, required | The task's name, as the developer would name it in the sidebar: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1–200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach, or null for none; required, but left out where you give a parentTaskId or subTaskIds, whose repository it takes. |
 | `brief` | string | The developer's own words about the task, which Vespin is handed when they open a call on it; their words where they gave them, left out otherwise. (up to 16000 characters) |
 | `description` | string | The description's body to start it with, as Markdown under its sections' ## headings, without the # title, which the task's name is; an agent started on it with no prompt is handed it. Left out, it starts empty. (up to 200000 characters) |
@@ -157,7 +157,7 @@ Changes a task's name, repository, status, priority, assignee, Manager, pin, sec
 | --- | --- | --- |
 | `workspace` | string | The workspace the task stands in, by the slug list_workspaces answered: required with a key, and with an id the workspace that must hold the task; leave it out with an id for whichever workspace it stands in. (1–48 characters) |
 | `taskId` | string, required | The task, by its id as list_tasks or list_agents answered it, or by its key, such as ACME-42. (1–64 characters) |
-| `name` | string | Its new name, as the sidebar shows it, which its description's heading follows. (1–200 characters) |
+| `name` | string | Its new name, as the sidebar shows it, which its description's heading follows: 2–4 plain words that make sense on their own, such as "Mail unread dots", never a commit-style line, a pull request title, or a ticket key. (1–200 characters) |
 | `repository` | string or null | The GitHub repository its agents work in, as owner/name, which the workspace's GitHub installation must reach; null for none. |
 | `pinned` | boolean | true to pin it in the member's sidebar, false to unpin it; their pin alone, no other member's. |
 | `status` | `backlog` \| `todo` \| `in-progress` \| `done` \| `canceled` | Where the task now stands. |
@@ -362,7 +362,7 @@ Starts an agent on a task, on the task's description itself or on a prompt given
 | `taskId` | string, required | The task to start the agent on, by the id list_tasks answered, or by its key, such as ACME-42, with the workspace it stands in; with from, the task of the agent it starts from. (1–64 characters) |
 | `prompt` | string | What the agent should do, typed to it as its first message; the developer's words where they named the job. Leave it out to start the agent on the task's description itself. (1–64000 characters) |
 | `note` | string | Everything else the agent should hear as it starts (what to start with, what to watch out for, what to leave alone), handed to it after the description or the prompt in the same first message; leave it out where there is nothing beyond the description. (1–64000 characters) |
-| `title` | string | The agent's title from the start, how the developer sees it named, such as the pull request it will open; leave it out to have it named from what it is told. (1–80 characters) |
+| `title` | string | The agent's title from the start, how the developer sees it named: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; leave it out to have it named from what it is told. (1–80 characters) |
 | `branch` | string | The branch of the task's repository to clone the agent's checkout at and cut its own branch from, such as the repository's default branch or the head branch of a pull request it builds on; it must already be on GitHub. Required on a task with a repository, except with from; leave it out for a task with no repository or a start from another agent. (1–255 characters) |
 | `model` | string | The model to run on, by its catalog id (such as anthropic/claude-opus-5.5), as list_models lists it. Leave it and effort out to run on the member's default model and effort, or with from on the model of the agent it starts from. (1–200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it (such as high); given with the model or not at all. (1–200 characters) |
@@ -421,7 +421,7 @@ Changes an agent's title, model, effort, context window, pin, or MCP servers, or
 | Input | Type | Description |
 | --- | --- | --- |
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
-| `title` | string | The agent's title as its tab shows it; empty clears it, so the tab shows the model's name. (up to 80 characters) |
+| `title` | string | The agent's title as its tab shows it: 2–4 plain words saying what it works on, such as "Mail unread dots", never only its role, and never a commit-style line, a pull request title, or a ticket key; empty clears it, so the tab shows the model's name. (up to 80 characters) |
 | `model` | string | The model it runs on from its next step, by its catalog id as list_models answers it; given with the effort or not at all. (1–200 characters) |
 | `effort` | string | The reasoning effort, as the model lists it; given with the model or not at all. (1–200 characters) |
 | `contextWindow` | `standard` \| `long` | The context window it runs on, standard or long, as list_models' contextWindows lists the model's; required with a model that lists two, and refused with one whose list is empty. |
