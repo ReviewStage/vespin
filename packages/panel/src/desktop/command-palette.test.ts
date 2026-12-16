@@ -11,7 +11,12 @@ import {
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
 } from "@repo/features/message-search-live";
-import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
+import {
+  IDLE_TASKS_VIEW,
+  type ListedTasksView,
+  TASK_SEARCH_PAUSE_MILLIS,
+  TASKS_READ,
+} from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -30,7 +35,7 @@ import {
   settleWindow,
   stepAppWindowBack,
 } from "../testing/app-window.js";
-import { settleQueries, testQueryClientNow } from "../testing/copy-feedback.js";
+import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
 declare global {
@@ -318,6 +323,21 @@ function chooseFilter(label: string): void {
   act(() => chip?.click());
 }
 
+const TIMER_STEP_MILLIS = 1;
+
+async function pauseForSearch(): Promise<void> {
+  for (const pause of [
+    TASK_SEARCH_PAUSE_MILLIS,
+    TIMER_STEP_MILLIS,
+    TIMER_STEP_MILLIS,
+    TIMER_STEP_MILLIS,
+  ]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(pause);
+    });
+  }
+}
+
 interface MessagePalette {
   readonly asked: readonly unknown[];
   readonly selected: readonly string[];
@@ -368,12 +388,7 @@ async function searchMessagesInPalette(
   });
   typeInPalette("flaky");
 
-  for (const pause of [250, 0, 0, 0]) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(pause);
-    });
-    await settleQueries();
-  }
+  await pauseForSearch();
 
   vi.useRealTimers();
   await settleWindow();
@@ -494,15 +509,6 @@ function searchShown(): SearchShown {
       (line) => line.textContent ?? "",
     ),
   };
-}
-
-async function pauseForSearch(): Promise<void> {
-  for (const pause of [250, 0, 0, 0]) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(pause);
-    });
-    await settleQueries();
-  }
 }
 
 test("See all carries the query to Search, whose chips, sort and scroll stand again after a hit is opened and left", async () => {
