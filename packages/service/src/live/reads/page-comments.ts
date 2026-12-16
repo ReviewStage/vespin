@@ -1,5 +1,10 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
+import {
+  READER_MARKED_UNREAD,
+  READER_READ_THROUGH,
+  readerMarkOn,
+} from "@repo/database/models/comment-thread-reads";
 import { readPageCommentThreads } from "@repo/database/models/description-comments";
 import { readPageById } from "@repo/database/models/task-pages";
 import { pageReadableBy, taskReachableBy } from "@repo/database/models/workspace-store";
@@ -9,11 +14,13 @@ import {
   descriptionCommentThread,
 } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
+import { commentThreadRead } from "@repo/database/schemas/comment-thread-read";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
   attachmentSync,
+  commentThreadReadSync,
   descriptionCommentSync,
   descriptionCommentThreadSync,
   githubPersonalTokenSync,
@@ -112,16 +119,19 @@ function threadsStatement(params: PageCommentsParams, narrowed?: SQL) {
         mediaTimestampMs: descriptionCommentThread.mediaTimestampMs,
         status: descriptionCommentThread.status,
         revision: descriptionCommentThread.revision,
+        markedUnread: READER_MARKED_UNREAD,
       },
       instants: {
         createdAt: descriptionCommentThread.createdAt,
         updatedAt: descriptionCommentThread.updatedAt,
+        readThrough: READER_READ_THROUGH,
       },
     },
     (selection) =>
       queryBuilder
         .select(selection)
         .from(descriptionCommentThread)
+        .leftJoin(commentThreadRead, readerMarkOn(params.userId))
         .where(and(onPage(params), narrowed)),
   );
 }
@@ -193,7 +203,10 @@ function filesStatement(params: PageCommentsParams, narrowed?: SQL) {
 
 function movedOf(moved: SyncMoved) {
   return {
-    threads: moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
+    threads: [
+      ...moved.keys(descriptionCommentThreadSync, descriptionCommentThread.id),
+      ...moved.keys(commentThreadReadSync, commentThreadRead.threadId),
+    ],
     entries: moved.keys(descriptionCommentSync, descriptionComment.id),
     files: moved.keys(attachmentSync, attachment.id),
   };
@@ -266,6 +279,7 @@ function pageCommentsTopics({ userId, id }: PageCommentsParams) {
 export const pageCommentsRead = bindLiveRead(PAGE_COMMENTS_READ, {
   reads: [
     descriptionCommentThreadSync,
+    commentThreadReadSync,
     descriptionCommentSync,
     attachmentSync,
     userSync,

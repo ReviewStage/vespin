@@ -297,7 +297,7 @@ it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) 
           );
 
           expect(Result.isSuccess(countsParsed) && countsParsed.success).toEqual({
-            counts: { [mediaId]: { open: 1, total: 1 } },
+            counts: { [mediaId]: { open: 1, total: 1, unread: 0 } },
           });
 
           const resolved = yield* hub.post(
@@ -315,7 +315,7 @@ it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) 
           );
 
           expect(Result.isSuccess(parsedAfter) && parsedAfter.success).toEqual({
-            counts: { [mediaId]: { open: 0, total: 1 } },
+            counts: { [mediaId]: { open: 0, total: 1, unread: 0 } },
           });
 
           const outsiderRead = yield* hub.read(outsider, taskId, undefined, { media: mediaId });

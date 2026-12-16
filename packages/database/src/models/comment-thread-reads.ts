@@ -1,9 +1,15 @@
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
-import { sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
+import { descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -13,6 +19,25 @@ export interface CommentThreadReadMark {
   readonly readThrough?: number;
   readonly markedUnread: boolean;
   readonly txid: string;
+}
+
+export const COMMENT_READS_SINCE = new Date("2026-12-16T20:00:00.000Z");
+
+export function readerMarkOn(readerId: string): SQL {
+  return (
+    and(
+      eq(commentThreadRead.threadId, descriptionCommentThread.id),
+      eq(commentThreadRead.userId, readerId),
+    ) ?? sql`false`
+  );
+}
+
+export const READER_READ_THROUGH = sql<Date>`coalesce(${commentThreadRead.readThrough}, ${COMMENT_READS_SINCE.toISOString()}::timestamptz)`;
+
+export const READER_MARKED_UNREAD = sql<boolean>`coalesce(${commentThreadRead.markedUnread}, false)`;
+
+export function openUnreadFor(readerId: string): SQL {
+  return sql`(${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN} and (${READER_MARKED_UNREAD} or exists (select 1 from ${descriptionComment} where ${descriptionComment.threadId} = ${descriptionCommentThread.id} and ${descriptionComment.kind} = ${DESCRIPTION_COMMENT_ENTRY.COMMENT} and ${descriptionComment.createdAt} > ${READER_READ_THROUGH} and not (${descriptionComment.actor} = ${DESCRIPTION_COMMENT_ACTOR.MEMBER} and ${descriptionComment.userId} is not distinct from ${readerId}))))`;
 }
 
 const MarkRowSchema = Schema.Struct({

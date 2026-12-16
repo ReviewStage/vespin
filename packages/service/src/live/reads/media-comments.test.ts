@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
+import { COMMENT_READS_SINCE } from "@repo/database/models/comment-thread-reads";
 import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import {
   actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentWriterRef,
+  markCommentThread,
+  readMediaCommentCounts,
   readMediaCommentThreads,
   startMediaCommentThread,
 } from "@repo/database/models/description-comments";
@@ -26,8 +29,10 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { mediaCommentsRead } from "./media-comments.js";
 
 const member = (userId: string): DescriptionCommentWriterRef => ({
@@ -126,6 +131,65 @@ it.layer(getTestDB())("a picture's comments followed live", (it) => {
         ).toEqual(["Why is this blurry?", "Retaken."]);
         expect(yield* liveThreadsOf(outsider, picture)).toEqual([]);
         expect(yield* liveThreadsOf(teammate, hidden)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "each reader sees only their own mark on a picture's threads, and its counts hold their unread open threads",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const manager = yield* openManagerAgent(owner, workspace);
+        const picture = yield* keepPicture(owner, manager.conversationId);
+        const startedAt = COMMENT_READS_SINCE.getTime() + 60_000;
+        yield* TestClock.setTime(startedAt);
+        const threadId = yield* startedOn(teammate, picture, "Why is this blurry?");
+
+        const marksOf = (userId: string) =>
+          Effect.map(liveThreadsOf(userId, picture), (threads) =>
+            threads.map(({ readThrough, markedUnread }) => ({ readThrough, markedUnread })),
+          );
+
+        const countOf = (userId: string) =>
+          Effect.map(readMediaCommentCounts(userId, [picture]), (counts) => counts[picture]);
+
+        expect(yield* marksOf(teammate)).toEqual([{ readThrough: startedAt, markedUnread: false }]);
+        expect(yield* marksOf(owner)).toEqual([
+          { readThrough: COMMENT_READS_SINCE.getTime(), markedUnread: false },
+        ]);
+        expect(yield* countOf(owner)).toEqual({ open: 1, total: 1, unread: 1 });
+        expect(yield* countOf(teammate)).toEqual({ open: 1, total: 1, unread: 0 });
+
+        yield* TestClock.adjust(60_000);
+        yield* markCommentThread(owner, threadId, READ_MARK.READ);
+        expect(yield* countOf(owner)).toEqual({ open: 1, total: 1, unread: 0 });
+
+        yield* markCommentThread(teammate, threadId, READ_MARK.UNREAD);
+        expect(yield* marksOf(teammate)).toEqual([{ readThrough: startedAt, markedUnread: true }]);
+        expect(yield* marksOf(owner)).toEqual([
+          { readThrough: startedAt + 60_000, markedUnread: false },
+        ]);
+        expect(yield* liveThreadsOf(teammate, picture)).toEqual(
+          Option.getOrThrow(yield* readMediaCommentThreads(teammate, picture)),
+        );
+
+        yield* markCommentThread(teammate, threadId, READ_MARK.READ);
+        yield* TestClock.adjust(60_000);
+        yield* actOnCommentThread(member(owner), threadId, {
+          action: DESCRIPTION_COMMENT_ACTION.REPLY,
+          clientKey: randomUUID(),
+          words: "Retaken.",
+        });
+        expect(yield* countOf(teammate)).toEqual({ open: 1, total: 1, unread: 1 });
+        expect(yield* countOf(owner)).toEqual({ open: 1, total: 1, unread: 0 });
+
+        yield* actOnCommentThread(member(owner), threadId, {
+          action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+        });
+        expect(yield* countOf(teammate)).toEqual({ open: 0, total: 1, unread: 0 });
       }),
   );
 });

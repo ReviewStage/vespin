@@ -1,4 +1,4 @@
-import { itemKind, literalsReadingUnknown } from "@repo/wire";
+import { itemKind, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -51,6 +51,8 @@ const THREADS = liveRows({
     revision: countedNumber,
     createdAt: countedNumber,
     updatedAt: countedNumber,
+    readThrough: optionalReadingUnknown(countedNumber),
+    markedUnread: optionalReadingUnknown(EffectSchema.Boolean),
   }),
   key: "id",
   order: [
@@ -248,6 +250,8 @@ function threadOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     revision: row.revision,
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
+    ...(row.markedUnread === undefined ? undefined : { markedUnread: row.markedUnread }),
   };
 }
 

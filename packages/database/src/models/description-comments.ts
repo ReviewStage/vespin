@@ -45,6 +45,7 @@ import { Database, type DatabaseClient, queryBuilder } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { attachment, descriptionComment, descriptionCommentThread } from "../schemas/attachment.js";
 import { user } from "../schemas/auth.js";
+import { commentThreadRead } from "../schemas/comment-thread-read.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -67,6 +68,10 @@ import {
   type CommentThreadReadMark,
   commentThreadMarked,
   commentThreadWritten,
+  openUnreadFor,
+  READER_MARKED_UNREAD,
+  READER_READ_THROUGH,
+  readerMarkOn,
 } from "./comment-thread-reads.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -149,6 +154,8 @@ const ThreadRowSchema = Schema.Struct({
   revision: Schema.Number,
   createdAt: InstantColumnSchema,
   updatedAt: InstantColumnSchema,
+  readThrough: Schema.optionalKey(InstantColumnSchema),
+  markedUnread: Schema.optionalKey(Schema.Boolean),
 });
 
 type ThreadRow = typeof ThreadRowSchema.Type;
@@ -170,6 +177,11 @@ const THREAD_COLUMNS = {
   revision: descriptionCommentThread.revision,
   createdAt: descriptionCommentThread.createdAt,
   updatedAt: descriptionCommentThread.updatedAt,
+};
+
+const READER_MARK_COLUMNS = {
+  readThrough: READER_READ_THROUGH,
+  markedUnread: READER_MARKED_UNREAD,
 };
 
 const SubjectSchema = Schema.Union([
@@ -347,13 +359,20 @@ const findThreads = SqlSchema.findAll({
     home: ThreadHomeSchema,
     ids: Schema.optional(Schema.Array(Schema.String)),
     subject: Schema.optional(SubjectSchema),
+    readerId: Schema.optional(Schema.String),
   }),
   Result: ThreadRowSchema,
-  execute: ({ home, ids, subject }) =>
-    Database.use((db) =>
-      db
-        .select(THREAD_COLUMNS)
-        .from(descriptionCommentThread)
+  execute: ({ home, ids, subject, readerId }) =>
+    Database.use((db) => {
+      const threads =
+        readerId === undefined
+          ? db.select(THREAD_COLUMNS).from(descriptionCommentThread)
+          : db
+              .select({ ...THREAD_COLUMNS, ...READER_MARK_COLUMNS })
+              .from(descriptionCommentThread)
+              .leftJoin(commentThreadRead, readerMarkOn(readerId));
+
+      return threads
         .where(
           and(
             onHome(home),
@@ -361,8 +380,8 @@ const findThreads = SqlSchema.findAll({
             ...(subject === undefined ? [] : onSubject(subject)),
           ),
         )
-        .orderBy(asc(descriptionCommentThread.createdAt), asc(descriptionCommentThread.id)),
-    ),
+        .orderBy(asc(descriptionCommentThread.createdAt), asc(descriptionCommentThread.id));
+    }),
 });
 
 const findEntries = SqlSchema.findAll({
@@ -445,21 +464,24 @@ const countThreads = SqlSchema.findOne({
 });
 
 const findMediaCommentCounts = SqlSchema.findAll({
-  Request: Schema.Struct({ taskId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
   Result: Schema.Struct({
     mediaId: Schema.String,
     open: Schema.Number,
     total: Schema.Number,
+    unread: Schema.Number,
   }),
-  execute: ({ taskId }) =>
+  execute: ({ userId, taskId }) =>
     Database.use((db) =>
       db
         .select({
           mediaId: sql<string>`${descriptionCommentThread.mediaId}`,
           open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
+          unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
         })
         .from(descriptionCommentThread)
+        .leftJoin(commentThreadRead, readerMarkOn(userId))
         .where(
           and(
             eq(descriptionCommentThread.taskId, taskId),
@@ -480,6 +502,7 @@ const findPictureCommentCounts = SqlSchema.findAll({
     attachmentId: Schema.String,
     open: Schema.Number,
     total: Schema.Number,
+    unread: Schema.Number,
   }),
   execute: ({ userId, attachmentIds, workspaceId }) =>
     Database.use((db) =>
@@ -488,8 +511,10 @@ const findPictureCommentCounts = SqlSchema.findAll({
           attachmentId: attachment.id,
           open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
+          unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
         })
         .from(descriptionCommentThread)
+        .leftJoin(commentThreadRead, readerMarkOn(userId))
         .innerJoin(attachment, eq(attachment.id, descriptionCommentThread.attachmentId))
         .where(
           and(
@@ -530,6 +555,7 @@ const findPageCommentCounts = SqlSchema.findAll({
     pageId: Schema.String,
     open: Schema.Number,
     total: Schema.Number,
+    unread: Schema.Number,
   }),
   execute: ({ userId, pageIds, workspaceId }) =>
     Database.use((db) =>
@@ -538,8 +564,10 @@ const findPageCommentCounts = SqlSchema.findAll({
           pageId: sql<string>`${descriptionCommentThread.pageId}`,
           open: sql<number>`count(*) filter (where ${descriptionCommentThread.status} = ${DESCRIPTION_COMMENT_STATUS.OPEN})::int`,
           total: sql<number>`count(*)::int`,
+          unread: sql<number>`count(*) filter (where ${openUnreadFor(userId)})::int`,
         })
         .from(descriptionCommentThread)
+        .leftJoin(commentThreadRead, readerMarkOn(userId))
         .leftJoin(task, eq(task.id, descriptionCommentThread.taskId))
         .where(
           and(
@@ -850,12 +878,22 @@ function threadOf(
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
     revision: row.revision,
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough.getTime() }),
+    ...(row.markedUnread === undefined ? undefined : { markedUnread: row.markedUnread }),
   };
+}
+
+function readerOf(writer: DescriptionCommentWriterRef): { readonly readerId?: string } {
+  return writer.actor === DESCRIPTION_COMMENT_ACTOR.MEMBER ? { readerId: writer.userId } : {};
 }
 
 function threadsOf(
   home: ThreadHome,
-  of: { readonly ids?: readonly string[]; readonly subject?: SubjectFilter },
+  of: {
+    readonly ids?: readonly string[];
+    readonly subject?: SubjectFilter;
+    readonly readerId?: string;
+  },
 ): TaskStoreEffect<DescriptionCommentThread[]> {
   return Effect.gen(function* () {
     const rows = yield* findThreads({ home, ...of });
@@ -1055,11 +1093,12 @@ function movedOn(
 }
 
 function answered(
+  writer: DescriptionCommentWriterRef,
   home: ThreadHome,
   threadId: string,
   txid?: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return Effect.map(threadsOf(home, { ids: [threadId] }), ([thread]) =>
+  return Effect.map(threadsOf(home, { ids: [threadId], ...readerOf(writer) }), ([thread]) =>
     thread === undefined
       ? { status: DESCRIPTION_COMMENT_OUTCOME.NO_THREAD }
       : {
@@ -1071,10 +1110,11 @@ function answered(
 }
 
 function answeredAgain(
+  writer: DescriptionCommentWriterRef,
   home: ThreadHome,
   threadId: string,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
-  return Effect.map(answered(home, threadId), (outcome) =>
+  return Effect.map(answered(writer, home, threadId), (outcome) =>
     outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE ? { ...outcome, repeated: true } : outcome,
   );
 }
@@ -1113,7 +1153,9 @@ export function readDescriptionCommentThreads(
 
     if (Option.isNone(reached)) return Option.none();
 
-    return Option.some(yield* threadsOf({ taskId }, { subject: subjectFilterOf(subject) }));
+    return Option.some(
+      yield* threadsOf({ taskId }, { subject: subjectFilterOf(subject), readerId: userId }),
+    );
   });
 }
 
@@ -1125,11 +1167,11 @@ export function readTaskMediaCommentCounts(
     const reached = yield* findReachableTask({ userId, taskId });
 
     if (Option.isNone(reached)) return Option.none();
-    const rows = yield* findMediaCommentCounts({ taskId });
+    const rows = yield* findMediaCommentCounts({ userId, taskId });
     const counts: Record<string, DescriptionCommentMediaCount> = {};
 
     for (const row of rows) {
-      counts[row.mediaId] = { open: row.open, total: row.total };
+      counts[row.mediaId] = { open: row.open, total: row.total, unread: row.unread };
     }
 
     return Option.some(counts);
@@ -1145,7 +1187,7 @@ export function readDescriptionCommentThread(
     const reached = yield* findReachableTask({ userId, taskId });
 
     if (Option.isNone(reached)) return Option.none();
-    const [thread] = yield* threadsOf({ taskId }, { ids: [threadId] });
+    const [thread] = yield* threadsOf({ taskId }, { ids: [threadId], readerId: userId });
 
     return Option.fromNullishOr(thread);
   });
@@ -1276,7 +1318,7 @@ function threadStarted(
           (request.id === undefined || request.id === threadId);
 
         return own
-          ? yield* answeredAgain(place.home, threadId)
+          ? yield* answeredAgain(writer, place.home, threadId)
           : ({ status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN } as const);
       }
     }
@@ -1325,7 +1367,7 @@ function threadStarted(
 
     const txid = yield* writeEntry({ ...place, threadId: id }, writer, first, now);
 
-    return yield* answered(place.home, id, txid);
+    return yield* answered(writer, place.home, id, txid);
   });
 }
 
@@ -1449,7 +1491,7 @@ function replied(
         return refused(DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN);
       }
 
-      if (Option.isSome(taken)) return yield* answeredAgain(place.home, thread.id);
+      if (Option.isSome(taken)) return yield* answeredAgain(writer, place.home, thread.id);
     }
 
     const comments = thread.entries.filter(
@@ -1469,7 +1511,7 @@ function replied(
 
     const txid = yield* writeEntry(place, writer, entry, now);
 
-    return yield* answered(place.home, thread.id, txid);
+    return yield* answered(writer, place.home, thread.id, txid);
   });
 }
 
@@ -1493,7 +1535,7 @@ function askedOf(
         askedAgentId === (ask.to.agentId ?? null);
 
       return same
-        ? yield* answered(place.home, thread.id)
+        ? yield* answered(writer, place.home, thread.id)
         : refused(DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN);
     }
 
@@ -1505,7 +1547,7 @@ function askedOf(
 
     const txid = yield* writeEntry(place, writer, entry, now);
 
-    return yield* answered(place.home, thread.id, txid);
+    return yield* answered(writer, place.home, thread.id, txid);
   });
 }
 
@@ -1535,7 +1577,7 @@ function settled(
   now: Date,
 ): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.gen(function* () {
-    if (thread.status === status) return yield* answered(place.home, thread.id);
+    if (thread.status === status) return yield* answered(writer, place.home, thread.id);
     const { txid } = yield* movedOn(thread.id, now, { status });
 
     const lines = thread.entries.filter(
@@ -1551,7 +1593,7 @@ function settled(
       yield* writeEntry(place, writer, { kind }, now);
     }
 
-    return yield* answered(place.home, thread.id, txid);
+    return yield* answered(writer, place.home, thread.id, txid);
   });
 }
 
@@ -1616,7 +1658,7 @@ function actedOn(
           );
           const { txid } = yield* movedOn(threadId, now);
 
-          return yield* answered(home, threadId, txid);
+          return yield* answered(writer, home, threadId, txid);
         }
 
         const first = entries.find((each) => each.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
@@ -1629,7 +1671,7 @@ function actedOn(
         );
         const { txid } = yield* movedOn(threadId, now);
 
-        return yield* answered(home, threadId, txid);
+        return yield* answered(writer, home, threadId, txid);
       }
     }
   });
@@ -1814,7 +1856,7 @@ export function readCommentThread(
       : Option.none();
 
     if (Option.isNone(place)) return Option.none();
-    const [thread] = yield* threadsOf(place.value.home, { ids: [threadId] });
+    const [thread] = yield* threadsOf(place.value.home, { ids: [threadId], readerId: userId });
 
     return Option.fromNullishOr(thread);
   });
@@ -1874,7 +1916,7 @@ export function readMediaCommentThreads(
 
     if (Option.isNone(picture)) return Option.none();
 
-    return Option.some(yield* threadsOf({ attachmentId: picture.value.id }, {}));
+    return Option.some(yield* threadsOf({ attachmentId: picture.value.id }, { readerId: userId }));
   });
 }
 
@@ -1897,7 +1939,7 @@ export function readMediaCommentCounts(
       const counts: Record<string, DescriptionCommentMediaCount> = {};
 
       for (const row of rows) {
-        counts[row.attachmentId] = { open: row.open, total: row.total };
+        counts[row.attachmentId] = { open: row.open, total: row.total, unread: row.unread };
       }
 
       return counts;
@@ -1919,7 +1961,9 @@ export function readPageCommentThreads(
 
     if (Option.isNone(reached)) return Option.none();
 
-    return Option.some(yield* threadsOf(reached.value.home, { subject: onPage(pageId) }));
+    return Option.some(
+      yield* threadsOf(reached.value.home, { subject: onPage(pageId), readerId: userId }),
+    );
   });
 }
 
@@ -1939,6 +1983,7 @@ export function readPageCommentThread(
     const [thread] = yield* threadsOf(reached.value.home, {
       ids: [threadId],
       subject: onPage(pageId),
+      readerId: userId,
     });
 
     return Option.fromNullishOr(thread);
@@ -2020,7 +2065,7 @@ export function readPageCommentCounts(
       const counts: Record<string, DescriptionCommentMediaCount> = {};
 
       for (const row of rows) {
-        counts[row.pageId] = { open: row.open, total: row.total };
+        counts[row.pageId] = { open: row.open, total: row.total, unread: row.unread };
       }
 
       return counts;
