@@ -141,7 +141,7 @@ import {
   SEND_TO_USER_TOOL,
   sendToUserToolOf,
 } from "../coder-host/send-to-user-tool.js";
-import { SHOW_MEDIA_TOOL } from "../coder-host/show-media.js";
+import { SHOW_MEDIA_TOOL, showMediaToolOf } from "../coder-host/show-media.js";
 import { runScheduleWakeup, SCHEDULE_WAKEUP_TOOL } from "../coder-host/wakeup-tool.js";
 import {
   COMPUTER_TOOL,
@@ -559,9 +559,11 @@ const CATALOG = [
   ),
   served(
     SHOW_MEDIA_TOOL,
-    (admitted, input, { sandbox, standing, callKey }) =>
-      runAgentShowMedia(admitted, input, sandbox, { agent: standing.agent, callKey }),
-    CODER_LOADED,
+    (admitted, input, { sandbox }) => runAgentShowMedia(admitted, input, sandbox),
+    {
+      ...CODER_LOADED,
+      variant: (_experiments, open) => showMediaToolOf(open.has(TOOL_GATE.MANAGER)),
+    },
   ),
   served(
     CODER_SHOW_PAGE_TOOL,

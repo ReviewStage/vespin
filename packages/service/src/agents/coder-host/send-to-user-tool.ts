@@ -124,7 +124,7 @@ const SLACK_THREAD_WORDS =
 const SLACK_MIRRORED = "Also posted in the Slack thread this thread mirrors.";
 
 const SEND_TO_USER_WORDS =
-  `Send a message to your chat — the only way your words reach people (only people's messages, these, and ${AGENT_TOOL.SHOW_MEDIA} files appear, never plain text or tool calls). ` +
+  `Send a message to your chat — the only way your words reach people (only people's messages and these appear, never plain text or tool calls). ` +
   "Everyone who can open you sees the same chat, marked unread until opened. " +
   "Call it to answer, report what's done, or state what you're waiting on; sending nothing shows nothing. " +
   `For a plain ack with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +

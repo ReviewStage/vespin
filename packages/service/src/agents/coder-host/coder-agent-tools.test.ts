@@ -2748,6 +2748,10 @@ test("stop_agent answers an idle agent, or one still starting, as it stands and 
 });
 
 function sandboxHolding(path: string, text: string): InboxSandboxDoor {
+  return sandboxHoldingBytes(path, new TextEncoder().encode(text));
+}
+
+function sandboxHoldingBytes(path: string, bytes: Uint8Array): InboxSandboxDoor {
   const checkout = "/vercel/sandbox/repository";
 
   return () =>
@@ -2758,7 +2762,7 @@ function sandboxHolding(path: string, text: string): InboxSandboxDoor {
           asked === `${checkout}/${path}`
             ? new ReadableStream<Uint8Array>({
                 start(controller) {
-                  controller.enqueue(new TextEncoder().encode(text));
+                  controller.enqueue(bytes);
                   controller.close();
                 },
               })
@@ -2857,6 +2861,49 @@ test("show_page from a Manager stands the page on the Manager with no chat row, 
     [coded.status, isRecord(coded.page) ? coded.page.taskId : undefined, coded.message_id],
     [ACTION_RESULT_STATUS.ACCEPTED, agents.caller.taskId, undefined],
   );
+});
+
+test("show_media from a Manager keeps the picture and answers its id with no chat row, and chat_send draws that id beside its words", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
+
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  const sandbox = sandboxHoldingBytes("form.png", pngBytes(4, 3));
+
+  const shown = await call(
+    AGENT_TOOL.SHOW_MEDIA,
+    { images: [{ path: "form.png", caption: "The form" }] },
+    "call-show-media",
+    sandbox,
+  );
+
+  const [picture] = isWireArray(shown.pictures) ? shown.pictures : [];
+  expect([shown.status, shown.message_id]).toEqual([ACTION_RESULT_STATUS.ACCEPTED, undefined]);
+
+  const chatOf = () =>
+    database.run(queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }));
+
+  expect(await chatOf()).toEqual([]);
+
+  const sent = await call(
+    AGENT_TOOL.SEND_TO_USER,
+    {
+      text: `The form now reads well.\n\n![The form](${isRecord(picture) ? String(picture.id) : ""})`,
+    },
+    "call-chat-send",
+    sandbox,
+  );
+
+  expect(sent.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect((await chatOf()).map((line) => [line.text.trim(), line.attachments.length])).toEqual([
+    ["The form now reads well.", 1],
+  ]);
 });
 
 test("read_page reads a page a teammate showed on another task of the caller's workspace, its newest version or one named, its HTML cut on a line to the bound, and nothing of another workspace's, a version never written, or a call naming no version", async () => {

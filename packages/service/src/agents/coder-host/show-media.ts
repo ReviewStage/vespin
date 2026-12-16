@@ -1,5 +1,4 @@
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -30,7 +29,6 @@ import {
   storePhoneCopy,
   storeSandboxImage,
 } from "./inbox-image.js";
-import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 
 const SHOW_MEDIA_REFUSAL = {
   UNREADABLE: `Not shown: give images as a list of 1 to ${CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL} items, each a path in your sandbox and a caption of one line of at most ${INBOX_BOUNDS.MAX_ALT_CHARS} characters.`,
@@ -90,19 +88,27 @@ export const SHOW_MEDIA_TOOL = {
   inputSchema: SHOW_MEDIA_INPUT,
 } as const;
 
-function showMediaRejected(reason: string): WireRecord {
-  return { status: ACTION_RESULT_STATUS.REJECTED, reason };
+const MANAGER_SHOW_MEDIA_TOOL = {
+  name: AGENT_TOOL.SHOW_MEDIA,
+  description:
+    "Keep pictures, recordings, and sound clips from your sandbox and answer each file's id; it posts nothing to your chat. " +
+    `Draw an id in ${AGENT_TOOL.SEND_TO_USER}'s words, or hand a still picture's id to an agent by ${AGENT_TOOL.MESSAGE_AGENT}'s images, which take no recording or sound clip. ` +
+    `${AGENT_TOOL.SEND_TO_USER}'s words and ask option media draw a sandbox path themselves, so call this only for an id: a before and after recording pair, given as before_path, or a picture to hand an agent. ` +
+    `Each is a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB.`,
+  inputSchema: SHOW_MEDIA_INPUT,
+} as const;
+
+export function showMediaToolOf(manager: boolean) {
+  return manager ? MANAGER_SHOW_MEDIA_TOOL : SHOW_MEDIA_TOOL;
 }
 
-export interface ShowMediaChat {
-  readonly manager: Agent;
-  readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
+function showMediaRejected(reason: string): WireRecord {
+  return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
 export interface ShowMediaBinding {
   readonly target: ConversationTarget;
   readonly sandbox: InboxSandboxDoor;
-  readonly chat?: ShowMediaChat | undefined;
 }
 
 const SHOW_MEDIA_FILE_REFUSALS: SandboxImageRefusals = {
@@ -264,27 +270,10 @@ export function runShowMedia(
       };
     });
 
-    const allKept = [...pairedPrimary, ...beforeKept];
-
-    const answer = {
+    return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      pictures: allKept.map((each) => ({ ...each })),
+      pictures: [...pairedPrimary, ...beforeKept].map((each) => ({ ...each })),
     };
-
-    if (binding.chat === undefined) return answer;
-
-    const written = yield* writeManagerSaid(binding.chat.manager, {
-      clientKey: yield* binding.chat.clientKey,
-      text: "",
-      attachments: pairedPrimary.map((each, index) =>
-        chatAttachmentOf(each, read.success.images[index]?.caption),
-      ),
-    });
-
-    if (written.kind !== MANAGER_SAID.KEPT)
-      return showMediaRejected(SHOW_MEDIA_REFUSAL.UNAVAILABLE);
-
-    return { ...answer, message_id: written.id };
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
