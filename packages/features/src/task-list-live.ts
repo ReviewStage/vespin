@@ -50,7 +50,7 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
+import { LIVE_READ, LIVE_USER_QUERY, SEARCH_LIVE_READ } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
@@ -281,14 +281,22 @@ export const TASK_RELATIONS_READ = liveRead({
 
 export const TASK_SEARCH_LIMIT = 20;
 
+export const TASK_SEARCH_QUERY_MAX_CHARS = 200;
+
 export const TASK_SEARCH_READ = liveRead({
-  name: "taskSearch",
+  name: SEARCH_LIVE_READ.TASK_SEARCH,
   path: HOSTED_SERVICE_PATH.LIVE_TASK_SEARCH,
   params: { query: LIVE_PARAM.TEXT, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
+  },
+  search: {
+    query: "query",
+    maxChars: TASK_SEARCH_QUERY_MAX_CHARS,
+    hits: "tasks",
+    limit: TASK_SEARCH_LIMIT,
   },
 });
 

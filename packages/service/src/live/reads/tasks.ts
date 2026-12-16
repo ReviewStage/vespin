@@ -815,19 +815,14 @@ export const taskSearchRead = bindLiveRead(TASK_SEARCH_READ, {
   reads: TASK_LIST_TABLES,
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: ({ userId, query }) => {
-    const named = queryBuilder
+    const numbered = taskNumberedBy(query);
+
+    const found = queryBuilder
       .select({ id: task.id })
       .from(task)
-      .where(and(taskReachableBy(userId), taskNamedWith(query)))
-      .orderBy(desc(task.updatedAt), desc(task.id))
+      .where(and(taskReachableBy(userId), or(numbered, taskNamedWith(query))))
+      .orderBy(desc(sql`(${numbered}) is true`), desc(task.updatedAt), desc(task.id))
       .limit(TASK_SEARCH_LIMIT);
-
-    const numbered = queryBuilder
-      .select({ id: task.id })
-      .from(task)
-      .where(and(taskReachableBy(userId), taskNumberedBy(query)));
-
-    const found = sql`(${named}) union (${numbered})`;
 
     return {
       tasks: tasksStatement(userId, sql`${task.id} in (${found})`),

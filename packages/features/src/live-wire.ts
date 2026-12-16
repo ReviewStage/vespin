@@ -203,6 +203,20 @@ export const LIVE_READ = {
 
 export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];
 
+export const SEARCH_LIVE_READ = {
+  INBOX_SEARCH: "inboxSearch",
+  TASK_SEARCH: "taskSearch",
+} as const;
+
+export const SEARCH_HELD_SLOT = {
+  INBOX_FOUND: { slot: LIVE_READ.INBOX_FOUND, read: SEARCH_LIVE_READ.INBOX_SEARCH },
+} as const;
+
+export const SEARCH_LIVE_BOUNDS = {
+  MAX_QUERY_CHARS: 500,
+  MAX_HITS: 100,
+} as const;
+
 export const ACCOUNT_INBOX_ITEMS = {
   SINCE: "since",
   HELD_ON: ["stamps"],

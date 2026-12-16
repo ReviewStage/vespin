@@ -128,6 +128,24 @@ type IdRefusals<Params extends LiveParams> = [Extract<Params[keyof Params], IdPa
   ? Readonly<Record<never, never>>
   : Pick<typeof HOSTED_ERRORS, typeof HOSTED_API_ERROR.NOT_FOUND>;
 
+interface LiveSearch {
+  readonly query: string;
+  readonly maxChars: number;
+  readonly hits: string;
+  readonly limit: number;
+}
+
+export interface LiveSearchRead extends LiveSearch {
+  readonly param: LiveParam | undefined;
+  readonly queryField: Schema.Constraint | undefined;
+  readonly hitsField: Schema.Constraint | undefined;
+}
+
+interface LiveSearchSpec<Params extends LiveParams, Parts extends LiveParts> extends LiveSearch {
+  readonly query: keyof Params & string;
+  readonly hits: keyof Parts & string;
+}
+
 interface LiveReadSpec<
   Name extends string,
   Params extends LiveParams,
@@ -147,6 +165,7 @@ interface LiveReadSpec<
   readonly refuses?: Refuses;
   readonly heldOn?: readonly (keyof Parts & string)[];
   readonly olderParts?: readonly (keyof Parts & string)[];
+  readonly search?: LiveSearchSpec<Params, Parts>;
 }
 
 export interface LiveReadDeclaration<
@@ -166,6 +185,7 @@ export interface LiveReadDeclaration<
   readonly beside: Beside;
   readonly heldOn: readonly (keyof Parts & string)[] | undefined;
   readonly olderParts: readonly (keyof Parts & string)[] | undefined;
+  readonly search: LiveSearchRead | undefined;
   readonly errors: AnyRefusals & IdRefusals<Params> & Refuses;
   readonly input: Schema.Struct<InputFields<Params, Mode, Query>>;
   readonly answer: Schema.Struct<AnswerFields<Parts, Beside>>;
@@ -181,6 +201,7 @@ export interface AnyLiveRead {
   readonly beside: Schema.Struct.Fields;
   readonly heldOn: readonly string[] | undefined;
   readonly olderParts: readonly string[] | undefined;
+  readonly search: LiveSearchRead | undefined;
   readonly errors: Partial<typeof HOSTED_ERRORS>;
   readonly input: Schema.Top;
   readonly answer: Schema.Codec<unknown, unknown>;
@@ -234,11 +255,12 @@ function partField(rows: AnyLiveRows, field: Schema.Top): Schema.Top {
   return rows.optional === true ? Schema.optionalKey(field) : field;
 }
 
-function rowsReading<Row extends LiveRowSchema>(row: Row) {
+function rowsReading<Row extends LiveRowSchema>(row: Row, limit?: number) {
   const decodeRow = Schema.decodeUnknownOption(row);
   const encodeRow = Schema.encodeUnknownOption(row);
+  const carried = Schema.Array(Schema.Unknown);
 
-  return Schema.Array(Schema.Unknown).pipe(
+  return (limit === undefined ? carried : carried.check(Schema.isMaxLength(limit))).pipe(
     Schema.decodeTo(
       Schema.toType(Schema.Array(row)),
       SchemaTransformation.transform({
@@ -317,7 +339,20 @@ export function liveRead<
   const beside = (spec.beside ?? {}) as Beside;
   // SAFETY: an absent `refuses` is the empty record its default names.
   const own = (spec.refuses ?? {}) as Refuses;
+  const search: LiveSearch | undefined = spec.search;
+
+  if (search !== undefined && spec.parts[search.hits] === undefined)
+    throw new Error(
+      `the live read ${spec.name} finds its hits in ${search.hits}, which is no part`,
+    );
+
   const query: Readonly<Record<string, Schema.Top | undefined>> = spec.query ?? {};
+
+  const askedField = (key: string, param: AskedParam): Schema.Top =>
+    query[key] ??
+    (search?.query === key
+      ? Schema.String.check(Schema.isMaxLength(search.maxChars))
+      : PARAM_FIELD[param]);
 
   const namesId = Object.values<LiveParam>(spec.params).some(
     (param) => param === LIVE_PARAM.ID || param === LIVE_PARAM.OPTIONAL_ID,
@@ -328,9 +363,28 @@ export function liveRead<
 
   const params = Object.fromEntries(
     Object.entries<LiveParam>(spec.params).flatMap(([key, param]) =>
-      param === LIVE_PARAM.SERVED ? [] : [[key, query[key] ?? PARAM_FIELD[param]]],
+      param === LIVE_PARAM.SERVED ? [] : [[key, askedField(key, param)]],
     ),
   );
+
+  const inputFields: Schema.Struct.Fields = { ...params, ...MODE_FIELDS[spec.mode] };
+
+  const rowsFields: Schema.Struct.Fields = Object.fromEntries(
+    Object.entries<AnyLiveRows>(spec.parts).map(([part, rows]) => [
+      part,
+      partField(rows, rowsReading(rows.row, search?.hits === part ? search.limit : undefined)),
+    ]),
+  );
+
+  const searchRead: LiveSearchRead | undefined =
+    search === undefined
+      ? undefined
+      : {
+          ...search,
+          param: spec.params[search.query],
+          queryField: inputFields[search.query],
+          hitsField: rowsFields[search.hits],
+        };
 
   // SAFETY: each part's field is its query as `partField` builds it, which `AnswerFields` names.
   const queries = mapped<string, AnyLiveRows, Schema.Top>(spec.parts, (rows) =>
@@ -346,22 +400,17 @@ export function liveRead<
     beside,
     heldOn: spec.heldOn,
     olderParts: spec.olderParts,
+    search: searchRead,
     errors: { ...refuses(...ANY_PROCEDURE_REFUSALS), ...idRefusals, ...own },
     // SAFETY: the fields are those `InputFields`, `AnswerFields`, and `RowsFields` name, built from the same records.
-    input: Schema.Struct({ ...params, ...MODE_FIELDS[spec.mode] }) as Schema.Struct<
-      InputFields<Params, Mode, Query>
-    >,
+    input: Schema.Struct(inputFields) as Schema.Struct<InputFields<Params, Mode, Query>>,
     answer: Schema.Struct({
       url: Schema.String,
       queries: Schema.Struct(queries),
       ...beside,
     }),
     // SAFETY: the fields are those `RowsFields` names, one per declared part.
-    rows: Schema.Struct(
-      mapped<string, AnyLiveRows, Schema.Top>(spec.parts, (rows) =>
-        partField(rows, rowsReading(rows.row)),
-      ),
-    ) as Schema.Struct<RowsFields<Parts>>,
+    rows: Schema.Struct(rowsFields) as Schema.Struct<RowsFields<Parts>>,
   };
 }
 
@@ -379,6 +428,13 @@ const [liveModeMeta, getLiveMode] = defineMeta(
 
 export { getLiveMode };
 
+const [liveSearchMeta, getLiveSearch] = defineMeta(
+  "liveSearch",
+  (incoming: LiveSearchRead | undefined, _current: LiveSearchRead | undefined) => incoming,
+);
+
+export { getLiveSearch };
+
 export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
   return declaredProcedure
     .errors(
@@ -388,6 +444,7 @@ export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
     .meta(openapi({ method: HTTP_METHOD.GET, path: read.path }))
     .meta(liveRowsMeta(read.parts))
     .meta(liveModeMeta(read.mode))
+    .meta(liveSearchMeta(read.search))
     .input(
       // SAFETY: a query's fields decode with no services, so it is the codec from its `Encoded` to its `Type`.
       read.input as Schema.Codec<Read["input"]["Type"], Read["input"]["Encoded"]>,

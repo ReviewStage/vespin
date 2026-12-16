@@ -47,6 +47,7 @@ import {
   INBOX_THREADS,
   LIVE_READ,
   LIVE_USER_QUERY,
+  SEARCH_LIVE_READ,
 } from "./live-wire.js";
 import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
@@ -600,7 +601,7 @@ export const INBOX_SEARCH_LIMIT = 50;
 export const INBOX_SEARCH_QUERY_MAX_CHARS = 200;
 
 export const INBOX_SEARCH_READ = liveRead({
-  name: "inboxSearch",
+  name: SEARCH_LIVE_READ.INBOX_SEARCH,
   path: HOSTED_SERVICE_PATH.LIVE_INBOX_SEARCH,
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
@@ -612,5 +613,11 @@ export const INBOX_SEARCH_READ = liveRead({
     ...INBOX_ITEMS_READ.parts,
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
+  },
+  search: {
+    query: "query",
+    maxChars: INBOX_SEARCH_QUERY_MAX_CHARS,
+    hits: "items",
+    limit: INBOX_SEARCH_LIMIT,
   },
 });

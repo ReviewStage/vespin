@@ -75,6 +75,7 @@ import {
   TASK_PAGE_READ,
   TASK_RELATIONS_READ,
   TASK_ROWS_READ,
+  TASK_SEARCH_LIMIT,
   TASK_SEARCH_READ,
   taskAgentPinsOfLiveRows,
   taskAgentsOfLiveRows,
@@ -819,6 +820,30 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         });
         assert.deepEqual(yield* searchedOf(outsider, "invitations"), { plans: [], agents: [] });
       }),
+  );
+
+  it.effect("find a task by its key first, among no more name matches than the search's cap", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openUser;
+      const keyed = yield* startTask(owner, { name: "Billing export" });
+
+      const [numbered] = yield* db
+        .select({ number: task.number })
+        .from(task)
+        .where(eq(task.id, keyed.id));
+
+      const key = `ACME-${numbered?.number}`;
+
+      for (let index = 0; index <= TASK_SEARCH_LIMIT; index += 1) {
+        yield* startTask(owner, { name: `Follow up ${key} ${index}` });
+      }
+
+      const { plans } = yield* searchedOf(owner, key);
+
+      expect(plans).toHaveLength(TASK_SEARCH_LIMIT);
+      expect(plans).toContain(keyed.id);
+    }),
   );
 
   it.effect(
