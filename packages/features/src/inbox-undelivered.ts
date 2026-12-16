@@ -16,8 +16,7 @@ import {
 import { type InboxReader, inboxSendingFiles } from "./inbox-writes.js";
 import { FAILURE_CONDITION } from "./shown-failure.js";
 
-export const UNHEARD_UNDELIVERED =
-  "No answer came back, so this may not have reached the agent. Retry sends it only once.";
+export const UNHEARD_UNDELIVERED = "";
 
 export const BEHIND_UNDELIVERED = "Not sent, because the reply before it did not go.";
 

@@ -52,8 +52,11 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
   );
 
   return (
-    <Menu label={label} modifiers={[accessibilityLabel(`${words}. ${line.why}`)]}>
-      <Section title={line.why}>
+    <Menu
+      label={label}
+      modifiers={[accessibilityLabel(line.why === "" ? words : `${words}. ${line.why}`)]}
+    >
+      <Section {...(line.why === "" ? undefined : { title: line.why })}>
         {line.onRetry === undefined ? null : (
           <SwiftUIButton {...actContent(VERB.TRY_AGAIN, GLYPH.RETRY)} onPress={line.onRetry} />
         )}
