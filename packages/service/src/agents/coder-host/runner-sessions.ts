@@ -98,6 +98,7 @@ import {
   type AgentMachineKind,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { leadingCommand } from "@repo/features/slash-command";
@@ -979,10 +980,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       });
 
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
-      Effect.gen(function* () {
-        if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
-        yield* machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
-      });
+      machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
 
     const installedSkillFiles = (
       target: ConversationTarget,
@@ -1128,13 +1126,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           Effect.exit(
             !runsInSandbox(agent)
               ? Effect.succeed(undefined)
-              : repositoryToken === undefined
-                ? launchGitHubCredential(target, agent)
-                : Effect.flatMap(repositoryToken, (read) =>
+              : repositoryToken !== undefined && agent.githubAccess === GITHUB_ACCESS.TOKEN
+                ? Effect.flatMap(repositoryToken, (read) =>
                     read === undefined
                       ? launchGitHubCredential(target, agent)
                       : Effect.succeed(repositoryCredentialOf(read)),
-                  ),
+                  )
+                : launchGitHubCredential(target, agent),
           ),
         );
 

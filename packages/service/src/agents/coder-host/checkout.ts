@@ -10,7 +10,7 @@ import {
 import { readAgentOriginsUngated, type SubjectOrigin } from "@repo/database/models/origins";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { ORIGIN_KIND } from "@repo/database/origin-vocabulary";
-import { AGENT_AUTHOR, AGENT_KIND, type AgentAuthor } from "@repo/features/agent-wire";
+import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
 import type { CheckoutIdentity } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { automationRun } from "@repo/features/model-label";
@@ -321,16 +321,24 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
   },
 );
 
-const managerWorkspaceCredential = Effect.fnUntraced(function* (
+function repositoryOwner(repository: string | null | undefined): string | undefined {
+  if (repository === null || repository === undefined) return undefined;
+  const [owner] = repository.split("/");
+
+  return owner === undefined || owner === "" ? undefined : owner;
+}
+
+const workspaceCredential = Effect.fnUntraced(function* (
   agent: Agent,
   level: GitCredentialAccess,
+  owner?: string,
 ) {
   const app = yield* GitHubApp;
 
   const mint =
     level === GIT_CREDENTIAL_ACCESS.READ ? app.workspaceReadToken : app.workspaceWriteToken;
 
-  const minted = yield* mint(agent.organizationId).pipe(Effect.mapError(refusedBy));
+  const minted = yield* mint(agent.organizationId, owner).pipe(Effect.mapError(refusedBy));
 
   if (Option.isNone(minted)) return undefined;
   const { bearer, account } = minted.value;
@@ -348,9 +356,7 @@ export const launchGitHubCredential = (target: ConversationTarget, agent: Agent)
     : agentGitHubCredential(target, agent).pipe(
         Effect.catch((failure) =>
           Effect.as(
-            Effect.logWarning(
-              `a Manager launched without its workspace's token: ${failure.reason}`,
-            ),
+            Effect.logWarning(`an agent launched without its workspace's token: ${failure.reason}`),
             undefined,
           ),
         ),
@@ -361,14 +367,13 @@ export const agentGitHubCredential = /* @__PURE__ */ Effect.fn("web/agentGitHubC
     target: ConversationTarget,
     agent: Agent,
     level: GitCredentialAccess = GIT_CREDENTIAL_ACCESS.WRITE,
+    owner?: string,
   ): Effect.fn.Return<RepositoryCredential | undefined, CheckoutRefused, CheckoutServices> {
-    if (!hasRepository(agent)) {
-      if (agent.kind !== AGENT_KIND.MANAGER) return undefined;
-
-      return yield* managerWorkspaceCredential(agent, level);
+    if (hasRepository(agent) && agent.githubAccess === GITHUB_ACCESS.TOKEN) {
+      return repositoryCredentialOf(yield* agentRepositoryToken(target, agent, undefined, level));
     }
 
-    return repositoryCredentialOf(yield* agentRepositoryToken(target, agent, undefined, level));
+    return yield* workspaceCredential(agent, level, owner ?? repositoryOwner(agent.repository));
   },
 );
 

@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import { createAgent } from "@repo/database/models/agent-store";
+import { createTask } from "@repo/database/models/task-store";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   openAgentOnOwnTask,
   openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, ConfigProvider, Duration, Effect, Layer, Option, Redacted } from "effect";
@@ -58,7 +62,11 @@ const tokenUnder = (secret: string, claims: BoxClaims) =>
     configOf(secret),
   );
 
-const BOX_AGENT = { MANAGER: "Manager", REPOSITORY: "repository agent" } as const;
+const BOX_AGENT = {
+  MANAGER: "Manager",
+  REPOSITORY: "repository agent",
+  NO_REPOSITORY: "repo-less coding agent",
+} as const;
 
 type BoxAgent = (typeof BOX_AGENT)[keyof typeof BOX_AGENT];
 
@@ -83,7 +91,28 @@ const boxStanding = (sessionId: string, name: string, kind: BoxAgent = BOX_AGENT
     const agentId =
       kind === BOX_AGENT.MANAGER
         ? (yield* openManagerAgent(owner, workspaceId)).id
-        : yield* openAgentOnOwnTask(owner, workspaceId);
+        : kind === BOX_AGENT.REPOSITORY
+          ? yield* openAgentOnOwnTask(owner, workspaceId)
+          : yield* Effect.gen(function* () {
+              const { id: taskId } = yield* createTask(owner, {
+                organizationId: workspaceId,
+                name: "Repo-less task",
+              });
+
+              const created = yield* createAgent(owner, {
+                taskId,
+                idempotencyKey: randomUUID(),
+                model: "anthropic/claude-opus-5.5",
+                effort: "high",
+                repository: null,
+                descriptionSnapshot: null,
+                prompt: null,
+                runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+                kind: AGENT_KIND.CODER,
+              });
+
+              return Option.getOrThrow(created).agent.id;
+            });
 
     const sandbox = memorySandbox();
 
@@ -128,13 +157,13 @@ const boxStanding = (sessionId: string, name: string, kind: BoxAgent = BOX_AGENT
 
     const mints = () => github.sent.filter((sent) => sent.url.endsWith("/access_tokens")).length;
 
-    const mintedPermissions = () =>
+    const mintedBodies = () =>
       github.sent
         .filter((sent) => sent.url.endsWith("/access_tokens"))
-        .map((sent) => JSON.parse(sent.body).permissions)
-        .filter((permissions) => permissions?.contents !== undefined);
+        .map((sent) => JSON.parse(sent.body))
+        .filter((body) => body?.permissions?.contents !== undefined);
 
-    return { ask, mints, mintedPermissions, running: record.running };
+    return { ask, mints, mintedBodies, running: record.running };
   });
 
 it.layer(getTestDB())("a sandbox's git credential helper asking the service", (it) => {
@@ -164,32 +193,43 @@ it.layer(getTestDB())("a sandbox's git credential helper asking the service", (i
   );
 
   it.effect.each(Object.values(BOX_AGENT))(
-    "answers a %s's git read helper with a token that can only read contents, and its default ask with one that can write",
+    "answers a %s's git read helper with a workspace-wide token that can only read contents, and its default ask with one that can write",
     (kind) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const session = `wrun_git_read_${kind === BOX_AGENT.MANAGER ? "manager" : "repository"}`;
+          const slug =
+            kind === BOX_AGENT.MANAGER
+              ? "manager"
+              : kind === BOX_AGENT.REPOSITORY
+                ? "repository"
+                : "repoless";
+
+          const session = `wrun_git_read_${slug}`;
           const name = `agent-sandbox-${session}`;
           const box = yield* boxStanding(session, name, kind);
           const token = yield* tokenUnder(SESSION_SECRET, { session, name, running: box.running });
 
           const read = yield* box.ask(token, GIT_CREDENTIAL_ACCESS.READ);
-          const [readPermissions] = box.mintedPermissions();
+          const [readBody] = box.mintedBodies();
           const written = yield* box.ask(token);
-          const writePermissions = box.mintedPermissions().at(-1);
+          const writeBody = box.mintedBodies().at(-1);
 
           expect({
             read: read.status,
             readPassword: /^username=x-access-token\npassword=ghs_\w+\n$/u.test(read.body),
-            readPermissions,
+            readPermissions: readBody?.permissions,
+            readRepositories: readBody?.repositories,
             written: written.status,
-            writesContents: writePermissions?.contents,
+            writesContents: writeBody?.permissions?.contents,
+            writeRepositories: writeBody?.repositories,
           }).toEqual({
             read: 200,
             readPassword: true,
             readPermissions: { contents: "read" },
+            readRepositories: undefined,
             written: 200,
             writesContents: "write",
+            writeRepositories: undefined,
           });
         }),
       ),

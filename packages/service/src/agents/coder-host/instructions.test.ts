@@ -120,10 +120,10 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
   );
 
   it.effect(
-    "a cloud agent in no repository, which holds no GitHub credential, is told never to ask for a GitHub token, and one in a repository is not",
+    "a cloud agent in no repository is not told it holds no GitHub credential, since all cloud agents use workspace-wide GitHub tokens",
     () =>
       Effect.gen(function* () {
-        expect(yield* cloudCoderInstructions(null)).toContain(NEVER_ASK_FOR_A_TOKEN);
+        expect(yield* cloudCoderInstructions(null)).not.toContain(NEVER_ASK_FOR_A_TOKEN);
         expect(yield* cloudCoderInstructions("acme/relay")).not.toContain(NEVER_ASK_FOR_A_TOKEN);
       }),
   );
