@@ -92,7 +92,7 @@ export function commentSubjectOf(follow: TasksCommentsFollow): CommentSubjectKey
   });
 }
 
-export function ownsCommentThread(subject: CommentSubjectKey, row: CommentThreadRow): boolean {
+function ownsCommentThread(subject: CommentSubjectKey, row: CommentThreadRow): boolean {
   if (subject.pageId === undefined && subject.mediaId !== undefined) {
     return row.page === undefined && row.media?.id === subject.mediaId;
   }

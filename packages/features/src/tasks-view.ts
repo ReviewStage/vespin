@@ -1000,8 +1000,6 @@ export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;
 
 export const tasksMediaCommentCountsParamsSchema = mediaCommentCountsRequestSchema;
 
-export type TasksMediaCommentCountsParams = typeof tasksMediaCommentCountsParamsSchema.Type;
-
 export const tasksMediaCommentCountsAnswerSchema = EffectSchema.Union([
   descriptionCommentMediaCountsAnswerSchema,
   EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
@@ -1012,5 +1010,3 @@ export type TasksMediaCommentCountsAnswer = typeof tasksMediaCommentCountsAnswer
 export const tasksCommentFileParamsSchema = EffectSchema.Struct({
   fileId: EffectSchema.NonEmptyString,
 });
-
-export type TasksCommentFileParams = typeof tasksCommentFileParamsSchema.Type;
