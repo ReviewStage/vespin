@@ -56,6 +56,7 @@ import {
   Text,
   Time,
   UnreadMark,
+  useDropTarget,
   useMinute,
   useNearView,
   useSideSplit,
@@ -83,6 +84,7 @@ import { agentName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { AgentFace } from "./feed-message.js";
+import { DROPPED_KINDS, handDrop, handedOf } from "./handed-drops.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
 import {
@@ -392,10 +394,18 @@ function ThreadRow({
   const name = senderName(card, listed, agents, models);
   const title = useFeedTitle(card);
 
+  const drop = useDropTarget(
+    (dropped) => {
+      if (handDrop(card.key, handedOf(dropped))) onPick(card.key);
+    },
+    { takes: DROPPED_KINDS },
+  );
+
   return (
     <CardMentions card={card} manager={listed}>
       <ListRow
         ink={LIST_ROW_INK.SIDEBAR}
+        drop={{ over: drop.over, ...drop.target }}
         leading={
           <span className="inline-flex items-center gap-tight-gap">
             <UnreadMark unread={card.unread} />
