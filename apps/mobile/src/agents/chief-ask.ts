@@ -10,20 +10,19 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
-import type { PickedNativeFile } from "../native-interactions-module.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
 import { useOnTab } from "../tab-route.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import type { ReadPicture } from "../use-attached-pictures.js";
 import { useChiefOfStaff } from "./use-managers.js";
 
 export interface ChiefAsk {
   readonly words?: string | undefined;
   readonly pictures?: readonly string[] | undefined;
-  readonly files?: readonly PickedNativeFile[] | undefined;
   readonly pasted?: readonly string[] | undefined;
-  readonly unreadable?: number | undefined;
+  readonly read?: readonly (ReadPicture | undefined)[] | undefined;
 }
 
 interface OwedAsk {
@@ -63,9 +62,8 @@ function carries(ask: ChiefAsk): boolean {
   return (
     (ask.words?.trim() ?? "") !== "" ||
     (ask.pictures?.length ?? 0) > 0 ||
-    (ask.files?.length ?? 0) > 0 ||
     (ask.pasted?.length ?? 0) > 0 ||
-    (ask.unreadable ?? 0) > 0
+    (ask.read?.length ?? 0) > 0
   );
 }
 
@@ -76,11 +74,10 @@ function joined(was: ChiefAsk | undefined, ask: ChiefAsk): ChiefAsk {
 
   const words = [was.words, ask.words].filter((each) => (each?.trim() ?? "") !== "").join("\n\n");
   const pictures = [...new Set([...(was.pictures ?? []), ...(ask.pictures ?? [])])];
-  const files = [...(was.files ?? []), ...(ask.files ?? [])];
   const pasted = [...(was.pasted ?? []), ...(ask.pasted ?? [])];
-  const unreadable = (was.unreadable ?? 0) + (ask.unreadable ?? 0);
+  const read = [...(was.read ?? []), ...(ask.read ?? [])];
 
-  return { words, pictures, files, pasted, unreadable };
+  return { words, pictures, pasted, read };
 }
 
 export function layOnAgent(agentId: string, ask: ChiefAsk): void {

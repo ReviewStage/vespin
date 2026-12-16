@@ -374,12 +374,9 @@ export function useAgentComposer(
         });
       }
 
-      const unreadable = ask.unreadable ?? 0;
+      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
 
-      if ((ask.pictures?.length ?? 0) + unreadable > 0)
-        pictures.drop(ask.pictures ?? [], unreadable);
-
-      if (ask.files !== undefined && ask.files.length > 0) pictures.dropFiles(ask.files);
+      if (ask.read !== undefined) pictures.adopt(ask.read);
     },
     () => setFocusAsk((count) => count + 1),
   );

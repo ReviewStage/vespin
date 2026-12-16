@@ -253,7 +253,7 @@ import {
   useState,
 } from "react";
 import { useAgentPinned, useDrawnAgentPins } from "../agents/agent-pins-drawn.js";
-import { type ChiefAsk, layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
+import { layOnAgent, useWorkspaceChief } from "../agents/chief-ask.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
@@ -358,6 +358,7 @@ import {
   useTaskWrites,
   useWaiting,
 } from "../tasks/use-tasks.js";
+import { readDroppedItems } from "../use-attached-pictures.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
@@ -2726,7 +2727,7 @@ export function ManagerTaskRow({
   const preview = useManagerPreviewFacts(agent, name);
   const { face } = agent;
 
-  const onDrop = (drop: RowDrop) => layOnAgent(agent.id, askOfDrop(drop));
+  const onDrop = (drop: RowDrop) => layDrop(agent.id, drop);
 
   if (face === undefined)
     return (
@@ -2758,13 +2759,14 @@ export function ManagerTaskRow({
   );
 }
 
-function askOfDrop(drop: RowDrop): ChiefAsk {
-  return {
-    pasted: drop.texts,
-    pictures: drop.pictures,
-    files: drop.files,
-    unreadable: drop.unreadable,
-  };
+function layDrop(agentId: string, drop: RowDrop): void {
+  if (drop.texts.length > 0) layOnAgent(agentId, { pasted: drop.texts });
+
+  if (drop.pictures.length + drop.files.length + drop.unreadable === 0) return;
+
+  void readDroppedItems(drop.pictures, drop.files, drop.unreadable).then((read) =>
+    layOnAgent(agentId, { read }),
+  );
 }
 
 function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
@@ -2829,9 +2831,7 @@ function AgentLineRow({
   const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
   const onDrop =
-    agent.kind === AGENT_KIND.MANAGER
-      ? (drop: RowDrop) => layOnAgent(agent.id, askOfDrop(drop))
-      : undefined;
+    agent.kind === AGENT_KIND.MANAGER ? (drop: RowDrop) => layDrop(agent.id, drop) : undefined;
 
   const pullRequestMenu: readonly LongPressGroup[] =
     pullRequest === undefined

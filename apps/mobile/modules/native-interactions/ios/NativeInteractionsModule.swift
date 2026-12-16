@@ -1788,8 +1788,7 @@ private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
   func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
     mark(false)
     let handler = onDrop
-    let taken = readRowDrops(session.items.map(\.itemProvider)) { event in handler?(event) }
-    NSLog("[Vespin] dropOnRow took a drop of %d items: %@", session.items.count, taken ? "read" : "refused")
+    _ = readRowDrops(session.items.map(\.itemProvider)) { event in handler?(event) }
   }
 }
 
@@ -1827,7 +1826,6 @@ private final class RowDropProbeView: UIView {
     detach()
     place.addInteraction(interaction)
     host = place
-    NSLog("[Vespin] dropOnRow attached to a %@", place is UICollectionViewCell ? "list cell" : "view")
   }
 
   func detach() {
