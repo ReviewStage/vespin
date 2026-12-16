@@ -2595,21 +2595,24 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let paragraph = storage.length > 0 ? storage.attribute(.paragraphStyle, at: factsAt, effectiveRange: nil) : nil
     let laid = NSRange(location: range.location, length: (words as NSString).length)
 
-    quiet = true
-    textView.replace(replaced, withText: words)
-    typed = nil
-    storage.beginEditing()
-    var attributes = wordAttributes(facts?.drawnKind ?? .paragraph, facts?.level, [], nil)
-    if let facts { attributes[lineKey] = facts }
-    if let paragraph { attributes[.paragraphStyle] = paragraph }
-    storage.setAttributes(attributes, range: laid)
-    for (index, pill) in pills.enumerated() {
-      let character = NSRange(location: laid.location + index * 2, length: 1)
-      storage.addAttribute(.attachment, value: pillAttachment(pill), range: character)
+    textView.changeApartFromKeyboard {
+      quiet = true
+      if textView.markedTextRange != nil { textView.unmarkText() }
+      textView.replace(replaced, withText: words)
+      typed = nil
+      storage.beginEditing()
+      var attributes = wordAttributes(facts?.drawnKind ?? .paragraph, facts?.level, [], nil)
+      if let facts { attributes[lineKey] = facts }
+      if let paragraph { attributes[.paragraphStyle] = paragraph }
+      storage.setAttributes(attributes, range: laid)
+      for (index, pill) in pills.enumerated() {
+        let character = NSRange(location: laid.location + index * 2, length: 1)
+        storage.addAttribute(.attachment, value: pillAttachment(pill), range: character)
+      }
+      storage.endEditing()
+      quiet = false
+      textView.selectedRange = NSRange(location: NSMaxRange(laid), length: 0)
     }
-    storage.endEditing()
-    quiet = false
-    textView.selectedRange = NSRange(location: NSMaxRange(laid), length: 0)
     placeholderLabel.isHidden = storage.length > 0
     edited()
   }
