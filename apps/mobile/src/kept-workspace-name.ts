@@ -1,4 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { TASKS_READ } from "@repo/features/tasks-view";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +17,9 @@ const keptNameSchema = Schema.fromJsonString(
 
 type KeptName = typeof keptNameSchema.Type;
 
+const selectWorkspacesListed = (state: AppStateSnapshot): boolean =>
+  state.tasks.workspacesStatus === TASKS_READ.READY;
+
 const kept = heldValue<KeptName | undefined>(
   Option.getOrUndefined(Schema.decodeUnknownOption(keptNameSchema)(Settings.get(KEPT_NAME_KEY))),
 );
@@ -28,6 +33,7 @@ export function useKeptWorkspaceName(name: string | undefined): string | undefin
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
   const accountId = account === undefined ? undefined : signedInAccountId(account);
   const standing = useHeldValue(kept);
+  const listed = useQuery({ ...appStateQuery, select: selectWorkspacesListed }).data === true;
 
   useEffect(() => {
     if (name === undefined || accountId === undefined) return;
@@ -40,7 +46,7 @@ export function useKeptWorkspaceName(name: string | undefined): string | undefin
     kept.set(next);
   }, [name, accountId]);
 
-  if (name !== undefined) return name;
+  if (name !== undefined || listed) return name;
 
   return accountId !== undefined && standing?.accountId === accountId ? standing.name : undefined;
 }
