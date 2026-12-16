@@ -1695,6 +1695,23 @@ internal struct DropOnRowModifier: ViewModifier, Record {
   }
 }
 
+private func readRowDrops(_ providers: [NSItemProvider], then dispatch: @escaping ([String: Any]) -> Void) -> Bool {
+  let read = providers.compactMap { provider in rowDropKind(of: provider).map { (provider, $0) } }
+  if read.isEmpty {
+    return false
+  }
+  let dropped = RowDropped()
+  let group = DispatchGroup()
+  for (index, (provider, kind)) in read.enumerated() {
+    group.enter()
+    readRowDrop(provider, as: kind, at: index, into: dropped) { group.leave() }
+  }
+  group.notify(queue: .main) {
+    dispatch(dropped.event())
+  }
+  return true
+}
+
 private struct DropOnRow: ViewModifier {
   let fill: Color
   let corner: Double
@@ -1703,28 +1720,118 @@ private struct DropOnRow: ViewModifier {
   @State private var targeted = false
 
   func body(content: Content) -> some View {
-    content
+    let dispatcher = dispatcher
+    return content
       .background {
-        if targeted {
-          RoundedRectangle(cornerRadius: corner).fill(fill).padding(insets)
+        ZStack {
+          if targeted {
+            RoundedRectangle(cornerRadius: corner).fill(fill).padding(insets)
+          }
+          RowDropProbe(
+            onTargeted: { targeted = $0 },
+            onDrop: { event in dispatcher?([ModifierName.dropOnRow: event]) }
+          )
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
         }
       }
-      .onDrop(of: rowDropTypes, isTargeted: $targeted) { providers in
-        let read = providers.compactMap { provider in rowDropKind(of: provider).map { (provider, $0) } }
-        if read.isEmpty {
-          return false
-        }
-        let dispatcher = dispatcher
-        let dropped = RowDropped()
-        let group = DispatchGroup()
-        for (index, (provider, kind)) in read.enumerated() {
-          group.enter()
-          readRowDrop(provider, as: kind, at: index, into: dropped) { group.leave() }
-        }
-        group.notify(queue: .main) {
-          dispatcher?([ModifierName.dropOnRow: dropped.event()])
-        }
-        return true
-      }
+  }
+}
+
+private struct RowDropProbe: UIViewRepresentable {
+  let onTargeted: (Bool) -> Void
+  let onDrop: ([String: Any]) -> Void
+
+  func makeUIView(context: Context) -> RowDropProbeView {
+    RowDropProbeView()
+  }
+
+  func updateUIView(_ view: RowDropProbeView, context: Context) {
+    view.target.onTargeted = onTargeted
+    view.target.onDrop = onDrop
+    view.attach()
+  }
+
+  static func dismantleUIView(_ view: RowDropProbeView, coordinator: ()) {
+    view.detach()
+  }
+}
+
+private final class RowDropTarget: NSObject, UIDropInteractionDelegate {
+  var onTargeted: ((Bool) -> Void)?
+  var onDrop: (([String: Any]) -> Void)?
+  private var targeted = false
+
+  private func mark(_ now: Bool) {
+    guard now != targeted else { return }
+    targeted = now
+    onTargeted?(now)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+    session.hasItemsConforming(toTypeIdentifiers: rowDropTypes.map(\.identifier))
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+    mark(true)
+    return UIDropProposal(operation: .copy)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) {
+    mark(false)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) {
+    mark(false)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+    mark(false)
+    let handler = onDrop
+    let taken = readRowDrops(session.items.map(\.itemProvider)) { event in handler?(event) }
+    NSLog("[Vespin] dropOnRow took a drop of %d items: %@", session.items.count, taken ? "read" : "refused")
+  }
+}
+
+private final class RowDropProbeView: UIView {
+  let target = RowDropTarget()
+  private lazy var interaction = UIDropInteraction(delegate: target)
+  private weak var host: UIView?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil {
+      detach()
+    } else {
+      attach()
+    }
+  }
+
+  func attach() {
+    guard window != nil else { return }
+    var view = superview
+    while let current = view, !(current is UICollectionViewCell) {
+      view = current.superview
+    }
+    guard let place = view ?? superview, place !== host else { return }
+    detach()
+    place.addInteraction(interaction)
+    host = place
+    NSLog("[Vespin] dropOnRow attached to a %@", place is UICollectionViewCell ? "list cell" : "view")
+  }
+
+  func detach() {
+    host?.removeInteraction(interaction)
+    host = nil
   }
 }
