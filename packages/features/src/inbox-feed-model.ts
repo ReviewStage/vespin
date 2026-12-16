@@ -1235,9 +1235,11 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
   if (since === undefined || entry.activityAt <= since) return undefined;
   const { messages, cut } = freshMessages(entry, readerId);
   const wrote = wroteThroughOf(messages) ?? since;
+
   const landed = messages.filter(
     (each) => each.at > Math.max(since, wrote) && !each.own && each.quiet !== true,
   );
+
   const more = cut && messages.every((each) => each.at > since);
 
   const first = landed.reduce<FreshMessage | undefined>(
