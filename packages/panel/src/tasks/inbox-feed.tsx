@@ -258,6 +258,7 @@ import {
   useFeedViewReads,
   useViewedCard,
 } from "./feed-view-reads.js";
+import { useHandedDrops } from "./handed-drops.js";
 import {
   type HeldReply,
   HeldReplyMessage,
@@ -1647,6 +1648,7 @@ function TaskThreadCard({
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
   const pane = usePaneDrop();
+  useHandedDrops(entry.key, pane.take, pane.open);
   usePlaceName(entry.key, place);
 
   const drafted: ItemDrafted =
@@ -2048,6 +2050,7 @@ function ManagerThreadCard({
   const title = useFeedTitle(entry);
   const handling = useCardStanding(entry, doors);
   const pane = usePaneDrop();
+  useHandedDrops(entry.key, pane.take, pane.open);
 
   const { chat, threadPage, threadOnDevice, pooledThread, threadRead } = useManagerChatReads(
     entry.thread.agentId,

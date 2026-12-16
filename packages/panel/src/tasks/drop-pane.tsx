@@ -30,6 +30,8 @@ export function useTakesPaneDrops(take: DropTake | undefined, joins: boolean): b
 
 export interface PaneDrop {
   readonly over: boolean;
+  readonly open: boolean;
+  readonly take: DropTake;
   readonly target: DropTargetHandlers;
   readonly setter: TakeSetter;
 }
@@ -53,7 +55,13 @@ export function usePaneDrop(): PaneDrop {
     open: take !== undefined,
   });
 
-  return { over: drop.over, target: drop.target, setter };
+  return {
+    over: drop.over,
+    open: take !== undefined,
+    take: (handed) => take?.to(handed) ?? false,
+    target: drop.target,
+    setter,
+  };
 }
 
 export function PaneTakers({
