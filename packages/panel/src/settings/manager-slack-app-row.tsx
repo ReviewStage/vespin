@@ -4,7 +4,6 @@ import {
   SLACK_MANAGER_APP_ROW_STATE,
   SLACK_MANAGER_HANDLE_MAX_CHARS,
   type SlackManagerAppFailure,
-  type SlackManagerAppListAnswer,
   type SlackManagerAppRenameAnswer,
   type SlackManagerAppRow,
   slackHandleClashingChannel,
@@ -36,6 +35,7 @@ import { confirmFailure, refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { type ListAnswer, listQueryKey, readManagerApps } from "./manager-slack-app-list.js";
 import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -90,31 +90,6 @@ const INSTALL_POLL_MS = 2_000;
 const INSTALL_POLL_LIMIT_MS = 120_000;
 
 type TokenFailure = (typeof TOKEN_FAILURES)[number];
-
-type ListAnswer = SlackManagerAppListAnswer | { readonly failure: string };
-
-function listQueryKey(workspaceId: string) {
-  return [ACT_KIND.SLACK_MANAGER_APP_LIST, workspaceId] as const;
-}
-
-function readManagerApps(workspaceId: string): Promise<ListAnswer> {
-  return askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId });
-}
-
-export function managersWithOwnApp(workspaceId: string) {
-  return {
-    queryKey: listQueryKey(workspaceId),
-    queryFn: () => readManagerApps(workspaceId),
-    select: (answer: ListAnswer): ReadonlySet<string> =>
-      new Set(
-        "failure" in answer
-          ? []
-          : answer.managers
-              .filter((manager) => manager.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED)
-              .map((manager) => manager.agentId),
-      ),
-  };
-}
 
 function standingOf(
   answer: ListAnswer | undefined,

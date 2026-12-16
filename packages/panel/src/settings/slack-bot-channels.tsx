@@ -33,7 +33,7 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { ManagerMark } from "../tasks/task-standing.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { AddMenuButton } from "./add-menu-button.js";
-import { managersWithOwnApp } from "./manager-slack-app-row.js";
+import { managersWithOwnApp } from "./manager-slack-app-list.js";
 import { MenuRow } from "./menu-row.js";
 import { Picker, PickerRow } from "./picker-row.js";
 
