@@ -51,23 +51,29 @@ let seen: ReadonlySet<string> = new Set();
 function Probe({
   threads,
   holding,
+  reader,
 }: {
   threads: readonly DescriptionCommentThread[];
   holding: boolean;
+  reader: string;
 }): null {
-  seen = useHeldUnread(threads, READER, holding);
+  seen = useHeldUnread(threads, reader, holding);
 
   return null;
 }
 
-function held(threads: readonly DescriptionCommentThread[], holding: boolean): string[] {
+function held(
+  threads: readonly DescriptionCommentThread[],
+  holding: boolean,
+  reader = READER,
+): string[] {
   if (root === undefined) {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
   }
 
-  act(() => root?.render(createElement(Probe, { threads, holding })));
+  act(() => root?.render(createElement(Probe, { threads, holding, reader })));
 
   return [...seen].sort();
 }
@@ -81,4 +87,9 @@ test("a thread unread when first shown stays held once it is read, until the hol
 test("a thread that turns unread after the list first showed it joins the hold", () => {
   expect(held([thread("a", 3_000)], true)).toEqual([]);
   expect(held([thread("a", 1_000)], true)).toEqual(["a"]);
+});
+
+test("another reader starts with nothing held from the one before", () => {
+  expect(held([thread("a", 1_000)], true)).toEqual(["a"]);
+  expect(held([thread("a", 3_000)], true, "another")).toEqual([]);
 });
