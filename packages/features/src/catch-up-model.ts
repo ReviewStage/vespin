@@ -37,6 +37,7 @@ import { countWords } from "./words.js";
 export const CATCH_UP_WORDS = {
   TITLE: "Catch up",
   SEND: "Send",
+  NEXT: "Next",
   SKIP: "Skip",
   SKIP_DETAIL: "for now",
   UNDO: "Undo",
@@ -95,6 +96,7 @@ export interface CatchUpDeck {
 
 export const CATCH_UP_SEND = {
   SENDS: "sends",
+  ADVANCES: "advances",
   BLOCKED: "blocked",
 } as const;
 
@@ -104,6 +106,7 @@ export type CatchUpSend =
       readonly draft: InboxDraft;
       readonly detail: string | undefined;
     }
+  | { readonly kind: typeof CATCH_UP_SEND.ADVANCES }
   | { readonly kind: typeof CATCH_UP_SEND.BLOCKED; readonly words: string };
 
 type AnswerAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.ANSWER }>;
@@ -501,13 +504,21 @@ export function catchUpTally(
   return status === undefined ? summary : `${summary}\n${status}`;
 }
 
-export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft): CatchUpSend {
+export function catchUpSend(
+  thread: readonly InboxMessage[],
+  draft: InboxDraft,
+  revisited = false,
+): CatchUpSend {
   const ask = openAskOf(thread)?.ask;
   const known = ask !== undefined && knownAsk(ask) ? ask : undefined;
   const doing = known?.type === INBOX_ASK.DO;
   const sent = inboxThreadSend(thread, draft, doing, doing);
 
   if (sent === undefined) {
+    if (ask === undefined || revisited) {
+      return { kind: CATCH_UP_SEND.ADVANCES };
+    }
+
     return { kind: CATCH_UP_SEND.BLOCKED, words: blockedWords(thread, draft) };
   }
 

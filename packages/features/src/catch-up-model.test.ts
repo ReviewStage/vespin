@@ -590,7 +590,7 @@ describe("catchUpSend", () => {
     });
   });
 
-  it("blocks an already-answered thread until a reply is written, then sends it", () => {
+  it("advances an already-answered thread without requiring a reply, and sends when a reply is written", () => {
     const thread = [
       {
         id: "asked",
@@ -607,13 +607,28 @@ describe("catchUpSend", () => {
     ];
 
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT)).toEqual({
-      kind: CATCH_UP_SEND.BLOCKED,
-      words: CATCH_UP_WORDS.WRITE_REPLY,
+      kind: CATCH_UP_SEND.ADVANCES,
     });
     expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Actually wait" })).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: "Actually wait",
       draft: { note: "Actually wait" },
+    });
+  });
+
+  it("advances a revisited skipped decide ask with an empty draft instead of blocking", () => {
+    const thread = asked({
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Cut it now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT, true)).toEqual({
+      kind: CATCH_UP_SEND.ADVANCES,
+    });
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] }, true)).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Wait",
     });
   });
 });
