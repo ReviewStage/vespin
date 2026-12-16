@@ -45,6 +45,7 @@ export const MANAGER_AGENT_WORDS = {
   NEW: (manager: string) => `New agent in ${manager}`,
   PLACEHOLDER: (manager: string) => `Describe the work for ${manager}'s new agent`,
   CLOSE: "Close",
+  SEARCH: "Search Managers",
   NO_MATCH: "No Managers match",
 } as const;
 
@@ -257,6 +258,7 @@ function ManagerAgentCard({
               valueReplayMasked
               valueIcon={<ManagerMark face={current.face} />}
               rows={managerRows(choices)}
+              placeholder={MANAGER_AGENT_WORDS.SEARCH}
               noMatch={MANAGER_AGENT_WORDS.NO_MATCH}
               align={POPOVER_ALIGN.START}
               width={CHIP_WIDTH.AUTO}
