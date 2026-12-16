@@ -4,7 +4,7 @@ import { vercel } from "@computesdk/vercel";
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Drive, DriveAPIError } from "@vercel/sandbox";
 import type { CreateInstanceOptions, Provider } from "computesdk";
-import { Duration, Effect } from "effect";
+import { Config, Duration, Effect, Option, Redacted } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import {
@@ -137,8 +137,20 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   snapshotExpiry: undefined,
 };
 
-export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([
-  VERCEL_SANDBOX_ENTRY,
-  SAIL_SANDBOX_ENTRY,
-  INSTABOX_SANDBOX_ENTRY,
-]);
+const INSTABOX_API_KEY_CONFIG = "INSTABOX_API_KEY";
+
+const instaboxConfigured = Effect.map(
+  Config.option(Config.Redacted(INSTABOX_API_KEY_CONFIG)),
+  Option.match({
+    onNone: () => false,
+    onSome: (key) => Redacted.value(key).trim().length > 0,
+  }),
+).pipe(Effect.orElseSucceed(() => false));
+
+export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.map(
+  instaboxConfigured,
+  (hasInstabox) =>
+    hasInstabox
+      ? [VERCEL_SANDBOX_ENTRY, SAIL_SANDBOX_ENTRY, INSTABOX_SANDBOX_ENTRY]
+      : [VERCEL_SANDBOX_ENTRY, SAIL_SANDBOX_ENTRY],
+);

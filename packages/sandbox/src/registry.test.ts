@@ -14,12 +14,17 @@ import { PUT_AWAY, SANDBOX_CAPABILITY, SandboxUnavailable } from "./vocabulary.j
 
 const UNEXTENDED_CAP = Duration.hours(1);
 
-const builtUnder = (deploymentProvider: string) =>
+const builtUnder = (
+  deploymentProvider?: string,
+  cloudProviders: readonly (typeof SANDBOX_PROVIDER.VERCEL | typeof SANDBOX_PROVIDER.INSTABOX)[] = [
+    SANDBOX_PROVIDER.VERCEL,
+  ],
+) =>
   Effect.gen(function* () {
     const provider = memorySandbox();
 
     const entries = Effect.succeed([
-      memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, provider, true),
+      ...cloudProviders.map((key) => memorySandboxEntry(key, provider, true)),
       memorySandboxEntry(SANDBOX_PROVIDER.HOST, provider, false),
     ]);
 
@@ -28,7 +33,9 @@ const builtUnder = (deploymentProvider: string) =>
         sandboxRegistryLayer(entries, { unextendedCap: UNEXTENDED_CAP }).pipe(
           Layer.provide(
             ConfigProvider.layer(
-              ConfigProvider.fromUnknown({ SANDBOX_PROVIDER: deploymentProvider }),
+              ConfigProvider.fromUnknown(
+                deploymentProvider === undefined ? {} : { SANDBOX_PROVIDER: deploymentProvider },
+              ),
             ),
           ),
         ),
@@ -61,6 +68,24 @@ it.effect("defaults the deployment to the provider its configuration names", () 
 
     assert.equal(registry.deploymentDefault, SANDBOX_PROVIDER.VERCEL);
   }),
+);
+
+it.effect(
+  "defaults an unconfigured deployment to Instabox when placeable, and falls back to its first cloud provider otherwise",
+  () =>
+    Effect.gen(function* () {
+      const withInstabox = yield* builtUnder(undefined, [
+        SANDBOX_PROVIDER.VERCEL,
+        SANDBOX_PROVIDER.INSTABOX,
+      ]);
+
+      const withoutInstabox = yield* builtUnder(undefined, [SANDBOX_PROVIDER.VERCEL]);
+
+      assert.deepStrictEqual(
+        [withInstabox.deploymentDefault, withoutInstabox.deploymentDefault],
+        [SANDBOX_PROVIDER.INSTABOX, SANDBOX_PROVIDER.VERCEL],
+      );
+    }),
 );
 
 it.effect.each([

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { SANDBOX_PROVIDER as PROVIDER } from "@repo/wire";
+import { DEFAULT_SANDBOX_PROVIDER, SANDBOX_PROVIDER as PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -409,7 +409,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
           10,
-          [PROVIDER.VERCEL],
+          [DEFAULT_SANDBOX_PROVIDER],
         );
 
         assert.deepEqual(read, [resumed, idle]);
@@ -419,7 +419,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           new Date("2026-12-04T11:55:00Z"),
           undefined,
           3,
-          [PROVIDER.VERCEL],
+          [DEFAULT_SANDBOX_PROVIDER],
         );
 
         assert.deepEqual(unbounded, [old, resumed, idle]);
