@@ -985,6 +985,15 @@ test("a thread's box carries the reader's open ask in place of its message's inl
 
   const field = () => container.querySelector<HTMLElement>("[contenteditable=true]");
 
+  const focusedAfter = (was: HTMLElement) =>
+    vi.waitFor(() => {
+      const now = field();
+      assert.ok(now !== null && now !== was, container.innerHTML);
+      assert.ok(document.activeElement === now, String(document.activeElement?.outerHTML));
+
+      return now;
+    });
+
   await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
   await draw(new Map());
   const typing = field();
@@ -995,20 +1004,14 @@ test("a thread's box carries the reader's open ask in place of its message's inl
   await draw(new Map([[root.id, asked]]), true);
   assert.ok((container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
   expect(container.querySelector("[data-chat-ask]")).toBeNull();
-  const answering = field();
-  assert.ok(answering !== null && answering !== typing, container.innerHTML);
-  assert.ok(document.activeElement === answering, String(document.activeElement?.outerHTML));
+  const answering = await focusedAfter(typing);
 
   const replacing: InboxItem = { ...asked, id: "4d0f8b21-3c5e-4a7f-9b2d-6e8a0c1f3b5d" };
   await draw(new Map([[root.id, replacing]]), true);
-  const replaced = field();
-  assert.ok(replaced !== null && replaced !== answering, container.innerHTML);
-  assert.ok(document.activeElement === replaced, String(document.activeElement?.outerHTML));
+  const replaced = await focusedAfter(answering);
 
   await draw(new Map());
-  const settled = field();
-  assert.ok(settled !== null && settled !== replaced, container.innerHTML);
-  assert.ok(document.activeElement === settled, String(document.activeElement?.outerHTML));
+  await focusedAfter(replaced);
 
   await draw(new Map([[root.id, asked]]), true);
 
