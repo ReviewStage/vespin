@@ -1449,17 +1449,36 @@ export function useThreadAnswer(
     const line = undeliveredLine(key);
 
     if (line === undefined) return;
+    const prevMeta = inboxDraftMeta.get(itemId);
+    const went = undeliveredDraft(thread, line);
+    let prevDraft: InboxDraft | undefined;
+    let restoredDraft: InboxDraft | undefined;
+    hold(itemId, (was) => {
+      prevDraft = was.draft;
+      restoredDraft = undeliveredTakenBack(was.draft, went);
+
+      return {
+        ...was,
+        draft: restoredDraft,
+        note: undefined,
+        ...(line.startsThread === true
+          ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
+          : { edited: { key, words: sentWords(line) } }),
+      };
+    });
+
+    if (restoredDraft !== undefined && prevDraft !== undefined) {
+      const nextRevision = !inboxDraftHasPicks(restoredDraft)
+        ? undefined
+        : sameInboxPicks(prevDraft, restoredDraft)
+          ? prevMeta?.revision
+          : item.revision;
+
+      syncInboxDraftChange(inboxPlace, restoredDraft, workspaceId, nextRevision);
+    }
+
     dropUndelivered(key);
     void acts[ACT_KIND.AGENTS_INBOX_UNSEND]({ itemId, clientKey: key }).catch(() => undefined);
-    const went = undeliveredDraft(thread, line);
-    hold(itemId, (was) => ({
-      ...was,
-      draft: undeliveredTakenBack(was.draft, went),
-      note: undefined,
-      ...(line.startsThread === true
-        ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
-        : { edited: { key, words: sentWords(line) } }),
-    }));
   };
 
   const deleteUndelivered = (key: string) => {

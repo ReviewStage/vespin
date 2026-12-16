@@ -2,8 +2,15 @@ import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/comp
 import { expect, it, vi } from "vitest";
 import {
   type DraftFilesKeeper,
+  forgetKeptUndeliveredFiles,
   type KeptDraftFiles,
+  type KeptUndeliveredFiles,
   keepDraftFilesWith,
+  keepUndeliveredFiles,
+  keepUndeliveredFilesWith,
+  readKeptUndeliveredFiles,
+  stopKeepingUndeliveredFiles,
+  type UndeliveredFilesKeeper,
 } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 import {
@@ -205,4 +212,39 @@ it("forgets the pictures kept on the device when the account signs out", () => {
   followDraftsAccount(false);
   expect(device.kept.size).toBe(0);
   expect(device.forgotten()).toBe(1);
+});
+
+it("keeps undelivered reply attachments through a relaunch and clears them on drop or sign-out", () => {
+  const kept = new Map<string, KeptUndeliveredFiles>();
+  let forgotten = 0;
+
+  const keeper: UndeliveredFilesKeeper = {
+    keep: (entry) => {
+      if (entry.files.length === 0) kept.delete(entry.key);
+      else kept.set(entry.key, entry);
+    },
+    read: () => [...kept.values()],
+    forget: () => {
+      kept.clear();
+      forgotten += 1;
+    },
+  };
+
+  keepUndeliveredFilesWith(keeper);
+  const photo = { name: "tunnel.jpg", mediaType: "image/jpeg", data: "dHVubmVs" } as const;
+
+  keepUndeliveredFiles("key-1", [photo], 1234);
+  expect(readKeptUndeliveredFiles()).toEqual([{ key: "key-1", files: [photo], at: 1234 }]);
+
+  keepUndeliveredFiles("key-1", [], 0);
+  expect(readKeptUndeliveredFiles()).toEqual([]);
+
+  keepUndeliveredFiles("key-2", [photo], 5678);
+  forgetKeptUndeliveredFiles();
+  expect(kept.size).toBe(0);
+  expect(forgotten).toBe(1);
+
+  stopKeepingUndeliveredFiles();
+  keepUndeliveredFiles("key-3", [photo], 9999);
+  expect(kept.size).toBe(0);
 });
