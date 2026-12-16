@@ -174,6 +174,7 @@ export function AgentComposer({
   closedRemedy,
   inPlace = false,
   takesFiles = true,
+  takesWhileSending = false,
   uploadsMedia = false,
   wording,
   sendSays,
@@ -225,6 +226,7 @@ export function AgentComposer({
   sendsEmpty?: boolean;
   closedRemedy?: ReactNode;
   takesFiles?: boolean;
+  takesWhileSending?: boolean;
   uploadsMedia?: boolean;
   inPlace?: boolean;
   wording?: ComposerWords | undefined;
@@ -282,6 +284,7 @@ export function AgentComposer({
   latest.current = composer;
   const closed = composer.closed !== undefined;
   const held = composer.sending || closed || clearing;
+  const boxHeld = closed || clearing || (composer.sending && !takesWhileSending);
   const editingQueued = queueing?.editing === true;
 
   const reach = {
@@ -309,7 +312,7 @@ export function AgentComposer({
             : (firstPlaceholder ?? PLACEHOLDER.FIRST))),
     label: wording?.label ?? "Message to the agent",
     maxLength,
-    held,
+    held: boxHeld,
     takesFiles,
     upload: uploadsMedia ? uploadedAttachment : undefined,
     holder: {
@@ -350,7 +353,7 @@ export function AgentComposer({
 
   const { editor, room, frame, files } = box;
   const takeDrop = useSteadyDoor(box.take);
-  const inPane = useTakesPaneDrops(held || !box.takes ? undefined : takeDrop, !inPlace);
+  const inPane = useTakesPaneDrops(boxHeld || !box.takes ? undefined : takeDrop, !inPlace);
   const sendHeld = held || !sendable || files.reading;
 
   const empty =

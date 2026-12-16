@@ -246,3 +246,50 @@ test("a folded card Find drew without revealing lets its body go once Find close
   act(() => root.render(createElement(FoldedCard, { finding: false })));
   expect(byText(container, THREAD)).toBeUndefined();
 });
+
+test("a folded card takes no drop until it is opened", () => {
+  const dropped: string[] = [];
+
+  const drop = {
+    target: {
+      onDragOver: () => undefined,
+      onDragLeave: () => undefined,
+      onDrop: () => dropped.push("taken"),
+    },
+    overlay: createElement("span", null, "Drop to upload"),
+  };
+
+  function DropCard({ open }: { readonly open: boolean }): React.JSX.Element {
+    return createElement(FeedCard, {
+      place: "Release manager",
+      fold: { open, onToggle: () => undefined },
+      drop,
+      children: THREAD,
+    });
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const dropOnHead = () => {
+    const head = container.querySelector(".ui-feed-card-head");
+
+    if (head === null) throw new Error("no card head");
+    act(() => {
+      head.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+    });
+  };
+
+  act(() => root.render(createElement(DropCard, { open: false })));
+  dropOnHead();
+
+  expect(dropped).toEqual([]);
+  expect(container.textContent).not.toContain("Drop to upload");
+
+  act(() => root.render(createElement(DropCard, { open: true })));
+  dropOnHead();
+
+  expect(dropped).toEqual(["taken"]);
+});
