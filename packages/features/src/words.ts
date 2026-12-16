@@ -30,6 +30,7 @@ export const TERM = {
   RUN: { one: "run", many: "runs" },
   REPLY: { one: "reply", many: "replies" },
   STEP: { one: "step", many: "steps" },
+  PICK: { one: "pick", many: "picks" },
   OPTION: { one: "option", many: "options" },
   FIELD: { one: "field", many: "fields" },
   THREAD: { one: "thread", many: "threads" },

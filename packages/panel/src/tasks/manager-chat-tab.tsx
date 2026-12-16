@@ -180,6 +180,7 @@ import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
 import {
+  AsksInThreadProvider,
   answeringComposer,
   ChatMessageAsk,
   ChatThreadBox,
@@ -1349,6 +1350,7 @@ function useManagerChatBox({
     readonly takesFocus?: boolean | undefined;
     readonly sendable?: boolean | undefined;
     readonly composer?: HeldComposer | undefined;
+    readonly sendsEmpty?: boolean | undefined;
   }) => (
     <>
       <AgentComposerDock
@@ -1370,6 +1372,7 @@ function useManagerChatBox({
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
+        sendsEmpty={wiring.sendsEmpty}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
@@ -2278,30 +2281,32 @@ function ManagerThreadTabBody({
 
   return (
     <ManagerAsksProvider value={asks}>
-      <AgentTabFrame label={TAB_WORDS.THREAD}>
-        <AgentPicturesProvider value={pictures}>
-          <UndeliveredLines value={marks}>
-            {log}
-            <AgentTabFoot>
-              <ChatThreadBox
-                messages={threadIds}
-                shown={shown}
-                chatBox={chatBox.dock({
-                  box: threadReplyBox(box),
-                  composer: answeringComposer(composer, asks, threadIds),
-                  approvalsWaiting: chatBox.approvals.waiting,
-                  transcript: THREAD_USAGE,
-                  queue: undefined,
-                  wording: THREAD_BOX_WORDS,
-                  talks: false,
-                  replyScope: logDrawn ? list : undefined,
-                  takesFocus,
-                })}
-              />
-            </AgentTabFoot>
-          </UndeliveredLines>
-        </AgentPicturesProvider>
-      </AgentTabFrame>
+      <AsksInThreadProvider value>
+        <AgentTabFrame label={TAB_WORDS.THREAD}>
+          <AgentPicturesProvider value={pictures}>
+            <UndeliveredLines value={marks}>
+              {log}
+              <AgentTabFoot>
+                <ChatThreadBox
+                  messages={threadIds}
+                  shown={shown}
+                  chatBox={chatBox.dock({
+                    box: threadReplyBox(box),
+                    ...answeringComposer(composer, asks, threadIds),
+                    approvalsWaiting: chatBox.approvals.waiting,
+                    transcript: THREAD_USAGE,
+                    queue: undefined,
+                    wording: THREAD_BOX_WORDS,
+                    talks: false,
+                    replyScope: logDrawn ? list : undefined,
+                    takesFocus,
+                  })}
+                />
+              </AgentTabFoot>
+            </UndeliveredLines>
+          </AgentPicturesProvider>
+        </AgentTabFrame>
+      </AsksInThreadProvider>
     </ManagerAsksProvider>
   );
 }
@@ -2361,7 +2366,7 @@ export function ManagerThreadBox({
             shown={false}
             chatBox={chatBox.dock({
               box: threadReplyBox(chatBox.box),
-              composer: answeringComposer(chatBox.composer, chatAsks, messages),
+              ...answeringComposer(chatBox.composer, chatAsks, messages),
               approvalsWaiting: chatBox.approvals.waiting,
               transcript: THREAD_USAGE,
               queue: undefined,

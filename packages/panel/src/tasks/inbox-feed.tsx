@@ -272,6 +272,7 @@ import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
 import { LimitMove } from "./limit-move.js";
 import {
+  AsksInThreadProvider,
   ChatMessageAsk,
   ItemReplyBox,
   type ManagerAsks,
@@ -2264,96 +2265,98 @@ function ManagerThreadCard({
 
   const body = (
     <ManagerAsksProvider value={asks}>
-      <AgentPicturesProvider value={pictures}>
-        <div ref={scope} className="contents">
-          {cardLines.map((each) => {
-            if (each.kind === CHAT_THREAD_LINE.QUIET) {
-              return (
-                <FeedQuietMessage
-                  key={each.key}
-                  quiet={each.quiet}
-                  writer={{
-                    kind: FEED_WRITER.AGENT,
-                    subject:
-                      manager === undefined
-                        ? undefined
-                        : listedSubject(manager, agents.models, readerId),
-                    name: managerName,
-                    face: thread.managerFace ?? undefined,
-                    models: agents.models,
-                    onOpen: openManager,
-                  }}
-                />
-              );
-            }
-
-            if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
-              return asks === undefined ? null : (
-                <PooledAskResolved
-                  key={each.resolve.id}
-                  item={each.item}
-                  resolve={each.resolve}
-                  images={asks.inbox.images}
-                  agent={reacting}
-                />
-              );
-            }
-
-            if (each.kind === CHAT_THREAD_LINE.INBOX) {
-              return asks === undefined ? null : (
-                <PooledAskAnswer
-                  key={each.message.id}
-                  item={each.item}
-                  message={each.message}
-                  images={asks.inbox.images}
-                  onView={viewThread}
-                  onRemoveDue={onRemoveDue}
-                  agent={reacting}
-                />
-              );
-            }
-
-            const at = replyAt.get(each.message.id);
-
-            return (
-              <div key={each.message.id} className="contents">
-                {at === 0 ? (
-                  <EarlierFold
-                    count={earlierFolded}
-                    onOpen={readEarlier}
-                    busy={earlierReading || threadOlder.isPending}
-                    failed={earlierOlderFailed}
+      <AsksInThreadProvider value>
+        <AgentPicturesProvider value={pictures}>
+          <div ref={scope} className="contents">
+            {cardLines.map((each) => {
+              if (each.kind === CHAT_THREAD_LINE.QUIET) {
+                return (
+                  <FeedQuietMessage
+                    key={each.key}
+                    quiet={each.quiet}
+                    writer={{
+                      kind: FEED_WRITER.AGENT,
+                      subject:
+                        manager === undefined
+                          ? undefined
+                          : listedSubject(manager, agents.models, readerId),
+                      name: managerName,
+                      face: thread.managerFace ?? undefined,
+                      models: agents.models,
+                      onOpen: openManager,
+                    }}
                   />
-                ) : null}
-                {(at !== undefined && at === newAt) ||
-                (newFrom === 0 && each.message.id === thread.root.id) ? (
-                  <NewRule unread={thread.unread} />
-                ) : null}
-                {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
-              </div>
-            );
-          })}
-        </div>
-      </AgentPicturesProvider>
-      <RankedWhyPart>{ranked?.why}</RankedWhyPart>
-      {manager === undefined || !near ? null : (
-        <LazyBoundary
-          fallback={null}
-          loaded={managerChatLoaded}
-          landedFailure={LANDED_FAILURE.PASSED_UP}
-        >
-          <MANAGER_THREAD_BOX
-            agent={manager}
-            control={managerAgents}
-            shown={false}
-            root={thread.rootId}
-            messages={messages}
-            replyScope={scope}
-            landed={landed}
-            runBefore={runEnd(cardRun)}
-          />
-        </LazyBoundary>
-      )}
+                );
+              }
+
+              if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
+                return asks === undefined ? null : (
+                  <PooledAskResolved
+                    key={each.resolve.id}
+                    item={each.item}
+                    resolve={each.resolve}
+                    images={asks.inbox.images}
+                    agent={reacting}
+                  />
+                );
+              }
+
+              if (each.kind === CHAT_THREAD_LINE.INBOX) {
+                return asks === undefined ? null : (
+                  <PooledAskAnswer
+                    key={each.message.id}
+                    item={each.item}
+                    message={each.message}
+                    images={asks.inbox.images}
+                    onView={viewThread}
+                    onRemoveDue={onRemoveDue}
+                    agent={reacting}
+                  />
+                );
+              }
+
+              const at = replyAt.get(each.message.id);
+
+              return (
+                <div key={each.message.id} className="contents">
+                  {at === 0 ? (
+                    <EarlierFold
+                      count={earlierFolded}
+                      onOpen={readEarlier}
+                      busy={earlierReading || threadOlder.isPending}
+                      failed={earlierOlderFailed}
+                    />
+                  ) : null}
+                  {(at !== undefined && at === newAt) ||
+                  (newFrom === 0 && each.message.id === thread.root.id) ? (
+                    <NewRule unread={thread.unread} />
+                  ) : null}
+                  {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
+                </div>
+              );
+            })}
+          </div>
+        </AgentPicturesProvider>
+        <RankedWhyPart>{ranked?.why}</RankedWhyPart>
+        {manager === undefined || !near ? null : (
+          <LazyBoundary
+            fallback={null}
+            loaded={managerChatLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <MANAGER_THREAD_BOX
+              agent={manager}
+              control={managerAgents}
+              shown={false}
+              root={thread.rootId}
+              messages={messages}
+              replyScope={scope}
+              landed={landed}
+              runBefore={runEnd(cardRun)}
+            />
+          </LazyBoundary>
+        )}
+      </AsksInThreadProvider>
     </ManagerAsksProvider>
   );
 

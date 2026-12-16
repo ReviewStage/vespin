@@ -72,6 +72,7 @@ function DrawnComposerDock({
   talks = true,
   takesFocus = true,
   sendable = true,
+  sendsEmpty = false,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -103,6 +104,7 @@ function DrawnComposerDock({
   talks?: boolean | undefined;
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
+  sendsEmpty?: boolean | undefined;
 }): ReactNode {
   const enterQueues = useAppStateSlice(selectEnterQueues) === true;
   const queueEditing = queue?.editing;
@@ -126,6 +128,7 @@ function DrawnComposerDock({
             talksIn={talks && !archived ? agent.taskId : undefined}
             takesFocus={takesFocus}
             sendable={sendable}
+            sendsEmpty={sendsEmpty}
             composer={unarchivingSend(composer, archived, shared)}
             usage={transcript.usage}
             payer={transcript.payer}
