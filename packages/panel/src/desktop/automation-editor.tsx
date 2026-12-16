@@ -18,6 +18,7 @@ import {
   onceDateOf,
   onceDateText,
   presetDraft,
+  proposedCreateRequestOf,
   proposedDraft,
   repositoryHeld,
   SCHEDULE_KIND,
@@ -2968,11 +2969,14 @@ export function AutomationEditor({
     if (workspace === undefined || (automation !== undefined && change === undefined)) return;
     void saving.run(() =>
       (automation === undefined
-        ? writes.create({
-            ...createRequestOf(draft, workspace.id),
-            ...(preset === undefined ? undefined : { preset }),
-            ...(proposed === undefined ? undefined : { proposal: proposed.subject }),
-          })
+        ? writes.create(
+            proposed === undefined
+              ? {
+                  ...createRequestOf(draft, workspace.id),
+                  ...(preset === undefined ? undefined : { preset }),
+                }
+              : proposedCreateRequestOf(draft, workspace.id, proposed),
+          )
         : writes.change({ automationId: automation.id, change: change ?? {} })
       ).then(landed),
     );

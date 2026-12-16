@@ -417,14 +417,11 @@ function SetupCardDrawn({
             install.detail
           ) : installed !== undefined ? (
             <InstalledNames installed={installed} />
-          ) : card.facts === undefined ? (
+          ) : (
             card.detail
-          ) : undefined
+          )
         }
-        facts={card.facts?.map((fact) => ({
-          label: fact.label,
-          words: <ReplayWords masked>{fact.words}</ReplayWords>,
-        }))}
+        facts={card.facts}
         descriptionWraps={install !== undefined || installed !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}

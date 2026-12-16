@@ -622,6 +622,21 @@ export function createRequestOf(
   return { ...made, repositories: draftRepositories(draft) };
 }
 
+export function proposedCreateRequestOf(
+  draft: AutomationDraft,
+  workspaceId: string,
+  proposed: { readonly subject: string; readonly request: AutomationProposal["request"] },
+): AutomationCreateParams {
+  const { guards, slackDelivery } = proposed.request;
+
+  return {
+    ...createRequestOf(draft, workspaceId),
+    ...(guards === undefined ? undefined : { guards }),
+    ...(slackDelivery === undefined ? undefined : { slackDelivery }),
+    proposal: proposed.subject,
+  };
+}
+
 export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean {
   return (
     one.name.trim() === other.name.trim() &&

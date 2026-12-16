@@ -5,6 +5,7 @@ import {
   DRAFT_FIELD,
   defaultTargetForTrigger,
   draftProblems,
+  proposedCreateRequestOf,
   proposedDraft,
   sameDraft,
   TRIGGER_CHOICE,
@@ -106,5 +107,32 @@ test("a proposed automation opens as a draft that creates what was proposed", ()
     scope: AUTOMATION_SCOPE.PERSONAL,
     target: { kind: AUTOMATION_TARGET.NEW_AGENT },
     archiveSuccessful: true,
+  });
+});
+
+test("an edited proposal keeps the guards and Slack delivery the editor does not show", () => {
+  const guards = { maxConcurrentRuns: 1, dailyRunCap: 3 } as const;
+
+  const request = {
+    name: "Nightly triage",
+    trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+    action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage new issues." },
+    guards,
+    slackDelivery: false,
+  } as const;
+
+  const subject = "5d0c8a8e-3f43-4c39-9a52-2f5ae0f6a1c4";
+  const draft = proposedDraft(request, DEFAULTS);
+
+  expect(
+    proposedCreateRequestOf({ ...draft, name: "Nightly issue triage" }, "workspace-1", {
+      subject,
+      request,
+    }),
+  ).toMatchObject({
+    name: "Nightly issue triage",
+    guards,
+    slackDelivery: false,
+    proposal: subject,
   });
 });

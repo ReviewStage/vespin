@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
+import { ReplayMask } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
 import { Fact, Facts } from "../facts/facts.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
@@ -13,7 +14,7 @@ export const SETUP_CARD_WORDS = {
 
 export interface SetupCardFact {
   readonly label: string;
-  readonly words: ReactNode;
+  readonly words: string;
 }
 
 export function SetupCard({
@@ -54,13 +55,15 @@ export function SetupCard({
         foot={
           facts === undefined || facts.length === 0 ? undefined : (
             <span className="block pt-ui-4 pb-ui-2">
-              <Facts columns>
-                {facts.map((fact) => (
-                  <Fact key={fact.label} label={fact.label}>
-                    {fact.words}
-                  </Fact>
-                ))}
-              </Facts>
+              <ReplayMask>
+                <Facts columns>
+                  {facts.map((fact) => (
+                    <Fact key={fact.label} label={fact.label}>
+                      {fact.words}
+                    </Fact>
+                  ))}
+                </Facts>
+              </ReplayMask>
             </span>
           )
         }
