@@ -7,7 +7,9 @@ import {
   DocumentOutline,
   minimapLinesOf,
   type OutlineHeading,
+  type OutlineMark,
   outlineLinesOf,
+  outlineMarkGroupsOf,
 } from "./document-outline.js";
 
 declare global {
@@ -199,4 +201,77 @@ test("a long outline keeps the minimap short and always keeps the current tick",
   expect(shown).toHaveLength(40);
   expect(shown.map((line) => line.heading.key)).toContain("117");
   expect(minimapLinesOf(lines.slice(0, 12), "3", 40)).toHaveLength(12);
+});
+
+const PLACED: readonly OutlineHeading[] = [
+  { key: "goal", words: "Goal", level: 2, at: 0.1 },
+  { key: "approach", words: "Approach", level: 2, at: 0.5 },
+  { key: "testing", words: "Testing", level: 2, at: 0.9 },
+];
+
+test("a comment tick stands between the section ticks around its place in the page, and close ones merge", () => {
+  const lines = outlineLinesOf(PLACED);
+
+  const groups = outlineMarkGroupsOf(lines, [
+    { key: "top", at: 0, count: 1 },
+    { key: "between", at: 0.2, count: 1 },
+    { key: "on", at: 0.5, count: 2 },
+    { key: "beside", at: 0.52, count: 1 },
+    { key: "end", at: 0.95, count: 1 },
+  ]);
+
+  expect(groups.map(({ keys, count }) => ({ keys, count }))).toEqual([
+    { keys: ["top"], count: 1 },
+    { keys: ["between"], count: 1 },
+    { keys: ["on", "beside"], count: 3 },
+    { keys: ["end"], count: 1 },
+  ]);
+
+  for (const [at, slot] of [-0.5, 0.25, 1.025, 2.25].entries()) {
+    expect(groups[at]?.slot).toBeCloseTo(slot);
+  }
+
+  expect(outlineMarkGroupsOf(outlineLinesOf(HEADINGS), [{ key: "on", at: 0.5, count: 1 }])).toEqual(
+    [],
+  );
+});
+
+test("pressing a comment tick opens every thread it merges, and none is drawn without threads", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const opened: (readonly string[])[] = [];
+
+  const render = (items: readonly OutlineMark[]) =>
+    root.render(
+      createElement(DocumentOutline, {
+        headings: PLACED,
+        current: undefined,
+        label: "Outline",
+        onJump: () => undefined,
+        marks: {
+          items,
+          label: (count: number) => `Open ${count}`,
+          onOpen: (keys: readonly string[]) => opened.push(keys),
+        },
+      }),
+    );
+
+  act(() => render([]));
+
+  expect(document.querySelector('button[aria-label^="Open"]')).toBeNull();
+
+  act(() =>
+    render([
+      { key: "on", at: 0.5, count: 2 },
+      { key: "beside", at: 0.51, count: 1 },
+    ]),
+  );
+  const tick = document.querySelector<HTMLButtonElement>('button[aria-label="Open 3"]');
+
+  act(() => tick?.click());
+
+  expect(opened).toEqual([["on", "beside"]]);
+  expect(ticks()).toEqual(["0", "0", "0"]);
 });

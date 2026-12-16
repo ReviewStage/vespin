@@ -32,7 +32,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
-import { loadingWords } from "@repo/features/words";
+import { countWords, loadingWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
@@ -44,6 +44,7 @@ import {
   FILL_ELEMENT,
   Fill,
   IconButton,
+  type OutlineMarks,
   PaneBar,
   PaneBarActions,
   PlaceholderScope,
@@ -283,11 +284,17 @@ interface FrameComments {
 
 interface FrameSaid {
   readonly marks: ReadonlyMap<string, FrameBox | null>;
+  readonly places: ReadonlyMap<string, number>;
   readonly selected: PagePicked | undefined;
   readonly over: string | undefined;
 }
 
-const NOTHING_SAID: FrameSaid = { marks: new Map(), selected: undefined, over: undefined };
+const NOTHING_SAID: FrameSaid = {
+  marks: new Map(),
+  places: new Map(),
+  selected: undefined,
+  over: undefined,
+};
 
 function sameMarks(a: readonly PageMark[], b: readonly PageMark[]): boolean {
   return (
@@ -363,7 +370,11 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
       if ("marks" in message) {
         const marks = new Map(message.marks.map(({ path, box }) => [path, box]));
 
-        return setSaid((was) => ({ ...was, marks }));
+        const places = new Map(
+          message.marks.flatMap(({ path, at }) => (at === undefined ? [] : [[path, at] as const])),
+        );
+
+        return setSaid((was) => ({ ...was, marks, places }));
       }
 
       if ("selected" in message) {
@@ -848,6 +859,27 @@ function PagePaneBody({
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, page.id, `${page.id}@${version}@${reloads}`);
 
+  const openByElement = threadsByElement(threads ?? []);
+
+  const outlineMarks: OutlineMarks | undefined =
+    comments === undefined || openByElement.size === 0
+      ? undefined
+      : {
+          items: [...openByElement].flatMap(([path, onIt]) => {
+            const at = framed.said.places.get(path);
+
+            return at === undefined ? [] : [{ key: path, at, count: onIt.length }];
+          }),
+          label: (count) => `Open ${countWords(count, TERM.COMMENT)}`,
+          onOpen: (paths) => {
+            if (reviewing?.editing === true) return;
+            setShowing(undefined);
+            commenting.setOpen(
+              paths.flatMap((path) => openByElement.get(path)?.map((thread) => thread.id) ?? []),
+            );
+          },
+        };
+
   const commentsEdge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,
     width: commentsWidth.width,
@@ -1073,7 +1105,7 @@ function PagePaneBody({
                   review={reviewing}
                 />
               )}
-              <PageOutline outline={outline} />
+              <PageOutline outline={outline} marks={outlineMarks} />
             </PageFrame>
           )}
           {comments === undefined || !commenting.column ? null : (

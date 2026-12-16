@@ -1,5 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 import { DESCRIPTION_COMMENT_BOUNDS } from "./description-comment-wire.js";
+import { PAGE_FRACTION_SCRIPT, pageFractionSchema } from "./page-fraction.js";
 
 export const PAGE_PICK_TYPE = "app-page-pick";
 
@@ -81,7 +82,11 @@ export const pagePickAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     type: EffectSchema.Literal(PAGE_PICK_TYPE),
     marks: EffectSchema.Array(
-      EffectSchema.Struct({ path: elementPathSchema, box: EffectSchema.NullOr(frameBoxSchema) }),
+      EffectSchema.Struct({
+        path: elementPathSchema,
+        box: EffectSchema.NullOr(frameBoxSchema),
+        at: EffectSchema.optionalKey(pageFractionSchema),
+      }),
     ).check(EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_THREADS_PER_DESCRIPTION)),
   }),
   EffectSchema.Struct({
@@ -118,6 +123,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
   const painted = typeof CSS !== "undefined" && CSS.highlights !== undefined && typeof Highlight === "function";
 
   const post = (message) => parent.postMessage(Object.assign({ type: TYPE }, message), "*");
+  ${PAGE_FRACTION_SCRIPT}
   const flat = (text) => String(text ?? "").replace(/\\s+/g, " ").trim();
   const cut = (text, most) => (text.length > most ? text.slice(0, most - 1) + "…" : text);
 
@@ -354,7 +360,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
     // Note that an element marked for each of several threads' words is said once.
     const marks = [...new Set(told.marks.map(({ path }) => path))].map((path) => {
       const element = find(path);
-      return { path, box: element === null ? null : boxOf(element.getBoundingClientRect()) };
+      return element === null ? { path, box: null } : { path, box: boxOf(element.getBoundingClientRect()), at: fractionOf(element) };
     });
     const said = JSON.stringify(marks);
     if (said !== told.said) {
