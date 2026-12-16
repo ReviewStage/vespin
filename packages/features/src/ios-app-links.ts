@@ -10,6 +10,7 @@ import {
   readShownLink,
   taskNumberOf,
 } from "./link-grammar.js";
+import { MESSAGE_HIT_OPENING, type MessageHitOpening } from "./message-search-model.js";
 
 export interface AppLinkComponent {
   readonly "/": string;
@@ -496,4 +497,19 @@ export function iosAppRouteOfAddress(
   }
 
   return iosRepositoryPullRequestRoute({ workspaceId, ...named });
+}
+
+export function iosMessageHitRoute(opening: MessageHitOpening): string {
+  switch (opening.kind) {
+    case MESSAGE_HIT_OPENING.CHAT:
+      return iosAgentMessageRoute(opening.agentId, opening.messageId);
+    case MESSAGE_HIT_OPENING.THREAD:
+      return iosChatThreadRoute(opening.agentId, opening.threadRoot, opening.messageId);
+    case MESSAGE_HIT_OPENING.INBOX:
+      return opening.messageId === undefined
+        ? iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: opening.itemId })
+        : iosInboxMessageRoute(opening.itemId, opening.messageId);
+    case MESSAGE_HIT_OPENING.TASK:
+      return taskRoute(opening.taskId, undefined);
+  }
 }

@@ -5,12 +5,14 @@ import {
   IOS_PAGE_PARAM,
   IOS_TAB,
   iosAppRouteOf,
+  iosMessageHitRoute,
   iosRouteHidesTabs,
   iosRouteOnTab,
   iosRouteRenamed,
   iosRouteTab,
 } from "./ios-app-links.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
+import { MESSAGE_HIT_OPENING } from "./message-search-model.js";
 
 function matchesAasaPattern(pattern: string, pathname: string): boolean {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", ".*");
@@ -159,5 +161,44 @@ describe("a page's route on iOS", () => {
       "ui-built-from-existing-controls",
     );
     expect(new URLSearchParams(onAgent.split("?")[1]).get(IOS_PAGE_PARAM.SECTION)).toBe("seats");
+  });
+});
+
+describe("a message search hit's route on iOS", () => {
+  it("lands each hit at its message, through the routes message links take", () => {
+    expect(
+      iosMessageHitRoute({ kind: MESSAGE_HIT_OPENING.CHAT, agentId: "manager", messageId: "m1" }),
+    ).toBe("/agents/manager?message=m1");
+
+    expect(
+      iosMessageHitRoute({
+        kind: MESSAGE_HIT_OPENING.THREAD,
+        agentId: "manager",
+        threadRoot: "root",
+        messageId: "reply",
+      }),
+    ).toBe("/agents/manager/thread/root?message=reply");
+
+    expect(
+      iosMessageHitRoute({
+        kind: MESSAGE_HIT_OPENING.INBOX,
+        itemId: "item",
+        taskId: "task",
+        messageId: "said",
+      }),
+    ).toBe("/inbox/item?message=said");
+
+    expect(
+      iosMessageHitRoute({
+        kind: MESSAGE_HIT_OPENING.INBOX,
+        itemId: "item",
+        taskId: undefined,
+        messageId: undefined,
+      }),
+    ).toBe("/inbox/item");
+
+    expect(iosMessageHitRoute({ kind: MESSAGE_HIT_OPENING.TASK, taskId: "task" })).toBe(
+      "/tasks/task",
+    );
   });
 });

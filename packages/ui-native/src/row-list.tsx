@@ -75,7 +75,8 @@ import {
   useReduceMotion,
   useScaledSize,
 } from "./accessibility.js";
-import { type ListScopes, ScopeControl } from "./button.js";
+import { FieldChip, type FieldMenu, type ListScopes, ScopeControl } from "./button.js";
+import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -208,6 +209,7 @@ type RowListProps = {
   readonly scopes?: ListScopes | undefined;
   readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
+  readonly filters?: ListFilters | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   readonly holdsRows?: boolean | undefined;
@@ -326,6 +328,48 @@ export function ScopeRow({
   );
 }
 
+export type ListFilter = {
+  readonly label: string;
+  readonly heard?: string | undefined;
+  readonly menu: FieldMenu;
+};
+
+export type ListFilters = {
+  readonly label: string;
+  readonly filters: readonly ListFilter[];
+};
+
+function FilterRow({ filters }: { readonly filters: ListFilters }) {
+  const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
+
+  return (
+    <HStack
+      modifiers={[
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowBackground(grouped ? "clear" : colors.GROUND),
+        listRowSeparator("hidden"),
+      ]}
+    >
+      <FadingScroll modifiers={[accessibilityLabel(filters.label)]}>
+        <HStack
+          spacing={SPACE.S2}
+          modifiers={[padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })]}
+        >
+          {filters.filters.map((filter) => (
+            <FieldChip
+              key={filter.menu.label}
+              label={filter.label}
+              heard={filter.heard}
+              menu={filter.menu}
+            />
+          ))}
+        </HStack>
+      </FadingScroll>
+    </HStack>
+  );
+}
+
 export function RowList({
   look,
   selected,
@@ -338,6 +382,7 @@ export function RowList({
   scopes,
   scopesMenu,
   narrowing,
+  filters,
   empty,
   onChooseStart,
   holdsRows = false,
@@ -474,6 +519,9 @@ export function RowList({
                   )}
                   {narrowing === undefined || choosing !== undefined ? null : (
                     <ScopeRow scopes={narrowing} />
+                  )}
+                  {filters === undefined || choosing !== undefined ? null : (
+                    <FilterRow filters={filters} />
                   )}
                   <RowSearchedContext value={searchedWords}>
                     <RowChoosingContext value={choosing !== undefined}>

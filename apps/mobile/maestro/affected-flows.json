@@ -794,9 +794,11 @@
       "paths": [
         "apps/mobile/src/search/",
         "apps/mobile/src/app/(app)/(tabs)/(agents,tasks,automations,search)/search/",
-        "apps/mobile/src/screens/search-screens.tsx"
+        "apps/mobile/src/screens/search-screens.tsx",
+        "apps/mobile/src/screens/message-search-rows.tsx",
+        "packages/features/src/message-search-filters-model.ts"
       ],
-      "flows": ["search"]
+      "flows": ["search", "search-messages"]
     },
     {
       "paths": [

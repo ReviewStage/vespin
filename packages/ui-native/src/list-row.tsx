@@ -54,6 +54,7 @@ import { type InboxLineKind, NEEDS_YOU, needsYouWords } from "@repo/features/inb
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { MatchRange } from "@repo/features/search-tokens";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
@@ -140,7 +141,7 @@ import {
   RowSystemLookContext,
 } from "./row-open.js";
 import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
-import { searchedTitleMarkdown } from "./searched-title-model.js";
+import { markedWordsMarkdown, searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import {
   pullRequestRowMark,
@@ -330,6 +331,7 @@ type ListRowProps = RowActs & {
   readonly task?: RowHolder | undefined;
   readonly line?: InboxLineKind | undefined;
   readonly summary?: string | undefined;
+  readonly summaryMarks?: readonly MatchRange[] | undefined;
   readonly unread?: boolean | undefined;
   readonly done?: boolean | undefined;
   readonly face?: Face | undefined;
@@ -1252,6 +1254,28 @@ function FlushLine({ children }: { readonly children: ReactNode }) {
   );
 }
 
+function SummaryWords({
+  words,
+  marks,
+  modifiers,
+}: {
+  readonly words: string;
+  readonly marks: readonly MatchRange[] | undefined;
+  readonly modifiers: readonly ModifierConfig[];
+}) {
+  const marked = marks === undefined ? undefined : markedWordsMarkdown(words, marks);
+
+  return marked === undefined ? (
+    <Text key={TITLE_LOOK.PLAIN} modifiers={[...modifiers]}>
+      {words}
+    </Text>
+  ) : (
+    <Text key={TITLE_LOOK.MARKED} markdownEnabled modifiers={[...modifiers]}>
+      {marked}
+    </Text>
+  );
+}
+
 function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
   const { line, summary, flush, unread = false, done = false } = props;
   const colors = useColors();
@@ -1262,15 +1286,15 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
   if (words === undefined) return null;
 
   const text = (
-    <Text
+    <SummaryWords
+      words={words}
+      marks={props.summaryMarks}
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_LINE }),
         foregroundStyle(unread && !done ? colors.TEXT : colors.TEXT_MUTED),
         lineLimit(lines.line),
       ]}
-    >
-      {words}
-    </Text>
+    />
   );
 
   if (flush) {
@@ -1366,15 +1390,15 @@ export function ListRow(props: ListRowProps) {
           modifiers={[padding({ leading: railWidth + SPACE_OFF_GRID.S2_5 })]}
         >
           {task === undefined ? null : <LineGlyph line={line} />}
-          <Text
+          <SummaryWords
+            words={props.summaryMarks === undefined ? groupedSummary : (props.summary ?? "")}
+            marks={props.summaryMarks}
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
               foregroundStyle(unread && !done ? colors.TEXT : colors.TEXT_MUTED),
               lineLimit(lines.line),
             ]}
-          >
-            {groupedSummary}
-          </Text>
+          />
           <Spacer />
         </HStack>
       )}
@@ -1389,7 +1413,12 @@ export function ListRow(props: ListRowProps) {
         ink={titleInk(colors, unread, done)}
         end={end}
       />
-      <ThreadLine {...props} summary={task?.name ?? props.summary} flush={false} />
+      <ThreadLine
+        {...props}
+        summary={task?.name ?? props.summary}
+        summaryMarks={task === undefined ? props.summaryMarks : undefined}
+        flush={false}
+      />
     </VStack>
   ) : task === undefined ? (
     <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>

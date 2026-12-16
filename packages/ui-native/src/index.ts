@@ -548,6 +548,8 @@ export {
   type FooterTone,
   footerToneOf,
   LIST_LOOK,
+  type ListFilter,
+  type ListFilters,
   type ListLook,
   ListSection,
   PartedSections,

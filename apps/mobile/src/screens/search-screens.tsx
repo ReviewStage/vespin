@@ -14,11 +14,14 @@ import {
   IOS_TAB,
   iosAgentRoute,
   iosAppRouteOf,
+  iosMessageHitRoute,
   iosRouteOnTab,
   iosTabOfGroup,
 } from "@repo/features/ios-app-links";
 import type { LaterThread } from "@repo/features/later-model";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { MESSAGE_HIT_WORDS } from "@repo/features/message-search-model";
+import { MESSAGE_SEARCH_SORT, type MessageSearchSort } from "@repo/features/message-search-query";
 import {
   SEARCH_FOUND_KIND,
   SEARCH_FOUND_TITLE,
@@ -59,6 +62,7 @@ import {
   LIST_LOOK,
   LinkRow,
   ListColumn,
+  type ListFilters,
   type ListScopes,
   ListSection,
   MEMBER_ROW_LOOK,
@@ -123,6 +127,7 @@ import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/u
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
+import { MessageHitSections, useMessageFilters } from "./message-search-rows.js";
 import {
   type AgentAsking,
   MANAGER_ROW_AMONG,
@@ -149,6 +154,8 @@ const READING_AGENTS = loadingWords("the agents");
 
 const READING_SETTINGS = loadingWords("settings");
 
+const READING_MESSAGES = loadingWords("the messages");
+
 const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
   SEARCH_SCOPE.ALL,
   SEARCH_SCOPE.SETTINGS,
@@ -156,7 +163,7 @@ const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
 
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",
-  DESCRIPTION: "Tasks, threads, agents, people, and automations you find open here.",
+  DESCRIPTION: "Tasks, threads, messages, agents, people, and automations you find open here.",
 } as const;
 
 const DETAIL_NONE_PICKED = {
@@ -168,9 +175,7 @@ const SEARCH_ROOT_ROUTE = iosRouteOnTab("/search", IOS_TAB.SEARCH);
 
 const SCOPE_LABEL = "Show";
 
-const SCOPES: readonly SearchScope[] = Object.values(SEARCH_SCOPE).filter(
-  (each) => each !== SEARCH_SCOPE.MESSAGES,
-);
+const SCOPES: readonly SearchScope[] = Object.values(SEARCH_SCOPE);
 
 const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX);
 
@@ -194,9 +199,14 @@ function threadRoute({ holder, item }: InboxListed<InboxAnyHolder>): string | un
 }
 
 function foundRoutes(
-  found: Pick<SearchFound, "tasks" | "inbox" | "agents" | "people" | "automations">,
+  found: Pick<SearchFound, "tasks" | "inbox" | "agents" | "people" | "automations"> & {
+    readonly messages?: SearchFound["messages"] | undefined;
+  },
 ): ReadonlyMap<string, string | undefined> {
   return new Map([
+    ...(found.messages ?? []).map(
+      ({ hit, opening }) => [hit.id, iosMessageHitRoute(opening)] as const,
+    ),
     ...found.tasks.map((task) => [task.id, taskRoute(task)] as const),
     ...found.inbox.map((listed) => [listed.item.id, threadRoute(listed)] as const),
     ...found.agents.map(({ agent }) => [agent.id, iosAgentRoute(agent.id)] as const),
@@ -405,6 +415,8 @@ function scopeReading(found: FoundHere, scope: SearchScope): string | undefined 
       return found.agentsReading ? READING_AGENTS : undefined;
     case SEARCH_SCOPE.SETTINGS:
       return found.settingsReading ? READING_SETTINGS : undefined;
+    case SEARCH_SCOPE.MESSAGES:
+      return found.messagesReading ? READING_MESSAGES : undefined;
     case SEARCH_SCOPE.ALL:
       return found.inboxReading
         ? READING_INBOX
@@ -416,7 +428,9 @@ function scopeReading(found: FoundHere, scope: SearchScope): string | undefined 
               ? SEARCHING_OLDER_INBOX
               : found.settingsReading
                 ? READING_SETTINGS
-                : undefined;
+                : found.messagesReading
+                  ? READING_MESSAGES
+                  : undefined;
   }
 }
 
@@ -434,13 +448,20 @@ function scopeUnread(
       ? undefined
       : { title: AUTOMATION_PHONE_WORDS.FAILED, retry: found.automationsUnread };
 
+  const messages =
+    found.messagesUnread === undefined
+      ? undefined
+      : { title: MESSAGE_HIT_WORDS.FAILED, retry: found.messagesUnread };
+
   switch (scope) {
     case SEARCH_SCOPE.PEOPLE:
       return people;
     case SEARCH_SCOPE.AUTOMATIONS:
       return automations;
+    case SEARCH_SCOPE.MESSAGES:
+      return messages;
     case SEARCH_SCOPE.ALL:
-      return people ?? automations;
+      return people ?? automations ?? messages;
     default:
       return undefined;
   }
@@ -530,6 +551,10 @@ type SearchWords = {
   readonly setQuery: (query: string) => void;
   readonly scope: SearchScope;
   readonly setScope: (scope: SearchScope) => void;
+  readonly sort: MessageSearchSort;
+  readonly setSort: (sort: MessageSearchSort) => void;
+  readonly retype?: ((query: string) => void) | undefined;
+  readonly refilled?: number | undefined;
 };
 
 function FoundList({
@@ -543,6 +568,7 @@ function FoundList({
   asking,
   scopes,
   picked,
+  filters,
   empty,
   after,
 }: {
@@ -556,6 +582,7 @@ function FoundList({
   readonly asking: AgentAsking;
   readonly scopes: ListScopes;
   readonly picked?: SearchPicked | undefined;
+  readonly filters?: ListFilters | undefined;
   readonly empty?: ReactNode | undefined;
   readonly after?: ReactNode | undefined;
 }) {
@@ -564,9 +591,9 @@ function FoundList({
   const shown = scopedFound(found, scope);
   const titled = scope === SEARCH_SCOPE.ALL;
 
-  const cut = (kind: Exclude<SearchSection, typeof SEARCH_SECTION.MESSAGES>) => {
-    const total = found[kind].length;
-    const listed = shown[kind].length;
+  const cut = (kind: SearchSection) => {
+    const total = (found[kind] ?? []).length;
+    const listed = (shown[kind] ?? []).length;
     const own = sectionScope(kind);
 
     if (listed >= total) return {};
@@ -585,11 +612,13 @@ function FoundList({
       look={LIST_LOOK.DETAIL}
       searched={query}
       scopes={scopes}
+      filters={filters}
       selected={picked?.picked}
       onSelect={onOpen}
       onRefresh={async () => {
         found.peopleUnread?.();
         found.automationsUnread?.();
+        found.messagesUnread?.();
         await Promise.all([refresh(), refreshTasks()]);
       }}
       empty={empty}
@@ -627,6 +656,15 @@ function FoundList({
           />
         </ListSection>
       )}
+      <MessageHitSections
+        hits={shown.messages ?? []}
+        total={found.messages.length}
+        titled={titled}
+        title={SEARCH_FOUND_TITLE[SEARCH_SECTION.MESSAGES]}
+        cut={cut(SEARCH_SECTION.MESSAGES)}
+        workspaceName={listing.workspace?.name}
+        pictureOf={pictureOf}
+      />
       {shown.settings.length === 0 ? null : (
         <ListSection
           title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
@@ -844,8 +882,9 @@ function useSearchTabBegun(pushed: boolean): boolean {
   return begun;
 }
 
-function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchOpens) {
-  const found = useFoundHere(useSearchFound(query), scope);
+function useSearchScreen(words: SearchWords, opens: SearchOpens) {
+  const { query, setQuery, scope, setScope, sort, setSort, retype = setQuery } = words;
+  const found = useFoundHere(useSearchFound(query, sort), scope);
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
@@ -867,6 +906,14 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
   const unread = scopeUnread(found, scope);
   const empty = none;
 
+  const filters = useMessageFilters({
+    query,
+    setQuery: retype,
+    sort,
+    setSort,
+    workspaceId: found.listing.workspace?.id,
+  });
+
   const results = (
     <FoundList
       scopes={{ label: SCOPE_LABEL, scopes, look: SCOPE_LOOK.CHIPS }}
@@ -879,6 +926,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
       laterMenu={later.threadMenu}
       asking={asking}
       picked={opens.beside}
+      filters={scope === SEARCH_SCOPE.MESSAGES ? filters : undefined}
       after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
       empty={
         !empty ? undefined : reading !== undefined ? (
@@ -963,7 +1011,14 @@ function SearchStackScreen(words: SearchWords) {
       {pushed ? null : <SettingsBarButton switcher={switcher} />}
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
-        <SearchStackFound {...words} leave={leave} />
+        <SearchStackFound
+          {...words}
+          retype={(typed) => {
+            field.current?.setText(typed);
+            setQuery(typed);
+          }}
+          leave={leave}
+        />
       ) : !drawn ? (
         <SearchOpening />
       ) : begun ? (
@@ -996,7 +1051,12 @@ function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
         view={<OwnTabContext value={IOS_TAB.SEARCH}>{shown.results}</OwnTabContext>}
         bar={{
           title: SEARCH_TITLE,
-          search: { placeholder: searchPlaceholder(scope), text: query, onChange: setQuery },
+          search: {
+            placeholder: searchPlaceholder(scope),
+            text: query,
+            onChange: setQuery,
+            refilled: words.refilled,
+          },
         }}
       />
       <StatusQuestionAsk question={shown.status} />
@@ -1041,10 +1101,17 @@ const SearchWordsContext = createContext<SearchHeld | undefined>(undefined);
 function useSearchWords(): SearchWords {
   const [query, setQuery] = useState("");
   const [chosen, setScope] = useState<SearchScope>(SEARCH_SCOPE.ALL);
+  const [sort, setSort] = useState<MessageSearchSort>(MESSAGE_SEARCH_SORT.BEST);
+  const [refilled, refill] = useState(0);
   const inboxShown = useInboxShown();
   const scope = inboxShown || chosen !== SEARCH_SCOPE.INBOX ? chosen : SEARCH_SCOPE.ALL;
 
-  return { query, setQuery, scope, setScope };
+  const retype = (typed: string) => {
+    setQuery(typed);
+    refill((was) => was + 1);
+  };
+
+  return { query, setQuery, scope, setScope, sort, setSort, retype, refilled };
 }
 
 export function SearchWordsProvider({ children }: { readonly children: ReactNode }) {

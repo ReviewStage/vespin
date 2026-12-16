@@ -1,0 +1,51 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: "Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Search
+- tapOn: "Search Vespin"
+- inputText: "flaky"
+- extendedWaitUntil:
+    visible: "Manager chat · Release manager"
+    timeout: 10000
+- assertVisible: "Show all"
+- takeScreenshot: search-messages-all
+- tapOn:
+    id: "Messages"
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Inbox · Where the invoice's tax rounds"
+    timeout: 10000
+- assertVisible: "Best match"
+- assertVisible: "From"
+- assertVisible: "Release manager · thread"
+- takeScreenshot: search-messages-scope
+- tapOn: "From"
+- tapOn: "Agents"
+- waitForAnimationToEnd
+- assertVisible: "From: Agents"
+- assertVisible: "flaky from:agents"
+- takeScreenshot: search-messages-from
+- tapOn: "From: Agents"
+- tapOn: "Anyone"
+- waitForAnimationToEnd
+- assertVisible: "From"
+- tapOn:
+    text: "Ada.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 20000
+- takeScreenshot: search-messages-opened
