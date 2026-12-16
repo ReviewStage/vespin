@@ -22,6 +22,7 @@ import {
 } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, buzz } from "@repo/ui-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -30,12 +31,13 @@ import { heldNote } from "../refusal-place.js";
 import { useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
-import { useFollowedAgent, useReadAgent } from "./use-agent.js";
+import { AGENT_INSTRUCTIONS_QUERY, useFollowedAgent, useReadAgent } from "./use-agent.js";
 
 const ACT_FAILED = {
   RENAME: RENAME_FAILED,
   ARCHIVE: ARCHIVE_FAILED,
   COPY: "The link could not be copied.",
+  INSTRUCTIONS: "The instructions were not saved.",
 } as const;
 
 const ARCHIVE_AT_REST = { title: archiveStopWords(false).title, act: "Archive agent" } as const;
@@ -152,6 +154,7 @@ export interface AgentActions {
   readonly copyLink: () => void;
   readonly rename: (title: string) => void;
   readonly changeFace: (face: ManagerFace) => void;
+  readonly changeInstructions: (instructions: string) => void;
   readonly pin: () => void;
   readonly stop: () => void;
   readonly stopping: boolean;
@@ -169,6 +172,7 @@ export interface AgentActions {
 export function useAgentActions(agentId: string, address: string | undefined): AgentActions {
   const acts = useHostActs();
   const write = useWrite();
+  const queryClient = useQueryClient();
   const agent = useFollowedAgent(agentId);
   const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -233,6 +237,12 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       if (sameManagerFace(agent?.face, face)) return;
       send(() => acts[ACT_KIND.AGENTS_FACE]({ agentId, face }), MANAGER_FACE_FAILED);
     },
+    changeInstructions: (instructions) =>
+      send(
+        () => acts[ACT_KIND.AGENTS_INSTRUCTIONS]({ agentId, instructions }),
+        ACT_FAILED.INSTRUCTIONS,
+        () => void queryClient.invalidateQueries({ queryKey: [AGENT_INSTRUCTIONS_QUERY] }),
+      ),
     pin: () =>
       send(
         () => sendAgentPin(acts, agentId, agent?.taskId ?? null, !pinned),
