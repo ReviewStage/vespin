@@ -666,7 +666,6 @@ export {
 export {
   SetupCard,
   type SetupCardAct,
-  type SetupCardFact,
   type SetupCardMark,
 } from "./setup-card.js";
 

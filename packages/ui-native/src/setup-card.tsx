@@ -1,10 +1,8 @@
-import { Grid, HStack, Image, ViewThatFits, VStack } from "@expo/ui/swift-ui";
+import { HStack, Image, ViewThatFits, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityIdentifier,
   fixedSize,
-  foregroundStyle,
-  lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
@@ -14,15 +12,12 @@ import { GlyphPress } from "./ask-card.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { Card } from "./card.js";
-import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { MANAGER_FACE_SEAT, ManagerFace } from "./marks.js";
 import { ConnectionBody, type ConnectionLine, ConnectionMark } from "./settings-form.js";
-import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
 
 const SETUP_CARD_ID = "setup-card";
 
@@ -31,17 +26,10 @@ const SETUP_PRESS = {
   DISMISS: { label: SETUP_CARD_WORDS.NOT_NOW, testId: "setup-dismiss" },
 } as const;
 
-const FACT_LINES = 2;
-
 export type SetupCardMark =
   | { readonly asset: IntegrationMarkAsset; readonly glyph?: undefined; readonly face?: undefined }
   | { readonly glyph: Glyph; readonly asset?: undefined; readonly face?: undefined }
   | { readonly face: ManagerFaceValue; readonly asset?: undefined; readonly glyph?: undefined };
-
-export interface SetupCardFact {
-  readonly label: string;
-  readonly words: string;
-}
 
 export interface SetupCardAct {
   readonly label: string;
@@ -97,41 +85,6 @@ function SetupActs({
   );
 }
 
-function SetupFacts({ facts }: { readonly facts: readonly SetupCardFact[] }) {
-  const colors = useColors();
-
-  return (
-    <Grid
-      alignment="leadingFirstTextBaseline"
-      horizontalSpacing={SPACE.S3}
-      verticalSpacing={SPACE.S1}
-    >
-      {facts.map((fact) => (
-        <Grid.Row key={fact.label}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT_MUTED),
-              fixedSize(),
-            ]}
-          >
-            {fact.label}
-          </Text>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT),
-              lineLimit(FACT_LINES),
-            ]}
-          >
-            {fact.words}
-          </Text>
-        </Grid.Row>
-      ))}
-    </Grid>
-  );
-}
-
 function SetupPresses({
   act,
   edit,
@@ -165,7 +118,6 @@ export function SetupCard({
   settled,
   act,
   edit,
-  facts = [],
   onSettings,
   onDismiss,
   note,
@@ -176,7 +128,6 @@ export function SetupCard({
   readonly settled: boolean;
   readonly act?: SetupCardAct | undefined;
   readonly edit?: SetupCardAct | undefined;
-  readonly facts?: readonly SetupCardFact[] | undefined;
   readonly onSettings?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
   readonly note?: string | undefined;
@@ -215,7 +166,6 @@ export function SetupCard({
           </VStack>
         </ViewThatFits>
       )}
-      {facts.length === 0 ? null : <SetupFacts facts={facts} />}
       {note === undefined ? null : <AskNote words={note} />}
     </Card>
   );

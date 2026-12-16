@@ -177,7 +177,6 @@ function DrawnSetupCard({
       settled={MUTED.has(view.standing)}
       act={act}
       edit={edit}
-      facts={view.facts}
       onSettings={view.gear ? onSettings : undefined}
       onDismiss={view.dismissable ? onDismiss : undefined}
       note={note}
