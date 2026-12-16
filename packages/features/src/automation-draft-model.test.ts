@@ -1,16 +1,23 @@
 import { expect, test } from "vitest";
 import {
   automationDraft,
+  createRequestOf,
   DRAFT_FIELD,
   defaultTargetForTrigger,
   draftProblems,
+  proposedDraft,
   sameDraft,
   TRIGGER_CHOICE,
   withIntegrationFilters,
   withTriggerChoice,
 } from "./automation-draft-model.js";
 import { automationPromptPlaceholder } from "./automation-editor-words.js";
-import { AUTOMATION_SCOPE, AUTOMATION_TARGET } from "./automation-wire.js";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_SCOPE,
+  AUTOMATION_TARGET,
+  AUTOMATION_TRIGGER,
+} from "./automation-wire.js";
 
 const DEFAULTS = {
   timezone: "America/New_York",
@@ -71,4 +78,33 @@ test("a Linear draft counts its team, label, and status filters as changes and s
 
     expect(draftProblems(oversized, false, now)[DRAFT_FIELD.FILTERS]).toBeDefined();
   }
+});
+
+test("a proposed automation opens as a draft that creates what was proposed", () => {
+  const request = {
+    repositories: ["acme/storefront"],
+    name: "Daily PR digest",
+    trigger: {
+      kind: AUTOMATION_TRIGGER.SCHEDULE,
+      cron: "0 9 * * 1-5",
+      timezone: "America/New_York",
+    },
+    action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Summarize what merged." },
+  } as const;
+
+  const draft = proposedDraft(request, {
+    timezone: "Europe/Paris",
+    owner: AUTOMATION_SCOPE.PERSONAL,
+  });
+
+  expect(createRequestOf(draft, "workspace-1")).toEqual({
+    workspaceId: "workspace-1",
+    repositories: ["acme/storefront"],
+    name: "Daily PR digest",
+    trigger: request.trigger,
+    action: request.action,
+    scope: AUTOMATION_SCOPE.PERSONAL,
+    target: { kind: AUTOMATION_TARGET.NEW_AGENT },
+    archiveSuccessful: true,
+  });
 });

@@ -2,13 +2,19 @@ import type { ReactNode } from "react";
 
 export function Facts({
   ruled = false,
+  columns = false,
   children,
 }: {
   ruled?: boolean | undefined;
+  columns?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <dl className="ui-facts" data-ruled={ruled ? "true" : undefined}>
+    <dl
+      className="ui-facts"
+      data-ruled={ruled ? "true" : undefined}
+      data-columns={columns ? "true" : undefined}
+    >
       {children}
     </dl>
   );

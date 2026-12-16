@@ -14,6 +14,7 @@ import {
   type ModelChoice,
   macsIn,
 } from "@repo/features/models-wire";
+import type { ManagerProposal } from "@repo/features/setup-proposal-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
@@ -59,6 +60,7 @@ import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
+import { PromptEditor } from "../prompt-editor.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import {
@@ -110,6 +112,13 @@ const NAME_WORDS = {
   PLACEHOLDER: "Name your Manager",
   ASKED: "Give it a name to create it.",
 } as const;
+
+const INSTRUCTIONS_WORDS = {
+  LABEL: "Instructions",
+  PLACEHOLDER: "What it owns, how it works, who to ask…",
+} as const;
+
+const INSTRUCTIONS_ROWS = 4;
 
 const START_WORDS = {
   LEGEND: "Start from",
@@ -241,6 +250,7 @@ function ManagerCard({
   start,
   field,
   name,
+  instructions,
   face,
   machine,
   model,
@@ -249,6 +259,7 @@ function ManagerCard({
   start: { readonly from: StartFrom; readonly pick: (next: StartFrom) => void };
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
+  instructions: { readonly value: string; readonly onChange: (next: string) => void };
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
@@ -324,6 +335,20 @@ function ManagerCard({
                 />
               )}
             </FormField>
+            <FormField label={INSTRUCTIONS_WORDS.LABEL}>
+              {(control) => (
+                <PromptEditor
+                  field={control}
+                  label={INSTRUCTIONS_WORDS.LABEL}
+                  value={instructions.value}
+                  disabled={form.settling}
+                  placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
+                  maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                  rows={INSTRUCTIONS_ROWS}
+                  onChange={instructions.onChange}
+                />
+              )}
+            </FormField>
             <ManagerAdvanced form={form} machine={machine} model={model} />
           </>
         }
@@ -332,8 +357,13 @@ function ManagerCard({
   );
 }
 
+interface ManagerProposalEdit {
+  readonly subject: string;
+  readonly request: ManagerProposal["request"];
+}
+
 export interface NewManagerAsk {
-  readonly ask: () => void;
+  readonly ask: (proposed?: ManagerProposalEdit) => void;
   readonly dialog: React.JSX.Element;
 }
 
@@ -362,6 +392,7 @@ export function useNewManagerDialog({
 
   const field = useRef<HTMLInputElement | null>(null);
   const key = useRef<string>(crypto.randomUUID());
+  const proposal = useRef<string | undefined>(undefined);
   const sentOn = useRef<TaskRunsOnRequest | undefined>(undefined);
 
   const drawnDefault = useAgentDefault();
@@ -386,6 +417,7 @@ export function useNewManagerDialog({
     const { request } = sent;
 
     key.current = request.idempotencyKey;
+    proposal.current = request.proposal;
     sentOn.current = request.runsOn;
     setSentIn(request.workspaceId);
     setName(request.name);
@@ -464,6 +496,7 @@ export function useNewManagerDialog({
         effort: choice.effort,
         ...(face === undefined ? undefined : { face }),
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
+        ...(proposal.current === undefined ? undefined : { proposal: proposal.current }),
       };
 
       createAtOnce({ request, choice, from });
@@ -518,6 +551,13 @@ export function useNewManagerDialog({
           changed();
         },
       }}
+      instructions={{
+        value: instructions,
+        onChange: (next) => {
+          setInstructions(next);
+          changed();
+        },
+      }}
       face={{
         value: face,
         onChange: (next) => {
@@ -550,15 +590,20 @@ export function useNewManagerDialog({
   );
 
   return {
-    ask: () => {
+    ask: (proposed) => {
+      const request = proposed?.request;
+
       key.current = crypto.randomUUID();
+      proposal.current = proposed?.subject;
       sentOn.current = undefined;
       setSentIn(undefined);
       setOpenedOn(modelsRead.generation);
-      setName("");
-      setPicked(undefined);
-      setFace(undefined);
-      setInstructions("");
+      setName(request?.name ?? "");
+      setPicked(
+        request === undefined ? undefined : { model: request.model, effort: request.effort },
+      );
+      setFace(request?.face);
+      setInstructions(request?.instructions ?? "");
       setFrom(SCRATCH);
       newTask.readModels();
       confirm.ask();

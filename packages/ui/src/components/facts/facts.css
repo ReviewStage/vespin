@@ -13,6 +13,32 @@
     border-top: 1px solid var(--ui-color-border);
   }
 
+  .ui-facts[data-columns="true"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--ui-space-12);
+    row-gap: var(--ui-space-2);
+    white-space: normal;
+  }
+
+  .ui-facts[data-columns="true"] .ui-fact {
+    display: contents;
+  }
+
+  .ui-facts[data-columns="true"] .ui-fact-label {
+    align-items: flex-start;
+  }
+
+  .ui-facts[data-columns="true"] .ui-fact-value {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ui-color-text);
+    font-variant-numeric: normal;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
   .ui-fact {
     display: flex;
     align-items: center;

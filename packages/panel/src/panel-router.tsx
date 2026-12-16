@@ -337,6 +337,7 @@ const automationsNewSearchSchema = Schema.toStandardSchemaV1(
     Schema.Struct({
       preset: Schema.optionalKey(Schema.String),
       target: Schema.optionalKey(Schema.String),
+      proposal: Schema.optionalKey(Schema.String),
     }),
     [Schema.Record(Schema.String, Schema.String)],
   ),

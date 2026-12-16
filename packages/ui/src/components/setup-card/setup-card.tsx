@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, IconButton } from "../button/button.js";
+import { Fact, Facts } from "../facts/facts.js";
 import { GLYPH_INK, GlyphSlot } from "../glyph-slot/glyph-slot.js";
 import { LIST_VARIANT, List, ListRow } from "../list-row/list-row.js";
 
@@ -10,6 +11,11 @@ export const SETUP_CARD_WORDS = {
   DONE: "Done",
 } as const;
 
+export interface SetupCardFact {
+  readonly label: string;
+  readonly words: ReactNode;
+}
+
 export function SetupCard({
   label,
   leading,
@@ -17,6 +23,7 @@ export function SetupCard({
   titleReplayMasked = false,
   description,
   descriptionWraps = false,
+  facts,
   actions,
   muted = false,
   done = false,
@@ -29,6 +36,7 @@ export function SetupCard({
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   descriptionWraps?: boolean | undefined;
+  facts?: readonly SetupCardFact[] | undefined;
   actions?: ReactNode;
   muted?: boolean | undefined;
   done?: boolean | undefined;
@@ -43,6 +51,19 @@ export function SetupCard({
         titleReplayMasked={titleReplayMasked}
         description={description}
         descriptionWraps={descriptionWraps}
+        foot={
+          facts === undefined || facts.length === 0 ? undefined : (
+            <span className="block pt-ui-4 pb-ui-2">
+              <Facts columns>
+                {facts.map((fact) => (
+                  <Fact key={fact.label} label={fact.label}>
+                    {fact.words}
+                  </Fact>
+                ))}
+              </Facts>
+            </span>
+          )
+        }
         muted={muted}
         actions={
           <>
