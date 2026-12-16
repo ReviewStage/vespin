@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
+import { Database } from "@repo/database/core/query";
 import {
   actOnCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
@@ -10,7 +11,9 @@ import {
 } from "@repo/database/models/description-comments";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
+import { task } from "@repo/database/schemas/task";
 import { TOPIC } from "@repo/database/sync/notification";
+import { taskSync } from "@repo/database/sync/tables";
 import {
   expectTopicsFire,
   getTestDB,
@@ -24,14 +27,17 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   agentPageOwner,
   PAGE_SHOWER,
   type PageOwner,
   taskPageOwner,
 } from "@repo/features/page-wire";
+import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { pageCommentsRead } from "./page-comments.js";
 
 const member = (userId: string): DescriptionCommentWriterRef => ({
@@ -152,5 +158,52 @@ it.layer(getTestDB())("a page's comments followed live", (it) => {
       expect((yield* liveThreadsOf(owner, page)).length).toBe(1);
       expect(yield* liveThreadsOf(outsider, page)).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "a task's page is lost whole to a teammate once its task turns token-only, and kept by whoever still reaches it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const manager = yield* openManagerAgent(owner, workspace);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Invites",
+          repository: "acme/relay",
+        });
+
+        const page = yield* showPage(owner, taskPageOwner(taskId), manager.id);
+        yield* startedOn(owner, page, "On the task.");
+        expect((yield* liveThreadsOf(teammate, page)).length).toBe(1);
+
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+
+        const moved: SyncMoved = {
+          keys: (table) => (table === taskSync ? [taskId] : []),
+          topics: () => [],
+          named: () => [],
+        };
+
+        const lostTo = (userId: string) =>
+          Effect.gen(function* () {
+            const statement = pageCommentsRead.delta?.lost?.({ userId, id: page }, moved);
+
+            if (statement === undefined || Option.isNone(statement)) return 0;
+
+            return (yield* runLive(statement.value)).length;
+          });
+
+        expect(yield* liveThreadsOf(teammate, page)).toEqual([]);
+        expect(yield* lostTo(teammate)).toBe(1);
+        expect(yield* lostTo(owner)).toBe(0);
+      }),
   );
 });

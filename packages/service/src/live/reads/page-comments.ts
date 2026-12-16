@@ -222,12 +222,32 @@ function withheldOf(params: PageCommentsParams, moved: SyncMoved) {
   };
 }
 
-function lostPage(params: PageCommentsParams) {
+function lostTaskOfPage({ userId, id }: PageCommentsParams, moved: SyncMoved): SQL | undefined {
+  const tasks = moved.keys(taskSync, task.id);
+
+  if (tasks.length === 0) return undefined;
+
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(descriptionCommentThread)
+      .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
+      .where(
+        and(
+          eq(descriptionCommentThread.pageId, id),
+          liveKeysIn(task.id, tasks),
+          sql`${taskReachableBy(userId)} is not true`,
+        ),
+      ),
+  );
+}
+
+function lostPage(params: PageCommentsParams, moved: SyncMoved) {
   return liveStatementOf(
     queryBuilder
       .select({ id: sql<string>`${params.id}::text` })
       .from(sql`(select 1) as "one"`)
-      .where(not(pageReadable(params))),
+      .where(or(not(pageReadable(params)), lostTaskOfPage(params, moved))),
   );
 }
 
