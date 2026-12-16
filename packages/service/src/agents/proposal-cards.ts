@@ -32,30 +32,8 @@ const PROPOSAL_NOUN = {
 const PROPOSAL_UNAVAILABLE =
   "Not proposed: the card could not be sent just now. The call may be made again.";
 
-interface ProposalFact {
-  readonly label: string;
-  readonly words: string;
-}
-
 function clipped(words: string, max: number): string {
   return words.length <= max ? words : `${words.slice(0, max - 1)}…`;
-}
-
-function proposalFacts(facts: readonly ProposalFact[]): readonly ProposalFact[] {
-  return facts
-    .flatMap((fact) => {
-      const words = fact.words.replace(/\s+/gu, " ").trim();
-
-      return words === ""
-        ? []
-        : [
-            {
-              label: clipped(fact.label, INBOX_BOUNDS.MAX_LABEL_CHARS),
-              words: clipped(words, INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS),
-            },
-          ];
-    })
-    .slice(0, INBOX_BOUNDS.MAX_SETUP_FACTS);
 }
 
 export function proposalCardPosted(
@@ -64,12 +42,17 @@ export function proposalCardPosted(
   proposed: {
     readonly subject: string;
     readonly name: string;
-    readonly facts: readonly ProposalFact[];
+    readonly detail?: string | undefined;
     readonly proposal: SetupProposal;
   },
 ) {
   const { subject, name, proposal } = proposed;
   const lead = PROPOSAL_TITLE_LEAD[proposal.kind];
+
+  const detail = clipped(
+    (proposed.detail ?? "").replace(/\s+/gu, " ").trim(),
+    INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS,
+  );
 
   const ask = {
     type: INBOX_ASK.SETUP,
@@ -78,7 +61,7 @@ export function proposalCardPosted(
     title: `${lead}${clipped(name, INBOX_BOUNDS.MAX_TITLE_CHARS - lead.length)}`,
     change: { from: "", to: clipped(name, INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS) },
     subject,
-    facts: proposalFacts(proposed.facts),
+    ...(detail === "" ? undefined : { detail }),
     proposal,
   } as const;
 

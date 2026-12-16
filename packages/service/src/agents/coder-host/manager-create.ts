@@ -8,7 +8,6 @@ import {
 } from "@repo/features/manager-templates";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
-import { modelLabel } from "@repo/features/model-label";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import { SETUP_PROPOSAL_KIND } from "@repo/features/setup-proposal-wire";
 import { isRecord, type WireRecord } from "@repo/wire";
@@ -37,8 +36,6 @@ import type { InboxSandboxDoor } from "./inbox-image.js";
 import { REUSE_FIRST_WORDS } from "./manager-match.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
-
-const IN_THE_CLOUD_FACT = "In the cloud";
 
 const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
@@ -263,16 +260,9 @@ export function runCreateOrProposeManager(
         ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
       };
 
-      const facts = [
-        { label: "Instructions", words: made.instructions ?? "" },
-        { label: "Model", words: `${modelLabel(model)}, ${effort} effort` },
-        { label: "Runs", words: IN_THE_CLOUD_FACT },
-      ];
-
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
         name: made.name,
-        facts,
         proposal: { kind: SETUP_PROPOSAL_KIND.MANAGER, request },
       });
     }),

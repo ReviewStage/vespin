@@ -1919,7 +1919,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "an automation the Manager proposes is made only when the member presses Create on its card, as the card showed it, one creation would refuse posts no card, and a proposed Manager's card shows its instructions",
+    "an automation the Manager proposes is made only when the member presses Create on its card, as its card's one line named it, one creation would refuse posts no card, and a proposed Manager's card stays a title alone",
     () =>
       Effect.gen(function* () {
         const { owner, manager, db, message, run } = yield* managerOpened;
@@ -2005,6 +2005,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             key: open.ask.key,
             title: open.ask.title,
+            detail: open.ask.detail,
             facts: open.ask.facts,
             before,
             pressed: pressed.status,
@@ -2013,12 +2014,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             key: PROPOSAL_SETUP_KEY.AUTOMATION,
             title: "New automation: Morning triage",
-            facts: [
-              { label: "When", words: "Weekdays at 9:00 AM" },
-              { label: "Where", words: "A new agent, in no repository" },
-              { label: "Does", words: "Triage the issues opened overnight." },
-              { label: "Runs", words: "In the cloud" },
-            ],
+            detail: "Weekdays at 9:00 AM",
+            facts: undefined,
             before: false,
             pressed: HOSTED_HTTP_STATUS.OK,
             made: Option.some("Morning triage"),
@@ -2055,11 +2052,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.ok(asked.type === INBOX_ASK.SETUP);
 
         assert.deepEqual(
-          [asked.key, asked.title, asked.facts?.[0], setupProposalOf(asked)?.kind],
+          [asked.key, asked.title, asked.detail, setupProposalOf(asked)?.kind],
           [
             PROPOSAL_SETUP_KEY.MANAGER,
             "New Manager: Release desk",
-            { label: "Instructions", words: "Own the desktop and iOS releases." },
+            undefined,
             SETUP_PROPOSAL_KIND.MANAGER,
           ],
         );

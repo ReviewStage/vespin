@@ -94,12 +94,6 @@ const LISTED_PROMPT_CHARS = 300;
 
 const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
 
-const IN_THE_CLOUD_FACT = "In the cloud";
-
-const ON_A_DEVICE_FACT = "On one of your devices";
-
-const HANDED_FACT = "Hands each run to one agent";
-
 export const AUTOMATION_TOOL_REFUSAL = {
   UNREADABLE_CREATE:
     `Not made: give a name of at most ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters, a prompt ` +
@@ -963,39 +957,6 @@ export function runCreateAutomation(
   );
 }
 
-const machineWords = Effect.fnUntraced(function* (userId: string, runsOn: AgentRunsOnRequest) {
-  if (runsOn.machine === AGENT_MACHINE.VERCEL) return IN_THE_CLOUD_FACT;
-  const devices = yield* devicesSeenSince(userId, new Date(0));
-
-  const named =
-    "deviceId" in runsOn ? devices.find((device) => device.id === runsOn.deviceId) : undefined;
-
-  return named === undefined ? ON_A_DEVICE_FACT : `On ${cleanMachineName(named.name)}`;
-});
-
-const whereWords = Effect.fnUntraced(function* (
-  userId: string,
-  workspaceId: string,
-  request: { readonly repositories: readonly string[]; readonly target?: AutomationTarget },
-) {
-  const { target } = request;
-
-  if (target?.kind === AUTOMATION_TARGET.SAME_AGENT) {
-    const agent =
-      target.agentId === null
-        ? Option.none()
-        : yield* workspaceAgent(userId, workspaceId, target.agentId, undefined);
-
-    const title = Option.isSome(agent) ? agent.value.title : null;
-
-    return title === null || title === "" ? HANDED_FACT : `Hands each run to ${title}`;
-  }
-
-  return request.repositories.length === 0
-    ? "A new agent, in no repository"
-    : `A new agent in ${request.repositories.join(", ")}`;
-});
-
 export function runCreateOrProposeAutomation(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -1031,17 +992,10 @@ export function runCreateOrProposeAutomation(
 
       if (Result.isFailure(checked)) return createRefused(checked.failure, made.scope);
 
-      const facts = [
-        { label: "When", words: automationTriggerText(request.trigger, request.repositories) },
-        { label: "Where", words: yield* whereWords(userId, workspace.value, request) },
-        { label: "Does", words: request.action.prompt },
-        { label: "Runs", words: yield* machineWords(userId, runsOn) },
-      ];
-
       return yield* proposalCardPosted(call, sandbox, {
         subject: calledId(userId, call.clientKey),
         name: request.name,
-        facts,
+        detail: automationTriggerText(request.trigger, request.repositories),
         proposal: { kind: SETUP_PROPOSAL_KIND.AUTOMATION, request, runsOn },
       });
     }),
