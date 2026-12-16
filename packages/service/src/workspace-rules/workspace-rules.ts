@@ -158,6 +158,9 @@ const PINNED = (answer: WorkspaceRuleWriteAnswer) =>
 
 const DISMISSED = () => RULE_SETTLED.DISMISSED;
 
+const EDITED = (answer: WorkspaceRuleWriteAnswer) =>
+  answer.rule.state === WORKSPACE_RULE_STATE.PINNED ? RULE_SETTLED.PINNED : RULE_SETTLED.EDITED;
+
 export function addRule(userId: string, workspaceId: string, text: string) {
   return settledAfter(
     workspaceId,
@@ -168,7 +171,12 @@ export function addRule(userId: string, workspaceId: string, text: string) {
 }
 
 export function editRule(userId: string, workspaceId: string, id: string, text: string) {
-  return writeAnswered(userId, workspaceId, editWorkspaceRule(workspaceId, userId, id, text));
+  return settledAfter(
+    workspaceId,
+    (rule) => rule.id === id,
+    writeAnswered(userId, workspaceId, editWorkspaceRule(workspaceId, userId, id, text)),
+    EDITED,
+  );
 }
 
 export function approveRule(

@@ -8,6 +8,7 @@ import {
 } from "@repo/database/models/workspace-rule-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { MENTION_KIND } from "@repo/features/mention-link";
 import { WORKSPACE_RULE_BOUNDS } from "@repo/features/workspace-rule-wire";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -21,6 +22,7 @@ import {
   RULE_SETTLED,
   ruleAskBody,
   ruleAskOf,
+  ruleAskStands,
   settleRuleAsks,
 } from "../workspace-rules/rule-asks.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
@@ -28,6 +30,7 @@ import { postToInbox } from "./coder-host/inbox.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { pinProvenance } from "./memory-provenance.js";
 import { chatAskPosted } from "./settings-tool.js";
+import { workspaceStepOf, writtenMention } from "./written-mentions.js";
 
 const MAX_WHY_CHARS = 300;
 
@@ -186,21 +189,29 @@ function askPosted(
   }
 
   if (!canPost) return Effect.succeed(undefined);
+
   const { userId, taskId, id: agentId, organizationId, conversationId } = agent;
 
-  return Effect.map(
-    postToInbox(
+  return Effect.gen(function* () {
+    const step = yield* workspaceStepOf(userId, organizationId);
+    const to = writtenMention({ kind: MENTION_KIND.PERSON, userId }, "member", step);
+
+    const posted = yield* postToInbox(
       { userId, taskId, agentId, organizationId, conversationId },
-      unparsedWire({ key: `rule-${rule.id}`, title: RULE_ASK_WORDS.TITLE, body, ask }),
+      unparsedWire({ key: `rule-${rule.id}`, title: RULE_ASK_WORDS.TITLE, body, ask, to }),
       sandbox,
+    );
+
+    return posted.status === ACTION_RESULT_STATUS.ACCEPTED
+      ? {
+          status: posted.status,
+          ask: { id: posted.thread.id, key: posted.thread.key, status: posted.thread.status },
+        }
+      : agentToolRejected(posted.reason);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(logStoreFailure(failure), agentToolRejected(RULE_REFUSAL.UNAVAILABLE)),
     ),
-    (posted): WireRecord =>
-      posted.status === ACTION_RESULT_STATUS.ACCEPTED
-        ? {
-            status: posted.status,
-            ask: { id: posted.thread.id, key: posted.thread.key, status: posted.thread.status },
-          }
-        : agentToolRejected(posted.reason),
   );
 }
 
@@ -251,8 +262,17 @@ export function runAgentProposeRule(
 
         case WORKSPACE_RULE_OUTCOME.ALREADY_PINNED:
           return accepted(outcome.kind, outcome.rule, RULE_NOTE.ALREADY_PINNED);
-        case WORKSPACE_RULE_OUTCOME.ALREADY_PROPOSED:
-          return accepted(outcome.kind, outcome.rule, RULE_NOTE.ALREADY_PROPOSED);
+        case WORKSPACE_RULE_OUTCOME.ALREADY_PROPOSED: {
+          const unasked =
+            outcome.rule.agentId === agent.id && !(yield* ruleAskStands(outcome.rule));
+
+          if (!unasked) return accepted(outcome.kind, outcome.rule, RULE_NOTE.ALREADY_PROPOSED);
+
+          const posted = yield* askPosted(call, outcome.rule, why, canPost, sandbox);
+
+          return { ...accepted(outcome.kind, outcome.rule), ...askedRecord(posted) };
+        }
+
         case WORKSPACE_RULE_OUTCOME.TEXT_OUT_OF_BOUNDS:
           return agentToolRejected(RULE_REFUSAL.UNREADABLE_PROPOSE);
         case WORKSPACE_RULE_OUTCOME.NOT_FOUND:

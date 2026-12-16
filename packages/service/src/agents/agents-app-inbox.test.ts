@@ -22,6 +22,7 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { removeWorkspaceMember } from "@repo/database/models/organization-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { addWorkspaceRule, listWorkspaceRules } from "@repo/database/models/workspace-rule-store";
@@ -146,7 +147,7 @@ import {
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { RULE_CHOICE } from "../workspace-rules/rule-asks.js";
-import { approveRule } from "../workspace-rules/workspace-rules.js";
+import { approveRule, editRule } from "../workspace-rules/workspace-rules.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
@@ -1923,6 +1924,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   ])("a proposed rule waits on its ask, and $outcome", ({ choice, words, pinned }) =>
     Effect.gen(function* () {
       const { owner, propose, rules, asked, choose } = yield* ruleOpened;
+
       const proposed = yield* propose({
         text: RULE,
         why: "A force-push lost a teammate's commits.",
@@ -2010,6 +2012,65 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           full.map((answer) => String(answer.reason).includes("delete or merge one in Settings")),
         ).toEqual([true, true]);
       }),
+  );
+
+  it.effect("editing a proposal from Settings withdraws its ask", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run, propose, asked } = yield* ruleOpened;
+
+      yield* propose({ text: RULE });
+
+      const [proposal] = yield* listWorkspaceRules(manager.organizationId);
+      const id = proposal?.id ?? assert.fail("no rule");
+
+      yield* run(
+        editRule(owner, manager.organizationId, id, "Never force-push to a release branch."),
+      );
+
+      expect((yield* asked).status).toBe(INBOX_STATUS.CLOSED);
+    }),
+  );
+
+  it.effect(
+    "a coding agent on a task asks about its proposal, and asks again once a call posted no ask",
+    () =>
+      Effect.gen(function* () {
+        const inbox = yield* openInbox();
+        const { run } = inbox;
+        const agent = Option.getOrThrow(yield* readAgent(inbox.owner, inbox.agent.id));
+        const db = yield* Database;
+        const sandbox = () => assert.fail("the sandbox was opened");
+
+        const propose = (canPost: boolean) =>
+          run(
+            runAgentProposeRule(managerCall(agent), unparsedWire({ text: RULE }), sandbox, canPost),
+          );
+
+        const unasked = yield* propose(false);
+        const askedAgain = yield* propose(true);
+
+        const items = yield* db
+          .select({ status: inboxItem.status })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, agent.id));
+
+        expect(unasked).toMatchObject({ outcome: "proposed" });
+        expect(unasked).not.toHaveProperty("asked");
+        expect(askedAgain).toMatchObject({ outcome: "already_proposed", asked: {} });
+        expect(items).toEqual([{ status: INBOX_STATUS.OPEN }]);
+      }),
+  );
+
+  it.effect("pin_rule refuses once the member whose words opened the turn left the workspace", () =>
+    Effect.gen(function* () {
+      const { owner, manager, pin, rules, turnOpenedBy } = yield* ruleOpened;
+
+      yield* turnOpenedBy({ member: owner });
+      yield* removeWorkspaceMember(manager.organizationId, owner);
+
+      expect((yield* pin({ text: RULE })).status).toBe(ACTION_RESULT_STATUS.REJECTED);
+      expect(yield* rules).toEqual([]);
+    }),
   );
 
   it.effect("a skill the Manager removes stays until the member presses Remove on its card", () =>

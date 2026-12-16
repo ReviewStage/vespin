@@ -11,6 +11,7 @@ import {
   type MessageListRead,
   readMessageByClientId,
 } from "@repo/database/models/message-reads";
+import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL, CLAUDE_CODE_TOOL, CODEX_TOOL, CURSOR_TOOL } from "@repo/features/agent-tools";
 import { automationRun } from "@repo/features/model-label";
@@ -238,7 +239,12 @@ export function pinProvenance(
     const refusal = yield* refusalOf(agent, turn, PIN_PROVENANCE_REFUSAL);
 
     if (refusal !== undefined) return { refusal, memberId: undefined };
-    const memberId = yield* openerMember(agent, turn.openers);
+    const opener = yield* openerMember(agent, turn.openers);
+
+    const memberId =
+      opener !== undefined && (yield* isWorkspaceMember(opener, agent.organizationId))
+        ? opener
+        : undefined;
 
     return memberId === undefined
       ? { refusal: PIN_PROVENANCE_REFUSAL.NOT_MEMBER, memberId: undefined }

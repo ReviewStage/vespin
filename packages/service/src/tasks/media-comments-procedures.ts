@@ -1,6 +1,6 @@
 import {
-  DESCRIPTION_COMMENT_OUTCOME,
   type CommentThreadHome,
+  DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   readCommentPicture,
   readCommentThread,

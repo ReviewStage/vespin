@@ -30,6 +30,7 @@ export const RULE_ASK_WORDS = {
 export const RULE_SETTLED = {
   PINNED: "This rule is pinned now.",
   DISMISSED: "This proposal was dismissed.",
+  EDITED: "This proposal was edited, so it waits in Settings now.",
 } as const;
 
 type RuleSettled = (typeof RULE_SETTLED)[keyof typeof RULE_SETTLED];
@@ -74,17 +75,20 @@ export function proposedRuleText(ask: OfferedRuleAsk): string | undefined {
   return ask.options[0]?.detail;
 }
 
-const settledFor = (proposal: StoredWorkspaceRule, reason: RuleSettled) =>
+const openRuleAsks = (proposal: StoredWorkspaceRule) =>
   Effect.gen(function* () {
     const agentId = proposal.agentId;
 
-    if (agentId === null) return;
+    if (agentId === null) return undefined;
+
     const starter = yield* readAgentStarter(agentId);
 
-    if (Option.isNone(starter)) return;
+    if (Option.isNone(starter)) return undefined;
+
     const agent = yield* readAgent(starter.value, agentId);
 
-    if (Option.isNone(agent)) return;
+    if (Option.isNone(agent)) return undefined;
+
     const poster = { userId: starter.value, taskId: agent.value.taskId, agentId };
     const open = yield* agentInboxItems(poster, INBOX_STATUS.OPEN);
 
@@ -94,9 +98,22 @@ const settledFor = (proposal: StoredWorkspaceRule, reason: RuleSettled) =>
       return ask !== undefined && proposedRuleText(ask) === proposal.text;
     });
 
+    return { poster, asking };
+  });
+
+export function ruleAskStands(proposal: StoredWorkspaceRule) {
+  return Effect.map(openRuleAsks(proposal), (open) => (open?.asking.length ?? 0) > 0);
+}
+
+const settledFor = (proposal: StoredWorkspaceRule, reason: RuleSettled) =>
+  Effect.gen(function* () {
+    const open = yield* openRuleAsks(proposal);
+
+    if (open === undefined) return;
+
     yield* Effect.forEach(
-      asking,
-      (item) => withdrawAsk(poster, unparsedWire({ key: item.key, reason })),
+      open.asking,
+      (item) => withdrawAsk(open.poster, unparsedWire({ key: item.key, reason })),
       { discard: true },
     );
   });

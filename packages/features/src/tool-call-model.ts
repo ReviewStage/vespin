@@ -1297,7 +1297,7 @@ const SAVE_MEMORY_CALL: ToolReader = ({ input, output }) => {
 function ruleCall(kind: typeof CALL_KIND.PIN_RULE | typeof CALL_KIND.PROPOSE_RULE): ToolReader {
   return ({ input, output }) => {
     const text = stringAt(input, "text") ?? "";
-    const refused = memoryRefusal(output);
+    const refused = memoryRefusal(output) ?? stringAt(output, "ask_refused");
 
     return {
       kind,
