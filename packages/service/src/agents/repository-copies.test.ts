@@ -626,6 +626,20 @@ it.effect(
         recorded: "Acme/Relay",
       });
 
+      yield* Effect.promise(() => rm(join(workspace, "acme", "relay")));
+      const again = localSandbox(root);
+      yield* copiesStarted(again.api, again.target, "run-3", landed, [], COPY_HELD.KEEP);
+      yield* again.ended;
+      const held = yield* copyProgress(again.api, again.target, "run-3");
+
+      expect({
+        outcomes: held.outcomes.map(({ folder, outcome }) => ({ folder, outcome })),
+        linked: yield* Effect.promise(() => readlink(join(workspace, "acme", "relay"))),
+      }).toEqual({
+        outcomes: [{ folder: "acme/relay", outcome: COPY_OUTCOME.LANDED }],
+        linked: checkout,
+      });
+
       const failed: readonly RepositoryCopy[] = [
         {
           folder: "acme/gone",

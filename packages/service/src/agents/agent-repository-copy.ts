@@ -9,6 +9,7 @@ import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { agentMember } from "../github/workspace-repository.js";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
+import { agentUserCommand } from "./agent-user-command.js";
 import type { RepositoryCredential } from "./github-credential.js";
 import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import {
@@ -27,6 +28,7 @@ import {
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "./sandbox-placement.js";
+import { SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
 import {
   type ConnectedRepository,
@@ -51,6 +53,25 @@ const HELD_SCRIPT = [
   `if [ -d ${SANDBOX_PATH.CHECKOUT} ] && [ ! -L ${SANDBOX_PATH.CHECKOUT} ] && [ ! -e ${SANDBOX_PATH.CHECKOUT}/.git ]; then echo ${CHECKOUT_AWAITED}; fi`,
   "exit 0",
 ].join("\n");
+
+const CHECKOUT_FAILED_SCRIPT = [
+  `if [ -e ${SANDBOX_PATH.CHECKOUT}/.git ]; then exit 0; fi`,
+  `mkdir -p ${SANDBOX_PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`,
+  `printf '%s\\n' "$1" > ${SANDBOX_PATH.WORKSPACE}/${SANDBOX_PATH.CHECKOUT_FAILED}`,
+].join("\n");
+
+const checkoutFailedMarked = (api: SandboxService, place: SandboxRunning, reason: string) =>
+  api
+    .run(
+      place,
+      agentUserCommand({ command: "bash", args: ["-c", CHECKOUT_FAILED_SCRIPT, "failed", reason] }),
+    )
+    .pipe(
+      Effect.asVoid,
+      Effect.catch((failure) =>
+        Effect.logWarning(`an agent's failed checkout copy was not marked: ${failure._tag}`),
+      ),
+    );
 
 function checkoutFolderOf(path: string): string {
   return path.slice(SANDBOX_PATH.WORKSPACE.length + 1);
@@ -173,10 +194,12 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   const checkout = hasRepository(agent.value) ? agent.value : undefined;
   const own = checkout === undefined ? undefined : workspaceFolderOf(checkout.repository);
 
-  const ownCopied =
+  const ownEntry =
     checkout !== undefined && runsInCloudSandbox(checkout) && held.checkoutAwaited
-      ? [{ fullName: checkout.repository, member: agentMember(checkout) }]
-      : [];
+      ? { fullName: checkout.repository, member: agentMember(checkout) }
+      : undefined;
+
+  const ownCopied = ownEntry === undefined ? [] : [ownEntry];
 
   const missing = [
     ...ownCopied,
@@ -194,8 +217,7 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     const folder = workspaceFolderOf(token.repository.fullName);
     const { defaultBranch } = token.repository;
 
-    const into =
-      checkout !== undefined && ownCopied.length > 0 && folder === own ? checkout : undefined;
+    const into = each === ownEntry ? checkout : undefined;
 
     return {
       folder,
@@ -222,11 +244,30 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
     { discard: true },
   );
 
+  const ownUnreached = unreached.find(({ each }) => each === ownEntry);
+
+  if (ownUnreached !== undefined) {
+    yield* checkoutFailedMarked(
+      api,
+      place,
+      `the repository could not be reached: ${ownUnreached.why}`,
+    );
+  }
+
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
 
   yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
-    Effect.onError(() => Effect.ignore(credentialsKept(opened, run, []))),
+    Effect.onError(() =>
+      Effect.ignore(
+        Effect.andThen(
+          credentialsKept(opened, run, []),
+          ownEntry === undefined
+            ? Effect.void
+            : checkoutFailedMarked(api, place, "the copy could not be started"),
+        ),
+      ),
+    ),
   );
 
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
@@ -301,6 +342,22 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
       `an agent's repository copy was stopped: ${overran ? "it overran" : "it stopped making progress"}`,
     );
     yield* copiesCleared(api, place);
+  }
+
+  const ownCopy = copy.copies.find((each) => each.checkout !== undefined);
+
+  const ownLanded = progress.outcomes.some(
+    (each) => each.folder === ownCopy?.folder && each.outcome === COPY_OUTCOME.LANDED,
+  );
+
+  if (ended && ownCopy !== undefined && !ownLanded) {
+    yield* checkoutFailedMarked(
+      api,
+      place,
+      overran || stalled
+        ? "the copy was stopped before it landed"
+        : "the copy ended before it landed",
+    );
   }
 
   if (ended) {

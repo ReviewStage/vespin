@@ -40,7 +40,7 @@ const ON_THE_MAC = "You run straight on the developer's own machine";
 
 const NEVER_ASK_FOR_A_TOKEN = "Never ask anyone for a GitHub token";
 
-const cloudCoderInstructions = (repository: string | null) =>
+const cloudCoderInstructions = (repository: string | null, startBranch?: string) =>
   Effect.gen(function* () {
     const userId = yield* openAccount;
     const task = yield* startTask(userId, { name: "Landing page" });
@@ -53,6 +53,7 @@ const cloudCoderInstructions = (repository: string | null) =>
       descriptionSnapshot: "# Landing page\n",
       prompt: null,
       repository,
+      ...(startBranch === undefined ? undefined : { startBranch }),
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       machine: AGENT_MACHINE.VERCEL,
     });
@@ -136,6 +137,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
           "`git clone https://github.com/acme/relay.git /workspace/repository`",
         );
         expect(yield* cloudCoderInstructions(null)).not.toContain("being cloned onto your machine");
+        expect(yield* cloudCoderInstructions("acme/relay", "fix;rm -rf ~")).toContain(
+          "`git clone --branch 'fix;rm -rf ~' https://github.com/acme/relay.git /workspace/repository`",
+        );
       }),
   );
 

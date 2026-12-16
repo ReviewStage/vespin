@@ -2770,19 +2770,21 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const handsIdentity = (env: Readonly<Record<string, string>>) =>
           Object.hasOwn(env, CHECKOUT_IDENTITY_VARIABLE.EMAIL);
 
-        assert.deepEqual(
-          {
-            cloned: api.runs.some(isClone),
-            identitySetNow: api.runs.some((run) => handsIdentity(run.env)),
-            identityAwaitsCheckout: api.commands.some(
-              (command) =>
-                handsIdentity(command.env) &&
-                command.args.some((arg) => arg.includes(`${CODER.CHECKOUT_PATH}/.git`)),
-            ),
-            asked,
-          },
-          { cloned: false, identitySetNow: false, identityAwaitsCheckout: true, asked: [agent.id] },
-        );
+        expect({
+          cloned: api.runs.some(isClone),
+          identitySetNow: api.runs.some((run) => handsIdentity(run.env)),
+          identityAwaitsCheckout: api.commands.some(
+            (command) =>
+              handsIdentity(command.env) &&
+              command.args.some((arg) => arg.includes(`${CODER.CHECKOUT_PATH}/.git`)),
+          ),
+          asked,
+        }).toEqual({
+          cloned: false,
+          identitySetNow: false,
+          identityAwaitsCheckout: true,
+          asked: [agent.id],
+        });
       }),
   );
 

@@ -277,8 +277,8 @@ const CHECKOUT_CONFIG_PATH = `${CHECKOUT_GIT_PATH}/config`;
 
 const CHECKOUT_AWAIT = {
   SECONDS: Duration.toSeconds(Duration.hours(6)),
-  STEP_SECONDS: 2,
-  IDENTITY_TRIES: 5,
+  STEP_SECONDS: 1,
+  IDENTITY_TRIES: 10,
 } as const;
 
 const CHECKOUT_FAILED_PATH = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT_FAILED}`;
@@ -1380,22 +1380,40 @@ function machineOver(
     });
 
   const identityAwaited = (opened: SandboxRunning, plan: AgentCheckoutPlan) =>
-    api
-      .start(opened, {
+    Effect.gen(function* () {
+      const commandId = yield* api.start(opened, {
         command: "bash",
         args: ["-c", IDENTITY_AWAITED_SCRIPT, "identity", CHECKOUT_IDENTITY_SCRIPT],
         cwd: CODER.CHECKOUT_PATH,
         env: checkoutIdentityEnv(plan.identity),
         user: AGENT_USER,
-      })
-      .pipe(
-        Effect.asVoid,
-        Effect.catch((failure) =>
-          Effect.logWarning(
-            `A checkout cloned in the background was not handed its identity: ${failure._tag}`,
+      });
+
+      const later = yield* Effect.serviceOption(AfterResponse);
+
+      if (Option.isNone(later)) return;
+      yield* afterResponse(
+        "A background checkout's identity",
+        api.commandExit(opened, commandId, SETUP_RECORD_WAIT).pipe(
+          Effect.flatMap((exit) =>
+            Predicate.isNumber(exit) && exit !== 0
+              ? Effect.logWarning(
+                  `A checkout cloned in the background was not handed its identity: it exited ${exit}`,
+                )
+              : Effect.void,
+          ),
+          Effect.catch((failure) =>
+            Effect.logDebug(`A background checkout's identity was not read: ${failure._tag}`),
           ),
         ),
-      );
+      ).pipe(Effect.provideService(AfterResponse, later.value));
+    }).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(
+          `A checkout cloned in the background was not handed its identity: ${failure._tag}`,
+        ),
+      ),
+    );
 
   const setUpFailedDeleted = (name: string) =>
     api

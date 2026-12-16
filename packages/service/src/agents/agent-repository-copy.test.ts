@@ -436,3 +436,50 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
       }),
   );
 });
+
+it.layer(getTestDB())("a cloud coding agent's unreachable repository", (it) => {
+  it.effect("marks the checkout failed so its setup and the agent stop waiting for it", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+
+      const installation: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Monolith" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, installation);
+      const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
+      const sandbox = memorySandbox({
+        run: (command) =>
+          command.ask.args[1]?.includes("/.git") === true && !command.ask.args.includes("failed")
+            ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+            : undefined,
+      });
+
+      yield* recordedSandbox(agentId);
+      sandbox.stand({ name: SANDBOX_NAME });
+
+      const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            sandbox.layer,
+            githubReaching([installation]).layer,
+            LOCAL_AGENT_ENVIRONMENT,
+          ),
+        ),
+      );
+
+      expect({
+        copied: started?.copies.map(({ folder }) => folder),
+        marked: sandbox.state.commands.some((each) =>
+          each.ask.args.some((arg) => arg.includes("/workspace/.agent/checkout-failed")),
+        ),
+      }).toEqual({ copied: ["acme/monolith"], marked: true });
+    }),
+  );
+});

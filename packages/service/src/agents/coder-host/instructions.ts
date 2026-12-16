@@ -18,6 +18,7 @@ import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { shellQuoted } from "@repo/features/shell-quote";
 import { andList } from "@repo/features/words";
 import {
   GITHUB_WAKE,
@@ -138,7 +139,7 @@ function checkoutCopyLines(
 ): string[] {
   if (machine.copiesCheckout !== true || repository === null) return [];
   const { WORKSPACE, CHECKOUT_FAILED } = REPOSITORY_SANDBOX_CONTRACT.PATH;
-  const branch = startBranch === null ? "" : ` --branch ${startBranch}`;
+  const branch = startBranch === null ? "" : ` --branch ${shellQuoted(startBranch)}`;
 
   return [
     `Where \`${machine.checkoutPath}/.git\` is not there yet, your repository is still being cloned onto your machine in the background and lands whole in that folder: write nothing there until it does, and once it lands, read its \`AGENTS.md\` or \`CLAUDE.md\`, which were not there when you started. Where \`${WORKSPACE}/${CHECKOUT_FAILED}\` stands instead, that clone failed, in git's words in that file; then, or where nothing has landed after five minutes, clone it there yourself with \`git clone${branch} https://github.com/${repository}.git ${machine.checkoutPath}\`, since its credential stands at your machine's network and no token goes in the command.`,
