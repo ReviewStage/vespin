@@ -395,6 +395,7 @@ Sends an agent a message as you, or queues it behind the agent's turn. One whose
 | `agentId` | string, required | The agent's id, as list_agents answered it. (1–36 characters) |
 | `text` | string, required | What to tell the agent, as the member's own words: it reads them as a message the member typed in its composer. (1–16000 characters) |
 | `queue` | boolean, required | false to steer it into the turn under way, as the composer's ↩ would, or start a turn on an idle agent; true to queue it behind the agent's turn, as the composer's ⌘↩ would: it waits unsent, and goes as the member's next message once the turn and every message queued before it are over, at once where the agent stands idle. Any member who may message the agent queues to it. |
+| `threadRoot` | string | For a Manager, a message's id as read_manager_chat answered it, to reply in the thread it stands in, as the member's reply in that thread would; leave it out to write in the chat itself. A reply is never queued, so it goes with queue false. (1–64 characters) |
 
 ### change_agent_queue
 

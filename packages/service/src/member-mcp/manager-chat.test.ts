@@ -3,7 +3,11 @@ import { expect, it } from "@effect/vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatThread,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import { createTask } from "@repo/database/models/task-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import {
@@ -11,6 +15,7 @@ import {
   openChiefOfStaff,
   openInboxItem,
   openManagerAgent,
+  openTaskAgent,
   openWorkspace,
 } from "@repo/database/testing";
 import {
@@ -21,8 +26,10 @@ import {
 } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAnswerSchema } from "@repo/features/manager-chat-reading-wire";
+import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
+import { MESSAGE_AGENT_REFUSAL } from "../agents/coder-host/agent-message.js";
 import {
   connected,
   MCP_CLIENT,
@@ -33,7 +40,7 @@ import {
   signUp,
 } from "../testing/member-mcp-auth.js";
 import { MEMBER_MCP_SCOPE } from "./resource.js";
-import { MEMBER_MCP_TOOL } from "./tools.js";
+import { MEMBER_MCP_TOOL, THREAD_REPLY_REFUSAL } from "./tools.js";
 
 type ToolArguments = NonNullable<Parameters<Client["callTool"]>[0]["arguments"]>;
 
@@ -229,5 +236,116 @@ it.effect(
       ).toEqual([{ id: "b2b2b2b2", from: "you", threadRoot: "a1a1a1a1" }]);
 
       expect(earlier.nextCursor).toBeUndefined();
+    }),
+);
+
+it.effect(
+  "a member replies in their Manager's thread through an outside app as their own reply marked with that app, and no thread of another workspace's Manager, no coding agent, and no queued reply takes one",
+  () =>
+    Effect.gen(function* () {
+      const { auth, fetch, services } = yield* memberMcpStanding();
+      const member = yield* Effect.promise(() => signUp(auth));
+      const stranger = yield* Effect.promise(() => signUp(auth));
+
+      const rows = yield* Effect.gen(function* () {
+        const workspaceId = yield* openWorkspace(member.userId);
+        const manager = yield* openManagerAgent(member.userId, workspaceId);
+
+        const task = yield* createTask(member.userId, {
+          organizationId: workspaceId,
+          name: "Seats",
+        });
+
+        const coder = yield* openTaskAgent(member.userId, workspaceId, task.id);
+        const foreign = yield* openManagerAgent(stranger.userId);
+
+        yield* said(manager, "a1a1a1a1", "Which base?", "2026-12-15T09:00:00Z", undefined);
+
+        yield* said(
+          manager,
+          "b2b2b2b2",
+          "Still checking.",
+          "2026-12-15T09:01:00Z",
+          undefined,
+          "a1a1a1a1",
+        );
+
+        yield* said(foreign, "f9f9f9f9", SECRET_WORDS, "2026-12-15T09:02:00Z", undefined);
+
+        return { manager, coder, foreign };
+      }).pipe(Effect.provide(services));
+
+      const token = yield* Effect.promise(() =>
+        mintedToken(auth, member.cookie, {
+          clientId: MCP_CLIENT.id,
+          scope: [MEMBER_MCP_SCOPE.MCP],
+          resource: RESOURCE,
+        }),
+      );
+
+      const { client } = yield* connected(fetch, token, REVISION.MODERN);
+
+      const send = (args: ToolArguments) =>
+        Effect.promise(async () => {
+          const answer = decodeAnswer(
+            await client.callTool({ name: MEMBER_MCP_TOOL.MESSAGE_AGENT, arguments: args }),
+          );
+
+          return { refused: answer.isError === true, text: answer.content[0].text };
+        });
+
+      const refused = yield* Effect.forEach(
+        [
+          { agentId: rows.manager.id, text: "Planted.", queue: false, threadRoot: "f9f9f9f9" },
+          { agentId: rows.foreign.id, text: "Planted.", queue: false, threadRoot: "f9f9f9f9" },
+          { agentId: rows.coder, text: "Planted.", queue: false, threadRoot: "a1a1a1a1" },
+          { agentId: rows.manager.id, text: "Planted.", queue: true, threadRoot: "a1a1a1a1" },
+        ],
+        send,
+      );
+
+      const replied = yield* send({
+        agentId: rows.manager.id,
+        text: "Main, please.",
+        queue: false,
+        threadRoot: "b2b2b2b2",
+      });
+
+      yield* Effect.promise(() => client.close());
+
+      const threads = yield* Effect.all({
+        own: readManagerChatThread(member.userId, rows.manager.id, "a1a1a1a1"),
+        foreign: readManagerChatThread(stranger.userId, rows.foreign.id, "f9f9f9f9"),
+      }).pipe(Effect.provide(services));
+
+      expect(refused.map(({ text }) => JSON.parse(text))).toEqual([
+        { status: ACTION_RESULT_STATUS.REJECTED, reason: THREAD_REPLY_REFUSAL.NO_THREAD },
+        { status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NO_AGENT },
+        { status: ACTION_RESULT_STATUS.REJECTED, reason: THREAD_REPLY_REFUSAL.NOT_MANAGER },
+        { status: ACTION_RESULT_STATUS.REJECTED, reason: THREAD_REPLY_REFUSAL.QUEUED },
+      ]);
+
+      expect(replied.refused, replied.text).toBe(false);
+      expect(JSON.parse(replied.text)).toMatchObject({ threadRoot: "a1a1a1a1" });
+
+      expect(
+        threads.own.map(({ text, authorUserId, viaClientId, threadRoot }) => ({
+          text,
+          authorUserId,
+          viaClientId,
+          threadRoot,
+        })),
+      ).toEqual([
+        { text: "Which base?", authorUserId: null, viaClientId: null, threadRoot: null },
+        { text: "Still checking.", authorUserId: null, viaClientId: null, threadRoot: "a1a1a1a1" },
+        {
+          text: "Main, please.",
+          authorUserId: member.userId,
+          viaClientId: MCP_CLIENT.id,
+          threadRoot: "a1a1a1a1",
+        },
+      ]);
+
+      expect(threads.foreign.map(({ text }) => text)).toEqual([SECRET_WORDS]);
     }),
 );

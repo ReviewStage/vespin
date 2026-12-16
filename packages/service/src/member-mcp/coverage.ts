@@ -87,7 +87,7 @@ export const MEMBER_MCP_COVERAGE = {
   [MEMBER_MCP_TOOL.CREATE_SECTION]: { taskSections: ["write"] },
   [MEMBER_MCP_TOOL.DELETE_SECTION]: { taskSections: ["write"] },
   [MEMBER_MCP_TOOL.START_AGENT]: { agents: ["start", "startFrom"] },
-  [MEMBER_MCP_TOOL.MESSAGE_AGENT]: { messages: ["send", "queue"] },
+  [MEMBER_MCP_TOOL.MESSAGE_AGENT]: { messages: ["send", "queue", "chatSend"] },
   [MEMBER_MCP_TOOL.CHANGE_AGENT_QUEUE]: { messages: ["queue"] },
   [MEMBER_MCP_TOOL.STOP_AGENT]: { agents: ["stop"] },
   [MEMBER_MCP_TOOL.UPDATE_AGENT]: { agents: ["change"] },
@@ -294,7 +294,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   messages: {
     attachmentUpload: SCREEN_ONLY,
     recordVoiceLine: SCREEN_ONLY,
-    chatSend: SCREEN_ONLY,
     chatReact: SCREEN_ONLY,
     chatPin: SCREEN_ONLY,
     chatEdit: SCREEN_ONLY,

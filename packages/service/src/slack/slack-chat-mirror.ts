@@ -9,6 +9,7 @@ import {
   slackPostOfChatMessage,
   slackThreadOfChatRoot,
 } from "@repo/database/models/slack-installation-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
@@ -504,6 +505,26 @@ export function postChatReplyToSlack(
     Effect.orElseSucceed(() => false),
   );
 }
+
+export const postMemberChatReplyToSlack = (
+  userId: string,
+  manager: Agent,
+  threadRoot: string,
+  messageId: string | undefined,
+  words: { readonly text: string; readonly attachments?: readonly HandedFile[] },
+) =>
+  Effect.gen(function* () {
+    const names = yield* readAccountNames([userId]);
+    const member = names.get(userId);
+
+    if (member === undefined) return;
+    yield* postChatReplyToSlack(manager, threadRoot, words.text, {
+      member,
+      userId,
+      messageId,
+      attachments: words.attachments ?? [],
+    });
+  });
 
 export function editChatReplyInSlack(
   manager: Agent,
