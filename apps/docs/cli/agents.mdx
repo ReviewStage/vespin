@@ -184,7 +184,7 @@ vespin agent chat <id> --thread <messageId>
 
 ## vespin agent send
 
-Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads
+Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads; --thread replies in one of its threads
 
 ```sh
 vespin agent send [flags] <agent>
@@ -194,12 +194,16 @@ vespin agent send [flags] <agent>
 | --- | --- |
 | `agent string` | The agent's id |
 | `--file, -F string` | The message, from a file or - for stdin |
+| `--thread string` | Reply in a Manager's thread, by the id of any of its messages as `vespin agent chat` prints them. Never queued. |
 | `--queue` | Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it; a paused queue sends nothing until `vespin agent queue resume` |
 | `--message-id string` | With `--queue`, the queued message's id, a UUID you mint, so a script addresses it with `vespin agent queue` even where this send's answer was lost; sent again under the same id while that message still waits, it queues nothing more, though once it went or was deleted it queues again |
 
 ```sh
 # A follow-up from stdin
 echo "Also update the README" | vespin agent send <id> -F -
+
+# A reply in a Manager's thread
+echo "Main." | vespin agent send <id> --thread <messageId> -F -
 
 # Queued to go once the turn under way ends
 vespin agent send <id> --queue -F next.md

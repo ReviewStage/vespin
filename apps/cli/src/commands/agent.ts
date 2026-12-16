@@ -729,7 +729,7 @@ const sendCommand = Command.make(
     thread: Flag.String("thread").pipe(
       Flag.optional,
       Flag.withDescription(
-        "Reply in a Manager's thread, by the id of any of its messages, as `vespin agent chat` prints them, as the app's reply in that thread would; never queued",
+        "Reply in a Manager's thread, by the id of any of its messages as `vespin agent chat` prints them. Never queued.",
       ),
     ),
     queue: Flag.Boolean("queue").pipe(
