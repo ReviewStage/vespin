@@ -1,6 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
-import { decodeMention, MENTION_KIND, mentionLinksIn } from "@repo/features/mention-link";
+import { decodeMention, homeLinksIn, MENTION_KIND } from "@repo/features/mention-link";
 import { Effect, Option } from "effect";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -34,7 +34,7 @@ function pageFileName(title: string, taken: ReadonlySet<string>): string {
 }
 
 function pageIdsIn(text: string): readonly string[] {
-  const ids = mentionLinksIn(text).flatMap((link) => {
+  const ids = homeLinksIn(text).flatMap((link) => {
     const mention = decodeMention(link.target, null);
 
     return mention?.kind === MENTION_KIND.PAGE ? [mention.pageId] : [];

@@ -26,6 +26,7 @@ import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { postChatReplyToSlack } from "./slack-chat-mirror.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
+import { slackPageFilesOf } from "./slack-page-files.js";
 
 const SLACK_THREAD = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
 
@@ -309,6 +310,49 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           named: ["q3-plan.html"],
           plan: true,
         });
+      }),
+  );
+
+  it.effect(
+    "attaches a page written as a plain Markdown link or a bare address, but not one inside code",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const task = yield* createTask(owner, { organizationId: workspaceId, name: "Q3" });
+
+        const linkTo = (title: string) =>
+          Effect.map(
+            writePage(
+              owner,
+              { kind: PAGE_OWNER.TASK, taskId: task.id },
+              { title, html: `<h1>${title}</h1>` },
+              { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+            ),
+            (written) =>
+              linkOf(
+                {
+                  kind: LINK_DESTINATION.PAGE,
+                  taskId: task.id,
+                  pageId: Option.getOrThrow(written).id,
+                },
+                WORKSPACE_STEP,
+              ),
+          );
+
+        const plain = yield* linkTo("Plain");
+        const bare = yield* linkTo("Bare");
+        const spanned = yield* linkTo("Spanned");
+        const fenced = yield* linkTo("Fenced");
+
+        const text =
+          `See [the plan](${plain}) and ${bare}. Not \`${spanned}\`.\n\n` +
+          `\`\`\`\n${fenced}\n\`\`\``;
+
+        const uploads = yield* slackPageFilesOf(owner, workspaceId, text);
+
+        expect(uploads.map((upload) => upload.name)).toEqual(["plain.html", "bare.html"]);
       }),
   );
 });
