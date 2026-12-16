@@ -40,7 +40,7 @@ import {
 } from "@repo/features/automation-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { INBOX_ASK, INBOX_OPTION_MEDIA, INBOX_STATUS, openAskOf } from "@repo/features/inbox-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { sha256Hex, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { m4aBytes, mp4Bytes, mp4Padded, pngBytes, webmBytes } from "@repo/wire/testing";
@@ -583,6 +583,37 @@ const handedPicture = (manager: Agent, name: string, bytes = pngBytes(4, 3)) =>
   });
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
+  it.effect(
+    "a message keeps the intent it names, one naming none keeps none, and one with an ask is an ask whatever it names",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const plain = yield* asked(manager, { text: "Looking into the queue now." });
+
+        const result = yield* asked(manager, {
+          text: "The queue drains again.",
+          intent: MANAGER_CHAT_INTENT.RESULT,
+        });
+
+        const question = yield* asked(manager, {
+          text: "Which queue should we keep?",
+          intent: MANAGER_CHAT_INTENT.QUIET,
+          ask: QUEUE_ASK,
+        });
+
+        const intents = new Map(
+          (yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 })).map((line) => [
+            line.id,
+            line.intent,
+          ]),
+        );
+
+        expect(
+          [plain, result, question].map((sent) => intents.get(String(sent.message_id))),
+        ).toEqual([null, MANAGER_CHAT_INTENT.RESULT, MANAGER_CHAT_INTENT.ASK]);
+      }),
+  );
+
   it.effect(
     "an ask draws, in its words and as an option's media, pictures a teammate handed the Manager with message_agent images",
     () =>

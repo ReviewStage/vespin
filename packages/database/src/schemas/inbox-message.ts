@@ -9,6 +9,7 @@ import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
   type ManagerChatAuthor,
+  type ManagerChatIntent,
 } from "@repo/features/manager-chat-live";
 import { sql } from "drizzle-orm";
 import {
@@ -70,6 +71,7 @@ export const inboxMessage = pgTable(
       .default(sql`'[]'::jsonb`),
     threadRoot: text("thread_root"),
     broadcast: boolean("broadcast").notNull().default(false),
+    intent: text("intent").$type<ManagerChatIntent>(),
     threadSummary: jsonb("thread_summary").$type<InboxThreadSummary>(),
     turnId: uuid("turn_id").references(() => turns.id, { onDelete: "set null" }),
     lineId: uuid("line_id"),
@@ -127,6 +129,7 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
     attachments: sql<readonly ManagerChatAttachment[]>`${table.attachments}`,
     threadRoot: sql<string | null>`${table.threadRoot}`,
     broadcast: sql<boolean>`${table.broadcast}`,
+    intent: sql<ManagerChatIntent | null>`${table.intent}`,
     turnId: sql<string | null>`${table.turnId}`,
     lineId: sql<string | null>`${table.lineId}`,
     inboxMessageId: sql<

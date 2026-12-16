@@ -231,6 +231,7 @@ export function managerChatMessageColumns(userId: string) {
       attachments: sql<readonly ManagerChatAttachment[]>`${chatColumns.attachments}`,
       threadRoot: chatColumns.threadRoot,
       broadcast: chatColumns.broadcast,
+      intent: chatColumns.intent,
       turnId: sql<string | null>`${chatColumns.turnId}`,
       lineId: sql<string | null>`${chatColumns.lineId}`,
       inboxMessageId: sql<string | null>`${chatColumns.inboxMessageId}`,

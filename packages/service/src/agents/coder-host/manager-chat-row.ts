@@ -11,7 +11,11 @@ import {
 import { latestTurnsOf } from "@repo/database/models/message-reads";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatAttachment,
+  type ManagerChatIntent,
+} from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { Clock, Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -21,6 +25,7 @@ export interface ManagerChatSaid {
   readonly text: string;
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo?: string | undefined;
+  readonly intent?: ManagerChatIntent | undefined;
 }
 
 export const MANAGER_SAID = {
@@ -68,6 +73,7 @@ export function writeManagerSaid(
         attachments: said.attachments,
         inReplyTo: said.inReplyTo ?? null,
         broadcast: false,
+        intent: said.intent ?? null,
         turnId,
         lineId: null,
         now,

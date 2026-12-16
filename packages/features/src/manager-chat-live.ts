@@ -1,4 +1,4 @@
-import { literalsReadingUnknown } from "@repo/wire";
+import { literalsOrNullReadingUnknown, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Equal, Struct } from "effect";
 import { AGENT_BOUNDS, type UploadedAttachment } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
@@ -32,6 +32,24 @@ export const MANAGER_CHAT_AUTHOR = {
 } as const;
 
 export type ManagerChatAuthor = (typeof MANAGER_CHAT_AUTHOR)[keyof typeof MANAGER_CHAT_AUTHOR];
+
+export const MANAGER_CHAT_INTENT = {
+  ASK: "ask",
+  ANSWER: "answer",
+  RESULT: "result",
+  ALERT: "alert",
+  QUIET: "quiet",
+} as const;
+
+export type ManagerChatIntent = (typeof MANAGER_CHAT_INTENT)[keyof typeof MANAGER_CHAT_INTENT];
+
+export const managerChatIntentSchema = EffectSchema.Literals(Object.values(MANAGER_CHAT_INTENT));
+
+export const managerChatIntentRowField = {
+  intent: EffectSchema.optionalKey(
+    literalsOrNullReadingUnknown(Object.values(MANAGER_CHAT_INTENT)),
+  ),
+};
 
 export const MANAGER_CHAT_REACTION = {
   THUMBS_UP: "thumbsup",
@@ -248,6 +266,7 @@ export const managerChatMessageRowFields = {
   attachments: EffectSchema.Array(managerChatAttachmentSchema),
   threadRoot: EffectSchema.NullOr(EffectSchema.String),
   broadcast: EffectSchema.Boolean,
+  ...managerChatIntentRowField,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
   inboxMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
