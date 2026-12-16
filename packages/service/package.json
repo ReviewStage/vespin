@@ -132,6 +132,7 @@
     "./tasks/task-file": "./src/tasks/task-file.js",
     "./tasks/description-notes": "./src/tasks/description-notes.js",
     "./tasks/tasks-procedures": "./src/tasks/tasks-procedures.js",
+    "./tasks/comment-files-app": "./src/tasks/comment-files-app.js",
     "./tasks/tasks-app": "./src/tasks/tasks-app.js",
     "./pages/page-links": "./src/pages/page-links.js",
     "./pages/page-sandbox-app": "./src/pages/page-sandbox-app.js",

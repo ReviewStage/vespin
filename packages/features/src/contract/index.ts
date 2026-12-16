@@ -26,6 +26,7 @@ import { liveContract } from "./live.js";
 import { liveActivitiesContract } from "./live-activities.js";
 import { machineCommandsContract } from "./machine-commands.js";
 import { mcpClientsContract } from "./mcp-clients.js";
+import { mediaCommentsContract } from "./media-comments.js";
 import { messagesContract } from "./messages.js";
 import { modelsContract } from "./models.js";
 import { pullRequestChaptersContract } from "./pull-request-chapters.js";
@@ -93,6 +94,7 @@ export type HostedContract = {
   liveActivities: typeof liveActivitiesContract;
   deviceAgents: typeof deviceAgentsContract;
   machineCommands: typeof machineCommandsContract;
+  mediaComments: typeof mediaCommentsContract;
   mcpClients: typeof mcpClientsContract;
   messages: typeof messagesContract;
   models: typeof modelsContract;
@@ -148,6 +150,7 @@ export const hostedContract: HostedContract = {
   liveActivities: liveActivitiesContract,
   deviceAgents: deviceAgentsContract,
   machineCommands: machineCommandsContract,
+  mediaComments: mediaCommentsContract,
   mcpClients: mcpClientsContract,
   messages: messagesContract,
   models: modelsContract,

@@ -1,4 +1,5 @@
 import { and, eq, exists, type SQL, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { attachment, ownedByTaskAlone } from "../schemas/attachment.js";
@@ -40,8 +41,8 @@ export function attachmentReadableBy(userId: string): SQL {
 }
 
 function ofOwner(columns: {
-  readonly agent: typeof agentTable.organizationId | typeof agentTable.taskId;
-  readonly item: typeof inboxItem.organizationId | typeof inboxItem.taskId;
+  readonly agent: PgColumn;
+  readonly item: PgColumn;
   readonly onTask: SQL;
 }): SQL<string | null> {
   const ofAgent = queryBuilder
@@ -72,4 +73,10 @@ export const PICTURE_TASK = ofOwner({
   agent: agentTable.taskId,
   item: inboxItem.taskId,
   onTask: sql`${attachment.taskId}`,
+});
+
+export const PICTURE_AGENT = ofOwner({
+  agent: agentTable.id,
+  item: inboxItem.agentId,
+  onTask: sql`null`,
 });

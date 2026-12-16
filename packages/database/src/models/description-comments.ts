@@ -55,7 +55,12 @@ import {
   storedAttachmentColumns,
   type WithStoredFiles,
 } from "./attachment-body.js";
-import { attachmentReadableBy, PICTURE_TASK, PICTURE_WORKSPACE } from "./attachment-reach.js";
+import {
+  attachmentReadableBy,
+  PICTURE_AGENT,
+  PICTURE_TASK,
+  PICTURE_WORKSPACE,
+} from "./attachment-reach.js";
 import { InstantColumnSchema } from "./columns.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
@@ -269,6 +274,22 @@ const lockPicture = SqlSchema.findOneOption({
   Request: PictureAskSchema,
   Result: PictureSchema,
   execute: (ask) => Database.use((db) => pictureQuery(db, ask).for("no key update")),
+});
+
+const findPictureOwner = SqlSchema.findOneOption({
+  Request: PictureAskSchema,
+  Result: Schema.Struct({
+    workspaceId: Schema.NullOr(Schema.String),
+    taskId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ userId, attachmentId }) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: PICTURE_WORKSPACE, taskId: PICTURE_TASK, agentId: PICTURE_AGENT })
+        .from(attachment)
+        .where(and(eq(attachment.id, attachmentId), attachmentReadableBy(userId))),
+    ),
 });
 
 const findThreads = SqlSchema.findAll({
@@ -1593,6 +1614,26 @@ export function readCommentThread(
 
     return Option.fromNullishOr(thread);
   });
+}
+
+export interface CommentPicture {
+  readonly workspaceId: string;
+  readonly taskId: string | null;
+  readonly agentId: string | null;
+}
+
+export function readCommentPicture(
+  userId: string,
+  attachmentId: string,
+): TaskStoreEffect<Option.Option<CommentPicture>> {
+  if (!isUuid(attachmentId)) return Effect.succeed(Option.none());
+
+  return Effect.map(
+    findPictureOwner({ userId, attachmentId }),
+    Option.flatMap(({ workspaceId, taskId, agentId }) =>
+      workspaceId === null ? Option.none() : Option.some({ workspaceId, taskId, agentId }),
+    ),
+  );
 }
 
 export function readCommentThreadFile(

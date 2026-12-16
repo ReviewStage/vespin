@@ -126,6 +126,10 @@ import {
   descriptionCommentsProcedures,
 } from "../tasks/description-comments-procedures.js";
 import {
+  type MediaCommentsProcedureSeams,
+  mediaCommentsProcedures,
+} from "../tasks/media-comments-procedures.js";
+import {
   type TaskFilesProcedureSeams,
   taskFilesProcedures,
 } from "../tasks/task-files-procedures.js";
@@ -187,6 +191,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   MessagesProcedureSeams &
   ModelsProcedureSeams &
   DescriptionCommentsProcedureSeams &
+  MediaCommentsProcedureSeams &
   PullRequestChaptersProcedureSeams &
   PushDevicesProcedureSeams &
   LiveActivitiesProcedureSeams &
@@ -246,6 +251,7 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     messages: messagesProcedures(seams),
     models: modelsProcedures(seams),
     descriptionComments: descriptionCommentsProcedures(seams),
+    mediaComments: mediaCommentsProcedures(seams),
     tasks: tasksProcedures(seams),
     pullRequestChapters: pullRequestChaptersProcedures(published),
     pullRequests: repositoryPullRequestProcedures(seams),
