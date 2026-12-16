@@ -213,7 +213,17 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   if (missing.length === 0) return null;
   const { credentials, reached, unreached } = yield* mintedFor(workspaceId, missing);
 
-  const copies = reached.map(({ each, token }): AgentCopyRepository => {
+  const ownReached = reached.find(({ each }) => each === ownEntry);
+
+  const ownFolder =
+    ownReached === undefined ? undefined : workspaceFolderOf(ownReached.token.repository.fullName);
+
+  const distinct = reached.filter(
+    ({ each, token }) =>
+      each === ownEntry || workspaceFolderOf(token.repository.fullName) !== ownFolder,
+  );
+
+  const copies = distinct.map(({ each, token }): AgentCopyRepository => {
     const folder = workspaceFolderOf(token.repository.fullName);
     const { defaultBranch } = token.repository;
 
@@ -259,13 +269,17 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
 
   yield* copiesStarted(api, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
     Effect.onError(() =>
-      Effect.ignore(
-        Effect.andThen(
-          credentialsKept(opened, run, []),
-          ownEntry === undefined
-            ? Effect.void
-            : checkoutFailedMarked(api, place, "the copy could not be started"),
+      Effect.andThen(
+        credentialsKept(opened, run, []).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(
+              `an agent's unstarted repository copy kept its credentials: ${failure._tag}`,
+            ),
+          ),
         ),
+        ownEntry === undefined
+          ? Effect.void
+          : checkoutFailedMarked(api, place, "the copy could not be started"),
       ),
     ),
   );

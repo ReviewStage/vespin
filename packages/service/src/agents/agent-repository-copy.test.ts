@@ -22,6 +22,7 @@ import {
   connectWorkspaceGitHub,
   githubReaching,
   type InstallationFixture,
+  memberRepositoryJson,
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
@@ -432,6 +433,59 @@ it.layer(getTestDB())("a cloud coding agent's background repository copy", (it) 
             checkout: { into: "repository", recordedAs: "acme/api", fallback: "main" },
           },
           { folder: "acme/monolith", branch: "main", checkout: undefined },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "copies a renamed repository once, into the working folder, though the workspace lists it under its new name",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const installation: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [{ owner: "Acme", name: "Api" }],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, installation);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ repository: "acme/old-api" })
+            .where(eq(agentTable.id, agentId)),
+        );
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            command.ask.args[1]?.includes("/.git") === true
+              ? { exitCode: 0, stdout: "checkout-awaited\n", stderr: "" }
+              : undefined,
+        });
+
+        yield* recordedSandbox(agentId);
+        sandbox.stand({ name: SANDBOX_NAME });
+
+        const github = githubReaching([installation], undefined, {}, (sent) =>
+          new URL(sent.url).pathname.toLowerCase() === "/repos/acme/old-api"
+            ? Response.json(memberRepositoryJson({ owner: "Acme", name: "Api" }, true))
+            : undefined,
+        );
+
+        const started = yield* agentCopyStarted(agentId, owner, SESSION, "run-1").pipe(
+          Effect.provide(Layer.mergeAll(sandbox.layer, github.layer, LOCAL_AGENT_ENVIRONMENT)),
+        );
+
+        expect(started?.copies.map(({ folder, checkout }) => ({ folder, checkout }))).toEqual([
+          {
+            folder: "acme/api",
+            checkout: { into: "repository", recordedAs: "acme/old-api", fallback: "main" },
+          },
         ]);
       }),
   );
