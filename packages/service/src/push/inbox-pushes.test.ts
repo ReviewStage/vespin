@@ -834,6 +834,7 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
           },
           {
             failure: TURN_FAILURE.NO_PROGRESS,
+            exhaustCarryOn: true,
             expectedSubtitle: "Relay · Stopped responding",
             expectedBody: "The agent stopped responding.",
           },
