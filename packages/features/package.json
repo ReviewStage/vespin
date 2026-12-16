@@ -241,6 +241,8 @@
     "./search-recent-model": "./src/search-recent-model.js",
     "./search-score": "./src/search-score.js",
     "./search-tokens": "./src/search-tokens.js",
+    "./message-search-live": "./src/message-search-live.js",
+    "./message-search-query": "./src/message-search-query.js",
     "./section-icon-model": "./src/section-icon-model.js",
     "./device-agent-wire": "./src/device-agent-wire.js",
     "./sandbox-request-wire": "./src/sandbox-request-wire.js",

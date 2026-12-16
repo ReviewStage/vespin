@@ -1,0 +1,737 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import {
+  MESSAGE_SEARCH_FIELD,
+  MESSAGE_SEARCH_KIND,
+  MESSAGE_SEARCH_LIMITS,
+  type MessageSearchField,
+  type MessageSearchHit,
+  type MessageSearchKind,
+} from "@repo/features/message-search-live";
+import {
+  MESSAGE_SEARCH_FROM,
+  MESSAGE_SEARCH_IN,
+  MESSAGE_SEARCH_SORT,
+  type MessageSearchFrom,
+  type MessageSearchIn,
+  type MessageSearchSort,
+  type MessageSearchWireFilters,
+  type MessageSearchWords,
+} from "@repo/features/message-search-query";
+import { taskKeyPrefix, typedTaskKeyOf } from "@repo/features/workspace-key";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { member, organization, user } from "../schemas/auth.js";
+import { inboxItem } from "../schemas/inbox.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
+import { task } from "../schemas/task.js";
+import { searchDocument, searchTrigram, taskSearchDocument } from "../search-expressions.js";
+import { AGENT_SHOWN_NAME } from "./agent-store.js";
+import { MESSAGE_AGENT, messageReachableBy } from "./manager-chat-reactions.js";
+import { itemVisibleTo, taskReachableBy } from "./workspace-store.js";
+
+export interface MessageSearch {
+  readonly userId: string;
+  readonly words: MessageSearchWords | undefined;
+  readonly filters: MessageSearchWireFilters;
+  readonly sort: MessageSearchSort;
+}
+
+const STATEMENT_TIMEOUT = "set local statement_timeout = '2s'";
+
+const FEW_HITS = 5;
+
+const LEAST_TRIGRAM_CHARS = 3;
+
+const HEADLINE_CHARS = 100_000;
+
+const LEADING_CHARS = 4_000;
+
+const MOST_SNIPPET_CHARS = 400;
+
+const RECENCY_SECONDS = 30 * 86_400;
+
+const MARK = { START: "", STOP: "" } as const;
+
+const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=${MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS}, MinWords=8, StartSel=${MARK.START}, StopSel=${MARK.STOP}, FragmentDelimiter=" … "`;
+
+const SOURCE = { MESSAGE: "message", ITEM: "item", TASK: "task" } as const;
+
+type Source = (typeof SOURCE)[keyof typeof SOURCE];
+
+const MATCHED = { WORDS: "words", LIKE: "like", SCOPE: "scope" } as const;
+
+type Matched = (typeof MATCHED)[keyof typeof MATCHED];
+
+type Found = Omit<MessageSearchHit, "rank" | "snippet" | "marks"> & {
+  readonly score: number;
+};
+
+interface Placed {
+  readonly found: Found;
+  readonly source: Source;
+  readonly matched: Matched;
+}
+
+interface Match {
+  readonly matched: Matched;
+  where(document: SQL, trigrams: readonly SQL[]): SQL;
+  score(document: SQL, trigrams: readonly SQL[], at: SQLWrapper): SQL<number>;
+}
+
+const epochMillis = (at: SQLWrapper) =>
+  sql<number>`floor(extract(epoch from (${at} at time zone 'UTC')) * 1000)::float8`.mapWith(Number);
+
+function recency(at: SQLWrapper): SQL {
+  return sql`(1 + greatest(extract(epoch from (now() - ${at})), 0) / ${RECENCY_SECONDS})`;
+}
+
+function tsQueryOf(words: MessageSearchWords): SQL {
+  if (words.prefix === undefined) return sql`websearch_to_tsquery('english', ${words.whole})`;
+  const prefixed = sql`to_tsquery('english', ${`${words.prefix}:*`})`;
+
+  return words.rest === ""
+    ? prefixed
+    : sql`(websearch_to_tsquery('english', ${words.rest}) && ${prefixed})`;
+}
+
+function wordsMatch(query: SQL): Match {
+  return {
+    matched: MATCHED.WORDS,
+    where: (document) => sql`${document} @@ ${query}`,
+    score: (document, _trigrams, at) =>
+      sql<number>`(ts_rank_cd(${document}, ${query}) / ${recency(at)})::float8`.mapWith(Number),
+  };
+}
+
+function likeMatch(whole: string): Match {
+  return {
+    matched: MATCHED.LIKE,
+    where: (_document, trigrams) =>
+      or(...trigrams.map((trigram) => sql`${whole} <% ${trigram}`)) ?? sql`false`,
+    score: (_document, trigrams, at) =>
+      sql<number>`(greatest(${sql.join(
+        trigrams.map((trigram) => sql`word_similarity(${whole}, ${trigram})`),
+        sql`, `,
+      )}) / ${recency(at)})::float8`.mapWith(Number),
+  };
+}
+
+const SCOPE_MATCH: Match = {
+  matched: MATCHED.SCOPE,
+  where: () => sql`true`,
+  score: () => sql<number>`0::float8`.mapWith(Number),
+};
+
+function sameName(shown: SQLWrapper, name: string): SQL {
+  return sql`lower(${shown}) = lower(${name})`;
+}
+
+function membersNamed(name: string): SQL {
+  return sql`(select ${user.id} from ${user} where ${sameName(user.name, name)} or ${sameName(sql`split_part(${user.name}, ' ', 1)`, name)})`;
+}
+
+const MANAGER_NAMED = (name: string) =>
+  and(eq(agentTable.kind, AGENT_KIND.MANAGER), sameName(AGENT_SHOWN_NAME, name)) ?? sql`false`;
+
+function managersNamed(name: string): SQL {
+  return sql`(select ${agentTable.id} from ${agentTable} where ${MANAGER_NAMED(name)})`;
+}
+
+interface TaskKeyed {
+  readonly workspaceId: string;
+  readonly number: number;
+}
+
+function tasksKeyed(keyed: readonly TaskKeyed[]): SQL {
+  if (keyed.length === 0) return sql`false`;
+
+  return sql`(${task.organizationId}, ${task.number}) in (${sql.join(
+    keyed.map(({ workspaceId, number }) => sql`(${workspaceId}, ${number}::int)`),
+    sql`, `,
+  )})`;
+}
+
+function taskIdsKeyed(keyed: readonly TaskKeyed[]): SQL {
+  return sql`(select ${task.id} from ${task} where ${tasksKeyed(keyed)})`;
+}
+
+interface SourceScope {
+  readonly from: (from: MessageSearchFrom) => SQL;
+  readonly in: (place: MessageSearchIn, keyed: readonly TaskKeyed[]) => SQL;
+  readonly at: SQLWrapper;
+}
+
+function scoped(
+  scope: SourceScope,
+  filters: MessageSearchWireFilters,
+  keyed: readonly TaskKeyed[],
+): SQL | undefined {
+  const from = filters.from ?? [];
+  const places = filters.in ?? [];
+
+  return and(
+    from.length === 0 ? undefined : or(...from.map(scope.from)),
+    places.length === 0 ? undefined : or(...places.map((place) => scope.in(place, keyed))),
+    filters.after === undefined
+      ? undefined
+      : sql`${scope.at} >= ${new Date(filters.after).toISOString()}::timestamptz`,
+    filters.before === undefined
+      ? undefined
+      : sql`${scope.at} < ${new Date(filters.before).toISOString()}::timestamptz`,
+  );
+}
+
+const MESSAGE_KIND = (userId: string) => sql<MessageSearchKind>`(case
+  when ${inboxMessage.itemId} is not null and ${itemVisibleTo(userId)} then ${MESSAGE_SEARCH_KIND.INBOX_THREAD}
+  when ${inboxMessage.threadRoot} is not null then ${MESSAGE_SEARCH_KIND.MANAGER_THREAD}
+  else ${MESSAGE_SEARCH_KIND.MANAGER_CHAT} end)`;
+
+const MESSAGE_SCOPE: SourceScope = {
+  at: inboxMessage.createdAt,
+  from: (from) => {
+    switch (from.kind) {
+      case MESSAGE_SEARCH_FROM.MEMBER:
+        return sql`(${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER} and ${inboxMessage.userId} in ${membersNamed(from.name)})`;
+      case MESSAGE_SEARCH_FROM.AGENTS:
+        return sql`${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT}`;
+      case MESSAGE_SEARCH_FROM.AGENT:
+        return sql`(${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} and ${sameName(AGENT_SHOWN_NAME, from.name)})`;
+    }
+  },
+  in: (place, keyed) => {
+    switch (place.kind) {
+      case MESSAGE_SEARCH_IN.TASK:
+        return sql`${inboxItem.taskId} in ${taskIdsKeyed(keyed)}`;
+      case MESSAGE_SEARCH_IN.MANAGER:
+        return MANAGER_NAMED(place.name);
+      case MESSAGE_SEARCH_IN.INBOX:
+        return isNotNull(inboxMessage.itemId);
+    }
+  },
+};
+
+const ITEM_SCOPE: SourceScope = {
+  at: inboxItem.postedAt,
+  from: (from) => {
+    switch (from.kind) {
+      case MESSAGE_SEARCH_FROM.MEMBER:
+        return sql`false`;
+      case MESSAGE_SEARCH_FROM.AGENTS:
+        return sql`true`;
+      case MESSAGE_SEARCH_FROM.AGENT:
+        return sameName(AGENT_SHOWN_NAME, from.name);
+    }
+  },
+  in: (place, keyed) => {
+    switch (place.kind) {
+      case MESSAGE_SEARCH_IN.TASK:
+        return sql`${inboxItem.taskId} in ${taskIdsKeyed(keyed)}`;
+      case MESSAGE_SEARCH_IN.MANAGER:
+        return MANAGER_NAMED(place.name);
+      case MESSAGE_SEARCH_IN.INBOX:
+        return sql`true`;
+    }
+  },
+};
+
+const TASK_SCOPE: SourceScope = {
+  at: task.updatedAt,
+  from: (from) =>
+    from.kind === MESSAGE_SEARCH_FROM.MEMBER
+      ? sql`${task.userId} in ${membersNamed(from.name)}`
+      : sql`false`,
+  in: (place, keyed) => {
+    switch (place.kind) {
+      case MESSAGE_SEARCH_IN.TASK:
+        return tasksKeyed(keyed);
+      case MESSAGE_SEARCH_IN.MANAGER:
+        return sql`${task.managerAgentId} in ${managersNamed(place.name)}`;
+      case MESSAGE_SEARCH_IN.INBOX:
+        return sql`false`;
+    }
+  },
+};
+
+function ordered(
+  match: Match,
+  score: SQL,
+  at: SQLWrapper,
+  id: SQLWrapper,
+  sort: MessageSearchSort,
+) {
+  return match.matched === MATCHED.SCOPE || sort === MESSAGE_SEARCH_SORT.NEWEST
+    ? [desc(at), asc(id)]
+    : [desc(score), desc(at), asc(id)];
+}
+
+const NULL_TEXT = sql<string | null>`null::text`;
+
+function excluded(column: SQLWrapper, ids: readonly string[]): SQL | undefined {
+  return ids.length === 0
+    ? undefined
+    : sql`${column}::text not in (${sql.join(
+        ids.map((id) => sql`${id}`),
+        sql`, `,
+      )})`;
+}
+
+interface SourceAsk {
+  readonly search: MessageSearch;
+  readonly match: Match;
+  readonly keyed: readonly TaskKeyed[];
+  readonly without: readonly string[];
+}
+
+function messagesFound({ search, match, keyed, without }: SourceAsk) {
+  const document = searchDocument(inboxMessage.text);
+  const trigrams = [searchTrigram(inboxMessage.text)];
+  const score = match.score(document, trigrams, inboxMessage.createdAt);
+  const kind = MESSAGE_KIND(search.userId);
+  const isItem = sql`${kind} = ${MESSAGE_SEARCH_KIND.INBOX_THREAD}`;
+
+  return Database.use((db) =>
+    db
+      .select({
+        id: sql<string>`${inboxMessage.id}::text`,
+        kind,
+        field: sql<MessageSearchField>`${MESSAGE_SEARCH_FIELD.MESSAGE}`,
+        placeId: sql<string>`(case when ${isItem} then ${inboxItem.id}::text else ${MESSAGE_AGENT}::text end)`,
+        placeName: sql<string>`(case when ${isItem} then ${inboxItem.title} else ${AGENT_SHOWN_NAME} end)`,
+        workspaceId: sql<string>`${agentTable.organizationId}`,
+        agentId: sql<string | null>`${MESSAGE_AGENT}::text`,
+        chatId: sql<string | null>`${inboxMessage.chatId}`,
+        threadRoot: sql<string | null>`${inboxMessage.threadRoot}`,
+        itemId: sql<string | null>`${inboxMessage.itemId}::text`,
+        taskId: sql<string | null>`${inboxItem.taskId}::text`,
+        taskNumber: sql<
+          number | null
+        >`(select ${task.number} from ${task} where ${task.id} = ${inboxItem.taskId})`,
+        authorKind: sql<ManagerChatAuthor | null>`(case ${inboxMessage.author} when ${INBOX_MESSAGE_AUTHOR.MEMBER} then ${MANAGER_CHAT_AUTHOR.PERSON} else ${MANAGER_CHAT_AUTHOR.AGENT} end)`,
+        authorUserId: inboxMessage.userId,
+        authorName: sql<
+          string | null
+        >`coalesce(${inboxMessage.authorName}, (select ${user.name} from ${user} where ${user.id} = ${inboxMessage.userId}), case when ${inboxMessage.author} = ${INBOX_MESSAGE_AUTHOR.AGENT} then ${AGENT_SHOWN_NAME} end)`,
+        at: epochMillis(inboxMessage.createdAt),
+        score,
+      })
+      .from(inboxMessage)
+      .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+      .innerJoin(agentTable, eq(agentTable.id, MESSAGE_AGENT))
+      .where(
+        and(
+          match.where(document, trigrams),
+          messageReachableBy(search.userId),
+          scoped(MESSAGE_SCOPE, search.filters, keyed),
+          excluded(inboxMessage.id, without),
+        ),
+      )
+      .orderBy(...ordered(match, score, inboxMessage.createdAt, inboxMessage.id, search.sort))
+      .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS),
+  );
+}
+
+function itemsFound({ search, match, keyed, without }: SourceAsk) {
+  const document = searchDocument(inboxItem.title);
+  const trigrams = [searchTrigram(inboxItem.title)];
+  const score = match.score(document, trigrams, inboxItem.postedAt);
+
+  return Database.use((db) =>
+    db
+      .select({
+        id: sql<string>`${inboxItem.id}::text`,
+        kind: sql<MessageSearchKind>`${MESSAGE_SEARCH_KIND.INBOX_THREAD}`,
+        field: sql<MessageSearchField>`${MESSAGE_SEARCH_FIELD.TITLE}`,
+        placeId: sql<string>`${inboxItem.id}::text`,
+        placeName: inboxItem.title,
+        workspaceId: inboxItem.organizationId,
+        agentId: sql<string | null>`${inboxItem.agentId}::text`,
+        chatId: NULL_TEXT,
+        threadRoot: NULL_TEXT,
+        itemId: sql<string | null>`${inboxItem.id}::text`,
+        taskId: sql<string | null>`${inboxItem.taskId}::text`,
+        taskNumber: sql<
+          number | null
+        >`(select ${task.number} from ${task} where ${task.id} = ${inboxItem.taskId})`,
+        authorKind: sql<ManagerChatAuthor | null>`${MANAGER_CHAT_AUTHOR.AGENT}`,
+        authorUserId: NULL_TEXT,
+        authorName: sql<string | null>`${AGENT_SHOWN_NAME}`,
+        at: epochMillis(inboxItem.postedAt),
+        score,
+      })
+      .from(inboxItem)
+      .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
+      .where(
+        and(
+          match.where(document, trigrams),
+          itemVisibleTo(search.userId),
+          scoped(ITEM_SCOPE, search.filters, keyed),
+          excluded(inboxItem.id, without),
+        ),
+      )
+      .orderBy(...ordered(match, score, inboxItem.postedAt, inboxItem.id, search.sort))
+      .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS),
+  );
+}
+
+function taskField(
+  match: Match,
+  query: SQL | undefined,
+  whole: string | undefined,
+): SQL<MessageSearchField> {
+  const named =
+    match.matched === MATCHED.WORDS && query !== undefined
+      ? sql`${searchDocument(task.name)} @@ ${query}`
+      : match.matched === MATCHED.LIKE && whole !== undefined
+        ? sql`${whole} <% ${searchTrigram(task.name)}`
+        : sql`${task.description} = ''`;
+
+  return sql<MessageSearchField>`(case when ${named} then ${MESSAGE_SEARCH_FIELD.TITLE} else ${MESSAGE_SEARCH_FIELD.DESCRIPTION} end)`;
+}
+
+function tasksFound({ search, match, keyed, without }: SourceAsk, query: SQL | undefined) {
+  const document = taskSearchDocument(task);
+  const trigrams = [searchTrigram(task.name), searchTrigram(task.description)];
+  const score = match.score(document, trigrams, task.updatedAt);
+
+  return Database.use((db) =>
+    db
+      .select({
+        id: sql<string>`${task.id}::text`,
+        kind: sql<MessageSearchKind>`${MESSAGE_SEARCH_KIND.TASK}`,
+        field: taskField(match, query, search.words?.whole),
+        placeId: sql<string>`${task.id}::text`,
+        placeName: task.name,
+        workspaceId: task.organizationId,
+        agentId: NULL_TEXT,
+        chatId: NULL_TEXT,
+        threadRoot: NULL_TEXT,
+        itemId: NULL_TEXT,
+        taskId: sql<string | null>`${task.id}::text`,
+        taskNumber: sql<number | null>`${task.number}`,
+        authorKind: sql<ManagerChatAuthor | null>`(case when ${task.userId} is null then null else ${MANAGER_CHAT_AUTHOR.PERSON} end)`,
+        authorUserId: task.userId,
+        authorName: sql<
+          string | null
+        >`(select ${user.name} from ${user} where ${user.id} = ${task.userId})`,
+        at: epochMillis(task.updatedAt),
+        score,
+      })
+      .from(task)
+      .where(
+        and(
+          match.where(document, trigrams),
+          taskReachableBy(search.userId),
+          scoped(TASK_SCOPE, search.filters, keyed),
+          excluded(task.id, without),
+        ),
+      )
+      .orderBy(...ordered(match, score, task.updatedAt, task.id, search.sort))
+      .limit(MESSAGE_SEARCH_LIMITS.SOURCE_HITS),
+  );
+}
+
+function readerWorkspaces(userId: string) {
+  return Database.use((db) =>
+    db
+      .select({ id: organization.id, name: organization.name })
+      .from(member)
+      .innerJoin(organization, eq(organization.id, member.organizationId))
+      .where(eq(member.userId, userId)),
+  );
+}
+
+const resolveTaskKeys = Effect.fnUntraced(function* (search: MessageSearch) {
+  const keys = (search.filters.in ?? []).flatMap((place) =>
+    place.kind === MESSAGE_SEARCH_IN.TASK ? [typedTaskKeyOf(place.key)] : [],
+  );
+
+  if (keys.length === 0) return [];
+  const workspaces = yield* readerWorkspaces(search.userId);
+
+  return keys.flatMap((key) =>
+    key === undefined
+      ? []
+      : workspaces.flatMap((workspace) =>
+          key.prefix === undefined ||
+          taskKeyPrefix(workspace.name) === key.prefix.toLocaleUpperCase()
+            ? [{ workspaceId: workspace.id, number: key.number }]
+            : [],
+        ),
+  );
+});
+
+function rankedOrder(sort: MessageSearchSort) {
+  return (a: Placed, b: Placed): number => {
+    if (sort === MESSAGE_SEARCH_SORT.BEST && a.found.score !== b.found.score)
+      return b.found.score - a.found.score;
+
+    if (a.found.at !== b.found.at) return b.found.at - a.found.at;
+
+    return a.found.id < b.found.id ? -1 : a.found.id > b.found.id ? 1 : 0;
+  };
+}
+
+function grouped(placed: readonly Placed[]): readonly Placed[] {
+  const places = new Map<string, Placed[]>();
+
+  for (const one of placed) {
+    const place = places.get(one.found.placeId) ?? [];
+
+    if (place.length < MESSAGE_SEARCH_LIMITS.HITS_A_PLACE) place.push(one);
+    places.set(one.found.placeId, place);
+  }
+
+  return [...places.values()].flat().slice(0, MESSAGE_SEARCH_LIMITS.HITS);
+}
+
+const WHITESPACE = /\s/u;
+
+interface Snippet {
+  readonly snippet: string;
+  readonly marks: readonly (readonly [number, number])[];
+}
+
+function markedSnippet(headline: string): Snippet {
+  let snippet = "";
+  let spaced = false;
+  let open: number | undefined;
+  const marks: [number, number][] = [];
+
+  for (const character of headline) {
+    if (character === MARK.STOP) {
+      if (open !== undefined && snippet.length > open) marks.push([open, snippet.length]);
+      open = undefined;
+    } else if (WHITESPACE.test(character)) {
+      spaced = snippet.length > 0;
+    } else {
+      if (spaced) snippet += " ";
+      spaced = false;
+
+      if (character === MARK.START) open = snippet.length;
+      else snippet += character;
+    }
+
+    if (snippet.length >= MOST_SNIPPET_CHARS) break;
+  }
+
+  if (open !== undefined && snippet.length > open) marks.push([open, snippet.length]);
+
+  return { snippet, marks };
+}
+
+function leadingSnippet(text: string): Snippet {
+  const words = text.split(/\s+/u).filter((word) => word !== "");
+  const kept = words.slice(0, MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS).join(" ");
+  const cut = kept.length > MOST_SNIPPET_CHARS ? kept.slice(0, MOST_SNIPPET_CHARS) : kept;
+
+  return {
+    snippet:
+      cut.length < kept.length || words.length > MESSAGE_SEARCH_LIMITS.SNIPPET_WORDS
+        ? `${cut} …`
+        : cut,
+    marks: [],
+  };
+}
+
+const SENTINELS = `${MARK.START}${MARK.STOP}`;
+
+function headlineOf(text: SQLWrapper, query: SQL): SQL<string> {
+  return sql<string>`ts_headline('english', translate(left(${text}, ${HEADLINE_CHARS}), ${SENTINELS}, ''), ${query}, ${HEADLINE_OPTIONS})`;
+}
+
+function leadingOf(text: SQLWrapper): SQL<string> {
+  return sql<string>`left(${text}, ${LEADING_CHARS})`;
+}
+
+interface Said {
+  readonly id: string;
+  readonly said: string;
+}
+
+function idsIn(column: SQLWrapper, ids: readonly string[]): SQL {
+  return inArray(sql`${column}::text`, [...ids]);
+}
+
+interface SaidAsk {
+  readonly table: typeof inboxMessage | typeof inboxItem | typeof task;
+  readonly id: SQLWrapper;
+  readonly text: SQLWrapper;
+  readonly ids: readonly string[];
+  readonly query: SQL | undefined;
+}
+
+function saidRows({ table, id, text, ids, query }: SaidAsk) {
+  if (ids.length === 0) return Effect.succeed<readonly Said[]>([]);
+
+  return Database.use((db) =>
+    db
+      .select({
+        id: sql<string>`${id}::text`,
+        said: query === undefined ? leadingOf(text) : headlineOf(text, query),
+      })
+      .from(table)
+      .where(idsIn(id, ids)),
+  );
+}
+
+const TASK_TEXT = sql`(case when ${task.description} = '' then ${task.name} else ${task.description} end)`;
+
+const saidOf = Effect.fnUntraced(function* (placed: readonly Placed[], query: SQL | undefined) {
+  const idsOf = (source: Source, worded: boolean, field?: MessageSearchField) =>
+    placed.flatMap(({ found, ...one }) =>
+      one.source === source &&
+      (one.matched === MATCHED.WORDS) === worded &&
+      (field === undefined ||
+        (found.field === MESSAGE_SEARCH_FIELD.TITLE) === (field === MESSAGE_SEARCH_FIELD.TITLE))
+        ? [found.id]
+        : [],
+    );
+
+  const asks = (worded: boolean): readonly SaidAsk[] => {
+    const headlined = worded ? query : undefined;
+
+    return [
+      {
+        table: inboxMessage,
+        id: inboxMessage.id,
+        text: inboxMessage.text,
+        ids: idsOf(SOURCE.MESSAGE, worded),
+        query: headlined,
+      },
+      {
+        table: inboxItem,
+        id: inboxItem.id,
+        text: inboxItem.title,
+        ids: idsOf(SOURCE.ITEM, worded),
+        query: headlined,
+      },
+      {
+        table: task,
+        id: task.id,
+        text: task.name,
+        ids: idsOf(SOURCE.TASK, worded, MESSAGE_SEARCH_FIELD.TITLE),
+        query: headlined,
+      },
+      {
+        table: task,
+        id: task.id,
+        text: worded ? task.description : TASK_TEXT,
+        ids: idsOf(SOURCE.TASK, worded, MESSAGE_SEARCH_FIELD.DESCRIPTION),
+        query: headlined,
+      },
+    ];
+  };
+
+  const said = new Map<string, Snippet>();
+
+  for (const ask of [...asks(true), ...asks(false)]) {
+    for (const row of yield* saidRows(ask)) {
+      said.set(
+        row.id,
+        ask.query === undefined ? leadingSnippet(row.said) : markedSnippet(row.said),
+      );
+    }
+  }
+
+  return said;
+});
+
+const placedOf = (source: Source, matched: Matched) => (rows: readonly Found[]) =>
+  rows.map((found): Placed => ({ found, source, matched }));
+
+const foundBy = Effect.fnUntraced(function* (
+  search: MessageSearch,
+  match: Match,
+  keyed: readonly TaskKeyed[],
+  query: SQL | undefined,
+  without: readonly string[],
+) {
+  const ask: SourceAsk = { search, match, keyed, without };
+  const messages = yield* messagesFound(ask);
+  const items = yield* itemsFound(ask);
+  const tasks = yield* tasksFound(ask, query);
+
+  return [
+    ...placedOf(SOURCE.MESSAGE, match.matched)(messages),
+    ...placedOf(SOURCE.ITEM, match.matched)(items),
+    ...placedOf(SOURCE.TASK, match.matched)(tasks),
+  ];
+});
+
+const queryNodes = (query: SQL) =>
+  Database.use((db) =>
+    db
+      .select({ nodes: sql<number>`numnode(${query})`.mapWith(Number) })
+      .from(sql`(select 1) as one`),
+  );
+
+const searched = Effect.fnUntraced(function* (search: MessageSearch) {
+  const words = search.words;
+  const scopes = (search.filters.from?.length ?? 0) > 0 || (search.filters.in?.length ?? 0) > 0;
+
+  if (words === undefined && !scopes) return [];
+  const keyed = yield* resolveTaskKeys(search);
+
+  if (words === undefined) {
+    const newest = { ...search, sort: MESSAGE_SEARCH_SORT.NEWEST };
+    const found = yield* foundBy(newest, SCOPE_MATCH, keyed, undefined, []);
+    const placed = grouped(found.toSorted(rankedOrder(MESSAGE_SEARCH_SORT.NEWEST)));
+
+    return withSnippets(placed, yield* saidOf(placed, undefined));
+  }
+
+  const query = tsQueryOf(words);
+  const [counted] = yield* queryNodes(query);
+
+  if ((counted?.nodes ?? 0) === 0) return [];
+  const worded = yield* foundBy(search, wordsMatch(query), keyed, query, []);
+  const ranked = worded.toSorted(rankedOrder(search.sort));
+
+  const liked =
+    ranked.length < FEW_HITS && words.whole.length >= LEAST_TRIGRAM_CHARS
+      ? (yield* foundBy(
+          search,
+          likeMatch(words.whole),
+          keyed,
+          undefined,
+          ranked.map((one) => one.found.id),
+        )).toSorted(rankedOrder(search.sort))
+      : [];
+
+  const placed = grouped([...ranked, ...liked]);
+
+  return withSnippets(placed, yield* saidOf(placed, query));
+});
+
+function withSnippets(
+  placed: readonly Placed[],
+  said: ReadonlyMap<string, Snippet>,
+): readonly MessageSearchHit[] {
+  return placed.map(({ found: { score: _score, ...found } }, rank) => {
+    const snippet = said.get(found.id) ?? { snippet: "", marks: [] };
+
+    return { ...found, rank, snippet: snippet.snippet, marks: snippet.marks };
+  });
+}
+
+export function searchMessages(search: MessageSearch) {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(Effect.andThen(client.unsafe(STATEMENT_TIMEOUT), searched(search))),
+  );
+}
