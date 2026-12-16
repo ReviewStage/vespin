@@ -20,10 +20,9 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  type AskResolve,
   type AskStep,
+  HeadedAsk,
   OpenAskCard,
-  ResolvableAsk,
   StepList,
 } from "./ask-card.js";
 

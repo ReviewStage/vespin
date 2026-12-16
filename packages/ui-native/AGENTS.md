@@ -35,7 +35,7 @@ composes, so no screen builds a control of its own.
 | `PageHeader`, `ThreadPage`, `PullRequestCard`, pull request page rows | Detail pages and their headings |
 | `Composer`, `ComposerFoot`, `PillField`, `DockChips` | The conversation composer, its field with mention and file pills, and the capsule row over it |
 | `AgentTranscript`, `Markdown`, `MarkdownPage`, `SealedPage` | An agent's transcript, message Markdown, and a page an agent showed |
-| `ChoiceList`, `StepList`, `AnswerFields`, `AskActs`, `ResolvableAsk`, `AskNote` | An ask's options, steps, fields and presses |
+| `ChoiceList`, `StepList`, `AnswerFields`, `AskActs`, `HeadedAsk`, `AskNote` | An ask's options, steps, fields and presses |
 | `SettingsForm`, `PickRows`, `ToggleRow`, `WordsField`, `ProblemLine` | Grouped forms, choices, switches, text fields, and an inline error |
 | `Button`, `Chip`, `FieldChip`, `StatusChip`, `ScopePicker` | Buttons, capsules, a task field's chip and menu, and a list's scopes |
 | `ConfirmAsk`, `askForWords`, `askForName`, `PermissionAsk` | The system's action sheet and alerts, and an in-place permission request |
