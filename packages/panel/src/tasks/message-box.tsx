@@ -430,6 +430,7 @@ function BoxField<Uploaded extends UploadedAttachment>({
   const { files } = box;
   const held = options.held === true;
   const takesFiles = options.takesFiles !== false;
+
   const suggestion =
     held || box.dictating || files.attachments.length > 0 ? undefined : options.suggestion;
 
