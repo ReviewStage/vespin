@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sandboxRegistryLayer } from "@repo/sandbox";
+import { instaboxUsageLayer } from "@repo/sandbox/instabox-usage";
 import { cloudSandboxEntries, vercelSnapshotsLayer } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
@@ -51,6 +52,7 @@ const registryLayer = sandboxRegistryLayer(sandboxEntries, {
 const sandboxLayer = Layer.mergeAll(
   deploymentSandboxLayer(registryLayer, process.env).pipe(Layer.provide(webSqlClient)),
   vercelSandboxSessionsLayer,
+  instaboxUsageLayer,
   vercelSnapshotsLayer,
   hostLayer,
 );

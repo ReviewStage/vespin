@@ -199,6 +199,8 @@ const builderCreated = (
 
 const builderOwned = (workspaceId: string, name: string) =>
   Effect.gen(function* () {
+    const api = yield* Sandbox;
+
     yield* recordSandboxOwner({
       sandboxName: name,
       organizationId: workspaceId,
@@ -206,7 +208,7 @@ const builderOwned = (workspaceId: string, name: string) =>
       userId: null,
       createdAt: yield* DateTime.nowAsDate,
     });
-    yield* bookSandboxUsageCheck(name).pipe(
+    yield* bookSandboxUsageCheck(name, api.provider).pipe(
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: "its usage check was not booked" }),
       ),

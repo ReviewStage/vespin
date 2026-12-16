@@ -5,9 +5,15 @@ import {
   unsentChargeIdsOf,
 } from "@repo/database/models/usage-charges";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
+import type { InstaboxUsageWindow } from "@repo/sandbox/instabox-usage";
 import { type SandboxSession, SESSION_END } from "@repo/sandbox/vercel-usage";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
-import { pricedSession } from "./sandbox-session-price.js";
+import {
+  hasBillableInstaboxUsage,
+  pricedInstaboxUsage,
+  pricedSession,
+} from "./sandbox-session-price.js";
 
 const NAMED_IN_LOG = 5;
 
@@ -88,3 +94,74 @@ export function figuresAwaited(session: SandboxSession): boolean {
     (session.activeCpuMs === undefined || session.networkTransfer === undefined)
   );
 }
+
+export function instaboxHourSourceId(sandboxName: string, hourStart: Date): string {
+  return `${SANDBOX_PROVIDER.INSTABOX}:${sandboxName}:${hourStart.toISOString()}`;
+}
+
+export const chargedInstaboxWindows = Effect.fn("web/chargedInstaboxUsage")(function* (
+  sandboxName: string,
+  windows: readonly InstaboxUsageWindow[],
+) {
+  const billable = windows.filter(hasBillableInstaboxUsage);
+
+  if (billable.length === 0) {
+    const empty: SandboxSessionChargeRun = {
+      ended: 0,
+      charged: 0,
+      unowned: 0,
+      unpriced: 0,
+      unsentIds: [],
+    };
+
+    return empty;
+  }
+
+  const owners = yield* sandboxOwnersNamed([sandboxName]);
+  const owner = owners.get(sandboxName);
+
+  if (owner === undefined) {
+    yield* Effect.logWarning(`instabox sandbox with no owner passed by: ${sandboxName}`);
+
+    const unowned: SandboxSessionChargeRun = {
+      ended: billable.length,
+      charged: 0,
+      unowned: billable.length,
+      unpriced: 0,
+      unsentIds: [],
+    };
+
+    return unowned;
+  }
+
+  const charges: UsageCharge[] = billable.map((window) => {
+    const priced = pricedInstaboxUsage(window);
+
+    return {
+      organizationId: owner.organizationId,
+      userId: owner.userId,
+      kind: USAGE_KIND.SANDBOX_SESSION,
+      sourceId: instaboxHourSourceId(sandboxName, window.from),
+      figures: { sandboxName: owner.sandboxName, ...priced.figures },
+      amountMicroUsd: priced.amountMicroUsd,
+      occurredAt: window.from,
+    };
+  });
+
+  const charged = yield* recordUsageCharges(charges);
+
+  const unsentIds = yield* unsentChargeIdsOf(
+    USAGE_KIND.SANDBOX_SESSION,
+    charges.map((charge) => charge.sourceId),
+  );
+
+  const run: SandboxSessionChargeRun = {
+    ended: billable.length,
+    charged,
+    unowned: 0,
+    unpriced: 0,
+    unsentIds,
+  };
+
+  return run;
+});

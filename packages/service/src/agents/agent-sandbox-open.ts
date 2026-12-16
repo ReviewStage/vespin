@@ -37,6 +37,7 @@ import {
   type SessionClaimLost,
   withSessionClaim,
 } from "@repo/database/models/session-claims";
+import { causeKind } from "@repo/runtime/effect";
 import {
   ENDED_STATUSES,
   isSandboxError,
@@ -643,10 +644,10 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const createdRecorded = (agentId: string, sandboxName: string) =>
+const createdRecorded = (agentId: string, sandboxName: string, provider: string) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
-      Effect.andThen(bookSandboxUsageCheck(sandboxName)),
+      Effect.andThen(bookSandboxUsageCheck(sandboxName, provider)),
       Effect.mapError(
         () => new SandboxUnavailable({ retryable: true, detail: SANDBOX_OWNER_UNRECORDED }),
       ),
@@ -808,6 +809,14 @@ const resumedBeforeImage = (of: AgentSandboxOf) =>
 
     if (sandbox === undefined) return undefined;
 
+    yield* bookSandboxUsageCheck(sandbox.name, api.provider).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          `a resumed sandbox's usage check was not booked: ${causeKind(cause)}`,
+        ).pipe(Effect.annotateLogs(stepAnnotations)),
+      ),
+    );
+
     if (of.hostNameFolded !== true) {
       yield* hostNameResolved(api, sandbox).pipe(
         launchStepTimed(LAUNCH_STEP.HOST_NAME),
@@ -891,7 +900,7 @@ const createdFrom = (
 
     const recorded = opened.created
       ? Effect.andThen(
-          createdRecorded(of.agentId, opened.instanceId),
+          createdRecorded(of.agentId, opened.instanceId, api.provider),
           replaced === undefined
             ? Effect.void
             : opened.replacedGone
