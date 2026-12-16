@@ -207,7 +207,7 @@ it.layer(getTestDB())(
           return { agentId: id, conversationId, taskId };
         });
 
-      describe("a Manager's instructions read by id", () => {
+      describe("a Manager's instructions read and written by id", () => {
         it.effect(
           "a teammate reads a Manager's instructions, never a coding agent's, and an account outside the workspace reads none",
           () =>
@@ -233,6 +233,52 @@ it.layer(getTestDB())(
                 ],
               );
               assert.equal((yield* managerInstructionsOf(outsider, asked)).size, 0);
+            }),
+        );
+
+        it.effect(
+          "a teammate who is no admin rewrites a Manager's instructions, while an account outside the workspace rewrites none and a teammate neither reads nor rewrites another member's Chief of Staff's",
+          () =>
+            Effect.gen(function* () {
+              const starter = yield* openAccount;
+              const teammate = yield* openAccount;
+              const outsider = yield* openAccount;
+              const workspace = yield* openWorkspace(starter);
+              yield* joinWorkspace(workspace, teammate);
+              yield* openWorkspace(outsider);
+              const manager = yield* openManagerAgent(starter, workspace);
+              const chief = yield* openChiefOfStaff(starter, workspace);
+              yield* updateManagerInstructionsCommitted(starter, manager.id, "You own billing.");
+              yield* updateManagerInstructionsCommitted(starter, chief.id, "Keep my week.");
+
+              const wrote = (userId: string, agentId: string, instructions: string) =>
+                Effect.map(
+                  updateManagerInstructionsCommitted(userId, agentId, instructions),
+                  (row) => Option.isSome(row),
+                );
+
+              const standing = (agentId: string) =>
+                Effect.map(
+                  managerInstructionsOf(starter, [agentId]),
+                  (read) => read.get(agentId)?.instructions,
+                );
+
+              assert.deepEqual(
+                {
+                  wrote: [
+                    yield* wrote(teammate, manager.id, "You own billing and refunds."),
+                    yield* wrote(outsider, manager.id, "You own nothing."),
+                    yield* wrote(teammate, chief.id, "Keep the teammate's week."),
+                  ],
+                  chiefReadByTeammate: (yield* managerInstructionsOf(teammate, [chief.id])).size,
+                  standing: [yield* standing(manager.id), yield* standing(chief.id)],
+                },
+                {
+                  wrote: [true, false, false],
+                  chiefReadByTeammate: 0,
+                  standing: ["You own billing and refunds.", "Keep my week."],
+                },
+              );
             }),
         );
       });
