@@ -614,19 +614,47 @@ describe("catchUpSend", () => {
     });
   });
 
-  it("advances a revisited skipped decide ask with an empty draft instead of blocking", () => {
-    const thread = asked({
+  it("advances a revisited card until edited on that visit, even with pre-selected recommendation or ticked steps", () => {
+    const decideAsk: InboxKnownAsk = {
       type: INBOX_ASK.DECIDE,
       options: [{ label: "Cut it now" }, { label: "Wait" }],
+      recommended: "Cut it now",
       status: INBOX_ASK_STATUS.OPEN,
-    });
+    };
+    const decide = asked(decideAsk);
+    const recommendedDraft = catchUpDraft(decideAsk, EMPTY_INBOX_DRAFT);
 
-    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT, true)).toEqual({
+    expect(catchUpSend(decide, recommendedDraft, { revisited: true, edited: false })).toEqual({
       kind: CATCH_UP_SEND.ADVANCES,
     });
-    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] }, true)).toMatchObject({
+    expect(
+      catchUpSend(
+        decide,
+        { ...EMPTY_INBOX_DRAFT, choices: ["Wait"] },
+        { revisited: true, edited: true },
+      ),
+    ).toMatchObject({
       kind: CATCH_UP_SEND.SENDS,
       detail: "Wait",
+    });
+    expect(catchUpSend(decide, EMPTY_INBOX_DRAFT, { revisited: true, edited: true })).toEqual({
+      kind: CATCH_UP_SEND.ADVANCES,
+    });
+
+    const doingAsk: InboxKnownAsk = {
+      type: INBOX_ASK.DO,
+      steps: ["Pull", "Test"],
+      status: INBOX_ASK_STATUS.OPEN,
+    };
+    const doing = asked(doingAsk);
+    const tickedDraft = catchUpDraft(doingAsk, EMPTY_INBOX_DRAFT);
+
+    expect(catchUpSend(doing, tickedDraft, { revisited: true, edited: false })).toEqual({
+      kind: CATCH_UP_SEND.ADVANCES,
+    });
+    expect(catchUpSend(doing, tickedDraft, { revisited: true, edited: true })).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Done",
     });
   });
 });

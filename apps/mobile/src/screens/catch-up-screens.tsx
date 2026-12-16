@@ -213,6 +213,11 @@ function DeckThreadCard({
   const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
   const [swipeProgress, setSwipeProgress] = useState<SwipeProgress | undefined>(undefined);
+  const [revisitEdited, setRevisitEdited] = useState(false);
+
+  useEffect(() => {
+    if (!revisited) setRevisitEdited(false);
+  }, [revisited]);
   const seen = own ? undefined : catchUpDraft;
   const card = useRef<SwipeCardHandle>(null);
   const refused = useRef(false);
@@ -249,6 +254,7 @@ function DeckThreadCard({
     ...stored,
     onDraft: (next) => {
       setOwn(true);
+      if (revisited) setRevisitEdited(true);
       setTold(false);
       stored.onDraft(Predicate.isFunction(next) ? (now) => next(shownOf(seen, item, now)) : next);
     },
@@ -273,7 +279,10 @@ function DeckThreadCard({
     return () => keep(id, undefined);
   }, [id, keep]);
 
-  const sending = catchUpSend(messages, sentDraft ?? draft, revisited);
+  const sending = catchUpSend(messages, sentDraft ?? draft, {
+    revisited,
+    edited: revisitEdited || sentDraft !== undefined,
+  });
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const [rootMessage, ...replyMessages] = messages;

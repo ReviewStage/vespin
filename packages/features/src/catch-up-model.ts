@@ -500,11 +500,22 @@ export function catchUpTally(
   return status === undefined ? summary : `${summary}\n${status}`;
 }
 
+export interface CatchUpSendOptions {
+  readonly revisited?: boolean | undefined;
+  readonly edited?: boolean | undefined;
+}
+
 export function catchUpSend(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
-  revisited = false,
+  options?: CatchUpSendOptions,
 ): CatchUpSend {
+  const revisited = options?.revisited === true;
+
+  if (revisited && options?.edited !== true) {
+    return { kind: CATCH_UP_SEND.ADVANCES };
+  }
+
   const ask = openAskOf(thread)?.ask;
   const known = ask !== undefined && knownAsk(ask) ? ask : undefined;
   const doing = known?.type === INBOX_ASK.DO;
