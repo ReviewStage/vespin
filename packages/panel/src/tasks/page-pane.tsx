@@ -274,6 +274,7 @@ export function useFrameLinks(frame: RefObject<HTMLIFrameElement | null>): void 
 interface FrameComments {
   readonly picking: boolean;
   readonly shown: string | undefined;
+  readonly covered: number;
   readonly hinted: string | undefined;
   readonly marks: readonly PageMark[];
   readonly onPicked: (picked: PagePicked) => void;
@@ -309,18 +310,19 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
   const told = useRef<{
     picking: boolean;
     shown: string | undefined;
+    covered: number;
     hinted: string | undefined;
     marks: readonly PageMark[];
-  }>({ picking: false, shown: undefined, hinted: undefined, marks: [] });
+  }>({ picking: false, shown: undefined, covered: 0, hinted: undefined, marks: [] });
 
-  const { picking, shown, hinted, marks } = asks;
+  const { picking, shown, covered, hinted, marks } = asks;
   useEffect(() => {
     if (picking !== told.current.picking) {
       post({ type: PAGE_PICK_TYPE, act: picking ? PAGE_PICK_ACT.START : PAGE_PICK_ACT.STOP });
     }
 
-    if (shown !== told.current.shown) {
-      post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown ?? "" });
+    if (shown !== told.current.shown || (shown !== undefined && covered !== told.current.covered)) {
+      post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown ?? "", covered });
     }
 
     if (hinted !== told.current.hinted) {
@@ -331,16 +333,18 @@ function useFrameComments(frame: RefObject<HTMLIFrameElement | null>, asks: Fram
       post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.MARK, marks });
     }
 
-    told.current = { picking, shown, hinted, marks };
-  }, [post, picking, shown, hinted, marks]);
+    told.current = { picking, shown, covered, hinted, marks };
+  }, [post, picking, shown, covered, hinted, marks]);
 
   const loaded = useCallback(() => {
-    const { picking, shown, marks } = latest.current;
+    const { picking, shown, covered, marks } = latest.current;
     setSaid(NOTHING_SAID);
 
     if (picking) post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.START });
 
-    if (shown !== undefined) post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown });
+    if (shown !== undefined) {
+      post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.SHOW, path: shown, covered });
+    }
 
     if (marks.length > 0) post({ type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.MARK, marks });
   }, [post]);
@@ -815,10 +819,12 @@ function PagePaneBody({
     showing;
 
   const startingCard = useRef<HTMLDivElement>(null);
+  const [covered, setCovered] = useState(0);
 
   const framed = useFrameComments(frame, {
     picking: commenting.picking,
     shown,
+    covered,
     hinted,
     marks,
     onPicked: commenting.quote,
@@ -1070,6 +1076,7 @@ function PagePaneBody({
                   onCancel={commenting.dismiss}
                   drafted={commenting.drafted}
                   onReopen={commenting.reopen}
+                  onCovered={setCovered}
                   review={reviewing}
                 />
               )}

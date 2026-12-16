@@ -305,6 +305,10 @@
   .page-comments-column[data-aside] {
     display: none;
   }
+
+  .page-comment-layer {
+    --page-comment-sheet: on;
+  }
 }
 
 .page-comment-layer {
@@ -364,6 +368,20 @@
 .page-comment-float .comment-field .ui-composer-files {
   max-height: calc(var(--page-comment-card-height) * 0.25);
   overflow-y: auto;
+}
+
+.page-comment-sheet {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.page-comment-sheet-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-tight-gap);
+  padding: var(--ui-list-inset);
 }
 
 :where(:root):not([data-ui-room="narrow"]) :is(.page-view-room, .file-view-body) {

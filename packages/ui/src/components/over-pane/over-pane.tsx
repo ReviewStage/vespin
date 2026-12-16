@@ -19,6 +19,7 @@ import { PanePin } from "../pane-pin/pane-pin.js";
 export const OVER_PANE_EDGE = {
   RIGHT: "right",
   LEFT: "left",
+  BOTTOM: "bottom",
 } as const;
 
 export type OverPaneEdge = (typeof OVER_PANE_EDGE)[keyof typeof OVER_PANE_EDGE];
@@ -52,7 +53,7 @@ const OVER_PANE_ARRIVAL = {
 const KEY_LAYERS = '[role="menu"], [role="dialog"], [role="alertdialog"]';
 
 const PANE =
-  "ui-over-pane absolute inset-y-0 z-1 flex w-over-pane min-w-0 flex-col bg-popover shadow-menu outline-none data-[width=column]:w-over-pane-column data-[width=full]:w-full data-[width=full]:shadow-none data-[edge=left]:left-0 data-[edge=left]:not-data-[width=full]:border-r data-[edge=left]:border-border-strong data-[edge=right]:right-0 data-[edge=right]:not-data-[width=full]:border-l data-[edge=right]:border-border-strong";
+  "ui-over-pane absolute z-1 flex w-over-pane min-w-0 flex-col bg-popover shadow-menu outline-none not-data-[edge=bottom]:inset-y-0 data-[width=column]:w-over-pane-column data-[width=full]:w-full data-[width=full]:shadow-none data-[edge=left]:left-0 data-[edge=left]:not-data-[width=full]:border-r data-[edge=left]:border-border-strong data-[edge=right]:right-0 data-[edge=right]:not-data-[width=full]:border-l data-[edge=right]:border-border-strong data-[edge=bottom]:inset-x-0 data-[edge=bottom]:bottom-0 data-[edge=bottom]:h-over-pane-low data-[edge=bottom]:w-full data-[edge=bottom]:border-t data-[edge=bottom]:border-border-strong";
 
 function exitDuration(): number {
   const value = getComputedStyle(document.body).getPropertyValue(MOTION_TOKEN.DURATION_PANE);
