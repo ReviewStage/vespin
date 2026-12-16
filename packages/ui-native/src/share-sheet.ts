@@ -14,6 +14,8 @@ export { TaskRow } from "./list-row.js";
 
 export { MEDIA_PLAYERS, MediaPlayersProvider } from "./media-players.js";
 
+export { ExtensionTextRamp } from "./native-text.js";
+
 export type { PillFieldHandle } from "./pill-field.js";
 
 export { RecipientField } from "./recipient-field.js";
