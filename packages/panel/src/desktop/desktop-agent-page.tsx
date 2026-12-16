@@ -739,7 +739,12 @@ function OwnAgentPage({
     onResize: setThreadWidth,
   });
 
-  const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
+  const viewFind = (
+    page:
+      | typeof FIND_PAGE.MANAGER_INBOX
+      | typeof FIND_PAGE.MANAGER_OVERVIEW
+      | typeof FIND_PAGE.MANAGER_PINS,
+  ) => ({
     active: tasks.shown && !sideFocused && !split.sideHeld,
     subject: { page, at: agent.id },
   });
@@ -986,15 +991,17 @@ function OwnAgentPage({
                         >
                           <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
                             {manager && view === MANAGER_VIEW.CHAT_PINS ? (
-                              <ManagerChatPinsTab
-                                tasks={tasks}
-                                agents={agents}
-                                inbox={inbox}
-                                holder={holder}
-                                managerId={agent.id}
-                                workspaceId={agent.workspaceId}
-                                shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                              />
+                              <FindScope {...viewFind(FIND_PAGE.MANAGER_PINS)}>
+                                <ManagerChatPinsTab
+                                  tasks={tasks}
+                                  agents={agents}
+                                  inbox={inbox}
+                                  holder={holder}
+                                  managerId={agent.id}
+                                  workspaceId={agent.workspaceId}
+                                  shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                                />
+                              </FindScope>
                             ) : manager && view === MANAGER_VIEW.INBOX ? (
                               <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
                                 <ManagerInboxViews

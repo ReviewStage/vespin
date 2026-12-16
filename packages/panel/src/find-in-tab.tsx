@@ -81,6 +81,7 @@ export const FIND_PAGE = {
   ADMIN: "admin",
   MANAGER_INBOX: "manager-inbox",
   MANAGER_OVERVIEW: "manager-overview",
+  MANAGER_PINS: "manager-pins",
 } as const;
 
 type FindPage = (typeof FIND_PAGE)[keyof typeof FIND_PAGE];
