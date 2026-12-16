@@ -56,7 +56,7 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
   [SETTINGS_VIEW.BILLING]: {
     route: SETTINGS_ROUTE.BILLING,
     symbol: GLYPH.BILLING,
-    words: ["Spend this month", "Payment", "Card"],
+    words: ["Spend this month", "Usage", "Payment", "Card"],
     testId: "settings-billing",
   },
   [SETTINGS_VIEW.ENVIRONMENT]: {
