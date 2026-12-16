@@ -78,7 +78,7 @@ import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import type { WireBoundaryInput } from "@repo/wire";
+import type { WireBoundaryInput, WireValue } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import {
   Cause,
@@ -972,7 +972,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a proposal card's Create makes the automation it proposes, and a Manager created from the editor settles its card",
+    "a proposal card's Create makes the automation it proposes but refuses a webhook's, and a Manager created from the editor settles its card",
     () =>
       Effect.gen(function* () {
         const { owner, task, post, read, message, ask } = yield* openInbox();
@@ -1004,7 +1004,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           [PROPOSAL_SETUP_KEY.MANAGER]: { kind: SETUP_PROPOSAL_KIND.MANAGER, request: manager },
         };
 
-        const proposed = (key: ProposalSetupKey, subject: string) =>
+        const proposed = (
+          key: ProposalSetupKey,
+          subject: string,
+          proposal: WireValue = proposals[key],
+        ) =>
           Effect.gen(function* () {
             const asked = yield* post({
               key: `propose-${subject}`,
@@ -1017,7 +1021,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
                 title: "A proposal",
                 change: { from: "", to: "created" },
                 subject,
-                proposal: proposals[key],
+                proposal,
               },
               needsReply: false,
             });
@@ -1038,6 +1042,22 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           text: "",
           clientKey: randomUUID(),
           answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        const webhookSubject = randomUUID();
+
+        const webhookItem = yield* proposed(PROPOSAL_SETUP_KEY.AUTOMATION, webhookSubject, {
+          ...proposals[PROPOSAL_SETUP_KEY.AUTOMATION],
+          request: { ...automation, trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
+        });
+
+        const webhookPressed = yield* message(webhookItem, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: {
+            ask: Option.getOrThrow(yield* readOpenAsk(owner, webhookItem)).id,
+            reply: INBOX_REPLY.APPROVED,
+          },
         });
 
         const editedSubject = randomUUID();
@@ -1063,11 +1083,17 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           {
             pressed: pressed.status,
             made: Option.map(madeOnPress, (one) => one.name),
+            webhook: [
+              webhookPressed.status,
+              yield* statusOf(webhookItem),
+              Option.isSome(yield* readAutomation(owner, webhookSubject)),
+            ],
             edited: [before, made.status, yield* statusOf(editedItem)],
           },
           {
             pressed: HOSTED_HTTP_STATUS.OK,
             made: Option.some("Morning triage"),
+            webhook: [HOSTED_HTTP_STATUS.BAD_REQUEST, INBOX_STATUS.OPEN, false],
             edited: [INBOX_STATUS.OPEN, HOSTED_HTTP_STATUS.CREATED, INBOX_STATUS.ANSWERED],
           },
         );
