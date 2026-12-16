@@ -19,6 +19,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { proposedRunsOn } from "../inbox/proposal-confirms.js";
 import { settleProposalAsk } from "../inbox/setup-asks.js";
 import { AUTOMATION_RUNS_HELD } from "../live/reads/automations.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
@@ -54,11 +55,16 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
     }),
 
     create: automations.create.effect(function* ({ input: made, context: { userId } }) {
+      const runsOn =
+        made.proposal === undefined
+          ? null
+          : yield* proposedRunsOn(userId, made.workspaceId, made.proposal);
+
       const created = yield* createAutomationAs(
         userId,
         made,
         SERVER_AUTOMATION_SOURCE.MEMBER,
-        null,
+        runsOn,
       );
 
       yield* settleProposalAsk(
