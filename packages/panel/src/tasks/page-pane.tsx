@@ -461,26 +461,24 @@ function PageFrame({
   const loaded = framedSrc === src;
 
   return (
-    <div className="page-view-room page-pin-gutter relative flex min-h-0 flex-1">
-      <div ref={room} className="relative flex min-h-0 min-w-0 flex-1">
-        <iframe
-          ref={frame}
-          className={cn("block min-h-0 w-full flex-1 border-0", !loaded && "invisible")}
-          title={title}
-          src={src}
-          sandbox={PAGE_SANDBOX}
-          allow=""
-          referrerPolicy="no-referrer"
-          onLoad={() => {
-            setFramedSrc(src);
-            found();
-            onLoaded?.();
-          }}
-        />
-        {loaded ? null : <PageSkeleton />}
-        <FramePictures key={src} frame={frame} />
-        {children}
-      </div>
+    <div ref={room} className="page-view-room relative flex min-h-0 flex-1">
+      <iframe
+        ref={frame}
+        className={cn("block min-h-0 w-full flex-1 border-0", !loaded && "invisible")}
+        title={title}
+        src={src}
+        sandbox={PAGE_SANDBOX}
+        allow=""
+        referrerPolicy="no-referrer"
+        onLoad={() => {
+          setFramedSrc(src);
+          found();
+          onLoaded?.();
+        }}
+      />
+      {loaded ? null : <PageSkeleton />}
+      <FramePictures key={src} frame={frame} />
+      {children}
     </div>
   );
 }

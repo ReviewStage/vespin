@@ -251,6 +251,20 @@ export function pinStands(box: FrameBox): CommentPinStands {
   return box.left < PIN_ROOM ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE;
 }
 
+export interface PinPlace {
+  readonly stands: CommentPinStands;
+  readonly left: number;
+  readonly top: number;
+}
+
+export function pinPlace(box: FrameBox, pinWidth: number, step: number): PinPlace {
+  return {
+    stands: box.left * 2 < pinWidth ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE,
+    left: Math.max(box.left - pinWidth, 0),
+    top: Math.max(box.top, 0) + step,
+  };
+}
+
 export function threadsByElement(
   threads: readonly DescriptionCommentThread[],
 ): ReadonlyMap<string, readonly DescriptionCommentThread[]> {
