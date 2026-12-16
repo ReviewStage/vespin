@@ -3,8 +3,6 @@
   "computerUseStatus": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "devicePresence": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "githubToken": "A credential, which never enters the pool",
-  "inboxFound": "Search draws the device's matches first, then the server's, which no device can hold whole",
-  "inboxSearch": "Search draws the device's matches first, then the server's, which no device can hold whole",
   "integrationTools": "A provider's list, which no stored kind holds: its last answer is kept as a capped held copy, drawn first and read again live",
   "linkStandings": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
   "models": "A provider's list, which no stored kind holds: its last answer is kept as a capped held copy, drawn first and read again live",
@@ -22,7 +20,6 @@
   "repositoryPullRequestViewed": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
   "repositoryReviewOptions": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9",
   "slackChannels": "A provider's list, which no stored kind holds: its last answer is kept as a capped held copy, drawn first and read again live",
-  "taskSearch": "Search draws the device's matches first, then the server's, which no device can hold whole",
   "thisMacHost": "Live sandbox or Mac state, drawn as it stands with no device copy",
   "tokenRepositories": "GitHub-sourced, so never synced: its last answers are kept as a capped held copy on a device with a local store, drawn first and read again live, per D9"
 }

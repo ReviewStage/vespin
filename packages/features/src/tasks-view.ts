@@ -56,6 +56,7 @@ import {
   workspaceSlackBotNotificationsRequestSchema,
   workspaceSlackBotRepositoryRequestSchema,
 } from "./slack-bot-wire.js";
+import { TASK_SEARCH_QUERY_MAX_CHARS } from "./task-list-live.js";
 import { taskSectionsAnswerSchema, taskSectionWriteSchema } from "./task-section-wire.js";
 import {
   descriptionRevisionAnswerSchema,
@@ -648,8 +649,6 @@ export const tasksFindAnswerSchema = EffectSchema.Union([
     failure: EffectSchema.Literals([TASK_CALL_FAILURE.NOT_FOUND, TASK_CALL_FAILURE.UNANSWERED]),
   }),
 ]);
-
-const TASK_SEARCH_QUERY_MAX_CHARS = 200;
 
 export const TASK_SEARCH_PAUSE_MILLIS = 250;
 

@@ -4,22 +4,23 @@ import { env, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { liveContract } from "../src/contract/live.js";
-import { getLiveMode, LIVE_MODE } from "../src/live-read.js";
-import { LIVE_READ, POOL_LIVE_READ } from "../src/live-wire.js";
+import {
+  FETCHED_READS_FILE,
+  READ_STATE,
+  type ReadKinds,
+  readStates,
+  searchProblems,
+  standingProblems,
+} from "../src/fetched-read-rule.js";
+import { LIVE_READ, POOL_LIVE_READ, SEARCH_HELD_SLOT, SEARCH_LIVE_READ } from "../src/live-wire.js";
 
-const BASELINE = "fetched-reads.json";
+const { BASELINE, ALLOWED } = FETCHED_READS_FILE;
 
-const ALLOWED = "fetched-reads-allowed.json";
-
-const READ_STATE = { ...LIVE_MODE, FETCHED: "fetched", POOL: "pool" } as const;
-
-type ReadState = (typeof READ_STATE)[keyof typeof READ_STATE];
-
-const DRAWN_FROM_POOL: ReadonlySet<ReadState> = new Set([
-  LIVE_MODE.DELTA,
-  LIVE_MODE.CURSOR,
-  READ_STATE.POOL,
-]);
+const KINDS: ReadKinds = {
+  pool: POOL_LIVE_READ,
+  search: SEARCH_LIVE_READ,
+  heldSlots: SEARCH_HELD_SLOT,
+};
 
 const baselineSchema = Schema.Struct({
   reads: Schema.Record(
@@ -37,26 +38,6 @@ const allowedSchema = Schema.Record(Schema.String, Schema.NonEmptyString);
 
 function scriptPath(name: string): string {
   return fileURLToPath(new URL(`./${name}`, import.meta.url));
-}
-
-function readStates(): ReadonlyMap<string, ReadState> {
-  const pool = new Set<string>(Object.values(POOL_LIVE_READ));
-
-  const states = new Map<string, ReadState>(
-    Object.values(LIVE_READ).map((name) => [
-      name,
-      pool.has(name) ? READ_STATE.POOL : READ_STATE.FETCHED,
-    ]),
-  );
-
-  for (const [name, procedure] of Object.entries(liveContract)) {
-    const mode = getLiveMode(procedure);
-
-    if (mode === undefined) throw new Error(`the live read ${name} declares no mode`);
-    states.set(name, mode);
-  }
-
-  return states;
 }
 
 function atBase<Read>(name: string, schema: Schema.Codec<Read>): Read | undefined {
@@ -81,36 +62,6 @@ function atBase<Read>(name: string, schema: Schema.Codec<Read>): Read | undefine
   }
 
   return Schema.decodeUnknownSync(Schema.fromJsonString(schema))(git(["show", object]));
-}
-
-function standingProblems(
-  states: ReadonlyMap<string, ReadState>,
-  baseline: FetchedBaseline,
-  allowed: Readonly<Record<string, string>>,
-): readonly string[] {
-  const problems: string[] = [];
-
-  for (const [name, state] of states) {
-    const row = baseline.reads[name];
-
-    if (row !== undefined && allowed[name] !== undefined) {
-      problems.push(`${name} is on both ${BASELINE} and ${ALLOWED}; keep it on one`);
-    } else if (row !== undefined && row.state !== state) {
-      problems.push(
-        `${name} is now ${state}, where ${BASELINE} holds it as ${row.state}; delete its row once it is a DELTA or CURSOR read into a stored kind`,
-      );
-    } else if (row === undefined && allowed[name] === undefined && !DRAWN_FROM_POOL.has(state)) {
-      problems.push(
-        `${name} is a ${state} read; make it a DELTA or CURSOR read into a stored kind, or a pool read in POOL_LIVE_READ. ${ALLOWED} only shrinks: if it truly can be neither, raise it in review rather than add it there`,
-      );
-    }
-  }
-
-  for (const name of [...Object.keys(baseline.reads), ...Object.keys(allowed)]) {
-    if (!states.has(name)) problems.push(`${name} is no live read; delete its row`);
-  }
-
-  return problems;
 }
 
 function grownProblems(baseline: FetchedBaseline): readonly string[] {
@@ -141,7 +92,7 @@ function allowedGrownProblems(allowed: Readonly<Record<string, string>>): readon
   return Object.keys(allowed).flatMap((name) =>
     before[name] === undefined
       ? [
-          `${name} was added to ${ALLOWED}, which only shrinks; make it a DELTA or CURSOR read, or a pool read, or raise it in review`,
+          `${name} was added to ${ALLOWED}, which only shrinks; make it a DELTA or CURSOR read, a pool read, or a bounded search read, or raise it in review`,
         ]
       : [],
   );
@@ -155,8 +106,11 @@ const allowed = Schema.decodeUnknownSync(Schema.fromJsonString(allowedSchema))(
   await readFile(scriptPath(ALLOWED), "utf8"),
 );
 
+const liveReads = Object.values(LIVE_READ);
+
 const problems = [
-  ...standingProblems(readStates(), baseline, allowed),
+  ...searchProblems(liveReads, liveContract, KINDS),
+  ...standingProblems(readStates(liveReads, liveContract, KINDS), baseline, allowed),
   ...grownProblems(baseline),
   ...allowedGrownProblems(allowed),
 ];
