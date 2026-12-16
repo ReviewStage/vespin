@@ -7,6 +7,7 @@ import { forgetPictureFiles } from "./picture-files.js";
 import { reregisterPushDevice, unregisterPushDevice, useFixtureRun } from "./push-device.js";
 import { forgetServiceFiles } from "./service-file.js";
 import { useWrite } from "./use-write.js";
+import { forgetKeptViewChoices } from "./view-choices.js";
 
 interface SignOutSaying {
   readonly inPlace?: ((words: string) => void) | undefined;
@@ -31,9 +32,15 @@ export function useSignOut(): (saying?: SignOutSaying) => Promise<boolean> {
           () =>
             Promise.all([
               Promise.resolve()
-                .then(forgetKeptWorkspaceName)
+                .then(() => {
+                  forgetKeptWorkspaceName();
+                  forgetKeptViewChoices();
+                })
                 .catch((cause: unknown) =>
-                  console.error("The account's workspace name was not let go.", cause),
+                  console.error(
+                    "The account's kept workspace name and view were not let go.",
+                    cause,
+                  ),
                 ),
               clearAccountNotifications().catch((cause: unknown) =>
                 console.error("The account's notifications were not cleared.", cause),
