@@ -28,6 +28,7 @@ import {
   type DescriptionCommentStart,
   descriptionCommentActionRequestSchema,
   descriptionCommentMediaStartSchema,
+  descriptionCommentPageStartSchema,
   descriptionCommentStartRequestSchema,
   mediaCommentCountsRequestSchema,
 } from "./description-comment-wire.js";
@@ -345,6 +346,22 @@ export class HostedTaskClient {
     return Effect.map(
       hostedCall(this.#hosted.mediaComments.start, {
         params: { id: admitted.media.id },
+        body: admitted,
+      }),
+      (started) => ("failure" in started ? bareFailure(started) : started.body),
+    );
+  }
+
+  startPageComment(
+    request: DescriptionCommentStart,
+  ): Effect.Effect<TasksCommentAnswer, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(descriptionCommentPageStartSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(COMMENT_UNANSWERED);
+
+    return Effect.map(
+      hostedCall(this.#hosted.pageComments.start, {
+        params: { id: admitted.page.id },
         body: admitted,
       }),
       (started) => ("failure" in started ? bareFailure(started) : started.body),

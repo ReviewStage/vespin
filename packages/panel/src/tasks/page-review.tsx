@@ -15,7 +15,7 @@ import {
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
+import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
@@ -274,7 +274,7 @@ export function usePageReview(
   pageId: string,
   version: number,
 ): PageReviewControl {
-  const taskId = control?.taskId;
+  const taskId = control === undefined ? undefined : commentsHome(control);
   const all = useSelector(reviewLines.store);
   const setAll = reviewLines.set;
   const sends = useAsyncAction<true>(() => true);

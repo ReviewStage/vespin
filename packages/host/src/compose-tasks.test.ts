@@ -1885,6 +1885,44 @@ it.effect(
 );
 
 it.effect(
+  "a page with no task follows its own comments and draws the threads the service answers on it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-page-comments-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const page = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+
+      const onPage = {
+        ...threadRow("3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a", 1, page),
+        scope: DESCRIPTION_COMMENT_SCOPE.PAGE,
+      };
+
+      const parts = ["threads", "entries", "files"] as const;
+      const comments = polledLive<(typeof parts)[number], typeof NOT_FOUND_LIVE>(parts);
+
+      comments.set({ threads: [onPage], entries: [], files: [] });
+      service.pageCommentLives[page] = comments;
+
+      const launch = yield* syncedLaunch(directory, service);
+      yield* launch.follow("TASKS_COMMENTS_FOLLOW", { pageId: page });
+      yield* followSettled;
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* followSettled;
+
+      const told = launch.pushed.findLast(([kind]) => kind === LIVE_READ.DESCRIPTION_COMMENTS)?.[1];
+
+      // SAFETY: the host tells its held comments whole as this event's payload.
+      const drawn = (told as AppDescriptionComments | undefined)?.[COMMENT_SUBJECT.PAGE][page];
+
+      assert.deepEqual(
+        drawn?.rows?.map((thread) => thread.id),
+        [onPage.id],
+      );
+      yield* launch.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
   "with the tasks family synced, a page's comment threads the device kept are not drawn after a relaunch once its task is gone",
   () =>
     Effect.gen(function* () {

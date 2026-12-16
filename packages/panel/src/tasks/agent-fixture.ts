@@ -41,7 +41,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { PAGE_OWNER } from "@repo/features/page-wire";
+import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import { CHAPTER_KIND, CHAPTER_RISK, LINE_REF_SIDE } from "@repo/features/pull-request-chapters";
 import {
   PULL_REQUEST_CHAPTERS_STATE,
@@ -85,7 +85,7 @@ import {
   RUN_PROFILE,
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
-import { FIXTURE_IDS, FIXTURE_PAGE } from "@repo/host/fixture-stage";
+import { FIXTURE_IDS, FIXTURE_MANAGER_PAGE, FIXTURE_PAGE } from "@repo/host/fixture-stage";
 import { agentTab, changesTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
@@ -466,10 +466,36 @@ const MEMBER_SHOT_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
-const STAGED_MEDIA_COMMENTS = new WeakMap<AppDescriptionComments, AppDescriptionComments>();
+const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: "d4e6f8a0-2b3c-4d5e-9f6a-7b8c9d0e1f23",
+    scope: DESCRIPTION_COMMENT_SCOPE.PAGE,
+    quote: FIXTURE_MANAGER_PAGE.title,
+    page: { id: FIXTURE_MANAGER_PAGE.id, version: FIXTURE_MANAGER_PAGE.version },
+    section: "",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: "e5f7a9b1-3c4d-4e5f-8a7b-8c9d0e1f2a34",
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: {
+          actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+          by: { userId: GRACE_USER_ID, name: "Grace Hopper" },
+        },
+        words: "Can the plan say which pull request lands first?",
+        at: STARTED_AT + 50 * MINUTE,
+      },
+    ],
+    createdAt: STARTED_AT + 50 * MINUTE,
+    updatedAt: STARTED_AT + 50 * MINUTE,
+    revision: 1,
+  },
+];
 
-function stagedMediaComments(held: AppDescriptionComments): AppDescriptionComments {
-  const kept = STAGED_MEDIA_COMMENTS.get(held);
+const STAGED_COMMENTS = new WeakMap<AppDescriptionComments, AppDescriptionComments>();
+
+function stagedComments(held: AppDescriptionComments): AppDescriptionComments {
+  const kept = STAGED_COMMENTS.get(held);
 
   if (kept !== undefined) return kept;
 
@@ -479,9 +505,13 @@ function stagedMediaComments(held: AppDescriptionComments): AppDescriptionCommen
       ...held[COMMENT_SUBJECT.MEDIA],
       [MEMBER_SHOT_ID]: { rows: MEMBER_SHOT_THREADS },
     },
+    [COMMENT_SUBJECT.PAGE]: {
+      ...held[COMMENT_SUBJECT.PAGE],
+      [FIXTURE_MANAGER_PAGE.id]: { rows: MANAGER_PAGE_THREADS },
+    },
   };
 
-  STAGED_MEDIA_COMMENTS.set(held, laid);
+  STAGED_COMMENTS.set(held, laid);
 
   return laid;
 }
@@ -1094,7 +1124,7 @@ type AgentStage =
       readonly voice?: VoiceStage;
     }
   | { readonly file: string }
-  | { readonly page: string }
+  | { readonly page: string; readonly place?: PagePlace }
   | { readonly description: true };
 
 const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage>([
@@ -1114,7 +1144,10 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
   [RUN_PROFILE.AGENT_FILES, { view: PULL_REQUEST_VIEW.FILES }],
   [RUN_PROFILE.AGENT_CHAPTERS, { view: PULL_REQUEST_VIEW.CHAPTERS }],
   [RUN_PROFILE.AGENT_FILE, { file: OPENED_FILE }],
-  [RUN_PROFILE.AGENT_PAGE, { page: FIXTURE_PAGE.id }],
+  [
+    RUN_PROFILE.AGENT_PAGE,
+    { page: FIXTURE_MANAGER_PAGE.id, place: { agentId: FIXTURE_IDS.MANAGER } },
+  ],
   [RUN_PROFILE.TASKS_COMMENTS, { description: true }],
 ]);
 
@@ -1547,9 +1580,14 @@ export function agentAppState(
 
   if (staged === undefined) {
     const { html: _html, ...pageLine } = FIXTURE_PAGE;
+    const { html: _managerHtml, ...managerLine } = FIXTURE_MANAGER_PAGE;
     staged = {
       ...held,
       [PAGE_OWNER.TASK]: { ...held[PAGE_OWNER.TASK], [taskId]: { rows: [pageLine] } },
+      [PAGE_OWNER.AGENT]: {
+        ...held[PAGE_OWNER.AGENT],
+        [FIXTURE_IDS.MANAGER]: { rows: [managerLine] },
+      },
     };
     STAGED_PAGES.set(held, staged);
   }
@@ -1558,7 +1596,7 @@ export function agentAppState(
     ...state,
     ...stagedBranch(state, taskId),
     [LIVE_READ.PAGES]: staged,
-    [LIVE_READ.DESCRIPTION_COMMENTS]: stagedMediaComments(state[LIVE_READ.DESCRIPTION_COMMENTS]),
+    [LIVE_READ.DESCRIPTION_COMMENTS]: stagedComments(state[LIVE_READ.DESCRIPTION_COMMENTS]),
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], stagedTranscript(stage)),
     [LIVE_READ.WORKSPACE_TOOLS]: stagedRunOnMac(state[LIVE_READ.WORKSPACE_TOOLS]),
     [LIVE_READ.PULL_REQUEST_PUBLISHED]: stagedPublished(state[LIVE_READ.PULL_REQUEST_PUBLISHED]),
@@ -1622,7 +1660,10 @@ export function agentSidePanel(
   if ("page" in stage) {
     const page = pageTab(stage.page);
 
-    return { ...panel, tab: page, pages: [page] };
+    const placed =
+      stage.place === undefined ? page : { ...page, place: stage.place, shownOn: taskId };
+
+    return { ...panel, tab: page, pages: [placed] };
   }
 
   return { ...panel, open: false, tab: undefined };

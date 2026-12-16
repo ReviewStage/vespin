@@ -106,6 +106,7 @@ import {
 import { type Actor, DELETED_ACCOUNT_ACTOR } from "@repo/ui/actor-model";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import {
+  commentsHome,
   type DescriptionCommentsControl,
   hungTop,
   type MarginView,
@@ -567,7 +568,7 @@ function CommentEntry({
 
   const edited = useDraft({
     kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-    taskId: commentsHome(doors.control),
+    taskId: commentHome(doors.control),
     on: { threadId: thread.id, entryId: entry.id },
   });
 
@@ -999,8 +1000,8 @@ function CommentBody({
   );
 }
 
-function commentsHome(control: DescriptionCommentsControl): string {
-  return control.taskId ?? control.mediaId ?? "";
+function commentHome(control: DescriptionCommentsControl): string {
+  return commentsHome(control) ?? "";
 }
 
 function PostedComment({
@@ -1538,7 +1539,7 @@ function ThreadCard({
           label={COMMENT_WORDS.REPLY}
           place={{
             kind: DRAFT_PLACE.DESCRIPTION_COMMENT,
-            taskId: commentsHome(doors.control),
+            taskId: commentHome(doors.control),
             on: { threadId: thread.id },
           }}
           autoFocus={pressed}
@@ -1667,7 +1668,7 @@ function PendingCard({
 }): React.JSX.Element {
   return (
     <NewCommentCard
-      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: commentsHome(doors.control), on }}
+      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: commentHome(doors.control), on }}
       place={place}
       head={head}
       files={files}

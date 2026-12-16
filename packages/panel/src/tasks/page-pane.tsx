@@ -57,7 +57,7 @@ import {
   Tooltip,
   useResizeEdge,
 } from "@repo/ui";
-import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
+import { commentsHome, type DescriptionCommentsControl } from "@repo/ui/description-comments";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -785,10 +785,10 @@ function PagePaneBody({
   const [reloads, setReloads] = useState(0);
   const [view, setView] = useState<PageView>(PAGE_VIEW.PAGE);
 
+  const commentHome = comments === undefined ? undefined : commentsHome(comments.control);
+
   const commenting = useCommenting(
-    comments?.control.taskId === undefined
-      ? undefined
-      : pageDraftPlace(comments.control.taskId, page.id),
+    commentHome === undefined ? undefined : pageDraftPlace(commentHome, page.id),
   );
 
   const frame = useRef<HTMLIFrameElement>(null);

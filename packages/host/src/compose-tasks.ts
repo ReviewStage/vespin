@@ -25,7 +25,11 @@ import {
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
-import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import {
+  MEDIA_COMMENTS_READ,
+  PAGE_COMMENTS_READ,
+  TASK_COMMENTS_READ,
+} from "@repo/features/description-comment-live";
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import { type FailureFacts, refusedFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import {
@@ -471,6 +475,7 @@ export type TasksClient = Pick<
   | "startComment"
   | "actOnComment"
   | "startMediaComment"
+  | "startPageComment"
   | "actOnThread"
   | "mediaCommentCounts"
   | "readCommentFile"
@@ -1280,29 +1285,40 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const comments = yield* descriptionCommentReads({
     pool: dependencies.pool,
     seal: (subject, userId, poll, after, sync) =>
-      subject.pageId === undefined && subject.mediaId !== undefined
+      subject.taskId === undefined && subject.pageId !== undefined
         ? sealedLive(
-            MEDIA_COMMENTS_READ,
+            PAGE_COMMENTS_READ,
             {
-              id: subject.mediaId,
+              id: subject.pageId,
               userId,
               ...(sync === undefined ? undefined : { sync }),
             },
             poll,
             after,
           )
-        : sealedLive(
-            TASK_COMMENTS_READ,
-            {
-              id: subject.taskId ?? "",
-              ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
-              ...(subject.mediaId === undefined ? undefined : { media: subject.mediaId }),
-              userId,
-              ...(sync === undefined ? undefined : { sync }),
-            },
-            poll,
-            after,
-          ),
+        : subject.pageId === undefined && subject.mediaId !== undefined
+          ? sealedLive(
+              MEDIA_COMMENTS_READ,
+              {
+                id: subject.mediaId,
+                userId,
+                ...(sync === undefined ? undefined : { sync }),
+              },
+              poll,
+              after,
+            )
+          : sealedLive(
+              TASK_COMMENTS_READ,
+              {
+                id: subject.taskId ?? "",
+                ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
+                ...(subject.mediaId === undefined ? undefined : { media: subject.mediaId }),
+                userId,
+                ...(sync === undefined ? undefined : { sync }),
+              },
+              poll,
+              after,
+            ),
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
@@ -1315,7 +1331,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       !gate()
         ? Effect.succeed(COMMENT_UNANSWERED)
         : taskId === undefined
-          ? served(client.startMediaComment(start))
+          ? served(
+              "page" in start ? client.startPageComment(start) : client.startMediaComment(start),
+            )
           : served(client.startComment(taskId, start)),
     act: (taskId, threadId, action) =>
       !gate()
