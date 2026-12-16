@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { pillStandsApart } from "./composer-model.js";
+import { composerFieldInsets, pillStandsApart } from "./composer-model.js";
+import { ROW_INSET, SPACE } from "./tokens/space.js";
 
 describe("pillStandsApart", () => {
   it("stays on one row when unfocused and empty", () => {
@@ -20,5 +21,34 @@ describe("pillStandsApart", () => {
     expect(pillStandsApart({ pill: true, oneLine: true, focused: true, words: "Hello" })).toBe(
       false,
     );
+  });
+});
+
+describe("composerFieldInsets", () => {
+  it("drops bottom inset and balances horizontal padding when standing apart", () => {
+    expect(composerFieldInsets({ page: false, pill: true, apart: true, leads: false })).toEqual({
+      top: ROW_INSET.VERTICAL,
+      bottom: 0,
+      leading: SPACE.S3,
+      trailing: SPACE.S3,
+    });
+  });
+
+  it("centers vertically and leaves tight trailing gap when inline beside controls", () => {
+    expect(composerFieldInsets({ page: false, pill: true, apart: false, leads: true })).toEqual({
+      top: ROW_INSET.VERTICAL,
+      bottom: ROW_INSET.VERTICAL,
+      leading: 0,
+      trailing: SPACE.S1,
+    });
+  });
+
+  it("uses zero insets on page fields", () => {
+    expect(composerFieldInsets({ page: true, pill: false, apart: false, leads: false })).toEqual({
+      top: 0,
+      bottom: 0,
+      leading: 0,
+      trailing: 0,
+    });
   });
 });

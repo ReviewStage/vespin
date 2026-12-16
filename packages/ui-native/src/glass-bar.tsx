@@ -12,9 +12,11 @@ import {
   createContext,
   isValidElement,
   type ReactNode,
+  useCallback,
   useContext,
-  useEffect,
+  useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   Keyboard,
@@ -71,33 +73,54 @@ const styles = StyleSheet.create({
   bar: { marginHorizontal: BAR_MARGIN },
 });
 
-export function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(() =>
-    Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0,
+function currentKeyboardHeight(): number {
+  return Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0;
+}
+
+const NO_OP = () => {};
+
+export function useKeyboardHeight(enabled = true): number {
+  const height = useRef(enabled ? currentKeyboardHeight() : 0);
+
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!enabled) return NO_OP;
+
+      const update = (next: number) => {
+        if (height.current === next) return;
+        height.current = next;
+        notify();
+      };
+
+      update(currentKeyboardHeight());
+
+      const rising = Keyboard.addListener("keyboardWillShow", (event) =>
+        update(event.endCoordinates.height),
+      );
+
+      const falling = Keyboard.addListener("keyboardWillHide", () => update(0));
+
+      const stood = Keyboard.addListener("keyboardDidShow", (event) =>
+        update(event.endCoordinates.height),
+      );
+
+      const gone = Keyboard.addListener("keyboardDidHide", () => update(0));
+
+      return () => {
+        rising.remove();
+        falling.remove();
+        stood.remove();
+        gone.remove();
+      };
+    },
+    [enabled],
   );
 
-  useEffect(() => {
-    const rising = Keyboard.addListener("keyboardWillShow", (event) =>
-      setHeight(event.endCoordinates.height),
-    );
-
-    const falling = Keyboard.addListener("keyboardWillHide", () => setHeight(0));
-
-    const stood = Keyboard.addListener("keyboardDidShow", (event) =>
-      setHeight(event.endCoordinates.height),
-    );
-
-    const gone = Keyboard.addListener("keyboardDidHide", () => setHeight(0));
-
-    return () => {
-      rising.remove();
-      falling.remove();
-      stood.remove();
-      gone.remove();
-    };
-  }, []);
-
-  return height;
+  return useSyncExternalStore(
+    subscribe,
+    () => (enabled ? height.current : 0),
+    () => 0,
+  );
 }
 
 export const BAR_GLASS: readonly ModifierConfig[] = [
@@ -322,7 +345,11 @@ export function GlassDock({ children, bar }: DockProps) {
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);
-    setMeasuredRoom({ kind, room: measured });
+    setMeasuredRoom((was) =>
+      was !== undefined && was.kind === kind && was.room === measured
+        ? was
+        : { kind, room: measured },
+    );
   };
 
   return (
