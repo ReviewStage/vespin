@@ -22,7 +22,12 @@ appId: dev.vespin.ios
       text: "Manager chat · Release manager"
     direction: DOWN
     timeout: 15000
-- assertVisible: "Show all.*"
+- runFlow: subflows/lower-keyboard.yaml
+- scrollUntilVisible:
+    element:
+      text: "Show all.*"
+    direction: DOWN
+    timeout: 10000
 - takeScreenshot: search-messages-all
 - tapOn:
     id: "Messages"
