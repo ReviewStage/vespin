@@ -317,7 +317,7 @@ type RowHolder = { readonly name: string } & (
     }
 );
 
-export type RowLead =
+type RowLead =
   | {
       readonly agent: {
         readonly face?: ManagerFaceValue | undefined;
