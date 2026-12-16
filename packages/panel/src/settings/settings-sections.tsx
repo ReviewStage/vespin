@@ -214,7 +214,7 @@ const SETTINGS_SECTIONS = {
   },
   [SECTION.SLACK_CONFIG_TOKENS]: {
     found: SECTION_FOUND.PAGE,
-    head: "Your Slack app configuration tokens",
+    head: "Slack apps for Managers",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
