@@ -232,8 +232,7 @@ export function AgentListRow({
 
   const dropTarget = useDropTarget(
     (dropped) => {
-      handDrop(agent.id, handedOf(dropped));
-      onPress();
+      if (handDrop(agent.id, handedOf(dropped))) onPress();
     },
     { takes: DROPPED_KINDS, open: takesDrops },
   );

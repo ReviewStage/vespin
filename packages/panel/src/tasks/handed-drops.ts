@@ -14,7 +14,13 @@ interface Held {
 }
 
 const handed = new Map<string, Held>();
+const unheard = new Map<string, number>();
+const hearers = new Set<() => void>();
 const offers = new Set<() => void>();
+
+function fresh(at: number): boolean {
+  return Date.now() - at <= HANDED_FOR_MS;
+}
 
 function joinedWords(was: string | undefined, now: string | undefined): string | undefined {
   if (was === undefined) return now;
@@ -27,24 +33,31 @@ function heldNow(to: string): HandedDrop | undefined {
 
   if (held === undefined) return undefined;
 
-  if (Date.now() - held.at <= HANDED_FOR_MS) return held.drop;
+  if (fresh(held.at)) return held.drop;
   handed.delete(to);
 
   return undefined;
 }
 
-export function handDrop(to: string, drop: HandedDrop): void {
+export function handDrop(to: string, drop: HandedDrop): boolean {
+  if (drop.files.length === 0 && drop.words === undefined) return false;
   const was = heldNow(to);
+  const at = Date.now();
 
   handed.set(to, {
     drop:
       was === undefined
         ? drop
         : { files: [...was.files, ...drop.files], words: joinedWords(was.words, drop.words) },
-    at: Date.now(),
+    at,
   });
+  unheard.set(to, at);
+
+  for (const hear of hearers) hear();
 
   for (const offer of offers) offer();
+
+  return true;
 }
 
 export function useHandedDrops(
@@ -74,22 +87,27 @@ export function useHandedDrops(
   }, [to, ready]);
 }
 
-export function useDropsHanded(to: string | undefined, handed: () => void): void {
-  const latest = useRef(handed);
-  latest.current = handed;
+export function useDropsHanded(to: string | undefined, heard: () => void): void {
+  const latest = useRef(heard);
+  latest.current = heard;
 
   useEffect(() => {
     if (to === undefined) return undefined;
 
     const hear = () => {
-      if (heldNow(to) !== undefined) latest.current();
+      const at = unheard.get(to);
+
+      if (at === undefined) return;
+      unheard.delete(to);
+
+      if (fresh(at)) latest.current();
     };
 
     hear();
-    offers.add(hear);
+    hearers.add(hear);
 
     return () => {
-      offers.delete(hear);
+      hearers.delete(hear);
     };
   }, [to]);
 }
