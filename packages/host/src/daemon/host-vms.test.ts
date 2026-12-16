@@ -357,24 +357,18 @@ describe("hostVms", () => {
       const socket = path.join(stateRoot, "smolvm", "run", "serve.sock");
       const asked: SmolvmAsked[] = [];
 
-      const started = Effect.fnUntraced(function* () {
-        const probe = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
-
-        while (probe.pollUnsafe() === undefined) {
-          yield* TestClock.adjust(Duration.millis(250));
-          yield* Effect.ignore(smolvmHealth(socket));
-        }
-
-        return yield* Fiber.join(probe);
-      });
-
-      const first = yield* Effect.forkChild(started());
+      const first = yield* Effect.forkChild(hostVms(optionsOf(stateRoot)));
 
       while (serveSpawns(spawner).length === 0) yield* Effect.yieldNow;
       yield* smolvmAnswering(socket, asked, "boot-1", SMOLVM_REFUSES.FIRST_CLEANUP_DELETE);
 
+      while (first.pollUnsafe() === undefined) {
+        yield* TestClock.adjust(Duration.millis(250));
+        yield* Effect.ignore(smolvmHealth(socket));
+      }
+
       expect(yield* Fiber.join(first)).toMatchObject({ socket });
-      expect(yield* started()).toMatchObject({ socket });
+      expect(yield* hostVms(optionsOf(stateRoot))).toMatchObject({ socket });
       expect(asked.filter(isSmolvmCreate)).toHaveLength(2);
     }).pipe(
       Effect.scoped,
