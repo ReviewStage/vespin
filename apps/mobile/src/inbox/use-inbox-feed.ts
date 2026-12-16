@@ -195,7 +195,7 @@ export function useInboxNeedsYou(): InboxNeedsYouRead {
 export function useCatchUpCount(): number | undefined {
   const { entries, groupsRead, threads, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
   const inbox = useInboxStanding(groupsRead);
-  const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
+  const landed = groupsRead && standingHolds(inbox) && standingHolds(threads);
   const shown = useInboxShown();
   const now = useMinute();
 
