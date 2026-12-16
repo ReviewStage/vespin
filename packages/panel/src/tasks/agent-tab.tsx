@@ -3435,6 +3435,7 @@ function AgentTabView({
             closedRemedy={closedRemedy}
             queue={dockQueue}
             place={dockPlace}
+            takesDrops
           />
         )}
       </AgentTabFoot>
