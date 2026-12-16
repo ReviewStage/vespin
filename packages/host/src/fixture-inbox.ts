@@ -82,6 +82,8 @@ import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
 import type { HostPairingAnswer } from "@repo/features/host-wire";
 import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
+import { inboxRowOf } from "@repo/features/inbox-digest";
+import { inboxLineKind } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import {
   INBOX_APPROVAL_OPTION,
@@ -6182,6 +6184,10 @@ function chatHit(chatId: string, n: number): FixtureMessageHit {
     at: message.createdAt,
     snippet: message.text,
     context: fixtureContext(stream, chatId),
+    agentModel: MANAGER.model,
+    agentFace: MANAGER.face ?? null,
+    taskStatus: null,
+    itemKind: null,
   };
 }
 
@@ -6227,6 +6233,10 @@ function itemHits(place: FixtureHitPlace, ...ns: readonly number[]): readonly Fi
       at: message.createdAt,
       snippet: message.text,
       context: fixtureContext(thread, message.id),
+      agentModel: null,
+      agentFace: null,
+      taskStatus: null,
+      itemKind: inboxLineKind(inboxRowOf(item)),
     };
   });
 }
@@ -6254,6 +6264,10 @@ function taskHit(taskId: string): FixtureMessageHit {
     authorName: task.createdBy?.name ?? null,
     at: task.updatedAt,
     snippet: task.name,
+    agentModel: null,
+    agentFace: null,
+    taskStatus: task.status ?? null,
+    itemKind: null,
   };
 }
 

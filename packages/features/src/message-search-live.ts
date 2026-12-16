@@ -1,12 +1,19 @@
-import { literalsOrNullReadingUnknown, literalsReadingUnknown } from "@repo/wire";
+import {
+  literalsOrNullReadingUnknown,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Schema } from "effect";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
+import { INBOX_LINE } from "./inbox-list-model.js";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import { managerFaceSchema } from "./manager-face.js";
 import { MESSAGE_SEARCH_QUERY_BOUNDS, MESSAGE_SEARCH_SORT } from "./message-search-query.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
+import { TASK_STATUS } from "./task-wire.js";
 
 export const MESSAGE_SEARCH_KIND = {
   MANAGER_CHAT: "managerChat",
@@ -63,6 +70,10 @@ export const messageSearchHitSchema = Schema.Struct({
   snippet: Schema.String,
   marks: Schema.Array(markSchema),
   context: Schema.optionalKey(Schema.NullOr(messageSearchContextSchema)),
+  agentModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  agentFace: optionalReadingUnknown(Schema.NullOr(managerFaceSchema)),
+  taskStatus: Schema.optionalKey(literalsOrNullReadingUnknown(Object.values(TASK_STATUS))),
+  itemKind: Schema.optionalKey(literalsOrNullReadingUnknown(Object.values(INBOX_LINE))),
 });
 
 export type MessageSearchHit = typeof messageSearchHitSchema.Type;

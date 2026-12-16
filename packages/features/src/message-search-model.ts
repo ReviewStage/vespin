@@ -1,3 +1,5 @@
+import type { InboxLineKind } from "./inbox-list-model.js";
+import type { ManagerFace } from "./manager-face.js";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -5,6 +7,7 @@ import {
   type MessageSearchKind,
 } from "./message-search-live.js";
 import type { MatchRange } from "./search-tokens.js";
+import type { TaskStatus } from "./task-wire.js";
 import { taskKey } from "./workspace-key.js";
 
 export const MESSAGE_HIT_OPENING = {
@@ -68,6 +71,62 @@ export function messageHitOpening(hit: MessageSearchHit): MessageHitOpening | un
 
     case null:
       return undefined;
+  }
+}
+
+export const MESSAGE_HIT_ICON = {
+  MANAGER_OR_AGENT: "managerOrAgent",
+  TASK: "task",
+  INBOX: "inbox",
+  GENERIC: "generic",
+} as const;
+
+export type MessageHitIcon =
+  | {
+      readonly kind: typeof MESSAGE_HIT_ICON.MANAGER_OR_AGENT;
+      readonly agentId: string;
+      readonly model: string | undefined;
+      readonly face: ManagerFace | undefined;
+    }
+  | {
+      readonly kind: typeof MESSAGE_HIT_ICON.TASK;
+      readonly taskId: string;
+      readonly status: TaskStatus | undefined;
+    }
+  | {
+      readonly kind: typeof MESSAGE_HIT_ICON.INBOX;
+      readonly itemId: string;
+      readonly line: InboxLineKind | undefined;
+    }
+  | { readonly kind: typeof MESSAGE_HIT_ICON.GENERIC };
+
+const GENERIC_ICON: MessageHitIcon = { kind: MESSAGE_HIT_ICON.GENERIC };
+
+export function messageHitIcon(hit: MessageSearchHit): MessageHitIcon {
+  switch (hit.kind) {
+    case MESSAGE_SEARCH_KIND.MANAGER_CHAT:
+    case MESSAGE_SEARCH_KIND.MANAGER_THREAD:
+      return hit.agentId === null
+        ? GENERIC_ICON
+        : {
+            kind: MESSAGE_HIT_ICON.MANAGER_OR_AGENT,
+            agentId: hit.agentId,
+            model: hit.agentModel ?? undefined,
+            face: hit.agentFace ?? undefined,
+          };
+
+    case MESSAGE_SEARCH_KIND.INBOX_THREAD:
+      return hit.itemId === null
+        ? GENERIC_ICON
+        : { kind: MESSAGE_HIT_ICON.INBOX, itemId: hit.itemId, line: hit.itemKind ?? undefined };
+
+    case MESSAGE_SEARCH_KIND.TASK:
+      return hit.taskId === null
+        ? GENERIC_ICON
+        : { kind: MESSAGE_HIT_ICON.TASK, taskId: hit.taskId, status: hit.taskStatus ?? undefined };
+
+    case null:
+      return GENERIC_ICON;
   }
 }
 

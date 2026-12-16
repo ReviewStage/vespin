@@ -8,7 +8,9 @@ import {
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
+import type { InboxLineKind } from "@repo/features/inbox-list-model";
 import type { ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import type { ManagerFace } from "@repo/features/manager-face";
 import {
   MESSAGE_SEARCH_READ,
   type MessageSearchContext,
@@ -24,6 +26,7 @@ import {
   messageSearchWords,
   searchesMessageText,
 } from "@repo/features/message-search-query";
+import type { TaskStatus } from "@repo/features/task-wire";
 import { sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
@@ -41,7 +44,7 @@ const decodeFilters = Schema.decodeUnknownOption(
 const decodeSort = Schema.decodeUnknownOption(messageSearchSortSchema);
 
 const HIT_COLUMNS = sql.raw(
-  `hit(rank int, kind text, field text, id text, "placeId" text, "placeName" text, "workspaceId" text, "agentId" text, "chatId" text, "threadRoot" text, "itemId" text, "taskId" text, "taskNumber" int, "authorKind" text, "authorUserId" text, "authorName" text, at float8, snippet text, marks jsonb, context jsonb)`,
+  `hit(rank int, kind text, field text, id text, "placeId" text, "placeName" text, "workspaceId" text, "agentId" text, "chatId" text, "threadRoot" text, "itemId" text, "taskId" text, "taskNumber" int, "authorKind" text, "authorUserId" text, "authorName" text, at float8, snippet text, marks jsonb, context jsonb, "agentModel" text, "agentFace" jsonb, "taskStatus" text, "itemKind" text)`,
 );
 
 function column<Value>(name: string) {
@@ -76,6 +79,10 @@ export const messageSearchRead = bindLiveRead(MESSAGE_SEARCH_READ, {
           snippet: column<string>("snippet"),
           marks: column<ReadonlyArray<readonly [number, number]>>("marks"),
           context: column<MessageSearchContext | null>("context"),
+          agentModel: column<string | null>("agentModel"),
+          agentFace: column<ManagerFace | null>("agentFace"),
+          taskStatus: column<TaskStatus | null>("taskStatus"),
+          itemKind: column<InboxLineKind | null>("itemKind"),
         },
       },
       (selection) =>

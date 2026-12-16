@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
-import { INBOX_MESSAGE_AUTHOR, type InboxMessageAuthor } from "@repo/features/inbox-wire";
+import { INBOX_LINE } from "@repo/features/inbox-list-model";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  type InboxMessageAuthor,
+} from "@repo/features/inbox-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -15,10 +21,12 @@ import {
   messageSearchWords,
   searchesMessageText,
 } from "@repo/features/message-search-query";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
@@ -61,6 +69,15 @@ const searched = (
 
 const idsOf = (hits: readonly MessageSearchHit[]) => hits.map((hit) => hit.id).toSorted();
 
+interface Look {
+  readonly id: string;
+  readonly kind: MessageSearchHit["kind"];
+  readonly agentModel: MessageSearchHit["agentModel"];
+  readonly agentFace: MessageSearchHit["agentFace"];
+  readonly taskStatus: MessageSearchHit["taskStatus"];
+  readonly itemKind: MessageSearchHit["itemKind"];
+}
+
 interface Said {
   readonly author?: InboxMessageAuthor;
   readonly userId?: string;
@@ -94,10 +111,11 @@ const itemSaying = (
   agentId: string,
   title: string,
   text: string,
+  asking = false,
 ) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    const itemId = yield* openInboxItem(userId, workspaceId, taskId, agentId, false);
+    const itemId = yield* openInboxItem(userId, workspaceId, taskId, agentId, asking);
     yield* db.update(inboxItem).set({ title }).where(eq(inboxItem.id, itemId));
 
     const [message] = yield* db
@@ -270,6 +288,132 @@ it.layer(getTestDB())("message search", (it) => {
             taskNumber: null,
           },
         ]);
+      }),
+  );
+
+  it.effect(
+    "draws each hit with its own place's icon, and none of a place its reader cannot open",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const face = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
+        const db = yield* Database;
+        const sql = yield* SqlClient.SqlClient;
+        yield* db.update(agentTable).set({ face }).where(eq(agentTable.id, manager.id));
+
+        const chat = yield* said(manager.id, "The quillotine dashboard is live.", {
+          userId: owner,
+        });
+
+        const done = yield* taskDescribed(owner, workspaceId, "Dashboards", "Quillotine charts.");
+        yield* db.update(task).set({ status: TASK_STATUS.DONE }).where(eq(task.id, done.id));
+
+        const hidden = yield* taskDescribed(
+          owner,
+          workspaceId,
+          "Payroll",
+          "Quillotine payroll export.",
+          GITHUB_ACCESS.TOKEN,
+        );
+
+        const asked = yield* itemSaying(
+          owner,
+          workspaceId,
+          hidden.id,
+          manager.id,
+          "Export format",
+          "Pick the quillotine format.",
+          true,
+        );
+
+        const [linked] = yield* sql<{ readonly id: string }>`insert into inbox_message
+          (agent_id, chat_id, item_id, author, author_name, text, created_at)
+          values (${manager.id}, ${`chat-${randomUUID()}`}, ${asked.itemId}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Release Manager', 'The quillotine format moved to the chat.', now())
+          returning id::text as id`;
+
+        const turned = yield* itemSaying(
+          owner,
+          workspaceId,
+          null,
+          manager.id,
+          "Chart colors",
+          "Choose the quillotine colors.",
+          true,
+        );
+
+        const settled = yield* itemSaying(
+          owner,
+          workspaceId,
+          null,
+          manager.id,
+          "Legend",
+          "Where does the quillotine legend go?",
+        );
+
+        const resolved = yield* itemSaying(
+          owner,
+          workspaceId,
+          null,
+          manager.id,
+          "Old export",
+          "The quillotine export shipped.",
+        );
+
+        yield* sql`insert into inbox_message (item_id, author, user_id, text, created_at)
+          values (${turned.itemId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Teal, please.', now())`;
+
+        yield* sql`insert into inbox_message (item_id, author, user_id, text, answers, created_at)
+          values (${settled.itemId}, ${INBOX_MESSAGE_AUTHOR.MEMBER}, ${owner}, 'Below it.', ${JSON.stringify({ ask: settled.messageId })}::jsonb, now())`;
+
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, closedBy: owner })
+          .where(eq(inboxItem.id, resolved.itemId));
+
+        const byId = (looks: readonly Look[]) =>
+          looks.toSorted((one, other) => (one.id < other.id ? -1 : 1));
+
+        const looksOf = (hits: readonly MessageSearchHit[]) =>
+          byId(
+            hits.map(({ id, kind, agentModel, agentFace, taskStatus, itemKind }) => ({
+              id,
+              kind,
+              agentModel,
+              agentFace,
+              taskStatus,
+              itemKind,
+            })),
+          );
+
+        const manageds = { agentModel: manager.model, agentFace: face, taskStatus: null };
+        const placeless = { agentModel: null, agentFace: null, taskStatus: null };
+        const chatLook = { kind: MESSAGE_SEARCH_KIND.MANAGER_CHAT, ...manageds, itemKind: null };
+        const itemLook = { kind: MESSAGE_SEARCH_KIND.INBOX_THREAD, ...placeless };
+        const taskLook = { kind: MESSAGE_SEARCH_KIND.TASK, ...placeless, itemKind: null };
+
+        const both = [
+          { id: chat.id, ...chatLook },
+          { id: done.id, ...taskLook, taskStatus: TASK_STATUS.DONE },
+          { id: turned.messageId, ...itemLook, itemKind: INBOX_LINE.SAID },
+          { id: settled.messageId, ...itemLook, itemKind: INBOX_LINE.SETTLED },
+          { id: resolved.messageId, ...itemLook, itemKind: INBOX_LINE.RESOLVED },
+        ];
+
+        expect(looksOf(yield* searched(owner, "quillotine"))).toEqual(
+          byId([
+            ...both,
+            { id: hidden.id, ...taskLook, taskStatus: TASK_STATUS.TODO },
+            { id: asked.messageId, ...itemLook, itemKind: INBOX_LINE.DECIDE },
+            { id: linked?.id ?? "", ...itemLook, itemKind: INBOX_LINE.DECIDE },
+          ]),
+        );
+        expect(looksOf(yield* searched(teammate, "quillotine"))).toEqual(
+          byId([...both, { id: linked?.id ?? "", ...chatLook }]),
+        );
       }),
   );
 

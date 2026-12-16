@@ -12,6 +12,7 @@ import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -66,6 +67,8 @@ it.layer(getTestDB())("the message search read", (it) => {
       const manager = yield* openManagerAgent(owner, workspaceId);
       const sql = yield* SqlClient.SqlClient;
       const chatId = `chat-${randomUUID()}`;
+      const face = { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.GREEN };
+      yield* sql`update agent set face = ${JSON.stringify(face)}::jsonb where id = ${manager.id}`;
 
       yield* sql`insert into inbox_message (agent_id, chat_id, author, author_name, text, created_at)
         values (${manager.id}, ${`chat-${randomUUID()}`}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Manager', 'Ready when you are.', now())`;
@@ -103,6 +106,10 @@ it.layer(getTestDB())("the message search read", (it) => {
             [26, 35],
           ],
           context: { before: "Ready when you are.", after: null },
+          agentModel: manager.model,
+          agentFace: face,
+          taskStatus: null,
+          itemKind: null,
         }),
       ]);
 

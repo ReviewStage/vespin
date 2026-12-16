@@ -1,6 +1,8 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_ASK_LINE, INBOX_LINE, type InboxLineKind } from "@repo/features/inbox-list-model";
+import { INBOX_ASK_STATUS, INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import type { ManagerFace } from "@repo/features/manager-face";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
@@ -20,6 +22,7 @@ import {
   type MessageSearchWireFilters,
   type MessageSearchWords,
 } from "@repo/features/message-search-query";
+import type { TaskStatus } from "@repo/features/task-wire";
 import { taskKeyPrefix, typedTaskKeyOf } from "@repo/features/workspace-key";
 import {
   and,
@@ -45,7 +48,7 @@ import { task } from "../schemas/task.js";
 import { searchDocument, searchTrigram, taskSearchDocument } from "../search-expressions.js";
 import { AGENT_SHOWN_NAME } from "./agent-store.js";
 import { MESSAGE_AGENT, messageReachableBy } from "./manager-chat-reactions.js";
-import { itemVisibleTo, taskReachableBy } from "./workspace-store.js";
+import { agentReachableBy, itemVisibleTo, taskReachableBy } from "./workspace-store.js";
 
 export interface MessageSearch {
   readonly userId: string;
@@ -796,6 +799,149 @@ const contextOf = Effect.fnUntraced(function* (userId: string, placed: readonly 
   return context;
 });
 
+const THREAD_NAME = "thread";
+
+const THREAD = alias(inboxMessage, THREAD_NAME);
+
+const FROM_THREAD = sql`${inboxMessage} as ${sql.identifier(THREAD_NAME)}`;
+
+const IN_THREAD = sql`${THREAD.itemId} = ${inboxItem.id}`;
+
+const THREAD_ASK = sql`${THREAD.ask} ->> 'status'`;
+
+function lastInThread(value: SQL, where: SQL = sql`true`): SQL {
+  return sql`(select ${value} from ${FROM_THREAD} where ${IN_THREAD} and ${where} order by ${THREAD.createdAt} desc, ${THREAD.id} desc limit 1)`;
+}
+
+const WITHDRAWN = sql`exists (select 1 from ${FROM_THREAD} where ${IN_THREAD} and ${THREAD_ASK} = ${INBOX_ASK_STATUS.WITHDRAWN})`;
+
+const RESOLVED = sql`(${inboxItem.status} = ${INBOX_STATUS.CLOSED} and (${inboxItem.closedBy} is not null or (not ${WITHDRAWN} and ${inboxItem.closedReason} is null)))`;
+
+const AGENTS_TURN = sql`coalesce(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${lastInThread(sql`${THREAD.author}`)} = ${INBOX_MESSAGE_AUTHOR.MEMBER}, false)`;
+
+const ASKING = lastInThread(
+  sql`${THREAD.ask} ->> 'type'`,
+  sql`${THREAD_ASK} = ${INBOX_ASK_STATUS.OPEN}`,
+);
+
+const ASK_LINES = sql.join(
+  Object.entries(INBOX_ASK_LINE).map(([type, line]) => sql`when ${type} then ${line}`),
+  sql` `,
+);
+
+const SETTLED = sql`coalesce(${lastInThread(sql`${THREAD.answers} is not null`)}, false)`;
+
+const ITEM_LINE = sql<InboxLineKind>`(${sql`case when ${RESOLVED} then ${INBOX_LINE.RESOLVED}::text else coalesce(case when not ${AGENTS_TURN} then (case ${ASKING} ${ASK_LINES} end) end, case when ${SETTLED} then ${INBOX_LINE.SETTLED}::text else ${INBOX_LINE.SAID}::text end) end`})`;
+
+interface PlaceLooks {
+  readonly agents: ReadonlyMap<
+    string,
+    { readonly model: string; readonly face: ManagerFace | null }
+  >;
+  readonly tasks: ReadonlyMap<string, TaskStatus>;
+  readonly items: ReadonlyMap<string, InboxLineKind>;
+}
+
+const MANAGER_PLACES: readonly (MessageSearchKind | null)[] = [
+  MESSAGE_SEARCH_KIND.MANAGER_CHAT,
+  MESSAGE_SEARCH_KIND.MANAGER_THREAD,
+];
+
+function placeIdsOf(
+  placed: readonly Placed[],
+  kinds: readonly (MessageSearchKind | null)[],
+  idOf: (found: Found) => string | null,
+): readonly string[] {
+  return [
+    ...new Set(
+      placed.flatMap(({ found }) => {
+        const id = idOf(found);
+
+        return kinds.includes(found.kind) && id !== null ? [id] : [];
+      }),
+    ),
+  ];
+}
+
+const looksOf = Effect.fnUntraced(function* (userId: string, placed: readonly Placed[]) {
+  const agentIds = placeIdsOf(placed, MANAGER_PLACES, (found) => found.agentId);
+  const taskIds = placeIdsOf(placed, [MESSAGE_SEARCH_KIND.TASK], (found) => found.taskId);
+  const itemIds = placeIdsOf(placed, [MESSAGE_SEARCH_KIND.INBOX_THREAD], (found) => found.itemId);
+
+  const agents =
+    agentIds.length === 0
+      ? []
+      : yield* Database.use((db) =>
+          db
+            .select({
+              id: sql<string>`${agentTable.id}::text`,
+              model: agentTable.model,
+              face: agentTable.face,
+            })
+            .from(agentTable)
+            .where(
+              and(
+                idsIn(agentTable.id, agentIds),
+                eq(agentTable.kind, AGENT_KIND.MANAGER),
+                agentReachableBy(userId),
+              ),
+            ),
+        );
+
+  const tasks =
+    taskIds.length === 0
+      ? []
+      : yield* Database.use((db) =>
+          db
+            .select({ id: sql<string>`${task.id}::text`, status: task.status })
+            .from(task)
+            .where(and(idsIn(task.id, taskIds), taskReachableBy(userId))),
+        );
+
+  const items =
+    itemIds.length === 0
+      ? []
+      : yield* Database.use((db) =>
+          db
+            .select({ id: sql<string>`${inboxItem.id}::text`, line: ITEM_LINE })
+            .from(inboxItem)
+            .where(and(idsIn(inboxItem.id, itemIds), itemVisibleTo(userId))),
+        );
+
+  return {
+    agents: new Map(agents.map((one) => [one.id, { model: one.model, face: one.face }])),
+    tasks: new Map(tasks.map((one) => [one.id, one.status])),
+    items: new Map(items.map((one) => [one.id, one.line])),
+  } satisfies PlaceLooks;
+});
+
+function placeLook(
+  found: Pick<Found, "kind" | "agentId" | "taskId" | "itemId">,
+  looks: PlaceLooks,
+) {
+  const agent =
+    MANAGER_PLACES.includes(found.kind) && found.agentId !== null
+      ? looks.agents.get(found.agentId)
+      : undefined;
+
+  const taskStatus =
+    found.kind === MESSAGE_SEARCH_KIND.TASK && found.taskId !== null
+      ? looks.tasks.get(found.taskId)
+      : undefined;
+
+  const itemKind =
+    found.kind === MESSAGE_SEARCH_KIND.INBOX_THREAD && found.itemId !== null
+      ? looks.items.get(found.itemId)
+      : undefined;
+
+  return {
+    agentModel: agent?.model ?? null,
+    agentFace: agent?.face ?? null,
+    taskStatus: taskStatus ?? null,
+    itemKind: itemKind ?? null,
+  };
+}
+
 const placedOf = (source: Source, matched: Matched) => (rows: readonly Found[]) =>
   rows.map((found): Placed => ({ found, source, matched }));
 
@@ -841,6 +987,7 @@ const searched = Effect.fnUntraced(function* (search: MessageSearch) {
       placed,
       yield* saidOf(placed, undefined),
       yield* contextOf(search.userId, placed),
+      yield* looksOf(search.userId, placed),
     );
   }
 
@@ -874,6 +1021,7 @@ const searched = Effect.fnUntraced(function* (search: MessageSearch) {
     placed,
     yield* saidOf(placed, query),
     yield* contextOf(search.userId, placed),
+    yield* looksOf(search.userId, placed),
   );
 });
 
@@ -881,6 +1029,7 @@ function withSnippets(
   placed: readonly Placed[],
   said: ReadonlyMap<string, Snippet>,
   context: ReadonlyMap<string, MessageSearchContext>,
+  looks: PlaceLooks,
 ): readonly MessageSearchHit[] {
   return placed.map(({ found: { score: _score, ...found } }, rank) => {
     const snippet = said.get(found.id) ?? { snippet: "", marks: [] };
@@ -892,6 +1041,7 @@ function withSnippets(
       snippet: snippet.snippet,
       marks: snippet.marks,
       ...(around === undefined ? undefined : { context: around }),
+      ...placeLook(found, looks),
     };
   });
 }

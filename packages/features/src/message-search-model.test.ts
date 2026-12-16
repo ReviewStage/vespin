@@ -1,13 +1,19 @@
+import { Schema } from "effect";
 import { expect, test } from "vitest";
+import { INBOX_LINE } from "./inbox-list-model.js";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 import {
   MESSAGE_SEARCH_FIELD,
   MESSAGE_SEARCH_KIND,
   type MessageSearchHit,
+  messageSearchHitSchema,
 } from "./message-search-live.js";
 import {
+  MESSAGE_HIT_ICON,
   MESSAGE_HIT_OPENING,
   MESSAGE_HIT_WORDS,
   type MessageHitOpening,
+  messageHitIcon,
   messageHitMarks,
   messageHitOpening,
   messageHitPlaceHeading,
@@ -158,4 +164,56 @@ test("the who-line names the author, marks a thread reply, and says which part o
   expect(messageHitWho(task)).toBe(MESSAGE_HIT_WORDS.TITLE);
   expect(messageHitPlaceName(task, "Acme")).toBe("ACME-17 Stabilize the preview pipeline");
   expect(messageHitPlaceName(task, undefined)).toBe("Stabilize the preview pipeline");
+});
+
+test("each hit leads with its own place's icon, and a value this build cannot read draws the fallback", () => {
+  const face = { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.TEAL };
+  const read = Schema.decodeUnknownSync(messageSearchHitSchema);
+
+  const item = {
+    ...HIT,
+    kind: MESSAGE_SEARCH_KIND.INBOX_THREAD,
+    placeId: "item-3",
+    itemId: "item-3",
+    chatId: null,
+  };
+
+  const planned = {
+    ...HIT,
+    kind: MESSAGE_SEARCH_KIND.TASK,
+    placeId: "task-4",
+    agentId: null,
+    chatId: null,
+    taskId: "task-4",
+  };
+
+  expect(
+    [
+      read({ ...HIT, agentModel: "openai/gpt-5.2", agentFace: face }),
+      read({ ...HIT, agentModel: null, agentFace: { character: 7 } }),
+      read({ ...item, itemKind: INBOX_LINE.DECIDE }),
+      read({ ...item, itemKind: "poll" }),
+      read({ ...planned, taskStatus: "done" }),
+      read({ ...planned, taskStatus: "blocked" }),
+      read({ ...planned, kind: "transcript" }),
+    ].map(messageHitIcon),
+  ).toEqual([
+    {
+      kind: MESSAGE_HIT_ICON.MANAGER_OR_AGENT,
+      agentId: "agent-release",
+      model: "openai/gpt-5.2",
+      face,
+    },
+    {
+      kind: MESSAGE_HIT_ICON.MANAGER_OR_AGENT,
+      agentId: "agent-release",
+      model: undefined,
+      face: undefined,
+    },
+    { kind: MESSAGE_HIT_ICON.INBOX, itemId: "item-3", line: INBOX_LINE.DECIDE },
+    { kind: MESSAGE_HIT_ICON.INBOX, itemId: "item-3", line: undefined },
+    { kind: MESSAGE_HIT_ICON.TASK, taskId: "task-4", status: "done" },
+    { kind: MESSAGE_HIT_ICON.TASK, taskId: "task-4", status: undefined },
+    { kind: MESSAGE_HIT_ICON.GENERIC },
+  ]);
 });
