@@ -66,6 +66,7 @@ interface NativeSwipeCardProps {
   readonly verticalFail: number;
   readonly horizontalSlope: number;
   readonly rightOverlay: boolean;
+  readonly highlightKey: number;
   readonly onCommit: (
     event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly by: SwipeWay }>,
   ) => void;
@@ -92,6 +93,7 @@ export function SwipeCard({
   rightBlocked,
   swipeEnabled = true,
   rightOverlay = true,
+  highlightKey = 0,
   onCommit,
   onCancel,
   onGone,
@@ -107,6 +109,7 @@ export function SwipeCard({
   readonly rightBlocked?: SwipeCardFace | undefined;
   readonly swipeEnabled?: boolean | undefined;
   readonly rightOverlay?: boolean | undefined;
+  readonly highlightKey?: number | undefined;
   readonly onCommit: (side: SwipeSide, by: SwipeWay) => void;
   readonly onCancel?: ((side: SwipeSide, blocked: boolean) => void) | undefined;
   readonly onGone?: ((side: SwipeSide) => void) | undefined;
@@ -144,6 +147,7 @@ export function SwipeCard({
       verticalFail={SWIPE_AXIS_LOCK.verticalFail}
       horizontalSlope={SWIPE_AXIS_LOCK.horizontalSlope}
       rightOverlay={rightOverlay}
+      highlightKey={highlightKey}
       onCommit={(event) => onCommit(event.nativeEvent.side, event.nativeEvent.by)}
       onCancel={(event) => onCancel?.(event.nativeEvent.side, event.nativeEvent.blocked)}
       onGone={(event) => onGone?.(event.nativeEvent.side)}

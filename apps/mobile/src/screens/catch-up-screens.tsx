@@ -362,6 +362,9 @@ function DeckThreadCard({
         : CATCH_UP_HIGHLIGHT.PREPARING
       : CATCH_UP_HIGHLIGHT.NONE;
 
+  const highlightKey =
+    highlight === CATCH_UP_HIGHLIGHT.NONE ? 0 : highlight === CATCH_UP_HIGHLIGHT.PREPARING ? 1 : 2;
+
   const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
     ?.writer;
 
@@ -502,6 +505,7 @@ function DeckThreadCard({
         rightBlocked={sending.kind === CATCH_UP_SEND.BLOCKED ? { title: sending.words } : undefined}
         swipeEnabled={swipeCardDragEnabled({ dictating, composerFocused, keyboardUp })}
         rightOverlay={false}
+        highlightKey={highlightKey}
         onCommit={committed}
         onCancel={(side, blocked) => {
           if (side === SWIPE_SIDE.RIGHT && blocked) setTold(true);
