@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   SLACK_MANAGER_APP_FAILURE,
@@ -57,6 +58,9 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
 };
 
 const WORDS = {
+  SLACK: "Slack",
+  THROUGH_BOT: `Posts in Slack through ${PRODUCT_NAME}, under this Manager's own name and face.`,
+  OWN_APP: "Give it its own app",
   LABEL: "Slack app",
   INSTALLED: "Installed",
   INSTALLED_AS: "Installed as",
@@ -75,9 +79,8 @@ const WORDS = {
   READ_FAILED: "This Manager's Slack app couldn't be read.",
   HANDLE: "Slack handle",
   HANDLE_HINT: "The name it goes by in Slack. Pick it before you create the app.",
-  CONNECT_FIRST: "Connect Slack to this workspace first, then create this Manager's Slack app.",
-  ASK_TO_CONNECT:
-    "Slack isn't connected to this workspace yet. Ask an owner or admin to connect it, then create this Manager's Slack app.",
+  CONNECT_FIRST: `Connect Slack to this workspace, and this Manager posts there through ${PRODUCT_NAME}.`,
+  ASK_TO_CONNECT: `Slack isn't connected to this workspace yet. Once an owner or admin connects it, this Manager posts there through ${PRODUCT_NAME}.`,
 } as const;
 
 const TOKEN_FAILURES = [
@@ -252,7 +255,7 @@ function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.El
   return (
     <SettingsRow
       leading={SLACK_MARK}
-      label={WORDS.LABEL}
+      label={WORDS.SLACK}
       description={manages ? WORDS.CONNECT_FIRST : WORDS.ASK_TO_CONNECT}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
@@ -267,6 +270,18 @@ function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.El
           />
         ) : null
       }
+    </SettingsRow>
+  );
+}
+
+function ThroughBotRow({ onOwnApp }: { onOwnApp: () => void }): React.JSX.Element {
+  return (
+    <SettingsRow leading={SLACK_MARK} label={WORDS.SLACK} description={WORDS.THROUGH_BOT}>
+      {() => (
+        <Button variant={BUTTON_VARIANT.OUTLINE} onClick={onOwnApp}>
+          {WORDS.OWN_APP}
+        </Button>
+      )}
     </SettingsRow>
   );
 }
@@ -305,6 +320,7 @@ export function ManagerSlackAppRow({
   const [problem, setProblem] = useState<string>();
   const [typed, setTyped] = useState<string>();
   const [tokenRefusal, setTokenRefusal] = useState<TokenFailure>();
+  const [ownAppAsked, setOwnAppAsked] = useState<string>();
 
   const [waitingInstall, setWaitingInstall] = useState<{
     readonly workspaceId: string;
@@ -396,6 +412,10 @@ export function ManagerSlackAppRow({
   if (unmade && slack === undefined) return null;
 
   if (unmade && slack?.team === undefined) return <ConnectSlackRow workspaceId={workspaceId} />;
+
+  if (unmade && ownAppAsked !== agentId) {
+    return <ThroughBotRow onOwnApp={() => setOwnAppAsked(agentId)} />;
+  }
 
   const tokenMissing = unmade && slackConfigTokenMissing(tokenRead.data);
 
