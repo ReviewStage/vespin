@@ -18,11 +18,13 @@ import { listTaskSections } from "@repo/database/models/task-section-store";
 import { readTask, readTaskWorkspace } from "@repo/database/models/task-store";
 import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
 import { RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
   agentRewindRequestSchema,
@@ -264,6 +266,7 @@ import {
   DESCRIPTION_EDIT_REFUSAL,
   recordMemberDescriptionNotes,
 } from "../agents/coder-host/description-edit.js";
+import { chatOfLine } from "../agents/coder-host/manager-chat-line.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../agents/coder-host/manager-create.js";
 import { FIND_FIRST_WORDS, REUSE_FIRST_WORDS } from "../agents/coder-host/manager-match.js";
 import { instancePublishedCache } from "../agents/coder-host/published.js";
@@ -345,6 +348,7 @@ import {
   workspaceTokenRepositories,
 } from "../github/workspace-repositories.js";
 import { agentWorkspace } from "../github/workspace-repository.js";
+import { afterResponse } from "../http/after-response.js";
 import type { HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailureAmong } from "../http/store-failure.js";
 import {
@@ -366,6 +370,7 @@ import {
   SlackBotUpdateUnconfirmed,
   updateSlackBot,
 } from "../slack/slack-bot-operations.js";
+import { postMemberChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import {
   COMMENT_TOOL_REFUSAL,
   commentAnswerRead,
@@ -995,7 +1000,7 @@ const READ_MANAGER_CHAT_TOOL = memberMcpTool({
     "whether it waits on the member or on the teammate waitsOn names, and a settled one carries " +
     "its answer and who gave it. Pass threadRoot " +
     "to read one thread: its root, then its replies, the newest first. " +
-    `${MEMBER_MCP_TOOL.MESSAGE_AGENT} writes to the chat. ` +
+    `${MEMBER_MCP_TOOL.MESSAGE_AGENT} writes to the chat, and with threadRoot in a thread. ` +
     "It only reads: the Manager is not told, and nothing is marked read. Answers `accepted` " +
     "with the page, or `rejected` and why.",
   input: ReadManagerChatInputSchema,
@@ -1872,9 +1877,40 @@ const MessageAgentInputSchema = Schema.Struct({
       "queued before it are over, at once where the agent stands idle. Any member who may " +
       "message the agent queues to it.",
   ),
+  threadRoot: Schema.optionalKey(
+    describeWire(
+      managerChatReadingIdSchema,
+      `For a Manager, a message's id as ${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} answered it, to ` +
+        "reply in the thread it stands in, as the member's reply in that thread would; leave it " +
+        "out to write in the chat itself. A reply is never queued, so it goes with queue false.",
+    ),
+  ),
 });
 
 type MessageAgentInput = typeof MessageAgentInputSchema.Type;
+
+export const THREAD_REPLY_REFUSAL = {
+  NOT_MANAGER:
+    "Not sent: threadRoot names a thread of a Manager's chat, and that agent is a coding agent; " +
+    "leave threadRoot out to message it.",
+  QUEUED: "Not sent: a reply in a thread is never queued; pass queue false with threadRoot.",
+  NO_THREAD:
+    "Not sent: that Manager's chat holds no message of that threadRoot id; " +
+    `${MEMBER_MCP_TOOL.READ_MANAGER_CHAT} names its messages.`,
+} as const;
+
+function threadReplyRefusalWords(refusal: HostedRefusal): string {
+  return refusal.error === HOSTED_API_ERROR.INVALID_REQUEST
+    ? THREAD_REPLY_REFUSAL.NO_THREAD
+    : messageRefusalWords(refusal);
+}
+
+const threadReplyChat = (userId: string, agent: Agent, threadRoot: string | undefined) =>
+  threadRoot === undefined
+    ? Effect.succeed(Result.succeed(undefined))
+    : Effect.result(
+        chatOfLine(userId, agent, { sender: { kind: MESSAGE_SENDER.MEMBER, userId } }, threadRoot),
+      );
 
 const QUEUE_MESSAGE_REFUSAL = {
   FULL: `Not queued: that agent's queue already holds ${AGENT_QUEUE_BOUNDS.MAX_MESSAGES} messages.`,
@@ -1912,7 +1948,7 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
     };
   });
 
-const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentInput) =>
+const memberMessage = (call: AgentCall, { agentId, text, queue, threadRoot }: MessageAgentInput) =>
   orStoreRefusal(
     Effect.gen(function* () {
       const found = yield* workspaceAgentOf(call.caller, agentId);
@@ -1921,12 +1957,23 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
       const { agent } = found.value;
 
       if (agent.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
+
+      if (threadRoot !== undefined && agent.kind !== AGENT_KIND.MANAGER) {
+        return agentToolRejected(THREAD_REPLY_REFUSAL.NOT_MANAGER);
+      }
+
+      if (threadRoot !== undefined && queue) return agentToolRejected(THREAD_REPLY_REFUSAL.QUEUED);
       const userId = callerUserId(call.caller);
       const settled = yield* settledTaskRefusal(userId, agent.taskId);
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
       if (queue) return yield* memberQueue(call, userId, agent, text);
+      const reply = yield* threadReplyChat(userId, agent, threadRoot);
+
+      if (Result.isFailure(reply)) return agentToolRejected(threadReplyRefusalWords(reply.failure));
+      const chat = reply.success;
+      const root = chat?.threadRoot ?? undefined;
 
       const cursorRead = waitCursorBefore(call, agentId).pipe(
         Effect.tapError(logStoreFailureAmong),
@@ -1938,17 +1985,34 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
         onSome: (waitCursor) => ({ waitCursor }),
       });
 
+      const line = { text, clientKey: call.clientKey };
+
       const sent = yield* Effect.result(
-        steerMemberWords(call.writer, userId, agent, { text, clientKey: call.clientKey }),
+        steerMemberWords(call.writer, userId, agent, chat === undefined ? line : { ...line, chat }),
       );
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));
+      const { outcome } = sent.success;
+
+      if (root !== undefined && outcome !== STEER_OUTCOME.REPEATED) {
+        yield* afterResponse(
+          "a chat reply's Slack post",
+          postMemberChatReplyToSlack(
+            userId,
+            agent,
+            root,
+            outcome === STEER_OUTCOME.QUEUED ? undefined : chat?.id,
+            line,
+          ),
+        );
+      }
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        delivery: sent.success.outcome,
+        delivery: outcome,
         agent: { id: agent.id, title: agentName(agent), model: agent.model },
-        ...(sent.success.outcome === STEER_OUTCOME.SENT ? before : undefined),
+        ...(root === undefined ? undefined : { threadRoot: root }),
+        ...(outcome === STEER_OUTCOME.SENT ? before : undefined),
       };
     }),
   );
@@ -1958,7 +2022,8 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
   description:
     "Send a coding agent or Manager the member can see a message, by its id, as the member's " +
     "own words, as their composer would: it lands in the agent's conversation under the " +
-    "member's name, and in a Manager's chat as a new message of theirs, and a teammate's " +
+    "member's name, and in a Manager's chat as a new message of theirs, or, with threadRoot, " +
+    "as their reply in one of its threads, and a teammate's " +
     "agent reads it under the member's label. A running agent reads it at " +
     "its next step, and an idle one starts a turn on it; an archived agent is refused, since a " +
     `tool never brings one back: bring it back with ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} first; and ` +
@@ -1966,7 +2031,8 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     `the task with ${MEMBER_MCP_TOOL.UPDATE_TASK} first. Each ` +
     "call sends a message of its own, so call it once for each. Answers `accepted` once the " +
     "agent's session has taken it, without waiting for it to act or reply, with a waitCursor " +
-    "taken before it was sent where its delivery is sent, or `rejected` and " +
+    "taken before it was sent where its delivery is sent, and a reply's threadRoot, the id of " +
+    "its thread's first message, or `rejected` and " +
     "why nothing was sent. With queue true, it waits behind the agent's turn instead, and answers " +
     "`accepted` with `delivery` `queued` and how many messages stand `ahead` of it, or " +
     `\`handed-on\` where the agent stood idle and it goes at once, unconfirmed, since a refusal puts it back and pauses the queue; and \`paused\` with why where ` +

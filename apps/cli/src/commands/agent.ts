@@ -711,6 +711,13 @@ const QUEUE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "That agent's queue is full.",
 };
 
+const THREAD_REPLY_REFUSAL_WORDS = {
+  [HOSTED_API_ERROR.NOT_FOUND]:
+    "No Manager you can see has that id; --thread replies in a Manager's thread.",
+  [HOSTED_API_ERROR.INVALID_REQUEST]:
+    "That Manager's chat holds no message of that --thread id; `vespin agent chat` names its messages.",
+};
+
 const sendCommand = Command.make(
   "send",
   {
@@ -718,6 +725,12 @@ const sendCommand = Command.make(
     file: Flag.String("file").pipe(
       Flag.withAlias("F"),
       Flag.withDescription("The message, from a file or - for stdin"),
+    ),
+    thread: Flag.String("thread").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Reply in a Manager's thread, by the id of any of its messages, as `vespin agent chat` prints them, as the app's reply in that thread would; never queued",
+      ),
     ),
     queue: Flag.Boolean("queue").pipe(
       Flag.withDefault(false),
@@ -732,8 +745,14 @@ const sendCommand = Command.make(
       ),
     ),
   },
-  ({ agent: id, file, queue, messageId: namedId }) =>
+  ({ agent: id, file, thread, queue, messageId: namedId }) =>
     Effect.gen(function* () {
+      if (Option.isSome(thread) && queue) {
+        return yield* usage(
+          "A reply in a thread is never queued, so --thread goes without --queue.",
+        );
+      }
+
       if (Option.isSome(namedId) && !queue) {
         return yield* usage("--message-id names a queued message, so it goes with --queue.");
       }
@@ -781,6 +800,28 @@ const sendCommand = Command.make(
         return;
       }
 
+      if (Option.isSome(thread)) {
+        const replied = yield* askService(
+          hosted.messages.chatSend,
+          {
+            params: { id },
+            body: { text, clientKey: crypto.randomUUID(), threadRoot: thread.value },
+          },
+          HOSTED_DEADLINE.STEER,
+          THREAD_REPLY_REFUSAL_WORDS,
+        );
+
+        yield* answer({
+          json: { ...replied.agent, messageId: replied.messageId },
+          lines: [
+            `Replied in Manager ${replied.agent.id}'s thread, as message ${replied.messageId}.`,
+          ],
+          ids: [replied.agent.id],
+        });
+
+        return;
+      }
+
       const { agent } = yield* askService(
         hosted.messages.send,
         { params: { id }, body: { text, clientKey: crypto.randomUUID() } },
@@ -791,12 +832,16 @@ const sendCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads",
+    "Message a coding agent or a Manager; it reads it at its next step, or starts a turn on it. A Manager answers in its chat, which `vespin agent chat` reads; --thread replies in one of its threads",
   ),
   Command.withExamples([
     {
       command: 'echo "Also update the README" | vespin agent send <id> -F -',
       description: "A follow-up from stdin",
+    },
+    {
+      command: 'echo "Main." | vespin agent send <id> --thread <messageId> -F -',
+      description: "A reply in a Manager's thread",
     },
     {
       command: "vespin agent send <id> --queue -F next.md",

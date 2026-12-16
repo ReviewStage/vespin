@@ -2,7 +2,6 @@ import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
 import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
-import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
@@ -27,7 +26,6 @@ import {
 import { readLinkedMessage } from "@repo/database/models/message-previews";
 import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type ConversationTarget,
   STORE_WRITE_REFUSAL,
@@ -82,7 +80,7 @@ import { pushThreadSettled } from "../push/inbox-pushes.js";
 import {
   editChatAnswerInSlack,
   mirrorChatReactionToSlack,
-  postChatReplyToSlack,
+  postMemberChatReplyToSlack,
 } from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
@@ -323,26 +321,6 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
   yield* ownRowOfClientId(hostedStoreOrUnavailable(readInboxMessageHolder(id)), () => false);
 });
-
-const mirroredReply = (
-  userId: string,
-  agent: Agent,
-  threadRoot: string,
-  messageId: string | undefined,
-  words: { readonly text: string; readonly attachments?: readonly HandedFile[] },
-) =>
-  Effect.gen(function* () {
-    const names = yield* readAccountNames([userId]);
-    const member = names.get(userId);
-
-    if (member === undefined) return;
-    yield* postChatReplyToSlack(agent, threadRoot, words.text, {
-      member,
-      userId,
-      messageId,
-      attachments: words.attachments ?? [],
-    });
-  });
 
 const isRowId = Schema.is(wireUuidSchema);
 
@@ -594,7 +572,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
           yield* afterResponse(
             "a chat reply's Slack post",
-            mirroredReply(
+            postMemberChatReplyToSlack(
               context.userId,
               agent,
               chat.threadRoot,
