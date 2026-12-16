@@ -19,6 +19,11 @@ const kept = heldValue<KeptName | undefined>(
   Option.getOrUndefined(Schema.decodeUnknownOption(keptNameSchema)(Settings.get(KEPT_NAME_KEY))),
 );
 
+export function forgetKeptWorkspaceName(): void {
+  Settings.set({ [KEPT_NAME_KEY]: null });
+  kept.set(undefined);
+}
+
 export function useKeptWorkspaceName(name: string | undefined): string | undefined {
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
   const accountId = account === undefined ? undefined : signedInAccountId(account);

@@ -1,6 +1,7 @@
 import { ACT_KIND } from "@repo/host/acts";
 import { useRef } from "react";
 import { useHostActs } from "./host/host-provider.js";
+import { forgetKeptWorkspaceName } from "./kept-workspace-name.js";
 import { clearAccountNotifications } from "./notifications.js";
 import { forgetPictureFiles } from "./picture-files.js";
 import { reregisterPushDevice, unregisterPushDevice, useFixtureRun } from "./push-device.js";
@@ -29,6 +30,11 @@ export function useSignOut(): (saying?: SignOutSaying) => Promise<boolean> {
         .then(
           () =>
             Promise.all([
+              Promise.resolve()
+                .then(forgetKeptWorkspaceName)
+                .catch((cause: unknown) =>
+                  console.error("The account's workspace name was not let go.", cause),
+                ),
               clearAccountNotifications().catch((cause: unknown) =>
                 console.error("The account's notifications were not cleared.", cause),
               ),
