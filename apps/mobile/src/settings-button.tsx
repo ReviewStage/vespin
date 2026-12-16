@@ -17,6 +17,8 @@ import type { SwitcherProps } from "./workspace-switcher.js";
 
 const SETTINGS = "Settings";
 
+const LEAD_KEY = { FACE: "face", TITLE: "title" } as const;
+
 export const SETTINGS_ROUTE = {
   MAIN: "/settings",
   ABOUT: "/settings/about",
@@ -62,24 +64,26 @@ export function useOpenSettings(): (route?: SettingsRoute) => void {
 export function useSettingsAccount(): BarAccount | undefined {
   const open = useOpenSettings();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN;
+  const name = signedIn ? (account.name ?? account.email) : undefined;
+  const picture = signedIn ? account.pictureUrl : undefined;
 
-  if (account?.status !== ACCOUNT_STATUS.SIGNED_IN) return undefined;
-
-  return {
-    name: account.name ?? account.email,
-    picture: account.pictureUrl,
-    label: SETTINGS,
-    onPress: () => open(),
-  };
+  return useMemo(
+    () =>
+      name === undefined ? undefined : { name, picture, label: SETTINGS, onPress: () => open() },
+    [name, picture, open],
+  );
 }
 
 function useBarLead(switcher: SwitcherProps | undefined): ReactElement | undefined {
   const account = useSettingsAccount();
   const rail = useSideRail();
 
-  if (switcher !== undefined) return rail ? undefined : <WorkspaceSwitcher {...switcher} />;
+  return useMemo(() => {
+    if (switcher !== undefined) return rail ? undefined : <WorkspaceSwitcher {...switcher} />;
 
-  return account === undefined ? undefined : <AccountButton {...account} />;
+    return account === undefined ? undefined : <AccountButton {...account} />;
+  }, [switcher, rail, account]);
 }
 
 export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
@@ -103,14 +107,19 @@ export function TitledBarLead({
 }) {
   const lead = useBarLead(switcher);
 
-  return (
-    <Stack.Toolbar placement="left">
-      {lead === undefined ? null : <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>}
-      <Stack.Toolbar.View hidesSharedBackground>
+  const leading = useMemo(
+    () => [
+      lead === undefined ? null : (
+        <Stack.Toolbar.View key={LEAD_KEY.FACE}>{lead}</Stack.Toolbar.View>
+      ),
+      <Stack.Toolbar.View key={LEAD_KEY.TITLE} hidesSharedBackground>
         <BarLeadTitle title={title} />
-      </Stack.Toolbar.View>
-    </Stack.Toolbar>
+      </Stack.Toolbar.View>,
+    ],
+    [lead, title],
   );
+
+  return <Stack.Toolbar placement="left">{leading}</Stack.Toolbar>;
 }
 
 export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {
