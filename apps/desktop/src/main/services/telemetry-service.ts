@@ -16,6 +16,7 @@ import {
   SPANS_NAMING_ACCESS_TOKENS,
   spanWithoutAccessTokens,
   withoutAccessTokens,
+  withoutForeignMinidump,
 } from "@repo/features/sentry-breadcrumbs";
 import { type SentryCapture, sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { sentryTracesSampler, spanWithLoopStall } from "@repo/features/sentry-tracing";
@@ -99,7 +100,7 @@ export function initializeCrashReporting(runMode: RunMode, environment: SentryEn
       Sentry.nativeNodeFetchIntegration({ responseHook: spanWithConnection }),
     ],
     beforeBreadcrumb: withoutAccessTokens,
-    beforeSend: eventWithoutAccessTokens,
+    beforeSend: (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
     ignoreSpans: SPANS_NAMING_ACCESS_TOKENS,
     beforeSendSpan: Sentry.withStreamedSpan((span) =>
       spanWithoutAccessTokens(spanWithLoopStall(span, mainLoopStalls.worstWithin)),

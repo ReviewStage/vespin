@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import * as Sentry from "@sentry/core";
 import { Predicate } from "effect";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import {
   eventWithoutAccessTokens,
   SPANS_NAMING_ACCESS_TOKENS,
   spanWithoutAccessTokens,
   withoutAccessTokens,
+  withoutForeignMinidump,
 } from "./sentry-breadcrumbs.js";
 
 const FIXTURE_SENTRY_DSN = "https://public@sentry.invalid/1";
@@ -343,4 +344,104 @@ test("a span carrying no address and no token is sent as it was", async () => {
     spans.map((span) => [span.name, span.attributes["plan.sections"]]),
     [["plan.render", 4]],
   );
+});
+
+async function sentEnvelopes(
+  beforeSend: NonNullable<Sentry.ClientOptions["beforeSend"]>,
+  capture: () => void,
+): Promise<string[]> {
+  const envelopes: string[] = [];
+
+  const client = new FixtureClient({
+    dsn: FIXTURE_SENTRY_DSN,
+    integrations: [],
+    stackParser: Sentry.createStackParser(),
+    beforeSend,
+    transport: (transportOptions: Sentry.BaseTransportOptions) =>
+      Sentry.createTransport(transportOptions, (request) => {
+        const body = Predicate.isString(request.body)
+          ? request.body
+          : new TextDecoder().decode(request.body);
+
+        envelopes.push(body);
+
+        return Promise.resolve({});
+      }),
+  });
+
+  Sentry.setCurrentClient(client);
+  client.init();
+  capture();
+  await client.close(1_000);
+
+  return envelopes;
+}
+
+const MINIDUMP_ATTACHMENT: Sentry.Attachment = {
+  attachmentType: "event.minidump",
+  filename: "foreign-child.dmp",
+  data: new Uint8Array([0x4d, 0x44, 0x4d, 0x50]),
+};
+
+test("a minidump from an unknown non-Electron child process is dropped before sending", async () => {
+  const envelopes = await sentEnvelopes(
+    (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
+    () => {
+      Sentry.captureEvent(
+        {
+          level: "fatal",
+          platform: "native",
+          tags: { "event.environment": "native", "event.process": "unknown" },
+        },
+        { attachments: [MINIDUMP_ATTACHMENT] },
+      );
+    },
+  );
+
+  expect(envelopes).toHaveLength(0);
+});
+
+test("a minidump with an empty electron context and no process_type or details is also dropped", () => {
+  const dropped = withoutForeignMinidump(
+    {
+      tags: { "event.environment": "native", "event.process": "unknown" },
+      contexts: { electron: {} },
+    },
+    { attachments: [MINIDUMP_ATTACHMENT] },
+  );
+
+  expect(dropped).toBeNull();
+});
+
+test("minidumps from Electron processes and renderer-gone events are kept", async () => {
+  const envelopes = await sentEnvelopes(
+    (event, hint) => withoutForeignMinidump(eventWithoutAccessTokens(event), hint),
+    () => {
+      Sentry.captureEvent(
+        {
+          level: "fatal",
+          platform: "native",
+          tags: { "event.environment": "native", "event.process": "browser" },
+          contexts: { electron: { "crashpad.process_type": "browser" } },
+        },
+        { attachments: [MINIDUMP_ATTACHMENT] },
+      );
+      Sentry.captureEvent(
+        {
+          level: "fatal",
+          platform: "native",
+          tags: { "event.environment": "native", "event.process": "unknown" },
+          contexts: { electron: { details: { reason: "crashed" } } },
+        },
+        { attachments: [MINIDUMP_ATTACHMENT] },
+      );
+      Sentry.captureEvent({
+        level: "error",
+        message: "ordinary main error",
+        tags: { "event.process": "unknown" },
+      });
+    },
+  );
+
+  expect(envelopes).toHaveLength(3);
 });

@@ -1,3 +1,4 @@
+import type { Attachment, Contexts, Primitive } from "@sentry/core";
 import { Array as Arr, Predicate } from "effect";
 import {
   isAddressAttribute,
@@ -17,6 +18,15 @@ interface EventText {
   readonly exception?: { readonly values?: readonly { readonly value?: string }[] };
 }
 
+interface MinidumpEvent {
+  readonly tags?: { readonly [key: string]: Primitive };
+  readonly contexts?: Contexts;
+}
+
+interface MinidumpHint {
+  readonly attachments?: readonly Pick<Attachment, "attachmentType">[];
+}
+
 interface SpanText {
   readonly name: string;
   readonly attributes: object;
@@ -29,6 +39,11 @@ const BEARER_PARAMETERS = [
   "vercel-blob-delegation",
   "vercel-blob-signature",
 ] as const;
+
+const MINIDUMP = {
+  ATTACHMENT_TYPE: "event.minidump",
+  UNKNOWN_PROCESS: "unknown",
+} as const;
 
 const STARTING_ADDRESS_ATTRIBUTES = ["url.full", "http.url", "url"] as const;
 
@@ -105,6 +120,32 @@ export function eventWithoutAccessTokens<Event extends EventText>(event: Event):
   const texts = [event.message, event.request?.url, ...exceptions.map((caught) => caught.value)];
 
   return namesAccessToken(texts) ? null : event;
+}
+
+function hasMinidumpAttachment(hint: MinidumpHint | undefined): boolean {
+  return (
+    hint?.attachments?.some(
+      (attachment) => attachment.attachmentType === MINIDUMP.ATTACHMENT_TYPE,
+    ) ?? false
+  );
+}
+
+function isForeignChildMinidump(event: MinidumpEvent, hint: MinidumpHint | undefined): boolean {
+  if (!hasMinidumpAttachment(hint)) return false;
+
+  if (event.tags?.["event.process"] !== MINIDUMP.UNKNOWN_PROCESS) return false;
+  const electron = event.contexts?.["electron"];
+
+  return electron?.["crashpad.process_type"] === undefined && electron?.["details"] === undefined;
+}
+
+export function withoutForeignMinidump<Event extends MinidumpEvent>(
+  event: Event | null,
+  hint?: MinidumpHint,
+): Event | null {
+  if (event === null) return null;
+
+  return isForeignChildMinidump(event, hint) ? null : event;
 }
 
 export const SPANS_NAMING_ACCESS_TOKENS: IgnoredSpan[] = BEARER_PARAMETERS.flatMap((parameter) => [
