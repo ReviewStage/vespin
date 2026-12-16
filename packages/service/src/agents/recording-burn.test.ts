@@ -298,6 +298,34 @@ describe("recording-burn formatting", () => {
     expect(layout.after.videoY).toBe(layout.before.videoY);
   });
 
+  it("tells a step missing from one side apart from a matched step with no note", () => {
+    const beforeMarks: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open the list" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_000, text: "Open settings" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "Click Save", note: "Spinner hangs" },
+    ];
+
+    const afterMarks: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open the list" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_000, text: "Click Save" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "Land back on the list" },
+    ];
+
+    const block = formatComparisonEvidenceBlock({
+      caption: "Back to the list",
+      videoUrl: "https://github.com/Acme/Relay/blob/pr-42/1-list.mp4?raw=true",
+      previewUrl: undefined,
+      vespinUrl: undefined,
+      beforeMarks,
+      afterMarks,
+    });
+
+    expect(block).toContain("| `0:00` | Open the list | — | — |");
+    expect(block).toContain("| `0:01` | Open settings | — | _Not in After_ |");
+    expect(block).toContain("| `0:01` | Click Save | Spinner hangs | — |");
+    expect(block).toContain("| `0:02` | Land back on the list | _Not in Before_ | — |");
+  });
+
   it("formats GitHub PR comparison evidence block as a GIF preview linking to the MP4, with collapsed Before vs After table", () => {
     const beforeMarks: readonly RecordingMark[] = [
       {
