@@ -74,7 +74,6 @@ import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { useWindowLooked } from "../use-page-visible.js";
 import { agentName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
@@ -84,8 +83,8 @@ import { finishDeckCard } from "./inbox-deck-done.js";
 import {
   type CardDoors,
   InboxFocusCard,
-  readViewed,
   useFeedActs,
+  useReadWhileShown,
   type ViewedThread,
 } from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
@@ -480,21 +479,7 @@ function MailPanes({
     routed.onThread(undefined, true);
   }, [currentKey, routed]);
   const listShown = !(split.alone && opened && current !== undefined);
-  const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
-  const looked = useWindowLooked();
-  const opening = shown && looked && (!split.alone || opened) ? current : undefined;
-
-  useEffect(() => {
-    if (currentKey === undefined) readOn.current = undefined;
-
-    if (opening === undefined) return;
-    const held = readOn.current;
-
-    if (held?.key === opening.key && held.activityAt === opening.activityAt) return;
-    readOn.current = { key: opening.key, activityAt: opening.activityAt };
-
-    if (opening.unread) readViewed(opening, acts);
-  }, [currentKey, opening, acts]);
+  useReadWhileShown(current, shown && (!split.alone || opened), acts);
 
   useLayoutEffect(() => {
     if (currentKey === undefined || !listShown) return;

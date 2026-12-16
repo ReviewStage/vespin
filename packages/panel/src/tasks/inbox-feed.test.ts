@@ -310,6 +310,11 @@ function replyPress(): HTMLButtonElement {
   return press;
 }
 
+function lookAway(away: boolean): void {
+  vi.spyOn(document, "hasFocus").mockReturnValue(!away);
+  act(() => window.dispatchEvent(new Event(away ? "blur" : "focus")));
+}
+
 beforeAll(() => Effect.runPromise(editorBundleLanded));
 
 beforeEach(() => {
@@ -318,6 +323,10 @@ beforeEach(() => {
   window.localStorage.setItem("app.inboxWhose", JSON.stringify({ kind: "everyone" }));
   installScrollIntoView();
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) =>
+      Promise.resolve({ id: itemId, unread }),
+  });
   vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
     queueMicrotask(() => frame(performance.now()));
 
@@ -358,6 +367,37 @@ test("a window return leaves the feed in the order the reader left it, though ac
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
+test("Focus reads the card on show only while the window is focused", async () => {
+  handInbox([SUBJECT, BUTTON]);
+  const read: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => {
+      read.push(itemId);
+
+      return Promise.resolve({ id: itemId, unread });
+    },
+  });
+
+  const visit = await drawAppWindow();
+  lookAway(true);
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openView("Focus");
+
+  const onShow = () =>
+    document.querySelector('[aria-roledescription="card stack"]')?.textContent ?? "";
+
+  const shown = onShow().includes(BUTTON.title) ? BUTTON : SUBJECT;
+
+  expect(read).toEqual([]);
+
+  lookAway(false);
+  await settleWindow();
+
+  expect(read).toEqual([shown.id]);
+});
+
 test("Mail opens no thread on its own and reads each thread the reader opens, taking its row's unread dot", async () => {
   handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
   const read: string[] = [];
@@ -376,10 +416,13 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
   });
 
   const visit = await drawAppWindow();
+  lookAway(true);
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
   pressNamed("button", "Focus");
   pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+  lookAway(false);
   await settleWindow();
 
   const rows = () => [
@@ -446,10 +489,13 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
   });
 
   const visit = await drawAppWindow();
+  lookAway(true);
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
   pressNamed("button", "Focus");
   pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+  lookAway(false);
   await settleWindow();
 
   const rows = () => [

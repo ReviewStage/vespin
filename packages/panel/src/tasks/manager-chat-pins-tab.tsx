@@ -3,7 +3,7 @@ import { CHAT_PINS_TAB_WORDS } from "@repo/features/manager-chat-view";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import { EmptyState, PlaceholderScope } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useRef } from "react";
 import { PinnedThreadCards } from "./inbox-feed.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
 import { TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -44,6 +44,8 @@ function ManagerChatPinsTabBody({
   const { threads, failed, failedWith, retry, fromDevice, heldSome, heldNewest } =
     usePinnedThreads(managerId);
 
+  const scroller = useRef<HTMLDivElement>(null);
+
   useMessagesOpenSpan({
     shown,
     subject: managerId,
@@ -71,7 +73,7 @@ function ManagerChatPinsTabBody({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset py-list-inset">
         <PinnedThreadCards
           tasks={tasks}
@@ -81,6 +83,8 @@ function ManagerChatPinsTabBody({
           managerId={managerId}
           workspaceId={workspaceId}
           threads={threads}
+          scroller={scroller}
+          shown={shown}
         />
       </div>
     </div>

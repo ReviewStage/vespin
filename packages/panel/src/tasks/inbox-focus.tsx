@@ -35,7 +35,13 @@ import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
-import { type CardDoors, InboxFocusCard, useFeedActs, type ViewedThread } from "./inbox-feed.js";
+import {
+  type CardDoors,
+  InboxFocusCard,
+  useFeedActs,
+  useReadWhileShown,
+  type ViewedThread,
+} from "./inbox-feed.js";
 import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -213,6 +219,7 @@ function FocusDeck({
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
 
+  useReadWhileShown(acting, shown, acts);
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
 
