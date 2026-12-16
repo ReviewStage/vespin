@@ -9,6 +9,7 @@ import { shellQuoted } from "@repo/features/shell-quote";
 import type { DescriptionRevisionLine } from "@repo/features/task-wire";
 import { Schema } from "effect";
 import { openThreadsText } from "../../tasks/comment-tools.js";
+import { HandedRuleSchema } from "./workspace-rules-lines.js";
 
 const TURN_MESSAGE_LEAD = {
   TASK: "The task as it stands as this turn opens, handed to you as data because it is new to you or changed since you last read it:",
@@ -57,6 +58,8 @@ export const TurnHandedSchema = Schema.Struct({
   moved: Schema.optionalKey(AgentMovedSchema),
   switched: Schema.optionalKey(AgentSwitchedSchema),
   workingStyle: Schema.optionalKey(Schema.String),
+  rules: Schema.optionalKey(Schema.Array(HandedRuleSchema)),
+  prefixRules: Schema.optionalKey(Schema.Array(HandedRuleSchema)),
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.optionalKey(Schema.Boolean),
@@ -85,6 +88,9 @@ export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
     ...(handed.moved === undefined ? undefined : { moved: handed.moved }),
     ...(handed.switched === undefined ? undefined : { switched: handed.switched }),
     ...(handed.experiments === undefined ? undefined : { experiments: handed.experiments }),
+    ...(handed.prefixRules === undefined
+      ? undefined
+      : { rules: handed.prefixRules, prefixRules: handed.prefixRules }),
   };
 }
 

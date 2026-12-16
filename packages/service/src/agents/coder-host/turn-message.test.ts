@@ -7,6 +7,11 @@ import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
 import { type MemoryOutcome, rememberMemory } from "@repo/database/models/memory-store";
+import {
+  addWorkspaceRule,
+  deleteWorkspaceRule,
+  editWorkspaceRule,
+} from "@repo/database/models/workspace-rule-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -41,7 +46,7 @@ import {
 } from "./manager-chat-tools.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-import type { TurnHanded } from "./turn-context.js";
+import { handedAfterCompaction, handedToFreshSession, type TurnHanded } from "./turn-context.js";
 import { coderTurnMessage } from "./turn-message.js";
 
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
@@ -418,6 +423,63 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
 
         const unrecorded = yield* typed({});
         expect(unrecorded.text ?? "").toContain(balanced);
+      }),
+  );
+
+  it.effect(
+    "a rule pinned, edited, or deleted mid-session is handed once as one Rules changed line, and a fresh session, whose instructions hold the rules, or a compaction is handed none",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openAgent;
+        const workspaceId = agent.organizationId;
+        const pnpm = yield* addWorkspaceRule(workspaceId, userId, "Use pnpm, never npm.");
+        assert.ok("rule" in pnpm);
+
+        const typed = (handed: TurnHanded, fresh = false) =>
+          coderTurnMessage(
+            admitted,
+            agent,
+            { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
+            handed,
+            TURN_STARTS_AT,
+          );
+
+        const changedLines = (text: string | undefined) =>
+          (text ?? "").split("\n").filter((line) => line.startsWith("Rules changed:"));
+
+        const opening = yield* typed({}, true);
+        expect(changedLines(opening.text)).toEqual([]);
+        expect(changedLines((yield* typed(opening.handed)).text)).toEqual([]);
+
+        const dates = yield* addWorkspaceRule(workspaceId, userId, "Write dates in Eastern time.");
+        assert.ok("rule" in dates);
+        const added = yield* typed(opening.handed);
+        expect(changedLines(added.text)).toEqual(["Rules changed: + Write dates in Eastern time."]);
+
+        const settled = yield* typed(added.handed);
+        expect(changedLines(settled.text)).toEqual([]);
+
+        yield* editWorkspaceRule(workspaceId, userId, pnpm.rule.id, "Use pnpm, never yarn.");
+        const edited = yield* typed(settled.handed);
+
+        expect(changedLines(edited.text)).toEqual([
+          "Rules changed: − Use pnpm, never npm. + Use pnpm, never yarn.",
+        ]);
+
+        yield* deleteWorkspaceRule(workspaceId, dates.rule.id);
+        const deleted = yield* typed(edited.handed);
+        expect(changedLines(deleted.text)).toEqual([
+          "Rules changed: − Write dates in Eastern time.",
+        ]);
+
+        const compacted = yield* typed(handedAfterCompaction(deleted.handed));
+        expect(changedLines(compacted.text)).toEqual([
+          "Rules changed: − Use pnpm, never npm. + Use pnpm, never yarn.",
+        ]);
+
+        const fresh = yield* typed(handedToFreshSession(compacted.handed), true);
+        expect(changedLines(fresh.text)).toEqual([]);
+        expect(changedLines((yield* typed(handedAfterCompaction(fresh.handed))).text)).toEqual([]);
       }),
   );
 });

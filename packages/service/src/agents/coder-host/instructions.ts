@@ -41,6 +41,7 @@ import {
   MANAGER_WORKING_STYLE_LINE,
   WORKING_STYLE_SAFETY_LINE,
 } from "./working-style-lines.js";
+import { workspaceRulesSection } from "./workspace-rules-lines.js";
 
 const BRIEF_JOB = {
   [AGENT_BRIEF.DESCRIPTION]:
@@ -489,6 +490,7 @@ export interface AgentInstructionsContext {
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
+  readonly rules?: readonly string[] | undefined;
   readonly place?:
     | {
         readonly checkoutPath: string;
@@ -498,6 +500,13 @@ export interface AgentInstructionsContext {
 }
 
 export function agentCoderInstructions(agent: Agent, context: AgentInstructionsContext): string {
+  const rules = workspaceRulesSection(context.rules ?? []);
+  const told = agentRoleInstructions(agent, context);
+
+  return rules === undefined ? told : `${told}\n\n${rules}`;
+}
+
+function agentRoleInstructions(agent: Agent, context: AgentInstructionsContext): string {
   const { taskId } = agent;
 
   const ownTask =
