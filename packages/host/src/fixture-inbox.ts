@@ -426,7 +426,7 @@ const AGENT = {
   INVITES: "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5",
   DIGEST: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
   ROUNDING: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
-  MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+  MANAGER: FIXTURE_IDS.MANAGER,
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
@@ -3101,6 +3101,33 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
+const MANAGER_PAGE_THREADS: readonly DescriptionCommentThread[] = [
+  {
+    id: fixtureId(330),
+    scope: DESCRIPTION_COMMENT_SCOPE.ELEMENT,
+    quote: "Rollout window",
+    page: {
+      id: FIXTURE_MANAGER_PAGE.id,
+      version: FIXTURE_MANAGER_PAGE.version,
+      element: "body > div:nth-of-type(1) > div:nth-of-type(1)",
+    },
+    section: "",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: fixtureId(331),
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: GRACE },
+        words: "Can the rollout say which pull request lands first?",
+        at: LANDED - HOUR,
+      },
+    ],
+    createdAt: LANDED - HOUR,
+    updatedAt: LANDED - HOUR,
+    revision: 1,
+  },
+];
+
 const MEDIA_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: fixtureId(320),
@@ -3135,10 +3162,6 @@ function mediaThreadsNow(): readonly DescriptionCommentThread[] {
         thread.media !== undefined && !MEDIA_THREADS.some((each) => each.id === thread.id),
     ),
   ];
-}
-
-function onFixturePage(thread: DescriptionCommentThread): boolean {
-  return thread.page?.id === FIXTURE_PAGE.id;
 }
 
 const RUN_THREADS = new Map<string, DescriptionCommentThread>();
@@ -3182,14 +3205,14 @@ function stagedComments(
 
   const laidOver = (
     staged: readonly DescriptionCommentThread[],
-    page: boolean,
+    pageId: string | undefined,
     drawn: readonly DescriptionCommentThread[] | undefined,
   ) => [
     ...staged.map((thread) => RUN_THREADS.get(thread.id) ?? thread),
     ...[...RUN_THREADS.values()].filter(
       (thread) =>
         thread.media === undefined &&
-        onFixturePage(thread) === page &&
+        thread.page?.id === pageId &&
         !staged.some((each) => each.id === thread.id),
     ),
     ...(drawn ?? []).filter(
@@ -3217,7 +3240,7 @@ function stagedComments(
       [TASK.INVITES]: {
         rows: laidOver(
           INVITES_THREADS,
-          false,
+          undefined,
           held[COMMENT_SUBJECT.DESCRIPTION][TASK.INVITES]?.rows,
         ),
       },
@@ -3225,7 +3248,18 @@ function stagedComments(
     [COMMENT_SUBJECT.PAGE]: {
       ...held[COMMENT_SUBJECT.PAGE],
       [FIXTURE_PAGE.id]: {
-        rows: laidOver(PAGE_THREADS, true, held[COMMENT_SUBJECT.PAGE][FIXTURE_PAGE.id]?.rows),
+        rows: laidOver(
+          PAGE_THREADS,
+          FIXTURE_PAGE.id,
+          held[COMMENT_SUBJECT.PAGE][FIXTURE_PAGE.id]?.rows,
+        ),
+      },
+      [FIXTURE_MANAGER_PAGE.id]: {
+        rows: laidOver(
+          MANAGER_PAGE_THREADS,
+          FIXTURE_MANAGER_PAGE.id,
+          held[COMMENT_SUBJECT.PAGE][FIXTURE_MANAGER_PAGE.id]?.rows,
+        ),
       },
     },
     [COMMENT_SUBJECT.MEDIA]: mediaById,
@@ -6656,7 +6690,7 @@ const ANSWERS: StagedAnswers = {
     ),
   }),
   [ACT_KIND.TASKS_COMMENT_START]: ({ taskId, start }) => {
-    if (taskId === undefined ? !("media" in start) : taskId !== TASK.INVITES) {
+    if (taskId === undefined ? !("media" in start || "page" in start) : taskId !== TASK.INVITES) {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
     }
 
@@ -6688,7 +6722,9 @@ const ANSWERS: StagedAnswers = {
     }
 
     if ("page" in start) {
-      if (start.page.id !== FIXTURE_PAGE.id) {
+      const shown = taskId === undefined ? FIXTURE_MANAGER_PAGE : FIXTURE_PAGE;
+
+      if (start.page.id !== shown.id) {
         return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
       }
 
@@ -6704,7 +6740,7 @@ const ANSWERS: StagedAnswers = {
               : element.words === true
                 ? DESCRIPTION_COMMENT_SCOPE.WORDS
                 : DESCRIPTION_COMMENT_SCOPE.ELEMENT,
-          quote: element?.quote ?? FIXTURE_PAGE.title,
+          quote: element?.quote ?? shown.title,
           page: element === undefined ? page : { ...page, element: element.path },
           section: element?.section ?? "",
           status: DESCRIPTION_COMMENT_STATUS.OPEN,
@@ -6734,11 +6770,15 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
     const thread =
       RUN_THREADS.get(threadId) ??
-      [...INVITES_THREADS, ...PAGE_THREADS, ...MEDIA_THREADS].find((each) => each.id === threadId);
+      [...INVITES_THREADS, ...PAGE_THREADS, ...MANAGER_PAGE_THREADS, ...MEDIA_THREADS].find(
+        (each) => each.id === threadId,
+      );
 
     if (
       thread === undefined ||
-      (taskId === undefined ? thread.media === undefined : taskId !== TASK.INVITES)
+      (taskId === undefined
+        ? thread.media === undefined && thread.page?.id !== FIXTURE_MANAGER_PAGE.id
+        : taskId !== TASK.INVITES)
     ) {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
     }

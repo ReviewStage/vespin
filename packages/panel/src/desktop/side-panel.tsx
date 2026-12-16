@@ -1900,7 +1900,7 @@ function TaskPagePane({
   const pageId = pane.page.id;
 
   const control = useDescriptionComments(
-    useMemo(() => (taskId === undefined ? undefined : { taskId, pageId }), [taskId, pageId]),
+    useMemo(() => (taskId === undefined ? { pageId } : { taskId, pageId }), [taskId, pageId]),
     true,
   );
 

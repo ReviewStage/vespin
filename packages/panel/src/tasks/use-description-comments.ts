@@ -226,7 +226,7 @@ export function useDescriptionComments(
   const drafts = useDraftWriter();
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
   const taskId = subject?.taskId;
-  const home = taskId ?? subject?.mediaId;
+  const home = taskId ?? subject?.pageId ?? subject?.mediaId;
 
   const takenBack = useCallback(
     (words: string, surface: FailureSurface, answer: TasksCommentAnswer) =>
@@ -340,6 +340,7 @@ export function useDescriptionComments(
         ? undefined
         : {
             taskId,
+            ...(pageId === undefined ? undefined : { pageId }),
             ...(mediaId === undefined ? undefined : { mediaId }),
             threads: rows ?? NO_THREADS,
             read: isSuccess,
@@ -349,6 +350,6 @@ export function useDescriptionComments(
             start,
             act,
           },
-    [home, taskId, mediaId, refused, rows, isSuccess, isError, retry, notes, start, act],
+    [home, taskId, pageId, mediaId, refused, rows, isSuccess, isError, retry, notes, start, act],
   );
 }

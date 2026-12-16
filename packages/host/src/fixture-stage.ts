@@ -18,6 +18,7 @@ export const FIXTURE_IDS = {
   AGENT: "4c8e2a6b-1d3f-4e5a-9b7c-2d4e6f8a0b1c",
   PAGE: "7a1c3e5b-9d2f-4a6c-8e0b-5f7a9c1e3b5d",
   MANAGER_PAGE: "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a",
+  MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
 } as const;
 
 export const FIXTURE_TASK_NAME = "Teammate invitations";
@@ -63,7 +64,7 @@ export const FIXTURE_MANAGER_PAGE: PageVersion = {
   title: "Release plan",
   version: 1,
   at: Date.parse("2026-10-07T17:05:00Z"),
-  shownBy: { kind: PAGE_SHOWER.AGENT, agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8" },
+  shownBy: { kind: PAGE_SHOWER.AGENT, agentId: FIXTURE_IDS.MANAGER },
   html: [
     "<!doctype html><html><head><meta charset='utf-8'><title>Release plan</title><style>",
     "html,body{margin:0;padding:0}",

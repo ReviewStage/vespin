@@ -14,6 +14,7 @@ type CommentStarted = { readonly thread: DescriptionCommentThread } | { readonly
 export interface DescriptionCommentsControl {
   readonly taskId: string | undefined;
   readonly mediaId?: string;
+  readonly pageId?: string;
   readonly threads: readonly DescriptionCommentThread[];
   readonly read: boolean;
   readonly failed: boolean;
@@ -21,6 +22,10 @@ export interface DescriptionCommentsControl {
   readonly notes: ReadonlyMap<string, string>;
   readonly start: (start: DescriptionCommentStart) => Promise<CommentStarted>;
   readonly act: (threadId: string, action: DescriptionCommentActionRequest) => Promise<boolean>;
+}
+
+export function commentsHome(control: DescriptionCommentsControl): string | undefined {
+  return control.taskId ?? control.pageId ?? control.mediaId;
 }
 
 export function openThread(thread: DescriptionCommentThread): boolean {

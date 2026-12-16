@@ -14,7 +14,11 @@ import {
 } from "@repo/features";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
-import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import {
+  MEDIA_COMMENTS_READ,
+  PAGE_COMMENTS_READ,
+  TASK_COMMENTS_READ,
+} from "@repo/features/description-comment-live";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -181,6 +185,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   commentGate: Deferred.Deferred<void> | undefined;
   commentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
   mediaCommentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
+  pageCommentLives: Record<string, PolledLive<CommentPart, typeof NOT_FOUND_LIVE>>;
   agents: Record<string, TaskAgentsSummary>;
   liveListReads: number;
   liveSince: number | undefined;
@@ -689,6 +694,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
     if (name === MEDIA_COMMENTS_READ.name) return ask(service.mediaCommentLives[params.id]);
 
+    if (name === PAGE_COMMENTS_READ.name) return ask(service.pageCommentLives[params.id]);
+
     if (name === TASK_HISTORY_READ.name) return ask(service.historyLives[params.id]);
 
     if (name === TASK_RECORD_READ.name) return ask(service.recordLives[params.id]);
@@ -710,6 +717,7 @@ export function fakeService(tasks: Task[]): FakeService {
     commentGate: undefined,
     commentLives: {},
     mediaCommentLives: {},
+    pageCommentLives: {},
     startComment: (taskId, start) =>
       Effect.sync(() => {
         if ("page" in start) throw new Error("the fake holds no page's threads");
@@ -824,6 +832,7 @@ export function fakeService(tasks: Task[]): FakeService {
         return { id };
       }),
     startMediaComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
+    startPageComment: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     actOnThread: () => Effect.succeed({ failure: TASK_CALL_FAILURE.UNANSWERED }),
     mediaCommentCounts: () => Effect.succeed({ counts: {} }),
     readCommentFile: () => Effect.succeed({ failure: TASK_CALL_FAILURE.NOT_FOUND }),
