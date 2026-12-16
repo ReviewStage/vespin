@@ -18,7 +18,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { literalsReadingUnknown } from "@repo/wire";
 import { and, asc, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
-import { Data, DateTime, Duration, Effect, Option, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
@@ -48,7 +48,9 @@ type ComposerDraftFilesRefused = ComposerDraftFileGone | ComposerDraftFilesTooLa
 
 type ComposerDraftPutRefused = ComposerDraftFilesRefused | ComposerDraftCleared;
 
-const CLEAR_KEPT_FOR = Duration.days(30);
+const CLEAR_KEPT_FOR = sql`interval '30 days'`;
+
+const CLEAR_AHEAD_ALLOWED = sql`interval '5 minutes'`;
 
 const PLACE_LOCK_SEED = 61;
 
@@ -275,7 +277,12 @@ const keepClear = SqlSchema.void({
     Database.use((db) =>
       db
         .insert(composerDraftClear)
-        .values({ userId, organizationId, placeKey, clearedAt })
+        .values({
+          userId,
+          organizationId,
+          placeKey,
+          clearedAt: sql`least(${clearedAt}, now() + ${CLEAR_AHEAD_ALLOWED})`,
+        })
         .onConflictDoUpdate({
           target: [
             composerDraftClear.userId,
@@ -305,16 +312,31 @@ const dropClear = SqlSchema.void({
     ),
 });
 
-const dropClearsBefore = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
-  execute: ({ userId, before }) =>
-    Database.use((db) =>
-      db
+const dropExpiredClears = SqlSchema.void({
+  Request: Schema.Struct({ userId: Schema.String }),
+  execute: ({ userId }) =>
+    Database.use((db) => {
+      const expired = db
+        .select({
+          userId: composerDraftClear.userId,
+          organizationId: composerDraftClear.organizationId,
+          placeKey: composerDraftClear.placeKey,
+        })
+        .from(composerDraftClear)
+        .where(
+          and(
+            eq(composerDraftClear.userId, userId),
+            lt(composerDraftClear.clearedAt, sql`now() - ${CLEAR_KEPT_FOR}`),
+          ),
+        )
+        .for("update", { skipLocked: true });
+
+      return db
         .delete(composerDraftClear)
         .where(
-          and(eq(composerDraftClear.userId, userId), lt(composerDraftClear.clearedAt, before)),
-        ),
-    ),
+          sql`(${composerDraftClear.userId}, ${composerDraftClear.organizationId}, ${composerDraftClear.placeKey}) in (${expired})`,
+        );
+    }),
 });
 
 function lockingPlace(userId: string, organizationId: string, placeKey: string) {
@@ -626,11 +648,7 @@ export function deleteComposerDraft(
 
       if (updatedAt !== undefined) {
         yield* keepClear({ userId, organizationId, placeKey, clearedAt: updatedAt });
-        const now = yield* DateTime.nowAsDate;
-        yield* dropClearsBefore({
-          userId,
-          before: new Date(now.getTime() - Duration.toMillis(CLEAR_KEPT_FOR)),
-        });
+        yield* dropExpiredClears({ userId });
       }
 
       const deleted = yield* deleteDraftQuery({
