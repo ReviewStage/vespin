@@ -3,6 +3,7 @@ import { drawsSomething } from "../../said.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarOutline } from "../avatar/avatar.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TIME_LOOK, Time } from "../time/time.js";
+import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 export const COMMENT_ELEMENT = {
   DIV: "div",
@@ -35,6 +36,8 @@ const SAID = "ui-comment-said flex-none whitespace-pre font-ui-regular text-mute
 const STATUS = "ui-comment-status inline-flex flex-none items-baseline";
 const TIME = "ui-comment-time flex-none";
 const EDITED = "ui-comment-edited flex-none";
+
+const UNREAD = "ui-comment-unread size-status-dot flex-none self-center rounded-disc bg-accent-ink";
 
 const TRAILING =
   "ui-comment-trailing ms-auto inline-flex h-lh flex-none items-center gap-control-gap self-start";
@@ -74,6 +77,7 @@ export function Comment({
   at,
   now,
   edited,
+  unread,
   trailing,
   as: Element = COMMENT_ELEMENT.DIV,
   ref,
@@ -87,6 +91,7 @@ export function Comment({
   at?: number | undefined;
   now?: number | undefined;
   edited?: ReactNode;
+  unread?: string | undefined;
   trailing?: ReactNode;
   as?: CommentElement;
   ref?: Ref<HTMLElement> | undefined;
@@ -143,6 +148,12 @@ export function Comment({
           >
             {edited}
           </Text>
+        )}
+        {unread === undefined ? null : (
+          <>
+            <span className={UNREAD} aria-hidden="true" />
+            <VisuallyHidden>{unread}</VisuallyHidden>
+          </>
         )}
         {trailing === undefined ? null : <span className={TRAILING}>{trailing}</span>}
       </HeadLine>

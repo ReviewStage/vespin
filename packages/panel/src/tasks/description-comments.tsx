@@ -7,7 +7,11 @@ import {
 } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
-import { threadComments, threadLookSends } from "@repo/features/description-comment-model";
+import {
+  threadComments,
+  threadLookSends,
+  threadUnread,
+} from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -211,6 +215,7 @@ import {
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
+import { useHeldUnread } from "./unread-listing.js";
 import { useOpenLink } from "./use-open-link.js";
 import {
   useWordsDatePicker,
@@ -410,6 +415,8 @@ const COMMENT_WORDS = {
   NOT_SENT: "This comment could not be sent.",
   NOT_SENT_MANY: "These comments could not be sent.",
   YOU: "You",
+  UNREAD: "Unread",
+  PIN_UNREAD: ", unread",
 } as const;
 
 type WriterSubjectResult = { subject: AgentSubject; elsewhere: boolean };
@@ -466,6 +473,7 @@ function WrittenComment({
   said,
   at,
   now,
+  unread = false,
   trailing,
   children,
 }: {
@@ -474,13 +482,22 @@ function WrittenComment({
   said?: string;
   at: number;
   now: number;
+  unread?: boolean;
   trailing?: ReactNode;
   children?: ReactNode;
 }): React.JSX.Element {
   const { author, nameRef } = useWriter(writer, agents);
 
   return (
-    <Comment author={author} nameRef={nameRef} said={said} at={at} now={now} trailing={trailing}>
+    <Comment
+      author={author}
+      nameRef={nameRef}
+      said={said}
+      at={at}
+      now={now}
+      unread={unread ? COMMENT_WORDS.UNREAD : undefined}
+      trailing={trailing}
+    >
       {children}
     </Comment>
   );
@@ -583,12 +600,14 @@ function CommentEntry({
   first,
   doors,
   now,
+  unread = false,
 }: {
   thread: DescriptionCommentThread;
   entry: DescriptionCommentEntry;
   first: boolean;
   doors: ThreadDoors;
   now: number;
+  unread?: boolean;
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
 
@@ -760,6 +779,7 @@ function CommentEntry({
         agents={doors.agents}
         at={entry.at}
         now={now}
+        unread={unread}
         trailing={
           <>
             {entry.editedAt === undefined ? null : (
@@ -1453,6 +1473,7 @@ function ThreadCard({
   onClose,
   quote = false,
   pointed = false,
+  unread = false,
   onShowWords,
 }: {
   thread: DescriptionCommentThread;
@@ -1463,6 +1484,7 @@ function ThreadCard({
   onClose?: (() => void) | undefined;
   quote?: boolean;
   pointed?: boolean;
+  unread?: boolean;
   onShowWords?: (() => void) | undefined;
 }): React.JSX.Element {
   const now = useMinute();
@@ -1575,6 +1597,7 @@ function ThreadCard({
                 first={entry.id === first?.id}
                 doors={doors}
                 now={now}
+                unread={unread && entry.id === first?.id}
               />
             ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
               <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
@@ -2896,6 +2919,7 @@ function ThreadList({
     true,
   );
 
+  const unreadListed = useHeldUnread(listed, doors.me, true);
   const rows = [...held.drawn].sort((a, b) => listedRank(a) - listedRank(b));
   const keys = rows.map((card) => card.id);
   const none = !control.failed && rows.length === 0 && control.read;
@@ -2959,6 +2983,7 @@ function ThreadList({
                       open
                       place={THREAD_PLACE.LIST}
                       quote
+                      unread={unreadListed.has(card.thread.id)}
                       doors={doors}
                       onShowWords={onShowWords(card.thread)}
                     />
@@ -3409,13 +3434,17 @@ function PagePin({
   const fallback: DescriptionCommentWriter = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER };
   const { author } = useWriter(first?.writer ?? fallback, doors.agents);
   const comments = threads.length;
+  const { me } = doors;
+  const unread = me !== undefined && threads.some((each) => threadUnread(each, me) === true);
+  const label = countWords(comments, TERM.COMMENT);
 
   return (
     <CommentPin
       cardAt={cardAt}
       author={author}
       count={comments}
-      label={countWords(comments, TERM.COMMENT)}
+      unread={unread}
+      label={unread ? `${label}${COMMENT_WORDS.PIN_UNREAD}` : label}
       open={open}
       stands={stands}
       onPress={onOpen}
