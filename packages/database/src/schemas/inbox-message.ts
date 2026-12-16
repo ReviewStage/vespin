@@ -26,6 +26,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { searchDocument, trigramIndexed } from "../search-expressions.js";
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { oauthClient, user } from "./auth.js";
@@ -100,6 +101,8 @@ export const inboxMessage = pgTable(
       .on(table.agentId, table.threadRoot, table.seq)
       .where(sql`${table.threadRoot} is not null`),
     index("inbox_message_turn").on(table.turnId).where(sql`${table.turnId} is not null`),
+    index("inbox_message_search").using("gin", searchDocument(table.text)),
+    index("inbox_message_search_trigram").using("gin", trigramIndexed(table.text)),
     check(
       "inbox_message_place",
       sql`(${table.agentId} is null) = (${table.chatId} is null) and (${table.itemId} is not null or ${table.chatId} is not null) and (${table.chatId} is null or ${table.authorName} is not null)`,

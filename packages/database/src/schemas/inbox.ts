@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { searchDocument, trigramIndexed } from "../search-expressions.js";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { organization, user } from "./auth.js";
@@ -55,5 +56,7 @@ export const inboxItem = pgTable(
     index("inbox_item_task_updated").on(table.taskId, table.updatedAt),
     index("inbox_item_org_updated").on(table.organizationId, table.updatedAt),
     index("inbox_item_user_status_updated").on(table.userId, table.status, table.updatedAt),
+    index("inbox_item_search").using("gin", searchDocument(table.title)),
+    index("inbox_item_search_trigram").using("gin", trigramIndexed(table.title)),
   ],
 );
