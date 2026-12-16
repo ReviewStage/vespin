@@ -244,15 +244,6 @@ const findReachableTask = SqlSchema.findOneOption({
     ),
 });
 
-const findTaskWorkspace = SqlSchema.findOneOption({
-  Request: Schema.Struct({ taskId: Schema.String }),
-  Result: Schema.Struct({ organizationId: Schema.String }),
-  execute: ({ taskId }) =>
-    Database.use((db) =>
-      db.select({ organizationId: task.organizationId }).from(task).where(eq(task.id, taskId)),
-    ),
-});
-
 const PictureAskSchema = Schema.Struct({ userId: Schema.String, attachmentId: Schema.String });
 
 const PictureSchema = Schema.Struct({
@@ -1666,13 +1657,7 @@ export function withdrawDescriptionCommentAsk(
 ): TaskStoreEffect<void> {
   return inTransaction(
     Effect.gen(function* () {
-      const owner = yield* findTaskWorkspace({ taskId });
-
-      if (Option.isNone(owner)) return;
-      const taken = yield* findKeyedThread({ workspaceId: owner.value.organizationId, clientKey });
-
-      if (Option.isNone(taken)) return;
-      yield* Database.use((db) =>
+      const removed = yield* Database.use((db) =>
         db
           .delete(descriptionComment)
           .where(
@@ -1681,9 +1666,14 @@ export function withdrawDescriptionCommentAsk(
               eq(descriptionComment.clientKey, clientKey),
               eq(descriptionComment.kind, DESCRIPTION_COMMENT_ENTRY.ASKED),
             ),
-          ),
+          )
+          .returning({ threadId: descriptionComment.threadId }),
       );
-      yield* movedOn(taken.value.threadId, yield* DateTime.nowAsDate);
+      const now = yield* DateTime.nowAsDate;
+
+      for (const threadId of new Set(removed.map((row) => row.threadId))) {
+        yield* movedOn(threadId, now);
+      }
     }),
   );
 }
