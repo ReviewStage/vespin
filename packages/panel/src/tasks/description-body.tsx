@@ -320,7 +320,7 @@ function DescriptionByline({
           <SavedTick saves={saves} />
         )
       }
-      end={comments ? <CommentsToggle /> : undefined}
+      end={comments ? <CommentsToggle readerId={place.reader.readerId} /> : undefined}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { unreadOpenThreads } from "@repo/features/description-comment-model";
 import {
   DESCRIPTION_COMMENT_BOUNDS,
   DESCRIPTION_COMMENT_SCOPE,
@@ -6,7 +7,15 @@ import {
 import type { FrameBox } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { countWords, TERM } from "@repo/features/words";
-import { COMMENT_PIN_STANDS, type CommentPinStands, TextButton, Tooltip } from "@repo/ui";
+import {
+  COMMENT_PIN_STANDS,
+  CORNER_COUNT_PLACE,
+  type CommentPinStands,
+  CornerCount,
+  TextButton,
+  Tooltip,
+  VisuallyHidden,
+} from "@repo/ui";
 import {
   openThread,
   PENDING_THREAD,
@@ -196,21 +205,40 @@ export function CommentFocusScope({
   );
 }
 
-export function CommentsToggle(): React.JSX.Element | null {
+export function unreadComments(
+  threads: readonly DescriptionCommentThread[],
+  readerId: string | undefined,
+): number {
+  return readerId === undefined ? 0 : (unreadOpenThreads(threads, readerId) ?? 0);
+}
+
+export function unreadLabel(label: string, unread: number): string {
+  return unread === 0 ? label : `${label}, ${unread} unread`;
+}
+
+export function CommentsToggle({
+  readerId,
+}: {
+  readerId: string | undefined;
+}): React.JSX.Element | null {
   const control = useDescriptionCommentsControlOrUndefined();
   const { listing, onListing } = useCommentFocus();
 
   if (control === undefined || control.threads.length === 0) return null;
   const listed = listing !== undefined;
+  const unread = unreadComments(control.threads, readerId);
 
   return (
     <span className={`${COMMENTS_TOGGLE_CLASS} actor-line`}>
-      <Tooltip label={listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST}>
+      <Tooltip label={unreadLabel(listed ? TOGGLE_WORDS.MARGIN : TOGGLE_WORDS.LIST, unread)}>
         <TextButton
           aria-expanded={listed}
           onClick={() => onListing(listed ? undefined : COMMENTS_FILTER.OPEN)}
         >
-          <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
+          <CornerCount count={unread} place={CORNER_COUNT_PLACE.INLINE}>
+            <ReplayUnmask>{commentCount(control.threads.length)}</ReplayUnmask>
+          </CornerCount>
+          {unread === 0 ? null : <VisuallyHidden>{unreadLabel("", unread)}</VisuallyHidden>}
         </TextButton>
       </Tooltip>
     </span>
