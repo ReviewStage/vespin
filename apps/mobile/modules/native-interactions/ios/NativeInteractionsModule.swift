@@ -28,10 +28,11 @@ private enum ModifierName {
   static let rowTime = RowTimeModifier.name
   static let workingBreath = WorkingBreathModifier.name
   static let dictationWave = DictationWaveModifier.name
+  static let sparedMarks = SparedMarksModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     keepsPlace, floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, dropOnRow, rowMenu, rowSwipes, rowHeard, headerMenu,
-    rowTime, workingBreath, dictationWave,
+    rowTime, workingBreath, dictationWave, sparedMarks,
   ]
 }
 
@@ -118,6 +119,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.dictationWave) { params, appContext, _ in
         return try DictationWaveModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.sparedMarks) { params, appContext, _ in
+        return try SparedMarksModifier(from: params, appContext: appContext)
       }
     }
 
