@@ -39,6 +39,7 @@ import { askAct } from "../act.js";
 import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
+import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -429,5 +430,9 @@ export function DraftsPage({
 export function DraftsPlace(): React.JSX.Element {
   const { tasks, room, phoneAccount } = useShellPlaces();
 
-  return <DraftsPage tasks={tasks} room={room} phoneStart={phoneAccount} />;
+  return (
+    <PageFind page={FIND_PAGE.DRAFTS} active={tasks.shown}>
+      <DraftsPage tasks={tasks} room={room} phoneStart={phoneAccount} />
+    </PageFind>
+  );
 }

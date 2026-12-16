@@ -74,6 +74,7 @@ export interface FindTally {
 
 export const FIND_PAGE = {
   INBOX: "inbox",
+  DRAFTS: "drafts",
   AUTOMATIONS: "automations",
   BOARD: "board",
   VERSION_HISTORY: "version-history",
