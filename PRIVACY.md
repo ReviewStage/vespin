@@ -27,14 +27,10 @@ We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
 attachments, and saved memories. Members of a workspace can see its content,
 except tasks on repositories their GitHub access doesn't reach and other
-members' private agents. Your unsent replies to agents and inbox items, with
-the pictures and files attached to them, are stored so they follow you to your
-other devices; only you can see them, and they are deleted once sent, cleared,
-or discarded. Video and audio attached to a draft stay on the device that
-added them. A message that links to another Vespin message keeps a copy of
-that message's author, time, words, and chat or thread name, visible to
-anyone who can read yours, unless you chose Only show link. Content is not
-end-to-end encrypted, and our operators can read it.
+members' private agents. Your drafts sync to your other devices and are
+visible only to you. A message that links to another Vespin message keeps a
+copy of it for anyone who can read yours. Content is not end-to-end
+encrypted, and our operators can read it.
 
 ### Agent conversations
 
@@ -70,19 +66,12 @@ read it.
 If you connect an integration (such as Linear, Slack, Gmail, or your own MCP
 server), we store its token encrypted, and your agents can read and act on
 whatever that grant allows without asking you first. What the integration
-returns goes to the agent's model and transcript. Link previews from your
-connections are shown only to you and not stored.
-
-If your workspace adds Vespin's Slack bot, agents can read and post in the
-channels it is in, private ones included, and what they read lands in
-transcripts that every member who can open the task can read. Your replies
-in a thread mirrored to Slack, with their attachments, and the pictures and
-recordings agents post there are visible to that channel's readers, and a
-Page linked from a Manager's Slack reply can be opened by anyone with its
-link, without signing in, until the Page is deleted. Vespin's Linear app
-reads only the Linear workspace's name at install and keeps no token; the
-Linear issues and comments that trigger your automations, with their
-authors' names, reach the agents those automations start.
+returns goes to the agent's model and transcript. If your workspace adds
+Vespin's Slack bot, agents can read and post in the channels it is in,
+private ones included, and what they read lands in transcripts that every
+member who can open the task can read. Your replies and attachments in a
+thread mirrored to Slack are posted there for that channel's readers, and
+anyone with the link to a Page shared there can open it.
 
 ### Your Mac and your own machines
 
@@ -91,8 +80,7 @@ output and screenshots of an allowed app's window are sent to the agent's
 model and stored in its transcript, unredacted**; recordings of an app are
 stored in the transcript only. Agents running on your own
 machines use that machine's existing logins, including its GitHub sign-in, and
-act with everything that sign-in can reach. A machine that runs agents reports
-its status and its agents' VMs to Vespin.
+act with everything that sign-in can reach.
 
 ### Usage data and session replays
 
@@ -104,14 +92,13 @@ output, and connected tool data) are masked before a recording leaves your
 device. Mac and web replays go to PostHog under your account's id, name, and
 email; iOS replays go to Sentry under your account's id. Turning off Settings ›
 Account › "Share usage data" stops that device's counts, replays, and error
-reports; the Service still counts and reports on its own work.
+reports.
 
 ### Error and performance data
 
 The apps and the Service send error reports, crash reports, and performance
-traces to Sentry. These may include what an error or log line says, stack
-traces, device details, and your IP address, and name your account by its id
-only.
+traces to Sentry. These may include error and log messages, stack traces,
+device details, and your IP address, and name your account by its id only.
 
 ### Feedback and setup answers
 
@@ -133,8 +120,7 @@ workspace data on your device, deleted when you sign out. On iPhone it is
 protected by Data Protection; on a Mac, by your account's file permissions
 and, where you turn it on, FileVault. The iOS app adds tasks and threads to
 your device's Spotlight index, which stays on the device, and offers the item
-you're viewing to your other Apple devices through Handoff. TestFlight builds
-check vespin.dev for app updates without identifying your account.
+you're viewing to your other Apple devices through Handoff.
 
 ## 3\. Legal basis for processing
 
@@ -174,10 +160,9 @@ data with:
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
-  and Instabox (sandboxes, for a workspace that runs its cloud agents on
-  them), Neon (database), PostHog (usage data and Mac and web session replays), Sentry
-  (error monitoring and iOS session replays), Resend (email), Metronome and
-  Stripe (billing), and Slack.
+  and Instabox (sandboxes), Neon (database), PostHog (usage data and Mac and
+  web session replays), Sentry (error monitoring and iOS session replays),
+  Resend (email), Metronome and Stripe (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Workspace members:** content in a workspace is visible to its members.
 - **Legal requirements:** where required by law, regulation, or legal process.
@@ -194,10 +179,8 @@ authorities of a breach as required by law.
 We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes and drives are deleted shortly after an agent
-is archived, or after 7 days of inactivity; if a cleanup fails, a copy may
-remain. Between turns, an agent's checkout may be kept as a snapshot or on a
-drive until it expires or is replaced, or the agent or its workspace is
-deleted.
+is archived, or after 7 days of inactivity, and sandbox snapshots when they
+expire or the agent is deleted; if a cleanup fails, a copy may remain.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to

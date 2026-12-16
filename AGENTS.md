@@ -69,8 +69,13 @@ never hand-build one. A missing control or variant is added there.
   become unreachable once it is deleted. Saved secrets are sealed at rest.
   Disconnecting a Google account purges its results, as Google requires.
 - Sentry runs with default data collection, minus model inputs and outputs and
-  request bodies, so what an error or log line says can reach it. Update
-  `PRIVACY.md` whenever what leaves a device changes.
+  request bodies, so what an error or log line says can reach it.
+- `PRIVACY.md` names categories, never features. Change it when, and only
+  when, a change adds a kind of data, a recipient (a third party, or an
+  audience such as anyone with a link), or a retention it does not already
+  cover; a feature inside a category it names leaves it alone. Edit a
+  sentence before adding one. `[check: scripts/repository-checks.sh]` holds
+  it to 2,000 words.
 - Session replay (`packages/panel/src/session-replay.ts`) records app chrome
   and names, and masks inputs, code (`pre`, `code`), media/canvases, and any
   user content or secrets wrapped in `@repo/ui`'s `ReplayPrivate` (inherited
