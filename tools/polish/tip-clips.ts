@@ -35,7 +35,7 @@ import {
   tipClipFile,
   tipClipProblems,
 } from "./tip-clip-budget.ts";
-import { TIP_RECIPES, type TipRecipe } from "./tip-recipes.ts";
+import { TIP_RECIPES, type TipFocus, type TipRecipe } from "./tip-recipes.ts";
 import { WIDE_FRAME } from "./viewport.ts";
 
 const LEAD_MS = 900;
@@ -114,7 +114,29 @@ function even(value: number): number {
   return Math.max(2, Math.round(value / 2) * 2);
 }
 
-function cropFor(box: Box, frame: { readonly width: number; readonly height: number }): Crop {
+function focusedBox(box: Box, focus: TipFocus): Box {
+  const height = focus.width / ASPECT;
+  const x = focus.left === undefined ? box.x + box.width / 2 - focus.width / 2 : box.x + focus.left;
+  const y = focus.top === undefined ? box.y + box.height / 2 - height / 2 : box.y + focus.top;
+
+  return { x, y, width: focus.width, height };
+}
+
+function cropFor(
+  box: Box,
+  frame: { readonly width: number; readonly height: number },
+  focus: TipFocus | undefined,
+): Crop {
+  if (focus !== undefined) {
+    const shown = focusedBox(box, focus);
+    const width = even(Math.min(shown.width, frame.width));
+    const height = even(width / ASPECT);
+    const x = Math.min(Math.max(0, Math.round(shown.x)), frame.width - width);
+    const y = Math.min(Math.max(0, Math.round(shown.y)), frame.height - height);
+
+    return { x, y, width, height };
+  }
+
   const padded = {
     width: Math.max(box.width + CROP_PADDING * 2, TIP_CLIP.WIDTH),
     height: Math.max(box.height + CROP_PADDING * 2, TIP_CLIP.HEIGHT),
@@ -229,7 +251,7 @@ async function record(
 
     for (const problem of problems) say(`note: ${recipe.id} (${theme}): ${problem}`);
 
-    return { video, startSeconds, posterSeconds, crop: cropFor(box, frame) };
+    return { video, startSeconds, posterSeconds, crop: cropFor(box, frame, recipe.focus) };
   } finally {
     await context.close();
   }
