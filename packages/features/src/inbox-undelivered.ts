@@ -181,6 +181,24 @@ export function undeliveredDraft(
   return { ...picks, press, note: reply.text, attachments: reply.attachments };
 }
 
+export interface UndeliveredAnswers {
+  readonly holdsAsk: boolean;
+  readonly compact: readonly UndeliveredReply[];
+}
+
+export function undeliveredAnswers(
+  thread: readonly InboxMessage[] | undefined,
+  lines: readonly UndeliveredReply[],
+): UndeliveredAnswers {
+  const askId = openAskOf(thread ?? [])?.message.id;
+  const holding = (line: UndeliveredReply) => askId !== undefined && line.answers?.ask === askId;
+
+  return {
+    holdsAsk: lines.some(holding),
+    compact: lines.filter((line) => line.answers !== undefined && !holding(line)),
+  };
+}
+
 export function withoutUndeliveredAnswers<Answered>(
   answered: ReadonlyMap<string, Answered>,
   lines: readonly Pick<UndeliveredReply, "key">[],

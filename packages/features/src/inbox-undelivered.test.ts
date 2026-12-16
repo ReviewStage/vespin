@@ -3,6 +3,7 @@ import { inboxThreadMessages } from "./inbox-list-model.js";
 import { inboxAnsweredAsks } from "./inbox-settled-asks.js";
 import {
   type UndeliveredReply,
+  undeliveredAnswers,
   undeliveredSettled,
   withoutUndeliveredAnswers,
   withUndelivered,
@@ -65,11 +66,24 @@ const REFUSED: UndeliveredReply = {
 };
 
 describe("an answer that was not delivered", () => {
-  it("is drawn as its compact stamp, not a second copy of the ask still open below it", () => {
+  it("stands in for the open ask, so the thread draws one card with its picks, not an empty one beside it", () => {
     const item = withUndelivered(itemOf([asked(INBOX_ASK_STATUS.OPEN)]), [REFUSED], undefined);
-    const thread = item.thread ?? [];
+    const held = undeliveredAnswers(item.thread, [REFUSED]);
 
-    expect(withoutUndeliveredAnswers(inboxAnsweredAsks(thread), [REFUSED]).size).toBe(0);
+    expect(held.holdsAsk).toBe(true);
+    expect([
+      ...withoutUndeliveredAnswers(inboxAnsweredAsks(item.thread ?? []), held.compact).keys(),
+    ]).toEqual([REFUSED.key]);
+  });
+
+  it("draws as its compact stamp once its ask is no longer the open one", () => {
+    const item = withUndelivered(itemOf([asked(INBOX_ASK_STATUS.ANSWERED)]), [REFUSED], undefined);
+    const held = undeliveredAnswers(item.thread, [REFUSED]);
+
+    expect(held.holdsAsk).toBe(false);
+    expect(withoutUndeliveredAnswers(inboxAnsweredAsks(item.thread ?? []), held.compact).size).toBe(
+      0,
+    );
     expect(inboxThreadMessages(item, "Product", READER).at(-1)?.stamp?.words).toBe(
       'Chose "Approve & merge"',
     );

@@ -56,7 +56,7 @@ import {
   shownSettledAnswer,
   threadResolvedAsk,
 } from "@repo/features/inbox-settled-asks";
-import { withoutUndeliveredAnswers } from "@repo/features/inbox-undelivered";
+import { undeliveredAnswers, withoutUndeliveredAnswers } from "@repo/features/inbox-undelivered";
 import {
   INBOX_BOUNDS,
   INBOX_STATUS,
@@ -626,17 +626,22 @@ export function useThreadDrawn(
     [undelivered.item, agentName, readerId],
   );
 
+  const heldAnswers = useMemo(
+    () => undeliveredAnswers(item.thread, undelivered.lines),
+    [item.thread, undelivered.lines],
+  );
+
   const settledAsks = useMemo(() => {
     const thread = undelivered.item.thread ?? [];
 
     return {
-      answered: withoutUndeliveredAnswers(inboxAnsweredAsks(thread), undelivered.lines),
-      inWords: withoutUndeliveredAnswers(inboxAnsweredInWords(thread), undelivered.lines),
+      answered: withoutUndeliveredAnswers(inboxAnsweredAsks(thread), heldAnswers.compact),
+      inWords: withoutUndeliveredAnswers(inboxAnsweredInWords(thread), heldAnswers.compact),
       resolvedNotes: inboxResolvedNoteAsks(undelivered.item, thread),
       marked: inboxAnsweredMarks(thread),
       setAside: inboxSetAsideAsks(thread),
     };
-  }, [undelivered.item, undelivered.lines]);
+  }, [undelivered.item, heldAnswers]);
 
   const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
 
@@ -721,6 +726,7 @@ export function useThreadDrawn(
     whole && root !== undefined ? { root: root.id, count: carried.length - 1 } : undefined;
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
+  const compactLines = new Set(heldAnswers.compact.map((line) => line.key));
 
   const openOptionPage = useOpenOptionPage(workspaceId, openLink);
 
@@ -831,7 +837,7 @@ export function useThreadDrawn(
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
       ...answeredParts(
-        undeliveredLines.has(message.id) ? { ...message, values: undefined } : message,
+        compactLines.has(message.id) ? { ...message, values: undefined } : message,
         shownAnswer,
         { title: askTitle, links: askLinks, doors: askDoors },
       ),
@@ -922,9 +928,12 @@ export function useThreadDrawn(
   const threadAsk = threadAsking(item, answer, askDoors, seen, otherAsk);
   const composes = setup === undefined;
 
-  const asking = messages.some((message) => message.id === threadAsk?.messageId)
-    ? threadAsk
-    : undefined;
+  const asking =
+    !heldAnswers.holdsAsk && messages.some((message) => message.id === threadAsk?.messageId)
+      ? threadAsk
+      : undefined;
+
+  const askInThread = asking !== undefined || heldAnswers.holdsAsk;
 
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
@@ -966,6 +975,7 @@ export function useThreadDrawn(
       workspaceStepOf,
     },
     asking,
+    askInThread,
     otherAsk,
     composes,
     askDoors,
@@ -1058,7 +1068,7 @@ function ThreadDetail({
     thread.older.load();
   }, [focusMessage, thread.messages, thread.older]);
   const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
-  const { reacting, asking, composes, askDoors, withPictures } = thread;
+  const { reacting, asking, askInThread, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
@@ -1142,7 +1152,7 @@ function ThreadDetail({
                 agentName={agentName}
                 place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
-                askInThread={asking !== undefined}
+                askInThread={askInThread}
                 forOther={thread.otherAsk}
                 inColumn
               />
@@ -1190,7 +1200,7 @@ function ThreadDetail({
               agentName={agentName}
               place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
               doors={askDoors}
-              askInThread={asking !== undefined}
+              askInThread={askInThread}
               forOther={thread.otherAsk}
             />
           ) : null
