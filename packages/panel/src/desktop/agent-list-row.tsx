@@ -230,10 +230,7 @@ export function AgentListRow({
   const [startingAgent, setStartingAgent] = useState(false);
 
   const startsAgents: ManagerOfAgent | undefined =
-    look === AGENT_ROW_LOOK.SIDEBAR &&
-    isManager(agent) &&
-    !isChiefOfStaff(agent) &&
-    agent.workspaceId !== undefined
+    look === AGENT_ROW_LOOK.SIDEBAR && isManager(agent) && agent.workspaceId !== undefined
       ? {
           id: agent.id,
           ...(agent.face === undefined ? undefined : { face: agent.face }),
