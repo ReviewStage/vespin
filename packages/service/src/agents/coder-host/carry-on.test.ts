@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { latestTurnsOf, readAgent } from "@repo/database/models/agent-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -39,6 +39,31 @@ it.layer(getTestDB())("a cut-off turn's carry-on", (it) => {
       const turn = (yield* latestTurnsOf(userId, [agent.conversationId])).get(agent.conversationId);
 
       assert.deepEqual(yield* decidedCarryOn(agent, turn), {
+        outcome: CARRY_ON_OUTCOME.RESUME,
+        reason: CARRY_ON_REASON.RUNNER_LOST,
+      });
+    }),
+  );
+
+  it.effect("resumes a cloud agent's turn that made no progress before its deadline", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+      yield* openRunningTurn({ userId, conversationId: agent.conversationId }, []);
+
+      yield* settleRunnerLostTurns(
+        yield* storeWriter({ tools: CODER_TOOL_SET }),
+        agent.conversationId,
+        yield* Clock.currentTimeMillis,
+        undefined,
+        undefined,
+        TURN_FAILURE.NO_PROGRESS,
+      );
+
+      const turn = (yield* latestTurnsOf(userId, [agent.conversationId])).get(agent.conversationId);
+
+      expect(yield* decidedCarryOn(agent, turn)).toEqual({
         outcome: CARRY_ON_OUTCOME.RESUME,
         reason: CARRY_ON_REASON.RUNNER_LOST,
       });
