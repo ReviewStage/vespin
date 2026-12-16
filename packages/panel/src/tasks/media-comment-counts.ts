@@ -8,9 +8,12 @@ import { useMediaCommentsContext } from "./media-comments-context.js";
 
 const COUNTS_FRESH_MS = 30_000;
 
+const COUNTS_UNANSWERED = new Error("The open comment counts went unanswered.");
+
 interface CountAsk {
   readonly id: string;
   readonly answer: (open: number) => void;
+  readonly fail: () => void;
 }
 
 let asked: CountAsk[] = [];
@@ -23,19 +26,24 @@ function sendAsked(): void {
     const batch = sent.slice(from, from + DESCRIPTION_COMMENT_BOUNDS.MAX_COUNTED_MEDIA);
     const ids = [...new Set(batch.map((each) => each.id))];
 
-    void askAct(ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS, { ids })
-      .then((answer) => ("failure" in answer ? {} : answer.counts))
-      .catch(() => ({}))
-      .then((counts: Readonly<Record<string, { readonly open: number }>>) => {
-        for (const each of batch) each.answer(counts[each.id]?.open ?? 0);
-      });
+    void askAct(ACT_KIND.TASKS_MEDIA_COMMENT_COUNTS, { ids }).then(
+      (answer) => {
+        for (const each of batch) {
+          if ("failure" in answer) each.fail();
+          else each.answer(answer.counts[each.id]?.open ?? 0);
+        }
+      },
+      () => {
+        for (const each of batch) each.fail();
+      },
+    );
   }
 }
 
 function openCommentsOf(id: string): Promise<number> {
-  return new Promise((answer) => {
+  return new Promise((answer, fail) => {
     if (asked.length === 0) queueMicrotask(sendAsked);
-    asked.push({ id, answer });
+    asked.push({ id, answer, fail: () => fail(COUNTS_UNANSWERED) });
   });
 }
 
