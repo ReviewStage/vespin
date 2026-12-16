@@ -10,7 +10,7 @@ import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { fileName } from "@repo/features/code-ref-words";
-import { ENTITY_KIND, type EntityKind } from "@repo/features/entity-kind";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -164,6 +164,7 @@ import {
   panelCommandOf,
 } from "../command-items.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { MessageHitIcon } from "../entities/message-hit-icon.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
@@ -1188,13 +1189,6 @@ function inboxRow(
   });
 }
 
-const MESSAGE_HIT_GLYPH = {
-  [MESSAGE_HIT_OPENING.CHAT]: ENTITY_KIND.MESSAGE,
-  [MESSAGE_HIT_OPENING.THREAD]: ENTITY_KIND.MESSAGE,
-  [MESSAGE_HIT_OPENING.INBOX]: ENTITY_KIND.INBOX_ITEM,
-  [MESSAGE_HIT_OPENING.TASK]: ENTITY_KIND.PLAN,
-} as const satisfies Record<MessageHitOpening["kind"], EntityKind>;
-
 function messageRow(
   { hit, opening }: OpenedMessageHit,
   seams: {
@@ -1209,7 +1203,7 @@ function messageRow(
   return {
     replayMasked: true,
     replayPrivate: true,
-    icon: <EntityGlyph kind={MESSAGE_HIT_GLYPH[opening.kind]} />,
+    icon: <MessageHitIcon hit={hit} />,
     label,
     terms: [label],
     snippet: { text: hit.snippet, ranges: messageHitMarks(hit) },
