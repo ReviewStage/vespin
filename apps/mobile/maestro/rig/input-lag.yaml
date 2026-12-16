@@ -11,7 +11,7 @@ env:
           env:
             LINK: "vespin://inbox"
       - extendedWaitUntil:
-          visible: "Home|No conversations yet|No tasks yet|Tasks"
+          visible: "Home|No conversations yet|No tasks yet|Tasks|Skip"
           timeout: 120000
 - runFlow:
     when:
