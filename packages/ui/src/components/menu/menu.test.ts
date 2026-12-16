@@ -1314,6 +1314,47 @@ test("the contextmenu Android sends for a hold opens nothing more, whether it co
   expect(opened).toEqual([]);
 });
 
+test("a click or tap on the row a right-click opened the menu from closes it, and only the next one acts on the row", () => {
+  vi.useFakeTimers();
+  const opened: string[] = [];
+  mount(createElement(HeldRow, { opened }));
+  const row = button("Row");
+
+  const click = (target: HTMLElement, pointerType = "mouse") =>
+    act(() => {
+      target.dispatchEvent(pointer("pointerdown", pointerType, 40, 20));
+      target.dispatchEvent(pointer("pointerup", pointerType, 40, 20));
+      vi.advanceTimersByTime(pointerType === "touch" ? 300 : 0);
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+
+  act(() => {
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }),
+    );
+  });
+  expect(openMenu()).not.toBeNull();
+
+  click(row);
+  expect(openMenu()).toBeNull();
+  expect(opened).toEqual([]);
+
+  click(row);
+  expect(opened).toEqual(["Row"]);
+
+  act(() => {
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }),
+    );
+  });
+  click(row, "touch");
+  expect(openMenu()).toBeNull();
+  expect(opened).toEqual(["Row"]);
+
+  click(row, "touch");
+  expect(opened).toEqual(["Row", "Row"]);
+});
+
 test("a row taken away while a touch is held on it leaves no hold behind to open its menu later", () => {
   const { row } = heldRow();
   down(row, "touch");
