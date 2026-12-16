@@ -55,7 +55,7 @@
   "packages/panel/src/tasks/agent-goal.tsx": 1,
   "packages/panel/src/tasks/agent-model-chip.tsx": 1,
   "packages/panel/src/tasks/agent-pull-request-tab.tsx": 1,
-  "packages/panel/src/tasks/attachment-viewer.tsx": 2,
+  "packages/panel/src/tasks/attachment-viewer.tsx": 1,
   "packages/panel/src/tasks/block-picker.tsx": 1,
   "packages/panel/src/tasks/changes-list.tsx": 1,
   "packages/panel/src/tasks/cloud-browser-pane.tsx": 3,

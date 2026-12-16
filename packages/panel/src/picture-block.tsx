@@ -260,6 +260,7 @@ export function PictureBlock({
   comparison,
   fit = PICTURE_FIT.DOCUMENT,
   openComments = 0,
+  onOpenComments,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
@@ -273,6 +274,7 @@ export function PictureBlock({
   comparison?: RecordingComparison | undefined;
   fit?: PictureFit | undefined;
   openComments?: number | undefined;
+  onOpenComments?: (() => void) | undefined;
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
@@ -344,18 +346,29 @@ export function PictureBlock({
 
   if (state.kind === PICTURE_STATE.READY) {
     const open = onOpen;
+    const openCommentsOf = onOpenComments;
 
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PictureTile
-          name={alt}
-          pointerOpens={pointerOpens}
-          onOpen={(event) => {
-            event.stopPropagation();
-            open?.();
-          }}
+        <PictureCommentCount
+          count={openComments}
+          onPress={
+            openCommentsOf === undefined
+              ? undefined
+              : (event) => {
+                  event.stopPropagation();
+                  openCommentsOf();
+                }
+          }
         >
-          <PictureCommentCount count={openComments}>
+          <PictureTile
+            name={alt}
+            pointerOpens={pointerOpens}
+            onOpen={(event) => {
+              event.stopPropagation();
+              open?.();
+            }}
+          >
             <Card
               as={CARD_ELEMENT.SPAN}
               corner={CARD_CORNER.CONTROL}
@@ -364,8 +377,8 @@ export function PictureBlock({
             >
               <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
             </Card>
-          </PictureCommentCount>
-        </PictureTile>
+          </PictureTile>
+        </PictureCommentCount>
         {said}
       </span>
     );

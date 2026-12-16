@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { CommentsIcon } from "../../icons/lucide-glyphs.js";
 import { cappedCount } from "../count-figure/count-figure.js";
 
@@ -5,14 +6,36 @@ export function openCommentsLabel(count: number): string {
   return count === 1 ? "1 open comment" : `${count} open comments`;
 }
 
-export function PictureCommentMark({ count }: { count: number }): React.JSX.Element | null {
+const MARK =
+  "ui-picture-comment-mark absolute top-ui-6 right-ui-6 inline-flex items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-ui-12";
+
+const MARK_PRESS =
+  "m-0 cursor-press py-0 transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit hover:not-active:bg-well active:bg-fill-pressed pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-touch pointer-coarse:before:[transform:translate(-50%,-50%)] pointer-coarse:before:content-['']";
+
+export function PictureCommentMark({
+  count,
+  onPress,
+}: {
+  count: number;
+  onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+}): React.JSX.Element | null {
   if (count <= 0) return null;
 
-  return (
-    <span className="ui-picture-comment-mark pointer-events-none absolute top-ui-6 right-ui-6 inline-flex items-center gap-ui-4 rounded-ui-full border border-border-strong bg-ground px-ui-6 font-emphasis text-caption-inline text-foreground tabular-nums [&>svg]:size-ui-12">
+  const words = (
+    <>
       <CommentsIcon aria-hidden="true" />
       <span aria-hidden="true">{cappedCount(count)}</span>
       <span className="sr-only">{openCommentsLabel(count)}</span>
-    </span>
+    </>
+  );
+
+  if (onPress === undefined) {
+    return <span className={`${MARK} pointer-events-none`}>{words}</span>;
+  }
+
+  return (
+    <button type="button" className={`${MARK} ${MARK_PRESS}`} onClick={onPress}>
+      {words}
+    </button>
   );
 }
