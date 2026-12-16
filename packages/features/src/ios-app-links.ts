@@ -75,7 +75,6 @@ const IOS_ROUTE = {
   PULL_REQUEST_CHECKS: "checks",
   PULL_REQUEST_CHAPTERS: "chapters",
   PULL_REQUEST_THREAD: "thread",
-  PULL_REQUEST_COMMENT: "comment",
   PULL_REQUEST_FILE: "file",
   PULL_REQUEST_LINE_COMMENT: "line-comment",
   PERSON: "/tasks/person",
@@ -323,14 +322,6 @@ export function iosPullRequestThreadRoute(
   threadId: string,
 ): string {
   return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_THREAD}/${encodeURIComponent(threadId)}`;
-}
-
-export function iosPullRequestCommentRoute(pullRequest: {
-  readonly workspaceId: string;
-  readonly repository: string;
-  readonly number: number;
-}): string {
-  return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_COMMENT}`;
 }
 
 const IOS_PULL_REQUEST_FILE_PARAM = "path";

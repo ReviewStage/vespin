@@ -33,7 +33,7 @@ env:
     visible: "Ready to merge.*"
     timeout: 15000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Files changed.*"
 - extendedWaitUntil:

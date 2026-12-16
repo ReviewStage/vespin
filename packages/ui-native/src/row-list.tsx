@@ -77,6 +77,7 @@ import {
 } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
 import { font } from "./font.js";
+import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -270,6 +271,23 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
         <InsidePageScroll>{children}</InsidePageScroll>
       </HStack>
     </ZStack>
+  );
+}
+
+function DockEndRoom() {
+  const room = useDockRoom() + useDockKeyboard();
+
+  if (room === 0) return null;
+
+  return (
+    <Spacer
+      modifiers={[
+        frame({ height: room }),
+        listRowBackground("clear"),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowSeparator("hidden"),
+      ]}
+    />
   );
 }
 
@@ -481,6 +499,7 @@ export function RowList({
                     </RowChoosingContext>
                   </RowSearchedContext>
                   {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+                  {choosing === undefined ? <DockEndRoom /> : null}
                 </RowSidebarPickedContext>
               </RowSelectedContext>
             </RowOpenContext>

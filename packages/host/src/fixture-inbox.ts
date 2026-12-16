@@ -361,10 +361,12 @@ export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
 export {
   FIXTURE_PULL_REQUEST,
+  type PostedComments,
   PULL_REQUEST_MOVE,
   type PullRequestMove,
   type PullRequestMoved,
   type PullRequestMoves,
+  postedCommentOf,
   pullRequestMovedBy,
   pullRequestPartsAppState,
   type ThreadResolves,

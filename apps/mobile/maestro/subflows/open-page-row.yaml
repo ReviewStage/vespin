@@ -1,0 +1,18 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "${ROW}"
+          direction: DOWN
+          centerElement: true
+      - waitForAnimationToEnd
+      - tapOn: "${ROW}"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: open-row.yaml

@@ -12,7 +12,6 @@ import {
   iosAgentPullRequestOf,
   iosPullRequestChaptersRoute,
   iosPullRequestChecksRoute,
-  iosPullRequestCommentRoute,
   iosPullRequestFilesRoute,
   iosPullRequestThreadRoute,
   iosRepositoryPullRequestRoute,
@@ -95,6 +94,7 @@ import {
   taskListStanding,
 } from "@repo/host/held-read";
 import {
+  AskNote,
   askForName,
   BAR_PRESS_LOOK,
   BAR_TITLE,
@@ -102,6 +102,7 @@ import {
   barPress,
   buzz,
   CHECK_SUMMARY_LOOK,
+  Composer,
   ConfirmAsk,
   ConversationEntryRow,
   ConversationSkeleton,
@@ -109,6 +110,7 @@ import {
   type FieldAct,
   type FieldMenu,
   GLYPH,
+  GlassDock,
   type Glyph,
   githubFace,
   type HeadPicker,
@@ -134,6 +136,7 @@ import {
   STATUS_TONE,
   ThreadRow,
   useColors,
+  useComposerField,
   useMinute,
   WORDS_EDGE,
   WordsRow,
@@ -146,6 +149,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
 import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
@@ -183,6 +187,7 @@ import {
   useListedPullRequestOpener,
   useOriginMessage,
 } from "../tasks/use-origin-trail.js";
+import { useDictation } from "../use-dictation.js";
 
 const MENU_WORDS = {
   MORE: "More",
@@ -203,15 +208,15 @@ const PAGE_ROW = {
   CHECKS: "checks",
   CHAPTERS: "chapters",
   FILES: "files",
-  COMMENT: "comment",
 } as const;
 
 const PAGE_ROW_WORDS = {
   CHECKS: "Checks",
   CHAPTERS: CHAPTERS_WORDS.CHAPTERS,
   FILES_CHANGED: "Files changed",
-  COMMENT: "Comment",
 } as const;
+
+const COMMENT_WORDS = "Comment";
 
 function PullRequestOriginSection({
   openerId,
@@ -708,20 +713,19 @@ interface ReviewWriting {
   readonly noteBefore: PullRequestWrites["note"];
 }
 
-function ReviewBar({
-  busy,
-  pending,
-  onApprove,
-  onWords,
-  onDiscard,
-}: {
+interface ReviewPress {
   readonly busy: boolean;
   readonly pending: number;
   readonly onApprove: () => void;
   readonly onWords: (event: WordedReview) => void;
   readonly onDiscard: (() => void) | undefined;
-}) {
-  const look = barPress(pending > 0 ? BAR_PRESS_LOOK.PROMINENT : BAR_PRESS_LOOK.PLAIN, useColors());
+}
+
+function reviewItem(
+  { busy, pending, onApprove, onWords, onDiscard }: ReviewPress,
+  colors: ReturnType<typeof useColors>,
+) {
+  const look = barPress(pending > 0 ? BAR_PRESS_LOOK.PROMINENT : BAR_PRESS_LOOK.PLAIN, colors);
 
   const label =
     pending === 0 ? REVIEW_SUBMIT_WORDS.REVIEW : `${REVIEW_SUBMIT_WORDS.REVIEW} · ${pending}`;
@@ -731,44 +735,43 @@ function ReviewBar({
       ? REVIEW_SUBMIT_WORDS.REVIEW
       : `${REVIEW_SUBMIT_WORDS.REVIEW}, ${pendingCommentsWords(pending)}`;
 
-  return (
-    <Stack.Toolbar placement="bottom">
-      <Stack.Toolbar.Spacer />
-      {busy ? (
-        <Stack.Toolbar.Button
-          {...look}
-          disabled
-          accessibilityLabel={heard}
-          onPress={() => undefined}
-        >
-          {label}
-        </Stack.Toolbar.Button>
-      ) : (
-        <Stack.Toolbar.Menu {...look} accessibilityLabel={heard}>
-          <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
-          <Stack.Toolbar.MenuAction onPress={onApprove}>
-            {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.REQUEST_CHANGES)}>
-            {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.REQUEST_CHANGES]}…`}
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
-            {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
-          </Stack.Toolbar.MenuAction>
-          {onDiscard === undefined ? null : (
-            <Stack.Toolbar.MenuAction destructive onPress={onDiscard}>
-              {DISCARD_REVIEW_WORDS.MENU}
-            </Stack.Toolbar.MenuAction>
-          )}
-        </Stack.Toolbar.Menu>
+  return busy ? (
+    <Stack.Toolbar.Button {...look} disabled accessibilityLabel={heard} onPress={() => undefined}>
+      {label}
+    </Stack.Toolbar.Button>
+  ) : (
+    <Stack.Toolbar.Menu {...look} accessibilityLabel={heard}>
+      <Stack.Toolbar.Label>{label}</Stack.Toolbar.Label>
+      <Stack.Toolbar.MenuAction onPress={onApprove}>
+        {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
+      </Stack.Toolbar.MenuAction>
+      <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.REQUEST_CHANGES)}>
+        {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.REQUEST_CHANGES]}…`}
+      </Stack.Toolbar.MenuAction>
+      <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
+        {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
+      </Stack.Toolbar.MenuAction>
+      {onDiscard === undefined ? null : (
+        <Stack.Toolbar.MenuAction destructive onPress={onDiscard}>
+          {DISCARD_REVIEW_WORDS.MENU}
+        </Stack.Toolbar.MenuAction>
       )}
-    </Stack.Toolbar>
+    </Stack.Toolbar.Menu>
   );
 }
 
-function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
+function PullRequestToolbar({
+  url,
+  review,
+}: {
+  readonly url: string | undefined;
+  readonly review: ReviewPress | undefined;
+}) {
+  const colors = useColors();
+
   return (
     <Stack.Toolbar placement="right">
+      {review === undefined ? null : reviewItem(review, colors)}
       {stackBarMenu({
         label: MENU_WORDS.MORE,
         symbol: GLYPH.MORE,
@@ -890,6 +893,7 @@ function PullRequestPage({
   const retry = usePullRequestRetry(key);
   const rereadMarks = usePullRequestViewedRefresh(key);
   const writes = usePullRequestWrites(key);
+  const commentWrites = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
@@ -905,6 +909,14 @@ function PullRequestPage({
   const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
+
+  const comment = useComposerField(
+    (body) => commentWrites.write({ action: PULL_REQUEST_ACTION.COMMENT, body }),
+    commentWrites.pending !== undefined,
+  );
+
+  const dictated = useDictation(comment.words, comment.onWords);
+  const commentNote = useNewestNote([commentWrites.note?.words, dictated.note]);
 
   const discardable = parts.conversation.standing === HELD_STANDING.LIVE && pendingReview !== null;
 
@@ -1081,10 +1093,25 @@ function PullRequestPage({
   );
   const path = [key.repository, `#${key.number}`];
 
-  const page = (view: ReactNode, asks?: ReactNode) => (
+  const page = (view: ReactNode, asks?: ReactNode, composes = false) => (
     <>
       {bar}
-      <Screen>{view}</Screen>
+      {composes ? (
+        <GlassDock
+          bar={
+            <Composer
+              placeholder={COMMENT_WORDS}
+              {...comment}
+              dictation={dictated.dictation}
+              head={commentNote === undefined ? undefined : <AskNote words={commentNote} />}
+            />
+          }
+        >
+          <Screen>{view}</Screen>
+        </GlassDock>
+      ) : (
+        <Screen>{view}</Screen>
+      )}
       {asks}
     </>
   );
@@ -1097,29 +1124,31 @@ function PullRequestPage({
           headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
         }}
       />
-      <PullRequestToolbar url={url} />
-      {pullRequest === undefined ? null : (
-        <ReviewBar
-          busy={reviewing}
-          pending={pendingCount}
-          onDiscard={discardable ? () => setDiscarding(pendingReview) : undefined}
-          onApprove={() =>
-            void writes.write({
-              action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
-              event: REVIEW_EVENT.APPROVE,
-              body: "",
-            })
-          }
-          onWords={(event) =>
-            setWriting({
-              on: key,
-              event,
-              opening: (writing?.opening ?? 0) + 1,
-              noteBefore: writes.note,
-            })
-          }
-        />
-      )}
+      <PullRequestToolbar
+        url={url}
+        review={
+          pullRequest === undefined
+            ? undefined
+            : {
+                busy: reviewing,
+                pending: pendingCount,
+                onDiscard: discardable ? () => setDiscarding(pendingReview) : undefined,
+                onApprove: () =>
+                  void writes.write({
+                    action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
+                    event: REVIEW_EVENT.APPROVE,
+                    body: "",
+                  }),
+                onWords: (event) =>
+                  setWriting({
+                    on: key,
+                    event,
+                    opening: (writing?.opening ?? 0) + 1,
+                    noteBefore: writes.note,
+                  }),
+              }
+        }
+      />
     </>
   );
 
@@ -1165,7 +1194,6 @@ function PullRequestPage({
     [PAGE_ROW.CHECKS, iosPullRequestChecksRoute(key)],
     [PAGE_ROW.CHAPTERS, iosPullRequestChaptersRoute(key)],
     [PAGE_ROW.FILES, iosPullRequestFilesRoute(key)],
-    [PAGE_ROW.COMMENT, iosPullRequestCommentRoute(key)],
   ]);
 
   const threadRoutes = new Map(
@@ -1477,14 +1505,6 @@ function PullRequestPage({
             )}
           </>
         )}
-        {conversation === undefined ? null : (
-          <MarkRow
-            id={PAGE_ROW.COMMENT}
-            mark={{ symbol: GLYPH.COMMENT, tone: STATUS_TONE.NEUTRAL }}
-            title={PAGE_ROW_WORDS.COMMENT}
-            pushes
-          />
-        )}
       </ListSection>
     </RowList>,
     <>
@@ -1556,5 +1576,6 @@ function PullRequestPage({
         onDismiss={() => setClosing(undefined)}
       />
     </>,
+    true,
   );
 }

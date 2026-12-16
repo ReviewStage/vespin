@@ -63,7 +63,7 @@ env:
     visible: "Adds Invite by email.*"
     timeout: 10000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Chapters.*"
 - extendedWaitUntil:
@@ -82,7 +82,7 @@ env:
     visible: "Adds Invite by email.*"
     timeout: 10000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Files changed.*"
 - extendedWaitUntil:
@@ -309,7 +309,7 @@ env:
     visible: "Changes were requested.*"
     timeout: 10000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-page-row.yaml
     env:
       ROW: "Chapters.*"
 - extendedWaitUntil:
@@ -334,6 +334,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-conversation
 - tapOn: "Conversation.*"
@@ -374,6 +375,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - tapOn: "src/invites/expiry.ts.*"
 - extendedWaitUntil:
     visible: ".*Good catch, it takes the request's time now.*"
@@ -397,6 +399,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - longPressOn: "src/invites/expiry.ts.*"
 - tapOn: "Resolve"
 - waitForAnimationToEnd
@@ -410,6 +413,7 @@ env:
 - scrollUntilVisible:
     element: "src/invites/expiry.ts.*"
     direction: DOWN
+    centerElement: true
 - longPressOn: "src/invites/expiry.ts.*"
 - tapOn: "Reopen"
 - scrollUntilVisible:
@@ -419,14 +423,30 @@ env:
     visible: ".*1 unresolved conversation"
     timeout: 10000
 - scrollUntilVisible:
-    element: "Comment"
+    element: "src/invites/expiry.ts.*"
     direction: DOWN
-- tapOn: "Comment"
-- assertVisible: "Comment"
+    centerElement: true
 - waitForAnimationToEnd
-- takeScreenshot: pull-request-new-comment
+- takeScreenshot: pull-request-comment-composer
 - tapOn:
-    id: "BackButton"
+    id: "composer-field"
+- inputText: "Merging once the expiry fix lands."
+- tapOn:
+    text: "Send"
+    enabled: true
+- extendedWaitUntil:
+    notVisible:
+      text: "Merging once the expiry fix lands."
+      childOf:
+        id: "composer-field"
+    timeout: 10000
+- runFlow: subflows/lower-keyboard.yaml
+- scrollUntilVisible:
+    element: ".*Merging once the expiry fix lands.*"
+    direction: DOWN
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-commented
 - scrollUntilVisible:
     element: "Expire an invite after seven days.*"
     direction: UP
@@ -533,6 +553,7 @@ env:
 - scrollUntilVisible:
     element: "Show more"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-description-folded
 - tapOn: "Show more"
