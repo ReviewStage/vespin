@@ -5,6 +5,7 @@ import type { AgentPendingApproval } from "@repo/features/agent-approval-wire";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_CALL_FAILURE, type AgentInboxMessageParams } from "@repo/features/agent-view";
 import {
+  AGENT_ATTACHMENT_TYPE,
   AGENT_BRIEF,
   AGENT_FAILURE,
   AGENT_KIND,
@@ -984,6 +985,15 @@ test("a thread's box carries the reader's open ask in place of its message's inl
 
   const field = () => container.querySelector<HTMLElement>("[contenteditable=true]");
 
+  const focusedAfter = (was: HTMLElement) =>
+    vi.waitFor(() => {
+      const now = field();
+      assert.ok(now !== null && now !== was, container.innerHTML);
+      assert.ok(document.activeElement === now, String(document.activeElement?.outerHTML));
+
+      return now;
+    });
+
   await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
   await draw(new Map());
   const typing = field();
@@ -994,20 +1004,14 @@ test("a thread's box carries the reader's open ask in place of its message's inl
   await draw(new Map([[root.id, asked]]), true);
   assert.ok((container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
   expect(container.querySelector("[data-chat-ask]")).toBeNull();
-  const answering = field();
-  assert.ok(answering !== null && answering !== typing, container.innerHTML);
-  assert.ok(document.activeElement === answering, String(document.activeElement?.outerHTML));
+  const answering = await focusedAfter(typing);
 
   const replacing: InboxItem = { ...asked, id: "4d0f8b21-3c5e-4a7f-9b2d-6e8a0c1f3b5d" };
   await draw(new Map([[root.id, replacing]]), true);
-  const replaced = field();
-  assert.ok(replaced !== null && replaced !== answering, container.innerHTML);
-  assert.ok(document.activeElement === replaced, String(document.activeElement?.outerHTML));
+  const replaced = await focusedAfter(answering);
 
   await draw(new Map());
-  const settled = field();
-  assert.ok(settled !== null && settled !== replaced, container.innerHTML);
-  assert.ok(document.activeElement === settled, String(document.activeElement?.outerHTML));
+  await focusedAfter(replaced);
 
   await draw(new Map([[root.id, asked]]), true);
 
@@ -1026,6 +1030,147 @@ test("a thread's box carries the reader's open ask in place of its message's inl
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ itemId: ASKED_ITEM_ID });
   expect(sent[0]?.answers?.choices).toEqual(["Cut it"]);
+});
+
+test("a file left in a thread's ask box moves to the reply box when the ask settles, though its words were already sent", async () => {
+  installScrollIntoView();
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+    text: "Cut the release tonight?",
+  });
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [root] } } },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const askOf = (status: InboxItem["status"]): InboxItem => ({
+    id: ASKED_ITEM_ID,
+    agentId: MANAGER,
+    key: "a1b2c3d4",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Cut the release tonight?",
+    needsReply: true,
+    status,
+    thread: [
+      {
+        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Cut the release tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: status === INBOX_STATUS.OPEN ? INBOX_ASK_STATUS.OPEN : INBOX_ASK_STATUS.ANSWERED,
+          options: [{ label: "Cut it" }, { label: "Wait" }],
+        },
+        createdAt: 2_000,
+      },
+      {
+        id: "8b2e3d4c-5f6a-4b7c-9d8e-0f1a2b3c4d5f",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        text: "Ship it Friday",
+        createdAt: 2_500,
+      },
+    ],
+    postedAt: 2_000,
+    updatedAt: 2_500,
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+
+  const writerHeld = createRef<ReturnType<typeof useDraftWriter>>();
+  const inboxHeld = createRef<ReturnType<typeof useTaskInbox>>();
+
+  function WithAsks({ byMessage }: { byMessage: ReadonlyMap<string, InboxItem> }): ReactNode {
+    useDraftsOwner(undefined);
+    writerHeld.current = useDraftWriter();
+
+    const inbox = useTaskInbox({
+      taskId: undefined,
+      agentId: MANAGER,
+      shown: false,
+      waiting: false,
+      readerId: "user-dana",
+      agents: control,
+    });
+
+    inboxHeld.current = inbox;
+
+    const asks: ManagerAsks = {
+      byMessage,
+      inbox,
+      agents: control,
+      readerId: "user-dana",
+      workspaceId: "workspace-1",
+      onResolve: () => undefined,
+    };
+
+    return createElement(
+      ManagerAsksProvider,
+      { value: asks },
+      createElement(ManagerThreadBox, {
+        agent: manager,
+        control,
+        shown: false,
+        root: "a1b2c3d4",
+        messages: [root.id],
+        replyScope: createRef<HTMLElement>(),
+        landed: new Set([`key-${root.id}`]),
+        runBefore: undefined,
+      }),
+    );
+  }
+
+  const draw = async (ask: InboxItem, first?: () => void) => {
+    await act(async () => {
+      first?.();
+      rendered.render(
+        withQueryClient(createElement(WithAsks, { byMessage: new Map([[root.id, ask]]) })),
+      );
+    });
+    await settleWindow();
+  };
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  const open = askOf(INBOX_STATUS.OPEN);
+  await draw(open);
+
+  const shot = { name: "shot.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "iVBORw0KGgo=" };
+  const askPlace = inboxHeld.current?.placeOf(open);
+  expect(askPlace).toBeDefined();
+
+  await draw(askOf(INBOX_STATUS.ANSWERED), () => {
+    if (askPlace === undefined) return;
+    writerHeld.current?.update(askPlace, (was) => ({
+      ...was,
+      text: "Ship it Friday",
+      attachments: [shot],
+    }));
+  });
+
+  const replyDraft = writerHeld.current?.heldAt(
+    (place) =>
+      place.kind === DRAFT_PLACE.AGENT &&
+      place.agentId === MANAGER &&
+      "thread" in place &&
+      place.thread === root.id,
+  );
+
+  expect(replyDraft?.attachments).toEqual([shot]);
 });
 
 test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {
