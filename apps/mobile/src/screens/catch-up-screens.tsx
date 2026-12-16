@@ -214,10 +214,6 @@ function DeckThreadCard({
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
   const [swipeProgress, setSwipeProgress] = useState<SwipeProgress | undefined>(undefined);
   const [revisitEdited, setRevisitEdited] = useState(false);
-
-  useEffect(() => {
-    if (!revisited) setRevisitEdited(false);
-  }, [revisited]);
   const seen = own ? undefined : catchUpDraft;
   const card = useRef<SwipeCardHandle>(null);
   const refused = useRef(false);
@@ -446,6 +442,7 @@ function DeckThreadCard({
     setSwipeProgress(undefined);
 
     if (!refused.current) {
+      setRevisitEdited(false);
       doors.gone(id);
 
       return;
