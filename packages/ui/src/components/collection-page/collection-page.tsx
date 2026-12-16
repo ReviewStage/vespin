@@ -44,6 +44,8 @@ const WIDTH_CLASS = {
 const TOP_CLASS =
   "flex-none box-border max-h-1/2 overflow-x-hidden overflow-y-auto scrollbar-gutter-stable pb-section-gap";
 
+const TOOLBAR_TOP_CLASS = "flex-none box-border pb-section-gap";
+
 const NOTICE_CLASS = "flex flex-1 flex-col items-center text-center";
 
 function CollectionPageRowsSkeleton(): React.JSX.Element {
@@ -146,7 +148,7 @@ export function CollectionPage({
         <>
           {heading.toolbar}
           {filterLine === null ? null : (
-            <div className={`ui-collection-page-top ${TOP_CLASS}`}>{filterLine}</div>
+            <div className={`ui-collection-page-top ${TOOLBAR_TOP_CLASS}`}>{filterLine}</div>
           )}
         </>
       ) : (
