@@ -1,4 +1,4 @@
-import { type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
+import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { INBOX_BOX_WORDS, sendPicksWords } from "@repo/features/inbox-ask-words";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import {
@@ -19,6 +19,7 @@ import {
   chatAsksByMessage,
   chatSetAsideAsk,
   chatThreadAsk,
+  chatWordsSent,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
@@ -37,10 +38,24 @@ import {
   STATUS_TONE,
   useMinute,
 } from "@repo/ui";
-import { createContext, type ReactNode, type RefObject, useContext, useRef } from "react";
+import { Equal } from "effect";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
@@ -56,7 +71,7 @@ import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SetupAskCard } from "./setup-card.js";
 import type { SkillSource } from "./skill-picker.js";
-import type { AgentComposerControl } from "./use-agent-composer.js";
+import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKeptThread } from "./use-inbox-items.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -137,13 +152,18 @@ export function useThreadReplies(
   return chatRowThreadReplies(messages, threadAsks, summary, sending);
 }
 
-function readerAsksOf(asks: ManagerAsks, messages: readonly string[]): readonly InboxItem[] {
-  return messages.toReversed().flatMap((id) => {
+function readerAskOf(
+  asks: ManagerAsks,
+  messages: readonly string[],
+): Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }> | undefined {
+  for (const id of messages.toReversed()) {
     const item = asks.byMessage.get(id);
     const ask = item === undefined ? undefined : chatAskOf(item, asks.readerId);
 
-    return ask?.kind === CHAT_ASK.READER && ask.ask.type !== INBOX_ASK.SETUP ? [ask.item] : [];
-  });
+    if (ask?.kind === CHAT_ASK.READER && ask.ask.type !== INBOX_ASK.SETUP) return ask;
+  }
+
+  return undefined;
 }
 
 function picksAnswer(asks: ManagerAsks, item: InboxItem): boolean {
@@ -151,59 +171,6 @@ function picksAnswer(asks: ManagerAsks, item: InboxItem): boolean {
   const draft: InboxDraft = { ...asks.inbox.draftOf(item), note: "", attachments: [] };
 
   return inboxThreadSend(inboxAskingThread(item), draft, false, true)?.answers !== undefined;
-}
-
-export interface AnsweringComposer<Composer extends AgentComposerControl> {
-  readonly composer: Composer;
-  readonly sendsEmpty: boolean;
-}
-
-function answeredBy<Composer extends AgentComposerControl>(
-  composer: Composer,
-  asks: ManagerAsks,
-  item: InboxItem,
-): Composer {
-  return {
-    ...composer,
-    send: () => {
-      const files = composer.held.attachments;
-      const attachments = files.flatMap((file) => (isUploadedAttachment(file) ? [] : [file]));
-
-      const held = asks.inbox.draftOf(item);
-      const note = composer.held.words.get().trim();
-      const boxEmpty = note === "" && files.length === 0;
-
-      const draft: InboxDraft = boxEmpty ? held : { ...held, note, attachments };
-
-      const answers = inboxThreadSend(
-        inboxAskingThread(item),
-        draft,
-        readersItem(item, asks.readerId),
-        true,
-      )?.answers;
-
-      if (answers === undefined || attachments.length < files.length) {
-        composer.send();
-
-        return;
-      }
-
-      composer.updateHeld(() => ({ text: "", attachments: [] }));
-      asks.inbox.onMessage(item, draft);
-    },
-  };
-}
-
-export function answeringComposer<Composer extends AgentComposerControl>(
-  composer: Composer,
-  asks: ManagerAsks | undefined,
-  messages: readonly string[],
-): AnsweringComposer<Composer> {
-  const asking = asks === undefined ? undefined : readerAsksOf(asks, messages)[0];
-
-  if (asks === undefined || asking === undefined) return { composer, sendsEmpty: false };
-
-  return { composer: answeredBy(composer, asks, asking), sendsEmpty: picksAnswer(asks, asking) };
 }
 
 function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem | undefined {
@@ -301,9 +268,7 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): ReactNode 
     );
   }
 
-  return ask.ask.type === INBOX_ASK.SETUP ? null : (
-    <InlineAsk asks={asks} item={ask.item} ask={ask.ask} />
-  );
+  return <ReaderChatAsk asks={asks} item={ask.item} ask={ask.ask} />;
 }
 
 export function useOpenManagerAsk(
@@ -327,6 +292,22 @@ export function useOpenManagerAsk(
 }
 
 type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
+
+function ReaderChatAsk({
+  asks,
+  item,
+  ask,
+}: {
+  asks: ManagerAsks;
+  item: InboxItem;
+  ask: ReaderAsk;
+}): React.JSX.Element | null {
+  const inThread = useContext(AsksInThreadContext);
+
+  if (inThread || ask.type === INBOX_ASK.SETUP) return null;
+
+  return <InlineAsk asks={asks} item={item} ask={ask} />;
+}
 
 export function ItemReplyBox({
   inbox,
@@ -366,25 +347,27 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
-        <AskControls
-          ask={ask}
-          title={item.title}
-          doors={{
-            draft: inbox.draftOf(item),
-            disabled: false,
-            text: {
-              self: item.agentId,
-              agent,
-              skills,
-              keywords,
-              onEnter: () => sendFromPane(pane.current),
-            },
-            onDraft,
-          }}
-          numbered={keys !== undefined}
-        />
-      </DraftQuestion>
+      <ComposerFocusApart>
+        <DraftQuestion pane={pane}>
+          <AskControls
+            ask={ask}
+            title={item.title}
+            doors={{
+              draft: inbox.draftOf(item),
+              disabled: false,
+              text: {
+                self: item.agentId,
+                agent,
+                skills,
+                keywords,
+                onEnter: () => sendFromPane(pane.current),
+              },
+              onDraft,
+            }}
+            numbered={keys !== undefined}
+          />
+        </DraftQuestion>
+      </ComposerFocusApart>
     );
 
   return (
@@ -413,10 +396,6 @@ function picksOf(ask: ReaderAsk, draft: InboxDraft): number {
   return ask.type === INBOX_ASK.DO ? shownTicks(ask, draft).length : 0;
 }
 
-function pressAnswers(ask: ReaderAsk): boolean {
-  return ask.type === INBOX_ASK.DECIDE && ask.multiple !== true;
-}
-
 function InlineAsk({
   asks,
   item,
@@ -431,18 +410,13 @@ function InlineAsk({
   const agent = useTaskListRow(listed, item.agentId);
   const draft = inbox.draftOf(item);
   const sending = inbox.sending.has(item.id);
-  const inThread = useContext(AsksInThreadContext);
   const sendable = picksAnswer(asks, item);
 
   const send = () => {
     if (sendable) inbox.onMessage(item, draft);
   };
 
-  const onDraft = (next: InboxDraft) => {
-    inbox.onPicks(item, next);
-
-    if (pressAnswers(ask) && next.choices.length > 0) inbox.onMessage(item, next);
-  };
+  const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
 
   if (ask.type === INBOX_ASK.ANSWER && ask.fields === undefined) return null;
 
@@ -467,20 +441,18 @@ function InlineAsk({
           }}
           numbered={false}
         />
-        {inThread || pressAnswers(ask) ? null : (
-          <div>
-            <Button
-              variant={BUTTON_VARIANT.PRIMARY}
-              size={BUTTON_SIZE.COMPACT}
-              disabled={!sendable}
-              busy={sending}
-              busyLabel={INBOX_BOX_WORDS.SENDING}
-              onClick={send}
-            >
-              {sendPicksWords(picksOf(ask, draft), ask)}
-            </Button>
-          </div>
-        )}
+        <div>
+          <Button
+            variant={BUTTON_VARIANT.PRIMARY}
+            size={BUTTON_SIZE.COMPACT}
+            disabled={!sendable}
+            busy={sending}
+            busyLabel={INBOX_BOX_WORDS.SENDING}
+            onClick={send}
+          >
+            {sendPicksWords(picksOf(ask, draft), ask)}
+          </Button>
+        </div>
       </div>
     </InboxPictures>
   );
@@ -502,16 +474,145 @@ export function useRevealedAskRead(messageId: string | undefined, onScreen: bool
   useReadOnOpen({ shown, chosen: undefined, active: false, marks });
 }
 
+export type ThreadSender = (
+  text: string,
+  attachments: readonly AgentAttachment[],
+  unheard: (went: UnheardWords) => void,
+  showLinked?: true,
+) => void;
+
+function AskBox({
+  asks,
+  item,
+  ask,
+  agent,
+  replyScope,
+  inThread,
+  takesFocus,
+}: {
+  asks: ManagerAsks;
+  item: InboxItem;
+  ask: ReaderAsk;
+  agent: AgentSummary;
+  replyScope: RefObject<HTMLElement | null>;
+  inThread: ThreadSender;
+  takesFocus?: boolean | undefined;
+}): React.JSX.Element {
+  const { inbox: asked, agents, readerId } = asks;
+  const writer = useDraftWriter();
+
+  const inbox: TaskInboxControl = useMemo(
+    () => ({
+      ...asked,
+      onMessage: (on, draft, settled, showLinked) => {
+        const message = inboxThreadSend(
+          inboxAskingThread(on),
+          draft,
+          readersItem(on, readerId),
+          true,
+        );
+
+        if (message === undefined || message.answers !== undefined) {
+          asked.onMessage(on, draft, settled, showLinked);
+
+          return;
+        }
+
+        const place = asked.placeOf(on);
+        writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
+        inThread(
+          message.text,
+          message.attachments,
+          (went) =>
+            writer.update(place, (was) => ({
+              ...was,
+              text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
+              attachments: [...went.attachments, ...was.attachments],
+            })),
+          showLinked,
+        );
+        settled?.(true);
+      },
+    }),
+    [asked, writer, inThread, readerId],
+  );
+
+  return (
+    <InboxPictures itemId={item.id} control={inbox.images}>
+      <HeldReplies inbox={inbox} item={item} readerId={readerId} />
+      <ItemReplyBox
+        inbox={inbox}
+        agents={agents}
+        readerId={readerId}
+        item={item}
+        ask={ask}
+        agent={agent}
+        skills={agents.readSkills}
+        keywords={agents.keywords}
+        replyScope={replyScope}
+        takesFocus={takesFocus}
+      />
+    </InboxPictures>
+  );
+}
+
+interface StandingBox {
+  readonly itemId: string | undefined;
+  readonly place: DraftPlace;
+}
+
+function chatBoxStanding(agent: AgentSummary, messages: readonly string[]): StandingBox {
+  return { itemId: undefined, place: agentDraftPlace(agent.taskId, agent.id, messages[0]) };
+}
+
+function carryWords(
+  writer: DraftWriter,
+  from: DraftPlace,
+  to: DraftPlace,
+  left: InboxItem | undefined,
+): void {
+  const moved = writer.heldAt((place) => Equal.equals(place, from));
+
+  if (moved === undefined || (moved.text === "" && moved.attachments.length === 0)) return;
+
+  if (left === undefined || !chatWordsSent(left, moved.text)) {
+    writer.update(to, (was) => ({
+      ...was,
+      text: was.text === "" ? moved.text : `${was.text}\n${moved.text}`,
+      attachments: [...was.attachments, ...moved.attachments],
+    }));
+  }
+
+  writer.update(from, (was) => ({ ...was, text: "", attachments: [] }));
+}
+
+function leftAsk(asks: ManagerAsks | undefined, itemId: string | undefined): InboxItem | undefined {
+  if (asks === undefined || itemId === undefined) return undefined;
+
+  return [...asks.byMessage.values()].find((item) => item.id === itemId);
+}
+
 export function ChatThreadBox({
   messages,
   shown: onScreen,
+  agent,
+  replyScope,
   chatBox,
+  inThread,
+  askAt,
+  takesFocus,
 }: {
   messages: readonly string[];
   shown: boolean;
+  agent: AgentSummary;
+  replyScope: RefObject<HTMLElement | null>;
   chatBox: ReactNode;
+  inThread: ThreadSender;
+  askAt?: HTMLElement | null | undefined;
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
+  const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
   const shown = asks === undefined || !onScreen ? undefined : latestItemOf(asks, messages);
 
   const marks = useInboxReadMarks({
@@ -526,5 +627,94 @@ export function ChatThreadBox({
     marks,
   });
 
-  return chatBox;
+  const wanted: StandingBox =
+    asks === undefined || asking === undefined
+      ? chatBoxStanding(agent, messages)
+      : { itemId: asking.item.id, place: asks.inbox.placeOf(asking.item) };
+
+  const writer = useDraftWriter();
+  const standing = useRef<StandingBox>(chatBoxStanding(agent, messages));
+  useLayoutEffect(() => {
+    const was = standing.current;
+
+    if (was.itemId === wanted.itemId) return;
+    standing.current = wanted;
+    carryWords(writer, was.place, wanted.place, leftAsk(asks, was.itemId));
+  });
+
+  return (
+    <ComposerFocusCarry>
+      {asks === undefined || asking === undefined ? (
+        chatBox
+      ) : (
+        <MovingBox at={askAt}>
+          <AskBox
+            key={asking.item.id}
+            asks={asks}
+            item={asking.item}
+            ask={asking.ask}
+            agent={agent}
+            replyScope={replyScope}
+            inThread={inThread}
+            takesFocus={takesFocus}
+          />
+        </MovingBox>
+      )}
+    </ComposerFocusCarry>
+  );
+}
+
+function MovingBox({
+  at,
+  children,
+}: {
+  at: HTMLElement | null | undefined;
+  children: ReactNode;
+}): ReactNode {
+  const [box] = useState(() => {
+    const made = document.createElement("div");
+    made.className = "min-w-0";
+
+    return made;
+  });
+
+  const foot = useRef<HTMLDivElement>(null);
+  const drawnAt = useRef(at);
+  const carried = useRef<HTMLElement | undefined>(undefined);
+
+  if (drawnAt.current !== at) {
+    drawnAt.current = at;
+    const held = document.activeElement;
+
+    if (carried.current === undefined && held instanceof HTMLElement && box.contains(held)) {
+      carried.current = held;
+    }
+  }
+
+  useLayoutEffect(() => {
+    const place = at ?? foot.current;
+
+    if (place === null) return;
+
+    if (box.parentElement !== place) place.append(box);
+
+    const was = carried.current;
+
+    if (was === undefined) return;
+    carried.current = undefined;
+    const holder = document.activeElement;
+
+    if (holder !== null && holder !== document.body && holder.isConnected) return;
+
+    if (was.isConnected) was.focus();
+  }, [at, box]);
+
+  useEffect(() => () => box.remove(), [box]);
+
+  return (
+    <>
+      {createPortal(children, box)}
+      {at === undefined ? <div ref={foot} className="contents" /> : null}
+    </>
+  );
 }

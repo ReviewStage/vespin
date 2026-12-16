@@ -660,7 +660,8 @@ body,
     .agent-queue-dock,
     .agent-goal-dock,
     .draft-fork-dock,
-    .agent-tab-foot .agent-composer
+    .agent-tab-foot .agent-composer,
+    .manager-thread-ask .agent-composer
   ) {
   padding-inline: var(--conversation-column-inset);
 }
@@ -1669,7 +1670,8 @@ body,
     .agent-queue-dock,
     .agent-goal-dock,
     .draft-fork-dock,
-    .agent-tab-foot .agent-composer
+    .agent-tab-foot .agent-composer,
+    .manager-thread-ask .agent-composer
   ) {
   padding-inline: calc(var(--conversation-column-inset) - var(--row-inset));
 }
