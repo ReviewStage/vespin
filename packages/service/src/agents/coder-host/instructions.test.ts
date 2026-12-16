@@ -291,6 +291,9 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
 
         expect(managerText).toContain("Only message me when it's worth my time.");
         expect(managerText).toContain("When I message you, answer me first, before the work.");
+        expect(managerText).toContain(
+          `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`quiet\` for "On it" lines`,
+        );
         expect(managerText).toContain("with Linear's hygiene");
         expect(managerText).toContain("Open each brief with \"You're an agent started by");
         expect(managerText).toContain(

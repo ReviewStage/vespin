@@ -14,6 +14,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
+import { MANAGER_CHAT_INTENT } from "@repo/features/manager-chat-live";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -454,6 +455,7 @@ export function managerInstructions(
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
     `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done.`,
+    `Set \`intent\` on every \`${AGENT_TOOL.SEND_TO_USER}\` message: \`${MANAGER_CHAT_INTENT.QUIET}\` for "On it" lines, handoffs, and "Merged" or done notes on small things, which leave no card in my inbox; \`${MANAGER_CHAT_INTENT.ANSWER}\` when you answer something I asked; \`${MANAGER_CHAT_INTENT.RESULT}\` for finished work I can use; \`${MANAGER_CHAT_INTENT.ALERT}\` when something went wrong or changed; and \`${MANAGER_CHAT_INTENT.ASK}\` for anything I must decide or do, a decision included.`,
     `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.CREATE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     ...chiefOfStaffLines(place),
