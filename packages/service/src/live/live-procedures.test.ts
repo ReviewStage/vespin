@@ -21,6 +21,7 @@ import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   startDescriptionCommentThread,
+  startMediaCommentThread,
 } from "@repo/database/models/description-comments";
 import { registerDevice } from "@repo/database/models/device-store";
 import {
@@ -141,7 +142,7 @@ import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
-import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { MEDIA_COMMENTS_READ, TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -181,6 +182,7 @@ import {
   LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_POLL_URL,
+  LIVE_READ_HOLD,
   LIVE_USER_QUERY,
   liveDigestOf,
   type SealedLiveQueryWire,
@@ -3574,6 +3576,85 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         }
 
         assert.ok(!JSON.stringify(answered).includes(added));
+      }),
+  );
+});
+
+it.layer(getTestDB())("a picture's comments' live read in delta mode", (it) => {
+  it.effect(
+    "a held reader whose Inbox picture's item moves out of reach is answered whole, with no thread or comment",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const erin = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const elsewhere = yield* startTask(erin, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: started.id, agentId },
+          { key: "review", title: "Review the invite flow", body: "It is up." },
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+        const db = yield* Database;
+
+        const [picture] = yield* db
+          .insert(attachment)
+          .values({
+            organizationId: started.workspaceId,
+            inboxItemId: itemId,
+            contentType: "image/png",
+            blobKey: "attachments/live-procedures-test",
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        assert.ok(picture !== undefined);
+
+        const threadId = commentThreadOf(
+          yield* startMediaCommentThread(
+            { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+            { clientKey: randomUUID(), media: { id: picture.id }, words: "Crop the header." },
+          ),
+        ).id;
+
+        const askPicture = (sync: string, hub?: SyncService) =>
+          Effect.map(
+            askHeld(dana, `/api/live/media-comments?id=${picture.id}`, sync, hub),
+            (body) => Schema.decodeUnknownSync(MEDIA_COMMENTS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* askPicture("");
+        assert.deepEqual(idsOf(whole.threads), [threadId]);
+        const past = whole.threads.sync?.next ?? assert.fail("no sync id");
+        const waiting = yield* Queue.unbounded<void>();
+        const wakes = yield* Queue.unbounded<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(
+                Queue.offer(waiting, undefined),
+                Effect.as(Queue.take(wakes), []),
+              ),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const held = yield* Effect.forkChild(askPicture(past, hub));
+        yield* Queue.take(waiting);
+        yield* db.update(inboxItem).set({ taskId: elsewhere.id }).where(eq(inboxItem.id, itemId));
+        yield* Queue.offer(wakes, undefined);
+        yield* TestClock.adjust(LIVE_READ_HOLD);
+        const answered = yield* Fiber.join(held);
+
+        assert.equal(answered.threads.sync?.past, undefined, "answered whole");
+
+        for (const part of Object.values(answered)) {
+          assert.deepEqual([...idsOf(part), ...(part.gone ?? [])], [], JSON.stringify(part));
+        }
       }),
   );
 });
