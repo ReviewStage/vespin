@@ -512,6 +512,14 @@ export const MANAGER_EXCLUSIONS = {
   sent: { list: SCREEN_ONLY },
   voice: { open: SCREEN_ONLY },
   workspaceEnvironment: { put: SECRET, save: SECRET },
+  workspaceRules: {
+    list: NOT_YET_BUILT,
+    add: NOT_YET_BUILT,
+    edit: NOT_YET_BUILT,
+    delete: NOT_YET_BUILT,
+    approve: NOT_YET_BUILT,
+    dismiss: NOT_YET_BUILT,
+  },
   workspaceSandboxSetup: {
     read: CODING_AGENT,
     putInstall: CODING_AGENT,

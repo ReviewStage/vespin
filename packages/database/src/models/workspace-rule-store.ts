@@ -1,14 +1,19 @@
 import { isWireUuid } from "@repo/features";
-import { WORKSPACE_RULE_BOUNDS } from "@repo/features/workspace-rule-wire";
-import { and, asc, eq } from "drizzle-orm";
+import {
+  WORKSPACE_RULE_BOUNDS,
+  WORKSPACE_RULE_STATE,
+  type WorkspaceRuleState,
+} from "@repo/features/workspace-rule-wire";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { task } from "../schemas/task.js";
 import { workspaceRule } from "../schemas/workspace-rule.js";
-import { WORKSPACE_RULE_STATE, type WorkspaceRuleState } from "../workspace-rule-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { lockOrganizationRow } from "./organization-store.js";
+import { agentVisibleTo } from "./workspace-store.js";
 
 export type WorkspaceRuleStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -40,6 +45,13 @@ export interface StoredWorkspaceRule {
   readonly taskId: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+export interface WorkspaceRuleSourceRead {
+  readonly agentId: string;
+  readonly agentName: string;
+  readonly taskId: string | null;
+  readonly taskName: string | null;
 }
 
 type RuleKept =
@@ -113,6 +125,42 @@ const findSourceAgent = SqlSchema.findOneOption({
         .from(agentTable)
         .where(
           and(eq(agentTable.id, key.agentId), eq(agentTable.organizationId, key.organizationId)),
+        ),
+    ),
+});
+
+const findRuleSources = SqlSchema.findAll({
+  Request: Schema.Struct({
+    readerId: Schema.String,
+    organizationId: Schema.String,
+    ids: Schema.Array(Schema.String),
+  }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    agentId: Schema.String,
+    agentName: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    taskName: Schema.NullOr(Schema.String),
+  }),
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: workspaceRule.id,
+          agentId: agentTable.id,
+          agentName: sql<string>`coalesce(${agentTable.title}, ${agentTable.model})`,
+          taskId: task.id,
+          taskName: task.name,
+        })
+        .from(workspaceRule)
+        .innerJoin(agentTable, eq(agentTable.id, workspaceRule.agentId))
+        .leftJoin(task, eq(task.id, agentTable.taskId))
+        .where(
+          and(
+            eq(workspaceRule.organizationId, key.organizationId),
+            inArray(workspaceRule.id, [...key.ids]),
+            agentVisibleTo(key.readerId),
+          ),
         ),
     ),
 });
@@ -343,6 +391,19 @@ export function listProposedWorkspaceRules(
 ): WorkspaceRuleStoreEffect<readonly StoredWorkspaceRule[]> {
   return Effect.map(findRules(organizationId), (rows) =>
     stateOf(rows.map(storedOf), WORKSPACE_RULE_STATE.PROPOSED),
+  );
+}
+
+export function readWorkspaceRuleSources(
+  readerId: string,
+  organizationId: string,
+  ids: readonly string[],
+): WorkspaceRuleStoreEffect<ReadonlyMap<string, WorkspaceRuleSourceRead>> {
+  if (ids.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findRuleSources({ readerId, organizationId, ids }),
+    (rows) => new Map(rows.map(({ id, ...source }) => [id, source])),
   );
 }
 
