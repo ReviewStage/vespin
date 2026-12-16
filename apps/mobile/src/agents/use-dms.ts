@@ -238,6 +238,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
 
   const whole =
     windowsRead && readerId !== undefined && (pinsStated || agentsFailed || listSettled);
+
   const list = useWholeList(sortedList, whole);
 
   const read =
