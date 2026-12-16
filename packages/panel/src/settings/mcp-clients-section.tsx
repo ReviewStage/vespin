@@ -18,6 +18,7 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
+import { CONNECT_AGENT, type ConnectAgent } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
@@ -55,13 +56,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import {
-  appMark,
-  CONNECT_AGENT,
-  CONNECT_APP,
-  type ConnectAgent,
-  type ConnectApp,
-} from "../app-marks.js";
+import { appMark, CONNECT_APP, type ConnectApp } from "../app-marks.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { confirmFailure } from "../failure-report.js";

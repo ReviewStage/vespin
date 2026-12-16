@@ -90,6 +90,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
+import { writeViaOf } from "@repo/features/write-via";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   selectInboxHoldings,
@@ -448,6 +449,7 @@ function itemCardMessage(
           agent: false,
           id: writer.userId,
           picture: writer.slackPicture ?? pictureOf(writer.userId),
+          via: writer.via,
           onOpen,
         },
     at: shown.at,
@@ -1042,6 +1044,7 @@ function chatCardMessage(
           agent: false,
           id: userId,
           picture: pictureOf(userId),
+          via: writeViaOf(message),
           onOpen,
         },
     at: message.createdAt,

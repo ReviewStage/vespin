@@ -605,6 +605,7 @@ function ChannelSaid({
       opens={!item.joinsAbove}
       stamp={item.stamp}
       mark={slackMarkOf(item.slack, drawing)}
+      via={item.via}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
       onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
@@ -2164,6 +2165,7 @@ function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawi
           name={named}
           address={item.senderAddress}
           stamp={item.stamp}
+          via={item.via}
           onOpenLink={drawing.onOpenLink}
         />
       ) : null}
@@ -2256,6 +2258,7 @@ function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing
         address={item.senderAddress}
         opens={opens}
         stamp={item.stamp}
+        via={item.via}
         onOpenLink={drawing.onOpenLink}
       >
         {item.from === undefined ? null : (

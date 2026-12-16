@@ -53,6 +53,7 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { RecordingMark } from "@repo/features/recording-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import {
   Fragment,
   type ReactNode,
@@ -156,6 +157,7 @@ import {
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
+import { ViaMark } from "./via-mark.js";
 import { Video } from "./video.js";
 
 const EDITED_WORDS = "edited";
@@ -241,6 +243,7 @@ export type ThreadMedia =
 
 type ThreadWriter = Face & {
   readonly agent: boolean;
+  readonly via?: WriteVia | undefined;
   readonly harness?: ModelProvider | undefined;
   readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
 };
@@ -685,13 +688,16 @@ export function WriterHead({
     </Text>
   );
 
+  const via = writer.agent ? undefined : writer.via;
+
   const name =
-    settles === undefined ? (
+    settles === undefined && via === undefined ? (
       named
     ) : (
       <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
         {named}
-        <SettledDid settles={settles} />
+        {via === undefined ? null : <ViaMark via={via} />}
+        {settles === undefined ? null : <SettledDid settles={settles} />}
       </HStack>
     );
 
@@ -711,7 +717,8 @@ export function WriterHead({
     </HStack>
   );
 
-  const heard = settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[settles]}`;
+  const writerWords = `${writer.name}${writeViaWords(via)}`;
+  const heard = settles === undefined ? writerWords : `${writerWords} ${SETTLED_DID[settles]}`;
   const who = pending === true ? `${heard}, ${PENDING_WORD}` : heard;
 
   const writerHeard =

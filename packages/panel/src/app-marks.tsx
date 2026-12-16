@@ -1,22 +1,17 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
-import { type WriteVia, writeViaApp } from "@repo/features/write-via";
+import {
+  CONNECT_AGENT,
+  CONNECT_APP_NAME,
+  type ConnectAgent,
+  connectAgentOf,
+  type WriteVia,
+  writeViaApp,
+} from "@repo/features/write-via";
 import { HarnessMark, MARK_PROVIDER, ProviderMark, ViaMark } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { EntityGlyph } from "./entities/entity-glyph.js";
-
-export const CONNECT_AGENT = {
-  CLAUDE_CODE: "claudeCode",
-  CODEX: "codex",
-  CURSOR: "cursor",
-  VS_CODE: "vsCode",
-  CLAUDE: "claude",
-  CHATGPT: "chatgpt",
-  OTHER: "other",
-} as const;
-
-export type ConnectAgent = (typeof CONNECT_AGENT)[keyof typeof CONNECT_AGENT];
 
 export interface ConnectApp {
   readonly name: string;
@@ -25,36 +20,31 @@ export interface ConnectApp {
 
 export const CONNECT_APP: Readonly<Record<ConnectAgent, ConnectApp>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: {
-    name: "Claude Code",
+    name: CONNECT_APP_NAME[CONNECT_AGENT.CLAUDE_CODE],
     mark: <HarnessMark provider={MODEL_PROVIDER.ANTHROPIC} />,
   },
-  [CONNECT_AGENT.CODEX]: { name: "Codex", mark: <HarnessMark provider={MODEL_PROVIDER.OPENAI} /> },
+  [CONNECT_AGENT.CODEX]: {
+    name: CONNECT_APP_NAME[CONNECT_AGENT.CODEX],
+    mark: <HarnessMark provider={MODEL_PROVIDER.OPENAI} />,
+  },
   [CONNECT_AGENT.CURSOR]: {
-    name: "Cursor",
+    name: CONNECT_APP_NAME[CONNECT_AGENT.CURSOR],
     mark: <ProviderMark provider={MARK_PROVIDER.CURSOR} />,
   },
   [CONNECT_AGENT.VS_CODE]: {
-    name: "VS Code",
+    name: CONNECT_APP_NAME[CONNECT_AGENT.VS_CODE],
     mark: <ProviderMark provider={MARK_PROVIDER.VS_CODE} />,
   },
   [CONNECT_AGENT.CLAUDE]: {
-    name: "Claude",
+    name: CONNECT_APP_NAME[CONNECT_AGENT.CLAUDE],
     mark: <ProviderMark provider={MARK_PROVIDER.CLAUDE} />,
   },
-  [CONNECT_AGENT.CHATGPT]: { name: "ChatGPT" },
-  [CONNECT_AGENT.OTHER]: { name: "Other" },
+  [CONNECT_AGENT.CHATGPT]: { name: CONNECT_APP_NAME[CONNECT_AGENT.CHATGPT] },
+  [CONNECT_AGENT.OTHER]: { name: CONNECT_APP_NAME[CONNECT_AGENT.OTHER] },
 };
 
-const REGISTERED_AS: ReadonlyMap<string, ConnectAgent> = new Map([
-  ["visual studio code", CONNECT_AGENT.VS_CODE],
-]);
-
 export function appMark(name: string | null | undefined): React.JSX.Element {
-  const known = name?.trim().toLowerCase() ?? "";
-
-  const agent =
-    REGISTERED_AS.get(known) ??
-    Object.values(CONNECT_AGENT).find((each) => CONNECT_APP[each].name.toLowerCase() === known);
+  const agent = connectAgentOf(name);
 
   return (
     (agent === undefined ? undefined : CONNECT_APP[agent].mark) ?? (

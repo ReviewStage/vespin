@@ -380,6 +380,7 @@ type InboxActor =
       readonly agent: false;
       readonly member: InboxMember | undefined;
       readonly slackAuthor?: InboxSlackAuthor | undefined;
+      readonly via?: WriteVia | undefined;
     };
 
 const ACTIVITY_PRESSES_MOST = 4;
@@ -444,7 +445,7 @@ export function inboxActivity(item: InboxRow, readerId: string | undefined): Inb
     kind: line.kind,
     by: line.byAgent
       ? { agent: true }
-      : { agent: false, member: line.member, slackAuthor: line.slackAuthor },
+      : { agent: false, member: line.member, slackAuthor: line.slackAuthor, via: line.via },
     did: line.kind === INBOX_LINE.SETTLED ? INBOX_DID.ANSWERED : INBOX_DID.WROTE,
     needsYou: false,
     aside: undefined,
@@ -1452,6 +1453,7 @@ export interface InboxThreadMessage {
     readonly agent: boolean;
     readonly userId?: string | undefined;
     readonly slackPicture?: string | undefined;
+    readonly via?: WriteVia | undefined;
   };
   readonly at: number;
   readonly words: string;
@@ -1513,6 +1515,7 @@ function threadWriter(
       name: inboxMemberName(message.member, readerId),
       agent,
       userId: message.member?.userId,
+      ...(message.via === undefined ? undefined : { via: message.via }),
     };
   }
 

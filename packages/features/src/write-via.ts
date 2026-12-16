@@ -52,3 +52,38 @@ export function writeViaApp(via: WriteVia): string {
 export function writeViaWords(via: WriteVia | undefined): string {
   return via === undefined ? "" : ` ${WRITE_VIA_WORDS.VIA} ${writeViaApp(via)}`;
 }
+
+export const CONNECT_AGENT = {
+  CLAUDE_CODE: "claudeCode",
+  CODEX: "codex",
+  CURSOR: "cursor",
+  VS_CODE: "vsCode",
+  CLAUDE: "claude",
+  CHATGPT: "chatgpt",
+  OTHER: "other",
+} as const;
+
+export type ConnectAgent = (typeof CONNECT_AGENT)[keyof typeof CONNECT_AGENT];
+
+export const CONNECT_APP_NAME: Readonly<Record<ConnectAgent, string>> = {
+  [CONNECT_AGENT.CLAUDE_CODE]: "Claude Code",
+  [CONNECT_AGENT.CODEX]: "Codex",
+  [CONNECT_AGENT.CURSOR]: "Cursor",
+  [CONNECT_AGENT.VS_CODE]: "VS Code",
+  [CONNECT_AGENT.CLAUDE]: "Claude",
+  [CONNECT_AGENT.CHATGPT]: "ChatGPT",
+  [CONNECT_AGENT.OTHER]: "Other",
+};
+
+const REGISTERED_AS: ReadonlyMap<string, ConnectAgent> = new Map([
+  ["visual studio code", CONNECT_AGENT.VS_CODE],
+]);
+
+export function connectAgentOf(name: string | null | undefined): ConnectAgent | undefined {
+  const known = name?.trim().toLowerCase() ?? "";
+
+  return (
+    REGISTERED_AS.get(known) ??
+    Object.values(CONNECT_AGENT).find((each) => CONNECT_APP_NAME[each].toLowerCase() === known)
+  );
+}

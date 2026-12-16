@@ -49,6 +49,7 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
+import { type WriteVia, writeViaWords } from "@repo/features/write-via";
 import { type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
 import {
   type GestureResponderEvent,
@@ -116,6 +117,7 @@ import {
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
+import { ViaMark } from "./via-mark.js";
 
 const WORDS_SKELETON = {
   LINES: [
@@ -990,6 +992,7 @@ function VersionMark({ writer }: { readonly writer: VersionWriter }) {
 type VersionRowProps = {
   readonly writer: VersionWriter;
   readonly name: string;
+  readonly via?: WriteVia | undefined;
   readonly summary: string;
   readonly at: number;
   readonly current: boolean;
@@ -1001,6 +1004,7 @@ type VersionRowProps = {
 export function VersionRow({
   writer,
   name,
+  via,
   summary,
   at,
   current,
@@ -1024,7 +1028,7 @@ export function VersionRow({
       modifiers={[
         ...(menu === undefined ? placed : []),
         buttonStyle("borderless"),
-        accessibilityLabel(name),
+        accessibilityLabel(`${name}${writeViaWords(via)}`),
         accessibilityValue([said, sinceHeard(at, now)].join(", ")),
       ]}
     >
@@ -1034,6 +1038,7 @@ export function VersionRow({
           faded={false}
           lead={<VersionMark writer={writer} />}
           title={name}
+          after={via === undefined ? undefined : <ViaMark via={via} />}
           ink={colors.TEXT}
           end={<RowTime at={at} />}
         />

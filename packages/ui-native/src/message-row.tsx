@@ -4,6 +4,7 @@ import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { identityLetter } from "@repo/features/workspace-tile";
+import type { WriteVia } from "@repo/features/write-via";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { type ReactNode, useState } from "react";
@@ -43,6 +44,7 @@ import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
+import { NativeViaMark } from "./via-mark.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 export const MESSAGE_SEAT = SPACE.S12;
@@ -325,6 +327,7 @@ export function MessageRow({
   address,
   stamp,
   mark,
+  via,
   onOpenLink,
   reminded,
   settled,
@@ -340,6 +343,7 @@ export function MessageRow({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
   readonly mark?: ReactNode | undefined;
+  readonly via?: WriteVia | undefined;
   readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
@@ -369,6 +373,7 @@ export function MessageRow({
                 {name}
               </Text>
             </SenderPress>
+            {via === undefined ? null : <NativeViaMark via={via} />}
             {settled === undefined ? null : (
               <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
                 {SETTLED_DID[settled]}
