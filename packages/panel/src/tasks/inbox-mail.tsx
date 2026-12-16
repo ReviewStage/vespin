@@ -74,6 +74,7 @@ import type { InboxMailThread } from "../inbox-route.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { revealWithin } from "../scroll-within.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { useWindowLooked } from "../use-page-visible.js";
 import { agentName } from "./agent-model.js";
 import { lineSubject } from "./agent-ref.js";
 import { chatFileChips } from "./chat-file-chips.js";
@@ -480,7 +481,8 @@ function MailPanes({
   }, [currentKey, routed]);
   const listShown = !(split.alone && opened && current !== undefined);
   const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
-  const opening = shown && (!split.alone || opened) ? current : undefined;
+  const looked = useWindowLooked();
+  const opening = shown && looked && (!split.alone || opened) ? current : undefined;
 
   useEffect(() => {
     if (currentKey === undefined) readOn.current = undefined;

@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { useWindowLooked } from "../use-page-visible.js";
 
 const VIEW_DWELL_MS = 1_000;
 
@@ -53,10 +54,6 @@ function standsInView(entry: IntersectionObserverEntry): boolean {
   return screen !== undefined && entry.intersectionRect.height >= screen * VIEW_SHARE;
 }
 
-function windowLooked(): boolean {
-  return document.visibilityState === "visible" && document.hasFocus();
-}
-
 export function useFeedViewReads({
   root,
   shown,
@@ -68,8 +65,10 @@ export function useFeedViewReads({
   activityOf: (key: string) => number | undefined;
   onView: (key: string) => void;
 }): FeedViewReads {
-  const doors = useRef({ shown, activityOf, onView });
-  doors.current = { shown, activityOf, onView };
+  const looked = useWindowLooked();
+  const looking = shown && looked;
+  const doors = useRef({ looking, activityOf, onView });
+  doors.current = { looking, activityOf, onView };
 
   const state = useRef<HeldViews>({
     keys: new Map(),
@@ -81,20 +80,17 @@ export function useFeedViewReads({
   });
 
   useEffect(() => {
+    if (!looking) return;
+    const held = state.current;
+    const now = Date.now();
+
+    for (const key of held.since.keys()) held.since.set(key, now);
+  }, [looking]);
+
+  useEffect(() => {
     const held = state.current;
 
-    const restart = () => {
-      const now = Date.now();
-
-      for (const key of held.since.keys()) held.since.set(key, now);
-    };
-
-    window.addEventListener("focus", restart);
-    document.addEventListener("visibilitychange", restart);
-
     return () => {
-      window.removeEventListener("focus", restart);
-      document.removeEventListener("visibilitychange", restart);
       held.observer?.disconnect();
       held.observer = undefined;
 
@@ -107,7 +103,7 @@ export function useFeedViewReads({
     const held = state.current;
 
     const tick = () => {
-      if (!doors.current.shown || !windowLooked()) {
+      if (!doors.current.looking) {
         const now = Date.now();
 
         for (const key of held.since.keys()) held.since.set(key, now);

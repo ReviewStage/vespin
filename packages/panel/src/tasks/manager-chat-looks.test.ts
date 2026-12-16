@@ -7,7 +7,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { KeptPane } from "@repo/ui";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import {
@@ -39,13 +39,18 @@ let root: Root | undefined;
 
 let chatMark: ManagerChatMark | undefined;
 
-function ChatLooks({ saidAt }: { readonly saidAt: number }) {
-  chatMark = useManagerChatLooks(MANAGER, { saidAt, readThrough: 1 });
+interface Said {
+  readonly saidAt: number;
+  readonly readThrough: number;
+}
+
+function ChatLooks({ saidAt, readThrough }: Said) {
+  chatMark = useManagerChatLooks(MANAGER, { saidAt, readThrough });
 
   return null;
 }
 
-function ThreadLooks({ saidAt }: { readonly saidAt: number }) {
+function ThreadLooks({ saidAt }: Said) {
   useManagerThreadLooks({
     agentId: MANAGER,
     root: "message-root",
@@ -59,11 +64,19 @@ function ThreadLooks({ saidAt }: { readonly saidAt: number }) {
 
 const LOOKS = { chat: ChatLooks, thread: ThreadLooks } as const;
 
-async function draw(looks: keyof typeof LOOKS, shown: boolean, saidAt: number): Promise<void> {
+async function draw(
+  looks: keyof typeof LOOKS,
+  shown: boolean,
+  saidAt: number,
+  readThrough = 1,
+): Promise<void> {
   act(() =>
     root?.render(
       withQueryClient(
-        createElement(KeptPane, { shown, children: createElement(LOOKS[looks], { saidAt }) }),
+        createElement(KeptPane, {
+          shown,
+          children: createElement(LOOKS[looks], { saidAt, readThrough }),
+        }),
       ),
     ),
   );
@@ -94,6 +107,7 @@ afterEach(() => {
 });
 
 test("a kept chat marks nothing while hidden and opens again when shown", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const marks = recordedMarks();
   await draw("chat", true, 2);
   await draw("chat", true, 3);
@@ -144,6 +158,7 @@ function refusedUnread(marks: ReadMark[]) {
 }
 
 test("a mark-unread refused after its chat is hidden marks nothing read", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const marks: ReadMark[] = [];
   const unread = refusedUnread(marks);
   await draw("chat", true, 2);
@@ -157,6 +172,7 @@ test("a mark-unread refused after its chat is hidden marks nothing read", async 
 });
 
 test("a mark-unread refused after its chat is shown again keeps the new visit's line", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const unread = refusedUnread([]);
   await draw("chat", true, 2);
   act(() => chatMark?.markUnread?.(SAID));
@@ -167,6 +183,44 @@ test("a mark-unread refused after its chat is shown again keeps the new visit's 
   await settleQueries();
 
   assert.equal(chatMark?.newAfter, undefined);
+});
+
+function lookAway(away: boolean): void {
+  vi.spyOn(document, "hasFocus").mockReturnValue(!away);
+  act(() => window.dispatchEvent(new Event(away ? "blur" : "focus")));
+}
+
+test("a chat in an unfocused window marks nothing and draws the New line when looked at again", async () => {
+  const marks = recordedMarks();
+  lookAway(false);
+  await draw("chat", true, 2, 2);
+  lookAway(true);
+  await draw("chat", true, 3, 2);
+  await draw("chat", true, 4, 2);
+
+  expect(marks).toEqual([READ_MARK.READ]);
+  expect(chatMark?.newAfter).toBeUndefined();
+
+  lookAway(false);
+  await settleQueries();
+
+  expect(marks).toEqual([READ_MARK.READ, READ_MARK.SEEN]);
+  expect(chatMark?.newAfter).toBe(2);
+});
+
+test("a chat shown in an unfocused window draws the New line over what landed before the first look", async () => {
+  const marks = recordedMarks();
+  lookAway(true);
+  await draw("chat", true, 2, 2);
+  await draw("chat", true, 3, 2);
+
+  expect(marks).toEqual([]);
+
+  lookAway(false);
+  await settleQueries();
+
+  expect(marks).toEqual([READ_MARK.READ]);
+  expect(chatMark?.newAfter).toBe(2);
 });
 
 test("a kept chat's open thread marks nothing while hidden and opens again when shown", async () => {
