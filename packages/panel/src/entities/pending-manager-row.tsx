@@ -30,7 +30,7 @@ export function PendingManagerRow({
     <ListRow
       density={LIST_DENSITY.DENSE}
       ink={LIST_ROW_INK.SIDEBAR}
-      leading={<AgentGlyph agent={agent} />}
+      leading={<AgentGlyph agent={agent} showsManagerWork />}
       title={
         <OneLine words={name}>
           <ReplayMask>{name}</ReplayMask>

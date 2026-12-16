@@ -267,11 +267,7 @@ function Face({
       );
     case ACTOR_KIND.AGENT:
       return actor.face !== undefined ? (
-        <ManagerFace
-          face={actor.face}
-          size={MANAGER_FACE_OF_SIZE[size]}
-          working={actor.state === ACTOR_STATE.WORKING}
-        />
+        <ManagerFace face={actor.face} size={MANAGER_FACE_OF_SIZE[size]} />
       ) : (
         <GlyphSquare
           name={actorName(actor)}
@@ -348,13 +344,7 @@ export function commentAuthor(actor: Actor): CommentAuthor {
         ...(actor.face === undefined
           ? undefined
           : {
-              face: (
-                <ManagerFace
-                  face={actor.face}
-                  size={MANAGER_FACE_SIZE.ROW}
-                  working={actor.state === ACTOR_STATE.WORKING}
-                />
-              ),
+              face: <ManagerFace face={actor.face} size={MANAGER_FACE_SIZE.ROW} />,
             }),
       };
     case ACTOR_KIND.AUTOMATION:
@@ -461,11 +451,7 @@ export function ActorGlyph({ actor }: { actor: Actor }): React.JSX.Element {
   switch (actor.kind) {
     case ACTOR_KIND.AGENT:
       return actor.face !== undefined ? (
-        <ManagerFace
-          face={actor.face}
-          size={MANAGER_FACE_SIZE.WORDS}
-          working={actor.state === ACTOR_STATE.WORKING}
-        />
+        <ManagerFace face={actor.face} size={MANAGER_FACE_SIZE.WORDS} />
       ) : (
         <StateGlyph
           glyph={<AgentMark provider={actor.provider} />}

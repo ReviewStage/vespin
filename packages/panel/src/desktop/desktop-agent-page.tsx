@@ -384,7 +384,7 @@ function OwnAgentHead({
         size={BUTTON_SIZE.COMPACT}
       />
     ) : agent.face === undefined ? undefined : (
-      <ManagerGlyph face={agent.face} status={agent.status} />
+      <ManagerGlyph face={agent.face} status={agent.status} showsWork />
     );
 
   const more = (
