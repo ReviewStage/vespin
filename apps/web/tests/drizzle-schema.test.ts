@@ -27,6 +27,7 @@ const EXACT_COLUMN_TYPES: ReadonlySet<string> = new Set([
   "text",
   "text[]",
   "timestamp with time zone",
+  "tsvector",
   "uuid",
   "uuid[]",
 ]);
