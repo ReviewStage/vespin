@@ -241,39 +241,66 @@ it.layer(getTestDB())("composer drafts", (it) => {
       }),
   );
 
-  it.effect("delete unconditionally or with a last-write-wins updatedAt guard", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const workspaceId = yield* openWorkspace(owner);
+  it.effect(
+    "delete unconditionally or with an updatedAt guard that refuses an older put after it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
 
-      yield* upsertComposerDraft(owner, {
-        organizationId: workspaceId,
-        placeKey: "agent:agent-1",
-        place: AGENT_PLACE,
-        text: "Draft",
-        updatedAt: T2,
-      });
+        yield* upsertComposerDraft(owner, {
+          organizationId: workspaceId,
+          placeKey: "agent:agent-1",
+          place: AGENT_PLACE,
+          text: "Draft",
+          updatedAt: T2,
+        });
 
-      const staleDelete = Option.getOrThrow(
-        yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1", T1),
-      );
+        const staleDelete = Option.getOrThrow(
+          yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1", T1),
+        );
 
-      expect(staleDelete.txid).toBeUndefined();
-      expect((yield* listComposerDrafts(owner, workspaceId)).length).toBe(1);
+        expect(staleDelete.txid).toBeUndefined();
+        expect((yield* listComposerDrafts(owner, workspaceId)).length).toBe(1);
 
-      const currentDelete = Option.getOrThrow(
-        yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1", T2),
-      );
+        const currentDelete = Option.getOrThrow(
+          yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1", T2),
+        );
 
-      expect(currentDelete.txid).toBeDefined();
-      expect(yield* listComposerDrafts(owner, workspaceId)).toEqual([]);
+        expect(currentDelete.txid).toBeDefined();
+        expect(yield* listComposerDrafts(owner, workspaceId)).toEqual([]);
 
-      const missingDelete = Option.getOrThrow(
-        yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1"),
-      );
+        const missingDelete = Option.getOrThrow(
+          yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1"),
+        );
 
-      expect(missingDelete.txid).toBeUndefined();
-    }),
+        expect(missingDelete.txid).toBeUndefined();
+
+        const putLandingAfterSend = yield* Effect.flip(
+          upsertComposerDraft(owner, {
+            organizationId: workspaceId,
+            placeKey: "agent:agent-1",
+            place: AGENT_PLACE,
+            text: "Dra",
+            updatedAt: T1,
+          }),
+        );
+
+        expect(putLandingAfterSend._tag).toBe("ComposerDraftCleared");
+        expect(yield* listComposerDrafts(owner, workspaceId)).toEqual([]);
+
+        const nextDraft = Option.getOrThrow(
+          yield* upsertComposerDraft(owner, {
+            organizationId: workspaceId,
+            placeKey: "agent:agent-1",
+            place: AGENT_PLACE,
+            text: "Next draft",
+            updatedAt: T3,
+          }),
+        );
+
+        expect(nextDraft.draft.text).toBe("Next draft");
+      }),
   );
 
   it.effect("isolate drafts across users in the same workspace and across workspaces", () =>

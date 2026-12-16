@@ -24,9 +24,10 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 import { putAttachment, withAttachmentUploads } from "../storage/attachment-uploads.js";
 
-const FILES_REFUSAL = {
-  GONE: "gone",
-  TOO_LARGE: "too-large",
+const PUT_REFUSAL = {
+  FILES_GONE: "files-gone",
+  FILES_TOO_LARGE: "files-too-large",
+  CLEARED: "cleared",
 } as const;
 
 export interface ComposerDraftsProcedureSeams {
@@ -107,19 +108,24 @@ export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
           ),
         ).pipe(
           Effect.catchTags({
-            ComposerDraftFileGone: () => Effect.succeed(FILES_REFUSAL.GONE),
-            ComposerDraftFilesTooLarge: () => Effect.succeed(FILES_REFUSAL.TOO_LARGE),
+            ComposerDraftFileGone: () => Effect.succeed(PUT_REFUSAL.FILES_GONE),
+            ComposerDraftFilesTooLarge: () => Effect.succeed(PUT_REFUSAL.FILES_TOO_LARGE),
+            ComposerDraftCleared: () => Effect.succeed(PUT_REFUSAL.CLEARED),
           }),
         ),
       );
 
-      if (written === FILES_REFUSAL.GONE) return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
+      if (written === PUT_REFUSAL.FILES_GONE) {
+        return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
+      }
 
-      if (written === FILES_REFUSAL.TOO_LARGE) {
+      if (written === PUT_REFUSAL.FILES_TOO_LARGE) {
         return yield* Effect.fail(HOSTED_REFUSAL.REQUEST_TOO_LARGE);
       }
 
-      if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      if (written === PUT_REFUSAL.CLEARED || Option.isNone(written)) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
 
       return {
         draft: wireRowOf(written.value.draft),
