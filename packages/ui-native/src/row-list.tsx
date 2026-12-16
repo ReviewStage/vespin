@@ -36,6 +36,7 @@ import {
   listRowBackground,
   listRowInsets,
   listRowSeparator,
+  listSectionMargins,
   listSectionSpacing,
   listStyle,
   menuIndicator,
@@ -404,13 +405,13 @@ function FilterRow({ filters }: { readonly filters: ListFilters }) {
     </HStack>
   );
 
-  if (filters.tally === undefined && filters.order === undefined) return chips;
-
   return (
-    <>
+    <Section modifiers={[listSectionMargins({ edges: "top", length: 0 })]}>
       {chips}
-      <TallyRow tally={filters.tally} order={filters.order} />
-    </>
+      {filters.tally === undefined && filters.order === undefined ? null : (
+        <TallyRow tally={filters.tally} order={filters.order} />
+      )}
+    </Section>
   );
 }
 

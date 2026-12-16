@@ -407,17 +407,11 @@ const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
 
 const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
 
-const PICTURE = {
-  ADA: "https://avatars.githubusercontent.com/u/9919?v=4",
-  GRACE: "https://avatars.githubusercontent.com/u/1342004?v=4",
-} as const;
-
 const ACCOUNT: AccountSnapshot = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: ADA.userId,
   email: "ada@example.com",
   name: ADA.name,
-  pictureUrl: PICTURE.ADA,
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
@@ -2058,7 +2052,6 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   pullRequest: {
     ...INVITES_PULL_REQUEST,
     author: "ada",
-    authorAvatarUrl: PICTURE.ADA,
     changedFiles: 14,
     openedAt: LANDED - 3 * HOUR,
     baseRef: "main",
@@ -2074,7 +2067,6 @@ const FIXTURE_WORKSPACE: Workspace = {
   github: { login: "ada", active: true },
   personal: true,
   memberCount: 1,
-  pictureUrl: PICTURE.ADA,
   experiments: [],
 };
 
@@ -2085,14 +2077,12 @@ const MEMBERS: WorkspaceMembersAnswer = {
       name: ADA.name,
       email: "ada@example.com",
       role: WORKSPACE_ROLE.OWNER,
-      pictureUrl: PICTURE.ADA,
     },
     {
       userId: "user-grace",
       name: "Grace Hopper",
       email: "grace@example.com",
       role: WORKSPACE_ROLE.ADMIN,
-      pictureUrl: PICTURE.GRACE,
     },
     {
       userId: "user-alan",
