@@ -1,34 +1,29 @@
+import { DROP_PAYLOAD } from "@repo/ui";
 import { expect, test } from "vitest";
-import { droppedOf } from "./handed-drops.js";
+import { handedOf } from "./handed-drops.js";
 
-function dropped(files: readonly File[], data: Readonly<Record<string, string>>) {
-  return droppedOf({ files, getData: (format) => data[format] ?? "" });
-}
-
-test("a drop from Finder hands its files and leaves its file names out of the words", () => {
+test("a drop from Finder hands its files and no words", () => {
   const picture = new File(["png"], "shot.png", { type: "image/png" });
 
-  expect(dropped([picture], { "text/plain": "shot.png" })).toEqual({
+  expect(handedOf({ kind: DROP_PAYLOAD.FILES, files: [picture] })).toEqual({
     files: [picture],
     words: undefined,
   });
 });
 
-test("dragged text is handed as words", () => {
-  expect(dropped([], { "text/plain": "  look at this  " })).toEqual({
-    files: [],
-    words: "look at this",
-  });
-});
-
-test("a link dragged with no text is handed as its first address", () => {
+test("a dragged link is handed as its address, not its title", () => {
   expect(
-    dropped([], {
-      "text/uri-list": "# from a page\r\nhttps://example.com/a\r\nhttps://example.com/b",
-    }),
+    handedOf({ kind: DROP_PAYLOAD.LINK, link: "https://example.com/a", text: "Example page" }),
   ).toEqual({ files: [], words: "https://example.com/a" });
 });
 
-test("a drag that carries nothing readable hands nothing", () => {
-  expect(dropped([], {})).toBeUndefined();
+test("dragged text is handed trimmed, and blank text hands no words", () => {
+  expect(handedOf({ kind: DROP_PAYLOAD.TEXT, text: "  look at this  " })).toEqual({
+    files: [],
+    words: "look at this",
+  });
+  expect(handedOf({ kind: DROP_PAYLOAD.TEXT, text: "   " })).toEqual({
+    files: [],
+    words: undefined,
+  });
 });

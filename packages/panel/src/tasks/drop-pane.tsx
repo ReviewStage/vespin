@@ -1,10 +1,4 @@
-import {
-  DROP_PAYLOAD,
-  DropOverlay,
-  type Dropped,
-  type DropTargetHandlers,
-  useDropTarget,
-} from "@repo/ui";
+import { DropOverlay, type DropTargetHandlers, useDropTarget } from "@repo/ui";
 import {
   createContext,
   type ReactNode,
@@ -13,25 +7,15 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { HandedDrop } from "./handed-drops.js";
+import { DROPPED_KINDS, type HandedDrop, handedOf } from "./handed-drops.js";
 
 const DROP_TO_UPLOAD = "Drop to upload";
-
-const DROPPED_KINDS = [DROP_PAYLOAD.FILES, DROP_PAYLOAD.LINK, DROP_PAYLOAD.TEXT];
 
 export type DropTake = (drop: HandedDrop) => boolean;
 
 type TakeSetter = (take: DropTake) => () => void;
 
 const PaneTakeSetter = createContext<TakeSetter | undefined>(undefined);
-
-function handedOf(dropped: Dropped): HandedDrop {
-  if (dropped.kind === DROP_PAYLOAD.FILES) return { files: dropped.files, words: undefined };
-
-  const words = dropped.kind === DROP_PAYLOAD.LINK ? dropped.link : dropped.text.trim();
-
-  return { files: [], words: words === "" ? undefined : words };
-}
 
 export function useTakesPaneDrops(take: DropTake | undefined, joins: boolean): boolean {
   const scope = useContext(PaneTakeSetter);

@@ -1,18 +1,10 @@
-import type { ListRowDrop } from "@repo/ui";
-import { useEffect, useRef, useState } from "react";
+import { DROP_PAYLOAD, type Dropped } from "@repo/ui";
+import { useEffect, useRef } from "react";
 
 export interface HandedDrop {
   readonly files: readonly File[];
   readonly words: string | undefined;
 }
-
-const CARRIED = {
-  FILES: "Files",
-  TEXT: "text/plain",
-  LINKS: "text/uri-list",
-} as const;
-
-const CARRIED_TYPES: readonly string[] = Object.values(CARRIED);
 
 const HANDED_FOR_MS = 10_000;
 
@@ -102,61 +94,12 @@ export function useDropsHanded(to: string | undefined, handed: () => void): void
   }, [to]);
 }
 
-function firstLink(list: string): string {
-  return (
-    list
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .find((line) => line !== "" && !line.startsWith("#")) ?? ""
-  );
-}
+export const DROPPED_KINDS = [DROP_PAYLOAD.FILES, DROP_PAYLOAD.LINK, DROP_PAYLOAD.TEXT];
 
-export interface DroppedData {
-  readonly files: ArrayLike<File>;
-  readonly getData: (format: string) => string;
-}
+export function handedOf(dropped: Dropped): HandedDrop {
+  if (dropped.kind === DROP_PAYLOAD.FILES) return { files: dropped.files, words: undefined };
 
-export function droppedOf(transfer: DroppedData): HandedDrop | undefined {
-  const files = Array.from(transfer.files);
+  const words = dropped.kind === DROP_PAYLOAD.LINK ? dropped.link : dropped.text.trim();
 
-  if (files.length > 0) return { files, words: undefined };
-  const text = transfer.getData(CARRIED.TEXT).trim();
-  const words = text === "" ? firstLink(transfer.getData(CARRIED.LINKS)) : text;
-
-  return words === "" ? undefined : { files: [], words };
-}
-
-function carriesDrop(transfer: DataTransfer): boolean {
-  return transfer.types.some((type) => CARRIED_TYPES.includes(type));
-}
-
-export function useRowDrop(
-  take: ((drop: HandedDrop) => void) | undefined,
-): ListRowDrop | undefined {
-  const [over, setOver] = useState(false);
-
-  if (take === undefined) return undefined;
-
-  return {
-    over,
-    onDragOver: (event) => {
-      if (!carriesDrop(event.dataTransfer)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
-      setOver(true);
-    },
-    onDragLeave: (event) => {
-      const into = event.relatedTarget;
-
-      if (!(into instanceof Node && event.currentTarget.contains(into))) setOver(false);
-    },
-    onDrop: (event) => {
-      setOver(false);
-      const drop = droppedOf(event.dataTransfer);
-
-      if (drop === undefined) return;
-      event.preventDefault();
-      take(drop);
-    },
-  };
+  return { files: [], words: words === "" ? undefined : words };
 }
