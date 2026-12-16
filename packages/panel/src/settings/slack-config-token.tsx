@@ -45,7 +45,7 @@ const SLACK_CONFIG_TOKEN_WORDS = {
 
 const WORDS = {
   LABEL: "Your tokens",
-  SAVED: `Saved. ${PRODUCT_NAME} creates the Slack app for each Manager you give its own app.`,
+  SAVED: "Saved for your Managers' Slack apps.",
   ACCESS: "Access token",
   REFRESH: "Refresh token",
   SAVE: "Save tokens",
