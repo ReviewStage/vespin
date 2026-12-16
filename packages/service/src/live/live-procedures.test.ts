@@ -257,6 +257,7 @@ import {
   MESSAGE_AUTHOR,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
+  START_LINE_BRIEF,
   TURN_ORIGIN,
   TURN_STATUS,
   type WireBoundaryInput,
@@ -976,6 +977,20 @@ it.layer(getTestDB())("a task's live reads", (it) => {
         yield* db.insert(messages).values({
           userId: dana,
           conversationId: agent.conversationId,
+          seq: 99,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Ship the invitations fix tonight." }],
+          metadata: { channel: MESSAGE_CHANNEL.START, brief: START_LINE_BRIEF.PROMPT },
+          sender: MESSAGE_SENDER.AGENT,
+          createdAt: new Date(now),
+          placedAt: new Date(now),
+          finishedAt: new Date(now),
+        });
+
+        yield* db.insert(messages).values({
+          userId: dana,
+          conversationId: agent.conversationId,
           seq: 100,
           turnId,
           clientId: randomUUID(),
@@ -1029,6 +1044,8 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         expect(prompts).toHaveLength(1);
         expect(prompts[0]).toContain("Agent: The fix is pushed. Should I open the pull request?");
+        expect(prompts[0]).toContain("Someone else: Ship the invitations fix tonight.");
+        expect(prompts[0]).not.toContain("Developer:");
 
         const path = "/api/live/agent-suggestion";
 

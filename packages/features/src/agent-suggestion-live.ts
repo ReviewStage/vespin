@@ -10,7 +10,7 @@ export const AGENT_SUGGESTION_BOUNDS = { MAX_CHARS: 400 } as const;
 export const AGENT_SUGGESTION_READ = liveRead({
   name: LIVE_READ.AGENT_SUGGESTION,
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_SUGGESTION,
-  params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
+  params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER, taskId: LIVE_PARAM.SERVED },
   mode: LIVE_MODE.DELTA,
   parts: {
     suggestion: liveRows({

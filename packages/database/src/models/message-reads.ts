@@ -77,6 +77,7 @@ export interface StoredMessageRecord {
   readonly placedAt: Date;
   readonly finishedAt?: Date;
   readonly revision?: number;
+  readonly sender?: string;
   readonly message: StoredUIMessage;
 }
 
@@ -100,6 +101,7 @@ type MessageRow = {
   readonly placedAt: Date;
   readonly finishedAt: Date | null;
   readonly revision: number | null;
+  readonly sender: string | null;
   readonly stored: WireBoundaryInput;
 };
 
@@ -180,6 +182,7 @@ const MESSAGE_FIELDS = {
   placedAt: messages.placedAt,
   finishedAt: messages.finishedAt,
   revision: messages.revision,
+  sender: messages.sender,
 };
 
 const SELECTED_MESSAGE_FIELDS = {
@@ -195,6 +198,7 @@ const SELECTED_MESSAGE_FIELDS = {
   placedAt: InstantColumnSchema,
   finishedAt: Schema.NullOr(InstantColumnSchema),
   revision: Schema.NullOr(EpochMillisColumnSchema),
+  sender: Schema.NullOr(Schema.String),
 } as const;
 
 const SelectedMessageRowSchema = Schema.Struct(SELECTED_MESSAGE_FIELDS);
@@ -236,6 +240,7 @@ function readSelected(
           placedAt: row.placedAt,
           ...optionalField("finishedAt", row.finishedAt),
           ...optionalField("revision", row.revision),
+          ...optionalField("sender", row.sender),
           message,
         };
       }),

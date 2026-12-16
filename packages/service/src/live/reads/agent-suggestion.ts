@@ -65,14 +65,17 @@ export const agentSuggestionRead = bindLiveRead(AGENT_SUGGESTION_READ, {
     githubPersonalTokenSync,
     githubRepositoryReadSync,
   ],
-  topics: ({ userId, id }) => [
+  topics: ({ userId, id, taskId }) => [
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
+    ...(taskId === "" ? [] : [[TOPIC.TASK, taskId] as const]),
   ],
   statements: ({ userId, id }) => ({ suggestion: suggestionStatement(userId, id) }),
   delta: WHOLE_ON_MOVE,
-  admit: ({ userId, id }) =>
+  serve: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
-      Option.isNone(agent) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
+      Option.isNone(agent)
+        ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND)
+        : Effect.succeed({ taskId: agent.value.taskId ?? "" }),
     ),
 });

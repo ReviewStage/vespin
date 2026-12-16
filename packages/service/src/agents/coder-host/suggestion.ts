@@ -1,9 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { listRecentMessages } from "@repo/database/models/message-reads";
+import { listRecentMessages, type StoredMessageRecord } from "@repo/database/models/message-reads";
 import { keepTurnSuggestion } from "@repo/database/models/turn-state";
 import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { AGENT_SUGGESTION_BOUNDS } from "@repo/features/agent-suggestion-live";
+import { MESSAGE_SENDER } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { generateText, isTextUIPart, type LanguageModel } from "ai";
 import { Duration, Effect, Option } from "effect";
@@ -41,10 +42,23 @@ const NOT_THE_DEVELOPER = new Set<string>([
 
 const SURROUNDING_QUOTES = /^["'“”‘’`]+|["'“”‘’`]+$/gu;
 
-function speakerOf(message: StoredUIMessage): string {
+const SENT_BY_SOMEONE_ELSE = new Set<string>([
+  MESSAGE_SENDER.AGENT,
+  MESSAGE_SENDER.AUTOMATION,
+  MESSAGE_SENDER.GITHUB,
+  MESSAGE_SENDER.APP,
+]);
+
+function speakerOf({ message, sender }: StoredMessageRecord): string {
   if (message.role === MESSAGE_ROLE.ASSISTANT) return SPEAKER.AGENT;
 
-  if (message.role !== MESSAGE_ROLE.USER || "source" in message.metadata) return SPEAKER.OTHER;
+  if (
+    message.role !== MESSAGE_ROLE.USER ||
+    "source" in message.metadata ||
+    (sender !== undefined && SENT_BY_SOMEONE_ELSE.has(sender))
+  ) {
+    return SPEAKER.OTHER;
+  }
 
   return NOT_THE_DEVELOPER.has(message.metadata.channel) ? SPEAKER.OTHER : SPEAKER.DEVELOPER;
 }
@@ -61,11 +75,11 @@ function wordsOf(message: StoredUIMessage): string {
     : words;
 }
 
-function conversationEnd(messages: readonly StoredUIMessage[]): string {
-  const lines = messages.flatMap((message) => {
-    const words = wordsOf(message);
+function conversationEnd(records: readonly StoredMessageRecord[]): string {
+  const lines = records.flatMap((record) => {
+    const words = wordsOf(record.message);
 
-    return words.length === 0 ? [] : [`${speakerOf(message)}: ${words}`];
+    return words.length === 0 ? [] : [`${speakerOf(record)}: ${words}`];
   });
 
   if (lines.at(-1)?.startsWith(`${SPEAKER.AGENT}:`) !== true) return "";
@@ -140,7 +154,7 @@ export function suggestWith(
     );
 
     if (!recent.ok) return;
-    const conversation = conversationEnd(recent.value.map((record) => record.message));
+    const conversation = conversationEnd(recent.value);
 
     if (conversation.length === 0) return;
     const suggestion = yield* generateSuggestion(model, conversation);
