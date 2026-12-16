@@ -214,7 +214,8 @@
     "pg": "catalog:",
     "request-filtering-agent": "3.3.1",
     "undici": "8.14.1",
-    "ws": "catalog:"
+    "ws": "catalog:",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
