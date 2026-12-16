@@ -1,10 +1,15 @@
 import { nextPictureName } from "@repo/features/file-marker";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { filePill, mentionPill } from "@repo/features/pill-words";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import {
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
   type CaretAtWord,
+  type ChipMarkOf,
+  ChipMarkProvider,
+  chipMarkOf,
   DocumentField,
   type DocumentFieldHandle,
   InlineHost,
@@ -30,7 +35,46 @@ const LAID_IN = [
   "[@Attachments in the composer](https://vespin.dev/stage/task/t-ios/inbox/i-attach),",
   "[@#42 Fix the refresh](https://github.com/ReviewStage/vespin/pull/42) by",
   "[@Nov 20, 2026](mention://date/2026-11-20). See [Picture 1] and [File: spec.pdf].",
+  "Managers: [@iOS engineer](https://vespin.dev/stage/agent/m-glyph),",
+  "[@Triage manager](https://vespin.dev/stage/agent/m-named),",
+  "[@Docs manager](https://vespin.dev/stage/agent/m-emoji) and",
+  "[@Release manager](https://vespin.dev/stage/agent/m-face).",
 ].join(" ");
+
+const MANAGER_FACES = new Map([
+  [
+    "m-glyph",
+    {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.BLUE,
+      glyph: "smartphone",
+    },
+  ],
+  [
+    "m-named",
+    { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE, glyph: "bug" },
+  ],
+  [
+    "m-emoji",
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.YELLOW, emoji: "📚" },
+  ],
+  ["m-face", { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE }],
+]);
+
+const MARKS: ChipMarkOf = (entity) =>
+  chipMarkOf(entity, {
+    taskStatus: (taskId) => (taskId === "t-ios" ? TASK_STATUS.IN_PROGRESS : undefined),
+    agentModel: (agentId) => (agentId === "a-refresh" ? "anthropic/claude-opus-5.5" : undefined),
+    managerFace: (agentId) => {
+      const face = MANAGER_FACES.get(agentId);
+
+      return face === undefined ? undefined : { face, working: false };
+    },
+    member: (userId) =>
+      userId === "u-dean" ? { name: "Dean Stratakos", picture: undefined } : undefined,
+    workspace: () => undefined,
+    macAppIcon: () => undefined,
+  });
 
 const DESCRIPTION = [
   "# Teammate invitations",
@@ -127,16 +171,18 @@ export function PillFieldScreen() {
       keyboardDismissMode="on-drag"
     >
       <View style={[styles.field, { borderColor: colors.CHIP_EDGE }]}>
-        <PillField
-          ref={field}
-          value={value}
-          onChange={setValue}
-          files={files}
-          repository={REPOSITORY}
-          placeholder={WORDS.PLACEHOLDER}
-          onAtWord={setAtWord}
-          testID="pill-field"
-        />
+        <ChipMarkProvider markOf={MARKS}>
+          <PillField
+            ref={field}
+            value={value}
+            onChange={setValue}
+            files={files}
+            repository={REPOSITORY}
+            placeholder={WORDS.PLACEHOLDER}
+            onAtWord={setAtWord}
+            testID="pill-field"
+          />
+        </ChipMarkProvider>
       </View>
       <View style={styles.acts}>
         <InlineHost matchContents>

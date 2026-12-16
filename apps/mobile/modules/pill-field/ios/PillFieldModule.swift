@@ -476,6 +476,8 @@ final class PillViewProvider: NSTextAttachmentViewProvider {
 
 private let thumbnailCorner: CGFloat = 4
 
+private let smallSymbolShare: CGFloat = 0.8
+
 private let emojiFaceScale: CGFloat = 0.62
 
 private let faceLetterScale: CGFloat = 0.56
@@ -628,8 +630,15 @@ final class PillView: UIView {
   }
 
   static func image(named name: String) -> UIImage? {
-    let configuration = UIImage.SymbolConfiguration(font: pillFont(), scale: .small)
+    let font = pillFont()
+    let configuration = UIImage.SymbolConfiguration(font: font, scale: .small)
+    let mediumAsSmall = UIImage.SymbolConfiguration(
+      pointSize: font.pointSize * smallSymbolShare,
+      weight: .medium,
+      scale: .medium
+    )
     return UIImage(named: name, in: nil, with: configuration)
+      ?? UIImage(named: name, in: nil, with: mediumAsSmall)
       ?? UIImage(systemName: name, withConfiguration: configuration)
   }
 
