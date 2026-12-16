@@ -437,6 +437,7 @@ test("a busy Manager thread whose older unread replies are not held keeps today'
 test("a quiet reply the reader has not seen adds nothing to the count of new replies, nor hides that older ones were cut", () => {
   const thread = intentThread(undefined, [{ intent: QUIET }, { intent: RESULT }]);
   const busy = { ...thread, replyCount: 6, readThrough: 1 };
+
   const [entry] = inboxFeedEntries({
     groups: [],
     threads: [busy],
