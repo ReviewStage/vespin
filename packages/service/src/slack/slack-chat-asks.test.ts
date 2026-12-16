@@ -178,3 +178,26 @@ it("draws an open form as one input per field, each pick preset to and marked as
     elements: [expect.objectContaining({ text: { type: "plain_text", text: "Submit" } })],
   });
 });
+
+it("keeps a form too long for a Slack message as a list, its Yes/No recommendation marked", () => {
+  const { thread = [], ...rest } = answeredItem(
+    {
+      type: INBOX_ASK.ANSWER,
+      fields: [
+        { type: INBOX_FIELD.BOOLEAN, label: "Page on-call too", recommended: "No" },
+        ...Array.from({ length: 49 }, (_, at) => ({
+          type: INBOX_FIELD.TEXT,
+          label: `Note ${at + 1}`,
+        })),
+      ],
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+    { reply: INBOX_REPLY.SUBMITTED },
+  );
+
+  const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
+  const blocks = chatAskBlocks({ item }, NO_PLACE);
+
+  expect(blocks.some((block) => block["type"] === "input")).toBe(false);
+  expect(JSON.stringify(blocks)).toContain("• Page on-call too: Yes / **No** · Recommended");
+});

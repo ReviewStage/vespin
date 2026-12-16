@@ -82,7 +82,7 @@ const CHOOSE_LABEL = "Choose";
 
 export const SLACK_PICKS_ACTION = "picks";
 
-export const SLACK_FIELD_ACTION = "field";
+const SLACK_FIELD_ACTION = "field";
 
 const SLACK_MESSAGE_BLOCKS = 50;
 
@@ -306,7 +306,7 @@ function formFits(fields: readonly InboxField[]): boolean {
   return fields.length + BLOCKS_BESIDE_FIELDS <= SLACK_MESSAGE_BLOCKS;
 }
 
-export interface SlackFieldState {
+interface SlackFieldState {
   readonly selected_option?: { readonly value: string } | null | undefined;
   readonly value?: string | null | undefined;
 }
@@ -601,7 +601,7 @@ function waitingLine(item: InboxItem): string | undefined {
 }
 
 function fieldLine(field: InboxField): string {
-  const options = field.options ?? [];
+  const options = field.type === INBOX_FIELD.BOOLEAN ? BOOLEAN_LABELS : (field.options ?? []);
 
   const marked = options.map((label) =>
     label === field.recommended ? `**${label}**${RECOMMENDED_NOTE}` : label,
