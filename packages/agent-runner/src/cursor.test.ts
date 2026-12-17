@@ -304,6 +304,18 @@ it.effect.each([
     detail: `${CURSOR_KEY_REFUSED} Invalid API key`,
   },
   {
+    said: "marks a run whose wait rejects with permission_denied",
+    run: {
+      messages: [],
+      waitRejects: {
+        name: "UnknownAgentError",
+        code: "permission_denied",
+        message: "[permission_denied] [permission_denied] Error",
+      },
+    },
+    detail: `${CURSOR_KEY_REFUSED} [permission_denied] [permission_denied] Error`,
+  },
+  {
     said: "leaves any other failed run unmarked",
     run: { messages: [], status: "error", error: "Invalid API key", errorCode: "BAD_MODEL_NAME" },
     detail: "Invalid API key",

@@ -115,6 +115,7 @@ const NativeProjectionSchema = Schema.Struct({
   rateLimit: Schema.optionalKey(Schema.String),
   rateLimitResetsAt: Schema.optionalKey(Schema.Number),
   quotaResetsAt: Schema.optionalKey(Schema.Number),
+  refused: Schema.optionalKey(Schema.Boolean),
   metered: Schema.optionalKey(UsageSchema),
   keptAliveAt: Schema.optionalKey(Schema.Number),
   warm: Schema.optionalKey(Schema.Boolean),
@@ -629,6 +630,7 @@ class Fold {
       rateLimit,
       rateLimitResetsAt,
       quotaResetsAt,
+      refused: launchRefused,
       ...cold
     } = this.state;
 
@@ -653,23 +655,24 @@ class Fold {
     const status = statusOf(moment.ending, turn.failure ?? turn.refusing);
     const failed = status === RUN_STATUS.FAILED;
     const refusal = turn.refusal === true || turn.refusing !== undefined;
+    const refused = turn.refused === true || launchRefused === true;
 
-    const failure = ended.openedForEnd
-      ? TURN_FAILURE.RUNNER_LOST
-      : turn.limited === true
-        ? TURN_FAILURE.PLAN_LIMIT
-        : refusal
-          ? TURN_FAILURE.REFUSAL
-          : TURN_FAILURE.MODEL;
+    const failure =
+      ended.openedForEnd && !refused
+        ? TURN_FAILURE.RUNNER_LOST
+        : turn.limited === true
+          ? TURN_FAILURE.PLAN_LIMIT
+          : refusal
+            ? TURN_FAILURE.REFUSAL
+            : TURN_FAILURE.MODEL;
 
-    const credentialRefused =
-      turn.refused !== true
-        ? undefined
-        : this.#context.ownKey
-          ? CODER_REFUSAL.ACCOUNT_KEY_REFUSED
-          : this.#context.machineLogin === true
-            ? CODER_REFUSAL.MACHINE_SIGNED_OUT
-            : undefined;
+    const credentialRefused = !refused
+      ? undefined
+      : this.#context.ownKey
+        ? CODER_REFUSAL.ACCOUNT_KEY_REFUSED
+        : this.#context.machineLogin === true
+          ? CODER_REFUSAL.MACHINE_SIGNED_OUT
+          : undefined;
 
     const detail = [
       credentialRefused,
@@ -710,7 +713,7 @@ class Fold {
           refusal ||
           turn.planExcludesModel === true ||
           turn.reconnecting !== undefined,
-        refused: turn.refused === true,
+        refused,
       });
     }
 
@@ -1012,11 +1015,17 @@ class Fold {
 
         if (turn !== undefined && moment.status === PLAN_STATUS.LIMIT_REACHED) {
           this.#setTurn({ ...turn, limited: true });
-        } else if (turn !== undefined && moment.status === PLAN_STATUS.VERIFIED) {
-          const { limited: _limited, ...verified } = turn;
-          this.#setTurn(verified);
-        } else if (turn !== undefined && REFUSED_STATUSES.has(moment.status)) {
-          this.#setTurn({ ...turn, refused: true });
+        } else if (moment.status === PLAN_STATUS.VERIFIED) {
+          const { refused: _refused, ...verifiedState } = this.state;
+          this.state = verifiedState;
+
+          if (turn !== undefined) {
+            const { limited: _limited, ...verified } = turn;
+            this.#setTurn(verified);
+          }
+        } else if (REFUSED_STATUSES.has(moment.status)) {
+          if (turn !== undefined) this.#setTurn({ ...turn, refused: true });
+          else this.state = { ...this.state, refused: true };
         }
 
         this.writes.push({
