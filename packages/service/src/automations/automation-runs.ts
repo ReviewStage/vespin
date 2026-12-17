@@ -614,6 +614,7 @@ const startRunAgent = Effect.fnUntraced(function* (
     AGENT_KIND.CODER,
     fallbackTaskName,
   );
+
   const cause = yield* runCause(run.id);
   const taskId = yield* runTaskOf(automation, run, repository, initialTaskName, cause);
 

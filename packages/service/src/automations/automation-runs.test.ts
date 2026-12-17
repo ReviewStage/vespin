@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
@@ -510,6 +510,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
           descriptionSnapshot: null,
           prompt: null,
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
         });
 
         const manager = Option.getOrThrow(made).agent;
@@ -542,41 +543,10 @@ it.layer(SUITE)("an automation's runs", (it) => {
           agentSessions.sent.map((each) => each.sessionId),
           ["wrun_manager"],
         );
-      }),
-  );
-
-  it.effect(
-    "a run handed to a Manager tells it to say what needs a member in its chat, never to post a thread",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { owner, automation, workspaceId } = yield* openAutomation();
-
-        const made = yield* createAgent(owner, {
-          taskId: null,
-          workspaceId,
-          idempotencyKey: randomUUID(),
-          model: SOL,
-          effort: "low",
-          repository: null,
-          descriptionSnapshot: null,
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          kind: AGENT_KIND.MANAGER,
-        });
-
-        const manager = Option.getOrThrow(made).agent;
-        yield* claimRuntimeSession(
-          { userId: owner, conversationId: manager.conversationId },
-          "wrun_manager",
-          new Date("2026-10-15T12:00:00Z"),
-        );
-        const aimed = yield* toSameAgent(automation, manager.id);
-        yield* agentOfRun(agentSessions, yield* runNow(aimed));
 
         const said = JSON.stringify(agentSessions.sent.map((each) => each.message.message));
-        assert.ok(said.includes("in your chat with `chat_send`"), said);
-        assert.ok(!said.includes("post a thread"), said);
+        expect(said).toContain("in your chat with `chat_send`");
+        expect(said).not.toContain("post a thread");
       }),
   );
 
