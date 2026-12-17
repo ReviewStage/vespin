@@ -205,9 +205,9 @@ previous release.
 The iOS app (`apps/mobile`) reaches testers through TestFlight, by the **Release iOS**
 workflow (`.github/workflows/release-ios.yml`) on GitHub's `xcode-27` runner with Xcode 27.1. It
 runs on an `ios-vX.Y.Z` tag, whose version must match `version` in
-`apps/mobile/app.config.ts`, and on a manual dispatch. Both build, upload, and hand the
-build to every tester group, as below; a dispatch given a `build_number` only hands that
-uploaded build out.
+`apps/mobile/package.json`, which `app.config.ts` reads, and on a manual dispatch. Both
+build, upload, and hand the build to every tester group, as below; a dispatch given a
+`build_number` only hands that uploaded build out.
 
 The run generates the native project with `expo prebuild` and archives it signed to run
 locally: an ad-hoc signature, which needs no certificate and never reaches the account,
@@ -260,7 +260,7 @@ printf '%s' 'issuer-uuid' | gh secret set APP_STORE_CONNECT_ISSUER_ID
 gh variable set APPLE_TEAM_ID --body 'TEAMID'
 ```
 
-To cut a build, bump `version` in `apps/mobile/app.config.ts` through a merged PR, then
+To cut a build, bump `version` in `apps/mobile/package.json` through a merged PR, then
 tag the merged commit with that version in place of `X.Y.Z`:
 
 ```sh
