@@ -1,7 +1,6 @@
 import { INBOX_FEED_EMPTY } from "@repo/features/inbox-list-model";
 import { EMPTY_STATE_ACTION_LOOK, EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { useState } from "react";
 
 export const INBOX_ZERO_VIEW = {
   FOCUS: "focus",
@@ -19,12 +18,26 @@ const INBOX_ZERO_WORDS = {
   },
 } as const;
 
-export function useHeldCards(count: number): boolean {
-  const [held, setHeld] = useState(count > 0);
+const HELD_CARDS = new Map<string | undefined, Set<string | undefined>>();
 
-  if (count > 0 && !held) setHeld(true);
+function heldBefore(workspaceId: string | undefined, readerId: string | undefined): boolean {
+  return HELD_CARDS.get(workspaceId)?.has(readerId) === true;
+}
 
-  return held || count > 0;
+function keepHeld(workspaceId: string | undefined, readerId: string | undefined): void {
+  const readers = HELD_CARDS.get(workspaceId) ?? new Set<string | undefined>();
+  readers.add(readerId);
+  HELD_CARDS.set(workspaceId, readers);
+}
+
+export function cardsHeld(
+  count: number,
+  workspaceId: string | undefined,
+  readerId: string | undefined,
+): boolean {
+  if (count > 0) keepHeld(workspaceId, readerId);
+
+  return heldBefore(workspaceId, readerId);
 }
 
 export function InboxZero({

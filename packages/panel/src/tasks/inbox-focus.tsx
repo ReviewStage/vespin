@@ -43,7 +43,7 @@ import {
 } from "./inbox-feed.js";
 import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
-import { INBOX_ZERO_VIEW, InboxZero, useHeldCards } from "./inbox-zero.js";
+import { cardsHeld, INBOX_ZERO_VIEW, InboxZero } from "./inbox-zero.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -141,7 +141,7 @@ function FocusDeck({
     [groups, threads, readerId, now, managerId],
   );
 
-  const heldCards = useHeldCards(cards.length);
+  const heldCards = cardsHeld(cards.length, tasks.workspace?.id, readerId);
 
   const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
   const [place, setPlace] = useState<DeckPlace>(DECK_START);
