@@ -78,6 +78,7 @@ import {
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
+import { redactCredentialsKeepingPaths } from "@repo/features/credential-redaction";
 import {
   DEVICE_VMS_UNAVAILABLE_WHY,
   deviceAgentRegisterRequestSchema,
@@ -1531,7 +1532,9 @@ const readAgentReading = (
     newest === undefined
       ? undefined
       : entriesOf(newest.message)
-          .map((entry) => cut(entry, AGENT_TOOL_BOUNDS.ACTIVITY_CHARS))
+          .map((entry) =>
+            cut(redactCredentialsKeepingPaths(entry), AGENT_TOOL_BOUNDS.ACTIVITY_CHARS),
+          )
           .at(-1);
 
   const owns = agent.kind === AGENT_KIND.MANAGER ? ownsOf(agent) : null;

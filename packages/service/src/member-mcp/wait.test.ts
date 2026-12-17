@@ -102,6 +102,33 @@ it.layer(getTestDB())("wait_for_agent", (it) => {
       }).pipe(Effect.provide(modelCatalogOf([]))),
   );
 
+  it.effect("latest redacts a credential in what the agent last said", () =>
+    Effect.gen(function* () {
+      const userId = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(userId);
+      const task = yield* createTask(userId, { organizationId: workspaceId, name: "Seats" });
+      const agentId = yield* openTaskAgent(userId, workspaceId, task.id);
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+      const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
+      const github = `ghp_${"f".repeat(36)}`;
+
+      const call = {
+        caller: { kind: AGENT_CALLER.MEMBER, userId, workspaceId, clientId: randomUUID() },
+      };
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.SUCCEEDED,
+        yield* Clock.currentTimeMillis,
+        `Pushed with ${github} after curl -H "Authorization: Bearer ${jwt}" passed.`,
+      );
+
+      expect(yield* runWaitForAgent(call, { agentId })).toMatchObject({
+        latest: 'Said: Pushed with [redacted] after curl -H "Authorization: [redacted] passed.',
+      });
+    }).pipe(Effect.provide(modelCatalogOf([]))),
+  );
+
   it.effect(
     "a second turn that ends as the first did, with no new reply, still answers ended",
     () =>

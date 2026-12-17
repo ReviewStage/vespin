@@ -979,6 +979,45 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.deepEqual(tailTexts(read), [held]);
 });
 
+test("list_agents and read_agent redact a credential in the activity line a command carried", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const jwt = `eyJ${"a".repeat(20)}.${"b".repeat(20)}.${"c".repeat(20)}`;
+  const github = `ghp_${"f".repeat(36)}`;
+
+  const answer = new AssistantMessageBuilder();
+  answer.stepStart();
+  answer.toolCall(
+    { callId: "call-curl", name: AGENT_TOOL.BASH, argumentsJson: "{}" },
+    unparsedWire({
+      command: `curl -H "Authorization: Bearer ${jwt}" -H "X-Api ${github}" https://api.test/user`,
+    }),
+  );
+  answer.toolResult("call-curl", {
+    state: TOOL_CALL_SETTLEMENT.OUTPUT_AVAILABLE,
+    output: unparsedWire({ exitCode: 0 }),
+  });
+  await answeredTurnOn(agents.teammates, answer);
+
+  const redacted =
+    'Ran: curl -H "Authorization: [redacted] -H "X-Api [redacted]" https://api.test/user';
+
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  assert.ok(isWireArray(listed.agents), JSON.stringify(listed));
+
+  const reading = listed.agents.find(
+    (agent) => isRecord(agent) && agent.id === agents.teammates.id,
+  );
+
+  assert.ok(isRecord(reading), JSON.stringify(listed));
+  expect(reading.activity).toBe(redacted);
+
+  const read = await call(AGENT_TOOL.READ_AGENT, { agentId: agents.teammates.id });
+  assert.ok(isRecord(read.agent), JSON.stringify(read));
+  expect(read.agent.activity).toBe(redacted);
+});
+
 async function managerOn(
   userId: string,
   workspaceId: string,
